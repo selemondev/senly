@@ -31,6 +31,7 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { isDockerAvailable } from "@/test-support/docker-container";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 
@@ -200,11 +201,13 @@ export const closeQueues = (queues: InternalQueues | undefined) =>
 export const seedEndpoint = (database: TestDatabase) => {
 	const path = randomUUID();
 	return database.internalAdapter.createWebhookEndpoint(
-		webhookEndpointCreateRequestSchema.parse({
-			url: `https://hooks.example.com/${path}`,
-			enabled_events: [EventsEnum.INVOICE_PAID],
-			api_version: DEFAULT_VERSION,
-		}),
+		withEndpointSecret(
+			webhookEndpointCreateRequestSchema.parse({
+				url: `https://hooks.example.com/${path}`,
+				enabled_events: [EventsEnum.INVOICE_PAID],
+				api_version: DEFAULT_VERSION,
+			}),
+		),
 	);
 };
 

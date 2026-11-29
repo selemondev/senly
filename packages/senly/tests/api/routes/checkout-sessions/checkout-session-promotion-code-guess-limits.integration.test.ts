@@ -26,7 +26,7 @@ const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 const ENV_OVERRIDES: Record<string, string> = {
 	NODE_ENV: "development",
-	SENLY_WEBHOOK_SECRET: SECRET,
+	SENLY_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",

@@ -22,7 +22,7 @@ export const webHookEndpointSchema = defineTable(
 			.default("snapshot")
 			.notNull(),
 		apiVersion: column.string("api_version", { length: 20 }).notNull(),
-		secretSealed: column.text("secret_sealed"),
+		secretSealed: column.text("secret_sealed").notNull(),
 		previousSecretSealed: column.text("previous_secret_sealed"),
 		previousSecretExpiresAt: column.timestamptz("previous_secret_expires_at"),
 		disabledReason: column.enum(

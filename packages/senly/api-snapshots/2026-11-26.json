@@ -61941,7 +61941,8 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT"
+									"PAYMENT",
+									"REFUND"
 								],
 								"type": "string"
 							},
@@ -62077,7 +62078,8 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT"
+									"PAYMENT",
+									"REFUND"
 								],
 								"type": "string"
 							},
@@ -62198,7 +62200,8 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT"
+									"PAYMENT",
+									"REFUND"
 								],
 								"type": "string"
 							},
@@ -62318,7 +62321,8 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT"
+									"PAYMENT",
+									"REFUND"
 								],
 								"type": "string"
 							},
@@ -62445,7 +62449,8 @@
 							},
 							"type": {
 								"enum": [
-									"PAYMENT"
+									"PAYMENT",
+									"REFUND"
 								],
 								"type": "string"
 							},
@@ -63145,9 +63150,6 @@
 									}
 								]
 							},
-							"shared_secret": {
-								"type": "boolean"
-							},
 							"throttled_until": {
 								"anyOf": [
 									{
@@ -63186,7 +63188,6 @@
 							"event_shape",
 							"api_version",
 							"metadata",
-							"shared_secret",
 							"previous_secret_expires_at",
 							"disabled_reason",
 							"disabled_at",
@@ -63325,9 +63326,6 @@
 									}
 								]
 							},
-							"shared_secret": {
-								"type": "boolean"
-							},
 							"throttled_until": {
 								"anyOf": [
 									{
@@ -63366,7 +63364,6 @@
 							"event_shape",
 							"api_version",
 							"metadata",
-							"shared_secret",
 							"previous_secret_expires_at",
 							"disabled_reason",
 							"disabled_at",
@@ -63514,9 +63511,6 @@
 									}
 								]
 							},
-							"shared_secret": {
-								"type": "boolean"
-							},
 							"throttled_until": {
 								"anyOf": [
 									{
@@ -63555,7 +63549,6 @@
 							"event_shape",
 							"api_version",
 							"metadata",
-							"shared_secret",
 							"previous_secret_expires_at",
 							"disabled_reason",
 							"disabled_at",
@@ -63716,9 +63709,6 @@
 									}
 								]
 							},
-							"shared_secret": {
-								"type": "boolean"
-							},
 							"throttled_until": {
 								"anyOf": [
 									{
@@ -63757,7 +63747,6 @@
 							"event_shape",
 							"api_version",
 							"metadata",
-							"shared_secret",
 							"previous_secret_expires_at",
 							"disabled_reason",
 							"disabled_at",
@@ -63899,9 +63888,6 @@
 									}
 								]
 							},
-							"shared_secret": {
-								"type": "boolean"
-							},
 							"throttled_until": {
 								"anyOf": [
 									{
@@ -63940,7 +63926,6 @@
 							"event_shape",
 							"api_version",
 							"metadata",
-							"shared_secret",
 							"previous_secret_expires_at",
 							"disabled_reason",
 							"disabled_at",
@@ -64086,9 +64071,6 @@
 									}
 								]
 							},
-							"shared_secret": {
-								"type": "boolean"
-							},
 							"throttled_until": {
 								"anyOf": [
 									{
@@ -64127,7 +64109,6 @@
 							"event_shape",
 							"api_version",
 							"metadata",
-							"shared_secret",
 							"previous_secret_expires_at",
 							"disabled_reason",
 							"disabled_at",
@@ -86351,7 +86332,8 @@
 						},
 						"type": {
 							"enum": [
-								"PAYMENT"
+								"PAYMENT",
+								"REFUND"
 							],
 							"type": "string"
 						},
@@ -86516,7 +86498,8 @@
 			},
 			"type": {
 				"enum": [
-					"PAYMENT"
+					"PAYMENT",
+					"REFUND"
 				],
 				"type": "string"
 			},
@@ -88114,9 +88097,6 @@
 			"secret": {
 				"type": "string"
 			},
-			"shared_secret": {
-				"type": "boolean"
-			},
 			"throttled_until": {
 				"anyOf": [
 					{
@@ -88155,7 +88135,6 @@
 			"event_shape",
 			"api_version",
 			"metadata",
-			"shared_secret",
 			"previous_secret_expires_at",
 			"disabled_reason",
 			"disabled_at",
@@ -88345,9 +88324,6 @@
 								}
 							]
 						},
-						"shared_secret": {
-							"type": "boolean"
-						},
 						"throttled_until": {
 							"anyOf": [
 								{
@@ -88386,7 +88362,6 @@
 						"event_shape",
 						"api_version",
 						"metadata",
-						"shared_secret",
 						"previous_secret_expires_at",
 						"disabled_reason",
 						"disabled_at",
@@ -88570,9 +88545,6 @@
 					}
 				]
 			},
-			"shared_secret": {
-				"type": "boolean"
-			},
 			"throttled_until": {
 				"anyOf": [
 					{
@@ -88611,7 +88583,6 @@
 			"event_shape",
 			"api_version",
 			"metadata",
-			"shared_secret",
 			"previous_secret_expires_at",
 			"disabled_reason",
 			"disabled_at",
@@ -88648,19 +88619,12 @@
 				]
 			},
 			"secret": {
-				"type": [
-					"string",
-					"null"
-				]
-			},
-			"shared": {
-				"type": "boolean"
+				"type": "string"
 			}
 		},
 		"required": [
 			"object",
 			"endpoint_id",
-			"shared",
 			"secret",
 			"previous_secret_expires_at"
 		],

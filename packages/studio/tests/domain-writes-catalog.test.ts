@@ -850,7 +850,7 @@ describe.skipIf(writeSkip !== null)(
 
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
-			process.env.SENLY_WEBHOOK_SECRET = Buffer.from(
+			process.env.SENLY_SECRET = Buffer.from(
 				"studio-catalog-writes-test-secret",
 			).toString("base64");
 			client = new Redis({ host: cache.host, port: cache.port });

@@ -49,6 +49,10 @@ const PURPOSES = {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:payer-identifier",
 	},
+	"cli-webhook-signing": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:cli-webhook-signing",
+	},
 } as const satisfies Record<string, { salt: string; info: string }>;
 
 export type InstanceKeyPurpose = keyof typeof PURPOSES;
@@ -86,6 +90,9 @@ export const payerHash = (
 	createHmac("sha256", deriveInstanceKey(instanceSecret, "payer-identifier"))
 		.update(`${payer.type}:${payer.value}`)
 		.digest("hex");
+
+export const cliWebhookSecret = (instanceSecret: string): string =>
+	`whsec_${Buffer.from(deriveInstanceKey(instanceSecret, "cli-webhook-signing")).toString("base64")}`;
 
 const BEARER_SCHEME = "bearer ";
 

@@ -53,6 +53,7 @@ import {
 	isWebhookEndpointDueForDisable,
 	resolveWebhookAutoDisable,
 } from "@/core/webhooks/endpoint-health";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
@@ -659,11 +660,13 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const backend = backends[dialect];
 				const { adapter, internal, context } = backend;
 				const endpoint = await internal.createWebhookEndpoint(
-					webhookEndpointCreateRequestSchema.parse({
-						url: `https://hooks.example.com/${next()}`,
-						enabled_events: [EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED],
-						api_version: DEFAULT_VERSION,
-					}),
+					withEndpointSecret(
+						webhookEndpointCreateRequestSchema.parse({
+							url: `https://hooks.example.com/${next()}`,
+							enabled_events: [EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED],
+							api_version: DEFAULT_VERSION,
+						}),
+					),
 				);
 				const endpointId = stripPrefix(endpoint.id);
 				expect(endpoint).toMatchObject({
@@ -950,11 +953,13 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const backend = backends[dialect];
 				const { adapter, internal } = backend;
 				const endpoint = await internal.createWebhookEndpoint(
-					webhookEndpointCreateRequestSchema.parse({
-						url: `https://retention.example.com/${next()}`,
-						enabled_events: [EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED],
-						api_version: DEFAULT_VERSION,
-					}),
+					withEndpointSecret(
+						webhookEndpointCreateRequestSchema.parse({
+							url: `https://retention.example.com/${next()}`,
+							enabled_events: [EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED],
+							api_version: DEFAULT_VERSION,
+						}),
+					),
 				);
 				const customer = await seedCustomer(backend);
 				const customerId = stripPrefix(customer.id);

@@ -1,5 +1,5 @@
 import {
-	InvalidInstanceWebhookSecretError,
+	InvalidInstanceSecretError,
 	SenlyEnvEncryptedError,
 } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -32,7 +32,7 @@ describe("createSenly refused at startup", () => {
 	beforeEach(() => {
 		vi.stubEnv("NODE_ENV", "development");
 		vi.stubEnv("SENLY_STUDIO", "");
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", "");
+		vi.stubEnv("SENLY_SECRET", "");
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
@@ -44,21 +44,21 @@ describe("createSenly refused at startup", () => {
 	});
 
 	test("a createSenly call refused for a too-short secret never starts the runtime", async () => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", "whsec_test");
+		vi.stubEnv("SENLY_SECRET", "whsec_test");
 		const { initFn, start } = createSenlyWith({
 			database: {},
 			redis: {},
 			baseURL: "http://localhost:3000",
 		});
 
-		expect(start).toThrow(InvalidInstanceWebhookSecretError);
+		expect(start).toThrow(InvalidInstanceSecretError);
 		await settle();
 
 		expect(initFn).not.toHaveBeenCalled();
 	});
 
 	test("a createSenly call refused for a missing database never starts the runtime", async () => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", VALID_SECRET);
+		vi.stubEnv("SENLY_SECRET", VALID_SECRET);
 		const { initFn, start } = createSenlyWith({
 			redis: {},
 			baseURL: "http://localhost:3000",
@@ -71,7 +71,7 @@ describe("createSenly refused at startup", () => {
 	});
 
 	test("a createSenly call refused for a missing redis never starts the runtime", async () => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", VALID_SECRET);
+		vi.stubEnv("SENLY_SECRET", VALID_SECRET);
 		const { initFn, start } = createSenlyWith({
 			database: {},
 			baseURL: "http://localhost:3000",
@@ -84,7 +84,7 @@ describe("createSenly refused at startup", () => {
 	});
 
 	test("a createSenly call refused for an unknown schema version never starts the runtime", async () => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", VALID_SECRET);
+		vi.stubEnv("SENLY_SECRET", VALID_SECRET);
 		const { initFn, start } = createSenlyWith({
 			database: {},
 			redis: {},
@@ -99,13 +99,13 @@ describe("createSenly refused at startup", () => {
 	});
 
 	test.each([
-		["SENLY_WEBHOOK_SECRET", false],
+		["SENLY_SECRET", false],
 		["DARAJA_CONSUMER_SECRET", true],
 	])(
 		"a createSenly call with an encrypted %s never starts the runtime",
-		async (variable, setWebhookSecret) => {
-			if (setWebhookSecret) {
-				vi.stubEnv("SENLY_WEBHOOK_SECRET", VALID_SECRET);
+		async (variable, setInstanceSecret) => {
+			if (setInstanceSecret) {
+				vi.stubEnv("SENLY_SECRET", VALID_SECRET);
 			}
 			const ciphertext = "encrypted:BFk2xQd9TQ1u3c2b7Qm0oZy8fGx4wHnR";
 			vi.stubEnv(variable, ciphertext);
@@ -133,7 +133,7 @@ describe("createSenly refused at startup", () => {
 	describe("in production", () => {
 		beforeEach(() => {
 			vi.stubEnv("NODE_ENV", "production");
-			vi.stubEnv("SENLY_WEBHOOK_SECRET", VALID_SECRET);
+			vi.stubEnv("SENLY_SECRET", VALID_SECRET);
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600998");
 			vi.stubEnv("DARAJA_PASS_KEY", "live-pass-key");
 		});

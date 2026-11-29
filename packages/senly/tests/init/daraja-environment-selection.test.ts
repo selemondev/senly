@@ -38,7 +38,7 @@ describe("Daraja environment selection at startup", () => {
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_PASS_KEY", "pk_live_acme");
 		vi.stubEnv(
-			"SENLY_WEBHOOK_SECRET",
+			"SENLY_SECRET",
 			`whsec_${Buffer.alloc(32, 7).toString("base64")}`,
 		);
 		for (const name of [

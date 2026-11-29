@@ -72,7 +72,7 @@ export const resolveDevApp = (
 			? `${url.origin}${loaded.basePath.replace(/\/+$/, "")}`
 			: `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 
-	const secret = process.env.SENLY_WEBHOOK_SECRET || undefined;
+	const secret = process.env.SENLY_SECRET || undefined;
 
 	const rerun =
 		opts.url === undefined

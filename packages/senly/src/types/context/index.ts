@@ -270,7 +270,7 @@ export type WebhookEndpointSigningState = {
 	is_active: boolean;
 	deleted: boolean;
 	disabled_reason: WebhookEndpointDisabledReason | null;
-	secret_sealed: string | null;
+	secret_sealed: string;
 	previous_secret_sealed: string | null;
 	previous_secret_expires_at: Date | null;
 	failing_since: Date | null;
@@ -3005,7 +3005,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 
 	createWebhookEndpoint(
 		endpoint: WebhookEndpointCreateRequest & {
-			secret_sealed?: string | null;
+			secret_sealed: string;
 		},
 	): Promise<WebhookEndpointResponse>;
 	findWebhookEndpointSigningState(
@@ -3024,7 +3024,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	rotateWebhookEndpointSecret(
 		endpoint_id: string,
 		next: (current: WebhookEndpointSigningState) => {
-			secret_sealed: string | null;
+			secret_sealed: string;
 			previous_secret_sealed: string | null;
 			previous_secret_expires_at: Date | null;
 		},

@@ -65,7 +65,7 @@ export const envKeys = (input: {
 }): EnvKey[] => [
 	{ key: "DATABASE_URL", value: input.answers.databaseUrl ?? "" },
 	...redisKeys(input.redis),
-	{ key: "SENLY_WEBHOOK_SECRET", value: randomBytes(32).toString("hex") },
+	{ key: "SENLY_SECRET", value: randomBytes(32).toString("hex") },
 	...(input.appUrl === null ? [] : [{ key: "SENLY_URL", value: input.appUrl }]),
 	...(input.tunnel ? TUNNEL_KEYS.map((key) => ({ key, value: "" })) : []),
 ];

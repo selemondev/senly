@@ -147,7 +147,7 @@ export const REMOVE_OPTIONS_SECRET: Codemod = {
 				level: "warn",
 				file,
 				message:
-					"Removed secret from createSenly(...). Set the same value as SENLY_WEBHOOK_SECRET in the environment before deploying so existing sealed secrets, tokens, and payer hashes stay readable.",
+					"Removed secret from createSenly(...). Set the same value as SENLY_SECRET in the environment before deploying so existing sealed secrets, tokens, and payer hashes stay readable.",
 			},
 		];
 	},

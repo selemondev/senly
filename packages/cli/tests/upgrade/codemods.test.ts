@@ -79,7 +79,7 @@ describe("codemods", () => {
 
 		const notices = codemod!.notices?.(input, output, "billing.ts") ?? [];
 		expect(notices).toHaveLength(1);
-		expect(notices[0]?.message).toContain("SENLY_WEBHOOK_SECRET");
+		expect(notices[0]?.message).toContain("SENLY_SECRET");
 		expect(notices[0]?.message).not.toContain(secretValue);
 	});
 

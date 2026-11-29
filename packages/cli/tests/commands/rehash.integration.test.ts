@@ -14,6 +14,7 @@ import {
 } from "@/test-support/pg-harness";
 
 import { payerHashes } from "../../src/migrations/steps/2026-11-24-04-payer-hashes";
+import { endpointSecrets } from "../../src/migrations/steps/2026-11-28-15-endpoint-secrets";
 import { useNpxRunner } from "../npx-runner";
 import { type CliRun, runMain } from "../support/cli";
 
@@ -55,7 +56,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			).rows[0]?.payer_hash;
 
 		beforeAll(async () => {
-			savedSecret = process.env.SENLY_WEBHOOK_SECRET;
+			savedSecret = process.env.SENLY_SECRET;
 			server = await createTestDatabase();
 			const url = await server.createSiblingDatabase("senly_rehash");
 			// SAFETY: the harness pool is a pg Pool; this package has no direct pg dependency.
@@ -77,8 +78,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 300_000);
 
 		afterAll(async () => {
-			if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
-			else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
+			if (savedSecret === undefined) delete process.env.SENLY_SECRET;
+			else process.env.SENLY_SECRET = savedSecret;
 			Reflect.deleteProperty(globalThis, DATABASE_KEY);
 			await pool?.end();
 			await server?.teardown();
@@ -86,7 +87,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 60_000);
 
 		it("migrate refuses to hash without the instance secret and leaves no migrating row", async () => {
-			delete process.env.SENLY_WEBHOOK_SECRET;
+			delete process.env.SENLY_SECRET;
 			expect(await run(["migrate", "--yes", "--json"])).toBe(0);
 			await pool.query(
 				"insert into customers (id, first_name, email) values ($1, 'Amina', 'amina@example.com')",
@@ -96,8 +97,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				"insert into payment_methods (id, customer_id, payment_provider, payer_type, payer_identifier) values ($1, $2, 'DARAJA', 'phone', $3)",
 				[METHOD, CUSTOMER, PHONE],
 			);
-			await pool.query("delete from senly_migrations where id = $1", [
+			await pool.query("delete from senly_migrations where id in ($1, $2)", [
 				payerHashes.id,
+				endpointSecrets.id,
 			]);
 
 			expect(await run(["migrate", "--json"])).toBe(2);
@@ -117,16 +119,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 120_000);
 
 		it("migrate hashes a method saved without a payer hash with the instance secret", async () => {
-			process.env.SENLY_WEBHOOK_SECRET = OLD_SECRET;
+			process.env.SENLY_SECRET = OLD_SECRET;
 			expect(await run(["migrate", "--json"])).toBe(0);
-			expect(document().migration.steps).toEqual([payerHashes.id]);
+			expect(document().migration.steps).toEqual([
+				payerHashes.id,
+				endpointSecrets.id,
+			]);
 			expect(await storedHash()).toBe(
 				payerHash(OLD_SECRET, { type: "phone", value: PHONE }),
 			);
 		}, 120_000);
 
 		it("rehash refuses without the instance secret and changes nothing", async () => {
-			delete process.env.SENLY_WEBHOOK_SECRET;
+			delete process.env.SENLY_SECRET;
 			expect(await run(["rehash", "--json"])).toBe(2);
 			expect(failure().reason).toBe("missing_secret");
 			expect(await storedHash()).toBe(
@@ -135,7 +140,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 120_000);
 
 		it("rehash rewrites the payer hash with the new instance secret", async () => {
-			process.env.SENLY_WEBHOOK_SECRET = NEW_SECRET;
+			process.env.SENLY_SECRET = NEW_SECRET;
 			expect(await run(["rehash", "--json"])).toBe(0);
 			expect(document().rehash).toEqual({ rehashed: 1 });
 			expect(await storedHash()).toBe(

@@ -320,21 +320,16 @@ export class InvalidReminderLeadConfigError extends ApiError {
 	}
 }
 
-/** Thrown at startup when the instance webhook secret does not decode to 24 to 64 bytes. */
-export class InvalidInstanceWebhookSecretError extends ApiError {
-	constructor(input: {
-		source: "SENLY_WEBHOOK_SECRET" | "secret";
-		problem: string;
-	}) {
-		const name =
-			input.source === "secret" ? "The secret option" : "SENLY_WEBHOOK_SECRET";
+/** Thrown at startup when SENLY_SECRET does not decode to 24 to 64 bytes. */
+export class InvalidInstanceSecretError extends ApiError {
+	constructor(input: { problem: string }) {
 		super(
-			`${name} ${input.problem}. Set it to base64 or base64url of 24 to 64 random bytes, such as the output of openssl rand -hex 32, then restart the server.`,
-			"INVALID_INSTANCE_WEBHOOK_SECRET",
+			`SENLY_SECRET ${input.problem}. Set it to base64 or base64url of 24 to 64 random bytes, such as the output of openssl rand -hex 32, then restart the server.`,
+			"INVALID_INSTANCE_SECRET",
 			500 as Status,
-			{ source: input.source, min_bytes: 24, max_bytes: 64 },
+			{ source: "SENLY_SECRET", min_bytes: 24, max_bytes: 64 },
 		);
-		initializeError(this, "InvalidInstanceWebhookSecretError");
+		initializeError(this, "InvalidInstanceSecretError");
 	}
 }
 

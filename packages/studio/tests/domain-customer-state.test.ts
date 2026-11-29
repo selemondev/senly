@@ -468,7 +468,7 @@ describe.skipIf(stateSkip !== null)(
 			cache = await createTestRedis();
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
-			process.env.SENLY_WEBHOOK_SECRET = "studio-customer-state-test-secret-ab";
+			process.env.SENLY_SECRET = "studio-customer-state-test-secret-ab";
 			client = new Redis({ host: cache.host, port: cache.port });
 
 			senly = createSenly({

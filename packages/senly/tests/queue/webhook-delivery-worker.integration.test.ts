@@ -25,6 +25,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -115,11 +116,13 @@ describe.skipIf(skip !== null)(
 
 		const seedUnreachableDelivery = async () => {
 			const endpoint = await database.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://${randomUUID()}.invalid/hooks`,
-					enabled_events: [EventsEnum.INVOICE_PAID],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://${randomUUID()}.invalid/hooks`,
+						enabled_events: [EventsEnum.INVOICE_PAID],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			const event = await database.internalAdapter.createEvent({
 				type: EventsEnum.INVOICE_PAID,

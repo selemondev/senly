@@ -41,6 +41,7 @@ import { schemaCleanup } from "./2026-11-28-10-schema-cleanup";
 import { refundPayerInline } from "./2026-11-28-12-refund-payer-inline";
 import { portalSessions } from "./2026-11-28-13-portal-sessions";
 import { receiptNeutralColumns } from "./2026-11-28-14-receipt-neutral-columns";
+import { endpointSecrets } from "./2026-11-28-15-endpoint-secrets";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -83,4 +84,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	refundPayerInline,
 	portalSessions,
 	receiptNeutralColumns,
+	endpointSecrets,
 ];
