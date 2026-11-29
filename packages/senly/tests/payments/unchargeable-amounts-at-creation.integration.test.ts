@@ -161,6 +161,85 @@ describe.skipIf(testClockUnavailable() !== null)(
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
 		});
 
+		const taxedKesPrice = async (
+			currencyOptions?: Partial<Record<Currency, { unit_amount: number }>>,
+		) => {
+			const product = await app.request<{ id: string }>("POST", "/products", {
+				name: `Kiondo basket ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+				tax: 16,
+			});
+			const price = await app.request<{ id: string } & ErrorBody>(
+				"POST",
+				"/prices",
+				{
+					product_id: product.json.id,
+					type: Price.ONE_TIME,
+					currency: Currency.KES,
+					unit_amount: 99_900,
+					currency_options: currencyOptions,
+				},
+			);
+			expect(price.status, JSON.stringify(price.json)).toBe(201);
+			return price.json.id;
+		};
+
+		const openSession = (priceId: string) =>
+			app.request<{ id: string; public_token: string } & ErrorBody>(
+				"POST",
+				"/checkout/sessions",
+				{
+					mode: "PAYMENT",
+					customer_id: customerId,
+					success_url: "/thanks",
+					cancel_url: "/cancel",
+					line_items: [{ price_id: priceId, quantity: 1 }],
+					checkout: { base_url: "https://shop.example.co.ke" },
+				},
+			);
+
+		test("a KES 999 session at 16% VAT with a USD option is created; M-PESA is refused at pay and USD is payable", async () => {
+			const priceId = await taxedKesPrice({ USD: { unit_amount: 1_000 } });
+
+			const session = await openSession(priceId);
+			expect(session.status, JSON.stringify(session.json)).toBe(201);
+
+			const paid = await app.request<ErrorBody>(
+				"POST",
+				`/checkout/sessions/public/${session.json.public_token}/pay`,
+				{ phone_number: "254712000555" },
+			);
+			expect(paid.status, JSON.stringify(paid.json)).toBe(400);
+			expect(paid.json.error).toMatchObject({
+				code: "INVALID_AMOUNT",
+				context: { amount: 115_884 },
+			});
+
+			const switched = await app.request<{
+				currency: string;
+				amount_total: number;
+			}>(
+				"POST",
+				`/checkout/sessions/public/${session.json.public_token}/currency`,
+				{ currency: Currency.USD },
+			);
+			expect(switched.status, JSON.stringify(switched.json)).toBe(200);
+			expect(switched.json).toMatchObject({
+				currency: Currency.USD,
+				amount_total: 1_160,
+			});
+		});
+
+		test("the same KES 999 session at 16% VAT with no USD option is refused at creation", async () => {
+			const priceId = await taxedKesPrice();
+			const before = await sessionCount();
+
+			const refused = await openSession(priceId);
+
+			expectRefused(refused, "line_items", 115_884);
+			expect(await sessionCount()).toBe(before);
+		});
+
 		const draftWithLine = async (currency: Currency) => {
 			const draft = await app.request<{ id: string }>("POST", "/invoices", {
 				currency,
