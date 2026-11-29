@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { Currency, PaymentIntentStatus, RefundStatus } from "@senly/shared";
+import {
+	Currency,
+	InvoiceStatus,
+	LedgerAccount,
+	PaymentIntentStatus,
+	RefundStatus,
+} from "@senly/shared";
 import {
 	afterAll,
 	beforeAll,
@@ -18,6 +24,7 @@ import {
 	refundSettledPosting,
 } from "@/core/ledger/postings";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { credit, debit, writer } from "@/test-support/ledger-fixture";
 import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -312,6 +319,168 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		const findingsOf = async (invariant: string) =>
+			(await checkLedgerConservation(kit.adapter))
+				.filter((violation) => violation.invariant === invariant)
+				.map((violation) => violation.evidence);
+
+		test("checks refunds against their capture per currency, one finding per payment and currency", async () => {
+			const w = writer(kit.adapter);
+			const customerId = await w.customer();
+			const withinInKes = await w.payment(customerId);
+			await w.refund(customerId, withinInKes, { amount: 600 });
+			await w.refund(customerId, withinInKes, { amount: 200, currency: "USD" });
+			const overInBoth = await w.payment(customerId);
+			await w.refund(customerId, overInBoth, { amount: 1_500 });
+			await w.refund(customerId, overInBoth, { amount: 200, currency: "USD" });
+
+			const findings = await findingsOf("I12_REFUNDS_WITHIN_CAPTURE");
+
+			expect(findings).toHaveLength(3);
+			expect(findings).toEqual(
+				expect.arrayContaining([
+					{
+						paymentIntentId: withinInKes,
+						currency: "USD",
+						refunded: 200,
+						captured: 0,
+					},
+				]),
+			);
+			expect(
+				findings.filter((evidence) => evidence.paymentIntentId === overInBoth),
+			).toEqual([
+				{
+					paymentIntentId: overInBoth,
+					currency: "KES",
+					refunded: 1_500,
+					captured: 1_000,
+				},
+				{
+					paymentIntentId: overInBoth,
+					currency: "USD",
+					refunded: 200,
+					captured: 0,
+				},
+			]);
+		});
+
+		test("counts a held x402 refund's liability postings only in the refund's currency", async () => {
+			const w = writer(kit.adapter);
+			const customerId = await w.customer();
+			const held = await w.payment(customerId);
+			await w.post([
+				debit(
+					LedgerAccount.PROVIDER_CLEARING,
+					1_000,
+					"KES",
+					"payment_intent",
+					held,
+				),
+				credit(LedgerAccount.REVENUE, 1_000, "KES", "payment_intent", held),
+			]);
+			await w.heldX402(customerId, held);
+			const refundId = await w.refund(customerId, held);
+			await w.post([
+				debit(
+					LedgerAccount.CREDITS_LIABILITY,
+					1_000,
+					"KES",
+					"refund",
+					refundId,
+				),
+				credit(
+					LedgerAccount.PROVIDER_CLEARING,
+					1_000,
+					"KES",
+					"refund",
+					refundId,
+				),
+			]);
+			await w.post([
+				debit(LedgerAccount.CREDITS_LIABILITY, 500, "USD", "refund", refundId),
+			]);
+
+			expect(await findingsOf("I9_REFUNDS_POSTED")).toEqual([]);
+		});
+
+		test("matches bad-debt relief to an invoice only in the invoice's currency", async () => {
+			const w = writer(kit.adapter);
+			const customerId = await w.customer();
+			const invoiceId = await w.invoice(customerId, {
+				vat_basis: "accrual",
+				status: InvoiceStatus.UNCOLLECTIBLE,
+				tax: 100,
+			});
+			await w.post([
+				credit(
+					LedgerAccount.VAT_PAYABLE,
+					100,
+					"KES",
+					"invoice_tax_point",
+					invoiceId,
+				),
+			]);
+			await w.post([
+				debit(
+					LedgerAccount.VAT_PAYABLE,
+					100,
+					"KES",
+					"vat_bad_debt_relief",
+					invoiceId,
+				),
+			]);
+			for (const [currency, amount] of [
+				["KES", 100],
+				["USD", 50],
+			] as const) {
+				await w.insert("vat_bad_debt_reliefs", {
+					invoice_id: invoiceId,
+					currency,
+					amount,
+					actor: "finance@example.com",
+					note: "written off",
+					idempotency_key: randomUUID(),
+					recorded_at: new Date(),
+				});
+			}
+
+			expect(await findingsOf("I24_VAT_CONSERVATION_ACCRUAL")).toEqual([]);
+		});
+
+		test("settles an invoice's receivable only with postings in the invoice's currency", async () => {
+			const w = writer(kit.adapter);
+			const customerId = await w.customer();
+			const invoiceId = await w.invoice(customerId, {
+				total: 1_000,
+				amount_due: 1_000,
+			});
+			await w.post([
+				debit(
+					LedgerAccount.CUSTOMER_RECEIVABLE,
+					1_000,
+					"KES",
+					"invoice",
+					invoiceId,
+				),
+			]);
+			const paymentId = await w.payment(customerId, {
+				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+				invoice_id: invoiceId,
+			});
+			await w.post([
+				credit(
+					LedgerAccount.CUSTOMER_RECEIVABLE,
+					1_000,
+					"USD",
+					"payment_intent",
+					paymentId,
+				),
+			]);
+
+			expect(await findingsOf("I17_INVOICE_RECEIVABLE_MATCHES")).toEqual([]);
+		});
+
 		test("reports a succeeded payment with no capture posting", async () => {
 			const posted = await succeededPayment(1_000);
 			await postCapture(posted.intentId, 1_000);
@@ -346,6 +515,7 @@ describe.skipIf(skip !== null)(
 					invariant: "I12_REFUNDS_WITHIN_CAPTURE",
 					evidence: {
 						paymentIntentId: stripPrefix(overdrawn.intentId),
+						currency: "KES",
 						refunded: 2_000,
 						captured: 1_000,
 					},

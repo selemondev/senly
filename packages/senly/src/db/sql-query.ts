@@ -1,3 +1,4 @@
+import { SenlyError } from "@senly/errors";
 import type { Dialect } from "@senly/schema/engine";
 import * as z from "zod";
 
@@ -25,6 +26,19 @@ export const sqlReadResultSchema = z.union([
 	z.object({ rows: sqlRowsSchema }),
 	z.tuple([sqlRowsSchema], z.unknown()),
 ]);
+
+const READ_STATEMENT_START = /^\s*(SELECT|WITH)\b/i;
+const WRITE_STATEMENT_TOKEN = /\b(INSERT|UPDATE|DELETE|MERGE|INTO|LOCK)\b|;/i;
+
+export const assertReadOnlyQuery = (query: SqlQuery): SqlQuery => {
+	const text = query.strings.join(" ");
+	if (!READ_STATEMENT_START.test(text) || WRITE_STATEMENT_TOKEN.test(text)) {
+		throw new SenlyError(
+			"selectRows runs one read-only SELECT or WITH statement and nothing else",
+		);
+	}
+	return query;
+};
 
 export class SqlQuery {
 	constructor(

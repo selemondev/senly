@@ -2,7 +2,7 @@ import { SenlyError } from "@senly/errors";
 import type { RawBuilder } from "kysely";
 import { sql } from "kysely";
 
-import type { SqlRow } from "@/core/db/sql-query";
+import { assertReadOnlyQuery, type SqlRow } from "@/core/db/sql-query";
 import type { DBAdapter, RequiredWhere } from "@/core/types/db/adapter";
 import type {
 	AdapterFactoryCreator,
@@ -606,7 +606,7 @@ export const kyselyAdapter = (
 				},
 
 				async selectRows(build) {
-					const { strings, values } = build("postgres");
+					const { strings, values } = assertReadOnlyQuery(build("postgres"));
 					const statement = sql.join<SqlRow>(
 						strings.flatMap((text, index) =>
 							index < values.length

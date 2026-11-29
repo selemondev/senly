@@ -185,7 +185,7 @@ const readVatReconciliationSnapshot = async (
 	]);
 	const reliefByInvoice = new Map<string, number>();
 	for (const relief of reliefs) {
-		const id = String(relief.invoice_id);
+		const id = `${String(relief.invoice_id)}\0${String(relief.currency)}`;
 		reliefByInvoice.set(
 			id,
 			(reliefByInvoice.get(id) ?? 0) + Number(relief.amount),
@@ -278,7 +278,8 @@ const readVatReconciliationSnapshot = async (
 		currency: String(row.currency),
 		finalizedAt: row.finalized_at ?? null,
 		vatBasis: row.vat_basis ?? null,
-		vatBadDebtRelief: reliefByInvoice.get(String(row.id)) ?? 0,
+		vatBadDebtRelief:
+			reliefByInvoice.get(`${String(row.id)}\0${String(row.currency)}`) ?? 0,
 	}));
 
 	return { ledgerLegs, invoices: invoiceRows };
@@ -399,6 +400,7 @@ const refundedX402Liability = async (
 	}
 	const totals = new Map<string, number>();
 	if (refunds.length === 0) return totals;
+	const { findAll: findLegs } = getAdapterOperations(adapter);
 	const sumBySource = async (
 		sourceType: string,
 		ids: readonly string[],
@@ -412,19 +414,14 @@ const refundedX402Liability = async (
 				addPrefix(sourceType === "refund" ? "refunds" : "payment_intents", id),
 			]),
 		)) {
-			for (const { key, sum } of await sumBy(
-				"ledger_entries",
-				"source_id",
-				"amount",
-				[
-					{ field: "source_type", value: sourceType },
-					{ field: "source_id", value: batch, operator: "in" },
-					{ field: "account", value: account },
-					{ field: "direction", value: direction },
-				],
-			)) {
-				const id = stripPrefix(String(key));
-				sums.set(id, (sums.get(id) ?? 0) + Number(sum));
+			for (const leg of await findLegs("ledger_entries", [
+				{ field: "source_type", value: sourceType },
+				{ field: "source_id", value: batch, operator: "in" },
+				{ field: "account", value: account },
+				{ field: "direction", value: direction },
+			])) {
+				const key = `${stripPrefix(String(leg.source_id))}\0${String(leg.currency)}`;
+				sums.set(key, (sums.get(key) ?? 0) + Number(leg.amount));
 			}
 		}
 		return sums;
@@ -456,7 +453,10 @@ const refundedX402Liability = async (
 		for (const intent of await findAll("payment_intents", [
 			{ field: "id", value: batch, operator: "in" },
 		])) {
-			intentAmounts.set(String(intent.id), Number(intent.amount));
+			intentAmounts.set(
+				`${String(intent.id)}\0${String(intent.currency)}`,
+				Number(intent.amount),
+			);
 		}
 	}
 	const byIntent = new Map<
@@ -464,24 +464,25 @@ const refundedX402Liability = async (
 		{ currency: string; amount: number; debited: number; cleared: number }
 	>();
 	for (const refund of refunds) {
-		const intentId = String(refund.payment_intent_id);
-		const id = String(refund.id);
-		const entry = byIntent.get(intentId) ?? {
-			currency: String(refund.currency),
+		const currency = String(refund.currency);
+		const intentKey = `${String(refund.payment_intent_id)}\0${currency}`;
+		const refundKey = `${String(refund.id)}\0${currency}`;
+		const entry = byIntent.get(intentKey) ?? {
+			currency,
 			amount: 0,
 			debited: 0,
 			cleared: 0,
 		};
 		entry.amount += Number(refund.amount);
-		entry.debited += liabilityDebits.get(id) ?? 0;
-		entry.cleared += clearingCredits.get(id) ?? 0;
-		byIntent.set(intentId, entry);
+		entry.debited += liabilityDebits.get(refundKey) ?? 0;
+		entry.cleared += clearingCredits.get(refundKey) ?? 0;
+		byIntent.set(intentKey, entry);
 	}
-	for (const [intentId, entry] of byIntent) {
+	for (const [intentKey, entry] of byIntent) {
 		const capturedExcess = Math.max(
 			0,
-			(capturedClearing.get(intentId) ?? 0) -
-				(intentAmounts.get(intentId) ?? 0),
+			(capturedClearing.get(intentKey) ?? 0) -
+				(intentAmounts.get(intentKey) ?? 0),
 		);
 		const returnedExcess = Math.max(
 			0,
@@ -871,11 +872,23 @@ const checkPaymentPostings = async (
 		}
 	}
 
-	const refunded = await sumBy("refunds", "payment_intent_id", "amount", [
+	const refunded = new Map<
+		string,
+		{ paymentIntentId: string; currency: string; sum: number }
+	>();
+	for (const refund of await getAdapterOperations(adapter).findAll("refunds", [
 		{ field: "status", value: RefundStatus.SUCCEEDED },
-	]);
-	for (let start = 0; start < refunded.length; start += PAYMENT_LOOKUP_BATCH) {
-		const batch = refunded.slice(start, start + PAYMENT_LOOKUP_BATCH);
+	])) {
+		const paymentIntentId = String(refund.payment_intent_id);
+		const currency = String(refund.currency);
+		const key = `${paymentIntentId}\0${currency}`;
+		const entry = refunded.get(key) ?? { paymentIntentId, currency, sum: 0 };
+		entry.sum += Number(refund.amount);
+		refunded.set(key, entry);
+	}
+	const groups = [...refunded.values()];
+	for (let start = 0; start < groups.length; start += PAYMENT_LOOKUP_BATCH) {
+		const batch = groups.slice(start, start + PAYMENT_LOOKUP_BATCH);
 		const payments = new Map(
 			(
 				await findMany(
@@ -883,7 +896,7 @@ const checkPaymentPostings = async (
 					[
 						{
 							field: "id",
-							value: batch.map(({ key }) => String(key)),
+							value: batch.map(({ paymentIntentId }) => paymentIntentId),
 							operator: "in",
 						},
 					],
@@ -891,22 +904,19 @@ const checkPaymentPostings = async (
 				)
 			).map((payment) => [payment.id, payment]),
 		);
-		for (const { key, sum } of batch) {
-			const payment = payments.get(String(key));
+		for (const { paymentIntentId, currency, sum } of batch) {
+			const payment = payments.get(paymentIntentId);
 			const captured =
-				payment?.status === PaymentIntentStatus.SUCCEEDED
+				payment?.status === PaymentIntentStatus.SUCCEEDED &&
+				payment.currency === currency
 					? Number(payment.amount)
 					: 0;
-			if (Number(sum) > captured) {
+			if (sum > captured) {
 				violations.push({
 					invariant: "I12_REFUNDS_WITHIN_CAPTURE",
 					severity: "CRITICAL",
 					detail: "a payment was refunded more than it captured",
-					evidence: {
-						paymentIntentId: String(key),
-						refunded: Number(sum),
-						captured,
-					},
+					evidence: { paymentIntentId, currency, refunded: sum, captured },
 				});
 			}
 		}
@@ -1054,20 +1064,18 @@ const receivableBySource = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	sourceType: string,
 ): Promise<Map<string, number>> => {
-	const { sumBy } = getAdapterOperations(adapter);
+	const { findAll } = getAdapterOperations(adapter);
 	const net = new Map<string, number>();
-	for (const direction of [LedgerDirection.DEBIT, LedgerDirection.CREDIT]) {
-		const sums = await sumBy("ledger_entries", "source_id", "amount", [
-			{ field: "account", value: LedgerAccount.CUSTOMER_RECEIVABLE },
-			{ field: "source_type", value: sourceType },
-			{ field: "direction", value: direction },
-		]);
-		for (const { key, sum } of sums) {
-			const id = String(key);
-			const signed =
-				direction === LedgerDirection.DEBIT ? Number(sum) : -Number(sum);
-			net.set(id, (net.get(id) ?? 0) + signed);
-		}
+	for (const leg of await findAll("ledger_entries", [
+		{ field: "account", value: LedgerAccount.CUSTOMER_RECEIVABLE },
+		{ field: "source_type", value: sourceType },
+	])) {
+		const key = `${String(leg.source_id)}\0${String(leg.currency)}`;
+		const signed =
+			leg.direction === LedgerDirection.DEBIT
+				? Number(leg.amount)
+				: -Number(leg.amount);
+		net.set(key, (net.get(key) ?? 0) + signed);
 	}
 	return net;
 };
@@ -1104,9 +1112,9 @@ const checkInvoiceReceivables = async (
 		adapter,
 		"vat_bad_debt_relief",
 	);
-	for (const [invoiceId, amount] of reliefReceivable) {
-		if (receivable.has(invoiceId)) {
-			receivable.set(invoiceId, (receivable.get(invoiceId) ?? 0) + amount);
+	for (const [key, amount] of reliefReceivable) {
+		if (receivable.has(key)) {
+			receivable.set(key, (receivable.get(key) ?? 0) + amount);
 		}
 	}
 	const addToInvoices = async (
@@ -1115,15 +1123,17 @@ const checkInvoiceReceivables = async (
 		ownerIdOf: (sourceId: string) => string,
 	) => {
 		const bySource = await receivableBySource(adapter, sourceType);
+		const sourceIdOf = (key: string) => key.slice(0, key.lastIndexOf("\0"));
 		const owners = await invoiceOwners(
 			adapter,
 			model,
-			[...bySource.keys()].map(ownerIdOf),
+			[...bySource.keys()].map((key) => ownerIdOf(sourceIdOf(key))),
 		);
-		for (const [sourceId, amount] of bySource) {
-			const invoiceId = owners.get(ownerIdOf(sourceId));
-			if (invoiceId && receivable.has(invoiceId)) {
-				receivable.set(invoiceId, (receivable.get(invoiceId) ?? 0) + amount);
+		for (const [key, amount] of bySource) {
+			const invoiceId = owners.get(ownerIdOf(sourceIdOf(key)));
+			const invoiceKey = `${invoiceId}\0${key.slice(key.lastIndexOf("\0") + 1)}`;
+			if (invoiceId && receivable.has(invoiceKey)) {
+				receivable.set(invoiceKey, (receivable.get(invoiceKey) ?? 0) + amount);
 			}
 		}
 	};
@@ -1141,9 +1151,11 @@ const checkInvoiceReceivables = async (
 
 	const { findMany } = getAdapterOperations(adapter);
 	const violations: Violation[] = [];
-	const invoiceIds = [...receivable.keys()].filter((id) =>
-		UUID_PATTERN.test(id),
-	);
+	const invoiceIds = [
+		...new Set(
+			[...receivable.keys()].map((key) => key.slice(0, key.lastIndexOf("\0"))),
+		),
+	].filter((id) => UUID_PATTERN.test(id));
 	for (
 		let start = 0;
 		start < invoiceIds.length;
@@ -1163,7 +1175,9 @@ const checkInvoiceReceivables = async (
 			{ limit: batch.length },
 		);
 		for (const invoice of invoices) {
-			const remaining = receivable.get(String(invoice.id)) ?? 0;
+			const remaining =
+				receivable.get(`${String(invoice.id)}\0${String(invoice.currency)}`) ??
+				0;
 			const amountDue = Number(invoice.amount_due);
 			if (remaining < 0 || (amountDue === 0) !== (remaining === 0)) {
 				violations.push({
