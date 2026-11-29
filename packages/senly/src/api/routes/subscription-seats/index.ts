@@ -197,30 +197,6 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						"A retry with the same Idempotency-Key and body returns the first response; " +
 						"the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["external_seat_id"],
-									properties: {
-										external_seat_id: {
-											type: "string",
-											maxLength: 255,
-											description:
-												"Your identifier for the seat holder (user id, email, etc.)",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Seat assigned successfully",

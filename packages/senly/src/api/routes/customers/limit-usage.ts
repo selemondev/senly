@@ -17,7 +17,6 @@ import type {
 import {
 	limitUsageChangeRequestSchema,
 	limitUsageParamsSchema,
-	MAX_ENTITLEMENT_LIMIT,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -85,45 +84,6 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 							description: "The customer's identifier",
 						},
 					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["key", "idempotency_key"],
-									properties: {
-										key: {
-											type: "string",
-											maxLength: 255,
-											example: "seats",
-											description:
-												"The limit key, in lowercase letters, digits, hyphens and underscores.",
-										},
-										add: {
-											type: "integer",
-											example: 1,
-											description:
-												"The amount to add to the count. Send exactly one of add and set.",
-										},
-										set: {
-											type: "integer",
-											minimum: 0,
-											maximum: MAX_ENTITLEMENT_LIMIT,
-											example: 4,
-											description:
-												"The count to store. Send exactly one of add and set.",
-										},
-										idempotency_key: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-											example: "seat-added-7f3a",
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Count changed, or the change was already applied",

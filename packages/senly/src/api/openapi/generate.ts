@@ -290,8 +290,9 @@ const QUERY_PARAMETER_DESCRIPTIONS = new Map([
 
 const parameterSchemaDocs = z.object({
 	description: z.string().optional().catch(undefined),
-	pattern: z.string().optional().catch(undefined),
 });
+
+const patternDocs = z.object({ pattern: z.string() });
 
 type OpenApiParameter = {
 	name: string;
@@ -307,17 +308,16 @@ const toParameter = (
 	required: boolean,
 	schema: JsonRecord = { type: "string" },
 ): OpenApiParameter => {
-	const { description, pattern } = parameterSchemaDocs.parse(schema);
+	const { description } = parameterSchemaDocs.parse(schema);
 	const { description: _description, ...parameterSchema } = schema;
 	const text =
 		description ??
 		(location === "query" ? QUERY_PARAMETER_DESCRIPTIONS.get(name) : undefined);
-	const example = pattern === undefined ? undefined : publicIdExample(pattern);
 	const parameter: OpenApiParameter = {
 		name,
 		in: location,
 		required,
-		schema: example ? { example, ...parameterSchema } : parameterSchema,
+		schema: parameterSchema,
 	};
 	if (text !== undefined) {
 		parameter.description = text;
@@ -533,6 +533,14 @@ const toJsonSchema = (
 		cycles: "ref",
 		reused: "inline",
 		override: ({ zodSchema, jsonSchema }) => {
+			const docs = patternDocs.safeParse(jsonSchema);
+			if (io === "input" && docs.success && jsonSchema.example === undefined) {
+				const example = publicIdExample(docs.data.pattern);
+				if (example) {
+					jsonSchema.example = example;
+				}
+			}
+
 			const def = zodSchema._zod.def;
 			if (def.type !== "default" && def.type !== "prefault") {
 				return;
@@ -597,6 +605,7 @@ const buildPathParamSchemas = (
 const resolveComponent = (
 	version: ApiVersion,
 	componentName: string,
+	requestComponents: Set<string>,
 ): Record<string, unknown> | null => {
 	const schemaName = getSchemaNameForComponent(componentName);
 	if (!schemaName) {
@@ -610,7 +619,10 @@ const resolveComponent = (
 
 	const converted = toJsonSchema(
 		schema,
-		REQUEST_SCHEMA_PATTERN.test(schemaName) ? "input" : "output",
+		REQUEST_SCHEMA_PATTERN.test(schemaName) ||
+			requestComponents.has(componentName)
+			? "input"
+			: "output",
 	);
 	if (!converted) {
 		return null;
@@ -625,10 +637,6 @@ const componentNameFromRef = (ref: string): string | null =>
 		: null;
 
 const componentNameForRequestSchema = (schemaName: string): string | null => {
-	if (!REQUEST_SCHEMA_PATTERN.test(schemaName)) {
-		return null;
-	}
-
 	const componentName = toPascalCase(schemaName.replace(/Schema$/, ""));
 	return getSchemaNameForComponent(componentName) === schemaName
 		? componentName
@@ -638,6 +646,7 @@ const componentNameForRequestSchema = (schemaName: string): string | null => {
 const buildRequestBody = (
 	version: ApiVersion,
 	endpoint: DocumentedEndpoint,
+	requestComponents: Set<string>,
 ): JsonRecord | null => {
 	const schemaName = endpoint.bodySchemaName;
 	let schema: z.ZodType | null = null;
@@ -656,6 +665,10 @@ const buildRequestBody = (
 		return null;
 	}
 
+	if (componentName) {
+		requestComponents.add(componentName);
+	}
+
 	const converted = componentName
 		? { $ref: `${COMPONENT_REF_PREFIX}${componentName}` }
 		: toJsonSchema(schema, "input");
@@ -668,7 +681,13 @@ const buildRequestBody = (
 		requestBody.required = true;
 	}
 
-	requestBody.content = { [JSON_MEDIA_TYPE]: { schema: converted } };
+	const example = endpoint.openapi.requestBodyExample;
+	requestBody.content = {
+		[JSON_MEDIA_TYPE]:
+			example === undefined
+				? { schema: converted }
+				: { schema: converted, example: structuredClone(example) },
+	};
 	return requestBody;
 };
 
@@ -774,6 +793,7 @@ const buildResponses = (
 const buildComponentSchemas = (
 	version: ApiVersion,
 	paths: Record<string, unknown>,
+	requestComponents: Set<string>,
 ): Record<string, unknown> => {
 	const seeds = new Set<string>();
 	collectRefs(paths, seeds);
@@ -796,7 +816,11 @@ const buildComponentSchemas = (
 		}
 
 		visited.add(componentName);
-		const component = resolveComponent(version, componentName);
+		const component = resolveComponent(
+			version,
+			componentName,
+			requestComponents,
+		);
 		if (!component) {
 			continue;
 		}
@@ -919,6 +943,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 	const paths: Record<string, JsonRecord> = {};
 	const operationIds: Record<string, string> = {};
 	const tagNames = new Set<string>();
+	const requestComponents = new Set<string>();
 
 	for (const [key, value] of Object.entries(endpoints)) {
 		const endpoint = readEndpoint(key, value);
@@ -930,7 +955,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 		const pathItem = paths[template] ?? {};
 		paths[template] = pathItem;
 
-		const requestBody = buildRequestBody(version, endpoint);
+		const requestBody = buildRequestBody(version, endpoint, requestComponents);
 		const querySchema = endpoint.querySchemaName
 			? // SAFETY: `querySchemaName` comes from `getSchemaNameForValue`; better-call's metadata widens it to `string`.
 				readVersionedSchema(
@@ -990,10 +1015,10 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 				operation.parameters = structuredClone(parameters);
 			}
 
-			if (isRecord(endpoint.openapi.requestBody)) {
-				operation.requestBody = structuredClone(endpoint.openapi.requestBody);
-			} else if (requestBody && !BODYLESS_METHODS[method]) {
+			if (requestBody && !BODYLESS_METHODS[method]) {
 				operation.requestBody = structuredClone(requestBody);
+			} else if (isRecord(endpoint.openapi.requestBody)) {
+				operation.requestBody = structuredClone(endpoint.openapi.requestBody);
 			}
 
 			const takesBody = requestBody !== null && !BODYLESS_METHODS[method];
@@ -1048,7 +1073,9 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 			.sort((left, right) => left.localeCompare(right))
 			.map((name) => ({ name })),
 		paths: sortedPaths,
-		components: { schemas: buildComponentSchemas(version, sortedPaths) },
+		components: {
+			schemas: buildComponentSchemas(version, sortedPaths, requestComponents),
+		},
 	};
 
 	assertNoDanglingRefs(document);

@@ -392,61 +392,6 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 						"Create price tiers for a TIERED or VOLUME pricing model price. " +
 						"Tiers must be provided in ascending order by up_to, with exactly one tier having up_to as null and that tier must be last. " +
 						"Fails if tiers already exist; use PUT to replace existing tiers.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["tiers"],
-									properties: {
-										tiers: {
-											type: "array",
-											minItems: 1,
-											maxItems: 50,
-											items: {
-												type: "object",
-												required: ["up_to", "unit_amount"],
-												properties: {
-													up_to: {
-														type: "integer",
-														nullable: true,
-														maximum: 2147483647,
-													},
-													unit_amount: {
-														type: "integer",
-														minimum: 0,
-													},
-													flat_amount: {
-														type: "integer",
-														minimum: 0,
-														default: 0,
-													},
-													currency_options: {
-														type: "object",
-														additionalProperties: {
-															type: "object",
-															required: ["unit_amount"],
-															properties: {
-																unit_amount: {
-																	type: "integer",
-																	minimum: 0,
-																},
-																flat_amount: {
-																	type: "integer",
-																	minimum: 0,
-																	default: 0,
-																},
-															},
-														},
-													},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Price tiers created successfully",
@@ -631,61 +576,6 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 						"Replace all price tiers for a TIERED or VOLUME pricing model price. " +
 						"This atomically deletes all existing tiers and creates the new set. " +
 						"Tiers must be provided in ascending order by up_to, with exactly one tier having up_to as null and that tier must be last.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["tiers"],
-									properties: {
-										tiers: {
-											type: "array",
-											minItems: 1,
-											maxItems: 50,
-											items: {
-												type: "object",
-												required: ["up_to", "unit_amount"],
-												properties: {
-													up_to: {
-														type: "integer",
-														nullable: true,
-														maximum: 2147483647,
-													},
-													unit_amount: {
-														type: "integer",
-														minimum: 0,
-													},
-													flat_amount: {
-														type: "integer",
-														minimum: 0,
-														default: 0,
-													},
-													currency_options: {
-														type: "object",
-														additionalProperties: {
-															type: "object",
-															required: ["unit_amount"],
-															properties: {
-																unit_amount: {
-																	type: "integer",
-																	minimum: 0,
-																},
-																flat_amount: {
-																	type: "integer",
-																	minimum: 0,
-																	default: 0,
-																},
-															},
-														},
-													},
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Price tiers replaced successfully",

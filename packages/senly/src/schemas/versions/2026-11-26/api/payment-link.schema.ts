@@ -16,19 +16,77 @@ const RedirectPathSchema = z
 	);
 
 export const paymentLinkCreateRequestSchema = z.object({
-	line_items: z.array(checkoutSessionLineItemCreateRequestSchema).min(1),
-	currency: publishedCurrencySchema.optional(),
-	success_url: RedirectPathSchema,
-	cancel_url: RedirectPathSchema,
+	line_items: z
+		.array(
+			checkoutSessionLineItemCreateRequestSchema.extend({
+				price_id:
+					checkoutSessionLineItemCreateRequestSchema.shape.price_id.describe(
+						"Active price the link sells.",
+					),
+			}),
+		)
+		.min(1),
+	currency: publishedCurrencySchema
+		.optional()
+		.describe(
+			"Optional currency for the link. Defaults to the first price's currency.",
+		),
+	success_url: RedirectPathSchema.meta({
+		example: "/checkout/success",
+	}).describe(
+		"App-relative path each opened session redirects to after payment.",
+	),
+	cancel_url: RedirectPathSchema.meta({
+		example: "/checkout/cancel",
+	}).describe("App-relative path each opened session redirects to on cancel."),
 	checkout: z.object({
 		base_url: z.url(),
-		path: z.string().min(1).optional(),
-		link_path: z.string().min(1).optional(),
+		path: z
+			.string()
+			.min(1)
+			.optional()
+			.describe(
+				"Route of the checkout page each opened session uses. Defaults to '/checkout'.",
+			),
+		link_path: z
+			.string()
+			.min(1)
+			.optional()
+			.describe("Route of the page that sells the link. Defaults to '/buy'."),
 	}),
-	allow_promotion_codes: z.boolean().optional(),
-	trial_period_days: z.number().int().min(1).max(730).optional(),
-	purchase_limit: z.number().int().min(1).max(1_000_000).optional(),
-	ends_at: z.number().int().min(0).max(253_402_300_799).optional(),
+	allow_promotion_codes: z
+		.boolean()
+		.optional()
+		.describe(
+			"Lets visitors enter a discount code on each opened session. Defaults to false.",
+		),
+	trial_period_days: z
+		.number()
+		.int()
+		.min(1)
+		.max(730)
+		.optional()
+		.describe(
+			"Free trial days on subscriptions the link starts. SUBSCRIPTION links only.",
+		),
+	purchase_limit: z
+		.number()
+		.int()
+		.min(1)
+		.max(1_000_000)
+		.optional()
+		.describe(
+			"Places the link sells. A session that is complete, or open and unexpired, holds one place. A link with every place held refuses new sessions with 409 PAYMENT_LINK_SOLD_OUT.",
+		),
+	ends_at: z
+		.number()
+		.int()
+		.min(0)
+		.max(253_402_300_799)
+		.optional()
+		.describe(
+			"Unix seconds after which the link refuses new sessions with 409 PAYMENT_LINK_ENDED. Must be in the future.",
+		),
 	test_clock_id: publicIdSchema("clock").optional(),
 	metadata: metadataSchema.optional(),
 });
@@ -66,8 +124,14 @@ export const paymentLinkListRequestSchema = z.object({
 });
 
 export const paymentLinkVisitRequestSchema = z.object({
-	email: z.email().max(255),
-	name: z.string().trim().min(1).max(255).optional(),
+	email: z.email().max(255).describe("Visitor's email address."),
+	name: z
+		.string()
+		.trim()
+		.min(1)
+		.max(255)
+		.optional()
+		.describe("Visitor's name, saved on a new customer."),
 });
 
 export const paymentLinkResponseSchema = z.object({

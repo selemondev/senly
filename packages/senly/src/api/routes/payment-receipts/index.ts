@@ -632,30 +632,9 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 					description:
 						"Credit an unmatched paybill receipt to a customer's balance. With apply_to_invoice, the balance then pays that invoice in full or in part. Sending the same request again returns the credited receipt and credits nothing twice.",
 					parameters: [receiptIdParameter],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										customer: {
-											type: "string",
-											description: "Customer whose balance receives the money",
-										},
-										apply_to_invoice: {
-											type: "string",
-											description:
-												"OPEN or UNCOLLECTIBLE invoice of that customer that the balance pays",
-										},
-									},
-									required: ["customer"],
-								},
-								example: {
-									customer: "cus_01923f3a-7c2e-7000-8000-000000000001",
-									apply_to_invoice: "in_01923f3a-7c2e-7000-8000-000000000042",
-								},
-							},
-						},
+					requestBodyExample: {
+						customer: "cus_01923f3a-7c2e-7000-8000-000000000001",
+						apply_to_invoice: "in_01923f3a-7c2e-7000-8000-000000000042",
 					},
 					responses: {
 						"200": {
@@ -855,71 +834,11 @@ export const resolvePaymentReceipt = (rateLimiter: RateLimiters) =>
 					description:
 						"Resolve an UNMATCHED or NEEDS_REVIEW payment receipt by applying it to an attempt, crediting a customer balance, or ignoring it. Requires an Idempotency-Key header. A retry with the same key and body returns the first response with no second effect. A resolution that sets override_screening, confirm_competing_hints or transfer_predates_attempt, applies or credits a receipt a buyer reported, applies the receipt to an attempt whose buyer reported a transaction, or whose asset amount is at or above the asset's high_value_from, answers 202 with a pending operator approval and changes nothing until POST /operator_approvals/:id/approve runs it.",
 					parameters: [receiptIdParameter],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										actor: {
-											type: "string",
-											minLength: 3,
-											maxLength: 64,
-											description:
-												"Operator identifier (3-64 characters, cannot start with 'studio:')",
-										},
-										action: {
-											type: "string",
-											enum: ["apply_to_attempt", "credit_customer", "ignore"],
-											description: "Resolution action to apply",
-										},
-										note: {
-											type: "string",
-											minLength: 1,
-											maxLength: 1000,
-											description: "Required operator audit note",
-										},
-										payment_attempt: {
-											type: "string",
-											description:
-												"Target payment attempt ID (required when action is apply_to_attempt)",
-										},
-										customer: {
-											type: "string",
-											description:
-												"Target customer ID (required when action is credit_customer)",
-										},
-										apply_to_invoice: {
-											type: "string",
-											description:
-												"Optional OPEN or UNCOLLECTIBLE invoice of that customer when action is credit_customer",
-										},
-										override_screening: {
-											type: "boolean",
-											description:
-												"Required to resolve a receipt that failed screening",
-										},
-										confirm_competing_hints: {
-											type: "boolean",
-											description:
-												"Required when two or more payment attempts hint at this receipt",
-										},
-										transfer_predates_attempt: {
-											type: "boolean",
-											description:
-												"Required when applying a transfer that occurred before the target attempt was created",
-										},
-									},
-									required: ["actor", "action", "note"],
-								},
-								example: {
-									actor: "ops@example.com",
-									action: "apply_to_attempt",
-									note: "Exchange deducted transfer fee; hold partial transfer and await remainder",
-									payment_attempt: "pat_01923f3a-7c2e-7000-8000-000000000072",
-								},
-							},
-						},
+					requestBodyExample: {
+						actor: "ops@example.com",
+						action: "apply_to_attempt",
+						note: "Exchange deducted transfer fee; hold partial transfer and await remainder",
+						payment_attempt: "pat_01923f3a-7c2e-7000-8000-000000000072",
 					},
 					responses: {
 						"200": {
@@ -1265,39 +1184,10 @@ export const reassignPaymentReceiptCredit = (rateLimiter: RateLimiters) =>
 					description:
 						"Move a settled balance-funded receipt credit from its current customer to another customer, posting a resolution correction refund and new allocation so reconciliation reports zero difference. Requires an Idempotency-Key header.",
 					parameters: [receiptIdParameter],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										actor: {
-											type: "string",
-											minLength: 3,
-											maxLength: 64,
-											description:
-												"Operator identifier (3-64 characters, cannot start with 'studio:')",
-										},
-										note: {
-											type: "string",
-											minLength: 1,
-											maxLength: 1000,
-											description: "Required operator audit note",
-										},
-										customer: {
-											type: "string",
-											description: "Target customer ID receiving the credit",
-										},
-									},
-									required: ["actor", "note", "customer"],
-								},
-								example: {
-									actor: "ops@example.com",
-									note: "Credited wrong customer account reference",
-									customer: "cus_01923f3a-7c2e-7000-8000-000000000002",
-								},
-							},
-						},
+					requestBodyExample: {
+						actor: "ops@example.com",
+						note: "Credited wrong customer account reference",
+						customer: "cus_01923f3a-7c2e-7000-8000-000000000002",
 					},
 					responses: {
 						"200": {

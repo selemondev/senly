@@ -77,13 +77,6 @@ const createReportingEndpointPair = (spec: ReportingEndpointSpec) => {
 		summary: `Set ${spec.label} reporting value`,
 		tags: [spec.tag],
 		description: `Set or replace the reporting value attached to a ${spec.label}. Reporting values are informational and never alter totals, balances, ledger entries or webhook amounts.`,
-		requestBody: {
-			content: {
-				"application/json": {
-					schema: reportingValueOpenApiSchema,
-				},
-			},
-		},
 		responses: {
 			"200": {
 				description: "Reporting value saved",

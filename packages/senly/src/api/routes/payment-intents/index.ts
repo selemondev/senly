@@ -710,71 +710,15 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						"The payment intent starts in REQUIRES_CONFIRMATION status and must be " +
 						"confirmed via POST /payment_intents/:id/confirm to trigger the STK push.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["amount", "currency", "customer_id"],
-									properties: {
-										amount: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Amount in the smallest currency unit (e.g. cents). Must be positive.",
-										},
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-											description: "Three-letter ISO currency code.",
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description:
-												"Kenyan phone number in E.164 format (e.g. +254712345678)",
-										},
-										customer_id: publicIdOpenApi("cus", {
-											description: "ID of the customer making this payment",
-										}),
-										provider: {
-											type: "string",
-											enum: ["DARAJA"],
-											default: "DARAJA",
-											description: "Mobile money provider to use",
-										},
-										description: {
-											type: "string",
-											description:
-												"Arbitrary description for this payment intent",
-										},
-										subscription_id: publicIdOpenApi("sub", {
-											description:
-												"ID of the subscription this payment is for, if applicable",
-										}),
-										invoice_id: publicIdOpenApi("in", {
-											description:
-												"ID of the invoice this payment is for, if applicable",
-										}),
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-											description: "Arbitrary key-value pairs",
-										},
-									},
-								},
-								example: {
-									amount: 250000,
-									currency: PUBLISHED_CURRENCY,
-									phone_number: "+254712345678",
-									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-									provider: "DARAJA",
-									description: "Growth plan for August",
-									metadata: {
-										order_id: "ord_8842",
-									},
-								},
-							},
+					requestBodyExample: {
+						amount: 250000,
+						currency: PUBLISHED_CURRENCY,
+						phone_number: "+254712345678",
+						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+						provider: "DARAJA",
+						description: "Growth plan for August",
+						metadata: {
+							order_id: "ord_8842",
 						},
 					},
 					responses: {
@@ -1234,42 +1178,9 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 						"Update a payment intent. Only payment intents with status " +
 						"REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED can be updated. " +
 						"Once processing begins or the payment intent reaches a terminal state, it is immutable.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										amount: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Updated amount in the smallest currency unit. Must be positive.",
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description:
-												"Updated Kenyan phone number in E.164 format",
-										},
-										description: {
-											type: "string",
-											description: "Updated description",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-											description:
-												"Updated metadata. This replaces the entire metadata object.",
-										},
-									},
-								},
-								example: {
-									amount: 300000,
-									description: "Growth plan for August (revised)",
-								},
-							},
-						},
+					requestBodyExample: {
+						amount: 300000,
+						description: "Growth plan for August (revised)",
 					},
 					responses: {
 						"200": {
@@ -1667,63 +1578,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						"The payment intent must be in REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED status. " +
 						"After confirmation, the status transitions to PROCESSING and `next_action` describes the payer's next step.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										payment_method: {
-											description:
-												"Payment method to confirm with (mobile_money, stablecoin, or saved pm_... id).",
-											oneOf: [
-												{
-													type: "object",
-													required: ["type", "network"],
-													properties: {
-														type: { type: "string", enum: ["mobile_money"] },
-														network: { type: "string" },
-														phone: {
-															type: "string",
-															description:
-																"Payer's phone number for an approval prompt. Leave it out to get pay_with_reference instructions instead, where the network supports them.",
-														},
-													},
-												},
-												{
-													type: "object",
-													required: ["type", "network", "asset"],
-													properties: {
-														type: { type: "string", enum: ["stablecoin"] },
-														network: { type: "string" },
-														asset: { type: "string" },
-													},
-												},
-												{
-													type: "object",
-													required: ["id"],
-													properties: {
-														id: publicIdOpenApi("pm"),
-													},
-												},
-											],
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description:
-												"Optional phone number override for this confirmation.",
-										},
-									},
-								},
-								example: {
-									payment_method: {
-										type: "mobile_money",
-										network: "mpesa",
-										phone: "+254712345678",
-									},
-								},
-							},
+					requestBodyExample: {
+						payment_method: {
+							type: "mobile_money",
+							network: "mpesa",
+							phone: "+254712345678",
 						},
 					},
 					responses: {
@@ -2152,24 +2011,8 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 						"Payment intents that have already SUCCEEDED or been CANCELED cannot be canceled. " +
 						"Canceling a PROCESSING payment intent is best-effort: The mobile money " +
 						"provider may still complete the transaction.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										cancellation_reason: {
-											type: "string",
-											description:
-												"Optional reason for cancellation, stored in metadata for auditing",
-										},
-									},
-								},
-								example: {
-									cancellation_reason: "requested_by_customer",
-								},
-							},
-						},
+					requestBodyExample: {
+						cancellation_reason: "requested_by_customer",
 					},
 					responses: {
 						"200": {
@@ -2415,55 +2258,10 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						"second approval Senly records a SUCCEEDED refund with reason " +
 						"TRANSFER_MISSING whose provider_reference is the receipt id, once " +
 						"per receipt.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["actor"],
-									properties: {
-										actor: {
-											type: "string",
-											minLength: 3,
-											maxLength: 64,
-											description:
-												"The operator recording the reversal. Cannot start with studio:.",
-										},
-										amount: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Amount reversed, in minor units. Defaults to the payment's remaining refundable amount.",
-										},
-										provider_reference: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-											description:
-												"The M-PESA receipt number of the reversal. Required except on chain networks, where the missing receipt is the reference.",
-										},
-										reversed_at: {
-											type: "integer",
-											minimum: 0,
-											description:
-												"When Safaricom reversed the payment, in epoch seconds. Defaults to the time of the request.",
-										},
-										note: {
-											type: "string",
-											minLength: 1,
-											maxLength: 1000,
-											description:
-												"Why the reversal is recorded. Required on chain networks; kept on the audit log.",
-										},
-									},
-								},
-								example: {
-									actor: "ops-wanjiku",
-									provider_reference: "TJK4H7X2PQ",
-									reversed_at: 1756293600,
-								},
-							},
-						},
+					requestBodyExample: {
+						actor: "ops-wanjiku",
+						provider_reference: "TJK4H7X2PQ",
+						reversed_at: 1756293600,
 					},
 					responses: {
 						"200": {

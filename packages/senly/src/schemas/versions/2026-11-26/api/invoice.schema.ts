@@ -50,23 +50,47 @@ export const invoiceRetrieveRequestSchema = z.object({
 
 export const invoiceCreateRequestSchema = z
 	.object({
-		customer_id: CustomerIdSchema,
-		currency: publishedCurrencySchema,
-		subscription_id: SubscriptionIdSchema.optional(),
+		customer_id: CustomerIdSchema.describe("The customer this invoice is for."),
+		currency: publishedCurrencySchema.describe(
+			"Three-letter ISO currency code.",
+		),
+		subscription_id: SubscriptionIdSchema.optional().describe(
+			"Optional subscription this invoice is associated with.",
+		),
 		collection_method: CollectionMethodSchema.default(
 			CollectionMethod.CHARGE_AUTOMATICALLY,
 		),
-		days_until_due: z.number().int().positive().optional(),
+		days_until_due: z
+			.number()
+			.int()
+			.positive()
+			.optional()
+			.describe("Required when collection_method is SEND_INVOICE."),
 		description: z.string().optional(),
-		partial_payments: PartialPaymentsSchema.optional(),
+		partial_payments: PartialPaymentsSchema.optional().describe(
+			"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
+		),
 		metadata: MetadataSchema.optional(),
 		lines: z
 			.array(invoiceLineCreateSchema)
 			.min(1)
 			.max(INVOICE_CREATE_LINES_LIMIT)
-			.optional(),
-		finalize: z.boolean().optional(),
-		send: z.boolean().optional(),
+			.optional()
+			.describe(
+				"Line items to add to the invoice. Each line takes the invoice currency; a line or price in another currency returns 400 CURRENCY_MISMATCH.",
+			),
+		finalize: z
+			.boolean()
+			.optional()
+			.describe(
+				"Finalize the invoice after its lines are added. The invoice is OPEN, or PAID when the customer balance covers it.",
+			),
+		send: z
+			.boolean()
+			.optional()
+			.describe(
+				"Email the finalized invoice to the customer with a payment link, as POST /invoices/:id/send does, and send the invoice.sent event once the email is queued. Requires finalize: true. When the email cannot be queued, the invoice stays created and finalized and the request returns 503; a retry with the same Idempotency-Key sends it once.",
+			),
 	})
 	.refine(
 		(data) =>
@@ -87,8 +111,17 @@ export const invoiceUpdateRequestSchema = z
 		description: z.string().optional(),
 		collection_method: CollectionMethodSchema.optional(),
 		days_until_due: z.number().int().positive().optional(),
-		auto_advance: z.boolean().optional(),
-		partial_payments: PartialPaymentsSchema.nullable().optional(),
+		auto_advance: z
+			.boolean()
+			.optional()
+			.describe(
+				"Whether to auto-finalize and auto-charge, and send due-date reminders.",
+			),
+		partial_payments: PartialPaymentsSchema.nullable()
+			.optional()
+			.describe(
+				"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
+			),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
@@ -105,12 +138,24 @@ export const invoiceUpdateRequestSchema = z
 	);
 
 export const invoiceFinalizeRequestSchema = z.object({
-	auto_advance: z.boolean().optional(),
+	auto_advance: z
+		.boolean()
+		.optional()
+		.describe(
+			"Whether to auto-charge the invoice after finalizing, and send due-date reminders.",
+		),
 });
 
 export const invoicePayRequestSchema = z.object({
-	payment_method_id: PaymentMethodIdSchema.optional(),
-	amount: z.number().optional(),
+	payment_method_id: PaymentMethodIdSchema.optional().describe(
+		"Override the default payment method for this payment attempt.",
+	),
+	amount: z
+		.number()
+		.optional()
+		.describe(
+			"Amount to charge in minor units, in whole shillings. Defaults to amount_due. A smaller amount pays an instalment and leaves the invoice OPEN with the rest due.",
+		),
 });
 
 export const invoiceVatBadDebtReliefRequestSchema = z.object({

@@ -58,30 +58,106 @@ export const discountCurrencyOptionsResponseSchema = z.partialRecord(
 
 export const discountCreateRequestSchema = z
 	.object({
-		code: z.string().min(1).max(50),
-		name: z.string().max(255).optional(),
-		description: z.string().optional(),
-		type: DiscountTypeSchema.optional(),
-		percent_off: PercentOffSchema.optional(),
-		amount_off: PositiveAmountSchema.optional(),
-		currency: publishedCurrencySchema.optional(),
-		minimum_amount: NonNegativeAmountSchema.default(0),
-		maximum_discount_amount: NonNegativeAmountSchema.default(0),
-		currency_options: discountCurrencyOptionsSchema.optional(),
-		max_uses: ColumnIntegerSchema.positive().optional(),
-		max_uses_per_customer: ColumnIntegerSchema.positive().default(1),
-		duration: DiscountDurationSchema.default(DiscountDuration.ONCE),
-		duration_in_months: ColumnIntegerSchema.positive().optional(),
-		starts_at: TimestampSchema.optional(),
-		expires_at: TimestampSchema.optional(),
-		applies_to_all_products: z.boolean().default(false),
-		applies_to_all_prices: z.boolean().default(false),
-		applies_to_all_customers: z.boolean().default(true),
-		first_time_customer_only: z.boolean().default(false),
-		product_ids: z.array(ProductIdSchema).optional(),
-		price_ids: z.array(PriceIdSchema).optional(),
-		customer_ids: z.array(CustomerIdSchema).optional(),
-		metadata: MetadataSchema.optional(),
+		code: z
+			.string()
+			.min(1)
+			.max(50)
+			.describe("Unique code customers can enter to apply this discount."),
+		name: z
+			.string()
+			.max(255)
+			.optional()
+			.describe("Human-readable name for the discount."),
+		description: z
+			.string()
+			.optional()
+			.describe("Optional description of the discount."),
+		type: DiscountTypeSchema.optional().describe(
+			"Optional discount type matching percent_off (PERCENTAGE) or amount_off (FIXED_AMOUNT).",
+		),
+		percent_off: PercentOffSchema.optional().describe(
+			"Percentage off from 0.01 to 100 with at most two decimals. Mutually exclusive with amount_off.",
+		),
+		amount_off: PositiveAmountSchema.optional().describe(
+			"Fixed amount off in the smallest currency unit. Requires currency. Mutually exclusive with percent_off.",
+		),
+		currency: publishedCurrencySchema
+			.optional()
+			.describe(
+				"Three-letter ISO currency code. Required when amount_off, minimum_amount > 0, or maximum_discount_amount > 0 is set.",
+			),
+		minimum_amount: NonNegativeAmountSchema.default(0).describe(
+			"Minimum order amount (in smallest currency unit) required to apply this discount.",
+		),
+		maximum_discount_amount: NonNegativeAmountSchema.default(0).describe(
+			"Maximum discount amount (in smallest currency unit). 0 means no limit. Useful for capping percentage discounts.",
+		),
+		currency_options: discountCurrencyOptionsSchema
+			.optional()
+			.describe(
+				"Per-currency discount amounts and thresholds keyed by ISO currency code.",
+			),
+		max_uses: ColumnIntegerSchema.positive()
+			.optional()
+			.describe(
+				"Maximum total number of times this discount can be redeemed across all customers.",
+			),
+		max_uses_per_customer: ColumnIntegerSchema.positive()
+			.default(1)
+			.describe(
+				"Maximum number of times a single customer can redeem this discount.",
+			),
+		duration: DiscountDurationSchema.default(DiscountDuration.ONCE).describe(
+			"How long the discount applies. ONCE for a single invoice, REPEATING for a set number of months, FOREVER for all future invoices.",
+		),
+		duration_in_months: ColumnIntegerSchema.positive()
+			.optional()
+			.describe(
+				"Number of months the discount applies. Required when duration is REPEATING.",
+			),
+		starts_at: TimestampSchema.optional().describe(
+			"Unix timestamp when the discount becomes valid.",
+		),
+		expires_at: TimestampSchema.optional().describe(
+			"Unix timestamp when the discount expires. Must be after starts_at.",
+		),
+		applies_to_all_products: z
+			.boolean()
+			.default(false)
+			.describe("If true, the discount applies to all products."),
+		applies_to_all_prices: z
+			.boolean()
+			.default(false)
+			.describe("If true, the discount applies to all prices."),
+		applies_to_all_customers: z
+			.boolean()
+			.default(true)
+			.describe("If true, any customer can use the discount."),
+		first_time_customer_only: z
+			.boolean()
+			.default(false)
+			.describe(
+				"If true, only customers with no successful payment and no paid invoice above 0 can use this discount.",
+			),
+		product_ids: z
+			.array(ProductIdSchema)
+			.optional()
+			.describe(
+				"List of product IDs this discount applies to. Ignored if applies_to_all_products is true.",
+			),
+		price_ids: z
+			.array(PriceIdSchema)
+			.optional()
+			.describe(
+				"List of price IDs this discount applies to. Ignored if applies_to_all_prices is true.",
+			),
+		customer_ids: z
+			.array(CustomerIdSchema)
+			.optional()
+			.describe(
+				"List of customer IDs allowed to use this discount. Ignored if applies_to_all_customers is true.",
+			),
+		metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs."),
 	})
 	.superRefine((data, ctx) => {
 		const hasPercent = data.percent_off !== undefined;
@@ -182,11 +258,30 @@ export const discountRetrieveRequestSchema = DiscountIdRequestSchema;
 
 export const discountUpdateRequestSchema = z
 	.object({
-		name: z.string().max(255).optional(),
-		description: z.string().nullable().optional(),
-		active: z.boolean().optional(),
-		currency_options: discountCurrencyOptionsSchema.optional(),
-		metadata: MetadataSchema.optional(),
+		name: z
+			.string()
+			.max(255)
+			.optional()
+			.describe("Human-readable name for the discount."),
+		description: z
+			.string()
+			.nullable()
+			.optional()
+			.describe("Optional description. Pass null to clear."),
+		active: z
+			.boolean()
+			.optional()
+			.describe(
+				"Whether the discount is currently active and can be redeemed.",
+			),
+		currency_options: discountCurrencyOptionsSchema
+			.optional()
+			.describe(
+				"Per-currency discount amounts and thresholds keyed by ISO currency code.",
+			),
+		metadata: MetadataSchema.optional().describe(
+			"Arbitrary key-value pairs. Replaces existing metadata entirely.",
+		),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
 		message: "At least one field must be provided",

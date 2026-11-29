@@ -44,7 +44,6 @@ import {
 	customerBalanceTransactionListRequestSchema,
 	customerBalanceTransactionRetrieveRequestSchema,
 	customerRetrieveSchema,
-	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -418,50 +417,12 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 							description: "The customer's identifier",
 						},
 					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										amount: {
-											type: "integer",
-											not: { const: 0 },
-											minimum: -2147483647,
-											maximum: 2147483647,
-											description:
-												"Non-zero amount in minor units. A positive amount grants credit; a negative amount debits credit the customer holds.",
-										},
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-											description: "Three-letter ISO currency code",
-										},
-										description: {
-											type: "string",
-											maxLength: 500,
-											description:
-												"Reason for the grant or debit, shown on the balance transaction",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												type: "string",
-											},
-											description: "Arbitrary key-value pairs",
-										},
-									},
-									required: ["amount", "currency"],
-								},
-								example: {
-									amount: 5000,
-									currency: PUBLISHED_CURRENCY,
-									description: "Goodwill credit for delayed onboarding",
-									metadata: {
-										ticket: "SUP-4821",
-									},
-								},
-							},
+					requestBodyExample: {
+						amount: 5000,
+						currency: PUBLISHED_CURRENCY,
+						description: "Goodwill credit for delayed onboarding",
+						metadata: {
+							ticket: "SUP-4821",
 						},
 					},
 					responses: {
