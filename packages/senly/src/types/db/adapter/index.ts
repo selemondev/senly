@@ -1,4 +1,5 @@
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
+import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
 import type { SenlyOptions } from "@/core/types/init";
 
 import type { AdapterFactoryConfig } from "../adapter-factory.interface";
@@ -116,6 +117,9 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 	sumEach: (data: {
 		sums: Array<{ model: ModelName; field: string; where?: Where[] }>;
 	}) => Promise<number[]>;
+
+	/** Runs one read-only statement, written by `build` for the adapter's SQL dialect, and returns its rows. */
+	selectRows: (build: SqlQueryBuilder) => Promise<SqlRow[]>;
 
 	/** Adds `by` to `field` in one statement and returns the new value, or `null` when no row matched; no other column is written. */
 	increment: <M extends ModelName>(data: {

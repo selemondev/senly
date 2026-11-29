@@ -2,6 +2,7 @@ import { SenlyError } from "@senly/errors";
 import type { RawBuilder } from "kysely";
 import { sql } from "kysely";
 
+import type { SqlRow } from "@/core/db/sql-query";
 import type { DBAdapter, RequiredWhere } from "@/core/types/db/adapter";
 import type {
 	AdapterFactoryCreator,
@@ -602,6 +603,19 @@ export const kyselyAdapter = (
 						(_, index) =>
 							(row[`s${index}`] ?? null) as number | string | bigint | null,
 					);
+				},
+
+				async selectRows(build) {
+					const { strings, values } = build("postgres");
+					const statement = sql.join<SqlRow>(
+						strings.flatMap((text, index) =>
+							index < values.length
+								? [sql.raw(text), values[index]]
+								: [sql.raw(text)],
+						),
+						sql.raw(""),
+					);
+					return (await statement.execute(db)).rows;
 				},
 
 				async increment({ model, where, field, by }) {

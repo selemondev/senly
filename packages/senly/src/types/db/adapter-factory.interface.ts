@@ -197,6 +197,8 @@ export const createAdapterFactory =
 				return totals.map(sumToNumber);
 			},
 
+			selectRows: (build) => adapterInstance.selectRows(build),
+
 			increment: async ({ model, where, field, by }) => {
 				return adapterInstance.increment({
 					model,

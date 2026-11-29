@@ -1,6 +1,6 @@
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 
-export type InvariantSeverity = "CRITICAL" | "HIGH" | "WARNING";
+export type InvariantSeverity = "CRITICAL" | "HIGH";
 
 export interface Violation {
 	readonly invariant: string;
