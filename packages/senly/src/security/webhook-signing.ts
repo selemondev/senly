@@ -1,4 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+
+import { extractKey } from "@senly/webhooks";
 
 import { openSecret, sealSecret } from "./secret-box";
 
@@ -24,6 +26,28 @@ export const sealWebhookSecret = (
 	secret: string,
 	instanceSecret: string,
 ): string => sealSecret(secret, instanceSecret);
+
+const keyOf = (secret: string): Uint8Array | null => {
+	try {
+		return extractKey(secret);
+	} catch {
+		return null;
+	}
+};
+
+export const signsWithInstanceKey = (
+	secret: string,
+	instanceSecret: string,
+): boolean => {
+	const key = keyOf(secret);
+	const instanceKey = keyOf(instanceSecret);
+	return (
+		key !== null &&
+		instanceKey !== null &&
+		key.length === instanceKey.length &&
+		timingSafeEqual(key, instanceKey)
+	);
+};
 
 export const openWebhookSecret = (
 	sealed: string,

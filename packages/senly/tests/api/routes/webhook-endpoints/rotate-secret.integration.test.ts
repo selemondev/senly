@@ -1,3 +1,4 @@
+import { extractKey } from "@senly/webhooks";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { tunnelEventsToken } from "@/core/security";
@@ -243,6 +244,40 @@ describe.skipIf(skip !== null)(
 			expect(await signingAt(endpoint.id, new Date())).toEqual([
 				endpoint.secret,
 			]);
+		});
+
+		test("refuses to create or rotate to a whsec_ secret with the instance secret's key", async () => {
+			const rootAsWhsec = `whsec_${Buffer.from(extractKey(instanceSecret)).toString("base64")}`;
+			urlSeq += 1;
+			const created = await call<{ error: { code: string } }>(
+				"POST",
+				"/webhook-endpoints",
+				{
+					url: `https://example.com/root-import-${crypto.randomUUID()}-${urlSeq}`,
+					enabled_events: ["invoice.paid"],
+					api_version: "2026-11-26",
+					secret: rootAsWhsec,
+				},
+			);
+			expect([created.status, created.json.error.code]).toEqual([
+				400,
+				"INVALID_WEBHOOK_SECRET",
+			]);
+
+			const endpoint = await createEndpoint();
+			const rotated = await call<{ error: { code: string } }>(
+				"POST",
+				`/webhook-endpoints/${endpoint.id}/rotate_secret`,
+				{ secret: rootAsWhsec },
+			);
+			expect([rotated.status, rotated.json.error.code]).toEqual([
+				400,
+				"INVALID_WEBHOOK_SECRET",
+			]);
+			expect(await signingAt(endpoint.id, new Date())).toEqual([
+				endpoint.secret,
+			]);
+			expect(await updatedEvents(endpoint.id)).toHaveLength(0);
 		});
 
 		test("an unknown endpoint answers 404", async () => {

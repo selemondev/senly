@@ -62,8 +62,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			withPrevious: randomUUID(),
 			deleted: randomUUID(),
 			own: randomUUID(),
+			rootWindow: randomUUID(),
 		};
 		const ownSealed = sealSecret(OWN_SECRET, ROOT);
+		const rotatedFromShared = sealSecret(
+			"whsec_cm90YXRlZGZyb21zaGFyZWRyb3RhdGVkZnJvbQ==",
+			ROOT,
+		);
 
 		const run = (query: QueryFn, instanceSecret?: string) =>
 			runPendingSteps(
@@ -117,6 +122,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				deleted_at: new Date("2026-11-20T09:00:00.000Z"),
 			});
 			await endpoint(ids.own, { secret_sealed: ownSealed });
+			await endpoint(ids.rootWindow, {
+				secret_sealed: rotatedFromShared,
+				previous_secret_expires_at: new Date(Date.now() + 3_600_000),
+			});
 			const bulk = Array.from({ length: BULK_ROWS }, () => {
 				const id = randomUUID();
 				return `('${id}', 'https://hooks.example.com/bulk/${id}', '["invoice.paid"]', '2026-11-26')`;
@@ -210,10 +219,18 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				previous_secret_sealed: null,
 				previous_secret_expires_at: null,
 			});
+			const [rootWindow] = await db.select("webhook_endpoints", {
+				id: ids.rootWindow,
+			});
+			expect(rootWindow).toMatchObject({
+				secret_sealed: rotatedFromShared,
+				previous_secret_sealed: null,
+				previous_secret_expires_at: null,
+			});
 			expect(await run(db.query, ROOT)).toEqual([]);
 		}, 300_000);
 
-		it("lets the schema make secret_sealed NOT NULL once every endpoint has a secret", async () => {
+		it("makes secret_sealed NOT NULL itself, so the next migrate plans nothing and asks nothing", async () => {
 			const plan = diffSchema({
 				schema: buildSchema({
 					schemaVersion: SENLY_TABLES_VERSION,
@@ -222,10 +239,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				}),
 				live: await introspect({ dialect, query: db.query }),
 				dialect,
-				acceptDataLoss: true,
+				acceptDataLoss: false,
 			});
 			expect(plan.refusals).toEqual([]);
-			await db.apply(plan);
+			expect(plan.statements).toEqual([]);
 
 			const schema = dialect === "postgres" ? "current_schema()" : "database()";
 			const { rows } = await db.query(

@@ -50,12 +50,11 @@ import {
 	webhookEndpointUpdateRequestSchema,
 } from "@/core/schemas";
 import {
-	WebhookSecretUnreadableError,
-	webhookSecretOpens,
-} from "@/core/security/webhook-signing";
-import {
 	generateWebhookSecret,
 	sealWebhookSecret,
+	signsWithInstanceKey,
+	WebhookSecretUnreadableError,
+	webhookSecretOpens,
 } from "@/core/security/webhook-signing";
 import type { WebhookEndpointSigningState } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -203,10 +202,16 @@ const webhookEndpointSecretOpenApiSchema = {
 
 const HOUR_MS = 60 * 60 * 1000;
 
-const importedWebhookSecret = (secret: string): string => {
-	if (!isValidWebhookSecret(secret)) {
+const importedWebhookSecret = (
+	secret: string,
+	instanceSecret: string,
+): string => {
+	if (
+		!isValidWebhookSecret(secret) ||
+		signsWithInstanceKey(secret, instanceSecret)
+	) {
 		throw new ApiError(
-			"The webhook secret must be whsec_ followed by base64 of 24 to 64 bytes",
+			"The webhook secret must be whsec_ followed by base64 of 24 to 64 bytes and must not be the instance secret",
 			"INVALID_WEBHOOK_SECRET",
 			400,
 		);
@@ -416,7 +421,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				const ownSecret =
 					secret === undefined || secret === "generate"
 						? generateWebhookSecret()
-						: importedWebhookSecret(secret);
+						: importedWebhookSecret(secret, ctx.context.secret);
 
 				const existingByUrl =
 					await ctx.context.internalAdapter.findWebhookEndpointByUrl(url);
@@ -823,7 +828,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 				const nextSecretSealed = sealWebhookSecret(
 					secret === undefined
 						? generateWebhookSecret()
-						: importedWebhookSecret(secret),
+						: importedWebhookSecret(secret, instanceSecret),
 					instanceSecret,
 				);
 				const previousSecretExpiresAt =
