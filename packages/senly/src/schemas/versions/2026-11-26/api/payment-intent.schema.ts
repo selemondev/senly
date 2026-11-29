@@ -187,8 +187,10 @@ export const paymentIntentCancelRequestSchema = z.object({
 
 export const paymentIntentListRequestSchema = z
 	.object({
-		customer_id: CustomerIdSchema.optional(),
-		status: PaymentIntentStatusSchema.optional(),
+		customer_id: CustomerIdSchema.optional().describe("Filter by customer ID"),
+		status: PaymentIntentStatusSchema.optional().describe(
+			"Filter by payment intent status",
+		),
 		expand: expandParamSchema,
 		"expand[]": expandParamSchema,
 		limit: z.coerce.number().int().positive().max(100).default(10),

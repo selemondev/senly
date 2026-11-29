@@ -229,8 +229,10 @@ export const subscriptionResumeRequestSchema = z.object({
 
 export const subscriptionListRequestSchema = z
 	.object({
-		customer_id: CustomerIdSchema.optional(),
-		status: SubscriptionStatusSchema.optional(),
+		customer_id: CustomerIdSchema.optional().describe("Filter by customer."),
+		status: SubscriptionStatusSchema.optional().describe(
+			"Filter by subscription status.",
+		),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: SubscriptionIdSchema.optional(),
 		ending_before: SubscriptionIdSchema.optional(),

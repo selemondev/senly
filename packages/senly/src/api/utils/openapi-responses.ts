@@ -1,6 +1,7 @@
 import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
 
 import { commonHeaders, rateLimitHeaders, retryHeaders } from "../constant";
+import { apiErrorType } from "./error-type";
 import type { BetterCallOpenAPISchema, SenlyOpenAPI } from "./openapi";
 
 type SenlyOpenAPIResponse = NonNullable<SenlyOpenAPI["responses"]>[string];
@@ -108,6 +109,22 @@ export const errorSchema = (
 				"request_id",
 				"timestamp",
 			],
+		},
+	},
+});
+
+/** Documents one route-specific error status with the codes the route sends for it. */
+export const errorResponseOpenApi = (
+	status: number,
+	description: string,
+	codes: string[],
+	opts?: { includeParam?: boolean; context?: BetterCallOpenAPISchema },
+): SenlyOpenAPIResponse => ({
+	description,
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema(apiErrorType(status), codes, opts),
 		},
 	},
 });

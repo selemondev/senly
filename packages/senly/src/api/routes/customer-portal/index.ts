@@ -8,13 +8,7 @@ import {
 	openapi,
 	type SenlyOpenAPIResponse,
 } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import {
 	cancelPortalSubscription,
 	findPortalInvoiceForDownload,
@@ -102,38 +96,22 @@ const inline = (schema: z.ZodType): SenlyOpenAPIResponse["content"] => {
 	};
 };
 
-const errorResponse = (
-	description: string,
-	codes: string[],
-	type = "invalid_request_error",
-): SenlyOpenAPIResponse => ({
-	description,
-	headers: { ...commonHeaders },
-	content: { "application/json": { schema: errorSchema(type, codes) } },
-});
-
 const tokenErrors = {
-	"401": errorResponse(
+	"401": errorResponseOpenApi(
+		401,
 		"The portal session expired or was revoked",
 		["CUSTOMER_PORTAL_SESSION_EXPIRED"],
-		"authentication_error",
 	),
-	"403": originForbiddenResponse,
-	"404": errorResponse("No portal session matches this token", [
+	"404": errorResponseOpenApi(404, "No portal session matches this token", [
 		"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
 	]),
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
 };
 
 const tokenParameter = {
 	name: "token",
 	in: "path",
-	required: true,
 	description:
 		"The portal session token returned by POST /customer_portal/sessions.",
-	schema: { type: "string" },
 };
 
 export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
@@ -157,10 +135,9 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: inline(customerPortalSessionCreateResponseSchema),
 						},
-						"404": errorResponse("Customer not found", ["CUSTOMER_NOT_FOUND"]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -169,7 +146,7 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 			ctx.json(await createPortalSession(ctx, ctx.body), { status: 201 }),
 	);
 
-const sessionNotFound = errorResponse("Portal session not found", [
+const sessionNotFound = errorResponseOpenApi(404, "Portal session not found", [
 	"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
 ]);
 
@@ -194,10 +171,9 @@ export const listCustomerPortalSessions = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: listRef("CustomerPortalSession"),
 						},
-						"404": errorResponse("Customer not found", ["CUSTOMER_NOT_FOUND"]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -226,10 +202,9 @@ export const revokeAllCustomerPortalSessions = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: inline(customerPortalSessionRevokeAllResponseSchema),
 						},
-						"404": errorResponse("Customer not found", ["CUSTOMER_NOT_FOUND"]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -259,9 +234,6 @@ export const retrieveCustomerPortalSession = (rateLimiter: RateLimiters) =>
 							content: ref("CustomerPortalSession"),
 						},
 						"404": sessionNotFound,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -290,9 +262,6 @@ export const revokeCustomerPortalSession = (rateLimiter: RateLimiters) =>
 							content: ref("CustomerPortalSession"),
 						},
 						"404": sessionNotFound,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -388,7 +357,8 @@ export const retrieveCustomerPortalInvoicePdf = (rateLimiter: RateLimiters) =>
 					responses: {
 						"200": pdfOpenApiResponse("The invoice as a PDF"),
 						...tokenErrors,
-						"404": errorResponse(
+						"404": errorResponseOpenApi(
+							404,
 							"No portal session matches this token, or no finalized invoice of this customer has the ID",
 							["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "INVOICE_NOT_FOUND"],
 						),
@@ -433,11 +403,13 @@ export const payCustomerPortalInvoice = (rateLimiter: RateLimiters) =>
 							content: inline(customerPortalInvoicePayResponseSchema),
 						},
 						...tokenErrors,
-						"404": errorResponse(
+						"404": errorResponseOpenApi(
+							404,
 							"No portal session matches this token, or the invoice belongs to another customer",
 							["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "INVOICE_NOT_FOUND"],
 						),
-						"409": errorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"The invoice is paid, void, a draft, or has nothing due",
 							["INVOICE_NOT_PAYABLE"],
 						),
@@ -488,7 +460,8 @@ export const listCustomerPortalSubscriptions = (rateLimiter: RateLimiters) =>
 
 const subscriptionErrors = {
 	...tokenErrors,
-	"404": errorResponse(
+	"404": errorResponseOpenApi(
+		404,
 		"No portal session matches this token, or the subscription belongs to another customer",
 		["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
 	),
@@ -517,7 +490,8 @@ export const cancelCustomerPortalSubscription = (rateLimiter: RateLimiters) =>
 							content: ref("CustomerPortalSubscription"),
 						},
 						...subscriptionErrors,
-						"409": errorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"The subscription is canceled, not active, or changed during the request",
 							[
 								"SUBSCRIPTION_ALREADY_CANCELED",
@@ -560,7 +534,8 @@ export const resumeCustomerPortalSubscription = (rateLimiter: RateLimiters) =>
 							content: ref("CustomerPortalSubscription"),
 						},
 						...subscriptionErrors,
-						"409": errorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"The subscription is canceled, not active, not set to cancel, or changed during the request",
 							[
 								"SUBSCRIPTION_ALREADY_CANCELED",
@@ -645,7 +620,8 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 								customerPortalPaymentMethodConfirmationResponseSchema,
 							),
 						},
-						"400": errorResponse(
+						"400": errorResponseOpenApi(
+							400,
 							"The phone number is missing or invalid, or M-PESA is inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
@@ -695,7 +671,8 @@ export const setCustomerPortalDefaultPaymentMethod = (
 							content: ref("CustomerPortalPaymentMethod"),
 						},
 						...tokenErrors,
-						"404": errorResponse(
+						"404": errorResponseOpenApi(
+							404,
 							"No portal session matches this token, or the payment method belongs to another customer",
 							["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND"],
 						),

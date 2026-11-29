@@ -5,27 +5,17 @@ import {
 } from "@senly/errors";
 import { X402_PAYMENT_STATES } from "@senly/machines";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import {
 	type BetterCallOpenAPISchema,
 	idempotencyKeyParameter,
 	openapi,
-	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runWithTransaction } from "@/core/context";
 import {
@@ -151,7 +141,6 @@ export const keepX402Payment = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The x402 payment's identifier",
 						},
 						idempotencyKeyParameter(true),
@@ -193,92 +182,55 @@ export const keepX402Payment = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: x402PaymentOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, invalid actor, or missing/invalid Idempotency-Key",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"INVALID_FIELD_TYPE",
-											"VALIDATION_ERROR",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"OPERATOR_ACTOR_INVALID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "x402 payment not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"X402_PAYMENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The payment is not UNDELIVERED, was already kept, has a refund that is not FAILED or CANCELED, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"X402_PAYMENT_NOT_UNDELIVERED",
-											"X402_PAYMENT_ALREADY_KEPT",
-											"X402_PAYMENT_REFUNDED",
-											"IDEMPOTENCY_IN_PROGRESS",
-											"IDEMPOTENCY_OWNERSHIP_LOST",
-											"IDEMPOTENCY_RECORD_EXPIRED",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													status: {
-														type: "string",
-														description:
-															"The payment's status, with X402_PAYMENT_NOT_UNDELIVERED",
-													},
-													refund_id: {
-														type: "string",
-														description:
-															"The refund that blocks the keep, with X402_PAYMENT_REFUNDED",
-													},
-													refund_status: { type: "string" },
-												},
-											},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, invalid actor, or missing/invalid Idempotency-Key",
+							[
+								"INVALID_FIELD_TYPE",
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"OPERATOR_ACTOR_INVALID",
+							],
+						),
+						"404": errorResponseOpenApi(404, "x402 payment not found", [
+							"X402_PAYMENT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The payment is not UNDELIVERED, was already kept, has a refund that is not FAILED or CANCELED, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"X402_PAYMENT_NOT_UNDELIVERED",
+								"X402_PAYMENT_ALREADY_KEPT",
+								"X402_PAYMENT_REFUNDED",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										status: {
+											type: "string",
+											description:
+												"The payment's status, with X402_PAYMENT_NOT_UNDELIVERED",
 										},
-									),
+										refund_id: {
+											type: "string",
+											description:
+												"The refund that blocks the keep, with X402_PAYMENT_REFUNDED",
+										},
+										refund_status: { type: "string" },
+									},
 								},
 							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -374,7 +326,6 @@ export const retrieveX402Payment = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The x402 payment's identifier",
 						},
 					],
@@ -386,34 +337,9 @@ export const retrieveX402Payment = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: x402PaymentOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "x402 payment not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"X402_PAYMENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "x402 payment not found", [
+							"X402_PAYMENT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -450,41 +376,6 @@ export const listX402Payments = (rateLimiter: RateLimiters) =>
 					tags: ["x402 Payments"],
 					description:
 						"List x402 payments, newest first. Filter by status=UNDELIVERED to find payments that settled but whose response was never delivered. The payer is masked in payer.display; the signature, nonce and request fingerprint are never returned.",
-					parameters: [
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: [...X402_PAYMENT_STATES] },
-							description: "Filter by payment status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of payments to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("x402"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("x402"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "x402 payments listed",
@@ -504,23 +395,6 @@ export const listX402Payments = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

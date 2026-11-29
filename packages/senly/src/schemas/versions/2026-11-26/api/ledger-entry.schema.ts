@@ -16,14 +16,28 @@ const sourceIdNeedsType = {
 		"source_id needs source_type. Send source_type, such as payment_intent or refund, with source_id.",
 	path: ["source_id"],
 };
+const ledgerEntryFilterFields = {
+	account: z
+		.enum(PUBLISHED_LEDGER_ACCOUNTS)
+		.optional()
+		.describe("Only entries posted to this ledger account."),
+	created_gte: TimestampSchema.optional().describe(
+		"Only entries created at or after this unix time.",
+	),
+	created_lt: TimestampSchema.optional().describe(
+		"Only entries created before this unix time.",
+	),
+	source_type: SourceTypeSchema.optional().describe(
+		"Only entries posted for this kind of record: payment_intent, refund, customer_balance_transaction, invoice, invoice_void, revenue_recognition or credit_note.",
+	),
+	source_id: SourceIdSchema.optional().describe(
+		"Only entries posted for this record. Requires source_type. A payment intent or refund id may carry its pi_ or ref_ prefix.",
+	),
+};
 
 export const ledgerEntryListRequestSchema = z
 	.object({
-		account: z.enum(PUBLISHED_LEDGER_ACCOUNTS).optional(),
-		created_gte: TimestampSchema.optional(),
-		created_lt: TimestampSchema.optional(),
-		source_type: SourceTypeSchema.optional(),
-		source_id: SourceIdSchema.optional(),
+		...ledgerEntryFilterFields,
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: LedgerEntryIdSchema.optional(),
 		ending_before: LedgerEntryIdSchema.optional(),
@@ -34,13 +48,7 @@ export const ledgerEntryListRequestSchema = z
 	.refine((data) => !(data.source_id && !data.source_type), sourceIdNeedsType);
 
 export const ledgerEntryExportRequestSchema = z
-	.object({
-		account: z.enum(PUBLISHED_LEDGER_ACCOUNTS).optional(),
-		created_gte: TimestampSchema.optional(),
-		created_lt: TimestampSchema.optional(),
-		source_type: SourceTypeSchema.optional(),
-		source_id: SourceIdSchema.optional(),
-	})
+	.object(ledgerEntryFilterFields)
 	.refine((data) => !(data.source_id && !data.source_type), sourceIdNeedsType);
 
 export const ledgerEntryResponseSchema = z.object({

@@ -14,25 +14,14 @@ export {
 
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
@@ -112,35 +101,11 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: benefitResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"409": {
-							description: "A benefit with this slug already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_SLUG_CONFLICT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"409": errorResponseOpenApi(
+							409,
+							"A benefit with this slug already exists",
+							["BENEFIT_SLUG_CONFLICT"],
+						),
 					},
 				}),
 			},
@@ -238,34 +203,9 @@ export const retrieveBenefit = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: benefitResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -299,23 +239,6 @@ export const listBenefits = (rateLimiter: RateLimiters) =>
 							description: "Benefits retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -357,52 +280,19 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: benefitResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or the request changes the benefit type or slug",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"BENEFIT_SLUG_IMMUTABLE",
-											"BENEFIT_TYPE_IMMUTABLE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Benefit properties are invalid for its type",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_INVALID_PROPERTIES",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the request changes the benefit type or slug",
+							["BENEFIT_SLUG_IMMUTABLE", "BENEFIT_TYPE_IMMUTABLE"],
+						),
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
+						"422": errorResponseOpenApi(
+							422,
+							"Benefit properties are invalid for its type",
+							["BENEFIT_INVALID_PROPERTIES"],
+						),
 					},
 				}),
 			},
@@ -539,45 +429,14 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 							description: "Benefit deleted",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_HAS_ACTIVE_GRANTS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit not found", [
+							"BENEFIT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["BENEFIT_HAS_ACTIVE_GRANTS"],
+						),
 					},
 				}),
 			},
@@ -689,47 +548,15 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 							description: "Benefit attached",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit or product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_NOT_FOUND",
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_ALREADY_ATTACHED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit or product not found", [
+							"BENEFIT_NOT_FOUND",
+							"PRODUCT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["BENEFIT_ALREADY_ATTACHED"],
+						),
 					},
 				}),
 			},
@@ -801,34 +628,11 @@ export const detachProductBenefit = (rateLimiter: RateLimiters) =>
 							description: "Benefit detached",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit not attached to the product",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_NOT_ATTACHED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Benefit not attached to the product",
+							["BENEFIT_NOT_ATTACHED"],
+						),
 					},
 				}),
 			},
@@ -874,67 +678,14 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 					tags: ["Benefits"],
 					description:
 						"List the benefits attached to a product, most recently attached first.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of benefits to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("ben"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("ben"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Product benefits retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Product not found", [
+							"PRODUCT_NOT_FOUND",
+						]),
 					},
 				}),
 			},

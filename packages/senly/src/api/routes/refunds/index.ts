@@ -32,14 +32,9 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
+	errorResponseOpenApi,
 	lastErrorOpenApi,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -405,132 +400,94 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request or Idempotency-Key, the payment intent has not succeeded, a partial M-PESA amount is not in whole shillings, a recorded refund has no valid actor, reason or destination, the destination is refused, or a destination other than the paying address has no destination_override",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"OPERATOR_ACTOR_INVALID",
-											"REFUND_AMOUNT_OFF_STEP",
-											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
-											"REFUND_DESTINATION_REFUSED",
-											"REFUND_DESTINATION_OVERRIDE_REQUIRED",
-										],
-										{
-											includeParam: true,
-											context: {
-												type: "object",
-												properties: {
-													reason: {
-														type: "string",
-														enum: [
-															"invalid",
-															"checksum",
-															"zero_address",
-															"token_contract",
-															"receiving_account",
-															"look_alike",
-														],
-														description:
-															"Why REFUND_DESTINATION_REFUSED refused the destination",
-													},
-												},
-											},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, the payment intent has not succeeded, a partial M-PESA amount is not in whole shillings, a recorded refund has no valid actor, reason or destination, the destination is refused, or a destination other than the paying address has no destination_override",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"OPERATOR_ACTOR_INVALID",
+								"REFUND_AMOUNT_OFF_STEP",
+								"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+								"REFUND_DESTINATION_REFUSED",
+								"REFUND_DESTINATION_OVERRIDE_REQUIRED",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										reason: {
+											type: "string",
+											enum: [
+												"invalid",
+												"checksum",
+												"zero_address",
+												"token_contract",
+												"receiving_account",
+												"look_alike",
+											],
+											description:
+												"Why REFUND_DESTINATION_REFUSED refused the destination",
 										},
-									),
+									},
 								},
 							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment intent not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the last M-PESA account balance that Senly read is lower than the refund amount, the customer balance does not cover a balance-funded refund, the payment intent pays for a kept x402 payment, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"CUSTOMER_BALANCE_INSUFFICIENT",
-											"IDEMPOTENCY_IN_PROGRESS",
-											"IDEMPOTENCY_OWNERSHIP_LOST",
-											"IDEMPOTENCY_RECORD_EXPIRED",
-											"REFUND_ALREADY_IN_FLIGHT",
-											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-											"PAYMENT_CAPABILITY_UNSUPPORTED",
-											"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
-											"REFUND_X402_PAYMENT_KEPT",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													balance: {
-														type: "integer",
-														description:
-															"The credit the customer holds, in minor units",
-													},
-													refundable_amount: {
-														type: "integer",
-														description:
-															"The amount left to refund on the payment intent, in minor units",
-													},
-													account: {
-														type: "string",
-														description:
-															"The M-PESA account that the refund debits",
-													},
-													available_amount: {
-														type: "integer",
-														description:
-															"The available balance of that account at the last read, in minor units",
-													},
-													balance_read_at: {
-														type: "string",
-														description:
-															"The time of the last Account Balance read, as an ISO 8601 timestamp",
-													},
-												},
-											},
+						),
+						"404": errorResponseOpenApi(404, "Payment intent not found", [
+							"PAYMENT_INTENT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the last M-PESA account balance that Senly read is lower than the refund amount, the customer balance does not cover a balance-funded refund, the payment intent pays for a kept x402 payment, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"CUSTOMER_BALANCE_INSUFFICIENT",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"REFUND_ALREADY_IN_FLIGHT",
+								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
+								"REFUND_PROVIDER_BALANCE_INSUFFICIENT",
+								"REFUND_X402_PAYMENT_KEPT",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										balance: {
+											type: "integer",
+											description:
+												"The credit the customer holds, in minor units",
 										},
-									),
+										refundable_amount: {
+											type: "integer",
+											description:
+												"The amount left to refund on the payment intent, in minor units",
+										},
+										account: {
+											type: "string",
+											description: "The M-PESA account that the refund debits",
+										},
+										available_amount: {
+											type: "integer",
+											description:
+												"The available balance of that account at the last read, in minor units",
+										},
+										balance_read_at: {
+											type: "string",
+											description:
+												"The time of the last Account Balance read, as an ISO 8601 timestamp",
+										},
+									},
 								},
 							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1228,62 +1185,34 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, the refund status does not allow processing, or its provider is inactive on this server",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"REFUND_ALREADY_CANCELED",
-											"REFUND_ALREADY_FAILED",
-											"REFUND_ALREADY_SUCCEEDED",
-											"REFUND_NOT_FAILED",
-											"PAYMENT_METHOD_INACTIVE",
-											"REFUND_TRANSFER_REQUIRED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Refund not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"REFUND_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, the transfer is attached to another refund, or the payment intent pays for a kept x402 payment",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"REFUND_ALREADY_IN_FLIGHT",
-										"REFUND_ALREADY_PROCESSING",
-										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-										"REFUND_AWAITING_APPROVAL",
-										"PAYMENT_RECEIPT_ALREADY_USED",
-										"REFUND_X402_PAYMENT_KEPT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the refund status does not allow processing, or its provider is inactive on this server",
+							[
+								"REFUND_ALREADY_CANCELED",
+								"REFUND_ALREADY_FAILED",
+								"REFUND_ALREADY_SUCCEEDED",
+								"REFUND_NOT_FAILED",
+								"PAYMENT_METHOD_INACTIVE",
+								"REFUND_TRANSFER_REQUIRED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Refund not found", [
+							"REFUND_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The refund changed status, another refund on the payment intent is in flight, the amount exceeds the refundable balance, the recorded refund waits for approval, the transfer is attached to another refund, or the payment intent pays for a kept x402 payment",
+							[
+								"REFUND_ALREADY_IN_FLIGHT",
+								"REFUND_ALREADY_PROCESSING",
+								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+								"REFUND_AWAITING_APPROVAL",
+								"PAYMENT_RECEIPT_ALREADY_USED",
+								"REFUND_X402_PAYMENT_KEPT",
+							],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1626,52 +1555,20 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or the refund already succeeded or was canceled",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"REFUND_ALREADY_CANCELED",
-											"REFUND_ALREADY_SUCCEEDED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Refund not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"REFUND_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"REFUND_ALREADY_PROCESSING",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the refund already succeeded or was canceled",
+							["REFUND_ALREADY_CANCELED", "REFUND_ALREADY_SUCCEEDED"],
+						),
+						"404": errorResponseOpenApi(404, "Refund not found", [
+							"REFUND_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["REFUND_ALREADY_PROCESSING"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1885,34 +1782,9 @@ export const retrieveRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Refund not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"REFUND_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Refund not found", [
+							"REFUND_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1965,23 +1837,6 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 							description: "Refunds retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

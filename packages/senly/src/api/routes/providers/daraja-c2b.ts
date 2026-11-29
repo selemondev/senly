@@ -19,11 +19,8 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -2260,42 +2257,18 @@ export const receiveDarajaC2BValidation = () =>
 							description: "Validation processed successfully",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-									]),
-								},
-							},
-						},
-						"403": {
-							description: "Forbidden callback source",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CALLBACK_SOURCE_IP_FORBIDDEN",
-										"CALLBACK_SOURCE_IP_MISSING",
-									]),
-								},
-							},
-						},
-						"429": {
-							description: "Too many rejected callbacks from this source",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("rate_limit_error", [
-										"CALLBACK_RATE_LIMITED",
-									]),
-								},
-							},
-						},
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid request body", [
+							"INVALID_JSON",
+						]),
+						"403": errorResponseOpenApi(403, "Forbidden callback source", [
+							"CALLBACK_SOURCE_IP_FORBIDDEN",
+							"CALLBACK_SOURCE_IP_MISSING",
+						]),
+						"429": errorResponseOpenApi(
+							429,
+							"Too many rejected callbacks from this source",
+							["CALLBACK_RATE_LIMITED"],
+						),
 					},
 				}),
 			},
@@ -2461,67 +2434,29 @@ export const receiveDarajaC2BConfirmation = () =>
 							description: "Confirmation processed successfully",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid callback payload",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"C2B_CONFIRMATION_INVOICE_MISSING",
-									]),
-								},
-							},
-						},
-						"403": {
-							description: "Forbidden callback source",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CALLBACK_SOURCE_IP_FORBIDDEN",
-										"CALLBACK_SOURCE_IP_MISSING",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Customer or invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The payment intent cannot be completed from its current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PROVIDER_STATE_TRANSITION",
-									]),
-								},
-							},
-						},
-						"429": {
-							description: "Too many rejected callbacks from this source",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("rate_limit_error", [
-										"CALLBACK_RATE_LIMITED",
-									]),
-								},
-							},
-						},
+						"400": errorResponseOpenApi(400, "Invalid callback payload", [
+							"INVALID_JSON",
+							"C2B_CONFIRMATION_INVOICE_MISSING",
+						]),
+						"403": errorResponseOpenApi(403, "Forbidden callback source", [
+							"CALLBACK_SOURCE_IP_FORBIDDEN",
+							"CALLBACK_SOURCE_IP_MISSING",
+						]),
+						"404": errorResponseOpenApi(404, "Customer or invoice not found", [
+							"CUSTOMER_NOT_FOUND",
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The payment intent cannot be completed from its current state",
+							["INVALID_PROVIDER_STATE_TRANSITION"],
+						),
+						"429": errorResponseOpenApi(
+							429,
+							"Too many rejected callbacks from this source",
+							["CALLBACK_RATE_LIMITED"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

@@ -196,8 +196,8 @@ export const discountDeleteRequestSchema = DiscountIdRequestSchema;
 
 export const discountListRequestSchema = z
 	.object({
-		code: z.string().optional(),
-		active: queryBooleanSchema.optional(),
+		code: z.string().optional().describe("Filter by exact discount code."),
+		active: queryBooleanSchema.optional().describe("Filter by active status."),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: DiscountIdSchema.optional(),
 		ending_before: DiscountIdSchema.optional(),

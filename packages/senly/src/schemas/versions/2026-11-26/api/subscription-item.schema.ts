@@ -49,7 +49,9 @@ export const subscriptionItemDeleteSchema = SubscriptionItemIdRequestSchema;
 
 export const subscriptionItemDeleteQuerySchema = z
 	.object({
-		proration_behavior: ProrationBehaviorSchema.optional(),
+		proration_behavior: ProrationBehaviorSchema.optional().describe(
+			"How to credit the removed item's unused time. CREATE_PRORATIONS credits the next renewal invoice. ALWAYS_INVOICE credits the subscription's draft invoice and carries any rest to the next renewal invoice. Omitted means CREATE_PRORATIONS.",
+		),
 	})
 	.optional();
 
