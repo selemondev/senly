@@ -80,19 +80,7 @@ export type SenlyPluginJobDefinition<Payload = unknown> = {
 		| undefined;
 };
 
-export type SenlyAnyPluginJobDefinition = {
-	handler: (payload: never, ctx: SenlyPluginContext) => void | Promise<void>;
-	options?: JobsOptions | undefined;
-	onFailed?:
-		| ((
-				payload: never,
-				error: Error,
-				ctx: SenlyPluginContext,
-		  ) => void | Promise<void>)
-		| undefined;
-};
-
-export type SenlyPluginJobMap = Record<string, SenlyAnyPluginJobDefinition>;
+export type SenlyPluginJobMap = Record<string, SenlyPluginJobDefinition<never>>;
 
 export type SenlyPluginSchema = {
 	tables?: Record<string, unknown>;
