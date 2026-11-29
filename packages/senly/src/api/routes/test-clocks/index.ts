@@ -18,25 +18,14 @@ import {
 	money,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { fixedClock, runWithClock } from "@/core/context/clock";
@@ -317,35 +306,9 @@ export const createTestClock = (r: RateLimiters) =>
 						"Create a test clock frozen at `frozen_time`. Customers created with its id live on its time.",
 					responses: {
 						...responses("Test clock created", "201"),
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Test clocks are turned off",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Test clocks are turned off", [
+							"TEST_CLOCKS_DISABLED",
+						]),
 					},
 				}),
 			},
@@ -401,64 +364,11 @@ export const listTestClocks = (r: RateLimiters) =>
 					summary: "List test clocks",
 					tags: ["Test Clocks"],
 					description: "List test clocks, newest first.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of test clocks to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("clock"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("clock"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						...responses("Test clocks listed"),
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Test clocks are turned off",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Test clocks are turned off", [
+							"TEST_CLOCKS_DISABLED",
+						]),
 					},
 				}),
 			},
@@ -495,36 +405,11 @@ export const retrieveTestClock = (r: RateLimiters) =>
 					description: "Retrieve a test clock with its time and status.",
 					responses: {
 						...responses("Test clock retrieved"),
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Test clocks are turned off, or the clock does not exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_NOT_FOUND",
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
 					},
 				}),
 			},
@@ -552,48 +437,16 @@ export const deleteTestClock = (r: RateLimiters) =>
 						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents, PENDING refunds and PENDING payouts, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund or payout, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
 					responses: {
 						...responses("Test clock deleted"),
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Test clocks are turned off, or the clock does not exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_NOT_FOUND",
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_IN_PROGRESS",
-										"TEST_CLOCK_ADVANCING",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["PAYMENT_IN_PROGRESS", "TEST_CLOCK_ADVANCING"],
+						),
 					},
 				}),
 			},
@@ -677,55 +530,21 @@ export const advanceTestClock = (r: RateLimiters) =>
 						"Start moving the clock to `to` (unix seconds), or to its next billing event with `next_event: true`; send one of the two. An advance to the next event moves the clock to the earliest due renewal, trial end, resume, incomplete-subscription expiry, dunning retry or invoice finalization, runs it and stops; reminders and payment status checks run on the way but never end the advance. Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance to a time covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions; an advance to the next event looks for an event inside the same span. An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
 					responses: {
 						...responses("Test clock advancing"),
-						"400": {
-							description:
-								"Invalid request body, or the target time is before the clock time or too far ahead",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"TEST_CLOCK_ADVANCE_TOO_FAR",
-											"TEST_CLOCK_TIME_BACKWARDS",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Test clocks are turned off, or the clock does not exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_NOT_FOUND",
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_ADVANCING",
-										"TEST_CLOCK_NO_NEXT_EVENT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or the target time is before the clock time or too far ahead",
+							["TEST_CLOCK_ADVANCE_TOO_FAR", "TEST_CLOCK_TIME_BACKWARDS"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["TEST_CLOCK_ADVANCING", "TEST_CLOCK_NO_NEXT_EVENT"],
+						),
 					},
 				}),
 			},
@@ -890,42 +709,16 @@ export const queueTestClockOutcomes = (r: RateLimiters) =>
 						"Queue simulated outcomes for the next payments, refunds or payouts on the clock, in order. They override the customer's test phone number.",
 					responses: {
 						...responses("Outcomes queued"),
-						"400": {
-							description:
-								"Invalid request body, or an unknown payment outcome",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVALID_TEST_CLOCK_OUTCOME",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Test clocks are turned off, or the clock does not exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_NOT_FOUND",
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or an unknown payment outcome",
+							["INVALID_TEST_CLOCK_OUTCOME"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
 					},
 				}),
 			},
@@ -971,45 +764,21 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 						"Simulate a transfer on the given network at the clock's time. `amount` is in minor units. An inbound transfer pays into the merchant's account. An outbound transfer with `direction: \"outbound\"` and a `destination` scripts a chain transfer from the merchant's account, such as a recorded refund.",
 					responses: {
 						...responses("Transfer simulated"),
-						"400": {
-							description:
-								"Invalid request body, unsupported network, invalid payer, or the account belongs to a customer outside the clock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PAYMENT_METHOD_INACTIVE",
-											"PAYMENT_PAYER_INVALID",
-											"PAYMENT_CAPABILITY_UNSUPPORTED",
-											"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Test clocks are turned off, or the clock does not exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_NOT_FOUND",
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, unsupported network, invalid payer, or the account belongs to a customer outside the clock",
+							[
+								"PAYMENT_METHOD_INACTIVE",
+								"PAYMENT_PAYER_INVALID",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
+								"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
 					},
 				}),
 			},

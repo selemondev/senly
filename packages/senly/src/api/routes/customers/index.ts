@@ -7,11 +7,7 @@ import {
 } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -24,14 +20,7 @@ import {
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -53,7 +42,6 @@ import {
 	customerListSchema,
 	customerRetrieveSchema,
 	customerUpdateSchema,
-	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { canApplySubscriptionEvent } from "@/core/subscriptions/lifecycle";
@@ -352,19 +340,9 @@ const customerStateResponses = {
 			},
 		},
 	},
-	"403": originForbiddenResponse,
-	"404": {
-		description: "Customer not found",
-		headers: { ...commonHeaders },
-		content: {
-			"application/json": {
-				schema: errorSchema("invalid_request_error", ["CUSTOMER_NOT_FOUND"]),
-			},
-		},
-	},
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
+	"404": errorResponseOpenApi(404, "Customer not found", [
+		"CUSTOMER_NOT_FOUND",
+	]),
 };
 
 const decodePathParam = (value: string): string => {
@@ -479,55 +457,21 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body or time zone, or the test clock is full",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVALID_TIME_ZONE",
-											"TEST_CLOCK_CUSTOMER_LIMIT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Test clocks are turned off, or the test clock does not exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"TEST_CLOCK_NOT_FOUND",
-										"TEST_CLOCKS_DISABLED",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Customer with this ID, phone number, or external ID already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_ALREADY_EXISTS",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or time zone, or the test clock is full",
+							["INVALID_TIME_ZONE", "TEST_CLOCK_CUSTOMER_LIMIT"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Test clocks are turned off, or the test clock does not exist",
+							["TEST_CLOCK_NOT_FOUND", "TEST_CLOCKS_DISABLED"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Customer with this ID, phone number, or external ID already exists",
+							["CUSTOMER_ALREADY_EXISTS"],
+						),
 					},
 				}),
 			},
@@ -689,7 +633,6 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The customer's identifier",
 						},
 					],
@@ -704,34 +647,9 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -800,28 +718,10 @@ export const retrieveCustomerState = (rateLimiter: RateLimiters) =>
 						{
 							name: "id",
 							in: "path",
-							required: true,
 							description: "The customer's identifier",
 						},
 					],
-					responses: {
-						...customerStateResponses,
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{
-											includeParam: true,
-										},
-									),
-								},
-							},
-						},
-					},
+					responses: customerStateResponses,
 				}),
 			},
 		},
@@ -860,10 +760,6 @@ export const retrieveCustomerStateByExternalId = (rateLimiter: RateLimiters) =>
 						{
 							name: "external_id",
 							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-							},
 							description:
 								"The customer's identifier in an external system, percent-encoded",
 						},
@@ -997,53 +893,18 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVALID_TIME_ZONE",
-											"TEST_CLOCK_CUSTOMER_IMMUTABLE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Phone number or external ID already in use by another customer",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"EXTERNAL_ID_ALREADY_IN_USE",
-										"PHONE_NUMBER_ALREADY_IN_USE",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid request body", [
+							"INVALID_TIME_ZONE",
+							"TEST_CLOCK_CUSTOMER_IMMUTABLE",
+						]),
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Phone number or external ID already in use by another customer",
+							["EXTERNAL_ID_ALREADY_IN_USE", "PHONE_NUMBER_ALREADY_IN_USE"],
+						),
 					},
 				}),
 			},
@@ -1301,47 +1162,14 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Customer has subscriptions that have not ended and must be canceled first, or holds a balance that must be refunded or debited first",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
-										"CUSTOMER_HAS_BALANCE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Customer has subscriptions that have not ended and must be canceled first, or holds a balance that must be refunded or debited first",
+							["CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS", "CUSTOMER_HAS_BALANCE"],
+						),
 					},
 				}),
 			},
@@ -1492,96 +1320,6 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 					tags: ["Customers"],
 					description:
 						"List all customers, with optional filtering and cursor-based pagination.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-								description:
-									"Number of customers to return. Between 1 and 100.",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: endingBeforeDescription,
-						},
-						{
-							name: "email",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								format: "email",
-								description: "Filter by exact email address.",
-							},
-						},
-						{
-							name: "phone_number",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								description: "Filter by exact phone number.",
-							},
-						},
-						{
-							name: "external_id",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								minLength: 1,
-								maxLength: 255,
-								description: "Filter by exact external identifier.",
-							},
-						},
-						{
-							name: "balance_gt",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 0,
-								description:
-									"Return only customers whose balance in cents is above this amount. balance_gt=0 lists the customers who hold credit.",
-							},
-						},
-						{
-							name: "currency",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: [...PUBLISHED_CURRENCIES],
-								description: "Filter balance_gt to a single currency.",
-							},
-						},
-						{
-							name: "test_clock_id",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								description:
-									"Return only the customers on this test clock, such as clock_01923f3a-7c2e-7000-8000-000000000004.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of customers",
@@ -1620,23 +1358,6 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

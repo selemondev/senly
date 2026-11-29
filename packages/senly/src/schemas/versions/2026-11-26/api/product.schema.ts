@@ -204,7 +204,7 @@ export const productDeleteRequestSchema = z.object({
 
 export const productListRequestSchema = z
 	.object({
-		active: queryBooleanSchema.optional(),
+		active: queryBooleanSchema.optional().describe("Filter by active status."),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: SenlyProductIdSchema.optional(),
 		ending_before: SenlyProductIdSchema.optional(),

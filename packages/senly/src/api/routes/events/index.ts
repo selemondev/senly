@@ -2,22 +2,12 @@ import { ApiError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { openapi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { createSseResponse } from "@/core/api/utils/sse";
 import { realClock } from "@/core/context/clock";
 import { serializeSseEvent } from "@/core/runtime/events";
@@ -32,13 +22,35 @@ import type { RateLimiters } from "@/core/types/redis";
 import { createPaymentEndpoint } from "../..";
 
 const streamEventsQuerySchema = z.object({
-	type: z.string().optional(),
-	domain: z.string().optional(),
-	action: z.string().optional(),
-	outcome: z.enum(["started", "succeeded", "failed", "info"]).optional(),
-	object_type: z.string().optional(),
-	object_id: z.string().optional(),
-	payment_intent_id: z.string().optional(),
+	type: z.string().optional().describe("Only stream this exact event type."),
+	domain: z
+		.string()
+		.optional()
+		.describe("Only stream events from this domain."),
+	action: z
+		.string()
+		.optional()
+		.describe("Only stream events with this action."),
+	outcome: z
+		.enum(["started", "succeeded", "failed", "info"])
+		.optional()
+		.describe("Only stream events with this outcome."),
+	object_type: z
+		.string()
+		.optional()
+		.describe(
+			"Only stream events for this API object type (for example payment_intent or invoice).",
+		),
+	object_id: z
+		.string()
+		.optional()
+		.describe("Only stream events for this specific API object ID."),
+	payment_intent_id: z
+		.string()
+		.optional()
+		.describe(
+			"Convenience filter for payment_intent events tied to a single payment intent ID.",
+		),
 });
 
 const getKnownEventTypes = (context: Pick<PaymentContext, "pluginEvents">) => {
@@ -78,34 +90,9 @@ export const retrieveEvent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Event not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"EVENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Event not found", [
+							"EVENT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -140,58 +127,6 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 						"List events with optional filtering by type, object type, and object ID. " +
 						"Events are returned in reverse chronological order (newest first). " +
 						"Use this to audit activity, debug webhook delivery, or replay missed events.",
-					parameters: [
-						{
-							name: "type",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Filter by event type (e.g. payment_intent.succeeded, subscription.created)",
-						},
-						{
-							name: "object_type",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Filter by the type of object the event relates to (e.g. payment_intent, invoice)",
-						},
-						{
-							name: "object_id",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Filter by the ID of the object the event relates to",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of results to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("evt"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("evt"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Events retrieved successfully",
@@ -202,27 +137,9 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_CURSOR",
-											"INVALID_EVENT_TYPE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid query parameters", [
+							"INVALID_EVENT_TYPE",
+						]),
 					},
 				}),
 			},
@@ -278,63 +195,6 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 					tags: ["Events"],
 					description:
 						"Stream live Senly runtime events over Server-Sent Events.",
-					parameters: [
-						{
-							name: "type",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: "Only stream this exact event type.",
-						},
-						{
-							name: "domain",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: "Only stream events from this domain.",
-						},
-						{
-							name: "action",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: "Only stream events with this action.",
-						},
-						{
-							name: "outcome",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["started", "succeeded", "failed", "info"],
-							},
-							description: "Only stream events with this outcome.",
-						},
-						{
-							name: "object_type",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Only stream events for this API object type (for example payment_intent or invoice).",
-						},
-						{
-							name: "object_id",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Only stream events for this specific API object ID.",
-						},
-						{
-							name: "payment_intent_id",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Convenience filter for payment_intent events tied to a single payment intent ID.",
-						},
-					],
 					responses: {
 						"200": {
 							description: "SSE stream established successfully",
@@ -346,23 +206,6 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

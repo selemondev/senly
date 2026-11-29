@@ -14,10 +14,7 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { openapi } from "@/core/api/utils/openapi";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
@@ -59,7 +56,6 @@ import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 import {
-	documentErrorResponse,
 	pdfOpenApiResponse,
 	pdfResponse,
 	renderCreditNoteFor,
@@ -178,16 +174,6 @@ const creditNoteOpenApiSchema: BetterCallOpenAPISchema = {
 	},
 };
 
-const conflictResponse = (description: string, codes: string[]) => ({
-	description,
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", codes),
-		},
-	},
-});
-
 export const createCreditNote = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/credit_notes",
@@ -227,8 +213,11 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: creditNoteOpenApiSchema },
 							},
 						},
-						"404": conflictResponse("Invoice not found", ["INVOICE_NOT_FOUND"]),
-						"409": conflictResponse(
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
 							"The invoice status, payment or remaining amount does not allow this credit note",
 							[
 								"CREDIT_NOTE_INVOICE_NOT_CREDITABLE",
@@ -241,9 +230,7 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 								"IDEMPOTENCY_IN_PROGRESS",
 							],
 						),
-						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -363,16 +350,15 @@ export const voidCreditNote = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: creditNoteOpenApiSchema },
 							},
 						},
-						"404": conflictResponse("Credit note not found", [
+						"404": errorResponseOpenApi(404, "Credit note not found", [
 							"CREDIT_NOTE_NOT_FOUND",
 						]),
-						"409": conflictResponse("The credit note cannot be voided", [
-							"CREDIT_NOTE_NOT_VOIDABLE",
-							"INVOICE_PAYMENT_IN_PROGRESS",
-						]),
-						"429": rateLimitResponse,
+						"409": errorResponseOpenApi(
+							409,
+							"The credit note cannot be voided",
+							["CREDIT_NOTE_NOT_VOIDABLE", "INVOICE_PAYMENT_IN_PROGRESS"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -438,12 +424,9 @@ export const retrieveCreditNote = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: creditNoteOpenApiSchema },
 							},
 						},
-						"404": conflictResponse("Credit note not found", [
+						"404": errorResponseOpenApi(404, "Credit note not found", [
 							"CREDIT_NOTE_NOT_FOUND",
 						]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -484,9 +467,6 @@ export const listCreditNotes = (rateLimiter: RateLimiters) =>
 							description: "Credit notes retrieved",
 							headers: { ...commonHeaders },
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -524,13 +504,9 @@ export const retrieveCreditNotePdf = (rateLimiter: RateLimiters) =>
 						"Returns a credit note as an A4 PDF named after its number, with the seller details from `invoices.seller`, the customer, the credited lines, VAT and the outcome.",
 					responses: {
 						"200": pdfOpenApiResponse("The credit note as a PDF"),
-						"404": documentErrorResponse(
-							"No credit note has this ID",
+						"404": errorResponseOpenApi(404, "No credit note has this ID", [
 							"CREDIT_NOTE_NOT_FOUND",
-						),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						]),
 					},
 				}),
 			},

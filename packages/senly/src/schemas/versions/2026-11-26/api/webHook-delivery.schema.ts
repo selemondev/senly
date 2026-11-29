@@ -19,9 +19,13 @@ export const webhookDeliveryRetrieveRequestSchema =
 
 export const webhookDeliveryListRequestSchema = z
 	.object({
-		endpoint_id: WebhookEndpointIdSchema.optional(),
-		event_id: EventIdSchema.optional(),
-		status: WebhookStatusSchema.optional(),
+		endpoint_id: WebhookEndpointIdSchema.optional().describe(
+			"Filter by webhook endpoint",
+		),
+		event_id: EventIdSchema.optional().describe("Filter by event"),
+		status: WebhookStatusSchema.optional().describe(
+			"Filter by delivery status",
+		),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: WebhookDeliveryIdSchema.optional(),
 		ending_before: WebhookDeliveryIdSchema.optional(),

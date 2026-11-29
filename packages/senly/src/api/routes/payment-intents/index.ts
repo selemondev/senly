@@ -18,11 +18,7 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
@@ -36,14 +32,11 @@ import {
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
 import {
+	errorResponseOpenApi,
 	errorSchema,
-	internalErrorResponse,
 	lastErrorOpenApi,
-	originForbiddenResponse,
-	rateLimitResponse,
 	serviceUnavailableResponse,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -795,72 +788,38 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"INVOICE_CUSTOMER_MISMATCH",
-											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
-											"INVALID_AMOUNT",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Referenced resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "The linked invoice is not open or uncollectible",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"INVOICE_NOT_OPEN",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"INVOICE_CUSTOMER_MISMATCH",
+								"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+								"INVALID_AMOUNT",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Referenced resource not found", [
+							"CUSTOMER_NOT_FOUND",
+							"INVOICE_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The linked invoice is not open or uncollectible",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"INVOICE_NOT_OPEN",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 					},
 				}),
 			},
@@ -1192,34 +1151,9 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment intent not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Payment intent not found", [
+							"PAYMENT_INTENT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1353,65 +1287,34 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, the payment intent already succeeded or was canceled, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVOICE_CUSTOMER_MISMATCH",
-											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
-											"INVALID_AMOUNT",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"PAYMENT_INTENT_ALREADY_CANCELED",
-											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
-										],
-										{ includeParam: true },
-									),
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, the payment intent already succeeded or was canceled, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
+							[
+								"INVOICE_CUSTOMER_MISMATCH",
+								"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+								"INVALID_AMOUNT",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_INTENT_ALREADY_CANCELED",
+								"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Payment intent or its linked invoice not found",
+							["INVOICE_NOT_FOUND", "PAYMENT_INTENT_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"The payment intent is processing or changed state during the update, or the linked invoice is not open or uncollectible",
+							["INVOICE_NOT_OPEN", "PAYMENT_INTENT_NOT_UPDATABLE"],
+							{
+								context: {
+									type: "object",
+									properties: { status: { type: "string" } },
 								},
 							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment intent or its linked invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-										"PAYMENT_INTENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The payment intent is processing or changed state during the update, or the linked invoice is not open or uncollectible",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["INVOICE_NOT_OPEN", "PAYMENT_INTENT_NOT_UPDATABLE"],
-										{
-											context: {
-												type: "object",
-												properties: { status: { type: "string" } },
-											},
-										},
-									),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						),
 					},
 				}),
 			},
@@ -1654,58 +1557,6 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 					description:
 						"List payment intents with optional filtering by customer and status. " +
 						"Results are sorted by creation date descending and support cursor-based pagination.",
-					parameters: [
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus"),
-							description: "Filter by customer ID",
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: [
-									"REQUIRES_CONFIRMATION",
-									"PROCESSING",
-									"REQUIRES_ACTION",
-									"SUCCEEDED",
-									"FAILED",
-									"CANCELED",
-								],
-							},
-							description: "Filter by payment intent status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-							description: "Number of results to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("pi"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("pi"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment intents retrieved successfully",
@@ -1722,23 +1573,6 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1912,80 +1746,50 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request or Idempotency-Key, invalid payer identifier, the payment intent already succeeded or was canceled, its amount is not a multiple of the payment method's step or is above the payment method's limit for one payment, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"INVALID_AMOUNT",
-											"INVOICE_CUSTOMER_MISMATCH",
-											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"PAYMENT_INTENT_ALREADY_CANCELED",
-											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
-											"PAYMENT_METHOD_INACTIVE",
-											"PAYMENT_NETWORK_UNAVAILABLE",
-											"PAYMENT_PAYER_INVALID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Payment intent, payment method, or linked invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-										"PAYMENT_INTENT_NOT_FOUND",
-										"PAYMENT_METHOD_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Payment intent was confirmed concurrently, its amount no longer matches the invoice's amount due, or the linked invoice is not open or uncollectible",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"PAYMENT_INTENT_AMOUNT_STALE",
-										"INVOICE_NOT_OPEN",
-										"PAYMENT_INTENT_ALREADY_PROCESSING",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, invalid payer identifier, the payment intent already succeeded or was canceled, its amount is not a multiple of the payment method's step or is above the payment method's limit for one payment, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"INVALID_AMOUNT",
+								"INVOICE_CUSTOMER_MISMATCH",
+								"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_INTENT_ALREADY_CANCELED",
+								"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+								"PAYMENT_METHOD_INACTIVE",
+								"PAYMENT_NETWORK_UNAVAILABLE",
+								"PAYMENT_PAYER_INVALID",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Payment intent, payment method, or linked invoice not found",
+							[
+								"INVOICE_NOT_FOUND",
+								"PAYMENT_INTENT_NOT_FOUND",
+								"PAYMENT_METHOD_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Payment intent was confirmed concurrently, its amount no longer matches the invoice's amount due, or the linked invoice is not open or uncollectible",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"PAYMENT_INTENT_AMOUNT_STALE",
+								"INVOICE_NOT_OPEN",
+								"PAYMENT_INTENT_ALREADY_PROCESSING",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"429": paymentPromptLimitResponse,
-						"500": internalErrorResponse,
 						"503": {
 							...serviceUnavailableResponse,
 							description:
@@ -2384,52 +2188,22 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, or the payment intent already succeeded or was canceled",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"PAYMENT_INTENT_ALREADY_CANCELED",
-											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment intent not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_STATUS_CHANGED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the payment intent already succeeded or was canceled",
+							[
+								"PAYMENT_INTENT_ALREADY_CANCELED",
+								"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Payment intent not found", [
+							"PAYMENT_INTENT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["PAYMENT_INTENT_STATUS_CHANGED"],
+						),
 					},
 				}),
 			},
@@ -2721,77 +2495,47 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: operatorApprovalOpenApiSchema },
 							},
 						},
-						"400": {
-							description:
-								"The payment intent has not succeeded, or reversed_at is in the future or before the payment",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
-											"VALIDATION_ERROR",
-											"OPERATOR_ACTOR_INVALID",
-											"IDEMPOTENCY_KEY_REQUIRED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment intent not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, the amount is above what remains refundable, the payment intent has nothing left to reverse and an external reversal is recorded on it, or a chain payment has no receipt that the recheck found missing",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"REFUND_PROVIDER_REFERENCE_IN_USE",
-											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-											"PAYMENT_INTENT_ALREADY_REVERSED",
-											"EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING",
-											"PAYMENT_CAPABILITY_UNSUPPORTED",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													refund_id: {
-														type: "string",
-														description:
-															"The refund that holds the provider_reference, or the external reversal that already reversed the payment intent",
-													},
-													refundable_amount: {
-														type: "integer",
-														description:
-															"The amount left to refund on the payment intent, in minor units",
-													},
-												},
-											},
+						"400": errorResponseOpenApi(
+							400,
+							"The payment intent has not succeeded, or reversed_at is in the future or before the payment",
+							[
+								"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+								"OPERATOR_ACTOR_INVALID",
+								"IDEMPOTENCY_KEY_REQUIRED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Payment intent not found", [
+							"PAYMENT_INTENT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A refund of another payment intent, or one with a different amount, already holds this provider_reference, the amount is above what remains refundable, the payment intent has nothing left to reverse and an external reversal is recorded on it, or a chain payment has no receipt that the recheck found missing",
+							[
+								"REFUND_PROVIDER_REFERENCE_IN_USE",
+								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+								"PAYMENT_INTENT_ALREADY_REVERSED",
+								"EXTERNAL_REVERSAL_TRANSFER_NOT_MISSING",
+								"PAYMENT_CAPABILITY_UNSUPPORTED",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										refund_id: {
+											type: "string",
+											description:
+												"The refund that holds the provider_reference, or the external reversal that already reversed the payment intent",
 										},
-									),
+										refundable_amount: {
+											type: "integer",
+											description:
+												"The amount left to refund on the payment intent, in minor units",
+										},
+									},
 								},
 							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3146,74 +2890,41 @@ export const receiveDarajaCallback = () =>
 							description: "Callback accepted successfully",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid callback payload",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"C2B_CONFIRMATION_INVOICE_MISSING",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": {
-							description: "Callback source IP or token not allowed",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CALLBACK_SOURCE_IP_FORBIDDEN",
-										"CALLBACK_SOURCE_IP_MISSING",
-										"DARAJA_CALLBACK_TOKEN_INVALID",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Customer or invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The payment intent cannot be completed from its current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PROVIDER_STATE_TRANSITION",
-									]),
-								},
-							},
-						},
-						"429": {
-							description: "Too many rejected callbacks from this source",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("rate_limit_error", [
-										"CALLBACK_RATE_LIMITED",
-									]),
-								},
-							},
-						},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid callback payload",
+							[
+								"VALIDATION_ERROR",
+								"INVALID_JSON",
+								"C2B_CONFIRMATION_INVOICE_MISSING",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+							],
+							{ includeParam: true },
+						),
+						"403": errorResponseOpenApi(
+							403,
+							"Callback source IP or token not allowed",
+							[
+								"CALLBACK_SOURCE_IP_FORBIDDEN",
+								"CALLBACK_SOURCE_IP_MISSING",
+								"DARAJA_CALLBACK_TOKEN_INVALID",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Customer or invoice not found", [
+							"CUSTOMER_NOT_FOUND",
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The payment intent cannot be completed from its current state",
+							["INVALID_PROVIDER_STATE_TRANSITION"],
+						),
+						"429": errorResponseOpenApi(
+							429,
+							"Too many rejected callbacks from this source",
+							["CALLBACK_RATE_LIMITED"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

@@ -7,11 +7,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -21,12 +17,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -423,48 +414,22 @@ export const createSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"VALIDATION_ERROR",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"PRICE_NOT_ACTIVE",
-										"PRODUCT_NOT_ACTIVE",
-										"PRICE_NOT_RECURRING",
-										"PRICE_BILLING_INTERVAL_MISMATCH",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "The subscription already has a pending schedule",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_SCHEDULE_EXISTS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid request", [
+							"SUBSCRIPTION_NOT_ACTIVE",
+							"PRICE_NOT_ACTIVE",
+							"PRODUCT_NOT_ACTIVE",
+							"PRICE_NOT_RECURRING",
+							"PRICE_BILLING_INTERVAL_MISMATCH",
+						]),
+						"404": errorResponseOpenApi(404, "Resource not found", [
+							"SUBSCRIPTION_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription already has a pending schedule",
+							["SUBSCRIPTION_SCHEDULE_EXISTS"],
+						),
 					},
 				}),
 			},
@@ -530,20 +495,11 @@ export const retrieveSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Subscription schedule not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_SCHEDULE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Subscription schedule not found",
+							["SUBSCRIPTION_SCHEDULE_NOT_FOUND"],
+						),
 					},
 				}),
 			},
@@ -573,48 +529,6 @@ export const listSubscriptionSchedules = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Schedules"],
 					description:
 						"List subscription schedules, newest first. Filter by subscription, customer or status.",
-					parameters: [
-						{
-							name: "subscription_id",
-							in: "query",
-							schema: publicIdOpenApi("sub"),
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							schema: publicIdOpenApi("cus"),
-						},
-						{
-							name: "status",
-							in: "query",
-							schema: {
-								type: "string",
-								enum: ["PENDING", "COMPLETED", "CANCELED", "FAILED"],
-							},
-						},
-						{
-							name: "limit",
-							in: "query",
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							description: startingAfterDescription,
-							schema: publicIdOpenApi("ss"),
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							description: endingBeforeDescription,
-							schema: publicIdOpenApi("ss"),
-						},
-					],
 					responses: {
 						"200": {
 							description: "A page of subscription schedules",
@@ -638,9 +552,6 @@ export const listSubscriptionSchedules = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -695,31 +606,14 @@ export const cancelSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": {
-							description: "Subscription schedule not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_SCHEDULE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "The schedule is not PENDING",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Subscription schedule not found",
+							["SUBSCRIPTION_SCHEDULE_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(409, "The schedule is not PENDING", [
+							"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
+						]),
 					},
 				}),
 			},
@@ -882,49 +776,21 @@ export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"VALIDATION_ERROR",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"PRICE_NOT_ACTIVE",
-										"PRODUCT_NOT_ACTIVE",
-										"PRICE_NOT_RECURRING",
-										"PRICE_BILLING_INTERVAL_MISMATCH",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Resource not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_SCHEDULE_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "The schedule is not PENDING",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(400, "Invalid request", [
+							"SUBSCRIPTION_NOT_ACTIVE",
+							"PRICE_NOT_ACTIVE",
+							"PRODUCT_NOT_ACTIVE",
+							"PRICE_NOT_RECURRING",
+							"PRICE_BILLING_INTERVAL_MISMATCH",
+						]),
+						"404": errorResponseOpenApi(404, "Resource not found", [
+							"SUBSCRIPTION_SCHEDULE_NOT_FOUND",
+							"SUBSCRIPTION_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(409, "The schedule is not PENDING", [
+							"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
+						]),
 					},
 				}),
 			},

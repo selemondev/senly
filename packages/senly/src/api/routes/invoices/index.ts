@@ -13,11 +13,7 @@ import {
 	PaymentIntentStatus,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -33,13 +29,8 @@ import {
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -387,54 +378,25 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body, or the subscription belongs to another customer",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"COLLECTION_METHOD_NOT_AVAILABLE",
-											"CURRENCY_MISMATCH",
-											"SUBSCRIPTION_CUSTOMER_MISMATCH",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer or subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "The Idempotency-Key was used with a different body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body, or the subscription belongs to another customer",
+							[
+								"COLLECTION_METHOD_NOT_AVAILABLE",
+								"CURRENCY_MISMATCH",
+								"SUBSCRIPTION_CUSTOMER_MISMATCH",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Customer or subscription not found",
+							["CUSTOMER_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The Idempotency-Key was used with a different body",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 					},
 				}),
 			},
@@ -654,34 +616,9 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -799,50 +736,19 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"COLLECTION_METHOD_NOT_AVAILABLE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Invoice was finalized while it was being updated",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_DRAFT",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter or request body",
+							["COLLECTION_METHOD_NOT_AVAILABLE"],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Invoice was finalized while it was being updated",
+							["INVOICE_NOT_DRAFT"],
+						),
 					},
 				}),
 			},
@@ -1079,56 +985,27 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request, the invoice is not a draft, or it has no line items",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVOICE_ALREADY_FINALIZED",
-											"INVOICE_ALREADY_PAID",
-											"INVOICE_ALREADY_UNCOLLECTIBLE",
-											"INVOICE_ALREADY_VOIDED",
-											"INVOICE_NO_LINE_ITEMS",
-											"INVALID_AMOUNT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_STATUS_TRANSITION",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the invoice is not a draft, or it has no line items",
+							[
+								"INVOICE_ALREADY_FINALIZED",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_UNCOLLECTIBLE",
+								"INVOICE_ALREADY_VOIDED",
+								"INVOICE_NO_LINE_ITEMS",
+								"INVALID_AMOUNT",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["INVALID_STATUS_TRANSITION"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1412,81 +1289,50 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing, mismatched or inactive on this server, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"INVOICE_ALREADY_PAID",
-											"INVOICE_ALREADY_VOIDED",
-											"INVOICE_NOT_FINALIZED",
-											"NO_PAYMENT_METHOD",
-											"INVALID_AMOUNT",
-											"INVOICE_PAYMENT_AMOUNT_INVALID",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"PAYMENT_METHOD_MISMATCH",
-											"PAYMENT_METHOD_INACTIVE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice or payment method not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"INVOICE_NOT_FOUND",
-										"PAYMENT_METHOD_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A payment for the invoice is in progress, the payment intent's amount no longer matches the invoice's amount due, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"PAYMENT_INTENT_ALREADY_PROCESSING",
-										"PAYMENT_INTENT_AMOUNT_STALE",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description:
-								"Idempotency key reused with a different request, or amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-										"INVOICE_PAYMENT_AMOUNT_INVALID",
-									]),
-								},
-							},
-						},
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing, mismatched or inactive on this server, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_VOIDED",
+								"INVOICE_NOT_FINALIZED",
+								"NO_PAYMENT_METHOD",
+								"INVALID_AMOUNT",
+								"INVOICE_PAYMENT_AMOUNT_INVALID",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_MISMATCH",
+								"PAYMENT_METHOD_INACTIVE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Invoice or payment method not found",
+							[
+								"CUSTOMER_NOT_FOUND",
+								"INVOICE_NOT_FOUND",
+								"PAYMENT_METHOD_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A payment for the invoice is in progress, the payment intent's amount no longer matches the invoice's amount due, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+								"PAYMENT_INTENT_ALREADY_PROCESSING",
+								"PAYMENT_INTENT_AMOUNT_STALE",
+							],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request, or amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
+							["IDEMPOTENCY_KEY_REUSE", "INVOICE_PAYMENT_AMOUNT_INVALID"],
+						),
 						"429": paymentPromptLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -2183,53 +2029,24 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid path parameter, or the invoice is paid, void or uncollectible",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVOICE_ALREADY_PAID",
-											"INVOICE_ALREADY_UNCOLLECTIBLE",
-											"INVOICE_ALREADY_VOIDED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Invoice changed status while it was being voided, or it has a payment in progress",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_STATUS_TRANSITION",
-										"PAYMENT_IN_PROGRESS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the invoice is paid, void or uncollectible",
+							[
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_UNCOLLECTIBLE",
+								"INVOICE_ALREADY_VOIDED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Invoice changed status while it was being voided, or it has a payment in progress",
+							["INVALID_STATUS_TRANSITION", "PAYMENT_IN_PROGRESS"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -2368,54 +2185,25 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid path parameter, or the invoice is a draft, paid, void or already uncollectible",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVOICE_ALREADY_PAID",
-											"INVOICE_ALREADY_UNCOLLECTIBLE",
-											"INVOICE_ALREADY_VOIDED",
-											"INVOICE_NOT_FINALIZED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Invoice changed status while it was being marked uncollectible, or it has a payment in progress",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_STATUS_TRANSITION",
-										"PAYMENT_IN_PROGRESS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the invoice is a draft, paid, void or already uncollectible",
+							[
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_UNCOLLECTIBLE",
+								"INVOICE_ALREADY_VOIDED",
+								"INVOICE_NOT_FINALIZED",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Invoice changed status while it was being marked uncollectible, or it has a payment in progress",
+							["INVALID_STATUS_TRANSITION", "PAYMENT_IN_PROGRESS"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -2598,64 +2386,29 @@ export const recordVatBadDebtRelief = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request or Idempotency-Key, or VAT bad-debt relief is not available for this invoice",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"INVALID_IDEMPOTENCY_KEY",
-											"VAT_RELIEF_NOT_AVAILABLE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description: "The Idempotency-Key was used with a different body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or Idempotency-Key, or VAT bad-debt relief is not available for this invoice",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"INVALID_IDEMPOTENCY_KEY",
+								"VAT_RELIEF_NOT_AVAILABLE",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A request with this Idempotency-Key is in progress, expired or lost its lock",
+							["IDEMPOTENCY_IN_PROGRESS"],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The Idempotency-Key was used with a different body",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -2859,12 +2612,7 @@ export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
 						"payment returns 409 INVOICE_PAYMENT_IN_PROGRESS. A retry that " +
 						"finds nothing left to apply returns the invoice unchanged.",
 					parameters: [
-						{
-							name: "id",
-							in: "path",
-							required: true,
-							description: "The invoice's identifier",
-						},
+						{ name: "id", in: "path", description: "The invoice's identifier" },
 					],
 					responses: {
 						"200": {
@@ -2886,60 +2634,37 @@ export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invoice cannot receive a balance application",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FINALIZED",
-										"INVOICE_ALREADY_PAID",
-										"INVOICE_ALREADY_VOIDED",
-										"INVALID_STATUS_TRANSITION",
-									]),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The invoice has a payment intent in progress; apply the balance after it ends",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["INVOICE_PAYMENT_IN_PROGRESS"],
-										{
-											context: {
-												type: "object",
-												properties: {
-													payment_intent_id: {
-														type: "string",
-														description:
-															"The in-progress payment intent on the invoice",
-													},
-												},
-											},
+						"400": errorResponseOpenApi(
+							400,
+							"Invoice cannot receive a balance application",
+							[
+								"INVOICE_NOT_FINALIZED",
+								"INVOICE_ALREADY_PAID",
+								"INVOICE_ALREADY_VOIDED",
+								"INVALID_STATUS_TRANSITION",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Invoice not found", [
+							"INVOICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The invoice has a payment intent in progress; apply the balance after it ends",
+							["INVOICE_PAYMENT_IN_PROGRESS"],
+							{
+								context: {
+									type: "object",
+									properties: {
+										payment_intent_id: {
+											type: "string",
+											description:
+												"The in-progress payment intent on the invoice",
 										},
-									),
+									},
 								},
 							},
-						},
-						"429": rateLimitResponse,
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3070,54 +2795,6 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"List invoices, with optional filtering by customer, subscription, and status.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("in"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("in"),
-							description: endingBeforeDescription,
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus"),
-						},
-						{
-							name: "subscription_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("sub"),
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["DRAFT", "OPEN", "PAID", "VOID", "UNCOLLECTIBLE"],
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of invoices",
@@ -3146,23 +2823,6 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

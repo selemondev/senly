@@ -9,13 +9,6 @@ import * as z from "zod";
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
 import { createSseResponse } from "@/core/api/utils/sse";
 import { realClock } from "@/core/context/clock";
 import type { RateLimiters } from "@/core/types/redis";
@@ -23,10 +16,29 @@ import type { RateLimiters } from "@/core/types/redis";
 import { createPaymentEndpoint } from "../..";
 
 const streamLogsQuerySchema = z.object({
-	level: z.enum(["debug", "info", "warn", "error"]).optional(),
-	domain: z.string().optional(),
-	outcome: z.string().optional(),
-	last_event_id: z.string().optional(),
+	level: z
+		.enum(["debug", "info", "warn", "error"])
+		.optional()
+		.describe("Only stream records with this log level."),
+	domain: z
+		.string()
+		.optional()
+		.describe(
+			"Only stream records from this domain (for example provider, payment, queue).",
+		),
+	outcome: z
+		.string()
+		.optional()
+		.describe(
+			"Only stream records with this outcome (for example success, failed, duplicate for logger records; succeeded, started, failed, info for runtime events).",
+		),
+	last_event_id: z
+		.string()
+		.optional()
+		.describe(
+			"Replay buffered records emitted after this record ID. The " +
+				"Last-Event-ID request header takes precedence.",
+		),
 });
 
 const serializeLogSseEvent = (event: WideEvent): string => {
@@ -61,43 +73,6 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 						"Last-Event-ID when provided), followed by live records. Records " +
 						"are observability data only; durable domain events are exposed " +
 						"under /events.",
-					parameters: [
-						{
-							name: "level",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["debug", "info", "warn", "error"],
-							},
-							description: "Only stream records with this log level.",
-						},
-						{
-							name: "domain",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Only stream records from this domain (for example provider, payment, queue).",
-						},
-						{
-							name: "outcome",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Only stream records with this outcome (for example success, failed, duplicate for logger records; succeeded, started, failed, info for runtime events).",
-						},
-						{
-							name: "last_event_id",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description:
-								"Replay buffered records emitted after this record ID. The " +
-								"Last-Event-ID request header takes precedence.",
-						},
-					],
 					responses: {
 						"200": {
 							description: "SSE log stream established successfully",
@@ -109,23 +84,6 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
