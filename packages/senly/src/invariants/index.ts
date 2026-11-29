@@ -1,5 +1,8 @@
 export {
+	ACCRUAL_ONLY_VAT_SOURCE_TYPES,
 	ALL_INVARIANTS,
+	ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES,
+	ALLOWED_VAT_DEBIT_SOURCE_TYPES,
 	assertInvariants,
 	balanceRederivation,
 	benefitNonDoubleIssue,
@@ -8,6 +11,7 @@ export {
 	conservation,
 	feesAndFloatNeedPayoutPort,
 	idempotency,
+	INVOICE_DIRECT_VAT_SOURCE_TYPES,
 	integerMoney,
 	invoiceArithmetic,
 	noCrossCurrencyApplication,

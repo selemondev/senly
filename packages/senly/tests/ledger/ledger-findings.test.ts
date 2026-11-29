@@ -22,13 +22,6 @@ const clearing: Violation = {
 	evidence: { clearingBalance: -1_000 },
 };
 
-const unstable: Violation = {
-	invariant: "RECONCILIATION_UNSTABLE",
-	severity: "WARNING",
-	detail: "totals changed on every re-read; the check did not run",
-	evidence: { check: "I9_REFUNDS_POSTED", attempts: 3 },
-};
-
 const PAYMENT_A = "11111111-1111-4111-8111-111111111111";
 const PAYMENT_B = "22222222-2222-4222-8222-222222222222";
 
@@ -128,9 +121,8 @@ describe("ledger finding keys", () => {
 });
 
 describe("toLedgerFindingInputs", () => {
-	it("drops skipped-check warnings and repeated violations", () => {
+	it("drops repeated violations", () => {
 		const inputs = toLedgerFindingInputs([
-			unstable,
 			overRefund(PAYMENT_A),
 			overRefund(PAYMENT_A),
 			clearing,
@@ -147,14 +139,8 @@ describe("recordLedgerFindings", () => {
 		const { methods, rows } = createStore();
 		const inputs = toLedgerFindingInputs([overRefund(PAYMENT_A)]);
 
-		const first = await methods.recordLedgerFindings(inputs, {
-			at: at(0),
-			unchecked: [],
-		});
-		const second = await methods.recordLedgerFindings(inputs, {
-			at: at(5),
-			unchecked: [],
-		});
+		const first = await methods.recordLedgerFindings(inputs, { at: at(0) });
+		const second = await methods.recordLedgerFindings(inputs, { at: at(5) });
 
 		expect(first.detected).toHaveLength(1);
 		expect(first.detected[0]).toMatchObject({
@@ -173,11 +159,11 @@ describe("recordLedgerFindings", () => {
 		const { methods, rows } = createStore();
 		await methods.recordLedgerFindings(
 			toLedgerFindingInputs([overRefund(PAYMENT_A, 1_000)]),
-			{ at: at(0), unchecked: [] },
+			{ at: at(0) },
 		);
 		await methods.recordLedgerFindings(
 			toLedgerFindingInputs([overRefund(PAYMENT_A, 2_000)]),
-			{ at: at(5), unchecked: [] },
+			{ at: at(5) },
 		);
 		expect(rows[0]?.evidence).toMatchObject({ refunded: 2_000 });
 	});
@@ -186,11 +172,11 @@ describe("recordLedgerFindings", () => {
 		const { methods, rows } = createStore();
 		await methods.recordLedgerFindings(
 			toLedgerFindingInputs([overRefund(PAYMENT_A), clearing]),
-			{ at: at(0), unchecked: [] },
+			{ at: at(0) },
 		);
 		const cleared = await methods.recordLedgerFindings(
 			toLedgerFindingInputs([clearing]),
-			{ at: at(5), unchecked: [] },
+			{ at: at(5) },
 		);
 
 		expect(cleared.resolved).toBe(1);
@@ -204,38 +190,13 @@ describe("recordLedgerFindings", () => {
 		).toEqual(at(5));
 	});
 
-	it("keeps the findings of a check that did not run", async () => {
-		const { methods } = createStore();
-		const refundMismatch: Violation = {
-			invariant: "I9_REFUNDS_POSTED",
-			severity: "CRITICAL",
-			detail: "succeeded refunds and refund postings disagree",
-			evidence: { refundedOperational: 1_000, refundedPosted: 2_000 },
-		};
-		await methods.recordLedgerFindings(
-			toLedgerFindingInputs([refundMismatch]),
-			{
-				at: at(0),
-				unchecked: [],
-			},
-		);
-		const skipped = await methods.recordLedgerFindings([], {
-			at: at(5),
-			unchecked: ["I9_REFUNDS_POSTED"],
-		});
-
-		expect(skipped.resolved).toBe(0);
-		expect((await methods.listLedgerFindings(10)).data).toHaveLength(1);
-	});
-
 	it("reports a cleared finding that recurs as detected again", async () => {
 		const { methods, rows } = createStore();
 		const inputs = toLedgerFindingInputs([overRefund(PAYMENT_A)]);
-		await methods.recordLedgerFindings(inputs, { at: at(0), unchecked: [] });
-		await methods.recordLedgerFindings([], { at: at(5), unchecked: [] });
+		await methods.recordLedgerFindings(inputs, { at: at(0) });
+		await methods.recordLedgerFindings([], { at: at(5) });
 		const recurred = await methods.recordLedgerFindings(inputs, {
 			at: at(10),
-			unchecked: [],
 		});
 
 		expect(recurred.detected).toHaveLength(1);

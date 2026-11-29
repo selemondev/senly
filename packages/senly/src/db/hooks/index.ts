@@ -1,4 +1,5 @@
 import { getCurrentAdapter } from "@/core/context";
+import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import type {
 	DBAdapter,
@@ -248,6 +249,9 @@ export const getAdapterOperations = (
 		});
 	};
 
+	const selectRows = async (build: SqlQueryBuilder): Promise<SqlRow[]> =>
+		(await getCtx()).selectRows(build);
+
 	const increment = async <M extends ModelName>(
 		model: M,
 		where: Where[],
@@ -287,6 +291,7 @@ export const getAdapterOperations = (
 		sumBy,
 		sumByBucket,
 		sumEach,
+		selectRows,
 		increment,
 		transaction,
 	};

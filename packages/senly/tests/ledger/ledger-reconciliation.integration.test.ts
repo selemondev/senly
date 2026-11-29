@@ -299,69 +299,17 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
-		test("reports nothing when a refund settles between the refund and ledger reads", async () => {
-			const payment = await succeededPayment(1_000);
-			await postCapture(payment.intentId, 1_000);
-			const settle = await pendingRefund(payment, 1_000);
-			let settled = false;
-			const racing: DBAdapter = {
+		test("fails the run instead of reporting clean when a check's query fails", async () => {
+			const broken: DBAdapter = {
 				...kit.adapter,
-				sumBy: async (query) => {
-					const sums = await kit.adapter.sumBy(query);
-					if (query.model === "refunds" && !settled) {
-						settled = true;
-						await settle();
-					}
-					return sums;
+				selectRows: async () => {
+					throw new Error("relation does not exist");
 				},
 			};
 
-			const violations = await checkLedgerConservation(racing);
-
-			expect(settled).toBe(true);
-			expect(violations).toEqual([]);
-		});
-
-		test("warns instead of skipping the refund and capture checks when every re-read moves", async () => {
-			const payment = await succeededPayment(10_000);
-			await postCapture(payment.intentId, 10_000);
-			const racing: DBAdapter = {
-				...kit.adapter,
-				sumBy: async (query) => {
-					const sums = await kit.adapter.sumBy(query);
-					if (query.model === "refunds" && query.groupBy === "currency") {
-						await (
-							await pendingRefund(payment, 100)
-						)();
-					}
-					return sums;
-				},
-				count: async (query) => {
-					const total = await kit.adapter.count(query);
-					if (query.model === "payment_intents") {
-						const captured = await succeededPayment(500);
-						await postCapture(captured.intentId, 500);
-					}
-					return total;
-				},
-			};
-
-			const violations = await checkLedgerConservation(racing);
-
-			expect(violations).toEqual([
-				{
-					invariant: "RECONCILIATION_UNSTABLE",
-					severity: "WARNING",
-					detail: "totals changed on every re-read; the check did not run",
-					evidence: { check: "I9_REFUNDS_POSTED", attempts: 3 },
-				},
-				{
-					invariant: "RECONCILIATION_UNSTABLE",
-					severity: "WARNING",
-					detail: "totals changed on every re-read; the check did not run",
-					evidence: { check: "I11_CAPTURES_POSTED", attempts: 3 },
-				},
-			]);
+			await expect(checkLedgerConservation(broken)).rejects.toThrow(
+				"relation does not exist",
+			);
 		});
 
 		test("reports a succeeded payment with no capture posting", async () => {

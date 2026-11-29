@@ -1,4 +1,5 @@
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
+import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
 
 import type { Awaitable, LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";
@@ -125,6 +126,9 @@ export interface CustomAdapter {
 	sumEach: (data: {
 		sums: Array<{ model: ModelName; field: string; where?: RequiredWhere[] }>;
 	}) => Promise<Array<number | string | bigint | null>>;
+
+	/** Runs one read-only statement, written by `build` for the adapter's SQL dialect, and returns its rows. */
+	selectRows: (build: SqlQueryBuilder) => Promise<SqlRow[]>;
 
 	increment: <M extends ModelName>(data: {
 		model: M;
