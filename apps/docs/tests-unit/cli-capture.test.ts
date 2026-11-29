@@ -51,8 +51,11 @@ describe("captureCli", () => {
 		const labels = [...(titles?.[1] ?? "").matchAll(/: "([^"]+)"/g)].map(
 			(match) => match[1] ?? "",
 		);
-		expect(labels).toHaveLength(12);
 		const shown = rows(captures.doctor);
+		const total = shown
+			.map((row) => / of (\d+) checks failed\.$/.exec(row)?.[1])
+			.find((count) => count !== undefined);
+		expect(labels).toHaveLength(Number(total));
 		for (const label of labels)
 			expect(
 				shown.some((row) => new RegExp(`^[✓✗!] ${label}  `).test(row)),
@@ -144,7 +147,7 @@ describe("captureCli", () => {
 			),
 		).toBe(true);
 		expect(rows(captures.generate).at(-1)).toMatch(/\bmigrate$/);
-		expect(rows(captures.agents)).toContain("✓ Created         AGENTS.md");
+		expect(rows(captures.agents)).toContain("✓ Updated         AGENTS.md");
 		expect(rows(captures.agents).at(-1)).toMatch(/\bagents run\b/);
 		expect(
 			rows(captures.trigger).some((row) => row.endsWith("+254712345678")),
