@@ -17,8 +17,10 @@ import {
 	useMigrationSteps,
 	useShippedMigrationSteps,
 } from "../support/migration-steps";
+import { pgliteDataDirs } from "../support/pglite-data";
 
 useNpxRunner();
+const freshDataDir = pgliteDataDirs();
 
 const BILLING = fileURLToPath(
 	new URL("../fixtures/migrate-app/billing.ts", import.meta.url),
@@ -30,7 +32,7 @@ let last: CliRun;
 
 beforeEach(async () => {
 	cwd = await mkdtemp(join(tmpdir(), "senly-migrate-"));
-	data = await mkdtemp(join(tmpdir(), "senly-migrate-db-"));
+	data = await freshDataDir();
 	vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 	vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
 	useMigrationSteps([]);
