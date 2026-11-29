@@ -56,8 +56,7 @@
         "public/studio/data/**",
         "content/docs/errors/**",
         "content/docs/lifecycles/**",
-        ".source/**",
-        "src/pages.gen.ts"
+        ".source/**"
       ]
     },
     "lint": {
