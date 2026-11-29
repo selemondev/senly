@@ -1,7 +1,10 @@
 import { OptionalPackageMissingError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
-import { importOptionalPackage } from "@/core/utils/optional-package";
+import {
+	importOptionalPackage,
+	importPeer,
+} from "@/core/utils/optional-package";
 
 const notFound = (specifier: string) =>
 	Object.assign(
@@ -41,7 +44,7 @@ describe("importOptionalPackage", () => {
 		const failure = await importOptionalPackage(
 			missing,
 			"a missing feature",
-			() => import(missing),
+			() => importPeer(missing),
 		).catch((error: Error) => error);
 		expect(failure).toBeInstanceOf(OptionalPackageMissingError);
 		expect((failure as OptionalPackageMissingError).packageName).toBe(missing);
