@@ -84,20 +84,31 @@ const referenceFor = (
 	};
 };
 
+type Relation = NonNullable<SenlyDBSchema[string]["relations"]>[string];
+
+export type TableOverride = {
+	key?: string;
+	order?: number;
+	relations?: Record<string, Relation>;
+	readOnly?: readonly string[];
+};
+
 const canonicalField = (
 	table: TableIR,
 	propertyName: string,
 	column: ColumnIR,
-	legacy: DBFieldAttribute | undefined,
+	override: TableOverride | undefined,
 ): DBFieldAttribute => ({
-	...legacy,
 	type: fieldType(column),
 	fieldName: column.name,
 	required: !column.nullable,
-	input:
-		legacy?.input ??
-		!(column.generated || column.default?.kind === "now" || column.onUpdate),
-	returned: legacy?.returned ?? true,
+	input: !(
+		column.generated ||
+		column.default?.kind === "now" ||
+		column.onUpdate ||
+		override?.readOnly?.includes(propertyName)
+	),
+	returned: true,
 	defaultValue: defaultValue(column),
 	onUpdate: column.onUpdate ? () => realClock.now() : undefined,
 	references: referenceFor(table, propertyName),
@@ -199,121 +210,74 @@ export const holdsPrefixedId = (table: string, field: string): boolean => {
 	);
 };
 
-const singularModelName = (name: string): string =>
-	name.endsWith("ies")
-		? `${name.slice(0, -3)}y`
-		: name.endsWith("s")
-			? name.slice(0, -1)
-			: name;
-
-const inferredRelationTarget = (
-	table: TableIR,
-	relation: NonNullable<SenlyDBSchema[string]["relations"]>[string],
-	legacySchema: SenlyDBSchema,
-): string | undefined => {
-	const direct = canonicalTableByName.has(relation.model)
-		? relation.model
-		: legacySchema[relation.model]?.modelName;
-	if (direct) return direct;
-
-	const alias = [...canonicalTableByName.keys()].find(
-		(candidate) =>
-			singularModelName(candidate) === singularModelName(relation.model),
-	);
-	if (alias) return alias;
-
-	if (relation.kind === "one") {
-		return table.foreignKeys.find((foreignKey) =>
-			foreignKey.columns.some(
-				(column) => column.propertyName === relation.foreignKey,
-			),
-		)?.references.table;
-	}
-
-	const candidates = canonicalTables.filter((candidate) =>
-		candidate.foreignKeys.some(
+const matchesForeignKey = (table: TableIR, relation: Relation): boolean => {
+	const [owner, target] =
+		relation.kind === "one"
+			? [table, relation.model]
+			: [canonicalTableByName.get(relation.model), table.name];
+	return (
+		owner?.foreignKeys.some(
 			(foreignKey) =>
-				foreignKey.references.table === table.name &&
+				foreignKey.references.table === target &&
 				foreignKey.columns.some(
 					(column) => column.propertyName === relation.foreignKey,
 				),
-		),
+		) ?? false
 	);
-	return candidates.length === 1 ? candidates[0]?.name : undefined;
 };
 
-const canonicalRelations = (
-	table: TableIR,
-	legacySchema: SenlyDBSchema,
-	relations: SenlyDBSchema[string]["relations"] | undefined,
-): SenlyDBSchema[string]["relations"] | undefined => {
-	if (!relations) return undefined;
-
-	const entries = Object.entries(relations).flatMap(([name, relation]) => {
-		const targetModel = inferredRelationTarget(table, relation, legacySchema);
-		if (!targetModel) return [];
-
-		const targetTable = canonicalTableByName.get(targetModel);
-		const matchesForeignKey =
-			relation.kind === "one"
-				? table.foreignKeys.some(
-						(foreignKey) =>
-							foreignKey.references.table === targetModel &&
-							foreignKey.columns.some(
-								(column) => column.propertyName === relation.foreignKey,
-							),
-					)
-				: targetTable?.foreignKeys.some(
-						(foreignKey) =>
-							foreignKey.references.table === table.name &&
-							foreignKey.columns.some(
-								(column) => column.propertyName === relation.foreignKey,
-							),
-					);
-		if (!matchesForeignKey) return [];
-
-		return [[name, { ...relation, model: targetModel }] as const];
-	});
-
-	return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+const assertOverrideMatchesRegistry = (
+	name: string,
+	override: TableOverride,
+): void => {
+	const table = canonicalTableByName.get(name);
+	if (!table) {
+		throw new Error(
+			`Table metadata names ${name}, which the schema registry does not have`,
+		);
+	}
+	for (const field of override.readOnly ?? []) {
+		if (!(field in table.columns)) {
+			throw new Error(
+				`Table metadata for ${name} names ${field}, which the table does not have`,
+			);
+		}
+	}
+	for (const [relationName, relation] of Object.entries(
+		override.relations ?? {},
+	)) {
+		if (!matchesForeignKey(table, relation)) {
+			throw new Error(
+				`Relation ${name}.${relationName} has no foreign key on ${relation.foreignKey} between ${name} and ${relation.model}`,
+			);
+		}
+	}
 };
 
-export const mergeCanonicalTableMetadata = (
-	legacySchema: SenlyDBSchema,
+export const generateTableMetadata = (
+	overrides: Readonly<Record<string, TableOverride>>,
 ): SenlyDBSchema => {
-	const legacyByModelName = new Map(
-		Object.entries(legacySchema).map(([key, table]) => [
-			table.modelName,
-			{ key, table },
-		]),
-	);
-	const result: SenlyDBSchema = {};
+	for (const [name, override] of Object.entries(overrides)) {
+		assertOverrideMatchesRegistry(name, override);
+	}
 
+	const result: SenlyDBSchema = {};
 	for (const table of canonicalTables) {
-		const legacy = legacyByModelName.get(table.name);
+		const override = overrides[table.name];
 		const fields = Object.fromEntries(
 			Object.entries(table.columns).map(([propertyName, column]) => [
 				propertyName,
-				canonicalField(
-					table,
-					propertyName,
-					column,
-					legacy?.table.fields[propertyName],
-				),
+				canonicalField(table, propertyName, column, override),
 			]),
 		);
-		const relations = canonicalRelations(
-			table,
-			legacySchema,
-			legacy?.table.relations,
-		);
-		result[legacy?.key ?? table.name] = {
+		const metadata: SenlyDBSchema[string] = {
 			modelName: table.name,
 			fields,
-			order: legacy?.table.order ?? 1,
+			order: override?.order ?? 1,
 			constraints: canonicalConstraints(table),
-			...(relations ? { relations } : {}),
 		};
+		if (override?.relations) metadata.relations = override.relations;
+		result[override?.key ?? table.name] = metadata;
 	}
 
 	return result;
