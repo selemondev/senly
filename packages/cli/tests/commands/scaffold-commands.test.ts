@@ -17,6 +17,16 @@ const argv = (
 	return plan.argv;
 };
 
+const NUXT_FLAGS = (pm: PackageManager) => [
+	"--template",
+	"minimal",
+	"--packageManager",
+	pm,
+	"--no-gitInit",
+	"--no-modules",
+];
+const SV_FLAGS = ["--template", "minimal", "--types", "ts", "--no-add-ons"];
+
 describe("scaffoldPlan", () => {
 	it.each<[ScaffoldFramework, string[], string[]]>([
 		[
@@ -26,13 +36,13 @@ describe("scaffoldPlan", () => {
 		],
 		[
 			"nuxt",
-			["npm", "create", "nuxt@latest", "my-app"],
-			["bun", "create", "nuxt@latest", "my-app"],
+			["npm", "create", "nuxt@latest", "--", "my-app", ...NUXT_FLAGS("npm")],
+			["bun", "create", "nuxt@latest", "my-app", ...NUXT_FLAGS("bun")],
 		],
 		[
 			"sveltekit",
-			["npx", "sv", "create", "my-app"],
-			["bunx", "sv", "create", "my-app"],
+			["npx", "sv", "create", "my-app", ...SV_FLAGS, "--install", "npm"],
+			["bunx", "sv", "create", "my-app", ...SV_FLAGS, "--install", "bun"],
 		],
 		[
 			"astro",
@@ -104,21 +114,45 @@ describe("scaffoldPlan", () => {
 			"create",
 			"nuxt@latest",
 			"my-app",
+			...NUXT_FLAGS("pnpm"),
 		]);
-		expect(argv("nuxt", "yarn")).toEqual(["yarn", "create", "nuxt", "my-app"]);
+		expect(argv("nuxt", "yarn")).toEqual([
+			"yarn",
+			"create",
+			"nuxt",
+			"my-app",
+			...NUXT_FLAGS("yarn"),
+		]);
 		expect(argv("sveltekit", "pnpm")).toEqual([
 			"pnpm",
 			"dlx",
 			"sv",
 			"create",
 			"my-app",
+			...SV_FLAGS,
+			"--install",
+			"pnpm",
 		]);
 	});
 
 	it.each<[ScaffoldFramework, string[]]>([
 		["next", ["npx", "create-next-app@latest", "my-app", "--skip-install"]],
-		["nuxt", ["npm", "create", "nuxt@latest", "--", "my-app", "--no-install"]],
-		["sveltekit", ["npx", "sv", "create", "my-app", "--no-install"]],
+		[
+			"nuxt",
+			[
+				"npm",
+				"create",
+				"nuxt@latest",
+				"--",
+				"my-app",
+				...NUXT_FLAGS("npm"),
+				"--no-install",
+			],
+		],
+		[
+			"sveltekit",
+			["npx", "sv", "create", "my-app", ...SV_FLAGS, "--no-install"],
+		],
 		[
 			"astro",
 			["npm", "create", "astro@latest", "--", "my-app", "--no-install"],
