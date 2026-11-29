@@ -153,10 +153,7 @@ export const paymentIntentStatus = pgEnum("payment_intent_status", [
 	"CANCELED",
 ]);
 
-export const transactionType = pgEnum("transaction_type", [
-	"PAYMENT",
-	"REFUND",
-]);
+export const transactionType = pgEnum("transaction_type", ["PAYMENT"]);
 
 export const transactionStatus = pgEnum("transaction_status", [
 	"PENDING",

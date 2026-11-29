@@ -404,13 +404,13 @@ describe("Daraja C2B confirmation consistency", () => {
 			payment_reference: callback.bill_ref_number,
 			amount: callback.transaction_amount,
 			provider_transaction_time: callback.transaction_time,
-			provider_recorded_at: callback.transaction_at,
-			receiver_account_id: callback.business_short_code,
+			occurred_at: callback.transaction_at,
+			account: callback.business_short_code,
 			payer_phone_number: callback.msisdn,
 			payer_is_masked: false,
 			matched_invoice_id: "inv_1",
 			payment_intent_id: paymentIntent.id,
-			raw_payload: {},
+			raw: {},
 		});
 		await internalAdapter.createTransaction({
 			customer_id: "cus_1",
@@ -626,7 +626,7 @@ describe("Pull Transactions recovery convergence", () => {
 			provider: "DARAJA",
 			provider_transaction_id: recovered.callback.transaction_id,
 			matched_invoice_id: recovered.invoice_id,
-			raw_payload: {},
+			raw: {},
 		});
 		expect(internalAdapter.receipts.size).toBe(1);
 
@@ -746,7 +746,7 @@ const conflictingReceipt = (
 	provider_transaction_id: C2B_BODY.TransID,
 	matched_invoice_id: null,
 	payment_intent_id: null,
-	raw_payload: {
+	raw: {
 		callback: FIRST_BINDING,
 		verification: c2bVerificationMarker(
 			"conflicting_confirmations",
@@ -864,7 +864,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: null,
-			raw_payload: { callback: FIRST_BINDING },
+			raw: { callback: FIRST_BINDING },
 		});
 
 		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
@@ -872,9 +872,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			SECOND_BINDING,
 		]);
 
-		const { verification } = internalAdapter.receipts.get(
-			receipt.id,
-		).raw_payload;
+		const { verification } = internalAdapter.receipts.get(receipt.id).raw;
 		expect(verification).toEqual({
 			status: "conflicting",
 			code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
@@ -903,7 +901,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: "inv_1",
 			payment_intent_id: "pi_1",
-			raw_payload: { callback: FIRST_BINDING },
+			raw: { callback: FIRST_BINDING },
 		});
 
 		const locked = await markC2BReceiptConflicting(
@@ -919,7 +917,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			matched_invoice_id: "inv_1",
 			payment_intent_id: "pi_1",
 		});
-		expect(stored.raw_payload.callback).toEqual(FIRST_BINDING);
+		expect(stored.raw.callback).toEqual(FIRST_BINDING);
 	});
 
 	test("a second conflict never replaces the evidence already stored", async () => {
@@ -927,7 +925,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const receipt =
 			await internalAdapter.createPaymentReceipt(conflictingReceipt());
 		const before = structuredClone(
-			internalAdapter.receipts.get(receipt.id).raw_payload.verification,
+			internalAdapter.receipts.get(receipt.id).raw.verification,
 		);
 
 		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
@@ -935,9 +933,9 @@ describe("Daraja C2B conflicting confirmations", () => {
 			{ ...FIRST_BINDING, bill_ref_number: "INV-009" },
 		]);
 
-		expect(
-			internalAdapter.receipts.get(receipt.id).raw_payload.verification,
-		).toEqual(before);
+		expect(internalAdapter.receipts.get(receipt.id).raw.verification).toEqual(
+			before,
+		);
 	});
 
 	test("a conflicting receipt stored without evidence takes the evidence once it arrives", async () => {
@@ -951,9 +949,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			SECOND_BINDING,
 		]);
 
-		const { verification } = internalAdapter.receipts.get(
-			receipt.id,
-		).raw_payload;
+		const { verification } = internalAdapter.receipts.get(receipt.id).raw;
 		expect(verification.confirmations).toHaveLength(2);
 	});
 
@@ -969,7 +965,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			const receipt =
 				await internalAdapter.createPaymentReceipt(conflictingReceipt());
 			const before = structuredClone(
-				internalAdapter.receipts.get(receipt.id).raw_payload.verification,
+				internalAdapter.receipts.get(receipt.id).raw.verification,
 			);
 
 			const stored = await recordUnverifiedC2BConfirmation(
@@ -979,9 +975,9 @@ describe("Daraja C2B conflicting confirmations", () => {
 			);
 
 			expect(stored).toBe("duplicate");
-			expect(
-				internalAdapter.receipts.get(receipt.id).raw_payload.verification,
-			).toEqual(before);
+			expect(internalAdapter.receipts.get(receipt.id).raw.verification).toEqual(
+				before,
+			);
 		},
 	);
 
@@ -992,7 +988,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: null,
-			raw_payload: {
+			raw: {
 				callback: FIRST_BINDING,
 				verification: c2bVerificationMarker("verification_unavailable"),
 			},
@@ -1005,9 +1001,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			[FIRST_BINDING, SECOND_BINDING],
 		);
 
-		const { verification } = internalAdapter.receipts.get(
-			receipt.id,
-		).raw_payload;
+		const { verification } = internalAdapter.receipts.get(receipt.id).raw;
 		expect(verification).toMatchObject({
 			reason: "conflicting_confirmations",
 			status: "conflicting",
@@ -1022,7 +1016,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			provider: "DARAJA",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: "inv_1",
-			raw_payload: {
+			raw: {
 				callback: FIRST_BINDING,
 				verification: c2bVerificationMarker("verification_unavailable"),
 			},
@@ -1035,7 +1029,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		);
 
 		expect(
-			internalAdapter.receipts.get(receipt.id).raw_payload.verification.reason,
+			internalAdapter.receipts.get(receipt.id).raw.verification.reason,
 		).toBe("verification_unavailable");
 	});
 });

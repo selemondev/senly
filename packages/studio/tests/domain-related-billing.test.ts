@@ -343,7 +343,7 @@ describe.skipIf(skip !== null)(
 
 			for (const [id, intent, type, status, amount, reference, minute] of [
 				[TA1, IA, "PAYMENT", "COMPLETED", 2500, "QKAINVPAY1", 1],
-				[TA2, IA, "REFUND", "COMPLETED", 500, "RFQKAINV01", 2],
+				[TA2, IA, "PAYMENT", "REVERSED", 500, "RFQKAINV01", 2],
 				[TB, IB, "PAYMENT", "FAILED", 1000, "QKAFAILED1", 3],
 				[TC, IC, "PAYMENT", "COMPLETED", 700, "NOISE00001", 4],
 			] as const) {
@@ -364,11 +364,11 @@ describe.skipIf(skip !== null)(
 				await q(
 					`insert into payment_receipts
 					 (id, provider, provider_transaction_id, payment_reference, amount,
-					  currency, provider_transaction_time, provider_recorded_at, receiver_account_id,
+					  currency, provider_transaction_time,
 					  payer_phone_number, normalized_payer_phone_number, payer_first_name,
-					  payer_last_name, matched_invoice_id, raw_payload, created_at, updated_at,
+					  payer_last_name, matched_invoice_id, raw, created_at, updated_at,
 					  status, status_changes, network, asset_id, asset_amount, account, occurred_at)
-					 values ($1, 'DARAJA', $2, $3, $4, 'KES', '20260914120000', $5, '600984',
+					 values ($1, 'DARAJA', $2, $3, $4, 'KES', '20260914120000',
 					         $6, $6, $7, $8, $9, '{}'::jsonb, $5, $5,
 					         'SETTLED', '[]'::jsonb, 'mpesa', 'KES', $4::bigint, '600984', $5)`,
 					[
@@ -787,9 +787,14 @@ describe.skipIf(skip !== null)(
 				).toEqual([TA1, TB, TA2]);
 			});
 			it("filters by type and status", async () => {
-				expect(ids(await read(key, `in_${INV1}`, { type: "REFUND" }))).toEqual([
-					TA2,
-				]);
+				expect(
+					ids(
+						await read(key, `in_${INV1}`, {
+							type: "PAYMENT",
+							status: "REVERSED",
+						}),
+					),
+				).toEqual([TA2]);
 				expect(
 					ids(await read(key, `in_${INV1}`, { status: "FAILED" })),
 				).toEqual([TB]);
@@ -1142,9 +1147,14 @@ describe.skipIf(skip !== null)(
 				).toEqual([TA1, TA2]);
 			});
 			it("filters by type and status", async () => {
-				expect(ids(await read(key, `pi_${IA}`, { type: "REFUND" }))).toEqual([
-					TA2,
-				]);
+				expect(
+					ids(
+						await read(key, `pi_${IA}`, {
+							type: "PAYMENT",
+							status: "REVERSED",
+						}),
+					),
+				).toEqual([TA2]);
 				expect(ids(await read(key, `pi_${IA}`, { status: "FAILED" }))).toEqual(
 					[],
 				);

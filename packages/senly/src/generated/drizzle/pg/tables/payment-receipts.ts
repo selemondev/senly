@@ -44,12 +44,6 @@ export const paymentReceiptSchema: any = pgTable(
 		providerTransactionTime: varchar("provider_transaction_time", {
 			length: 14,
 		}).notNull(),
-		providerRecordedAt: timestamp("provider_recorded_at", {
-			precision: 6,
-			withTimezone: true,
-			mode: "date",
-		}).notNull(),
-		receiverAccountId: varchar("receiver_account_id", { length: 50 }).notNull(),
 		receiverReference: varchar("receiver_reference", { length: 255 }),
 		accountBalanceSnapshot: varchar("account_balance_snapshot", {
 			length: 255,
@@ -66,7 +60,6 @@ export const paymentReceiptSchema: any = pgTable(
 		matchedInvoiceId: uuid("matched_invoice_id"),
 		paymentIntentId: uuid("payment_intent_id"),
 		transactionRecordId: uuid("transaction_record_id"),
-		rawPayload: jsonb("raw_payload").notNull(),
 		simulated: boolean("simulated").notNull().default(false),
 		status: paymentReceiptStatus("status").notNull(),
 		statusChanges: jsonb("status_changes").notNull(),
@@ -98,7 +91,7 @@ export const paymentReceiptSchema: any = pgTable(
 		settledAmount: bigint("settled_amount", { mode: "number" }),
 		settledCurrency: varchar("settled_currency", { length: 3 }),
 		reviewReason: varchar("review_reason", { length: 64 }),
-		raw: jsonb("raw"),
+		raw: jsonb("raw").notNull(),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

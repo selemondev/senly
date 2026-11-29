@@ -82,7 +82,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					"DARAJA",
 					receipt,
 				)
-			)?.receiver_account_id;
+			)?.account;
 
 		test("an invoice prompt attempt and its verified callback receipt carry the business short code, not the till", async () => {
 			const checkoutRequestId = "ws_CO_TILL_CALLBACK";

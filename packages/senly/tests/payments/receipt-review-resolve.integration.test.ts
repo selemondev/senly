@@ -197,7 +197,6 @@ describe.skipIf(skip !== null)(
 			occurredAt?: Date;
 			status?: DbPaymentReceipt["status"];
 			reviewReason?: string | null;
-			rawPayload?: Metadata;
 			raw?: Metadata;
 		}) => {
 			const n = nextSeq();
@@ -224,15 +223,12 @@ describe.skipIf(skip !== null)(
 				amount: overrides.amount,
 				currency,
 				provider_transaction_time: "20261126100000",
-				provider_recorded_at: occurredAt,
-				receiver_account_id: account,
 				payer_phone_number: "",
 				normalized_payer_phone_number: null,
 				payer_is_masked: false,
 				matched_invoice_id: null,
 				payment_intent_id: null,
 				transaction_record_id: null,
-				raw_payload: overrides.rawPayload ?? {},
 				raw: overrides.raw ?? {},
 				simulated: false,
 				status: overrides.status ?? "UNMATCHED",

@@ -389,15 +389,11 @@ export const removePayer = async (
 					}
 				}
 				const scrubOpts: ScrubOptions = { exactValues: exactScrub };
-				const scrubbedRawPayload = scrubSensitiveValues(
-					row.raw_payload,
+				const scrubbedRaw = scrubSensitiveValues(
+					row.raw,
 					scrubValues,
 					scrubOpts,
 				);
-				const scrubbedRaw =
-					row.raw !== null && row.raw !== undefined
-						? scrubSensitiveValues(row.raw, scrubValues, scrubOpts)
-						: row.raw;
 				const scrubbedStatusChanges =
 					row.status_changes !== null && row.status_changes !== undefined
 						? scrubSensitiveValues(row.status_changes, scrubValues, scrubOpts)
@@ -413,7 +409,6 @@ export const removePayer = async (
 					row.payer_middle_name !== null ||
 					row.payer_last_name !== null;
 				const needsJsonScrub =
-					scrubbedRawPayload !== row.raw_payload ||
 					scrubbedRaw !== row.raw ||
 					scrubbedStatusChanges !== row.status_changes;
 				if (!needsPayerClear && !needsJsonScrub) continue;
@@ -428,9 +423,6 @@ export const removePayer = async (
 					payer_last_name: null,
 					payer_removed_at: row.payer_removed_at ?? now,
 				};
-				if (scrubbedRawPayload !== row.raw_payload) {
-					patch.raw_payload = scrubbedRawPayload;
-				}
 				if (scrubbedRaw !== row.raw) patch.raw = scrubbedRaw;
 				if (scrubbedStatusChanges !== row.status_changes) {
 					patch.status_changes = scrubbedStatusChanges;

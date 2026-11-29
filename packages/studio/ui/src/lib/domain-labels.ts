@@ -23,7 +23,6 @@ export const TRANSACTION_STATUS_LABELS: Record<TransactionStatus, string> = {
 
 export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
 	PAYMENT: "Payment",
-	REFUND: "Refund",
 };
 
 export const providerLabel = (provider: string): string =>

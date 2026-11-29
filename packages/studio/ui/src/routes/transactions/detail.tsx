@@ -47,7 +47,6 @@ import { useDomainClient } from "../customers/client";
 import { objectRoute } from "../events/search";
 import { transactionReceipt } from "../payment-intents/format";
 import { ledgerTotals, refundSourceId } from "./ledger";
-import { signedAmount } from "./list";
 import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/$id");
@@ -177,20 +176,9 @@ export const TransactionDetailPage = (): ReactElement => {
 	const { transaction, ledger, paybillReceiptId } = detail.data;
 	const groups = groupLedgerEntries(ledger);
 	const totals = ledgerTotals(ledger);
-	const amount = signedAmount(transaction);
+	const amount = formatMoney(transaction.amount, transaction.currency);
 	const receiptNumber = transactionReceipt(transaction.providerMetadata);
 	const customerId = transaction.customerId;
-	const refundId = refundSourceId(ledger);
-	const isRefund = transaction.type === "REFUND";
-	const paymentIntentLink = (
-		<RecordLink
-			link={{
-				to: "/payment-intents/$id",
-				params: { id: transaction.paymentIntentId },
-			}}
-			id={transaction.paymentIntentId}
-		/>
-	);
 	return (
 		<DetailPage title={amount} section={SECTION}>
 			<DetailHeader
@@ -225,23 +213,15 @@ export const TransactionDetailPage = (): ReactElement => {
 				facts={[
 					{
 						label: "Source",
-						value: isRefund ? (
-							refundId === null ? null : (
-								<RecordLink
-									link={{ to: "/refunds/$id", params: { id: refundId } }}
-									id={refundId}
-									prefix="Refund"
-								/>
-							)
-						) : (
-							paymentIntentLink
+						value: (
+							<RecordLink
+								link={{
+									to: "/payment-intents/$id",
+									params: { id: transaction.paymentIntentId },
+								}}
+								id={transaction.paymentIntentId}
+							/>
 						),
-						hideWhenNull: !isRefund,
-					},
-					{
-						label: "Payment intent",
-						value: isRefund ? paymentIntentLink : null,
-						hideWhenNull: true,
 					},
 					{
 						label: "Customer",
