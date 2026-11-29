@@ -15,10 +15,11 @@ export interface TemplateContext {
 export interface TemplateFile {
 	path: string;
 	content: string;
-	role: "billing" | "mount";
+	role: "billing" | "mount" | "page";
 	dependencies: string[];
 	done?: (before: string) => boolean;
 	patch?: (before: string) => string | null;
+	patchOnly?: boolean;
 	manual: string;
 }
 

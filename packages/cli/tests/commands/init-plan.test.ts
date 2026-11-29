@@ -31,13 +31,30 @@ const paths = (framework: FrameworkId, overrides = {}): string[] =>
 
 describe("templates", () => {
 	it.each<[FrameworkId, string[]]>([
-		["next", ["src/lib/billing.ts", "src/app/api/billing/[...all]/route.ts"]],
-		["nuxt", ["server/utils/billing.ts", "server/api/billing/[...].ts"]],
+		[
+			"next",
+			[
+				"src/lib/billing.ts",
+				"src/app/api/billing/[...all]/route.ts",
+				"src/app/checkout/[token]/checkout-view.tsx",
+				"src/app/checkout/[token]/page.tsx",
+			],
+		],
+		[
+			"nuxt",
+			[
+				"server/utils/billing.ts",
+				"server/api/billing/[...].ts",
+				"app/pages/checkout/[token].vue",
+				"app/app.vue",
+			],
+		],
 		[
 			"sveltekit",
 			[
 				"src/lib/server/billing.ts",
 				"src/routes/api/billing/[...path]/+server.ts",
+				"src/routes/checkout/[token]/+page.svelte",
 			],
 		],
 		["astro", ["src/lib/billing.ts", "src/pages/api/billing/[...all].ts"]],
@@ -47,15 +64,41 @@ describe("templates", () => {
 				"app/lib/billing.server.ts",
 				"app/routes/api.billing.$.ts",
 				"app/routes.ts",
+				"app/routes/checkout.$token.tsx",
+				"vite.config.ts",
 			],
 		],
-		["remix", ["app/lib/billing.server.ts", "app/routes/api.billing.$.ts"]],
+		[
+			"remix",
+			[
+				"app/lib/billing.server.ts",
+				"app/routes/api.billing.$.ts",
+				"app/routes/checkout.$token.tsx",
+				"vite.config.ts",
+			],
+		],
 		[
 			"solid-start",
 			["src/lib/billing.ts", "src/routes/api/billing/[...all].ts"],
 		],
-		["tanstack-start", ["src/lib/billing.ts", "src/routes/api/billing/$.ts"]],
-		["waku", ["src/lib/billing.ts", "src/pages/_api/api/billing/[...all].ts"]],
+		[
+			"tanstack-start",
+			[
+				"src/lib/billing.ts",
+				"src/routes/api/billing/$.ts",
+				"src/routes/checkout.$token.tsx",
+				"vite.config.ts",
+			],
+		],
+		[
+			"waku",
+			[
+				"src/lib/billing.ts",
+				"src/pages/_api/api/billing/[...all].ts",
+				"src/components/checkout-view.tsx",
+				"src/pages/checkout/[token].tsx",
+			],
+		],
 		["express", ["src/billing.ts", "src/index.ts"]],
 		["hono", ["src/billing.ts", "src/index.ts"]],
 		["elysia", ["src/billing.ts", "src/index.ts"]],
@@ -130,10 +173,17 @@ describe("templates", () => {
 	it("follows the base path, the layout and the language", () => {
 		expect(
 			paths("next", { srcDir: false, basePath: "/billing", ts: false }),
-		).toEqual(["lib/billing.js", "app/billing/[...all]/route.js"]);
-		expect(paths("nuxt", { basePath: "/billing" })).toEqual([
+		).toEqual([
+			"lib/billing.js",
+			"app/billing/[...all]/route.js",
+			"app/checkout/[token]/checkout-view.jsx",
+			"app/checkout/[token]/page.jsx",
+		]);
+		expect(paths("nuxt", { basePath: "/billing", srcDir: false })).toEqual([
 			"server/utils/billing.ts",
 			"server/routes/billing/[...].ts",
+			"pages/checkout/[token].vue",
+			"app.vue",
 		]);
 		expect(paths("node", { srcDir: false })).toEqual([
 			"billing.ts",
@@ -158,9 +208,9 @@ describe("templates", () => {
 	it("leaves type annotations out of JavaScript files", () => {
 		for (const template of Object.values(TEMPLATES)) {
 			for (const file of template({ ...ctx, ts: false }).files) {
-				expect(file.path).toMatch(/\.js$/);
+				expect(file.path).toMatch(/\.(js|jsx|vue|svelte)$/);
 				expect(file.content).not.toMatch(
-					/import type|: Request\b|!\)|satisfies/,
+					/import type|: Request\b|!\)|satisfies|lang="ts"|as const|<CheckoutClient/,
 				);
 			}
 		}
@@ -180,13 +230,107 @@ describe("templates", () => {
 		expect(index?.patch?.("module.exports = 1;\n")).toBeNull();
 	});
 
-	it("adds the route to React Router's route list", () => {
+	it("adds the billing and checkout routes to React Router's route list", () => {
 		const routes = TEMPLATES["react-router"](ctx).files[2];
 		const before = `import { type RouteConfig, index } from "@react-router/dev/routes";\n\nexport default [index("routes/home.tsx")] satisfies RouteConfig;\n`;
 		expect(routes?.patch?.(before)).toBe(
-			`import { type RouteConfig, index, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), index("routes/home.tsx")] satisfies RouteConfig;\n`,
+			`import { type RouteConfig, index, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), route("checkout/:token", "routes/checkout.$token.tsx"), index("routes/home.tsx")] satisfies RouteConfig;\n`,
 		);
 		expect(routes?.done?.("export default flatRoutes();")).toBe(true);
+		const billingOnly = `import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts")] satisfies RouteConfig;\n`;
+		expect(routes?.done?.(billingOnly)).toBe(false);
+		expect(routes?.patch?.(billingOnly)).toBe(
+			`import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("checkout/:token", "routes/checkout.$token.tsx"), route("api/billing/*", "routes/api.billing.$.ts")] satisfies RouteConfig;\n`,
+		);
+	});
+});
+
+describe("checkout page", () => {
+	const page = (framework: FrameworkId, overrides = {}) =>
+		TEMPLATES[framework]({ ...ctx, ...overrides }).files.filter(
+			(file) => file.role === "page",
+		);
+
+	it.each<[FrameworkId, string]>([
+		["next", "@senly/react"],
+		["react-router", "@senly/react"],
+		["remix", "@senly/react"],
+		["tanstack-start", "@senly/react"],
+		["waku", "@senly/react"],
+		["nuxt", "@senly/vue"],
+		["sveltekit", "@senly/svelte"],
+	])(
+		"%s loads the session by its token through the Checkout client",
+		(framework, ui) => {
+			const files = page(framework);
+			const source = files.map((file) => file.content).join("\n");
+			expect(files.every((file) => file.dependencies.includes(ui))).toBe(true);
+			expect(source).toContain(`from "${ui}"`);
+			expect(source).toContain(`import "${ui}/styles.css";`);
+			expect(source).toContain('apiURL: "/api/billing"');
+			expect(source).toMatch(
+				/token(,|: String\(route\.params\.token\)|: page\.params\.token)/,
+			);
+			expect(source).toContain("no-referrer");
+			expect(source).toContain("Acme");
+			expect(source).not.toMatch(/\bprice\b|\btotal\b/);
+		},
+	);
+
+	it.each<FrameworkId>(["astro", "solid-start", "express", "hono", "node"])(
+		"%s writes no checkout page without a Senly UI package",
+		(framework) => {
+			expect(page(framework)).toEqual([]);
+		},
+	);
+
+	it("writes no checkout page for the Solid variant of TanStack Start", () => {
+		expect(
+			page("tanstack-start", {
+				dependencies: { "@tanstack/solid-start": "^1.0.0" },
+			}),
+		).toEqual([]);
+	});
+
+	it("keeps the Senly React packages in the Vite server build", () => {
+		const vite = TEMPLATES["react-router"](ctx).files.find(
+			(file) => file.path === "vite.config.ts",
+		);
+		expect(vite?.patchOnly).toBe(true);
+		const config = `import { reactRouter } from "@react-router/dev/vite";\nimport { defineConfig } from "vite";\n\nexport default defineConfig({\n  plugins: [reactRouter()],\n});\n`;
+		expect(vite?.patch?.(config)).toBe(
+			`import { reactRouter } from "@react-router/dev/vite";\nimport { defineConfig } from "vite";\n\nexport default defineConfig({\n  ssr: { noExternal: ["@senly/react", "@senly/ui"] },\n  plugins: [reactRouter()],\n});\n`,
+		);
+		expect(
+			vite?.patch?.(
+				`export default defineConfig({\n  ssr: { noExternal: ["other"] },\n});\n`,
+			),
+		).toBe(
+			`export default defineConfig({\n  ssr: { noExternal: ["@senly/react", "@senly/ui", "other"] },\n});\n`,
+		);
+		expect(
+			vite?.patch?.(
+				`export default defineConfig(({ mode }) => ({\n  ssr: {\n    target: "node",\n  },\n}));\n`,
+			),
+		).toBe(
+			`export default defineConfig(({ mode }) => ({\n  ssr: {\n    noExternal: ["@senly/react", "@senly/ui"],\n    target: "node",\n  },\n}));\n`,
+		);
+		expect(vite?.patch?.("export default { noExternal: true };\n")).toBeNull();
+		expect(vite?.patch?.("module.exports = {};\n")).toBeNull();
+	});
+
+	it("swaps Nuxt's welcome screen for the page router", () => {
+		const app = TEMPLATES.nuxt(ctx).files.find(
+			(file) => file.path === "app/app.vue",
+		);
+		const before = `<template>\n  <div>\n    <NuxtRouteAnnouncer />\n    <NuxtWelcome />\n  </div>\n</template>\n`;
+		expect(app?.patch?.(before)).toBe(
+			`<template>\n  <div>\n    <NuxtRouteAnnouncer />\n    <NuxtPage />\n  </div>\n</template>\n`,
+		);
+		expect(
+			app?.done?.("<template><NuxtLayout><NuxtPage /></NuxtLayout></template>"),
+		).toBe(true);
+		expect(app?.patch?.("<template><main /></template>")).toBeNull();
 	});
 });
 
