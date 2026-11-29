@@ -1,6 +1,8 @@
 import { Readable } from "node:stream";
 
+import type * as S3Module from "@aws-sdk/client-s3";
 import type { S3Client } from "@aws-sdk/client-s3";
+import type * as S3PresignerModule from "@aws-sdk/s3-request-presigner";
 
 import type {
 	StorageAdapter,
@@ -8,24 +10,20 @@ import type {
 	StorageSignedUrlOptions,
 } from "@/core/types/storage";
 
-import { importOptionalPackage } from "../utils/optional-package";
+import { importOptionalPackage, importPeer } from "../utils/optional-package";
 
 const DEFAULT_EXPIRES_SECONDS = 300;
 
 const PURPOSE = "S3 storage";
 
 const loadS3 = () =>
-	importOptionalPackage(
-		"@aws-sdk/client-s3",
-		PURPOSE,
-		() => import("@aws-sdk/client-s3"),
+	importOptionalPackage("@aws-sdk/client-s3", PURPOSE, () =>
+		importPeer<typeof S3Module>("@aws-sdk/client-s3"),
 	);
 
 const loadPresigner = () =>
-	importOptionalPackage(
-		"@aws-sdk/s3-request-presigner",
-		PURPOSE,
-		() => import("@aws-sdk/s3-request-presigner"),
+	importOptionalPackage("@aws-sdk/s3-request-presigner", PURPOSE, () =>
+		importPeer<typeof S3PresignerModule>("@aws-sdk/s3-request-presigner"),
 	);
 
 /** STRUCTURAL: an `S3Client` from `@aws-sdk/client-s3`, typed by shape so the SDK stays an optional package in declarations. */
