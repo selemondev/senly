@@ -579,11 +579,13 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			} = ctx.body;
 			const oneCall = lines !== undefined || finalize === true;
 			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
+			let sending = false;
 			const respond = async (
 				invoice: InvoiceResponse,
 				status: number | null,
 			) => {
 				if (!send) return ctx.json(invoice, { status: status ?? 201 });
+				sending = true;
 				const sent = await sendInvoiceOnce(ctx, invoice.id);
 				return ctx.json(sent.body, { status: 201 });
 			};
@@ -764,6 +766,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				if (sending) throw error;
 				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitInvoiceFailure(ctx, {
 					type: "invoice.create_failed",

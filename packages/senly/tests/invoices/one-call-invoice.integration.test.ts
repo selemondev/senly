@@ -1,6 +1,7 @@
 import { Currency, EventsEnum, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import * as emitEvents from "@/core/api/utils/emit-events";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -473,6 +474,7 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 		const body = oneCallBody(customer.id);
 		const emails = emailJobs.length;
 		emailFailures = 1;
+		const emitted = vi.spyOn(emitEvents, "emitEvent");
 
 		const failed = await app.request<ApiFailure>(
 			"POST",
@@ -480,6 +482,10 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 			body,
 			key,
 		);
+		const emittedTypes = emitted.mock.calls.map(([, event]) => event.type);
+		emitted.mockRestore();
+		expect(emittedTypes).toContain("invoice.finalized");
+		expect(emittedTypes).not.toContain("invoice.create_failed");
 		const afterFailure = await customerFootprint(customer.id);
 		const retried = await app.request<Invoice>("POST", "/invoices", body, key);
 		const replayed = await app.request<Invoice>("POST", "/invoices", body, key);
