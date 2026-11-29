@@ -174,13 +174,13 @@ export const findStkPaymentIntentForReceipt = async (
 				operator: "lte",
 			},
 			{
-				field: "completed_at",
+				field: "updated_at",
 				value: lookbackFrom,
 				operator: "gte",
 				connector: "OR",
 			},
 			{
-				field: "updated_at",
+				field: "completed_at",
 				value: lookbackFrom,
 				operator: "gte",
 				connector: "OR",

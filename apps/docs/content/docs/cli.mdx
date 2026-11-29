@@ -305,6 +305,8 @@ One step stores a payer hash on each payment method saved before payment methods
 
 Step `2026-11-28-15-endpoint-secrets` gives each webhook endpoint that still signs with the instance secret a new `whsec_` secret of its own, sealed with `SENLY_SECRET`, 500 endpoints at a time. The new secret replaces the instance secret at once, with no overlap window, and an overlap window left from the instance secret ends. The step then makes `secret_sealed` required, so `migrate` asks for no data-loss confirmation. Without `SENLY_SECRET`, the step stops with `missing_secret` and changes nothing. After it, read each endpoint's new secret with `GET /webhook-endpoints/:id/secret` and set it on that endpoint's receiver.
 
+Step `2026-11-28-16-payment-intent-window-indexes` adds the `payment_intent_status_updated_idx` and `payment_intent_status_completed_idx` indexes to `payment_intents`. On PostgreSQL it builds them with `create index concurrently` and leaves payment writes running; on MySQL it adds them with `algorithm=inplace, lock=none`. A PostgreSQL build stopped part-way leaves an invalid index, and the next `migrate` drops and rebuilds it.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
