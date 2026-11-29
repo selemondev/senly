@@ -83,6 +83,7 @@ export const billingFile = (
 		`  database: ${database.value},`,
 		CLIENT_IP_LINE[clientIp],
 		...redis.lines,
+		'  testClocks: process.env.NODE_ENV === "development",',
 		...(ctx.tunnel ? ["  plugins: [cloudflare()],"] : []),
 		"});",
 		"",

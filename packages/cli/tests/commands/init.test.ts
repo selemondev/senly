@@ -116,6 +116,9 @@ describe("init", () => {
 		expect(billing).toContain("export const billing = createSenly({");
 		expect(billing).toContain('appName: "Acme Shop",');
 		expect(billing).toContain('basePath: "/api/billing",');
+		expect(billing).toContain(
+			'testClocks: process.env.NODE_ENV === "development",',
+		);
 		expect(billing).not.toContain("cloudflare");
 	});
 
