@@ -116,10 +116,10 @@ describe("createSequenceGuard", () => {
 	});
 });
 
-describe("go-to letters", () => {
-	it("gives every routable nav item its own letter", () => {
-		const letters = routableNavItems().map((item) => item.goKey);
-		expect(letters).not.toContain(undefined);
-		expect(new Set(letters).size).toBe(letters.length);
+describe("go-to keys", () => {
+	it("gives every routable nav item its own key", () => {
+		const keys = routableNavItems().map((item) => item.goKey);
+		expect(keys).not.toContain(undefined);
+		expect(new Set(keys).size).toBe(keys.length);
 	});
 });

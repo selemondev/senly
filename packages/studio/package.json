@@ -51,7 +51,7 @@
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
-    "test": "bun --cwd=../.. test --parallel ./packages/studio/tests",
+    "test": "bun --cwd=../.. test --parallel ./packages/studio/tests ./packages/studio/ui/tests",
     "test:e2e": "e2e run",
     "pack:dry-run": "bun pm pack --dry-run",
     "prepack": "bun run --cwd reference build && bun run build"
