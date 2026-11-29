@@ -509,6 +509,7 @@ held_refund_legs AS (
 	FROM held_refunds h
 	JOIN ledger_entries le ON le.source_type = ${"refund"}
 		AND le.source_id = ${asText(dialect, "h.refund_id")}
+		AND le.currency = h.currency
 	GROUP BY h.refund_id
 ),
 held_intents AS (
@@ -520,13 +521,15 @@ held_intents AS (
 	GROUP BY h.payment_intent_id, h.currency
 ),
 held_captures AS (
-	SELECT hi.payment_intent_id AS payment_intent_id, SUM(le.amount) AS captured
-	FROM (SELECT DISTINCT payment_intent_id FROM held_refunds) hi
+	SELECT hi.payment_intent_id AS payment_intent_id, hi.currency AS currency,
+		SUM(le.amount) AS captured
+	FROM (SELECT DISTINCT payment_intent_id, currency FROM held_refunds) hi
 	JOIN ledger_entries le ON le.source_type = ${"payment_intent"}
 		AND le.account = ${LedgerAccount.PROVIDER_CLEARING}
 		AND le.direction = ${LedgerDirection.DEBIT}
 		AND le.source_id = ${asText(dialect, "hi.payment_intent_id")}
-	GROUP BY hi.payment_intent_id
+		AND le.currency = hi.currency
+	GROUP BY hi.payment_intent_id, hi.currency
 ),
 held_liability AS (
 	SELECT hi.currency AS currency,
@@ -534,8 +537,10 @@ held_liability AS (
 			GREATEST(0, COALESCE(c.captured, 0) - COALESCE(pi.amount, 0)),
 			hi.cleared - hi.amount))) AS amount
 	FROM held_intents hi
-	LEFT JOIN held_captures c ON c.payment_intent_id = hi.payment_intent_id
-	LEFT JOIN payment_intents pi ON pi.id = hi.payment_intent_id
+	LEFT JOIN held_captures c
+		ON c.payment_intent_id = hi.payment_intent_id AND c.currency = hi.currency
+	LEFT JOIN payment_intents pi
+		ON pi.id = hi.payment_intent_id AND pi.currency = hi.currency
 	GROUP BY hi.currency
 )
 SELECT currency, SUM(operational) AS operational,
@@ -636,14 +641,14 @@ ORDER BY id`,
 	const overRefunded = await selectRows(
 		(dialect) => sqlQuery`
 SELECT ${asText(dialect, "r.payment_intent_id")} AS payment_intent_id,
-	SUM(r.amount) AS refunded,
+	r.currency AS currency, SUM(r.amount) AS refunded,
 	MAX(CASE WHEN pi.status = ${PaymentIntentStatus.SUCCEEDED} AND pi.currency = r.currency THEN pi.amount ELSE 0 END) AS captured
 FROM refunds r
 LEFT JOIN payment_intents pi ON pi.id = r.payment_intent_id
 WHERE r.status = ${RefundStatus.SUCCEEDED}
 GROUP BY r.payment_intent_id, r.currency
 HAVING SUM(r.amount) > MAX(CASE WHEN pi.status = ${PaymentIntentStatus.SUCCEEDED} AND pi.currency = r.currency THEN pi.amount ELSE 0 END)
-ORDER BY payment_intent_id`,
+ORDER BY payment_intent_id, currency`,
 	);
 	for (const row of overRefunded) {
 		violations.push({
@@ -652,6 +657,7 @@ ORDER BY payment_intent_id`,
 			detail: "a payment was refunded more than it captured",
 			evidence: {
 				paymentIntentId: String(row.payment_intent_id),
+				currency: String(row.currency),
 				refunded: toInteger(row.refunded),
 				captured: toInteger(row.captured),
 			},
@@ -852,37 +858,38 @@ const checkInvoiceReceivables = async (
 	const rows = await getAdapterOperations(adapter).selectRows(
 		(dialect) => sqlQuery`
 WITH receivable_legs AS (
-	SELECT source_type, source_id, ${SIGNED_LEG_AMOUNT} AS signed
+	SELECT source_type, source_id, currency, ${SIGNED_LEG_AMOUNT} AS signed
 	FROM ledger_entries
 	WHERE account = ${LedgerAccount.CUSTOMER_RECEIVABLE}
 		AND source_type IN (${valueList(["invoice", "vat_bad_debt_relief", "payment_intent", "customer_balance_transaction", "credit_note"])})
 ),
 invoice_receivable AS (
-	SELECT source_id AS invoice_key, SUM(signed) AS receivable
+	SELECT source_id AS invoice_key, currency, SUM(signed) AS receivable
 	FROM receivable_legs WHERE source_type = ${"invoice"}
-	GROUP BY source_id
+	GROUP BY source_id, currency
 ),
 settlements AS (
-	SELECT source_id AS invoice_key, signed
+	SELECT source_id AS invoice_key, currency, signed
 	FROM receivable_legs WHERE source_type = ${"vat_bad_debt_relief"}
 	UNION ALL
-	SELECT ${asText(dialect, "pi.invoice_id")}, le.signed
+	SELECT ${asText(dialect, "pi.invoice_id")}, le.currency, le.signed
 	FROM receivable_legs le
 	JOIN payment_intents pi ON ${idEquals(dialect, "pi.id", LEG_SOURCE_ID)}
 	WHERE le.source_type = ${"payment_intent"} AND pi.invoice_id IS NOT NULL
 	UNION ALL
-	SELECT ${asText(dialect, "cbt.invoice_id")}, le.signed
+	SELECT ${asText(dialect, "cbt.invoice_id")}, le.currency, le.signed
 	FROM receivable_legs le
 	JOIN customer_balance_transactions cbt ON ${idEquals(dialect, "cbt.id", LEG_SOURCE_ID)}
 	WHERE le.source_type = ${"customer_balance_transaction"} AND cbt.invoice_id IS NOT NULL
 	UNION ALL
-	SELECT ${asText(dialect, "cn.invoice_id")}, le.signed
+	SELECT ${asText(dialect, "cn.invoice_id")}, le.currency, le.signed
 	FROM receivable_legs le
 	JOIN credit_notes cn ON ${idEquals(dialect, "cn.id", LEG_CREDIT_NOTE_ID)}
 	WHERE le.source_type = ${"credit_note"} AND cn.invoice_id IS NOT NULL
 ),
 invoice_settlements AS (
-	SELECT invoice_key, SUM(signed) AS settled FROM settlements GROUP BY invoice_key
+	SELECT invoice_key, currency, SUM(signed) AS settled
+	FROM settlements GROUP BY invoice_key, currency
 ),
 checked_invoices AS (
 	SELECT ${asText(dialect, "i.id")} AS id, i.status AS status,
@@ -891,8 +898,10 @@ checked_invoices AS (
 		CASE WHEN ir.invoice_key IS NULL THEN 0
 			ELSE ir.receivable + COALESCE(s.settled, 0) END AS remaining
 	FROM invoices i
-	LEFT JOIN invoice_receivable ir ON ir.invoice_key = ${asText(dialect, "i.id")}
-	LEFT JOIN invoice_settlements s ON s.invoice_key = ${asText(dialect, "i.id")}
+	LEFT JOIN invoice_receivable ir
+		ON ir.invoice_key = ${asText(dialect, "i.id")} AND ir.currency = i.currency
+	LEFT JOIN invoice_settlements s
+		ON s.invoice_key = ${asText(dialect, "i.id")} AND s.currency = i.currency
 	WHERE i.status IN (${valueList([InvoiceStatus.OPEN, InvoiceStatus.PAID])})
 		AND EXISTS (
 			SELECT 1 FROM invoice_receivable k
