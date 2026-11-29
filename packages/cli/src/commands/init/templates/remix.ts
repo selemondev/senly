@@ -1,3 +1,10 @@
+import {
+	jsxExt,
+	pageFile,
+	reactCheckoutBody,
+	reactCheckoutImports,
+	viteSsrFile,
+} from "./checkout";
 import { billingFile, importPath, mountFile, routeDir } from "./shared";
 import type { FrameworkTemplate } from "./types";
 
@@ -24,5 +31,22 @@ export const action = ({ request }: ActionFunctionArgs) =>
 export const loader = ({ request }) => billing.handler(request);
 export const action = ({ request }) => billing.handler(request);
 `;
-	return { files: [billing, mountFile(route, content)] };
+	const checkout = pageFile(
+		`app/routes/checkout.$token.${jsxExt(ctx)}`,
+		`${ctx.ts ? 'import type { MetaFunction } from "@remix-run/node";\n' : ""}import { useParams } from "@remix-run/react";
+${reactCheckoutImports(ctx).join("\n")}
+
+export const meta${ctx.ts ? ": MetaFunction" : ""} = () => [
+  { name: "referrer", content: "no-referrer" },
+];
+
+export default function CheckoutRoute() {
+  const token = useParams().token ?? "";
+${reactCheckoutBody(ctx)}}
+`,
+		"@senly/react",
+	);
+	return {
+		files: [billing, mountFile(route, content), checkout, viteSsrFile(ctx)],
+	};
 };
