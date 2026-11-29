@@ -221,6 +221,65 @@ export const integrationUnavailableReason = (): string | null =>
 		? null
 		: "Docker is not available";
 
+interface ReplicaTrigger {
+	name: string;
+	restore: string;
+}
+
+interface ResetCatalog {
+	filledTables: string;
+	restartSequences: string;
+	replicaTriggers: Map<string, ReplicaTrigger[]>;
+}
+
+const loadResetCatalog = async (pool: Pool): Promise<ResetCatalog> => {
+	const [tables, triggers, sequences] = await Promise.all([
+		pool.query<{ name: string }>(
+			"select tablename as name from pg_tables where schemaname = 'public' and tablename not in ('senly_migrations', 'senly_tables')",
+		),
+		pool.query<ReplicaTrigger & { table_name: string }>(
+			`select c.relname as table_name, t.tgname as name,
+			   case t.tgenabled when 'A' then 'enable always' else 'enable replica' end as restore
+			 from pg_trigger t
+			 join pg_class c on c.oid = t.tgrelid
+			 join pg_namespace n on n.oid = c.relnamespace
+			 where n.nspname = 'public' and not t.tgisinternal and t.tgenabled in ('A', 'R')`,
+		),
+		pool.query<{ name: string; table_name: string }>(
+			`select s.relname as name, t.relname as table_name
+			 from pg_class s
+			 join pg_depend d on d.objid = s.oid and d.classid = 'pg_class'::regclass and d.refclassid = 'pg_class'::regclass and d.deptype in ('a', 'i')
+			 join pg_class t on t.oid = d.refobjid
+			 join pg_namespace n on n.oid = s.relnamespace
+			 where s.relkind = 'S' and n.nspname = 'public'`,
+		),
+	]);
+	const names = new Set(tables.rows.map((row) => row.name));
+	const replicaTriggers = new Map<string, ReplicaTrigger[]>();
+	for (const { table_name, name, restore } of triggers.rows) {
+		replicaTriggers.set(table_name, [
+			...(replicaTriggers.get(table_name) ?? []),
+			{ name, restore },
+		]);
+	}
+	const owned = sequences.rows
+		.filter((row) => names.has(row.table_name))
+		.map((row) => `'${row.name}'`);
+	return {
+		filledTables: [...names]
+			.map(
+				(name) =>
+					`select '${name}' as name where exists (select from "${name}")`,
+			)
+			.join(" union all "),
+		restartSequences:
+			owned.length === 0
+				? ""
+				: `select setval(format('%I', sequencename)::regclass, start_value, false) from pg_sequences where schemaname = 'public' and last_value is not null and sequencename in (${owned.join(", ")})`,
+		replicaTriggers,
+	};
+};
+
 export const createTestDatabase = async (): Promise<TestDatabase> => {
 	const { connectionString, release } = await provisionPostgresDatabase(
 		"senly_test",
@@ -253,32 +312,44 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			instanceSecret: "pg-harness-instance-secret-0123456789abcdef",
 		});
 
+		let catalog: Promise<ResetCatalog> | undefined;
 		const reset = async () => {
-			const { rows: tableRows } = await pool.query<{ tablename: string }>(
-				"select tablename from pg_tables where schemaname = 'public' and tablename not in ('senly_migrations', 'senly_tables')",
+			catalog ??= loadResetCatalog(pool);
+			const { filledTables, restartSequences, replicaTriggers } = await catalog;
+			if (restartSequences) await pool.query(restartSequences);
+			if (!filledTables) return;
+			const { rows } = await pool.query<{ name: string }>(filledTables);
+			if (rows.length === 0) return;
+			const guarded = rows.flatMap(({ name: table }) =>
+				(replicaTriggers.get(table) ?? []).map((trigger) => ({
+					table,
+					...trigger,
+				})),
 			);
-			if (tableRows.length === 0) return;
-			const { rows: triggerRows } = await pool.query<{
-				table_name: string;
-				trigger_name: string;
-			}>(
-				`select c.relname as table_name, t.tgname as trigger_name
-				 from pg_trigger t
-				 join pg_class c on c.oid = t.tgrelid
-				 join pg_namespace n on n.oid = c.relnamespace
-				 where n.nspname = 'public' and not t.tgisinternal`,
-			);
-			const tables = tableRows.map((row) => `"${row.tablename}"`).join(", ");
-			const alter = (action: string) =>
-				triggerRows
-					.map(
-						(row) =>
-							`alter table "${row.table_name}" ${action} trigger "${row.trigger_name}";`,
-					)
-					.join("\n");
-			await pool.query(
-				`${alter("disable")}\ntruncate table ${tables} restart identity cascade;\n${alter("enable always")}`,
-			);
+			const client = await pool.connect();
+			try {
+				await client.query("begin");
+				await client.query(
+					[
+						"set local session_replication_role = replica;",
+						...guarded.map(
+							({ table, name }) =>
+								`alter table "${table}" disable trigger "${name}";`,
+						),
+						...rows.map(({ name }) => `delete from "${name}";`),
+						...guarded.map(
+							({ table, name, restore }) =>
+								`alter table "${table}" ${restore} trigger "${name}";`,
+						),
+					].join("\n"),
+				);
+				await client.query("commit");
+			} catch (error) {
+				await client.query("rollback").catch(() => {});
+				throw error;
+			} finally {
+				client.release();
+			}
 		};
 
 		const unguardedQuery: TestDatabase["unguardedQuery"] = async (
