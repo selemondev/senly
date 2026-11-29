@@ -1,4 +1,4 @@
-import type { Where } from "@/core/types/db/adapter";
+import { isWhereSubquery, type Where } from "@/core/types/db/adapter";
 
 import { holdsPrefixedId } from "../canonical-table-metadata";
 export const toUnix = (d: Date | null) =>
@@ -120,6 +120,16 @@ const stripWhereIdValue = (value: string | number) =>
 
 export const stripWhereIds = (model: string, where: Where[]): Where[] => {
 	return where.map((w) => {
+		if (isWhereSubquery(w.value)) {
+			return {
+				...w,
+				value: {
+					...w.value,
+					where: stripWhereIds(w.value.model, w.value.where),
+				},
+			};
+		}
+
 		if (!holdsPrefixedId(model, w.field)) return w;
 
 		if (Array.isArray(w.value)) {

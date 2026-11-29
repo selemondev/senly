@@ -185,6 +185,14 @@ M-PESA charges whole shillings. Every request that starts an M-PESA prompt refus
 - `POST /checkout/sessions/public/{token}/pay` refuses a `PAYMENT` session whose `amount_total` is not a multiple of `100`.
 - An automatic charge of an invoice that is not a multiple of `100`, such as an invoice created through the API, records `invoice.payment_failed` with the code `invalid_amount`, sends no prompt and creates no payment intent. The code belongs to the stop class in [Dunning](/docs/dunning), so the failure is not retried.
 
+Requests that set an amount refuse it with the same `400 INVALID_AMOUNT` when no payment provider for its currency can charge it, so the merchant sees the mistake before a buyer tries to pay:
+
+- `POST /prices` and `PUT /prices/:id` refuse a `ONE_TIME` price whose `unit_amount` or `currency_options.<currency>.unit_amount` is not a multiple of `100`, such as `150050` (KES 1,500.50). `error.context.param` names the field. `RECURRING` and `METERED` prices are not checked, because subscription invoices collected automatically round down to the whole shilling, as described below.
+- `POST /checkout/sessions` refuses a `PAYMENT` session whose `amount_total` is not a multiple of `100`, with `param: "line_items"`. No session is created.
+- `POST /invoices/:id/finalize` refuses a `SEND_INVOICE` invoice whose `amount_due` is not a multiple of `100`, with `param: "amount_due"`. The invoice stays a draft. A `CHARGE_AUTOMATICALLY` invoice is rounded instead, as described below.
+
+The step comes from the providers that charge the currency. M-PESA charges KES in whole shillings, so KES takes multiples of `100`. When a second provider charges KES in smaller units, the smaller step applies. USD is not charged by M-PESA, so `150050` (USD 1,500.50) is accepted.
+
 Invoices that a subscription creates for automatic collection round down to the whole shilling instead. The first invoice, renewals and plan-change prorations get a line named `Rounding` that carries the part shilling as a negative amount, for example `-33` on an amount of `29333`. The invoice total and the payment intent then equal the amount M-PESA is asked for, `29300`, and the prompt shows KES 293. A proration that rounds to `0` is finalized as `PAID` with no payment intent and no prompt. Invoices of subscriptions collected by `SEND_INVOICE` keep their computed total.
 
 An `amount` above `amount_due` returns 422 `INVOICE_PAYMENT_AMOUNT_INVALID`.

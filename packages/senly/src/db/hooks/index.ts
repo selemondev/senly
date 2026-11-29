@@ -108,6 +108,24 @@ export const getAdapterOperations = (
 		});
 	};
 
+	const updateEach = async <M extends ModelName>(
+		model: M,
+		where: Where[],
+		rows: ReadonlyArray<{ key: string; update: ModelMap[M]["update"] }>,
+		key = "id",
+	): Promise<number> => {
+		if (rows.length === 0) return 0;
+		return (await getCtx()).updateEach({
+			model,
+			key,
+			where: getRequiredWhere(model, where),
+			rows: rows.map((row) => ({
+				key: String(stripDataIds(model, { [key]: row.key })[key]),
+				update: withNormalizedFields(model, row.update),
+			})),
+		});
+	};
+
 	const findOne = async <M extends ModelName>(
 		model: M,
 		where: Where[],
@@ -281,6 +299,7 @@ export const getAdapterOperations = (
 		create,
 		update,
 		updateMany,
+		updateEach,
 		findOne,
 		findMany,
 		findAll,

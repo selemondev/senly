@@ -114,6 +114,7 @@ export const createBaseHelpers = (
 		findAll,
 		remove,
 		updateMany,
+		updateEach,
 		removeMany,
 		findOne,
 		increment,
@@ -313,6 +314,7 @@ export const createBaseHelpers = (
 		sweepPageSize,
 		update,
 		updateMany,
+		updateEach,
 		vatBasis,
 	};
 };

@@ -1,14 +1,19 @@
 import { SenlyError } from "@senly/errors";
-import type { RawBuilder } from "kysely";
+import type { Expression, RawBuilder, SqlBool } from "kysely";
 import { sql } from "kysely";
 
 import { assertReadOnlyQuery, type SqlRow } from "@/core/db/sql-query";
-import type { DBAdapter, RequiredWhere } from "@/core/types/db/adapter";
-import type {
-	AdapterFactoryCreator,
-	AdapterFactoryOptions,
+import {
+	type DBAdapter,
+	isWhereSubquery,
+	type RequiredWhere,
+} from "@/core/types/db/adapter";
+import {
+	type AdapterFactoryCreator,
+	type AdapterFactoryOptions,
+	createAdapterFactory,
+	normalizeWhere,
 } from "@/core/types/db/adapter-factory.interface";
-import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface";
 import type {
 	CustomAdapter,
 	DBPrimitive,
@@ -94,6 +99,42 @@ const buildExpression = (
 
 type FieldNameResolver = (opts: { model: string; field: string }) => string;
 
+const conditionOf = (
+	eb: AnyExpressionBuilder,
+	model: string,
+	w: RequiredWhere,
+	getFieldName: FieldNameResolver,
+): Expression<SqlBool> => {
+	const qualifiedField = `${model}.${getFieldName({ model, field: w.field })}`;
+	if (!isWhereSubquery(w.value)) {
+		return buildExpression(eb, qualifiedField, w.operator, w.value);
+	}
+	const { model: inner, field, where } = w.value;
+	const conditions = normalizeWhere(where);
+	const andConditions = conditions.filter((c) => c.connector === "AND");
+	const orConditions = conditions.filter((c) => c.connector === "OR");
+	let subquery = eb
+		.selectFrom(inner)
+		.select(`${inner}.${getFieldName({ model: inner, field })}`);
+	if (andConditions.length > 0) {
+		subquery = subquery.where((sub) =>
+			sub.and(
+				andConditions.map((c) => conditionOf(sub, inner, c, getFieldName)),
+			),
+		);
+	}
+	if (orConditions.length > 0) {
+		subquery = subquery.where((sub) =>
+			sub.or(orConditions.map((c) => conditionOf(sub, inner, c, getFieldName))),
+		);
+	}
+	return eb(
+		qualifiedField,
+		w.operator === "not_in" ? "not in" : "in",
+		subquery,
+	);
+};
+
 const applyWhereToSelect = (
 	query: AnySelectBuilder,
 	model: string,
@@ -106,31 +147,13 @@ const applyWhereToSelect = (
 	const orConditions = where.filter((w) => w.connector === "OR");
 	if (andConditions.length > 0) {
 		query = query.where((eb) =>
-			eb.and(
-				andConditions.map((w) =>
-					buildExpression(
-						eb,
-						`${model}.${getFieldName({ model, field: w.field })}`,
-						w.operator,
-						w.value,
-					),
-				),
-			),
+			eb.and(andConditions.map((w) => conditionOf(eb, model, w, getFieldName))),
 		);
 	}
 
 	if (orConditions.length > 0) {
 		query = query.where((eb) =>
-			eb.or(
-				orConditions.map((w) =>
-					buildExpression(
-						eb,
-						`${model}.${getFieldName({ model, field: w.field })}`,
-						w.operator,
-						w.value,
-					),
-				),
-			),
+			eb.or(orConditions.map((w) => conditionOf(eb, model, w, getFieldName))),
 		);
 	}
 
@@ -148,31 +171,13 @@ const applyWhereToUpdate = (
 
 	if (andConditions.length > 0) {
 		query = query.where((eb) =>
-			eb.and(
-				andConditions.map((w) =>
-					buildExpression(
-						eb,
-						`${model}.${getFieldName({ model, field: w.field })}`,
-						w.operator,
-						w.value,
-					),
-				),
-			),
+			eb.and(andConditions.map((w) => conditionOf(eb, model, w, getFieldName))),
 		);
 	}
 
 	if (orConditions.length > 0) {
 		query = query.where((eb) =>
-			eb.or(
-				orConditions.map((w) =>
-					buildExpression(
-						eb,
-						`${model}.${getFieldName({ model, field: w.field })}`,
-						w.operator,
-						w.value,
-					),
-				),
-			),
+			eb.or(orConditions.map((w) => conditionOf(eb, model, w, getFieldName))),
 		);
 	}
 
@@ -190,31 +195,13 @@ const applyWhereToDelete = (
 
 	if (andConditions.length > 0) {
 		query = query.where((eb) =>
-			eb.and(
-				andConditions.map((w) =>
-					buildExpression(
-						eb,
-						`${model}.${getFieldName({ model, field: w.field })}`,
-						w.operator,
-						w.value,
-					),
-				),
-			),
+			eb.and(andConditions.map((w) => conditionOf(eb, model, w, getFieldName))),
 		);
 	}
 
 	if (orConditions.length > 0) {
 		query = query.where((eb) =>
-			eb.or(
-				orConditions.map((w) =>
-					buildExpression(
-						eb,
-						`${model}.${getFieldName({ model, field: w.field })}`,
-						w.operator,
-						w.value,
-					),
-				),
-			),
+			eb.or(orConditions.map((w) => conditionOf(eb, model, w, getFieldName))),
 		);
 	}
 
@@ -489,6 +476,53 @@ export const kyselyAdapter = (
 						),
 						model,
 						where,
+						getFieldName,
+					);
+					const { numUpdatedRows } = await query.executeTakeFirstOrThrow();
+					return bigintToNumber(numUpdatedRows);
+				},
+
+				async updateEach({ model, key, where, rows }) {
+					const keyColumn = getFieldName({ model, field: key });
+					const written = rows.map((row) => ({
+						key: row.key,
+						values: new Map(
+							Object.entries(row.update).filter(
+								([, value]) => value !== undefined,
+							),
+						),
+					}));
+					const fields = new Set(
+						written.flatMap((row) => [...row.values.keys()]),
+					);
+					const values: Record<string, RawBuilder<unknown>> = {};
+					for (const field of fields) {
+						const column = getFieldName({ model, field });
+						const branches = written.flatMap((row) => {
+							if (!row.values.has(field)) return [];
+							const value = row.values.get(field);
+							return [
+								sql`when ${row.key} then ${value instanceof Object && !(value instanceof Date) ? json(value) : value}`,
+							];
+						});
+						values[column] =
+							sql`case ${sql.ref(keyColumn)} ${sql.join(branches, sql` `)} else ${sql.ref(column)} end`;
+					}
+					const query = applyWhereToUpdate(
+						// SAFETY: models resolve at runtime with no generated Kysely type, as in update and updateMany.
+						(db.updateTable(model as string) as AnyUpdateBuilder).set(
+							stampOnUpdate(model, values),
+						),
+						model,
+						[
+							...where,
+							{
+								field: key,
+								value: rows.map((row) => row.key),
+								operator: "in",
+								connector: "AND",
+							},
+						],
 						getFieldName,
 					);
 					const { numUpdatedRows } = await query.executeTakeFirstOrThrow();
