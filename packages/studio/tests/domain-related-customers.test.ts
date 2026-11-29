@@ -145,8 +145,8 @@ describe.skipIf(skip !== null)(
 						bare(ada),
 						intent,
 						amount,
-						index === 2 ? "REFUND" : "PAYMENT",
-						index === 1 ? "FAILED" : "COMPLETED",
+						"PAYMENT",
+						(["COMPLETED", "FAILED", "REVERSED"] as const)[index],
 						`REF-ADA-${index + 1}`,
 						at(index),
 					],
@@ -467,7 +467,7 @@ describe.skipIf(skip !== null)(
 		it("reads transactions with status and type filters", async () => {
 			expect((await read("customers.transactions", ada)).total).toBe(3);
 			expect(
-				(await read("customers.transactions", ada, "type=REFUND")).total,
+				(await read("customers.transactions", ada, "status=REVERSED")).total,
 			).toBe(1);
 			expect(
 				(

@@ -195,15 +195,15 @@ describe.skipIf(skip !== null)(
 				amount,
 				currency: Currency.USD,
 				provider_transaction_time: "20261128000000",
-				provider_recorded_at: Math.floor(Date.now() / 1000),
-				receiver_account_id: PAYER,
+				occurred_at: Math.floor(Date.now() / 1000),
+				account: PAYER,
 				payer_phone_number: "",
 				payer_type: "address",
 				payer_identifier: DESTINATION.toLowerCase(),
 				payer_is_masked: false,
 				payment_intent_id: intent.id,
 				status: "SETTLED",
-				raw_payload: {},
+				raw: {},
 			});
 			const txHash = `0x${randomUUID().replaceAll("-", "")}`;
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(

@@ -356,7 +356,7 @@ const creditHeldReceiptToCustomerBalance = async (
 				publicReceiptId,
 				{
 					provider: lockedRow.provider,
-					account: lockedRow.receiver_account_id,
+					account: lockedRow.account,
 					paid: {
 						network: lockedRow.network,
 						id: lockedRow.asset_id,
@@ -1214,18 +1214,14 @@ const settleAttemptSuccess = async (
 							amount: minorAmount,
 							currency,
 							provider_transaction_time: compactTimestamp(input.currentTime),
-							provider_recorded_at: Math.floor(
-								input.currentTime.getTime() / 1000,
-							),
-							receiver_account_id: attempt.account,
+							occurred_at: Math.floor(input.currentTime.getTime() / 1000),
+							account: attempt.account,
 							...receiptPayerFields(
 								owner.network,
 								input.payer ?? attempt.payer_identifier,
 							),
 							payer_is_masked: false,
-							raw_payload: input.transaction
-								? { transaction: input.transaction }
-								: {},
+							raw: input.transaction ? { transaction: input.transaction } : {},
 						});
 						receiptId = created.id;
 						duplicateReceipt = created;
@@ -1296,19 +1292,15 @@ const settleAttemptSuccess = async (
 						amount: minorAmount,
 						currency,
 						provider_transaction_time: compactTimestamp(input.currentTime),
-						provider_recorded_at: Math.floor(
-							input.currentTime.getTime() / 1000,
-						),
-						receiver_account_id: attempt.account,
+						occurred_at: Math.floor(input.currentTime.getTime() / 1000),
+						account: attempt.account,
 						...receiptPayerFields(
 							owner.network,
 							input.payer ?? attempt.payer_identifier,
 						),
 						payer_is_masked: false,
 						payment_intent_id: attempt.payment_intent_id,
-						raw_payload: input.transaction
-							? { transaction: input.transaction }
-							: {},
+						raw: input.transaction ? { transaction: input.transaction } : {},
 					});
 					receiptId = created.id;
 				}
@@ -1478,10 +1470,10 @@ const matchAndSettleVerifiedReceipt = async (
 			return { matched: false, paymentIntentId: null };
 		}
 	}
-	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw_payload) };
+	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw) };
 	delete existingRaw.verification;
 	const settledTransaction =
-		transaction?.trim() || extractTransactionId(receipt.raw_payload);
+		transaction?.trim() || extractTransactionId(receipt.raw);
 	const asset = assetForNetwork(owner.network, receipt.asset_id);
 
 	let targetIntentId: string | null = receipt.payment_intent_id;
@@ -1493,7 +1485,7 @@ const matchAndSettleVerifiedReceipt = async (
 			...new Set(
 				[
 					...(matchKeys ?? []),
-					...rawMatchKeysSchema.parse(receipt.raw_payload).match_keys,
+					...rawMatchKeysSchema.parse(receipt.raw).match_keys,
 					receipt.payment_reference,
 				].filter((key) => key.trim() !== ""),
 			),
@@ -1572,14 +1564,14 @@ const matchAndSettleVerifiedReceipt = async (
 				receiptBaseUnits < asset.min);
 		if (isLowValue) {
 			await internalAdapter.updatePaymentReceipt(receipt.id, {
-				raw_payload: existingRaw,
+				raw: existingRaw,
 				status: "IGNORED",
 				review_reason: "low_value",
 			});
 			return { matched: false, paymentIntentId: null };
 		}
 		await internalAdapter.updatePaymentReceipt(receipt.id, {
-			raw_payload: existingRaw,
+			raw: existingRaw,
 			matched_invoice_id: matchedInvoiceId,
 		});
 		return { matched: false, paymentIntentId: null };
@@ -1588,7 +1580,7 @@ const matchAndSettleVerifiedReceipt = async (
 	const bookMatchedDuplicate = async () => {
 		const cleanedReceipt = await internalAdapter.updatePaymentReceipt(
 			receipt.id,
-			{ raw_payload: existingRaw },
+			{ raw: existingRaw },
 		);
 		const booking = await bookDuplicateSuccess(
 			{
@@ -1607,11 +1599,7 @@ const matchAndSettleVerifiedReceipt = async (
 			{ apiVersion, requestId },
 		);
 		if (booking && context.version && context.options) {
-			await runDuplicateSuccessEffects(
-				context,
-				booking,
-				receipt.receiver_account_id,
-			);
+			await runDuplicateSuccessEffects(context, booking, receipt.account);
 		}
 		return { matched: true, paymentIntentId: targetIntentId };
 	};
@@ -1633,7 +1621,7 @@ const matchAndSettleVerifiedReceipt = async (
 					{
 						apiVersion,
 						requestId,
-						providerAccountId: receipt.receiver_account_id,
+						providerAccountId: receipt.account,
 						provider: receipt.provider,
 						refundMode: owner.adapter.describe().refunds,
 					},
@@ -1709,7 +1697,7 @@ const matchAndSettleVerifiedReceipt = async (
 						);
 					await internalAdapter.updatePaymentReceipt(receipt.id, {
 						status: "HELD",
-						raw_payload: {
+						raw: {
 							...existingRaw,
 							held_for_attempt_id: targetAttempt.id,
 							held_for_payment_intent_id: targetIntentId,
@@ -1756,7 +1744,7 @@ const matchAndSettleVerifiedReceipt = async (
 					});
 				}
 				await internalAdapter.updatePaymentReceipt(receipt.id, {
-					raw_payload: existingRaw,
+					raw: existingRaw,
 					payment_intent_id: targetIntentId,
 					matched_invoice_id: matchedInvoiceId,
 					settled_at: currentTime,
@@ -1805,7 +1793,7 @@ const matchAndSettleVerifiedReceipt = async (
 					)
 				: undefined;
 			await internalAdapter.updatePaymentReceipt(receipt.id, {
-				raw_payload: existingRaw,
+				raw: existingRaw,
 				payment_intent_id: targetIntentId,
 				matched_invoice_id: matchedInvoiceId,
 				settled_at: currentTime,
@@ -1928,7 +1916,7 @@ const matchAndSettleVerifiedReceipt = async (
 			{
 				apiVersion,
 				requestId,
-				providerAccountId: receipt.receiver_account_id,
+				providerAccountId: receipt.account,
 				provider: receipt.provider,
 				refundMode: owner.adapter.describe().refunds,
 			},
@@ -2932,7 +2920,7 @@ const recordSeenTransferOnReceipt = async (
 	checkedAt: Date,
 	owner: NetworkOwner,
 ): Promise<number> => {
-	const existingRaw = rawPayloadSchema.parse(receipt.raw_payload);
+	const existingRaw = rawPayloadSchema.parse(receipt.raw);
 	const serializedSeen = seenTransfers.map((transfer) => ({
 		transaction: transfer.transaction,
 		receipt: transfer.receipt,
@@ -2945,7 +2933,7 @@ const recordSeenTransferOnReceipt = async (
 		trust: transfer.trust,
 	}));
 	await internalAdapter.updatePaymentReceipt(receipt.id, {
-		raw_payload: {
+		raw: {
 			...existingRaw,
 			verification: {
 				status: "pending",
@@ -3018,13 +3006,13 @@ const recordSeenTransferOnReceipt = async (
 				amount: minorAmount,
 				currency,
 				provider_transaction_time: compactTimestamp(transfer.occurredAt),
-				provider_recorded_at: Math.floor(transfer.occurredAt.getTime() / 1000),
-				receiver_account_id: transfer.to,
+				occurred_at: Math.floor(transfer.occurredAt.getTime() / 1000),
+				account: transfer.to,
 				...receiptPayerFields(owner.network, transfer.from),
 				payer_is_masked: false,
 				status: "IGNORED",
 				review_reason: "low_value",
-				raw_payload: lowValuePayload,
+				raw: lowValuePayload,
 			});
 			stored += 1;
 			continue;
@@ -3052,11 +3040,11 @@ const recordSeenTransferOnReceipt = async (
 			amount: minorAmount,
 			currency,
 			provider_transaction_time: compactTimestamp(transfer.occurredAt),
-			provider_recorded_at: Math.floor(transfer.occurredAt.getTime() / 1000),
-			receiver_account_id: transfer.to,
+			occurred_at: Math.floor(transfer.occurredAt.getTime() / 1000),
+			account: transfer.to,
 			...receiptPayerFields(owner.network, transfer.from),
 			payer_is_masked: false,
-			raw_payload: rawPayload,
+			raw: rawPayload,
 		});
 		stored += 1;
 	}
@@ -3121,7 +3109,7 @@ export const handleReceiptVerify = async (
 		const step = data.attempt ?? 0;
 		const currentTime = now();
 
-		const storedRaw = rawPayloadSchema.parse(receipt.raw_payload);
+		const storedRaw = rawPayloadSchema.parse(receipt.raw);
 		const storedTransaction = z
 			.string()
 			.min(1)
@@ -3410,7 +3398,7 @@ export const handleReceiptRecheck = async (
 			testClockId,
 		);
 		const currentTime = now();
-		const storedRaw = rawPayloadSchema.parse(receipt.raw_payload);
+		const storedRaw = rawPayloadSchema.parse(receipt.raw);
 		const storedTransaction = z
 			.string()
 			.min(1)
@@ -4137,21 +4125,19 @@ export const handleObserve = async (
 								amount: minorAmount,
 								currency,
 								provider_transaction_time: compactTimestamp(fact.occurredAt),
-								provider_recorded_at: Math.floor(
-									fact.occurredAt.getTime() / 1000,
-								),
-								receiver_account_id: fact.to,
+								occurred_at: Math.floor(fact.occurredAt.getTime() / 1000),
+								account: fact.to,
 								...receiptPayerFields(owner.network, fact.from),
 								payer_is_masked: false,
 								status: "IGNORED",
 								review_reason: "low_value",
-								raw_payload: observeBase,
+								raw: observeBase,
 							});
 						} else if (existing.status === "DETECTED") {
 							await internalAdapter.updatePaymentReceipt(existing.id, {
 								status: "IGNORED",
 								review_reason: "low_value",
-								raw_payload: observeBase,
+								raw: observeBase,
 							});
 						}
 						return "unmatched";
@@ -4179,13 +4165,11 @@ export const handleObserve = async (
 							amount: minorAmount,
 							currency,
 							provider_transaction_time: compactTimestamp(fact.occurredAt),
-							provider_recorded_at: Math.floor(
-								fact.occurredAt.getTime() / 1000,
-							),
-							receiver_account_id: fact.to,
+							occurred_at: Math.floor(fact.occurredAt.getTime() / 1000),
+							account: fact.to,
 							...receiptPayerFields(owner.network, fact.from),
 							payer_is_masked: false,
-							raw_payload: observeRawPayload,
+							raw: observeRawPayload,
 						}));
 					if (fact.trust === "seen") {
 						const targetQueues = queues ?? context.internalQueues;

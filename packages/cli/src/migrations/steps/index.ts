@@ -40,6 +40,7 @@ import { dropCompletedPluginHooks } from "./2026-11-28-09-drop-completed-plugin-
 import { schemaCleanup } from "./2026-11-28-10-schema-cleanup";
 import { refundPayerInline } from "./2026-11-28-12-refund-payer-inline";
 import { portalSessions } from "./2026-11-28-13-portal-sessions";
+import { receiptNeutralColumns } from "./2026-11-28-14-receipt-neutral-columns";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -81,4 +82,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	schemaCleanup,
 	refundPayerInline,
 	portalSessions,
+	receiptNeutralColumns,
 ];

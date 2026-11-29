@@ -515,13 +515,13 @@ describe.skipIf(unavailable !== null)(
 					.toISOString()
 					.replace(/[-:T.Z]/g, "")
 					.slice(0, 14),
-				provider_recorded_at: Math.floor(transfer.occurredAt.getTime() / 1000),
-				receiver_account_id: transfer.to,
+				occurred_at: Math.floor(transfer.occurredAt.getTime() / 1000),
+				account: transfer.to,
 				payer_phone_number: "",
 				payer_type: "address",
 				payer_identifier: transfer.from,
 				payer_is_masked: false,
-				raw_payload: {
+				raw: {
 					transaction: transfer.transaction,
 					origin: transfer.origin,
 					match_keys: [...transfer.matchKeys],
@@ -939,13 +939,13 @@ describe.skipIf(unavailable !== null)(
 				amount: PRICE_MINOR,
 				currency: Currency.USD,
 				provider_transaction_time: "20260101000000",
-				provider_recorded_at: nowSeconds(),
-				receiver_account_id: receiving,
+				occurred_at: nowSeconds(),
+				account: receiving,
 				payer_phone_number: "",
 				payer_type: "address",
 				payer_identifier: payer.address.toLowerCase(),
 				payer_is_masked: false,
-				raw_payload: {},
+				raw: {},
 			});
 			await app.database.pool.query(
 				"update payment_receipts set status = 'NEEDS_REVIEW' where id = $1",

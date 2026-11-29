@@ -150,7 +150,6 @@ export type ReceiptReviewSource = Pick<
 	| "normalized_payer_phone_number"
 	| "review_reason"
 	| "occurred_at"
-	| "raw_payload"
 	| "raw"
 >;
 
@@ -161,11 +160,9 @@ export const asReceiptReviewSource = (
 	row as ReceiptReviewSource;
 
 export const extractReceiptScreening = (
-	receipt: Pick<ReceiptReviewSource, "review_reason" | "raw_payload" | "raw">,
+	receipt: Pick<ReceiptReviewSource, "review_reason" | "raw">,
 ): PaymentReceiptScreening | null => {
-	const rawPayload = rawRecordSchema.parse(receipt.raw_payload);
-	const rawExtra = rawRecordSchema.parse(receipt.raw);
-	const candidate = rawPayload.screening ?? rawExtra.screening;
+	const candidate = rawRecordSchema.parse(receipt.raw).screening;
 	const parsed = rawScreeningSchema.safeParse(candidate);
 	if (parsed.success) {
 		const rawStatus = (
@@ -206,18 +203,16 @@ export const extractReceiptScreening = (
 };
 
 export const isReceiptScreeningBlocked = (
-	receipt: Pick<ReceiptReviewSource, "review_reason" | "raw_payload" | "raw">,
+	receipt: Pick<ReceiptReviewSource, "review_reason" | "raw">,
 ): boolean => {
 	const screening = extractReceiptScreening(receipt);
 	return screening?.status === "blocked";
 };
 
 export const extractReceiptResolution = (
-	receipt: Pick<ReceiptReviewSource, "raw_payload" | "raw">,
+	receipt: Pick<ReceiptReviewSource, "raw">,
 ): PaymentReceiptResolution | null => {
-	const rawPayload = rawRecordSchema.parse(receipt.raw_payload);
-	const rawExtra = rawRecordSchema.parse(receipt.raw);
-	const candidate = rawPayload.resolution ?? rawExtra.resolution;
+	const candidate = rawRecordSchema.parse(receipt.raw).resolution;
 	const parsed = rawResolutionSchema.safeParse(candidate);
 	if (!parsed.success) return null;
 	const resolution: PaymentReceiptResolution = {
@@ -262,7 +257,7 @@ export const isReceiptUnresolvedOver7Days = (
 export const receiptHintReferences = (
 	receipt: Pick<
 		ReceiptReviewSource,
-		"provider_transaction_id" | "external_reference" | "raw_payload" | "raw"
+		"provider_transaction_id" | "external_reference" | "raw"
 	>,
 ): ReadonlySet<string> => {
 	const refs = new Set<string>();
@@ -280,13 +275,11 @@ export const receiptHintReferences = (
 	};
 	add(receipt.provider_transaction_id);
 	add(receipt.external_reference);
-	for (const source of [receipt.raw_payload, receipt.raw]) {
-		const record = rawRecordSchema.parse(source);
-		add(record.transaction);
-		add(record.transaction_id);
-		add(record.tx_hash);
-		add(record.receipt);
-	}
+	const record = rawRecordSchema.parse(receipt.raw);
+	add(record.transaction);
+	add(record.transaction_id);
+	add(record.tx_hash);
+	add(record.receipt);
 	return refs;
 };
 

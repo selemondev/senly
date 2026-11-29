@@ -23,6 +23,14 @@ const ADDED: readonly string[] = [
 
 const current = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
 
+const legacyReceipt = defineTable("payment_receipts", {
+	providerRecordedAt: column.timestamptz("provider_recorded_at").notNull(),
+	receiverAccountId: column
+		.string("receiver_account_id", { length: 50 })
+		.notNull(),
+	rawPayload: column.json("raw_payload").notNull(),
+}).$ir();
+
 const legacyIntent = defineTable(
 	"payment_intents",
 	{
@@ -83,11 +91,14 @@ const receiptsBefore = (): TableIR => {
 	const table = builder.$ir();
 	return {
 		...table,
-		columns: Object.fromEntries(
-			Object.entries(table.columns).filter(
-				([, col]) => !ADDED.includes(col.name),
+		columns: {
+			...Object.fromEntries(
+				Object.entries(table.columns).filter(
+					([, col]) => !ADDED.includes(col.name),
+				),
 			),
-		),
+			...legacyReceipt.columns,
+		},
 		indexes: table.indexes.filter(
 			(entry) => !entry.columns.some((ref) => ADDED.includes(ref.name)),
 		),

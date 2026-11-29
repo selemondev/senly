@@ -162,7 +162,7 @@ const makeDetail = (overrides: Partial<ReceiptDetail> = {}): ReceiptDetail => ({
 	resolution: null,
 	canReassignCredit: false,
 	unresolvedOver7Days: true,
-	rawPayload: {},
+	raw: {},
 	...overrides,
 });
 

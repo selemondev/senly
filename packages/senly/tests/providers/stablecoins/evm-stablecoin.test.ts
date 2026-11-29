@@ -877,7 +877,7 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 					status: "DETECTED",
 					amount: 200,
 					currency: "USD",
-					raw_payload: {
+					raw: {
 						transaction: txId,
 						origin: { source: 0, blockId: transfer.blockId },
 					},

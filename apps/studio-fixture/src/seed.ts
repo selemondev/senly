@@ -2975,33 +2975,6 @@ const seedTransactions = async () => {
 			iso(createdAt + 60_000),
 		]);
 	}
-	for (let r = 0; r < REFUNDS.length; r += 1) {
-		const refund = REFUNDS[r];
-		const intent = INTENTS[refund.intent];
-		const reference = receiptFor(REFUND_TRANSACTION_BASE + r);
-		rows.push([
-			mintId(TRANSACTION, REFUND_TRANSACTION_BASE + r, refund.createdAt),
-			uuidFor(CUSTOMER, intent.customer),
-			uuidFor(PAYMENT_INTENT, refund.intent),
-			refund.amount,
-			"KES",
-			"REFUND",
-			"COMPLETED",
-			"DARAJA",
-			reference,
-			JSON.stringify({
-				receiptNumber: reference,
-				originalReceipt: receiptFor(refund.intent),
-				transactionDate: iso(refund.createdAt)
-					.slice(0, 19)
-					.replace(/[-:T]/g, ""),
-			}),
-			`Refund for checkout order ${orderRef(intent.session ?? 0)}`,
-			JSON.stringify({ reason: refund.reason }),
-			iso(refund.createdAt),
-			iso(refund.createdAt + 60_000),
-		]);
-	}
 	await insertRows("transactions", columns, rows);
 };
 
@@ -3033,7 +3006,7 @@ const seedRefunds = async () => {
 		rows.push([
 			mintId(REFUND, r, refund.createdAt),
 			uuidFor(PAYMENT_INTENT, refund.intent),
-			uuidFor(TRANSACTION, REFUND_TRANSACTION_BASE + r),
+			uuidFor(TRANSACTION, refund.intent),
 			uuidFor(CUSTOMER, intent.customer),
 			refund.amount,
 			"KES",
@@ -3096,7 +3069,7 @@ const seedLedgerEntries = async () => {
 	}
 	for (let r = 0; r < REFUNDS.length; r += 1) {
 		groups.push({
-			transaction: REFUND_TRANSACTION_BASE + r,
+			transaction: REFUNDS[r].intent,
 			amount: REFUNDS[r].amount,
 			sourceType: "refund",
 			sourceId: uuidFor(REFUND, r),
