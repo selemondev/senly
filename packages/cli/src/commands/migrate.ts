@@ -187,6 +187,10 @@ export default defineCommand({
 			type: "boolean",
 			summary: "Show the changes without making them",
 		},
+		verbose: {
+			type: "boolean",
+			summary: "Print every SQL statement instead of one line per table",
+		},
 		database: {
 			type: "string",
 			hint: "<DATABASE>",
@@ -212,6 +216,7 @@ export default defineCommand({
 	examples: [
 		"npx @senly/cli migrate",
 		"npx @senly/cli migrate --dry-run",
+		"npx @senly/cli migrate --dry-run --verbose",
 		"npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b",
 	],
 	notes: [
@@ -286,7 +291,13 @@ export default defineCommand({
 				);
 				const runAfterDiff = async () => {
 					await steps.afterDiff(run);
-					for (const id of ran) output.receipt("Ran step", id);
+					if (options.verbose)
+						for (const id of ran) output.receipt("Ran step", id);
+					else if (ran.length > 0)
+						output.receipt(
+							"Ran",
+							`${ran.length} migration ${ran.length === 1 ? "step" : "steps"}`,
+						);
 				};
 				if (plan.upToDate && !(dryRun && pending.length > 0)) {
 					if (!dryRun) await runAfterDiff();
@@ -302,7 +313,7 @@ export default defineCommand({
 				}
 
 				if (!plan.upToDate && held.length === 0) {
-					renderPlan(output, plan);
+					renderPlan(output, plan, options.verbose);
 					renderDamage(output, damage);
 					output.rows([["Effects digest", digest]]);
 				}
