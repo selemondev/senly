@@ -1,4 +1,4 @@
-import type { LetterKey } from "@tanstack/react-hotkeys";
+import type { LetterKey, NumberKey } from "@tanstack/react-hotkeys";
 import type { AnyRouter } from "@tanstack/react-router";
 import type {
 	ForwardRefExoticComponent,
@@ -50,7 +50,7 @@ export type NavItem = {
 	icon: NavIcon;
 	to?: string;
 	external?: boolean;
-	goKey?: LetterKey;
+	goKey?: LetterKey | NumberKey;
 	alsoOwns?: readonly string[];
 };
 
@@ -158,6 +158,7 @@ export const NAV_GROUPS: NavGroup[] = [
 				label: "x402 payments",
 				icon: BotIcon,
 				to: "/x402-payments",
+				goKey: "4",
 			},
 			{
 				id: "checkout",
