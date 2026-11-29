@@ -29,6 +29,7 @@ import type {
 	DrizzleRow,
 } from "@/core/db/runtime";
 import { createDrizzleRuntime } from "@/core/db/runtime";
+import { assertReadOnlyQuery, sqlReadResultSchema } from "@/core/db/sql-query";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type {
 	AdapterFactoryCreator,
@@ -578,6 +579,21 @@ export const drizzleAdapter = (
 						(_, index) =>
 							(row?.[`s${index}`] ?? null) as number | string | bigint | null,
 					);
+				},
+
+				async selectRows(build) {
+					const { strings, values } = assertReadOnlyQuery(
+						build(runtime.dialect),
+					);
+					const statement = sql.join(
+						strings.flatMap((text, index) =>
+							index < values.length
+								? [sql.raw(text), sql`${values[index]}`]
+								: [sql.raw(text)],
+						),
+					);
+					const result = sqlReadResultSchema.parse(await db.execute(statement));
+					return Array.isArray(result) ? result[0] : result.rows;
 				},
 
 				async increment({ model, where, field, by }) {

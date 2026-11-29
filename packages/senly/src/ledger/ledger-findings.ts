@@ -35,7 +35,6 @@ export const toLedgerFindingInputs = (
 ): LedgerFindingInput[] => {
 	const byKey = new Map<string, LedgerFindingInput>();
 	for (const violation of violations) {
-		if (violation.severity === "WARNING") continue;
 		const key = ledgerFindingKey(violation);
 		if (byKey.has(key)) continue;
 		byKey.set(key, {
@@ -49,13 +48,6 @@ export const toLedgerFindingInputs = (
 	return [...byKey.values()];
 };
 
-const uncheckedInvariants = (violations: Violation[]): string[] =>
-	violations.flatMap((violation) =>
-		violation.invariant === "RECONCILIATION_UNSTABLE"
-			? [String(violation.evidence.check)]
-			: [],
-	);
-
 export const recordLedgerFindings = async (
 	context: PaymentContext & { requestId?: string },
 	violations: Violation[],
@@ -66,7 +58,7 @@ export const recordLedgerFindings = async (
 		const result = await runWithTransaction(context.adapter, async () => {
 			const recorded = await internalAdapter.recordLedgerFindings(
 				toLedgerFindingInputs(violations),
-				{ at: now(), unchecked: uncheckedInvariants(violations) },
+				{ at: now() },
 			);
 			const events = [];
 			for (const finding of recorded.detected) {

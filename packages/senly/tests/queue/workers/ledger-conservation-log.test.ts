@@ -21,13 +21,6 @@ const capture = async (run: () => number) => {
 	return { counted, events: events.filter((event) => event.queue) };
 };
 
-const unstable: Violation = {
-	invariant: "RECONCILIATION_UNSTABLE",
-	severity: "WARNING",
-	detail: "totals changed on every re-read; the check did not run",
-	evidence: { check: "I9_REFUNDS_POSTED", attempts: 3 },
-};
-
 const doubled: Violation = {
 	invariant: "I9_REFUNDS_POSTED",
 	severity: "CRITICAL",
@@ -36,38 +29,19 @@ const doubled: Violation = {
 };
 
 describe("reportLedgerConservation", () => {
-	it("warns about a skipped check without reporting a violation", async () => {
+	it("logs violations as an error, counting each one", async () => {
 		const { counted, events } = await capture(() =>
-			reportLedgerConservation([unstable], "job_1"),
-		);
-
-		expect(counted).toBe(0);
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({
-			level: "warn",
-			ledger: { skipped: [unstable] },
-		});
-		expect(events[0]?.requestLogs[0]?.message).toBe(
-			"Ledger reconciliation skipped: totals moved on every re-read",
-		);
-	});
-
-	it("logs violations as an error and skipped checks as a warning, counting only violations", async () => {
-		const { counted, events } = await capture(() =>
-			reportLedgerConservation([unstable, doubled], "job_2"),
+			reportLedgerConservation([doubled], "job_2"),
 		);
 
 		expect(counted).toBe(1);
-		expect(events).toHaveLength(2);
-		expect(events.find((event) => event.level === "warn")).toMatchObject({
-			ledger: { skipped: [unstable] },
-		});
-		const error = events.find((event) => event.level === "error");
-		expect(error).toMatchObject({
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			level: "error",
 			outcome: "degraded",
 			ledger: { violations: [doubled] },
 		});
-		expect(error?.error.message).toBe(
+		expect(events[0]?.error.message).toBe(
 			"Ledger conservation violated: 1 finding(s)",
 		);
 	});
