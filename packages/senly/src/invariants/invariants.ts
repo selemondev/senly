@@ -317,7 +317,7 @@ export const benefitNonDoubleIssue: Invariant = {
 };
 
 const VAT_PAYABLE_ACCOUNT = "VAT_PAYABLE";
-const ALLOWED_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
+export const ALLOWED_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
 	"refund",
 	"vat_remittance",
 	"customer_balance_transaction",
@@ -1017,25 +1017,26 @@ const FINALIZED_INVOICE_STATUSES: ReadonlySet<string> = new Set([
 	"UNCOLLECTIBLE",
 ]);
 
-const INVOICE_DIRECT_VAT_SOURCE_TYPES: ReadonlySet<string> = new Set([
+export const INVOICE_DIRECT_VAT_SOURCE_TYPES: ReadonlySet<string> = new Set([
 	"invoice",
 	"invoice_tax_point",
 	"invoice_void",
 	"vat_bad_debt_relief",
 ]);
 
-const ACCRUAL_ONLY_VAT_SOURCE_TYPES: ReadonlySet<string> = new Set([
+export const ACCRUAL_ONLY_VAT_SOURCE_TYPES: ReadonlySet<string> = new Set([
 	"invoice_tax_point",
 	"vat_bad_debt_relief",
 ]);
 
-const ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
-	"invoice_void",
-	"credit_note",
-	"customer_balance_transaction",
-	"vat_bad_debt_relief",
-	"vat_remittance",
-]);
+export const ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> =
+	new Set([
+		"invoice_void",
+		"credit_note",
+		"customer_balance_transaction",
+		"vat_bad_debt_relief",
+		"vat_remittance",
+	]);
 
 const buildVatLookup = (snapshot: Snapshot) => {
 	const invoiceById = new Map<string, InvoiceRow>();
