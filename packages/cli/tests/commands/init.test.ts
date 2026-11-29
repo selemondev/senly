@@ -29,6 +29,7 @@ import {
 	useMigrationSteps,
 	useShippedMigrationSteps,
 } from "../support/migration-steps";
+import { pgliteDataDirs } from "../support/pglite-data";
 
 let dir: string;
 
@@ -1407,9 +1408,10 @@ describe("init", () => {
 		);
 		let data: string;
 		let envKeys: Set<string>;
+		const freshDataDir = pgliteDataDirs();
 
 		beforeEach(async () => {
-			data = await mkdtemp(join(tmpdir(), "senly-init-db-"));
+			data = await freshDataDir();
 			vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 			vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
 			useMigrationSteps([]);

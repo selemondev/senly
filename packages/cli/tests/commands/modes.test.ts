@@ -22,9 +22,11 @@ import {
 	type ModeRun,
 	runInMode,
 } from "../support/modes";
+import { pgliteDataDirs } from "../support/pglite-data";
 import { type DevApp, json, startDevApp } from "./dev-app";
 
 useNpxRunner();
+const freshDataDir = pgliteDataDirs();
 
 const BILLING = fileURLToPath(
 	new URL("../fixtures/migrate-app/billing.ts", import.meta.url),
@@ -188,7 +190,7 @@ const databaseCase =
 	): (() => Promise<Prepared>) =>
 	async () => {
 		const dir = await temp(name);
-		const data = await temp(`${name}-db`);
+		const data = await freshDataDir();
 		vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 		vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
 		useMigrationSteps([]);

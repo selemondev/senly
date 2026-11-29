@@ -6,7 +6,8 @@
     "composite": false,
     "declaration": false,
     "emitDeclarationOnly": false,
-    "incremental": false,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/tests.tsbuildinfo",
     "noEmit": true,
     "rootDir": "../..",
     "paths": {

@@ -1,5 +1,6 @@
 import type {
 	Dialect,
+	LiveSchema,
 	MigrationPlan,
 	QueryFn,
 	SchemaIR,
@@ -23,7 +24,7 @@ import type { SenlyOptions } from "@/core/types/init";
 
 import { createMySQLHarness, isTestedMysqlImage } from "./mysql-harness";
 import { partialFake } from "./partial-fake";
-import { createTestDatabase } from "./pg-harness";
+import { provisionPostgresDatabase } from "./pg-harness";
 
 const ENGINES = ["postgres:16", "mysql:8.0", "mysql:8.4", "mysql:9.7"] as const;
 
@@ -151,39 +152,67 @@ const internalAdapterOn = async (
 	};
 };
 
+const statementsOf = (migration: MigrationPlan) => [
+	...migration.session,
+	...migration.statements.map((entry) => entry.sql),
+];
+
 const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {
-	const plan = async (schema: SchemaIR = fullSchema) =>
+	const plan = async () =>
 		diffSchema({
-			schema,
+			schema: fullSchema,
 			live: await introspect({ dialect, query }),
 			dialect,
 			acceptDataLoss: false,
 		});
 	const apply = async (migration: MigrationPlan) => {
-		for (const sql of [
-			...migration.session,
-			...migration.statements.map((entry) => entry.sql),
-		]) {
-			await query(sql);
-		}
+		for (const sql of statementsOf(migration)) await query(sql);
 	};
 	return { plan, apply };
 };
+
+const introspectEmptyPostgres = async (): Promise<LiveSchema> => {
+	const empty = await provisionPostgresDatabase("senly_empty", []);
+	const pool = new Pool({ connectionString: empty.connectionString, max: 1 });
+	try {
+		return await introspect({
+			dialect: "postgres",
+			query: async (sql, params) => ({
+				// SAFETY: QueryFn params are positional values pg accepts as an array.
+				rows: (await pool.query(sql, params as unknown[])).rows,
+			}),
+		});
+	} finally {
+		await pool.end().catch(() => {});
+		await empty.release();
+	}
+};
+
+let emptyPostgres: Promise<LiveSchema> | undefined;
 
 const startPostgres = async (
 	before: SchemaIR,
 	internalOptions: InternalAdapterOptions,
 ): Promise<MigratedDatabase> => {
-	const database = await createTestDatabase();
-	const connectionString =
-		await database.createSiblingDatabase("senly_migrated");
+	emptyPostgres ??= introspectEmptyPostgres();
+	const database = await provisionPostgresDatabase(
+		"senly_migrated",
+		statementsOf(
+			diffSchema({
+				schema: before,
+				live: await emptyPostgres,
+				dialect: "postgres",
+				acceptDataLoss: false,
+			}),
+		),
+	);
+	const { connectionString } = database;
 	const pool = new Pool({ connectionString, max: 10 });
 	const query: QueryFn = async (sql, params) => ({
 		// SAFETY: QueryFn params are positional values pg accepts as an array.
 		rows: (await pool.query(sql, params as unknown[])).rows ?? [],
 	});
 	const { plan, apply } = migrateWith("postgres", query);
-	await apply(await plan(before));
 	const columns = (row: Record<string, unknown>) =>
 		Object.keys(row)
 			.map((column) => `"${column}"`)
@@ -258,7 +287,7 @@ const startPostgres = async (
 		},
 		teardown: async () => {
 			await pool.end().catch(() => {});
-			await database.teardown();
+			await database.release();
 		},
 	};
 };
@@ -280,7 +309,14 @@ const startMySql = async (
 		};
 	const query = queryOn(harness.connection);
 	const { plan, apply } = migrateWith("mysql", query);
-	await apply(await plan(before));
+	const migration = diffSchema({
+		schema: before,
+		live: await introspect({ dialect: "mysql", query }),
+		dialect: "mysql",
+		acceptDataLoss: false,
+	});
+	await harness.seed(statementsOf(migration));
+	for (const sql of migration.session) await query(sql);
 	const conditions = (where: Record<string, unknown>) =>
 		Object.keys(where)
 			.map((column) => `\`${column}\` = ?`)
