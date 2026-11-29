@@ -18,6 +18,7 @@ import {
 	ne,
 	notInArray,
 	or,
+	param,
 	sql,
 	sum,
 } from "drizzle-orm";
@@ -30,7 +31,11 @@ import type {
 } from "@/core/db/runtime";
 import { createDrizzleRuntime } from "@/core/db/runtime";
 import { assertReadOnlyQuery, sqlReadResultSchema } from "@/core/db/sql-query";
-import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import {
+	type DBAdapter,
+	isWhereSubquery,
+	type Where,
+} from "@/core/types/db/adapter";
 import type {
 	AdapterFactoryCreator,
 	AdapterFactoryOptions,
@@ -295,6 +300,21 @@ export const drizzleAdapter = (
 				const mapOperator = (w: Where) => {
 					const field = w.field;
 					const column = getColumn(schemaModel, model, field);
+					if (isWhereSubquery(w.value)) {
+						const inner = getSchema(w.value.model);
+						const selected = db
+							.select({
+								value: getColumn(inner, w.value.model, w.value.field),
+							})
+							.from(inner);
+						const subquery = sql`${applyWhere(
+							selected,
+							convertWhereClause(w.value.where, w.value.model),
+						)}`;
+						return w.operator === "not_in"
+							? notInArray(column, subquery)
+							: inArray(column, subquery);
+					}
 					if (w.operator === "in") {
 						if (!Array.isArray(w.value)) {
 							throw new SenlyError(
@@ -475,6 +495,56 @@ export const drizzleAdapter = (
 					);
 					return affectedRowCount(
 						await db.update(schemaModel).set(schemaValues).where(clause),
+						runtime.supportsReturning,
+						"updateMany",
+						{ model, where },
+					);
+				},
+
+				async updateEach({ model, key, where, rows }) {
+					const schemaModel = getSchema(model);
+					const keyColumn = getColumn(schemaModel, model, key);
+					const clause = convertWhereClause(
+						[
+							...where,
+							{
+								field: key,
+								value: rows.map((row) => row.key),
+								operator: "in",
+							},
+						],
+						model,
+					);
+					const written = rows.map((row) => ({
+						key: row.key,
+						values: new Map(
+							Object.entries(row.update).filter(
+								([, value]) => value !== undefined,
+							),
+						),
+					}));
+					const fields = new Set(
+						written.flatMap((row) => [...row.values.keys()]),
+					);
+					const values: DrizzleRow = {};
+					for (const field of fields) {
+						const [propertyName, column] = getColumnEntry(
+							schemaModel,
+							model,
+							field,
+						);
+						const branches = written.flatMap((row) =>
+							row.values.has(field)
+								? [
+										sql`when ${param(row.key, keyColumn)} then ${param(row.values.get(field), column)}`,
+									]
+								: [],
+						);
+						values[propertyName] =
+							sql`case ${keyColumn} ${sql.join(branches, sql` `)} else ${column} end`;
+					}
+					return affectedRowCount(
+						await db.update(schemaModel).set(values).where(clause),
 						runtime.supportsReturning,
 						"updateMany",
 						{ model, where },

@@ -12,7 +12,7 @@ import {
 	isRemovedX402Payer,
 	removedX402Payer,
 } from "@/core/payments/x402/payment-keys";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
 
 export type PayerIdentifierType = ProviderPayer["type"];
 
@@ -252,7 +252,10 @@ export const removePayer = async (
 	}
 
 	return runWithTransaction(adapter, async () => {
-		const { findMany, update } = getAdapterOperations(adapter);
+		const { findMany, updateEach } = getAdapterOperations(adapter);
+		const unremoved: Where[] = includeAlreadyRemoved
+			? []
+			: [{ field: "payer_removed_at", value: null }];
 		let attempts = 0;
 		let receipts = 0;
 		let refunds = 0;
@@ -273,35 +276,45 @@ export const removePayer = async (
 				[{ field: "attempt_id", value: chunk, operator: "in" }],
 				{ limit: chunk.length },
 			);
-			for (const payment of x402Payments) {
-				if (isRemovedX402Payer(payment.payer)) continue;
-				if (!target.instanceSecret) {
+			const unremovedPayments = x402Payments.filter(
+				(payment) => !isRemovedX402Payer(payment.payer),
+			);
+			const instanceSecret = target.instanceSecret;
+			const removedPayers = unremovedPayments.map((payment) => {
+				if (!instanceSecret) {
 					throw new SenlyError(
 						"Removing an x402 payer needs the instance secret to hash it; pass instanceSecret to removePayer.",
 					);
 				}
-				const removedPayer = removedX402Payer(
-					target.instanceSecret,
-					payment.payer,
-				);
-				await update("x402_payments", [{ field: "id", value: payment.id }], {
-					payer: removedPayer,
-					updated_at: now,
-				});
-				await update(
-					"payment_attempt_match_keys",
-					[
-						{ field: "attempt_id", value: payment.attempt_id },
-						{
-							field: "match_key",
-							value: authorizationMatchKey({
-								assetId: payment.asset_id,
-								payer: payment.payer,
-								nonce: payment.nonce,
-							}),
-						},
-					],
+				return {
+					payment,
+					removedPayer: removedX402Payer(instanceSecret, payment.payer),
+				};
+			});
+			await updateEach(
+				"x402_payments",
+				[],
+				removedPayers.map(({ payment, removedPayer }) => ({
+					key: payment.id,
+					update: { payer: removedPayer, updated_at: now },
+				})),
+			);
+			await updateEach(
+				"payment_attempt_match_keys",
+				[
 					{
+						field: "attempt_id",
+						value: unremovedPayments.map((payment) => payment.attempt_id),
+						operator: "in",
+					},
+				],
+				removedPayers.map(({ payment, removedPayer }) => ({
+					key: authorizationMatchKey({
+						assetId: payment.asset_id,
+						payer: payment.payer,
+						nonce: payment.nonce,
+					}),
+					update: {
 						match_key: authorizationMatchKey({
 							assetId: payment.asset_id,
 							payer: removedPayer,
@@ -309,9 +322,10 @@ export const removePayer = async (
 						}),
 						updated_at: now,
 					},
-				);
-			}
-			for (const row of rows) {
+				})),
+				"match_key",
+			);
+			const writes = rows.flatMap((row) => {
 				const scrubValues = [
 					...(row.payer_identifier ? [String(row.payer_identifier)] : []),
 					...(row.claimed_payer ? [String(row.claimed_payer)] : []),
@@ -340,7 +354,7 @@ export const removePayer = async (
 					scrubbedRaw !== row.raw ||
 					scrubbedNextAction !== row.next_action ||
 					scrubbedLastError !== row.last_error;
-				if (!needsPayerClear && !needsJsonScrub) continue;
+				if (!needsPayerClear && !needsJsonScrub) return [];
 
 				const patch: ModelMap["payment_attempts"]["update"] = {
 					payer_identifier: null,
@@ -355,15 +369,9 @@ export const removePayer = async (
 				if (scrubbedLastError !== row.last_error) {
 					patch.last_error = scrubbedLastError;
 				}
-				const updateWhere = includeAlreadyRemoved
-					? [{ field: "id", value: row.id }]
-					: [
-							{ field: "id", value: row.id },
-							{ field: "payer_removed_at", value: null },
-						];
-				const updated = await update("payment_attempts", updateWhere, patch);
-				if (updated) attempts += 1;
-			}
+				return [{ key: row.id, update: patch }];
+			});
+			attempts += await updateEach("payment_attempts", unremoved, writes);
 		}
 
 		for (let at = 0; at < receiptIds.length; at += REMOVE_PAYER_CHUNK) {
@@ -377,7 +385,7 @@ export const removePayer = async (
 			const rows = await findMany("payment_receipts", where, {
 				limit: chunk.length,
 			});
-			for (const row of rows) {
+			const writes = rows.flatMap((row) => {
 				const scrubValues: string[] = [...extraScrub];
 				for (const candidate of [
 					row.payer_identifier,
@@ -411,7 +419,7 @@ export const removePayer = async (
 				const needsJsonScrub =
 					scrubbedRaw !== row.raw ||
 					scrubbedStatusChanges !== row.status_changes;
-				if (!needsPayerClear && !needsJsonScrub) continue;
+				if (!needsPayerClear && !needsJsonScrub) return [];
 
 				const patch: ModelMap["payment_receipts"]["update"] = {
 					payer_identifier: null,
@@ -427,15 +435,9 @@ export const removePayer = async (
 				if (scrubbedStatusChanges !== row.status_changes) {
 					patch.status_changes = scrubbedStatusChanges;
 				}
-				const updateWhere = includeAlreadyRemoved
-					? [{ field: "id", value: row.id }]
-					: [
-							{ field: "id", value: row.id },
-							{ field: "payer_removed_at", value: null },
-						];
-				const updated = await update("payment_receipts", updateWhere, patch);
-				if (updated) receipts += 1;
-			}
+				return [{ key: row.id, update: patch }];
+			});
+			receipts += await updateEach("payment_receipts", unremoved, writes);
 		}
 
 		for (let at = 0; at < refundIds.length; at += REMOVE_PAYER_CHUNK) {
@@ -447,26 +449,27 @@ export const removePayer = async (
 						{ field: "payer_removed_at", value: null },
 					];
 			const rows = await findMany("refunds", where, { limit: chunk.length });
-			for (const row of rows) {
-				if (row.payer_type === null) continue;
-				if (
-					row.payer_removed_at !== null &&
-					row.payer_identifier === null &&
-					row.payer_hash === null
-				) {
-					continue;
-				}
-				const updated = await update(
-					"refunds",
-					[{ field: "id", value: row.id }],
-					{
-						payer_identifier: null,
-						payer_hash: null,
-						payer_removed_at: row.payer_removed_at ?? now,
-					},
-				);
-				if (updated) refunds += 1;
-			}
+			refunds += await updateEach(
+				"refunds",
+				[],
+				rows.flatMap((row) =>
+					row.payer_type === null ||
+					(row.payer_removed_at !== null &&
+						row.payer_identifier === null &&
+						row.payer_hash === null)
+						? []
+						: [
+								{
+									key: row.id,
+									update: {
+										payer_identifier: null,
+										payer_hash: null,
+										payer_removed_at: row.payer_removed_at ?? now,
+									},
+								},
+							],
+				),
+			);
 		}
 
 		return { attempts, receipts, refunds };

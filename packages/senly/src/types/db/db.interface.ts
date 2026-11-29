@@ -76,6 +76,14 @@ export interface CustomAdapter {
 		update: ModelMap[M]["update"];
 	}) => Promise<number>;
 
+	/** Writes each entry's values to the rows `where` matches whose `key` field holds the entry's `key`, in one statement; returns the number of rows written. */
+	updateEach: <M extends ModelName>(data: {
+		model: M;
+		key: string;
+		where: RequiredWhere[];
+		rows: ReadonlyArray<{ key: string; update: ModelMap[M]["update"] }>;
+	}) => Promise<number>;
+
 	delete: <M extends ModelName>(data: {
 		model: M;
 		where: RequiredWhere[];
