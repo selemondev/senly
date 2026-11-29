@@ -27,25 +27,29 @@ export const sealWebhookSecret = (
 	instanceSecret: string,
 ): string => sealSecret(secret, instanceSecret);
 
-const keyOf = (secret: string): Uint8Array | null => {
+const HMAC_BLOCK_BYTES = 64;
+
+const paddedKeyOf = (secret: string): Uint8Array | null => {
+	let key: Uint8Array;
 	try {
-		return extractKey(secret);
+		key = extractKey(secret);
 	} catch {
 		return null;
 	}
+	if (key.length > HMAC_BLOCK_BYTES) return null;
+	const padded = new Uint8Array(HMAC_BLOCK_BYTES);
+	padded.set(key);
+	return padded;
 };
 
 export const signsWithInstanceKey = (
 	secret: string,
 	instanceSecret: string,
 ): boolean => {
-	const key = keyOf(secret);
-	const instanceKey = keyOf(instanceSecret);
+	const key = paddedKeyOf(secret);
+	const instanceKey = paddedKeyOf(instanceSecret);
 	return (
-		key !== null &&
-		instanceKey !== null &&
-		key.length === instanceKey.length &&
-		timingSafeEqual(key, instanceKey)
+		key !== null && instanceKey !== null && timingSafeEqual(key, instanceKey)
 	);
 };
 
