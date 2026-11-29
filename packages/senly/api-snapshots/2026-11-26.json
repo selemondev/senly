@@ -5748,6 +5748,12 @@
 							"minimum": -9007199254740991,
 							"type": "integer"
 						},
+						"price_id": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"quantity": {
 							"maximum": 9007199254740991,
 							"minimum": -9007199254740991,
@@ -5772,6 +5778,7 @@
 						}
 					},
 					"required": [
+						"price_id",
 						"description",
 						"quantity",
 						"unit_amount",
