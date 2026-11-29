@@ -18,11 +18,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import {
-	idempotencyKeyParameter,
-	openapi,
-	publicIdOpenApi,
-} from "@/core/api/utils/openapi";
+import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
 	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
@@ -238,37 +234,6 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										subscription_id: publicIdOpenApi("sub"),
-										price_id: publicIdOpenApi("price"),
-										quantity: {
-											type: "integer",
-											minimum: 1,
-											default: 1,
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-										proration_behavior: {
-											type: "string",
-											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
-											description:
-												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS.",
-										},
-									},
-									required: ["subscription_id", "price_id"],
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Subscription item created successfully",
@@ -623,34 +588,6 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Items"],
 					description:
 						"Update an existing subscription item. Can modify the price, quantity, or metadata.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										price_id: publicIdOpenApi("price"),
-										quantity: {
-											type: "integer",
-											minimum: 1,
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-										proration_behavior: {
-											type: "string",
-											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
-											description:
-												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS when the price changes, and no proration when only the quantity or metadata changes.",
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Subscription item updated successfully",

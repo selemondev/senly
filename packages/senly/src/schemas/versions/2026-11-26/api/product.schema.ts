@@ -80,7 +80,11 @@ export const defaultPriceDataSchema = z
 		trial_period_days: ColumnIntegerSchema.min(0).max(730).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		transform_quantity: TransformQuantitySchema.optional(),
-		billing_thresholds: billingThresholdsSchema.optional(),
+		billing_thresholds: billingThresholdsSchema
+			.optional()
+			.describe(
+				"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+			),
 		tax_behavior: taxBehaviorSchema.optional(),
 		metadata: MetadataSchema.optional(),
 	})
@@ -168,7 +172,8 @@ export const productCreateRequestSchema = z.object({
 		.refine(hasAtMostTwoDecimals, {
 			message: "Tax rate must have at most two decimals",
 		})
-		.optional(),
+		.optional()
+		.describe("Tax rate in percent, with at most two decimals, such as 7.5."),
 });
 
 export const productRetrieveRequestSchema = z.object({

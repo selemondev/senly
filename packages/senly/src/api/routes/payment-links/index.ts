@@ -251,113 +251,16 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 					description:
 						"Create a reusable payment link for a fixed set of prices and quantities. One-time prices make a PAYMENT link; recurring and metered prices with one billing interval make a SUBSCRIPTION link. The link's url is checkout.base_url, then checkout.link_path (default '/buy'), then the link token. Each visitor to that page opens a new checkout session with POST /payment_links/public/{token}/sessions.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										line_items: {
-											type: "array",
-											minItems: 1,
-											items: {
-												type: "object",
-												properties: {
-													price_id: publicIdOpenApi("price", {
-														description: "Active price the link sells.",
-													}),
-													quantity: { type: "integer", minimum: 1 },
-												},
-												required: ["price_id", "quantity"],
-											},
-										},
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-											description:
-												"Optional currency for the link. Defaults to the first price's currency.",
-										},
-										success_url: {
-											type: "string",
-											description:
-												"App-relative path each opened session redirects to after payment.",
-											example: "/checkout/success",
-										},
-										cancel_url: {
-											type: "string",
-											description:
-												"App-relative path each opened session redirects to on cancel.",
-											example: "/checkout/cancel",
-										},
-										checkout: {
-											type: "object",
-											properties: {
-												base_url: { type: "string", format: "uri" },
-												path: {
-													type: "string",
-													description:
-														"Route of the checkout page each opened session uses. Defaults to '/checkout'.",
-												},
-												link_path: {
-													type: "string",
-													description:
-														"Route of the page that sells the link. Defaults to '/buy'.",
-												},
-											},
-											required: ["base_url"],
-										},
-										allow_promotion_codes: {
-											type: "boolean",
-											description:
-												"Lets visitors enter a discount code on each opened session. Defaults to false.",
-										},
-										trial_period_days: {
-											type: "integer",
-											minimum: 1,
-											maximum: 730,
-											description:
-												"Free trial days on subscriptions the link starts. SUBSCRIPTION links only.",
-										},
-										purchase_limit: {
-											type: "integer",
-											minimum: 1,
-											maximum: 1000000,
-											description:
-												"Places the link sells. A session that is complete, or open and unexpired, holds one place. A link with every place held refuses new sessions with 409 PAYMENT_LINK_SOLD_OUT.",
-										},
-										ends_at: {
-											type: "integer",
-											description:
-												"Unix seconds after which the link refuses new sessions with 409 PAYMENT_LINK_ENDED. Must be in the future.",
-										},
-										test_clock_id: publicIdOpenApi("clock"),
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-									required: [
-										"line_items",
-										"success_url",
-										"cancel_url",
-										"checkout",
-									],
-								},
-								example: {
-									line_items: [
-										{
-											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-											quantity: 1,
-										},
-									],
-									success_url: "/checkout/success",
-									cancel_url: "/checkout/cancel",
-									checkout: { base_url: "https://shop.example.co.ke" },
-								},
+					requestBodyExample: {
+						line_items: [
+							{
+								price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+								quantity: 1,
 							},
-						},
+						],
+						success_url: "/checkout/success",
+						cancel_url: "/checkout/cancel",
+						checkout: { base_url: "https://shop.example.co.ke" },
 					},
 					responses: {
 						"201": paymentLinkResponseContent("Payment link created"),
@@ -669,26 +572,7 @@ export const updatePaymentLink = (rateLimiter: RateLimiters) =>
 					tags: ["Payment Links"],
 					description:
 						"Turn a payment link on or off, allow or refuse discount codes, or replace its metadata. An inactive link opens no new checkout sessions; sessions it already opened stay payable until they expire.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										active: { type: "boolean" },
-										allow_promotion_codes: { type: "boolean" },
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-								},
-								example: { active: false },
-							},
-						},
-					},
+					requestBodyExample: { active: false },
 					responses: {
 						"200": paymentLinkResponseContent("Payment link updated"),
 						"404": errorResponseOpenApi(404, "Payment link not found", [
@@ -1020,32 +904,9 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 					description:
 						"Open a new checkout session from an active payment link for a visitor's email. Each session creates a new customer with the given name, even when another customer already has the email. When the session expires, that customer is deleted if it has no payment and no other session. A merchant that sells to an existing customer creates the session with POST /checkout/sessions and customer_id. The response holds the session's public_token and checkout page url; POST /checkout/sessions/public/{token}/pay charges it.",
 					parameters: [tokenParameter],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										email: {
-											type: "string",
-											format: "email",
-											maxLength: 255,
-											description: "Visitor's email address.",
-										},
-										name: {
-											type: "string",
-											maxLength: 255,
-											description: "Visitor's name, saved on a new customer.",
-										},
-									},
-									required: ["email"],
-								},
-								example: {
-									email: "wanjiru@example.co.ke",
-									name: "Wanjiru Kamau",
-								},
-							},
-						},
+					requestBodyExample: {
+						email: "wanjiru@example.co.ke",
+						name: "Wanjiru Kamau",
 					},
 					responses: {
 						"201": {

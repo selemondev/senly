@@ -19,8 +19,20 @@ export const subscriptionSchedulePhaseItemSchema = z.object({
 });
 
 export const subscriptionSchedulePhaseRequestSchema = z.object({
-	items: z.array(subscriptionSchedulePhaseItemSchema).min(1),
-	iterations: z.number().int().min(1).optional(),
+	items: z
+		.array(subscriptionSchedulePhaseItemSchema)
+		.min(1)
+		.describe(
+			"The subscription's full item list for the phase. Each price appears once.",
+		),
+	iterations: z
+		.number()
+		.int()
+		.min(1)
+		.optional()
+		.describe(
+			"Billing periods the phase lasts. Required on every phase except the last; the last phase runs until the subscription changes again.",
+		),
 });
 
 export const subscriptionSchedulePhasesSchema = z

@@ -49,10 +49,19 @@ export const customerBalanceTransactionCreateRequestSchema = z.object({
 		.max(INT32_MAX)
 		.refine((amount) => amount !== 0, {
 			message: "Amount must not be zero",
-		}),
-	currency: publishedCurrencySchema,
-	description: z.string().max(500).optional(),
-	metadata: MetadataSchema.optional(),
+		})
+		.describe(
+			"Non-zero amount in minor units. A positive amount grants credit; a negative amount debits credit the customer holds.",
+		),
+	currency: publishedCurrencySchema.describe("Three-letter ISO currency code"),
+	description: z
+		.string()
+		.max(500)
+		.optional()
+		.describe(
+			"Reason for the grant or debit, shown on the balance transaction",
+		),
+	metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs"),
 });
 
 export const customerBalanceTransactionRetrieveRequestSchema = z.object({

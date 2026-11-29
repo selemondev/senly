@@ -132,7 +132,13 @@ export const confirmPaymentMethodSchema = z.union([
 	z.object({
 		type: z.literal("mobile_money"),
 		network: z.string().min(1),
-		phone: z.string().min(1).optional(),
+		phone: z
+			.string()
+			.min(1)
+			.optional()
+			.describe(
+				"Payer's phone number for an approval prompt. Leave it out to get pay_with_reference instructions instead, where the network supports them.",
+			),
 	}),
 	z.object({
 		type: z.literal("stablecoin"),
@@ -145,15 +151,34 @@ export const confirmPaymentMethodSchema = z.union([
 ]);
 
 export const paymentIntentCreateRequestSchema = z.object({
-	amount: z.number().int().positive(),
-	currency: publishedCurrencySchema,
-	phone_number: PhoneNumberSchema.optional(),
-	customer_id: CustomerIdSchema,
-	provider: PaymentProviderSchema.optional(),
-	description: z.string().optional(),
-	subscription_id: SubscriptionIdSchema.optional(),
-	invoice_id: InvoiceIdSchema.optional(),
-	metadata: MetadataSchema.optional(),
+	amount: z
+		.number()
+		.int()
+		.positive()
+		.describe(
+			"Amount in the smallest currency unit (e.g. cents). Must be positive.",
+		),
+	currency: publishedCurrencySchema.describe("Three-letter ISO currency code."),
+	phone_number: PhoneNumberSchema.optional().describe(
+		"Kenyan phone number in E.164 format (e.g. +254712345678)",
+	),
+	customer_id: CustomerIdSchema.describe(
+		"ID of the customer making this payment",
+	),
+	provider: PaymentProviderSchema.optional().describe(
+		"Mobile money provider to use",
+	),
+	description: z
+		.string()
+		.optional()
+		.describe("Arbitrary description for this payment intent"),
+	subscription_id: SubscriptionIdSchema.optional().describe(
+		"ID of the subscription this payment is for, if applicable",
+	),
+	invoice_id: InvoiceIdSchema.optional().describe(
+		"ID of the invoice this payment is for, if applicable",
+	),
+	metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs"),
 });
 
 export const paymentIntentRetrieveRequestSchema = z.object({
@@ -167,22 +192,44 @@ export const paymentIntentRetrieveQuerySchema = z.object({
 
 export const paymentIntentUpdateRequestSchema = z
 	.object({
-		amount: z.number().int().positive().optional(),
-		phone_number: PhoneNumberSchema.optional(),
-		description: z.string().optional(),
-		metadata: MetadataSchema.optional(),
+		amount: z
+			.number()
+			.int()
+			.positive()
+			.optional()
+			.describe(
+				"Updated amount in the smallest currency unit. Must be positive.",
+			),
+		phone_number: PhoneNumberSchema.optional().describe(
+			"Updated Kenyan phone number in E.164 format",
+		),
+		description: z.string().optional().describe("Updated description"),
+		metadata: MetadataSchema.optional().describe(
+			"Updated metadata. This replaces the entire metadata object.",
+		),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
 		message: "At least one field must be provided",
 	});
 
 export const paymentIntentConfirmRequestSchema = z.object({
-	payment_method: confirmPaymentMethodSchema.optional(),
-	phone_number: PhoneNumberSchema.optional(),
+	payment_method: confirmPaymentMethodSchema
+		.optional()
+		.describe(
+			"Payment method to confirm with (mobile_money, stablecoin, or saved pm_... id).",
+		),
+	phone_number: PhoneNumberSchema.optional().describe(
+		"Optional phone number override for this confirmation.",
+	),
 });
 
 export const paymentIntentCancelRequestSchema = z.object({
-	cancellation_reason: z.string().optional(),
+	cancellation_reason: z
+		.string()
+		.optional()
+		.describe(
+			"Optional reason for cancellation, stored in metadata for auditing",
+		),
 });
 
 export const paymentIntentListRequestSchema = z

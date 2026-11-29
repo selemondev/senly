@@ -26,7 +26,6 @@ import {
 	entitlementOverrideParamsSchema,
 	entitlementOverrideSetSchema,
 	entitlementOverrideSubscriptionParamsSchema,
-	MAX_ENTITLEMENT_LIMIT,
 } from "@/core/schemas";
 import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type { RateLimiters } from "@/core/types/redis";
@@ -161,31 +160,6 @@ export const setEntitlementOverride = (rateLimiter: RateLimiters) =>
 						"is lower. Customer state still takes the highest value across the " +
 						"customer's other live grants. Setting a key that already has an " +
 						"override replaces its limit and returns 200.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["key", "limit"],
-									properties: {
-										key: {
-											type: "string",
-											maxLength: 255,
-											example: "seats",
-											description:
-												"The LIMIT key, in lowercase letters, digits, hyphens and underscores.",
-										},
-										limit: {
-											type: "integer",
-											minimum: 0,
-											maximum: MAX_ENTITLEMENT_LIMIT,
-											example: 25,
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Override replaced",

@@ -19,8 +19,12 @@ const PhoneNumberSchema = z
 const MetadataSchema = metadataSchema;
 
 export const paymentMethodCreateRequestSchema = z.object({
-	customer_id: CustomerIdSchema,
-	phone_number: PhoneNumberSchema,
+	customer_id: CustomerIdSchema.describe(
+		"The customer to attach this payment method to.",
+	),
+	phone_number: PhoneNumberSchema.describe(
+		"Kenyan phone number in E.164 format (e.g. +254712345678).",
+	),
 	provider: PaymentProviderSchema.default(PUBLISHED_PROVIDER),
 	metadata: MetadataSchema.optional(),
 });
@@ -38,7 +42,9 @@ export const paymentMethodUpdateRequestSchema = z
 	});
 
 export const paymentMethodAttachRequestSchema = z.object({
-	customer_id: CustomerIdSchema,
+	customer_id: CustomerIdSchema.describe(
+		"The customer to attach this payment method to.",
+	),
 });
 
 export const paymentMethodDetachRequestSchema = z.object({

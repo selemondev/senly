@@ -26,13 +26,36 @@ const WebhookEndpointIdRequestSchema = z.object({
 });
 
 export const webhookEndpointCreateRequestSchema = z.object({
-	url: HttpsUrlSchema,
-	description: z.string().optional(),
-	enabled_events: z.array(EventTypeSchema).min(1),
-	event_shape: WebhookEventShapeSchema.default(WebhookEventShape.SNAPSHOT),
-	api_version: z.string(),
-	metadata: MetadataSchema.optional(),
-	secret: z.string().optional(),
+	url: HttpsUrlSchema.describe(
+		"The HTTPS URL that will receive webhook POST requests",
+	),
+	description: z
+		.string()
+		.optional()
+		.describe("Optional description of this webhook endpoint"),
+	enabled_events: z
+		.array(EventTypeSchema.describe("Event type to subscribe to"))
+		.min(1)
+		.describe(
+			"List of event types this endpoint should receive. At least one is required.",
+		),
+	event_shape: WebhookEventShapeSchema.default(
+		WebhookEventShape.SNAPSHOT,
+	).describe(
+		"How event payloads are delivered. Use thin to receive event metadata and fetch the latest resource state from the API.",
+	),
+	api_version: z
+		.string()
+		.describe(
+			"A version Senly ships, e.g. '2026-11-26'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint and returned in its api_version. Deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
+		),
+	metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs"),
+	secret: z
+		.string()
+		.optional()
+		.describe(
+			"Send a whsec_ value to import the endpoint's signing secret. Omitted or 'generate', Senly creates one.",
+		),
 });
 
 export const webhookEndpointRetrieveRequestSchema =
@@ -40,13 +63,37 @@ export const webhookEndpointRetrieveRequestSchema =
 
 export const webhookEndpointUpdateRequestSchema = z
 	.object({
-		url: HttpsUrlSchema.optional(),
-		description: z.string().nullable().optional(),
-		enabled_events: z.array(EventTypeSchema).min(1).optional(),
-		event_shape: WebhookEventShapeSchema.optional(),
-		is_active: z.boolean().optional(),
-		api_version: z.string().optional(),
-		metadata: MetadataSchema.optional(),
+		url: HttpsUrlSchema.optional().describe(
+			"Updated HTTPS URL for webhook delivery",
+		),
+		description: z
+			.string()
+			.nullable()
+			.optional()
+			.describe("Updated description. Set to null to clear."),
+		enabled_events: z
+			.array(EventTypeSchema)
+			.min(1)
+			.optional()
+			.describe("Updated list of event types. Replaces all existing events."),
+		event_shape: WebhookEventShapeSchema.optional().describe(
+			"Choose snapshot to receive full event data or thin to receive event metadata and fetch the latest resource state.",
+		),
+		is_active: z
+			.boolean()
+			.optional()
+			.describe(
+				"false disables the endpoint without deleting it and fails its pending and retrying deliveries; true enables it and clears disabled_reason, disabled_at, failing_since and throttled_until",
+			),
+		api_version: z
+			.string()
+			.optional()
+			.describe(
+				"A version Senly ships, e.g. '2026-11-26'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint only: deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
+			),
+		metadata: MetadataSchema.optional().describe(
+			"Updated metadata. Replaces the entire metadata object.",
+		),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
 		message: "At least one field must be provided",
@@ -109,8 +156,21 @@ export const webhookEndpointSecretResponseSchema = z.object({
 });
 
 export const webhookEndpointRotateSecretRequestSchema = z.strictObject({
-	expires_in_hours: z.number().int().min(0).max(168).default(24),
-	secret: z.string().optional(),
+	expires_in_hours: z
+		.number()
+		.int()
+		.min(0)
+		.max(168)
+		.default(24)
+		.describe(
+			"Hours during which deliveries also carry a signature from the previous secret",
+		),
+	secret: z
+		.string()
+		.optional()
+		.describe(
+			"A whsec_ secret to import: whsec_ followed by base64 of 24 to 64 bytes.",
+		),
 });
 
 export const webhookEndpointDeleteResponseSchema = z.object({

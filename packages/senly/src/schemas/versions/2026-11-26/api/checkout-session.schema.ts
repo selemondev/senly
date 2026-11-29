@@ -56,28 +56,117 @@ export const MAX_CHECKOUT_SESSION_LINE_ITEMS = 100;
 
 export const CheckoutSessionCreateRequestSchema = z
 	.object({
-		mode: CheckoutSessionModeSchema,
-		currency: publishedCurrencySchema.optional(),
-		customer_id: CustomerIdSchema.optional(),
-		customer_email: z.email().max(255).optional(),
-		customer_name: z.string().trim().min(1).max(255).optional(),
-		success_url: RedirectPathSchema,
-		cancel_url: RedirectPathSchema,
-		line_items: z
-			.array(checkoutSessionLineItemCreateRequestSchema)
+		mode: CheckoutSessionModeSchema.describe(
+			"The mode of the checkout session. 'PAYMENT' for one-time purchases, 'SUBSCRIPTION' for recurring billing.",
+		),
+		currency: publishedCurrencySchema
+			.optional()
+			.describe(
+				"Optional currency for the checkout session. Defaults to the currency shared by all line item prices.",
+			),
+		customer_id: CustomerIdSchema.optional().describe(
+			"The customer for this session. Pass exactly one of customer_id or customer_email.",
+		),
+		customer_email: z
+			.email()
+			.max(255)
+			.optional()
+			.describe(
+				"The buyer's email for a guest checkout. Each session creates a new customer with this email, even when another customer already has it; pass customer_id to buy as an existing customer. When the session expires, the guest customer is deleted if it has no payment and no other session.",
+			),
+		customer_name: z
+			.string()
+			.trim()
 			.min(1)
-			.max(MAX_CHECKOUT_SESSION_LINE_ITEMS),
-		payment_method_id: PaymentMethodIdSchema.optional(),
-		metadata: MetadataSchema.optional(),
-		checkout: CheckoutLinkConfigSchema.optional(),
-		trial_period_days: z.number().int().min(1).max(730).optional(),
-		days_until_due: z.number().int().positive().optional(),
-		allow_promotion_codes: z.boolean().optional(),
-		expires_in_minutes: z.number().int().min(5).max(10080).optional(),
+			.max(255)
+			.optional()
+			.describe(
+				"The buyer's name, used when a guest checkout creates the customer.",
+			),
+		success_url: RedirectPathSchema.meta({
+			example: "/billing/success",
+		}).describe("App-relative path to redirect to after successful payment."),
+		cancel_url: RedirectPathSchema.meta({
+			example: "/billing/cancel",
+		}).describe("App-relative path to redirect to if the customer cancels."),
+		line_items: z
+			.array(
+				checkoutSessionLineItemCreateRequestSchema.extend({
+					price_id:
+						checkoutSessionLineItemCreateRequestSchema.shape.price_id.describe(
+							"The ID of the price to charge.",
+						),
+					quantity:
+						checkoutSessionLineItemCreateRequestSchema.shape.quantity.describe(
+							"The quantity of the line item.",
+						),
+				}),
+			)
+			.min(1)
+			.max(MAX_CHECKOUT_SESSION_LINE_ITEMS)
+			.describe("The line items the customer is purchasing."),
+		payment_method_id: PaymentMethodIdSchema.optional().describe(
+			"Optional default payment method for the session.",
+		),
+		metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs."),
+		checkout: z
+			.object({
+				base_url: CheckoutLinkConfigSchema.shape.base_url.describe(
+					"The merchant URL the link starts with. Its query string, fragment and trailing slashes are dropped, and its path is kept: 'https://shop.example.co.ke/store/' gives links under 'https://shop.example.co.ke/store/checkout/'.",
+				),
+				path: CheckoutLinkConfigSchema.shape.path.describe(
+					"The route on the merchant site that shows the checkout page, placed between base_url and the public token. Defaults to '/checkout'. '/' puts the token straight after base_url.",
+				),
+			})
+			.optional()
+			.describe(
+				"Builds a checkout link on the merchant's own site. The link is base_url, then path, then '/', then the session's public_token: base_url 'https://shop.example.co.ke' with no path gives 'https://shop.example.co.ke/checkout/cs_pub_…'. The session's url and checkout_link hold the result.",
+			),
+		trial_period_days: z
+			.number()
+			.int()
+			.min(1)
+			.max(730)
+			.optional()
+			.describe(
+				"Trial days for the subscription a SUBSCRIPTION session starts, in place of the first price's trial. A session with a trial completes without a payment.",
+			),
+		days_until_due: z
+			.number()
+			.int()
+			.positive()
+			.optional()
+			.describe(
+				"Days until invoice due date for a SEND_INVOICE subscription started from a SUBSCRIPTION checkout session. Defaults to 7.",
+			),
+		allow_promotion_codes: z
+			.boolean()
+			.optional()
+			.describe(
+				"Lets the buyer apply a promotion code with POST /checkout/sessions/public/{token}/discount. Defaults to false.",
+			),
+		expires_in_minutes: z
+			.number()
+			.int()
+			.min(5)
+			.max(10080)
+			.optional()
+			.describe(
+				"Minutes the session stays open, from 5 to 10,080. Defaults to 1,440 (1 day). The response's expires_at shows the end time.",
+			),
 		discounts: z
-			.array(z.object({ discount_id: DiscountIdSchema }))
+			.array(
+				z.object({
+					discount_id: DiscountIdSchema.describe(
+						"The discount the session applies.",
+					),
+				}),
+			)
 			.max(MAX_STACKED_DISCOUNTS_LIMIT)
-			.optional(),
+			.optional()
+			.describe(
+				"Discounts applied to the session from the start, in the order they apply. The instance option discounts.maxStacked sets how many are accepted (default 1) and discounts.stacking sets whether they add together or only the largest applies.",
+			),
 	})
 	.refine(
 		(data) => Boolean(data.customer_id) !== Boolean(data.customer_email),
@@ -88,11 +177,18 @@ export const CheckoutSessionCreateRequestSchema = z
 	);
 
 export const CheckoutSessionApplyDiscountRequestSchema = z.object({
-	code: z.string().trim().min(1).max(50),
+	code: z
+		.string()
+		.trim()
+		.min(1)
+		.max(50)
+		.describe("The promotion code the buyer entered."),
 });
 
 export const CheckoutSessionSwitchCurrencyRequestSchema = z.object({
-	currency: publishedCurrencySchema,
+	currency: publishedCurrencySchema.describe(
+		"Target 3-letter ISO currency code from alternate_currencies (or the current currency for a no-op).",
+	),
 });
 
 export const CheckoutSessionRetrieveRequestSchema =

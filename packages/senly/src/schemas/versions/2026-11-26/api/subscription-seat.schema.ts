@@ -17,7 +17,9 @@ export const subscriptionSeatRetrieveSchema = z.object({
 });
 
 export const subscriptionSeatAssignSchema = z.object({
-	external_seat_id: ExternalSeatIdSchema,
+	external_seat_id: ExternalSeatIdSchema.describe(
+		"Your identifier for the seat holder (user id, email, etc.)",
+	),
 	metadata: MetadataSchema.optional(),
 });
 
