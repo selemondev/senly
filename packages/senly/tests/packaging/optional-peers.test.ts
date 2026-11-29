@@ -63,6 +63,24 @@ describe("optional peer dependencies", () => {
 		expect(offenders).toEqual([]);
 	});
 
+	it("loads optional packages only through importPeer, so app bundlers never resolve them", () => {
+		const specifiers = [
+			...OPTIONAL_PEERS,
+			"@opentelemetry/api",
+			"drizzle-orm/mysql2",
+			"drizzle-orm/node-postgres",
+		]
+			.map((name) => name.replace(/[/.]/g, "\\$&"))
+			.join("|");
+		const literalImport = new RegExp(
+			`\\bimport\\(\\s*["'](?:${specifiers})(?:/[^"']*)?["']\\s*\\)`,
+		);
+		const offenders = sourceFiles(join(packageRoot, "src")).filter((file) =>
+			literalImport.test(readFileSync(file, "utf8")),
+		);
+		expect(offenders).toEqual([]);
+	});
+
 	it("gives the Tron family no library: only fetch, node:crypto and in-repo modules", () => {
 		const declared = [
 			...Object.keys(manifest.dependencies),

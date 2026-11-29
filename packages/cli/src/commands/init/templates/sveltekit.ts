@@ -12,23 +12,31 @@ export const sveltekit: FrameworkTemplate = (ctx) => {
 		routeDir(ctx.basePath),
 		`[...path]/+server.${ext}`,
 	);
+	const kitMajor = Number(
+		/\d+/.exec(ctx.dependencies["@sveltejs/kit"] ?? "")?.[0] ?? 3,
+	);
 	const from = billing.path.startsWith("src/lib/")
-		? `$lib/${billing.path.slice("src/lib/".length).replace(/\.[jt]s$/, "")}`
+		? `${kitMajor < 3 ? "$lib" : "#lib"}/${billing.path.slice("src/lib/".length).replace(/\.[jt]s$/, "")}`
 		: importPath(route, billing.path);
+	const lazy =
+		"// Loading billing on the first request lets `vite build` analyse this route without SENLY_SECRET, so a missing secret fails that request instead of the build.";
 	const content = ctx.ts
-		? `import { billing } from "${from}";
-import type { RequestHandler } from "./$types";
+		? `import type { RequestHandler } from "./$types";
 
-export const fallback: RequestHandler = ({
+${lazy}
+export const fallback: RequestHandler = async ({
   request,
   getClientAddress,
-}) =>
-  billing.handler(request, { remoteAddress: getClientAddress() });
+}) => {
+  const { billing } = await import("${from}");
+  return billing.handler(request, { remoteAddress: getClientAddress() });
+};
 `
-		: `import { billing } from "${from}";
-
-export const fallback = ({ request, getClientAddress }) =>
-  billing.handler(request, { remoteAddress: getClientAddress() });
+		: `${lazy}
+export const fallback = async ({ request, getClientAddress }) => {
+  const { billing } = await import("${from}");
+  return billing.handler(request, { remoteAddress: getClientAddress() });
+};
 `;
 	const checkout = pageFile(
 		"src/routes/checkout/[token]/+page.svelte",

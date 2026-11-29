@@ -1,7 +1,11 @@
 import { SenlyError } from "@senly/errors";
 import type { SchemaInput } from "@senly/schema/engine";
+import type * as DrizzleMySql from "drizzle-orm/mysql2";
 
-import { importOptionalPackage } from "../../utils/optional-package";
+import {
+	importOptionalPackage,
+	importPeer,
+} from "../../utils/optional-package";
 import type { DatabaseRuntime } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
@@ -140,7 +144,7 @@ export const createMySqlRuntime = async (
 	const { drizzle } = await importOptionalPackage(
 		"mysql2",
 		"The MySQL database runtime",
-		() => import("drizzle-orm/mysql2"),
+		() => importPeer<typeof DrizzleMySql>("drizzle-orm/mysql2"),
 	);
 	// SAFETY: mysql2 pools and connections are read only through the optional wrapper fields named here.
 	const client = pool as MySqlPool & {

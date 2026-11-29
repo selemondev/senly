@@ -198,11 +198,21 @@ describe("templates", () => {
 		}).files;
 		expect(files[0]?.path).toBe("src/billing.ts");
 		expect(files[1]?.content).toContain(
-			'import { billing } from "../../../../billing";',
+			'const { billing } = await import("../../../../billing");',
 		);
-		expect(TEMPLATES.sveltekit(ctx).files[1]?.content).toContain(
-			'import { billing } from "$lib/server/billing";',
+	});
+
+	it("loads the SvelteKit billing file through the lib alias of the installed kit", () => {
+		const route = (kit: string) =>
+			TEMPLATES.sveltekit({ ...ctx, dependencies: { "@sveltejs/kit": kit } })
+				.files[1]?.content;
+		expect(route("^3.2.0")).toContain(
+			'const { billing } = await import("#lib/server/billing");',
 		);
+		expect(route("^2.20.0")).toContain(
+			'const { billing } = await import("$lib/server/billing");',
+		);
+		expect(route("^3.2.0")).not.toMatch(/^import \{ billing \}/m);
 	});
 
 	it("leaves type annotations out of JavaScript files", () => {

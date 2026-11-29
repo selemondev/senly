@@ -45,12 +45,32 @@ const SCAFFOLDERS: Record<ScaffoldFramework, Scaffolder | null> = {
 	nuxt: {
 		docs: "https://nuxt.com/docs/getting-started/installation",
 		skipInstall: "--no-install",
-		argv: (pm, name, flags) => create(pm, "nuxt", [name, ...flags]),
+		argv: (pm, name, flags) =>
+			create(pm, "nuxt", [
+				name,
+				"--template",
+				"minimal",
+				"--packageManager",
+				pm,
+				"--no-gitInit",
+				"--no-modules",
+				...flags,
+			]),
 	},
 	sveltekit: {
 		docs: "https://svelte.dev/docs/kit/creating-a-project",
 		skipInstall: "--no-install",
-		argv: (pm, name, flags) => runCommand(pm, "sv", ["create", name, ...flags]),
+		argv: (pm, name, flags) =>
+			runCommand(pm, "sv", [
+				"create",
+				name,
+				"--template",
+				"minimal",
+				"--types",
+				"ts",
+				"--no-add-ons",
+				...(flags.length === 0 ? ["--install", pm] : flags),
+			]),
 	},
 	astro: {
 		docs: "https://docs.astro.build/en/install-and-setup/",

@@ -793,14 +793,14 @@ export default defineCommand({
 				"Plan",
 			);
 		};
-		const install = opts.install ? plan.install.packages : [];
-		const command = plan.install.command;
+		const install = opts.install
+			? [...plan.install.packages, ...plan.install.devPackages]
+			: [];
+		const commandLines = plan.install.commands.map((argv) => argv.join(" "));
+		const command = commandLines.join(" && ");
 		const installReport =
-			command.length === 0
-				? null
-				: { command: command.join(" "), ran: install.length > 0 };
-		const skippedInstall =
-			!opts.install && command.length > 0 ? command.join(" ") : null;
+			command === "" ? null : { command, ran: install.length > 0 };
+		const skippedInstall = opts.install ? [] : commandLines;
 		let discovered: string | undefined;
 		for (const candidate of CANDIDATES) {
 			if (
@@ -950,9 +950,9 @@ export default defineCommand({
 		};
 		const nextSteps = (migrated: Migrated): NextStep[] => [
 			...(enter === null ? [] : [nextStep("Go to the new app", enter)]),
-			...(skippedInstall === null
-				? []
-				: [nextStep("Install the Senly packages", skippedInstall)]),
+			...skippedInstall.map((line) =>
+				nextStep("Install the Senly packages", line),
+			),
 			...(migrated.report === null
 				? [nextStep("Create the billing tables", migrateStep)]
 				: []),
@@ -1033,7 +1033,7 @@ export default defineCommand({
 					message: "Can't write files without --yes in non-interactive mode.",
 					rows: [
 						["Files", String(fileCount)],
-						["Install", install.length > 0 ? command.join(" ") : "none"],
+						["Install", install.length > 0 ? command : "none"],
 					],
 					fix: { text: "Pass --yes, then run:", command: `${rerun()} --yes` },
 					data: {
@@ -1053,7 +1053,7 @@ export default defineCommand({
 										]
 									: []),
 							],
-							install: install.length > 0 ? command.join(" ") : null,
+							install: install.length > 0 ? command : null,
 						},
 					},
 				});
@@ -1095,31 +1095,36 @@ export default defineCommand({
 
 		if (install.length > 0) {
 			const spin = output.spinner();
-			const [bin = "npm", ...rest] = command;
-			spin.start(`Running ${command.join(" ")}…`);
-			const result = await run(bin, rest, { cwd });
-			if (result.code !== 0) {
-				spin.clear();
-				const detail = plain(
-					(result.stderr || result.stdout)
-						.trim()
-						.split("\n")
-						.slice(-5)
-						.join("\n"),
-				);
-				throw new CliError({
-					reason: "install_failed",
-					message: `Failed to install the Senly packages. ${bin} exited with code ${result.code}.`,
-					rows: [
-						["Command", command.join(" ")],
-						["Files", "The Senly files are written."],
-						["Detail", detail === "" ? "No output" : detail],
-					],
-					fix: { text: "Run:", command: command.join(" ") },
-					data: { command: command.join(" "), exitCode: result.code },
-				});
+			for (const argv of plan.install.commands) {
+				const [bin = "npm", ...rest] = argv;
+				const line = argv.join(" ");
+				spin.start(`Running ${line}…`);
+				const result = await run(bin, rest, { cwd });
+				if (result.code !== 0) {
+					spin.clear();
+					const detail = plain(
+						(result.stderr || result.stdout)
+							.trim()
+							.split("\n")
+							.slice(-5)
+							.join("\n"),
+					);
+					throw new CliError({
+						reason: "install_failed",
+						message: `Failed to install the Senly packages. ${bin} exited with code ${result.code}.`,
+						rows: [
+							["Command", line],
+							["Files", "The Senly files are written."],
+							["Detail", detail === "" ? "No output" : detail],
+						],
+						fix: { text: "Run:", command: line },
+						data: { command: line, exitCode: result.code },
+					});
+				}
 			}
-			spin.stop(`Installed ${count(install.length, "package")} with ${bin}`);
+			spin.stop(
+				`Installed ${count(install.length, "package")} with ${plan.install.commands[0]?.[0] ?? "npm"}`,
+			);
 		}
 
 		const migrated = await migrate();

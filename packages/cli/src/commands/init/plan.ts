@@ -59,7 +59,7 @@ export interface InitPlan {
 		added: string[];
 		empty: string[];
 	};
-	install: { packages: string[]; command: string[] };
+	install: { packages: string[]; devPackages: string[]; commands: string[][] };
 	agents: string[];
 }
 
@@ -383,9 +383,12 @@ export const planInit = async (input: {
 		...Object.keys(pkg.dependencies ?? {}),
 		...Object.keys(pkg.devDependencies ?? {}),
 	]);
-	const packages = [...new Set(dependencies)].filter(
-		(name) => !installed.has(name),
-	);
+	const wanted = [...new Set(dependencies)];
+	const packages = wanted.filter((name) => !installed.has(name));
+	const devPackages =
+		ctx.ts && wanted.includes("pg") && !installed.has("@types/pg")
+			? ["@types/pg"]
+			: [];
 
 	return {
 		framework,
@@ -400,10 +403,15 @@ export const planInit = async (input: {
 		},
 		install: {
 			packages,
-			command:
-				packages.length === 0
+			devPackages,
+			commands: [
+				...(packages.length === 0
 					? []
-					: installCommand(project.packageManager, packages),
+					: [installCommand(project.packageManager, packages)]),
+				...(devPackages.length === 0
+					? []
+					: [installCommand(project.packageManager, ["-D", ...devPackages])]),
+			],
 		},
 		agents: agentFiles.map((file) => file.path),
 	};

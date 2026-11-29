@@ -289,9 +289,41 @@ describe("init", () => {
 
 		expect(result.code).toBe(0);
 		expect(document(result).install).toEqual({
-			command: `npm install ${PACKAGES} @senly/react`,
+			command: `npm install ${PACKAGES} @senly/react && npm install -D @types/pg`,
 			ran: false,
 		});
+	});
+
+	it("leaves out @types/pg for JavaScript apps and apps that already have it", async () => {
+		await app({ hono: "4.0.0" });
+		const javascript = await run("--yes", "--no-install", "--json");
+		expect(document(javascript).install.command).toBe(
+			`npm install ${PACKAGES}`,
+		);
+
+		await put("tsconfig.json", "{}\n");
+		await put(
+			"package.json",
+			`${JSON.stringify({ name: "acme-shop", dependencies: { hono: "4.0.0" }, devDependencies: { "@types/pg": "8.0.0" } })}\n`,
+		);
+		const typed = await run("--yes", "--no-install", "--json");
+		expect(document(typed).install.command).toBe(`npm install ${PACKAGES}`);
+	});
+
+	it("leaves out @types/pg for TypeScript apps on MySQL", async () => {
+		await nextApp();
+
+		const result = await run(
+			"--yes",
+			"--no-install",
+			"--json",
+			"--dialect",
+			"mysql",
+		);
+
+		expect(document(result).install.command).toBe(
+			"npm install @senly/core @senly/schema bullmq @senly/redis ioredis mysql2 @senly/react",
+		);
 	});
 
 	it("uses the billing file --config points at", async () => {
@@ -425,15 +457,16 @@ describe("init", () => {
 		]);
 		expect(body.install).toEqual({
 			command:
-				"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+				"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg && npm install -D @types/pg",
 			ran: false,
 		});
 		expect(commands(result)).toEqual([
 			"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+			"npm install -D @types/pg",
 			"npx @senly/cli migrate",
 			"npx @senly/cli agents",
 		]);
-		expect(body.next[1]).toEqual({
+		expect(body.next[2]).toEqual({
 			command: "npx @senly/cli migrate",
 			argv: ["npx", "@senly/cli", "migrate"],
 			when: "Create the billing tables",
@@ -517,6 +550,7 @@ describe("init", () => {
 		const result = await run("--yes", "--no-install", "--json");
 		expect(commands(result)).toEqual([
 			"pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg @senly/react",
+			"pnpm add -D @types/pg",
 			"pnpm dlx @senly/cli migrate",
 			"pnpm dlx @senly/cli agents",
 		]);
