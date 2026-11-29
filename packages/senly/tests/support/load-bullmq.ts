@@ -1,6 +1,4 @@
 import { loadBullmq } from "@/core/queue/bullmq";
 
-// Trade-off: only senly test files load bullmq here, so the other packages' tests skip the import.
-if (Bun.main.includes("/packages/senly/tests/")) {
-	await loadBullmq();
-}
+// Trade-off: every test file pays the bullmq import, since without --isolate this preload runs once, for the first file only.
+await loadBullmq();
