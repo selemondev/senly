@@ -539,425 +539,449 @@ const buildRuntimeEndpointOptions = <Opts extends EndpointOptions>(
 	};
 };
 
-export const createEndpointTree = (rateLimiters: RateLimiters) => {
-	return {
-		agents: {
-			identities: {
-				create: createAgentIdentity(rateLimiters),
-				retrieve: retrieveAgentIdentity(rateLimiters),
-				update: updateAgentIdentity(rateLimiters),
-				list: listAgentIdentities(rateLimiters),
-			},
-			policies: {
-				create: createAgentAuthorizationPolicy(rateLimiters),
-				retrieve: retrieveAgentAuthorizationPolicy(rateLimiters),
-				update: updateAgentAuthorizationPolicy(rateLimiters),
-				list: listAgentAuthorizationPolicies(rateLimiters),
-			},
-			quotes: {
-				create: createAgentQuote(rateLimiters),
-				retrieve: retrieveAgentQuote(rateLimiters),
-				list: listAgentQuotes(rateLimiters),
-				cancel: cancelAgentQuote(rateLimiters),
-			},
-			orders: {
-				create: createAgentOrder(rateLimiters),
-				retrieve: retrieveAgentOrder(rateLimiters),
-				list: listAgentOrders(rateLimiters),
-				approve: approveAgentOrder(rateLimiters),
-				reject: rejectAgentOrder(rateLimiters),
-				cancel: cancelAgentOrder(rateLimiters),
-				listApprovals: listAgentOrderApprovals(rateLimiters),
-				createCheckoutSession: createAgentOrderCheckoutSession(rateLimiters),
-			},
-		},
-		customers: {
-			create: createCustomer(rateLimiters),
-			retrieve: retrieveCustomer(rateLimiters),
-			update: updateCustomer(rateLimiters),
-			delete: deleteCustomer(rateLimiters),
-			anonymize: anonymizeCustomer(rateLimiters),
-			export: exportCustomer(rateLimiters),
-			list: listCustomers(rateLimiters),
-			state: retrieveCustomerState(rateLimiters),
-			stateByExternalId: retrieveCustomerStateByExternalId(rateLimiters),
-			limitUsage: { change: changeLimitUsage(rateLimiters) },
-			balanceTransactions: {
-				list: listCustomerBalanceTransactions(rateLimiters),
-				create: createCustomerBalanceTransaction(rateLimiters),
-			},
-		},
-		customerBalanceTransactions: {
-			retrieve: retrieveCustomerBalanceTransaction(rateLimiters),
-		},
-		creditNotes: {
-			create: createCreditNote(rateLimiters),
-			retrieve: retrieveCreditNote(rateLimiters),
-			pdf: retrieveCreditNotePdf(rateLimiters),
-			list: listCreditNotes(rateLimiters),
-			void: voidCreditNote(rateLimiters),
-			reporting: {
-				set: setCreditNoteReporting(rateLimiters),
-				delete: deleteCreditNoteReporting(rateLimiters),
-			},
-		},
-		checkout: {
-			sessions: {
-				create: createCheckoutSession(rateLimiters),
-				retrieve: retrieveCheckoutSession(rateLimiters),
-				retrieveByPublicToken:
-					retrieveCheckoutSessionByPublicToken(rateLimiters),
-				paymentOptionsByPublicToken:
-					retrieveCheckoutSessionPaymentOptionsByPublicToken(rateLimiters),
-				attemptByPublicToken:
-					retrieveCheckoutSessionAttemptByPublicToken(rateLimiters),
-				reportTransactionByPublicToken:
-					reportCheckoutSessionTransactionByPublicToken(rateLimiters),
-				payByPublicToken: payCheckoutSessionByPublicToken(rateLimiters),
-				switchCurrencyByPublicToken:
-					switchCheckoutSessionCurrencyByPublicToken(rateLimiters),
-				applyDiscountByPublicToken:
-					applyCheckoutSessionDiscountByPublicToken(rateLimiters),
-				list: listCheckoutSessions(rateLimiters),
-				expire: expireCheckoutSession(rateLimiters),
-				listLineItems: listCheckoutSessionLineItems(rateLimiters),
-			},
-		},
-		products: {
-			create: createProduct(rateLimiters),
-			retrieve: retrieveProduct(rateLimiters),
-			update: updateProduct(rateLimiters),
-			delete: deleteProduct(rateLimiters),
-			list: listProducts(rateLimiters),
-			benefits: {
-				attach: attachProductBenefit(rateLimiters),
-				detach: detachProductBenefit(rateLimiters),
-				list: listProductBenefits(rateLimiters),
-			},
-		},
-		benefits: {
-			create: createBenefit(rateLimiters),
-			retrieve: retrieveBenefit(rateLimiters),
-			update: updateBenefit(rateLimiters),
-			delete: deleteBenefit(rateLimiters),
-			list: listBenefits(rateLimiters),
-			files: {
-				upload: uploadBenefitFile(rateLimiters),
-				list: listBenefitFiles(rateLimiters),
-				delete: deleteBenefitFile(rateLimiters),
-			},
-		},
-		benefitGrants: {
-			list: listBenefitGrants(rateLimiters),
-			retrieve: retrieveBenefitGrant(rateLimiters),
-			create: createBenefitGrant(rateLimiters),
-			revoke: revokeBenefitGrant(rateLimiters),
-		},
-		benefitsPortal: {
-			retrieve: retrieveBenefitPortal(rateLimiters),
-			fileDownload: retrieveBenefitPortalFileDownload(rateLimiters),
-			sessions: {
-				create: createBenefitPortalSession(rateLimiters),
-				revoke: revokeBenefitPortalSession(rateLimiters),
-			},
-		},
-		customerPortal: {
-			sessions: {
-				create: createCustomerPortalSession(rateLimiters),
-				list: listCustomerPortalSessions(rateLimiters),
-				retrieve: retrieveCustomerPortalSession(rateLimiters),
-				revoke: revokeCustomerPortalSession(rateLimiters),
-				revokeAll: revokeAllCustomerPortalSessions(rateLimiters),
-			},
-			retrieve: retrieveCustomerPortal(rateLimiters),
-			invoices: {
-				list: listCustomerPortalInvoices(rateLimiters),
-				pay: payCustomerPortalInvoice(rateLimiters),
-				pdf: retrieveCustomerPortalInvoicePdf(rateLimiters),
-			},
-			subscriptions: {
-				list: listCustomerPortalSubscriptions(rateLimiters),
-				cancel: cancelCustomerPortalSubscription(rateLimiters),
-				resume: resumeCustomerPortalSubscription(rateLimiters),
-			},
-			paymentMethods: {
-				list: listCustomerPortalPaymentMethods(rateLimiters),
-				create: createCustomerPortalPaymentMethod(rateLimiters),
-				setDefault: setCustomerPortalDefaultPaymentMethod(rateLimiters),
-			},
-			usage: listCustomerPortalUsage(rateLimiters),
-		},
-		licenseKeys: {
-			validate: validateLicenseKey(rateLimiters),
-			retrieve: retrieveLicenseKey(rateLimiters),
-			list: listLicenseKeys(rateLimiters),
-			update: updateLicenseKey(rateLimiters),
-			reissue: reissueLicenseKey(rateLimiters),
-			listActivations: listLicenseKeyActivations(rateLimiters),
-			deactivateActivation: deactivateLicenseKeyActivation(rateLimiters),
-		},
-		discounts: {
-			create: createDiscount(rateLimiters),
-			retrieve: retrieveDiscount(rateLimiters),
-			update: updateDiscount(rateLimiters),
-			delete: deleteDiscount(rateLimiters),
-			list: listDiscounts(rateLimiters),
-			createCodes: createDiscountCodes(rateLimiters),
-			listCodes: listDiscountCodes(rateLimiters),
-			listRedemptions: listDiscountRedemptions(rateLimiters),
-		},
-		subscriptions: {
-			create: createSubscription(rateLimiters),
-			retrieve: retrieveSubscription(rateLimiters),
-			update: updateSubscription(rateLimiters),
-			cancel: cancelSubscription(rateLimiters),
-			pause: pauseSubscription(rateLimiters),
-			resume: resumeSubscription(rateLimiters),
-			list: listSubscriptions(rateLimiters),
-			entitlementOverrides: {
-				set: setEntitlementOverride(rateLimiters),
-				list: listEntitlementOverrides(rateLimiters),
-				delete: deleteEntitlementOverride(rateLimiters),
-			},
-		},
-		subscriptionItems: {
-			create: createSubscriptionItem(rateLimiters),
-			retrieve: retrieveSubscriptionItem(rateLimiters),
-			update: updateSubscriptionItem(rateLimiters),
-			delete: deleteSubscriptionItem(rateLimiters),
-			list: listSubscriptionItems(rateLimiters),
-			seats: {
-				assign: assignSubscriptionSeat(rateLimiters),
-				revoke: revokeSubscriptionSeat(rateLimiters),
-				list: listSubscriptionSeats(rateLimiters),
-			},
-		},
-		subscriptionSchedules: {
-			create: createSubscriptionSchedule(rateLimiters),
-			retrieve: retrieveSubscriptionSchedule(rateLimiters),
-			list: listSubscriptionSchedules(rateLimiters),
-			update: updateSubscriptionSchedule(rateLimiters),
-			cancel: cancelSubscriptionSchedule(rateLimiters),
-		},
-		prices: {
-			create: createPrice(rateLimiters),
-			retrieve: retrievePrice(rateLimiters),
-			update: updatePrice(rateLimiters),
-			archive: archivePrice(rateLimiters),
-			list: listPrices(rateLimiters),
-			tiers: {
-				create: createPriceTiers(rateLimiters),
-				replace: replacePriceTiers(rateLimiters),
-				list: listPriceTiers(rateLimiters),
-				delete: deletePriceTiers(rateLimiters),
-			},
-		},
-		paymentMethods: {
-			create: createPaymentMethod(rateLimiters),
-			retrieve: retrievePaymentMethod(rateLimiters),
-			update: updatePaymentMethod(rateLimiters),
-			attach: attachPaymentMethod(rateLimiters),
-			detach: detachPaymentMethod(rateLimiters),
-			delete: deletePaymentMethod(rateLimiters),
-			list: listPaymentMethods(rateLimiters),
-		},
-		invoices: {
-			create: createInvoice(rateLimiters),
-			retrieve: retrieveInvoice(rateLimiters),
-			pdf: retrieveInvoicePdf(rateLimiters),
-			update: updateInvoice(rateLimiters),
-			finalize: finalizeInvoice(rateLimiters),
-			pay: payInvoice(rateLimiters),
-			send: sendInvoice(rateLimiters),
-			void: voidInvoice(rateLimiters),
-			markUncollectible: markUncollectible(rateLimiters),
-			vatBadDebtRelief: recordVatBadDebtRelief(rateLimiters),
-			applyBalance: applyInvoiceBalance(rateLimiters),
-			list: listInvoices(rateLimiters),
-			reporting: {
-				set: setInvoiceReporting(rateLimiters),
-				delete: deleteInvoiceReporting(rateLimiters),
-			},
-		},
-		invoiceItems: {
-			create: createInvoiceItem(rateLimiters),
-			retrieve: retrieveInvoiceItem(rateLimiters),
-			update: updateInvoiceItem(rateLimiters),
-			delete: deleteInvoiceItem(rateLimiters),
-			list: listInvoiceItems(rateLimiters),
-		},
-		pay: {
-			retrieve: retrievePaymentByToken(rateLimiters),
-			paymentOptions: retrievePaymentOptionsByToken(rateLimiters),
-			attempt: retrievePaymentAttemptByToken(rateLimiters),
-			reportTransaction: reportPaymentTransactionByToken(rateLimiters),
-			receipt: retrieveReceiptPdfByToken(rateLimiters),
-			creditNotePdf: retrieveCreditNotePdfByToken(rateLimiters),
-			initiate: initiatePaymentByToken(rateLimiters),
-		},
-		paymentLinks: {
-			create: createPaymentLink(rateLimiters),
-			retrieve: retrievePaymentLink(rateLimiters),
-			update: updatePaymentLink(rateLimiters),
-			list: listPaymentLinks(rateLimiters),
-			retrieveByPublicToken: retrievePaymentLinkByPublicToken(rateLimiters),
-			createSession: createPaymentLinkSession(rateLimiters),
-		},
-		paymentIntents: {
-			create: createPaymentIntent(rateLimiters),
-			retrieve: retrievePaymentIntent(rateLimiters),
-			update: updatePaymentIntent(rateLimiters),
-			list: listPaymentIntents(rateLimiters),
-			confirm: confirmPaymentIntent(rateLimiters),
-			cancel: cancelPaymentIntent(rateLimiters),
-			callback: receiveDarajaCallback(),
-			externalReversals: {
-				create: createExternalReversal(rateLimiters),
-			},
-			reporting: {
-				set: setPaymentIntentReporting(rateLimiters),
-				delete: deletePaymentIntentReporting(rateLimiters),
-			},
-		},
-		paymentReceipts: {
-			list: listPaymentReceipts(rateLimiters),
-			retrieve: retrievePaymentReceipt(rateLimiters),
-			credit: creditPaymentReceipt(rateLimiters),
-			resolve: resolvePaymentReceipt(rateLimiters),
-			reassignCredit: reassignPaymentReceiptCredit(rateLimiters),
-		},
-		operatorApprovals: {
-			list: listOperatorApprovals(rateLimiters),
-			retrieve: retrieveOperatorApproval(rateLimiters),
-			approve: approveOperatorApproval(rateLimiters),
-			cancel: cancelOperatorApproval(rateLimiters),
-		},
-		refunds: {
-			create: createRefund(rateLimiters),
-			retrieve: retrieveRefund(rateLimiters),
-			list: listRefunds(rateLimiters),
-			process: processRefund(rateLimiters),
-			cancel: cancelRefund(rateLimiters),
-			reporting: {
-				set: setRefundReporting(rateLimiters),
-				delete: deleteRefundReporting(rateLimiters),
-			},
-		},
-		x402Payments: {
-			retrieve: retrieveX402Payment(rateLimiters),
-			list: listX402Payments(rateLimiters),
-			keep: keepX402Payment(rateLimiters),
-		},
-		payouts: {
-			create: createPayout(rateLimiters),
-			retrieve: retrievePayout(rateLimiters),
-			list: listPayouts(rateLimiters),
-			process: processPayout(rateLimiters),
-			cancel: cancelPayout(rateLimiters),
-			reporting: {
-				set: setPayoutReporting(rateLimiters),
-				delete: deletePayoutReporting(rateLimiters),
-			},
-		},
-		accountBalance: requestAccountBalance(rateLimiters),
-		latestAccountBalance: retrieveLatestAccountBalance(rateLimiters),
-		providers: {
-			daraja: {
-				c2b: {
-					validation: receiveDarajaC2BValidation(),
-					confirmation: receiveDarajaC2BConfirmation(),
-				},
-			},
-		},
-		webhooks: {
-			create: createWebhookEndpoint(rateLimiters),
-			retrieve: retrieveWebhookEndpoint(rateLimiters),
-			update: updateWebhookEndpoint(rateLimiters),
-			delete: deleteWebhookEndpoint(rateLimiters),
-			list: listWebhookEndpoints(rateLimiters),
-			retrieveSecret: retrieveWebhookEndpointSecret(rateLimiters),
-			rotateSecret: rotateWebhookEndpointSecret(rateLimiters),
-			test: sendWebhookEndpointTest(rateLimiters),
-			replayFailed: replayFailedWebhookDeliveries(rateLimiters),
-		},
-		webhookDeliveries: {
-			retrieve: retrieveWebhookDelivery(rateLimiters),
-			list: listWebhookDeliveries(rateLimiters),
-			replay: replayWebhookDelivery(rateLimiters),
-		},
-		providerCallbacks: {
-			retrieve: retrieveProviderCallback(rateLimiters),
-			list: listProviderCallbacks(rateLimiters),
-		},
-		events: {
-			retrieve: retrieveEvent(rateLimiters),
-			list: listEvents(rateLimiters),
-			stream: streamEvents(rateLimiters),
-		},
-		logs: {
-			stream: streamLogs(rateLimiters),
-		},
-		reports: {
-			mrr: retrieveMrrReport(rateLimiters),
-			churn: retrieveChurnReport(rateLimiters),
-			revenue: retrieveRevenueReport(rateLimiters),
-			usageRevenue: retrieveUsageRevenueReport(rateLimiters),
-			exportMrr: exportMrrReport(rateLimiters),
-			exportChurn: exportChurnReport(rateLimiters),
-			exportRevenue: exportRevenueReport(rateLimiters),
-			exportUsageRevenue: exportUsageRevenueReport(rateLimiters),
-		},
-		ledgerEntries: {
-			list: listLedgerEntries(rateLimiters),
-			export: exportLedgerEntries(rateLimiters),
-		},
-		ledgerBalances: {
-			retrieve: retrieveLedgerBalances(rateLimiters),
-		},
-		ledgerFindings: {
-			list: listLedgerFindings(rateLimiters),
-		},
-		usageRecords: {
-			create: createUsageRecord(rateLimiters),
-			retrieve: retrieveUsageRecord(rateLimiters),
-			cancel: cancelUsageRecord(rateLimiters),
-			list: listUsageRecords(rateLimiters),
-		},
-		meters: {
-			create: createMeter(rateLimiters),
-			retrieve: retrieveMeter(rateLimiters),
-			update: updateMeter(rateLimiters),
-			list: listMeters(rateLimiters),
-			usage: getMeterUsage(rateLimiters),
-			rebuildUsage: rebuildMeterUsage(rateLimiters),
-		},
-		meterEvents: {
-			create: createMeterEvent(rateLimiters),
-			batch: createMeterEventBatch(rateLimiters),
-			retrieve: retrieveMeterEvent(rateLimiters),
-			list: listMeterEvents(rateLimiters),
-			cancel: cancelMeterEvent(rateLimiters),
-		},
-		usageAlerts: {
-			create: createUsageAlert(rateLimiters),
-			retrieve: retrieveUsageAlert(rateLimiters),
-			update: updateUsageAlert(rateLimiters),
-			list: listUsageAlerts(rateLimiters),
-			delete: deleteUsageAlert(rateLimiters),
-		},
-		testClocks: {
-			create: createTestClock(rateLimiters),
-			list: listTestClocks(rateLimiters),
-			retrieve: retrieveTestClock(rateLimiters),
-			delete: deleteTestClock(rateLimiters),
-			advance: advanceTestClock(rateLimiters),
-			queueOutcomes: queueTestClockOutcomes(rateLimiters),
-			simulateTransfer: simulateTestClockTransfer(rateLimiters),
-		},
-	} as const;
+type EndpointFactory = (rateLimiters: RateLimiters) => object;
+
+type EndpointFactoryTree = {
+	readonly [name: string]: EndpointFactory | EndpointFactoryTree;
 };
 
-export type SenlyEndpointTree = ReturnType<typeof createEndpointTree>;
+type EndpointTreeOf<T> = {
+	readonly [K in keyof T]: T[K] extends EndpointFactory
+		? ReturnType<T[K]>
+		: EndpointTreeOf<T[K]>;
+};
+
+const ENDPOINT_FACTORIES = {
+	agents: {
+		identities: {
+			create: createAgentIdentity,
+			retrieve: retrieveAgentIdentity,
+			update: updateAgentIdentity,
+			list: listAgentIdentities,
+		},
+		policies: {
+			create: createAgentAuthorizationPolicy,
+			retrieve: retrieveAgentAuthorizationPolicy,
+			update: updateAgentAuthorizationPolicy,
+			list: listAgentAuthorizationPolicies,
+		},
+		quotes: {
+			create: createAgentQuote,
+			retrieve: retrieveAgentQuote,
+			list: listAgentQuotes,
+			cancel: cancelAgentQuote,
+		},
+		orders: {
+			create: createAgentOrder,
+			retrieve: retrieveAgentOrder,
+			list: listAgentOrders,
+			approve: approveAgentOrder,
+			reject: rejectAgentOrder,
+			cancel: cancelAgentOrder,
+			listApprovals: listAgentOrderApprovals,
+			createCheckoutSession: createAgentOrderCheckoutSession,
+		},
+	},
+	customers: {
+		create: createCustomer,
+		retrieve: retrieveCustomer,
+		update: updateCustomer,
+		delete: deleteCustomer,
+		anonymize: anonymizeCustomer,
+		export: exportCustomer,
+		list: listCustomers,
+		state: retrieveCustomerState,
+		stateByExternalId: retrieveCustomerStateByExternalId,
+		limitUsage: { change: changeLimitUsage },
+		balanceTransactions: {
+			list: listCustomerBalanceTransactions,
+			create: createCustomerBalanceTransaction,
+		},
+	},
+	customerBalanceTransactions: {
+		retrieve: retrieveCustomerBalanceTransaction,
+	},
+	creditNotes: {
+		create: createCreditNote,
+		retrieve: retrieveCreditNote,
+		pdf: retrieveCreditNotePdf,
+		list: listCreditNotes,
+		void: voidCreditNote,
+		reporting: {
+			set: setCreditNoteReporting,
+			delete: deleteCreditNoteReporting,
+		},
+	},
+	checkout: {
+		sessions: {
+			create: createCheckoutSession,
+			retrieve: retrieveCheckoutSession,
+			retrieveByPublicToken: retrieveCheckoutSessionByPublicToken,
+			paymentOptionsByPublicToken:
+				retrieveCheckoutSessionPaymentOptionsByPublicToken,
+			attemptByPublicToken: retrieveCheckoutSessionAttemptByPublicToken,
+			reportTransactionByPublicToken:
+				reportCheckoutSessionTransactionByPublicToken,
+			payByPublicToken: payCheckoutSessionByPublicToken,
+			switchCurrencyByPublicToken: switchCheckoutSessionCurrencyByPublicToken,
+			applyDiscountByPublicToken: applyCheckoutSessionDiscountByPublicToken,
+			list: listCheckoutSessions,
+			expire: expireCheckoutSession,
+			listLineItems: listCheckoutSessionLineItems,
+		},
+	},
+	products: {
+		create: createProduct,
+		retrieve: retrieveProduct,
+		update: updateProduct,
+		delete: deleteProduct,
+		list: listProducts,
+		benefits: {
+			attach: attachProductBenefit,
+			detach: detachProductBenefit,
+			list: listProductBenefits,
+		},
+	},
+	benefits: {
+		create: createBenefit,
+		retrieve: retrieveBenefit,
+		update: updateBenefit,
+		delete: deleteBenefit,
+		list: listBenefits,
+		files: {
+			upload: uploadBenefitFile,
+			list: listBenefitFiles,
+			delete: deleteBenefitFile,
+		},
+	},
+	benefitGrants: {
+		list: listBenefitGrants,
+		retrieve: retrieveBenefitGrant,
+		create: createBenefitGrant,
+		revoke: revokeBenefitGrant,
+	},
+	benefitsPortal: {
+		retrieve: retrieveBenefitPortal,
+		fileDownload: retrieveBenefitPortalFileDownload,
+		sessions: {
+			create: createBenefitPortalSession,
+			revoke: revokeBenefitPortalSession,
+		},
+	},
+	customerPortal: {
+		sessions: {
+			create: createCustomerPortalSession,
+			list: listCustomerPortalSessions,
+			retrieve: retrieveCustomerPortalSession,
+			revoke: revokeCustomerPortalSession,
+			revokeAll: revokeAllCustomerPortalSessions,
+		},
+		retrieve: retrieveCustomerPortal,
+		invoices: {
+			list: listCustomerPortalInvoices,
+			pay: payCustomerPortalInvoice,
+			pdf: retrieveCustomerPortalInvoicePdf,
+		},
+		subscriptions: {
+			list: listCustomerPortalSubscriptions,
+			cancel: cancelCustomerPortalSubscription,
+			resume: resumeCustomerPortalSubscription,
+		},
+		paymentMethods: {
+			list: listCustomerPortalPaymentMethods,
+			create: createCustomerPortalPaymentMethod,
+			setDefault: setCustomerPortalDefaultPaymentMethod,
+		},
+		usage: listCustomerPortalUsage,
+	},
+	licenseKeys: {
+		validate: validateLicenseKey,
+		retrieve: retrieveLicenseKey,
+		list: listLicenseKeys,
+		update: updateLicenseKey,
+		reissue: reissueLicenseKey,
+		listActivations: listLicenseKeyActivations,
+		deactivateActivation: deactivateLicenseKeyActivation,
+	},
+	discounts: {
+		create: createDiscount,
+		retrieve: retrieveDiscount,
+		update: updateDiscount,
+		delete: deleteDiscount,
+		list: listDiscounts,
+		createCodes: createDiscountCodes,
+		listCodes: listDiscountCodes,
+		listRedemptions: listDiscountRedemptions,
+	},
+	subscriptions: {
+		create: createSubscription,
+		retrieve: retrieveSubscription,
+		update: updateSubscription,
+		cancel: cancelSubscription,
+		pause: pauseSubscription,
+		resume: resumeSubscription,
+		list: listSubscriptions,
+		entitlementOverrides: {
+			set: setEntitlementOverride,
+			list: listEntitlementOverrides,
+			delete: deleteEntitlementOverride,
+		},
+	},
+	subscriptionItems: {
+		create: createSubscriptionItem,
+		retrieve: retrieveSubscriptionItem,
+		update: updateSubscriptionItem,
+		delete: deleteSubscriptionItem,
+		list: listSubscriptionItems,
+		seats: {
+			assign: assignSubscriptionSeat,
+			revoke: revokeSubscriptionSeat,
+			list: listSubscriptionSeats,
+		},
+	},
+	subscriptionSchedules: {
+		create: createSubscriptionSchedule,
+		retrieve: retrieveSubscriptionSchedule,
+		list: listSubscriptionSchedules,
+		update: updateSubscriptionSchedule,
+		cancel: cancelSubscriptionSchedule,
+	},
+	prices: {
+		create: createPrice,
+		retrieve: retrievePrice,
+		update: updatePrice,
+		archive: archivePrice,
+		list: listPrices,
+		tiers: {
+			create: createPriceTiers,
+			replace: replacePriceTiers,
+			list: listPriceTiers,
+			delete: deletePriceTiers,
+		},
+	},
+	paymentMethods: {
+		create: createPaymentMethod,
+		retrieve: retrievePaymentMethod,
+		update: updatePaymentMethod,
+		attach: attachPaymentMethod,
+		detach: detachPaymentMethod,
+		delete: deletePaymentMethod,
+		list: listPaymentMethods,
+	},
+	invoices: {
+		create: createInvoice,
+		retrieve: retrieveInvoice,
+		pdf: retrieveInvoicePdf,
+		update: updateInvoice,
+		finalize: finalizeInvoice,
+		pay: payInvoice,
+		send: sendInvoice,
+		void: voidInvoice,
+		markUncollectible: markUncollectible,
+		vatBadDebtRelief: recordVatBadDebtRelief,
+		applyBalance: applyInvoiceBalance,
+		list: listInvoices,
+		reporting: {
+			set: setInvoiceReporting,
+			delete: deleteInvoiceReporting,
+		},
+	},
+	invoiceItems: {
+		create: createInvoiceItem,
+		retrieve: retrieveInvoiceItem,
+		update: updateInvoiceItem,
+		delete: deleteInvoiceItem,
+		list: listInvoiceItems,
+	},
+	pay: {
+		retrieve: retrievePaymentByToken,
+		paymentOptions: retrievePaymentOptionsByToken,
+		attempt: retrievePaymentAttemptByToken,
+		reportTransaction: reportPaymentTransactionByToken,
+		receipt: retrieveReceiptPdfByToken,
+		creditNotePdf: retrieveCreditNotePdfByToken,
+		initiate: initiatePaymentByToken,
+	},
+	paymentLinks: {
+		create: createPaymentLink,
+		retrieve: retrievePaymentLink,
+		update: updatePaymentLink,
+		list: listPaymentLinks,
+		retrieveByPublicToken: retrievePaymentLinkByPublicToken,
+		createSession: createPaymentLinkSession,
+	},
+	paymentIntents: {
+		create: createPaymentIntent,
+		retrieve: retrievePaymentIntent,
+		update: updatePaymentIntent,
+		list: listPaymentIntents,
+		confirm: confirmPaymentIntent,
+		cancel: cancelPaymentIntent,
+		callback: receiveDarajaCallback,
+		externalReversals: {
+			create: createExternalReversal,
+		},
+		reporting: {
+			set: setPaymentIntentReporting,
+			delete: deletePaymentIntentReporting,
+		},
+	},
+	paymentReceipts: {
+		list: listPaymentReceipts,
+		retrieve: retrievePaymentReceipt,
+		credit: creditPaymentReceipt,
+		resolve: resolvePaymentReceipt,
+		reassignCredit: reassignPaymentReceiptCredit,
+	},
+	operatorApprovals: {
+		list: listOperatorApprovals,
+		retrieve: retrieveOperatorApproval,
+		approve: approveOperatorApproval,
+		cancel: cancelOperatorApproval,
+	},
+	refunds: {
+		create: createRefund,
+		retrieve: retrieveRefund,
+		list: listRefunds,
+		process: processRefund,
+		cancel: cancelRefund,
+		reporting: {
+			set: setRefundReporting,
+			delete: deleteRefundReporting,
+		},
+	},
+	x402Payments: {
+		retrieve: retrieveX402Payment,
+		list: listX402Payments,
+		keep: keepX402Payment,
+	},
+	payouts: {
+		create: createPayout,
+		retrieve: retrievePayout,
+		list: listPayouts,
+		process: processPayout,
+		cancel: cancelPayout,
+		reporting: {
+			set: setPayoutReporting,
+			delete: deletePayoutReporting,
+		},
+	},
+	accountBalance: requestAccountBalance,
+	latestAccountBalance: retrieveLatestAccountBalance,
+	providers: {
+		daraja: {
+			c2b: {
+				validation: receiveDarajaC2BValidation,
+				confirmation: receiveDarajaC2BConfirmation,
+			},
+		},
+	},
+	webhooks: {
+		create: createWebhookEndpoint,
+		retrieve: retrieveWebhookEndpoint,
+		update: updateWebhookEndpoint,
+		delete: deleteWebhookEndpoint,
+		list: listWebhookEndpoints,
+		retrieveSecret: retrieveWebhookEndpointSecret,
+		rotateSecret: rotateWebhookEndpointSecret,
+		test: sendWebhookEndpointTest,
+		replayFailed: replayFailedWebhookDeliveries,
+	},
+	webhookDeliveries: {
+		retrieve: retrieveWebhookDelivery,
+		list: listWebhookDeliveries,
+		replay: replayWebhookDelivery,
+	},
+	providerCallbacks: {
+		retrieve: retrieveProviderCallback,
+		list: listProviderCallbacks,
+	},
+	events: {
+		retrieve: retrieveEvent,
+		list: listEvents,
+		stream: streamEvents,
+	},
+	logs: {
+		stream: streamLogs,
+	},
+	reports: {
+		mrr: retrieveMrrReport,
+		churn: retrieveChurnReport,
+		revenue: retrieveRevenueReport,
+		usageRevenue: retrieveUsageRevenueReport,
+		exportMrr: exportMrrReport,
+		exportChurn: exportChurnReport,
+		exportRevenue: exportRevenueReport,
+		exportUsageRevenue: exportUsageRevenueReport,
+	},
+	ledgerEntries: {
+		list: listLedgerEntries,
+		export: exportLedgerEntries,
+	},
+	ledgerBalances: {
+		retrieve: retrieveLedgerBalances,
+	},
+	ledgerFindings: {
+		list: listLedgerFindings,
+	},
+	usageRecords: {
+		create: createUsageRecord,
+		retrieve: retrieveUsageRecord,
+		cancel: cancelUsageRecord,
+		list: listUsageRecords,
+	},
+	meters: {
+		create: createMeter,
+		retrieve: retrieveMeter,
+		update: updateMeter,
+		list: listMeters,
+		usage: getMeterUsage,
+		rebuildUsage: rebuildMeterUsage,
+	},
+	meterEvents: {
+		create: createMeterEvent,
+		batch: createMeterEventBatch,
+		retrieve: retrieveMeterEvent,
+		list: listMeterEvents,
+		cancel: cancelMeterEvent,
+	},
+	usageAlerts: {
+		create: createUsageAlert,
+		retrieve: retrieveUsageAlert,
+		update: updateUsageAlert,
+		list: listUsageAlerts,
+		delete: deleteUsageAlert,
+	},
+	testClocks: {
+		create: createTestClock,
+		list: listTestClocks,
+		retrieve: retrieveTestClock,
+		delete: deleteTestClock,
+		advance: advanceTestClock,
+		queueOutcomes: queueTestClockOutcomes,
+		simulateTransfer: simulateTestClockTransfer,
+	},
+} as const satisfies EndpointFactoryTree;
+
+export type SenlyEndpointTree = EndpointTreeOf<typeof ENDPOINT_FACTORIES>;
+
+const buildEndpointTree = <T extends EndpointFactoryTree>(
+	factories: T,
+	rateLimiters: RateLimiters,
+): EndpointTreeOf<T> =>
+	// SAFETY: each entry keeps its key and becomes its factory's endpoint or its subtree built the same way, which is the shape EndpointTreeOf derives.
+	Object.fromEntries(
+		Object.entries(factories).map(([name, value]) => [
+			name,
+			value instanceof Function
+				? value(rateLimiters)
+				: buildEndpointTree(value, rateLimiters),
+		]),
+	) as EndpointTreeOf<T>;
+
+export const createEndpointTree = (
+	rateLimiters: RateLimiters,
+): SenlyEndpointTree => buildEndpointTree(ENDPOINT_FACTORIES, rateLimiters);
 
 const flattenEndpoints = (
 	obj: Record<string, unknown>,
@@ -981,10 +1005,14 @@ const flattenEndpoints = (
 	return result;
 };
 
+type PaymentEndpointSet = {
+	api: SenlyEndpointTree;
+};
+
 export const getEndpoints = <O extends SenlyOptions>(
 	ctx: Awaitable<PaymentContext<O>> | (() => Promise<PaymentContext<O>>),
 	rateLimiters: RateLimiters,
-) => {
+): PaymentEndpointSet => {
 	const endpoints = createEndpointTree(rateLimiters);
 	const api = toPaymentEndpoints(
 		endpoints,
@@ -994,7 +1022,8 @@ export const getEndpoints = <O extends SenlyOptions>(
 			| (() => Promise<PaymentContext>),
 	);
 
-	return { api: api as typeof endpoints, flat: flattenEndpoints(endpoints) };
+	// SAFETY: toPaymentEndpoints keeps every key of the tree and only wraps each endpoint's handler.
+	return { api: api as SenlyEndpointTree };
 };
 
 export const getRouterEndpoints = <O extends SenlyOptions>(
