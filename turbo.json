@@ -4,7 +4,13 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!**/*.test.*",
+        "!**/*.md"
+      ],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "@senly/studio-reference#build": {
@@ -12,6 +18,9 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         ".env*",
+        "!tests/**",
+        "!**/*.test.*",
+        "!**/*.md",
         "$TURBO_ROOT$/packages/studio/ui/src/lib/package-manager.ts",
         "$TURBO_ROOT$/packages/studio/ui/src/components/package-manager-logo.tsx"
       ],
@@ -19,8 +28,37 @@
     },
     "@senly/studio#build": {
       "dependsOn": ["^build", "@senly/studio-reference#build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!**/*.test.*",
+        "!**/*.md"
+      ],
       "outputs": ["dist/**", "ui/dist/**"]
+    },
+    "@senly/docs#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "!tests/**",
+        "!tests-unit/**",
+        "!**/*.test.*",
+        "!**/*.md",
+        "$TURBO_ROOT$/packages/cli/src/core/errors.ts",
+        "$TURBO_ROOT$/packages/machines/src/tunnel/**"
+      ],
+      "outputs": [
+        "dist/**",
+        "public/studio/app/**",
+        "public/studio/reference/**",
+        "public/studio/data/**",
+        "content/docs/errors/**",
+        "content/docs/lifecycles/**",
+        ".source/**",
+        "src/pages.gen.ts"
+      ]
     },
     "lint": {
       "dependsOn": ["^lint"]
