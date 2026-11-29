@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
-import { InvoiceStatus } from "@senly/shared";
+import { EventsEnum, InvoiceStatus } from "@senly/shared";
 
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
@@ -8,6 +9,9 @@ import type { InvoiceResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
+
+const PAYMENT_LINK_REQUIRED =
+	"The invoice email needs a payment link; configure baseURL (SENLY_URL)";
 
 export const requireResendableInvoice = (invoice: InvoiceResponse): void => {
 	if (invoice.status === InvoiceStatus.OPEN) return;
@@ -35,12 +39,10 @@ export const requireResendableInvoice = (invoice: InvoiceResponse): void => {
 	);
 };
 
-export const enqueueInvoiceResendEmail = async (
+export const requireInvoiceEmailDelivery = (
 	context: PaymentContext,
-	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
-	invoice: InvoiceResponse,
-): Promise<void> => {
+): string => {
 	if (!queues.email) {
 		throw new ApiError(
 			"No email adapter is configured, so Senly cannot send the invoice email",
@@ -48,6 +50,38 @@ export const enqueueInvoiceResendEmail = async (
 			503,
 		);
 	}
+	if (!context.baseURL) {
+		throw new ApiError(PAYMENT_LINK_REQUIRED, "SERVICE_UNAVAILABLE", 503);
+	}
+	return context.baseURL;
+};
+
+export const createInvoiceSentEvent = (
+	internalAdapter: InternalAdapter,
+	invoice: InvoiceResponse,
+	writer: { apiVersion: string; requestId?: string | null },
+) =>
+	internalAdapter.createEvent({
+		type: EventsEnum.INVOICE_SENT,
+		data: { invoice },
+		object_type: "invoice",
+		object_id: invoice.id,
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.INVOICE_SENT,
+			invoice.id,
+		),
+	});
+
+export const enqueueInvoiceResendEmail = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	invoice: InvoiceResponse,
+	jobId: string,
+): Promise<void> => {
+	const baseURL = requireInvoiceEmailDelivery(context, queues);
 	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
 	if (!customer) {
 		throw new ApiError(
@@ -56,27 +90,37 @@ export const enqueueInvoiceResendEmail = async (
 			404,
 		);
 	}
-	const paymentToken = context.baseURL
-		? await internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoice.id))
-		: null;
-	if (!context.baseURL || !paymentToken) {
-		throw new ApiError(
-			"The invoice email needs a payment link; configure baseURL (SENLY_URL)",
+	const paymentToken = await internalAdapter.ensureInvoicePaymentToken(
+		stripPrefix(invoice.id),
+	);
+	if (!paymentToken) {
+		throw new ApiError(PAYMENT_LINK_REQUIRED, "SERVICE_UNAVAILABLE", 503);
+	}
+
+	try {
+		await enqueueEmail(
+			queues,
+			{
+				type: "invoice.finalized",
+				to: customer.email,
+				customer_id: invoice.customer_id,
+				data: {
+					invoice_id: invoice.id,
+					invoice_number: finalizedInvoiceNumber(invoice),
+					amount_due: invoice.amount_due,
+					payment_link: buildInvoicePaymentUrl(baseURL, paymentToken),
+					due_date: invoice.due_date ?? undefined,
+				},
+			},
+			{ jobId },
+		);
+	} catch (cause) {
+		const refusal = new ApiError(
+			"Senly could not queue the invoice email; retry with the same Idempotency-Key",
 			"SERVICE_UNAVAILABLE",
 			503,
 		);
+		refusal.cause = cause;
+		throw refusal;
 	}
-
-	await enqueueEmail(queues, {
-		type: "invoice.finalized",
-		to: customer.email,
-		customer_id: invoice.customer_id,
-		data: {
-			invoice_id: invoice.id,
-			invoice_number: finalizedInvoiceNumber(invoice),
-			amount_due: invoice.amount_due,
-			payment_link: buildInvoicePaymentUrl(context.baseURL, paymentToken),
-			...(invoice.due_date ? { due_date: invoice.due_date } : {}),
-		},
-	});
 };
