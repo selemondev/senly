@@ -109,6 +109,8 @@ const paymentsApp = (opts: {
 				currency: intentCurrency,
 				status: "processing",
 			});
+		if (route === "GET /api/billing/events?type=invoice.paid&limit=1")
+			return json(response, 200, { data: [] });
 		if (route === "GET /api/billing/events?type=customer.created&limit=1")
 			return json(
 				response,
@@ -255,6 +257,24 @@ describe("trigger", () => {
 			data: {},
 		});
 		expect(document.agent).toEqual(CLI_ERROR_AGENT.missing_phone);
+	});
+
+	it("refuses invoice.paid without --phone before it creates any record", async () => {
+		app = await paymentsApp({});
+
+		const result = await run("invoice.paid", "--url", app.url, "--json");
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(errorDocument(result.stderr)).toMatchObject({
+			reason: "missing_phone",
+			next: [
+				{ command: "npx @senly/cli trigger invoice.paid --phone 07XXXXXXXX" },
+			],
+		});
+		expect(routes(app).filter((route) => !route.startsWith("GET "))).toEqual(
+			[],
+		);
 	});
 
 	it.each(["12345", "0712-345-678"])(
