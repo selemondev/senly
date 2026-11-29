@@ -123,11 +123,11 @@ const localSharedServerUrl = (): string => {
 	return `postgres://postgres:senly@${host}:${port}/postgres`;
 };
 
-const ensureSchemaTemplate = async (
+const ensureTemplate = async (
 	admin: Pool,
 	serverUrl: string,
+	statements: readonly string[],
 ): Promise<string> => {
-	const statements = schemaStatements();
 	const digest = createHash("sha256")
 		.update(statements.join("\n"))
 		.digest("hex")
@@ -189,15 +189,17 @@ const dropDatabasesOfDeadProcesses = async (admin: Pool): Promise<void> => {
 	}
 };
 
-const createSharedServerDatabase = async (
-	serverUrl: string,
+export const provisionPostgresDatabase = async (
+	prefix: string,
+	statements: readonly string[],
 ): Promise<ProvisionedDatabase> => {
+	const serverUrl = process.env[SHARED_SERVER_ENV] ?? localSharedServerUrl();
 	await waitForReady(serverUrl);
 	const admin = new Pool({ connectionString: serverUrl, max: 2 });
 	try {
 		await dropDatabasesOfDeadProcesses(admin);
-		const template = await ensureSchemaTemplate(admin, serverUrl);
-		const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
+		const template = await ensureTemplate(admin, serverUrl, statements);
+		const database = `${prefix}_${process.pid}_${randomBytes(4).toString("hex")}`;
 		await admin.query(`create database "${database}" template "${template}"`);
 		return {
 			connectionString: databaseUrl(serverUrl, database),
@@ -220,10 +222,10 @@ export const integrationUnavailableReason = (): string | null =>
 		: "Docker is not available";
 
 export const createTestDatabase = async (): Promise<TestDatabase> => {
-	const sharedServerUrl =
-		process.env[SHARED_SERVER_ENV] ?? localSharedServerUrl();
-	const { connectionString, release } =
-		await createSharedServerDatabase(sharedServerUrl);
+	const { connectionString, release } = await provisionPostgresDatabase(
+		"senly_test",
+		schemaStatements(),
+	);
 
 	try {
 		const pool = new Pool({
