@@ -85,6 +85,33 @@ export const invoiceItemCreateSchema = z
 	})
 	.refine(hasSafeLineAmount, { message: LINE_AMOUNT_LIMIT_MESSAGE });
 
+export const INVOICE_CREATE_LINES_LIMIT = 100;
+
+const invoiceLineSharedFields = {
+	quantity: PositiveIntegerSchema.default(1),
+	currency: publishedCurrencySchema.optional(),
+	discount_id: DiscountIdSchema.optional(),
+	metadata: InvoiceItemMetadataSchema.optional(),
+};
+
+export const invoiceLineCreateSchema = z.union([
+	z
+		.object({
+			price_id: PriceIdSchema,
+			description: MerchantLineDescriptionSchema.optional(),
+			...invoiceLineSharedFields,
+		})
+		.strict(),
+	z
+		.object({
+			unit_amount: NonNegativeIntegerSchema,
+			description: MerchantLineDescriptionSchema,
+			...invoiceLineSharedFields,
+		})
+		.strict()
+		.refine(hasSafeLineAmount, { message: LINE_AMOUNT_LIMIT_MESSAGE }),
+]);
+
 export const invoiceItemUpdateSchema = z
 	.object({
 		price_id: PriceIdSchema.nullable().optional(),
@@ -155,6 +182,7 @@ export const invoiceItemDeleteResponseSchema = z.object({
 
 export type InvoiceItem = z.infer<typeof invoiceItemSchema>;
 export type InvoiceItemCreateRequest = z.infer<typeof invoiceItemCreateSchema>;
+export type InvoiceLineCreateRequest = z.infer<typeof invoiceLineCreateSchema>;
 export type InvoiceItemRetrieveRequest = z.infer<
 	typeof invoiceItemRetrieveSchema
 >;
