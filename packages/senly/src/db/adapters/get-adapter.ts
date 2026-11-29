@@ -1,5 +1,7 @@
 import { SenlyError } from "@senly/errors";
 import { sql as drizzleSql } from "drizzle-orm";
+import type * as DrizzleMySql from "drizzle-orm/mysql2";
+import type * as DrizzleNodePostgres from "drizzle-orm/node-postgres";
 import { type Kysely, sql as kyselySql } from "kysely";
 import type { Pool } from "pg";
 
@@ -7,6 +9,7 @@ import type { MySqlPool, RuntimeClient } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { importPeer } from "@/core/utils/optional-package";
 
 import { getBaseAdapter } from "./get-base-adapter";
 
@@ -48,12 +51,15 @@ export const openPoolReader = async (
 ): Promise<SqlReader | null> => {
 	if ("db" in database || "dialect" in database) return null;
 	if ("connect" in database) {
-		const { drizzle } = await import("drizzle-orm/node-postgres");
+		const { drizzle } = await importPeer<typeof DrizzleNodePostgres>(
+			"drizzle-orm/node-postgres",
+		);
 		// SAFETY: a database option with connect and no Kysely keys is the pg Pool getAdapter hands to the Postgres runtime.
 		return drizzleReader("postgres", drizzle(database as never));
 	}
 	if ("getConnection" in database) {
-		const { drizzle } = await import("drizzle-orm/mysql2");
+		const { drizzle } =
+			await importPeer<typeof DrizzleMySql>("drizzle-orm/mysql2");
 		// SAFETY: a database option with getConnection is the mysql2 pool getAdapter hands to the MySQL runtime, which passes it to drizzle the same way.
 		return drizzleReader("mysql", drizzle({ client: database as never }));
 	}

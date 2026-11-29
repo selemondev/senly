@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type * as OpenTelemetry from "@opentelemetry/api";
 import { redactStringValue } from "@senly/logger";
+
+import { importPeer } from "@/core/utils/optional-package";
 
 export type SpanAttributeValue = string | number | boolean;
 
@@ -124,7 +127,8 @@ const tracingFor = (tracer: SenlyTracer): Tracing => ({
 
 const detectTracer = async (): Promise<SenlyTracer | undefined> => {
 	try {
-		const { trace } = await import("@opentelemetry/api");
+		const { trace } =
+			await importPeer<typeof OpenTelemetry>("@opentelemetry/api");
 		return trace.getTracer("@senly/core");
 	} catch {
 		return undefined;

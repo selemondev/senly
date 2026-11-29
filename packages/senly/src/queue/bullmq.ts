@@ -1,13 +1,13 @@
 import { SenlyError } from "@senly/errors";
 import type * as BullMqModule from "bullmq";
 
-import { importOptionalPackage } from "../utils/optional-package";
+import { importOptionalPackage, importPeer } from "../utils/optional-package";
 
 type BullMq = typeof BullMqModule;
 type BullMqImporter = () => Promise<BullMq>;
 
 const PURPOSE = "Senly background queues";
-const DEFAULT_IMPORTER: BullMqImporter = () => import("bullmq");
+const DEFAULT_IMPORTER: BullMqImporter = () => importPeer<BullMq>("bullmq");
 
 let loaded: BullMq | undefined;
 let bullmqImporter: BullMqImporter = DEFAULT_IMPORTER;
