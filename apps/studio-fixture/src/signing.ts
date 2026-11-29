@@ -4,7 +4,7 @@ export const DEFAULT_SIGNING_SECRET =
 	"whsec_c2VubHktc3R1ZGlvLWZpeHR1cmUtc2lnbmluZy1rZXk=";
 
 export const resolveSigningSecret = (): string =>
-	process.env.SENLY_WEBHOOK_SECRET ??
+	process.env.SENLY_SECRET ??
 	process.env.SENLY_FIXTURE_SECRET ??
 	DEFAULT_SIGNING_SECRET;
 

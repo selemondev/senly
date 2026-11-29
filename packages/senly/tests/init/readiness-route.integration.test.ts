@@ -90,7 +90,7 @@ describe.skipIf(skip !== null)("readiness route (/ready)", () => {
 	beforeEach(async () => {
 		await kit.reset();
 		await kit.pool.query("drop table if exists senly_migration_state");
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", WEBHOOK_SECRET);
+		vi.stubEnv("SENLY_SECRET", WEBHOOK_SECRET);
 		vi.stubEnv("NODE_ENV", "test");
 		vi.stubEnv("SENLY_STUDIO", undefined);
 		for (const { variables } of describeProviders()) {

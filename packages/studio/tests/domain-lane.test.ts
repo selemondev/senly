@@ -221,8 +221,8 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 
 		const { rows: endpointRows } = await kit.pool.query<{ id: string }>(
 			`insert into webhook_endpoints
-			 (id, url, enabled_events, api_version, updated_at)
-			 values (gen_random_uuid(), 'https://example.com/hook', '["customer.created"]'::jsonb, '2026-11-26', now())
+			 (id, url, enabled_events, api_version, secret_sealed, updated_at)
+			 values (gen_random_uuid(), 'https://example.com/hook', '["customer.created"]'::jsonb, '2026-11-26', 'sealed-for-test', now())
 			 returning id`,
 		);
 		const { rows: eventRows } = await kit.pool.query<{ id: string }>(
@@ -1255,7 +1255,7 @@ describe.skipIf(writeSkip !== null)(
 
 			process.env.SENLY_STUDIO = "1";
 			process.env.NODE_ENV = "development";
-			process.env.SENLY_WEBHOOK_SECRET = "studio-writes-test-secret-012345678";
+			process.env.SENLY_SECRET = "studio-writes-test-secret-012345678";
 			client = new Redis({ host: cache.host, port: cache.port });
 
 			senly = createSenly({

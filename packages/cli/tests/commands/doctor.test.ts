@@ -50,7 +50,7 @@ class ExitCalled extends Error {
 }
 
 const ENV_KEYS = [
-	"SENLY_WEBHOOK_SECRET",
+	"SENLY_SECRET",
 	"SENLY_URL",
 	"NEXT_PUBLIC_SENLY_URL",
 	"PUBLIC_SENLY_URL",
@@ -231,7 +231,6 @@ const IDS: CheckId[] = [
 	"schema",
 	"migration",
 	"endpointSecrets",
-	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
 	"paybillUrls",
@@ -298,13 +297,11 @@ describe("doctor", () => {
 		expect(code).toBe(1);
 		expect(stdout).toEqual([]);
 		const text = stripVTControlCharacters(stderr.join(""));
-		expect(text).toMatch(
-			/[✗x] Webhook secret\s+SENLY_WEBHOOK_SECRET isn't set/,
-		);
-		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
+		expect(text).toMatch(/[✗x] Instance secret\s+SENLY_SECRET isn't set/);
+		expect(text).toContain("Fix: add SENLY_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 23 checks failed\./);
+		expect(text).toMatch(/\d+ of 22 checks failed\./);
 	});
 
 	it("writes the check document on stdout and the failure on stderr", async () => {
@@ -337,7 +334,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(failure.message).toMatch(/^\d+ of 23 checks failed\./);
+		expect(failure.message).toMatch(/^\d+ of 22 checks failed\./);
 	});
 
 	it("fails on an op:// reference in an env file without printing it", async () => {
@@ -451,7 +448,7 @@ describe("doctor", () => {
 
 	it("passes every check on a healthy project", async () => {
 		Object.assign(process.env, PROVIDER_ENV, {
-			SENLY_WEBHOOK_SECRET: "s".repeat(64),
+			SENLY_SECRET: "s".repeat(64),
 			REDIS_URL: "redis://localhost:6379",
 		});
 		const app = await serve(200);
@@ -505,7 +502,7 @@ describe("doctor", () => {
 	});
 
 	it("fails when both the env secret and options.secret are set", async () => {
-		process.env.SENLY_WEBHOOK_SECRET = "a";
+		process.env.SENLY_SECRET = "a";
 		await billing(`{ secret: "b" }`);
 
 		const checks = await runChecks({ cwd: dir });

@@ -1,6 +1,6 @@
 import {
 	API_ERROR_GUIDANCE,
-	InvalidInstanceWebhookSecretError,
+	InvalidInstanceSecretError,
 	SenlyError,
 	TestClocksNotAllowedInProductionError,
 } from "@senly/errors";
@@ -343,19 +343,16 @@ export const initSenly = <Options extends SenlyOptions>(
 		throw new SenlyError("Redis is required. Please provide a Redis client!");
 	}
 
-	const environmentSecret = getEnvVar("SENLY_WEBHOOK_SECRET");
+	const environmentSecret = getEnvVar("SENLY_SECRET");
 	if (!environmentSecret) {
 		throw new SenlyError(
-			"Webhook Secret is required. Set SENLY_WEBHOOK_SECRET in the environment.",
+			"Instance secret is required. Set SENLY_SECRET in the environment.",
 		);
 	}
 
 	const secretProblem = findWebhookSecretProblem(environmentSecret);
 	if (secretProblem !== undefined) {
-		throw new InvalidInstanceWebhookSecretError({
-			source: "SENLY_WEBHOOK_SECRET",
-			problem: secretProblem,
-		});
+		throw new InvalidInstanceSecretError({ problem: secretProblem });
 	}
 
 	const providerEnvironment = readProviderEnvironment();

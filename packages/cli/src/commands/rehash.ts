@@ -27,7 +27,7 @@ export default defineCommand({
 	context: ["billing-file", "database"],
 	examples: ["npx @senly/cli rehash"],
 	notes: [
-		"Payment methods store a hash of the payer keyed by SENLY_WEBHOOK_SECRET. Run rehash after changing that secret, once every server runs with the new one.",
+		"Payment methods store a hash of the payer keyed by SENLY_SECRET. Run rehash after changing that secret, once every server runs with the new one.",
 		"It reads the payment methods 1,000 at a time and rewrites only the hashes that differ, so running it again after a stop continues where it left off.",
 	],
 	result: t.object({
@@ -46,7 +46,8 @@ export default defineCommand({
 		);
 		const loaded = await discoverConfig({ cwd: root, config: options.config });
 		const secret = instanceSecret(process.env, loaded);
-		if (secret === null) throw missingInstanceSecret(rerun);
+		if (secret === null)
+			throw missingInstanceSecret(rerun, "hash payment method payers");
 		const shown = relative(root, loaded.path) || loaded.path;
 		const database = await openDatabase(
 			loaded.instance.options.database,

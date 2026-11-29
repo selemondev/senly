@@ -39,7 +39,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
-	SENLY_WEBHOOK_SECRET:
+	SENLY_SECRET:
 		"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",

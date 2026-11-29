@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { cliWebhookSecret, signsWithInstanceKey } from "@senly/core/security";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
 import { reportCancel } from "../core/abort";
@@ -289,9 +290,7 @@ const rejectStatus = (app: DevApp, response: Response): void => {
 			reason: "secret_rejected",
 			message:
 				"Can't open the event stream. The app rejected the instance secret.",
-			rows: [
-				["Needs", "SENLY_WEBHOOK_SECRET in .env to match the app's secret"],
-			],
+			rows: [["Needs", "SENLY_SECRET in .env to match the app's secret"]],
 			fix: { text: "Set the secret in .env, then run:", command: app.rerun },
 		});
 	}
@@ -376,7 +375,8 @@ export default defineCommand({
 		secret: {
 			type: "string",
 			hint: "<VALUE>",
-			summary: "Sign forwarded events with this whsec_ secret",
+			summary:
+				"Sign forwarded events with this whsec_ secret instead of the CLI signing secret",
 		},
 		timeout: {
 			type: "string",
@@ -391,6 +391,7 @@ export default defineCommand({
 	],
 	notes: [
 		"Prints one line per event on stderr; with --json, one JSON object per line on stdout.",
+		"Without --secret, --forward-to signs with a whsec_ secret derived from SENLY_SECRET, printed when forwarding starts; the receiver verifies with it.",
 		"Runs until Ctrl+C, then exits 130, or until --timeout, then exits 0. In CI, --timeout is required.",
 		"Reconnects with a wait that doubles up to 30 seconds, warns once per outage that events can be missed, and fails after 5 minutes without a connection.",
 	],
@@ -405,6 +406,9 @@ export default defineCommand({
 		error: t.optional(t.any("Failure of the forward or of the payment")),
 		callbackUrl: t.optional(t.string("Public callback URL")),
 		forwardTo: t.optional(t.string("Forward target URL")),
+		secret: t.optional(
+			t.string("whsec_ secret that signs forwarded events, without --secret"),
+		),
 	}),
 	run: async ({ options, cwd, output, mode, signal: runSignal }) => {
 		const forwardTo = options["forward-to"];
@@ -431,38 +435,38 @@ export default defineCommand({
 				rerun: `${cli("listen")} --forward-to ${quote(forwardTo)}`,
 			});
 			await requireMatchingCore(cwd, app.rerun);
-			const secret = options.secret ?? app.secret;
-			if (secret === undefined) {
+			const source = options.secret ?? app.secret;
+			if (source === undefined) {
 				throw new CliError({
 					reason: "missing_secret",
 					message: "Can't sign forwarded events. No signing secret found.",
-					rows: [["Looked in", "--secret, SENLY_WEBHOOK_SECRET"]],
+					rows: [["Looked in", "--secret, SENLY_SECRET"]],
 					fix: {
 						text: "Pass the secret:",
 						command: `${app.rerun} --secret whsec_...`,
 					},
 				});
 			}
-			const problem = findWebhookSecretProblem(secret);
+			const own = options.secret !== undefined;
+			const problem =
+				own &&
+				app.secret !== undefined &&
+				signsWithInstanceKey(source, app.secret)
+					? "signs with the same key as SENLY_SECRET, which never signs webhooks"
+					: findWebhookSecretProblem(source);
 			if (problem !== undefined) {
-				const own = options.secret !== undefined;
 				throw new CliError({
 					reason: "invalid_secret",
 					message:
 						"Can't sign forwarded events. The signing secret isn't valid.",
-					rows: [
-						[
-							"Cause",
-							`${own ? "--secret" : "The app's instance secret"} ${problem}`,
-						],
-					],
+					rows: [["Cause", `${own ? "--secret" : "SENLY_SECRET"} ${problem}`]],
 					fix: own
 						? {
 								text: "Pass a valid secret:",
 								command: `${app.rerun} --secret whsec_...`,
 							}
 						: {
-								text: "Set SENLY_WEBHOOK_SECRET in .env to the app's whsec_ secret, then run:",
+								text: "Set SENLY_SECRET in .env to the app's secret, then run:",
 								command: app.rerun,
 							},
 				});
@@ -472,7 +476,8 @@ export default defineCommand({
 				app,
 				output,
 				target,
-				secret,
+				secret: own ? source : cliWebhookSecret(source),
+				showSecret: !own,
 				signal,
 				reconnect,
 			});
@@ -494,9 +499,9 @@ export default defineCommand({
 			throw new CliError({
 				reason: "missing_secret",
 				message: "Can't stream payment events. No instance secret found.",
-				rows: [["Looked in", "SENLY_WEBHOOK_SECRET, in .env"]],
+				rows: [["Looked in", "SENLY_SECRET, in .env"]],
 				fix: {
-					text: "Add SENLY_WEBHOOK_SECRET to .env, then run:",
+					text: "Add SENLY_SECRET to .env, then run:",
 					command: app.rerun,
 				},
 			});

@@ -34,7 +34,7 @@ export const replayCallbackIntake = (ctx: PaymentContext) => {
 			envelope = openCallbackIntake(job.data.sealed, ctx.secret);
 		} catch {
 			throw unrecoverableError(
-				`callback-intake job ${job.id} could not be opened: it was stored under a different instance secret or changed in Redis. Set SENLY_WEBHOOK_SECRET (or the secret option of createSenly) to the value the intake process ran with, then retry the job.`,
+				`callback-intake job ${job.id} could not be opened: it was stored under a different instance secret or changed in Redis. Set SENLY_SECRET to the value the intake process ran with, then retry the job.`,
 			);
 		}
 		if (envelope.path.split("?")[0] === C2B_VALIDATION_PATH) {

@@ -46,14 +46,14 @@ describe("getEnvVar refusal", () => {
 	])(
 		"refuses a %s value and names the variable without the value",
 		(reason, value, fix) => {
-			vi.stubEnv("SENLY_WEBHOOK_SECRET", value);
+			vi.stubEnv("SENLY_SECRET", value);
 
-			const error = refusalOf(() => getEnvVar("SENLY_WEBHOOK_SECRET"));
+			const error = refusalOf(() => getEnvVar("SENLY_SECRET"));
 
 			expect(error.code).toBe("SENLY_ENV_ENCRYPTED");
-			expect(error.variable).toBe("SENLY_WEBHOOK_SECRET");
+			expect(error.variable).toBe("SENLY_SECRET");
 			expect(error.reason).toBe(reason);
-			expect(error.message).toContain("SENLY_WEBHOOK_SECRET");
+			expect(error.message).toContain("SENLY_SECRET");
 			expect(error.message).toContain(fix);
 			expect(printed(error)).not.toContain(value);
 		},
@@ -61,12 +61,12 @@ describe("getEnvVar refusal", () => {
 
 	it("refuses an encrypted value read through a fallback and through ENV", () => {
 		const value = "encrypted:BEvgV7mN0cZ1k2kq3XwJ9a";
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", value);
+		vi.stubEnv("SENLY_SECRET", value);
 
-		expect(() => getEnvVar("SENLY_WEBHOOK_SECRET", "fallback")).toThrow(
+		expect(() => getEnvVar("SENLY_SECRET", "fallback")).toThrow(
 			SenlyEnvEncryptedError,
 		);
-		expect(() => ENV.SENLY_WEBHOOK_SECRET).toThrow(SenlyEnvEncryptedError);
+		expect(() => ENV.SENLY_SECRET).toThrow(SenlyEnvEncryptedError);
 	});
 
 	it.each(["DOTENV_PRIVATE_KEY", "DOTENV_PRIVATE_KEY_PRODUCTION"])(
@@ -98,8 +98,8 @@ describe("getEnvVar refusal", () => {
 		"https://op.example.test/encrypted:value",
 		"",
 	])("returns the plain value %j unchanged", (value) => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", value);
+		vi.stubEnv("SENLY_SECRET", value);
 
-		expect(getEnvVar("SENLY_WEBHOOK_SECRET")).toBe(value);
+		expect(getEnvVar("SENLY_SECRET")).toBe(value);
 	});
 });

@@ -477,7 +477,6 @@ export type SdkWebhookEndpoint = {
 	event_shape: string;
 	api_version: string;
 	metadata: unknown;
-	shared_secret?: boolean;
 	previous_secret_expires_at?: number | null;
 	disabled_reason?: WebhookEndpointDisabledReason | null;
 	disabled_at?: number | null;
@@ -2286,7 +2285,6 @@ export const toEndpointFull = (
 	...toEndpointSummary(endpoint),
 	enabledEvents: endpoint.enabled_events,
 	metadata: endpoint.metadata,
-	sharedSecret: endpoint.shared_secret ?? true,
 	previousSecretExpiresAt: isoOrNull(
 		endpoint.previous_secret_expires_at ?? null,
 	),
@@ -6912,7 +6910,6 @@ export const readWebhookEndpoints = async (
 			totalDeliveries24h: total.get(endpoint.id) ?? 0,
 			pendingRetries: retrying.get(endpoint.id) ?? 0,
 			lastDelivery: last.get(endpoint.id) ?? null,
-			sharedSecret: endpoint.shared_secret ?? true,
 		})),
 		hasMore: page.has_more,
 	};

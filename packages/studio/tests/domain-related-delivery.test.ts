@@ -58,8 +58,8 @@ describe.skipIf(skip !== null)(
 
 			for (const endpoint of [ENDPOINT, ENDPOINT_SMALL]) {
 				await kit.pool.query(
-					`insert into webhook_endpoints (id, url, enabled_events, api_version)
-					 values ($1::uuid, 'https://hooks.example.com/' || $1::text, '["*"]'::jsonb, '2026-01-01')`,
+					`insert into webhook_endpoints (id, url, enabled_events, api_version, secret_sealed)
+					 values ($1::uuid, 'https://hooks.example.com/' || $1::text, '["*"]'::jsonb, '2026-01-01', 'sealed-for-test')`,
 					[endpoint],
 				);
 			}

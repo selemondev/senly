@@ -33,7 +33,7 @@ export const webHookEndpointSchema: any = pgTable(
 		isActive: boolean("is_active").notNull().default(true),
 		eventShape: webhookEventShape("event_shape").notNull().default("snapshot"),
 		apiVersion: varchar("api_version", { length: 20 }).notNull(),
-		secretSealed: text("secret_sealed"),
+		secretSealed: text("secret_sealed").notNull(),
 		previousSecretSealed: text("previous_secret_sealed"),
 		previousSecretExpiresAt: timestamp("previous_secret_expires_at", {
 			precision: 6,

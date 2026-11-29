@@ -115,7 +115,6 @@ export const CHECK_IDS = [
 	"schema",
 	"migration",
 	"endpointSecrets",
-	"sharedEndpoints",
 	"instanceMode",
 	"providerReport",
 	"paybillUrls",
@@ -203,7 +202,7 @@ const TITLES = {
 	runtime: "Runtime",
 	envFiles: "Env files",
 	config: "Config",
-	secret: "Webhook secret",
+	secret: "Instance secret",
 	walletConnect: "WalletConnect project id",
 	packages: "Packages",
 	database: "Database",
@@ -212,7 +211,6 @@ const TITLES = {
 	schema: "Schema",
 	migration: "Migration",
 	endpointSecrets: "Endpoint secrets",
-	sharedEndpoints: "Shared endpoint secrets",
 	instanceMode: "Instance mode",
 	providerReport: "Providers",
 	paybillUrls: "Paybill URLs",
@@ -356,7 +354,7 @@ export const checkPackages = async (
 };
 
 const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
-	const fromEnv = Boolean(env.SENLY_WEBHOOK_SECRET);
+	const fromEnv = Boolean(env.SENLY_SECRET);
 	const options = config?.instance.options ?? {};
 	const fromOptions = "secret" in options;
 	if (fromOptions) {
@@ -364,18 +362,18 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 			id: "secret",
 			status: "fail",
 			message: "The secret option in createSenly was removed",
-			fix: "remove secret from createSenly and set SENLY_WEBHOOK_SECRET in .env (or run `npx @senly/cli upgrade`)",
+			fix: "remove secret from createSenly and set SENLY_SECRET in .env (or run `npx @senly/cli upgrade`)",
 		};
 	}
 	if (!fromEnv) {
 		return {
 			id: "secret",
 			status: "fail",
-			message: "SENLY_WEBHOOK_SECRET isn't set",
-			fix: "add SENLY_WEBHOOK_SECRET to .env (generate one with `openssl rand -hex 32`)",
+			message: "SENLY_SECRET isn't set",
+			fix: "add SENLY_SECRET to .env (generate one with `openssl rand -hex 32`)",
 		};
 	}
-	const value = env.SENLY_WEBHOOK_SECRET;
+	const value = env.SENLY_SECRET;
 	const problem =
 		typeof value === "string"
 			? findWebhookSecretProblem(value)
@@ -384,11 +382,11 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 		return {
 			id: "secret",
 			status: "fail",
-			message: `SENLY_WEBHOOK_SECRET ${problem}`,
+			message: `SENLY_SECRET ${problem}`,
 			fix: "replace it with the output of `openssl rand -hex 32`, then run rotate_secret on every endpoint that has its own secret",
 		};
 	}
-	return pass("secret", "SENLY_WEBHOOK_SECRET is set");
+	return pass("secret", "SENLY_SECRET is set");
 };
 
 export const checkWalletConnect = (
@@ -411,7 +409,7 @@ const checkEndpointSecrets = async (
 	try {
 		({ rows } = await within(
 			database.query(
-				"SELECT id, secret_sealed, previous_secret_sealed, previous_secret_expires_at FROM webhook_endpoints WHERE deleted = false AND (secret_sealed IS NOT NULL OR previous_secret_sealed IS NOT NULL)",
+				"SELECT id, secret_sealed, previous_secret_sealed, previous_secret_expires_at FROM webhook_endpoints WHERE deleted = false AND secret_sealed IS NOT NULL",
 			),
 			DATABASE_TIMEOUT_MS,
 			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
@@ -442,7 +440,7 @@ const checkEndpointSecrets = async (
 				: null;
 		const check = checkWebhookEndpointSecrets(
 			{
-				secret_sealed: typeof current === "string" ? current : null,
+				secret_sealed: String(current),
 				previous_secret_sealed: typeof previous === "string" ? previous : null,
 				previous_secret_expires_at: previousExpiresAt,
 			},
@@ -450,18 +448,8 @@ const checkEndpointSecrets = async (
 			now,
 		);
 		if (check === "current_unreadable") unreadable.push(endpointId);
-		if (check === "previous_unreadable")
-			previousUnreadable.push(
-				typeof current === "string" ? endpointId : `${endpointId} (shared)`,
-			);
-		if (
-			check === "ok" &&
-			(typeof current === "string" ||
-				(typeof previous === "string" &&
-					previousExpiresAt !== null &&
-					previousExpiresAt > now))
-		)
-			opened += 1;
+		if (check === "previous_unreadable") previousUnreadable.push(endpointId);
+		if (check === "ok") opened += 1;
 	}
 
 	if (unreadable.length > 0) {
@@ -477,13 +465,13 @@ const checkEndpointSecrets = async (
 			id: "endpointSecrets",
 			status: "warn",
 			message: `The previous secret doesn't open with the instance secret on ${previousUnreadable.length} endpoint${previousUnreadable.length === 1 ? "" : "s"}, which sign with their current secret only: ${previousUnreadable.join(", ")}`,
-			fix: "send POST /webhook-endpoints/:id/rotate_secret with shared: true for a shared endpoint; on the others the previous secret ends with its rotation window",
+			fix: "wait for the rotation window to end, or rotate the endpoint secret with POST /webhook-endpoints/:id/rotate_secret and expires_in_hours 0",
 		};
 	}
 	return pass(
 		"endpointSecrets",
 		opened === 0
-			? "No endpoint has its own secret"
+			? "No webhook endpoint to check"
 			: `Secrets of ${opened} endpoint${opened === 1 ? "" : "s"} open with the instance secret`,
 	);
 };
@@ -519,38 +507,6 @@ const checkDecimals = async (
 		};
 	}
 	return pass("decimals", "A 38-digit decimal reads back unchanged");
-};
-
-const checkSharedEndpoints = async (database: Database): Promise<Check> => {
-	let rows: Record<string, unknown>[];
-	try {
-		({ rows } = await within(
-			database.query(
-				"SELECT id FROM webhook_endpoints WHERE deleted = false AND secret_sealed IS NULL ORDER BY created_at, id",
-			),
-			DATABASE_TIMEOUT_MS,
-			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
-		));
-	} catch (error) {
-		return {
-			id: "sharedEndpoints",
-			status: "fail",
-			message: `Couldn't read webhook endpoints: ${describeError(error)}`,
-			fix: `check the database connection, then rerun ${rerun()}`,
-		};
-	}
-	if (rows.length === 0)
-		return pass(
-			"sharedEndpoints",
-			"No endpoint signs with the instance secret",
-		);
-	const ids = rows.map(({ id }) => `we_${String(id)}`);
-	return {
-		id: "sharedEndpoints",
-		status: "warn",
-		message: `${ids.length} endpoint${ids.length === 1 ? "" : "s"} sign${ids.length === 1 ? "s" : ""} with SENLY_WEBHOOK_SECRET, and the receiver holds that key: ${ids.join(", ")}`,
-		fix: "rotate each one with POST /webhook-endpoints/:id/rotate_secret and an empty body, which gives the endpoint a secret of its own",
-	};
 };
 
 const FINDING_RANK = { pass: 0, skip: 0, warn: 1, fail: 2 } as const;
@@ -2483,7 +2439,7 @@ const checkVatBasis = async (
 };
 
 interface DatabaseChecks {
-	checks: [Check, Check, Check, Check, Check, Check, Check, Check];
+	checks: [Check, Check, Check, Check, Check, Check, Check];
 	storedMode: InstanceMode | null | undefined;
 	unhealthyNetworks: StoredNetworkHealthRow[];
 	watchCursors: StoredWatchCursorRow[];
@@ -2528,11 +2484,6 @@ const checkDatabase = async (
 				skipped("migration", "the database isn't connected", notConnected),
 				skipped(
 					"endpointSecrets",
-					"the database isn't connected",
-					notConnected,
-				),
-				skipped(
-					"sharedEndpoints",
 					"the database isn't connected",
 					notConnected,
 				),
@@ -2596,11 +2547,6 @@ const checkDatabase = async (
 					"the database isn't connected",
 					notConnected,
 				),
-				skipped(
-					"sharedEndpoints",
-					"the database isn't connected",
-					notConnected,
-				),
 				skipped("receipts", "the database isn't connected", notConnected),
 				skipped("vatBasis", "the database isn't connected", notConnected),
 			],
@@ -2651,9 +2597,8 @@ const checkDatabase = async (
 	);
 	const x402Networks = await readX402Networks(database).catch(() => undefined);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
-	const schemaBehind: [Check, Check, Check, Check] = [
+	const schemaBehind: [Check, Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
-		skipped("sharedEndpoints", "the schema isn't up to date", schemaFix),
 		skipped("receipts", "the schema isn't up to date", schemaFix),
 		skipped("vatBasis", "the schema isn't up to date", schemaFix),
 	];
@@ -2680,11 +2625,10 @@ const checkDatabase = async (
 					secret === null
 						? skipped(
 								"endpointSecrets",
-								"SENLY_WEBHOOK_SECRET isn't set",
-								`fix the webhook secret check, then rerun ${rerun()}`,
+								"SENLY_SECRET isn't set",
+								`fix the instance secret check, then rerun ${rerun()}`,
 							)
 						: await checkEndpointSecrets(database, secret),
-					await checkSharedEndpoints(database),
 					await checkReceiptInflows(database, live, deps.now ?? new Date()),
 					await checkVatBasis(database, live, config),
 				],
@@ -2911,7 +2855,6 @@ export const runChecks = async (opts: {
 			skipped("schema", "the config didn't load", fix),
 			skipped("migration", "the config didn't load", fix),
 			skipped("endpointSecrets", "the config didn't load", fix),
-			skipped("sharedEndpoints", "the config didn't load", fix),
 			skipped("instanceMode", "the config didn't load", fix),
 			skipped("providerReport", "the config didn't load", fix),
 			skipped("paybillUrls", "the config didn't load", fix),
@@ -2940,7 +2883,6 @@ export const runChecks = async (opts: {
 			schema,
 			migration,
 			endpointSecrets,
-			sharedEndpoints,
 			receipts,
 			vatBasis,
 		],
@@ -3002,7 +2944,6 @@ export const runChecks = async (opts: {
 		schema,
 		migration,
 		endpointSecrets,
-		sharedEndpoints,
 		storedMode === undefined || report === null
 			? skipped(
 					"instanceMode",

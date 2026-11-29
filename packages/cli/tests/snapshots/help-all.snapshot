@@ -510,11 +510,11 @@
                     "schema",
                     "migration",
                     "endpointSecrets",
-                    "sharedEndpoints",
                     "instanceMode",
                     "providerReport",
                     "paybillUrls",
                     "localChains",
+                    "x402",
                     "receipts",
                     "goLive",
                     "vatBasis",
@@ -1274,7 +1274,7 @@
         "npx @senly/cli rehash"
       ],
       "notes": [
-        "Payment methods store a hash of the payer keyed by SENLY_WEBHOOK_SECRET. Run rehash after changing that secret, once every server runs with the new one.",
+        "Payment methods store a hash of the payer keyed by SENLY_SECRET. Run rehash after changing that secret, once every server runs with the new one.",
         "It reads the payment methods 1,000 at a time and rewrites only the hashes that differ, so running it again after a stop continues where it left off."
       ],
       "result": {
@@ -1341,7 +1341,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Sign forwarded events with this whsec_ secret"
+          "summary": "Sign forwarded events with this whsec_ secret instead of the CLI signing secret"
         },
         {
           "name": "timeout",
@@ -1374,6 +1374,7 @@
       ],
       "notes": [
         "Prints one line per event on stderr; with --json, one JSON object per line on stdout.",
+        "Without --secret, --forward-to signs with a whsec_ secret derived from SENLY_SECRET, printed when forwarding starts; the receiver verifies with it.",
         "Runs until Ctrl+C, then exits 130, or until --timeout, then exits 0. In CI, --timeout is required.",
         "Reconnects with a wait that doubles up to 30 seconds, warns once per outage that events can be missed, and fails after 5 minutes without a connection."
       ],
@@ -1414,6 +1415,10 @@
           "forwardTo": {
             "type": "string",
             "description": "Forward target URL"
+          },
+          "secret": {
+            "type": "string",
+            "description": "whsec_ secret that signs forwarded events, without --secret"
           }
         },
         "required": [
