@@ -1,11 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { WebHookStatus } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import {
@@ -13,13 +9,7 @@ import {
 	openapi,
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { claimRouteIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { stripPrefix } from "@/core/db/utils";
 import { readIdempotencyKey } from "@/core/idempotency";
@@ -100,34 +90,9 @@ export const retrieveWebhookDelivery = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Webhook delivery not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"WEBHOOK_DELIVERY_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Webhook delivery not found", [
+							"WEBHOOK_DELIVERY_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -160,55 +125,6 @@ export const listWebhookDeliveries = (rateLimiter: RateLimiters) =>
 					summary: "List webhook deliveries",
 					tags: ["Webhook Deliveries"],
 					description: "List webhook deliveries, newest first.",
-					parameters: [
-						{
-							name: "endpoint_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("we"),
-							description: "Filter by webhook endpoint",
-						},
-						{
-							name: "event_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("evt"),
-							description: "Filter by event",
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: Object.values(WebHookStatus) },
-							description: "Filter by delivery status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of deliveries to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("whd"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("whd"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Webhook deliveries listed",
@@ -219,23 +135,6 @@ export const listWebhookDeliveries = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -284,68 +183,35 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description:
-								"Webhook delivery not found, or its endpoint was deleted",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"WEBHOOK_DELIVERY_NOT_FOUND",
-										"WEBHOOK_ENDPOINT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Webhook delivery is being sent, its endpoint is disabled, or its payload was removed by retention",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"WEBHOOK_DELIVERY_IN_PROGRESS",
-											"WEBHOOK_DELIVERY_PAYLOAD_REDACTED",
-											"WEBHOOK_ENDPOINT_DISABLED",
-										],
-										{
-											context: {
-												type: "object",
-												properties: {
-													object_type: {
-														type: "string",
-														nullable: true,
-													},
-													object_id: {
-														type: "string",
-														nullable: true,
-													},
-												},
-											},
+						"404": errorResponseOpenApi(
+							404,
+							"Webhook delivery not found, or its endpoint was deleted",
+							["WEBHOOK_DELIVERY_NOT_FOUND", "WEBHOOK_ENDPOINT_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Webhook delivery is being sent, its endpoint is disabled, or its payload was removed by retention",
+							[
+								"WEBHOOK_DELIVERY_IN_PROGRESS",
+								"WEBHOOK_DELIVERY_PAYLOAD_REDACTED",
+								"WEBHOOK_ENDPOINT_DISABLED",
+							],
+							{
+								context: {
+									type: "object",
+									properties: {
+										object_type: {
+											type: "string",
+											nullable: true,
 										},
-									),
+										object_id: {
+											type: "string",
+											nullable: true,
+										},
+									},
 								},
 							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						),
 					},
 				}),
 			},
@@ -433,56 +299,22 @@ export const replayFailedWebhookDeliveries = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter or Idempotency-Key",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "IDEMPOTENCY_KEY_TOO_LONG"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Webhook endpoint not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"WEBHOOK_ENDPOINT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Webhook endpoint is disabled",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"WEBHOOK_ENDPOINT_DISABLED",
-									]),
-								},
-							},
-						},
-						"422": {
-							description: "Idempotency key reused with a different request",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter or Idempotency-Key",
+							["IDEMPOTENCY_KEY_TOO_LONG"],
+						),
+						"404": errorResponseOpenApi(404, "Webhook endpoint not found", [
+							"WEBHOOK_ENDPOINT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(409, "Webhook endpoint is disabled", [
+							"WEBHOOK_ENDPOINT_DISABLED",
+						]),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
 					},
 				}),
 			},

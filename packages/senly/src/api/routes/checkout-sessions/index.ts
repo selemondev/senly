@@ -23,11 +23,7 @@ import {
 	toKenyanPhoneNumber,
 } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -41,13 +37,8 @@ import {
 	type SenlyOpenAPIMediaType,
 } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
@@ -295,22 +286,6 @@ const checkoutRefusalContextOpenApi: BetterCallOpenAPISchema = {
 		},
 	},
 };
-
-const checkoutSessionErrorResponse = (
-	description: string,
-	codes: string[],
-	context?: BetterCallOpenAPISchema,
-) => ({
-	description,
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: context
-				? errorSchema("invalid_request_error", codes, { context })
-				: errorSchema("invalid_request_error", codes),
-		},
-	},
-});
 
 class PaymentAttemptSuperseded extends Error {}
 
@@ -740,86 +715,47 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body or Idempotency-Key, no line items, a price or product that is inactive, or a price of the wrong type",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_REQUIRED",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"LINE_ITEMS_REQUIRED",
-											"PAYMENT_METHOD_MISMATCH",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-											"PRICE_TYPE_MISMATCH",
-											"PRICE_BILLING_INTERVAL_MISMATCH",
-											"CURRENCY_MISMATCH",
-											"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
-											"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
-											"INVALID_AMOUNT",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Customer or price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-										"DISCOUNT_NOT_FOUND",
-										"PAYMENT_METHOD_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"A price appears twice in a SUBSCRIPTION session, or a request with this Idempotency-Key is in progress, expired or lost its lock",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
-											"IDEMPOTENCY_IN_PROGRESS",
-											"IDEMPOTENCY_OWNERSHIP_LOST",
-											"IDEMPOTENCY_RECORD_EXPIRED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description:
-								"Idempotency key reused with a different request, or more discounts than discounts.maxStacked allows",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-										"DISCOUNT_STACK_LIMIT_EXCEEDED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or Idempotency-Key, no line items, a price or product that is inactive, or a price of the wrong type",
+							[
+								"IDEMPOTENCY_KEY_REQUIRED",
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"LINE_ITEMS_REQUIRED",
+								"PAYMENT_METHOD_MISMATCH",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_TYPE_MISMATCH",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"CURRENCY_MISMATCH",
+								"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
+								"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
+								"INVALID_AMOUNT",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Customer or price not found", [
+							"CUSTOMER_NOT_FOUND",
+							"DISCOUNT_NOT_FOUND",
+							"PAYMENT_METHOD_NOT_FOUND",
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A price appears twice in a SUBSCRIPTION session, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							[
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								"IDEMPOTENCY_IN_PROGRESS",
+								"IDEMPOTENCY_OWNERSHIP_LOST",
+								"IDEMPOTENCY_RECORD_EXPIRED",
+							],
+							{ includeParam: true },
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"Idempotency key reused with a different request, or more discounts than discounts.maxStacked allows",
+							["IDEMPOTENCY_KEY_REUSE", "DISCOUNT_STACK_LIMIT_EXCEEDED"],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1227,34 +1163,9 @@ export const retrieveCheckoutSession = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Checkout session not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CHECKOUT_SESSION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1295,16 +1206,6 @@ export const retrieveCheckoutSessionByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Retrieve a checkout session by its public token, for the merchant's checkout page. Each line shows the product name, unit price, quantity, line total and product tax. amount_total is the amount POST /checkout/sessions/public/{token}/pay charges. The customer, payment intent and metadata are not returned.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: {
-								type: "string",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "Checkout session retrieved successfully",
@@ -1318,21 +1219,9 @@ export const retrieveCheckoutSessionByPublicToken = (
 								},
 							},
 						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Checkout session not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CHECKOUT_SESSION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1396,14 +1285,6 @@ export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Return the buyer-safe payment methods available for an open checkout session along with its authoritative totals and currency.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment options retrieved successfully",
@@ -1416,18 +1297,15 @@ export const retrieveCheckoutSessionPaymentOptionsByPublicToken = (
 								},
 							},
 						},
-						"403": originForbiddenResponse,
-						"404": checkoutSessionErrorResponse("Checkout session not found", [
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
-						"410": checkoutSessionErrorResponse(
+						"410": errorResponseOpenApi(
+							410,
 							"The session is already paid, expired or no longer open; context.reason names which",
 							["CHECKOUT_SESSION_NOT_PAYABLE"],
-							checkoutRefusalContextOpenApi,
+							{ context: checkoutRefusalContextOpenApi },
 						),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1520,14 +1398,6 @@ export const retrieveCheckoutSessionAttemptByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Return the buyer-safe view of the latest payment attempt for a checkout session token. Sends an ETag header and answers 304 Not Modified when If-None-Match matches.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment attempt view retrieved successfully",
@@ -1544,13 +1414,9 @@ export const retrieveCheckoutSessionAttemptByPublicToken = (
 							description: "Attempt view has not changed since the ETag",
 							headers: { ...commonHeaders },
 						},
-						"403": originForbiddenResponse,
-						"404": checkoutSessionErrorResponse("Checkout session not found", [
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1610,14 +1476,6 @@ export const reportCheckoutSessionTransactionByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Accept a buyer-supplied transaction reference to trigger verification against a live attempt. Always returns 202 without disclosing whether a transaction matched.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"202": {
 							description: "Transaction report accepted",
@@ -1630,15 +1488,6 @@ export const reportCheckoutSessionTransactionByPublicToken = (
 								},
 							},
 						},
-						"400": checkoutSessionErrorResponse("Invalid request body", [
-							"VALIDATION_ERROR",
-							"INVALID_JSON",
-						]),
-						"403": originForbiddenResponse,
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1743,15 +1592,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					tags: ["Checkout Sessions"],
 					description:
 						"Start a payment for an open checkout session by its public token using a mobile money prompt, stablecoin transfer, or saved payment method. A PAYMENT session charges its one-time prices; a SUBSCRIPTION session charges the first period of its recurring prices, starts the subscription when the payment succeeds and pays its first invoice with it. The amount is the line totals minus the session discount plus product tax. A session with a price that was archived or deactivated after it opened answers 400 PRICE_NOT_ACTIVE and sends no prompt. A session that a discount or a trial brings to 0 completes at once without a payment.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-						idempotencyKeyParameter(false),
-					],
+					parameters: [idempotencyKeyParameter(false)],
 					requestBody: checkoutSessionPayRequestBody,
 					responses: {
 						"202": {
@@ -1818,7 +1659,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": checkoutSessionErrorResponse(
+						"400": errorResponseOpenApi(
+							400,
 							"Invalid phone number, a price no longer on sale, a price the session mode cannot charge, nothing to pay, an amount not in whole shillings or above the M-PESA limit, or a payment method inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
@@ -1829,13 +1671,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 								"PAYMENT_METHOD_INACTIVE",
 							],
-							checkoutRefusalContextOpenApi,
+							{ context: checkoutRefusalContextOpenApi },
 						),
-						"403": originForbiddenResponse,
-						"404": checkoutSessionErrorResponse("Checkout session not found", [
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
-						"409": checkoutSessionErrorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"The session belongs to an agent order, a prompt is already waiting on another phone, or the session changed while the payment was starting",
 							[
 								"CHECKOUT_SESSION_NOT_PAYABLE",
@@ -1844,21 +1686,20 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
 								"CHECKOUT_SUBSCRIPTION_NOT_STARTABLE",
 							],
-							checkoutRefusalContextOpenApi,
+							{ context: checkoutRefusalContextOpenApi },
 						),
-						"410": checkoutSessionErrorResponse(
+						"410": errorResponseOpenApi(
+							410,
 							"The session is already paid, expired or no longer open; context.reason names which",
 							["CHECKOUT_SESSION_NOT_PAYABLE"],
-							checkoutRefusalContextOpenApi,
+							{ context: checkoutRefusalContextOpenApi },
 						),
-						"415": unsupportedMediaTypeResponse,
-						"422": checkoutSessionErrorResponse(
+						"422": errorResponseOpenApi(
+							422,
 							"The session's promotion code reached its redemption limit or is no longer valid",
 							["DISCOUNT_NOT_APPLICABLE"],
 						),
 						"429": paymentPromptLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3155,51 +2996,6 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 					tags: ["Checkout Sessions"],
 					description:
 						"List all checkout sessions, with optional filtering and cursor-based pagination.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cs"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cs"),
-							description: endingBeforeDescription,
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus", {
-								description: "Filter by customer ID.",
-							}),
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["open", "complete", "expired"],
-								description: "Filter by session status.",
-							},
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of checkout sessions",
@@ -3233,23 +3029,6 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -3306,47 +3085,14 @@ export const expireCheckoutSession = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Checkout session not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CHECKOUT_SESSION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The session's payment is in progress or has already succeeded",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_IN_PROGRESS",
-										"SESSION_NOT_OPEN",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The session's payment is in progress or has already succeeded",
+							["PAYMENT_IN_PROGRESS", "SESSION_NOT_OPEN"],
+						),
 					},
 				}),
 			},
@@ -3405,39 +3151,6 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 					tags: ["Checkout Sessions"],
 					description:
 						"List all line items associated with a checkout session.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-							},
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-							},
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of line items",
@@ -3507,34 +3220,9 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter or query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Checkout session not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CHECKOUT_SESSION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -3594,14 +3282,6 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Apply a promotion code to an open checkout session that allows promotion codes. The code is a discount code; its dates, redemption limits, minimum amount and customer, product and price restrictions apply. With discounts.maxStacked above 1 the code joins the codes already applied and a code past the limit is refused with 422 DISCOUNT_STACK_LIMIT_EXCEEDED; otherwise a new code replaces the one applied before it. The response is the public session with amount_discount and the new amount_total.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -3634,15 +3314,11 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 								},
 							},
 						},
-						"400": checkoutSessionErrorResponse("Invalid request body", [
-							"VALIDATION_ERROR",
-							"INVALID_JSON",
-						]),
-						"403": originForbiddenResponse,
-						"404": checkoutSessionErrorResponse("Checkout session not found", [
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
-						"409": checkoutSessionErrorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"The session does not allow promotion codes, a payment is in progress, or a payment or subscription started after the session was read",
 							[
 								"PROMOTION_CODES_NOT_ALLOWED",
@@ -3650,19 +3326,18 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 								"CHECKOUT_SESSION_CHANGED",
 							],
 						),
-						"410": checkoutSessionErrorResponse(
+						"410": errorResponseOpenApi(
+							410,
 							"The session is already paid, expired or no longer open; context.reason names which",
 							["CHECKOUT_SESSION_NOT_PAYABLE"],
-							checkoutRefusalContextOpenApi,
+							{ context: checkoutRefusalContextOpenApi },
 						),
-						"415": unsupportedMediaTypeResponse,
-						"422": checkoutSessionErrorResponse(
+						"422": errorResponseOpenApi(
+							422,
 							"The promotion code does not exist or cannot be used on this session; the response does not say which",
 							["DISCOUNT_NOT_APPLICABLE", "DISCOUNT_STACK_LIMIT_EXCEEDED"],
 						),
-						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -4061,14 +3736,6 @@ export const switchCheckoutSessionCurrencyByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Switch an open checkout session to one of its alternate_currencies. Refuses once a payment receipt exists or a push prompt is in flight, caps switches at 4 per session, supersedes receipt-less payer transfers while keeping their match keys quarantined, cancels the previous unpaid intent and creates a new REQUIRES_CONFIRMATION payment intent in the target currency.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -4100,27 +3767,26 @@ export const switchCheckoutSessionCurrencyByPublicToken = (
 								},
 							},
 						},
-						"400": checkoutSessionErrorResponse(
+						"400": errorResponseOpenApi(
+							400,
 							"Invalid request body or target currency not offered in alternate_currencies",
-							["VALIDATION_ERROR", "INVALID_JSON", "CURRENCY_MISMATCH"],
+							["CURRENCY_MISMATCH"],
 						),
-						"403": originForbiddenResponse,
-						"404": checkoutSessionErrorResponse("Checkout session not found", [
+						"404": errorResponseOpenApi(404, "Checkout session not found", [
 							"CHECKOUT_SESSION_NOT_FOUND",
 						]),
-						"409": checkoutSessionErrorResponse(
+						"409": errorResponseOpenApi(
+							409,
 							"A payment is already in progress or has a receipt, or the session reached the 4-switch limit",
 							["transaction_in_progress", "CURRENCY_SWITCH_LIMIT_EXCEEDED"],
 						),
-						"410": checkoutSessionErrorResponse(
+						"410": errorResponseOpenApi(
+							410,
 							"The session is already paid, expired or no longer open; context.reason names which",
 							["CHECKOUT_SESSION_NOT_PAYABLE"],
-							checkoutRefusalContextOpenApi,
+							{ context: checkoutRefusalContextOpenApi },
 						),
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

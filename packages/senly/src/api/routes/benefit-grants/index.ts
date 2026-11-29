@@ -5,13 +5,7 @@ import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import {
 	grantBenefitManually,
 	revokeBenefitGrantManually,
@@ -51,23 +45,6 @@ export const listBenefitGrants = (rateLimiter: RateLimiters) =>
 							description: "Benefit grants retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -117,34 +94,9 @@ export const retrieveBenefitGrant = (rateLimiter: RateLimiters) =>
 							description: "Benefit grant retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit grant not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_GRANT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit grant not found", [
+							"BENEFIT_GRANT_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -186,46 +138,20 @@ export const createBenefitGrant = (rateLimiter: RateLimiters) =>
 							description: "Benefit granted",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid body or expires_at in the past",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "BENEFIT_GRANT_EXPIRY_IN_PAST"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit or customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Customer already holds the benefit by hand",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_GRANT_ALREADY_GRANTED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid body or expires_at in the past",
+							["BENEFIT_GRANT_EXPIRY_IN_PAST"],
+						),
+						"404": errorResponseOpenApi(404, "Benefit or customer not found", [
+							"BENEFIT_NOT_FOUND",
+							"CUSTOMER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Customer already holds the benefit by hand",
+							["BENEFIT_GRANT_ALREADY_GRANTED"],
+						),
 					},
 				}),
 			},
@@ -262,46 +188,13 @@ export const revokeBenefitGrant = (rateLimiter: RateLimiters) =>
 							description: "Benefit grant revoked",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Benefit grant not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_GRANT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Benefit grant is not granted",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_GRANT_ALREADY_REVOKED",
-										"BENEFIT_GRANT_NOT_GRANTED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Benefit grant not found", [
+							"BENEFIT_GRANT_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(409, "Benefit grant is not granted", [
+							"BENEFIT_GRANT_ALREADY_REVOKED",
+							"BENEFIT_GRANT_NOT_GRANTED",
+						]),
 					},
 				}),
 			},

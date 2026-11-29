@@ -103,8 +103,10 @@ export const CheckoutSessionExpireRequestSchema =
 
 export const CheckoutSessionListRequestSchema = z
 	.object({
-		customer_id: CustomerIdSchema.optional(),
-		status: CheckoutSessionStatusSchema.optional(),
+		customer_id: CustomerIdSchema.optional().describe("Filter by customer ID."),
+		status: CheckoutSessionStatusSchema.optional().describe(
+			"Filter by session status.",
+		),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: CheckoutSessionIdSchema.optional(),
 		ending_before: CheckoutSessionIdSchema.optional(),

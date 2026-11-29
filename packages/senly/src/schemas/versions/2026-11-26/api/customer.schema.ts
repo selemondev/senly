@@ -68,17 +68,31 @@ export const customerListSchema = z
 		limit: z.coerce.number().int().positive().max(100).optional(),
 		starting_after: CustomerIdSchema.optional(),
 		ending_before: CustomerIdSchema.optional(),
-		email: z.email("Enter a valid email address").optional(),
-		phone_number: PhoneNumberSchema.optional(),
-		external_id: ExternalIdSchema.optional(),
+		email: z
+			.email("Enter a valid email address")
+			.optional()
+			.describe("Filter by exact email address."),
+		phone_number: PhoneNumberSchema.optional().describe(
+			"Filter by exact phone number.",
+		),
+		external_id: ExternalIdSchema.optional().describe(
+			"Filter by exact external identifier.",
+		),
 		balance_gt: z.coerce
 			.number()
 			.int()
 			.min(0)
 			.max(Number.MAX_SAFE_INTEGER)
-			.optional(),
-		currency: publishedCurrencySchema.optional(),
-		test_clock_id: TestClockIdSchema.optional(),
+			.optional()
+			.describe(
+				"Return only customers whose balance in cents is above this amount. balance_gt=0 lists the customers who hold credit.",
+			),
+		currency: publishedCurrencySchema
+			.optional()
+			.describe("Filter balance_gt to a single currency."),
+		test_clock_id: TestClockIdSchema.optional().describe(
+			"Return only the customers on this test clock, such as clock_01923f3a-7c2e-7000-8000-000000000004.",
+		),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
 		message: "starting_after and ending_before are mutually exclusive",

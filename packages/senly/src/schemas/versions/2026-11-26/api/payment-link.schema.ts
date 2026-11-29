@@ -59,7 +59,8 @@ export const paymentLinkListRequestSchema = z.object({
 	active: z
 		.enum(["true", "false"])
 		.transform((value) => value === "true")
-		.optional(),
+		.optional()
+		.describe("Filter by active state."),
 	limit: z.coerce.number().int().positive().max(100).default(10),
 	starting_after: PaymentLinkIdSchema.optional(),
 });

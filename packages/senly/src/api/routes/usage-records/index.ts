@@ -1,11 +1,7 @@
 import { ApiError, IdempotencyKeyReuseError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -17,14 +13,7 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -279,80 +268,35 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid request body or subscription item does not support usage reporting",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"NOT_USAGE_BASED",
-											"RECORDED_AT_IN_FUTURE",
-											"RECORDED_AT_IN_INVOICED_PERIOD",
-											"USAGE_RECORD_ON_METERED_PRICE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Subscription item or subscription not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_ITEM_NOT_FOUND",
-										"SUBSCRIPTION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The subscription is not ACTIVE, TRIALING or PAST_DUE (error.context.status names its status), or the usage would pass a usage alert's limit with stop_at_limit and nothing is recorded",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"USAGE_LIMIT_REACHED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"422": {
-							description:
-								"The idempotency key was already used with a different body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_KEY_REUSE",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": {
-							description: "Internal server error",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("api_error", [
-										"INTERNAL_ERROR",
-										"INTERNAL_SERVER_ERROR",
-									]),
-								},
-							},
-						},
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request body or subscription item does not support usage reporting",
+							[
+								"NOT_USAGE_BASED",
+								"RECORDED_AT_IN_FUTURE",
+								"RECORDED_AT_IN_INVOICED_PERIOD",
+								"USAGE_RECORD_ON_METERED_PRICE",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Subscription item or subscription not found",
+							["SUBSCRIPTION_ITEM_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"The subscription is not ACTIVE, TRIALING or PAST_DUE (error.context.status names its status), or the usage would pass a usage alert's limit with stop_at_limit and nothing is recorded",
+							["SUBSCRIPTION_NOT_ACTIVE", "USAGE_LIMIT_REACHED"],
+						),
+						"422": errorResponseOpenApi(
+							422,
+							"The idempotency key was already used with a different body",
+							["IDEMPOTENCY_KEY_REUSE"],
+						),
+						"500": errorResponseOpenApi(500, "Internal server error", [
+							"INTERNAL_ERROR",
+							"INTERNAL_SERVER_ERROR",
+						]),
 					},
 				}),
 			},
@@ -626,34 +570,9 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Usage record not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"USAGE_RECORD_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Usage record not found", [
+							"USAGE_RECORD_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -725,47 +644,17 @@ export const cancelUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Usage record not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"USAGE_RECORD_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The record was created more than 24 hours ago, or its billing period is invoiced",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"USAGE_RECORD_CANCEL_WINDOW_CLOSED",
-										"USAGE_RECORD_PERIOD_INVOICED",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Usage record not found", [
+							"USAGE_RECORD_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The record was created more than 24 hours ago, or its billing period is invoiced",
+							[
+								"USAGE_RECORD_CANCEL_WINDOW_CLOSED",
+								"USAGE_RECORD_PERIOD_INVOICED",
+							],
+						),
 					},
 				}),
 			},
@@ -856,64 +745,6 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 						"and time range. Results are sorted by recorded_at descending. " +
 						"Canceled records are not listed. " +
 						"Use recorded_at_gte and recorded_at_lte to query a specific billing period.",
-					parameters: [
-						{
-							name: "subscription_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("sub"),
-							description: "Filter by subscription ID",
-						},
-						{
-							name: "subscription_item_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("si"),
-							description: "Filter by subscription item ID",
-						},
-						{
-							name: "recorded_at_gte",
-							in: "query",
-							required: false,
-							schema: { type: "integer", minimum: 0, maximum: 253_402_300_799 },
-							description:
-								"Only return usage records recorded at or after this Unix timestamp",
-						},
-						{
-							name: "recorded_at_lte",
-							in: "query",
-							required: false,
-							schema: { type: "integer", minimum: 0, maximum: 253_402_300_799 },
-							description:
-								"Only return usage records recorded at or before this Unix timestamp",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: "10",
-							},
-							description: "Number of results to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("mbur"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("mbur"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Usage records retrieved successfully",
@@ -940,23 +771,6 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

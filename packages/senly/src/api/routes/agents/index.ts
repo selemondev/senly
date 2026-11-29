@@ -35,11 +35,7 @@ import {
 	getInitialAgentOrderState,
 	getRejectedAgentOrderUpdate,
 } from "@/core/agents/order-state-machine";
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -49,19 +45,8 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import {
-	idempotencyKeyParameter,
-	openapi,
-	publicIdOpenApi,
-} from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { claimRouteIdempotencyKey } from "@/core/api/utils/route-idempotency";
@@ -213,15 +198,11 @@ const IDEMPOTENCY_CONFLICT_CODES = [
 	"IDEMPOTENCY_RECORD_EXPIRED",
 ];
 
-const idempotencyReuseResponse = {
-	description: "Idempotency key reused with a different request",
-	headers: { ...commonHeaders },
-	content: {
-		"application/json": {
-			schema: errorSchema("invalid_request_error", ["IDEMPOTENCY_KEY_REUSE"]),
-		},
-	},
-};
+const idempotencyReuseResponse = errorResponseOpenApi(
+	422,
+	"Idempotency key reused with a different request",
+	["IDEMPOTENCY_KEY_REUSE"],
+);
 
 const claimAgentCreateIdempotency = async <TResponse>(
 	ctx: Parameters<typeof claimRouteIdempotencyKey>[0],
@@ -249,42 +230,15 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 					parameters: [idempotencyKeyParameter(false)],
 					responses: {
 						"201": { description: "Created", headers: { ...commonHeaders } },
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"409": {
-							description:
-								"Agent identity with this external ID already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_ALREADY_EXISTS",
-										...IDEMPOTENCY_CONFLICT_CODES,
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
+						"400": errorResponseOpenApi(400, "Invalid request body", [
+							"IDEMPOTENCY_KEY_TOO_LONG",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Agent identity with this external ID already exists",
+							["AGENT_IDENTITY_ALREADY_EXISTS", ...IDEMPOTENCY_CONFLICT_CODES],
+						),
 						"422": idempotencyReuseResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -377,34 +331,9 @@ export const retrieveAgentIdentity = (rateLimiter: RateLimiters) =>
 							description: "Agent identity retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent identity not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent identity not found", [
+							"AGENT_IDENTITY_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -444,47 +373,14 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 							description: "Agent identity updated",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent identity not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Agent identity with this external ID already exists",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_ALREADY_EXISTS",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent identity not found", [
+							"AGENT_IDENTITY_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Agent identity with this external ID already exists",
+							["AGENT_IDENTITY_ALREADY_EXISTS"],
+						),
 					},
 				}),
 			},
@@ -586,66 +482,11 @@ export const listAgentIdentities = (rateLimiter: RateLimiters) =>
 					summary: "List agent identities",
 					tags: ["Agents"],
 					description: "List agent identities, newest first.",
-					parameters: [
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: Object.values(AgentIdentityStatus),
-							},
-							description: "Filter by identity status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of identities to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agi"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agi"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Agent identities listed",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -681,52 +522,18 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 							description: "Agent authorization policy created",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent identity not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_NOT_ACTIVE",
-										...IDEMPOTENCY_CONFLICT_CODES,
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
+						"400": errorResponseOpenApi(400, "Invalid request body", [
+							"IDEMPOTENCY_KEY_TOO_LONG",
+						]),
+						"404": errorResponseOpenApi(404, "Agent identity not found", [
+							"AGENT_IDENTITY_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							["AGENT_IDENTITY_NOT_ACTIVE", ...IDEMPOTENCY_CONFLICT_CODES],
+						),
 						"422": idempotencyReuseResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -826,34 +633,11 @@ export const retrieveAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 							description: "Agent authorization policy retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent authorization policy not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Agent authorization policy not found",
+							["AGENT_AUTHORIZATION_POLICY_NOT_FOUND"],
+						),
 					},
 				}),
 			},
@@ -894,35 +678,11 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 							description: "Agent authorization policy updated",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent authorization policy not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Agent authorization policy not found",
+							["AGENT_AUTHORIZATION_POLICY_NOT_FOUND"],
+						),
 					},
 				}),
 			},
@@ -1012,70 +772,11 @@ export const listAgentAuthorizationPolicies = (rateLimiter: RateLimiters) =>
 					summary: "List authorization policies",
 					tags: ["Agents"],
 					description: "List agent authorization policies, newest first.",
-					parameters: [
-						{
-							name: "agent_identity_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agi"),
-							description: "Filter by agent identity",
-						},
-						{
-							name: "active",
-							in: "query",
-							required: false,
-							schema: { type: "boolean" },
-							description: "Filter by active status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of policies to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agp"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agp"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Agent authorization policies listed",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1118,84 +819,55 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 							description: "Agent quote created",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description:
-								"Invalid request, the authorization policy refuses the quote, or the price cannot be quoted",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"IDEMPOTENCY_KEY_TOO_LONG",
-											"AGENT_AUTHORIZATION_POLICY_MISMATCH",
-											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
-											"AGENT_COMMERCE_TRIAL_NOT_SUPPORTED",
-											"PRICE_BILLING_INTERVAL_MISMATCH",
-											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
-											"CURRENCY_MISMATCH",
-											"PRICE_NOT_ACTIVE",
-											"PRODUCT_NOT_ACTIVE",
-											"PRICE_NOT_QUOTABLE",
-											"PRICE_TYPE_MISMATCH",
-											"PRODUCT_TYPE_REQUIRED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": {
-							description:
-								"Request origin not trusted, or the quote total is above the policy maximum",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_CURRENCY_NOT_AUTHORIZED",
-										"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
-										"REQUEST_ORIGIN_FORBIDDEN",
-									]),
-								},
-							},
-						},
-						"404": {
-							description:
-								"Agent identity, authorization policy, customer, price or product not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
-										"AGENT_IDENTITY_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-										"PRICE_NOT_FOUND",
-										"PRODUCT_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Agent identity or authorization policy not active",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_AUTHORIZATION_POLICY_INACTIVE",
-										"AGENT_IDENTITY_NOT_ACTIVE",
-										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
-										...IDEMPOTENCY_CONFLICT_CODES,
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the authorization policy refuses the quote, or the price cannot be quoted",
+							[
+								"IDEMPOTENCY_KEY_TOO_LONG",
+								"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+								"AGENT_AUTHORIZATION_POLICY_REQUIRED",
+								"AGENT_COMMERCE_TRIAL_NOT_SUPPORTED",
+								"PRICE_BILLING_INTERVAL_MISMATCH",
+								"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
+								"CURRENCY_MISMATCH",
+								"PRICE_NOT_ACTIVE",
+								"PRODUCT_NOT_ACTIVE",
+								"PRICE_NOT_QUOTABLE",
+								"PRICE_TYPE_MISMATCH",
+								"PRODUCT_TYPE_REQUIRED",
+							],
+						),
+						"403": errorResponseOpenApi(
+							403,
+							"Request origin not trusted, or the quote total is above the policy maximum",
+							[
+								"AGENT_CURRENCY_NOT_AUTHORIZED",
+								"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
+								"REQUEST_ORIGIN_FORBIDDEN",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Agent identity, authorization policy, customer, price or product not found",
+							[
+								"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
+								"AGENT_IDENTITY_NOT_FOUND",
+								"CUSTOMER_NOT_FOUND",
+								"PRICE_NOT_FOUND",
+								"PRODUCT_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Agent identity or authorization policy not active",
+							[
+								"AGENT_AUTHORIZATION_POLICY_INACTIVE",
+								"AGENT_IDENTITY_NOT_ACTIVE",
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								...IDEMPOTENCY_CONFLICT_CODES,
+							],
+						),
 						"422": idempotencyReuseResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1367,34 +1039,9 @@ export const retrieveAgentQuote = (rateLimiter: RateLimiters) =>
 							description: "Agent quote retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent quote not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_QUOTE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent quote not found", [
+							"AGENT_QUOTE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1428,77 +1075,11 @@ export const listAgentQuotes = (rateLimiter: RateLimiters) =>
 					summary: "List agent quotes",
 					tags: ["Agents"],
 					description: "List agent quotes, newest first.",
-					parameters: [
-						{
-							name: "agent_identity_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agi"),
-							description: "Filter by agent identity",
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus"),
-							description: "Filter by customer",
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: Object.values(AgentQuoteStatus) },
-							description: "Filter by quote status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of quotes to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agq"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agq"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Agent quotes listed",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -1542,45 +1123,12 @@ export const cancelAgentQuote = (rateLimiter: RateLimiters) =>
 							description: "Agent quote canceled",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent quote not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_QUOTE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "The quote is no longer open",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_QUOTE_NOT_OPEN",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent quote not found", [
+							"AGENT_QUOTE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(409, "The quote is no longer open", [
+							"AGENT_QUOTE_NOT_OPEN",
+						]),
 					},
 				}),
 			},
@@ -1685,71 +1233,38 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 							description: "Agent order created",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description:
-								"Invalid request, or the authorization policy refuses the order",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
-											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": {
-							description:
-								"Request origin not trusted, or the order total is above the policy maximum",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_CURRENCY_NOT_AUTHORIZED",
-										"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
-										"REQUEST_ORIGIN_FORBIDDEN",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Agent quote not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_NOT_FOUND",
-										"AGENT_QUOTE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Agent identity or authorization policy not active, policy unavailable, or the quote expired or was already used",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_AUTHORIZATION_POLICY_INACTIVE",
-										"AGENT_AUTHORIZATION_POLICY_UNAVAILABLE",
-										"AGENT_IDENTITY_NOT_ACTIVE",
-										"AGENT_QUOTE_EXPIRED",
-										"AGENT_QUOTE_NOT_OPEN",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, or the authorization policy refuses the order",
+							[
+								"AGENT_AUTHORIZATION_POLICY_REQUIRED",
+								"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
+							],
+						),
+						"403": errorResponseOpenApi(
+							403,
+							"Request origin not trusted, or the order total is above the policy maximum",
+							[
+								"AGENT_CURRENCY_NOT_AUTHORIZED",
+								"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
+								"REQUEST_ORIGIN_FORBIDDEN",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Agent quote not found", [
+							"AGENT_IDENTITY_NOT_FOUND",
+							"AGENT_QUOTE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Agent identity or authorization policy not active, policy unavailable, or the quote expired or was already used",
+							[
+								"AGENT_AUTHORIZATION_POLICY_INACTIVE",
+								"AGENT_AUTHORIZATION_POLICY_UNAVAILABLE",
+								"AGENT_IDENTITY_NOT_ACTIVE",
+								"AGENT_QUOTE_EXPIRED",
+								"AGENT_QUOTE_NOT_OPEN",
+							],
+						),
 					},
 				}),
 			},
@@ -2079,34 +1594,9 @@ export const retrieveAgentOrder = (rateLimiter: RateLimiters) =>
 							description: "Agent order retrieved",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent order not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent order not found", [
+							"AGENT_ORDER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -2140,77 +1630,11 @@ export const listAgentOrders = (rateLimiter: RateLimiters) =>
 					summary: "List agent orders",
 					tags: ["Agents"],
 					description: "List agent orders, newest first.",
-					parameters: [
-						{
-							name: "agent_identity_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("agi"),
-							description: "Filter by agent identity",
-						},
-						{
-							name: "customer_id",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("cus"),
-							description: "Filter by customer",
-						},
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: { type: "string", enum: Object.values(AgentOrderStatus) },
-							description: "Filter by order status",
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of orders to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("ago"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("ago"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Agent orders listed",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -2255,48 +1679,18 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 							description: "Approval recorded",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent order not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
-										"AGENT_ORDER_INVALID_STATE_TRANSITION",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent order not found", [
+							"AGENT_ORDER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							[
+								"AGENT_ORDER_APPROVAL_EXPIRED",
+								"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
+								"AGENT_ORDER_INVALID_STATE_TRANSITION",
+							],
+						),
 					},
 				}),
 			},
@@ -2592,48 +1986,18 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 							description: "Agent order rejected",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent order not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Conflicts with the current state",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										"AGENT_ORDER_INVALID_STATE_TRANSITION",
-										"AGENT_ORDER_REJECTION_NOT_ALLOWED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent order not found", [
+							"AGENT_ORDER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Conflicts with the current state",
+							[
+								"AGENT_ORDER_APPROVAL_EXPIRED",
+								"AGENT_ORDER_INVALID_STATE_TRANSITION",
+								"AGENT_ORDER_REJECTION_NOT_ALLOWED",
+							],
+						),
 					},
 				}),
 			},
@@ -2834,49 +2198,19 @@ export const cancelAgentOrder = (rateLimiter: RateLimiters) =>
 							description: "Agent order canceled",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent order not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The order is not in a cancelable status, its approval expired, or its payment is in progress or complete",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
-										"AGENT_ORDER_INVALID_STATE_TRANSITION",
-										"AGENT_ORDER_PAYMENT_IN_PROGRESS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent order not found", [
+							"AGENT_ORDER_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"The order is not in a cancelable status, its approval expired, or its payment is in progress or complete",
+							[
+								"AGENT_ORDER_APPROVAL_EXPIRED",
+								"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+								"AGENT_ORDER_INVALID_STATE_TRANSITION",
+								"AGENT_ORDER_PAYMENT_IN_PROGRESS",
+							],
+						),
 					},
 				}),
 			},
@@ -3079,67 +2413,14 @@ export const listAgentOrderApprovals = (rateLimiter: RateLimiters) =>
 					tags: ["Agents"],
 					description:
 						"List the human approval attestations recorded for an agent order, newest first.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of approvals to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("aga"),
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: publicIdOpenApi("aga"),
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Agent order approvals listed",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description: "Invalid path parameter or query parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Agent order not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_ORDER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Agent order not found", [
+							"AGENT_ORDER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -3186,83 +2467,54 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							description: "Checkout session created",
 							headers: { ...commonHeaders },
 						},
-						"400": {
-							description:
-								"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, a payment method inactive on this server, or an order total not in whole shillings or above the M-PESA limit",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
-											"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
-											"AGENT_ORDER_PROVIDER_MISMATCH",
-											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
-											"INVALID_AMOUNT",
-											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"PAYMENT_METHOD_MISMATCH",
-											"PAYMENT_METHOD_INACTIVE",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": {
-							description:
-								"Request origin not trusted, or the order total is above the policy maximum",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_CURRENCY_NOT_AUTHORIZED",
-										"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
-										"REQUEST_ORIGIN_FORBIDDEN",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Agent order, customer, or payment method not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_IDENTITY_NOT_FOUND",
-										"AGENT_ORDER_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-										"PAYMENT_METHOD_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Agent order not approved, approval expired, payment in progress or already succeeded, or the agent identity or policy is not active",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"AGENT_AUTHORIZATION_POLICY_INACTIVE",
-										"AGENT_IDENTITY_NOT_ACTIVE",
-										"AGENT_ORDER_APPROVAL_EXPIRED",
-										"AGENT_ORDER_INVALID_STATE_TRANSITION",
-										"AGENT_ORDER_NOT_APPROVED",
-										"AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED",
-										"AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED",
-										"AGENT_ORDER_PAYMENT_IN_PROGRESS",
-										"AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, a payment method inactive on this server, or an order total not in whole shillings or above the M-PESA limit",
+							[
+								"AGENT_AUTHORIZATION_POLICY_REQUIRED",
+								"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
+								"AGENT_ORDER_PROVIDER_MISMATCH",
+								"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
+								"INVALID_AMOUNT",
+								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_MISMATCH",
+								"PAYMENT_METHOD_INACTIVE",
+							],
+						),
+						"403": errorResponseOpenApi(
+							403,
+							"Request origin not trusted, or the order total is above the policy maximum",
+							[
+								"AGENT_CURRENCY_NOT_AUTHORIZED",
+								"AGENT_POLICY_MAX_AMOUNT_EXCEEDED",
+								"REQUEST_ORIGIN_FORBIDDEN",
+							],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Agent order, customer, or payment method not found",
+							[
+								"AGENT_IDENTITY_NOT_FOUND",
+								"AGENT_ORDER_NOT_FOUND",
+								"CUSTOMER_NOT_FOUND",
+								"PAYMENT_METHOD_NOT_FOUND",
+							],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"Agent order not approved, approval expired, payment in progress or already succeeded, or the agent identity or policy is not active",
+							[
+								"AGENT_AUTHORIZATION_POLICY_INACTIVE",
+								"AGENT_IDENTITY_NOT_ACTIVE",
+								"AGENT_ORDER_APPROVAL_EXPIRED",
+								"AGENT_ORDER_INVALID_STATE_TRANSITION",
+								"AGENT_ORDER_NOT_APPROVED",
+								"AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED",
+								"AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED",
+								"AGENT_ORDER_PAYMENT_IN_PROGRESS",
+								"AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION",
+							],
+						),
 					},
 				}),
 			},

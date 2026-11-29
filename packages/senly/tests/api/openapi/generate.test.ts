@@ -352,7 +352,7 @@ describe("buildOpenApiDocument", () => {
 							summary: string;
 							description: string;
 							requestBody: unknown;
-							responses: Record<string, unknown>;
+							responses: Record<string, { description: string }>;
 						};
 					};
 				};
@@ -363,7 +363,9 @@ describe("buildOpenApiDocument", () => {
 		expect(emitted?.summary).toBe(source.summary);
 		expect(emitted?.description).toBe(source.description);
 		expect(emitted?.requestBody).toEqual(source.requestBody);
-		expect(emitted?.responses).toEqual(source.responses);
+		for (const [status, { description }] of Object.entries(source.responses)) {
+			expect(emitted?.responses?.[status]).toMatchObject({ description });
+		}
 		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
 	});
 
@@ -520,6 +522,106 @@ describe("buildOpenApiDocument", () => {
 		expect(pluginDocument.tags.map((tag) => tag.name)).toContain(
 			"Demo Widgets",
 		);
+	});
+
+	test("documents each query parameter the endpoint validates", () => {
+		const parameters = pathItem(document, "/products").get?.parameters ?? [];
+
+		expect(
+			parameters.map(({ name, in: location }) => [location, name]),
+		).toEqual([
+			["query", "active"],
+			["query", "limit"],
+			["query", "starting_after"],
+			["query", "ending_before"],
+		]);
+		expect(parameters.find(({ name }) => name === "limit")).toEqual({
+			name: "limit",
+			in: "query",
+			required: false,
+			schema: {
+				type: "integer",
+				exclusiveMinimum: 0,
+				maximum: 100,
+				default: 10,
+			},
+			description: "Number of objects to return.",
+		});
+		expect(
+			parameters.find(({ name }) => name === "starting_after"),
+		).toMatchObject({
+			required: false,
+			schema: {
+				type: "string",
+				pattern: expect.stringMatching(/^\^prod_/),
+				example: "prod_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+			},
+		});
+	});
+
+	test("documents exactly the query fields of every list the router validates", () => {
+		const mismatched = routerEndpoints().flatMap((endpoint) => {
+			const { metadata, query } = endpoint.options;
+			const name = metadata?.senly?.querySchemaName;
+			const schema = name
+				? // SAFETY: route metadata holds the name `getSchemaNameForValue` returned for this query schema.
+					getSchema(VERSION, name as Parameters<typeof getSchema>[1])
+				: query;
+			if (
+				metadata?.hideFromReference === true ||
+				!(schema instanceof z.ZodObject)
+			) {
+				return [];
+			}
+
+			const template = endpoint.path.replace(/:([^/]+)/g, "{$1}");
+			const method = String(endpoint.options.method).toLowerCase();
+			const documented = (
+				pathItem(document, template)[method]?.parameters ?? []
+			)
+				.flatMap((parameter) =>
+					parameter.in === "query" ? [parameter.name] : [],
+				)
+				.sort();
+			const validated = Object.keys(schema.shape).sort();
+			return JSON.stringify(documented) === JSON.stringify(validated)
+				? []
+				: [`${endpoint.options.operationId}: ${documented} != ${validated}`];
+		});
+
+		expect(mismatched).toEqual([]);
+	});
+
+	test("derives the 400 and overlays from the inputs an endpoint validates", () => {
+		const operation = (operationId: string) =>
+			operations.find((row) => row.operation.operationId === operationId)
+				?.operation;
+
+		expect(operation("listDiscountCodes")?.responses?.["400"]).toMatchObject({
+			description: "Invalid path parameter or query parameter",
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							error: {
+								properties: {
+									code: { enum: ["VALIDATION_ERROR", "INVALID_CURSOR"] },
+									param: { type: "string" },
+								},
+							},
+						},
+					},
+				},
+			},
+		});
+		expect(
+			operation("listSubscriptionItems")?.parameters?.find(
+				({ name }) => name === "subscription_id",
+			),
+		).toMatchObject({ in: "query", required: true });
+		expect(
+			operation("createPaymentLink")?.parameters?.map(({ name }) => name),
+		).toContain("Idempotency-Key");
 	});
 
 	test("documents a server-only endpoint and marks it x-senly-server-only", async () => {
@@ -859,6 +961,21 @@ describe("buildOpenApiDocument", () => {
 				if (!error?.properties[field]) missing.push(`${operationId} ${field}`);
 			}
 		}
+
+		expect(missing).toEqual([]);
+	});
+
+	test("documents the shared errors on every operation and 415 on every body", () => {
+		const missing = operations.flatMap(({ operation }) => [
+			...["403", "429", "500", "503"].flatMap((status) =>
+				operation.responses?.[status]
+					? []
+					: [`${operation.operationId} ${status}`],
+			),
+			...(operation.requestBody && !operation.responses?.["415"]
+				? [`${operation.operationId} 415`]
+				: []),
+		]);
 
 		expect(missing).toEqual([]);
 	});

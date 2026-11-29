@@ -26,14 +26,7 @@ import {
 	openapi,
 	type SenlyOpenAPIMediaType,
 } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorSchema } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, runWithClock } from "@/core/context/clock";
@@ -271,14 +264,6 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 					tags: ["Pay"],
 					description:
 						"Retrieve the customer-safe summary for a hosted payment page by its public payment token.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment summary retrieved successfully",
@@ -335,12 +320,8 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"403": originForbiddenResponse,
 						"404": notFoundTokenResponse,
 						"410": unavailableTokenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -385,14 +366,6 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 					tags: ["Pay"],
 					description:
 						"Return the buyer-safe payment methods available for an open or uncollectible invoice along with its authoritative totals and currency.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment options retrieved successfully",
@@ -405,12 +378,8 @@ export const retrievePaymentOptionsByToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"403": originForbiddenResponse,
 						"404": notFoundTokenResponse,
 						"410": unavailableTokenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -474,14 +443,6 @@ export const retrievePaymentAttemptByToken = (rateLimiter: RateLimiters) =>
 					tags: ["Pay"],
 					description:
 						"Return the buyer-safe view of the latest payment attempt for an invoice payment token. Sends an ETag header and answers 304 Not Modified when If-None-Match matches.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Payment attempt view retrieved successfully",
@@ -498,11 +459,7 @@ export const retrievePaymentAttemptByToken = (rateLimiter: RateLimiters) =>
 							description: "Attempt view has not changed since the ETag",
 							headers: { ...commonHeaders },
 						},
-						"403": originForbiddenResponse,
 						"404": notFoundTokenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -559,14 +516,6 @@ export const reportPaymentTransactionByToken = (rateLimiter: RateLimiters) =>
 					tags: ["Pay"],
 					description:
 						"Accept a buyer-supplied transaction reference to trigger verification against a live attempt. Always returns 202 without disclosing whether a transaction matched.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"202": {
 							description: "Transaction report accepted",
@@ -579,15 +528,6 @@ export const reportPaymentTransactionByToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": payLinkErrorResponse("Invalid request body", [
-							"VALIDATION_ERROR",
-							"INVALID_JSON",
-						]),
-						"403": originForbiddenResponse,
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -639,15 +579,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					tags: ["Pay"],
 					description:
 						"Initiate a payment for an open or uncollectible invoice by its public payment token using the chosen payment_method.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-						idempotencyKeyParameter(false),
-					],
+					parameters: [idempotencyKeyParameter(false)],
 					requestBody: payLinkRequestBody,
 					responses: {
 						"202": {
@@ -698,7 +630,6 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							],
 							{ refusal: true },
 						),
-						"403": originForbiddenResponse,
 						"404": payLinkErrorResponse(
 							"No invoice matches this payment token, or the saved payment method was not found",
 							["PAYMENT_LINK_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND"],
@@ -709,15 +640,12 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							{ refusal: true },
 						),
 						"410": unavailableTokenResponse,
-						"415": unsupportedMediaTypeResponse,
 						"422": payLinkErrorResponse(
 							"The amount is above amount_due, off the currency step, below the minimum, or less than amount_due on an invoice that takes only full payments",
 							["INVOICE_PAYMENT_AMOUNT_INVALID"],
 							{ refusal: true },
 						),
 						"429": paymentPromptLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

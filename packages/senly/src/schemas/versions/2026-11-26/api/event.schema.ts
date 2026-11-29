@@ -16,9 +16,19 @@ export const EventRetrieveRequestSchema = z.object({
 
 export const EventListRequestSchema = z
 	.object({
-		type: EventTypeSchema.optional(),
-		object_type: z.string().optional(),
-		object_id: z.string().optional(),
+		type: EventTypeSchema.optional().describe(
+			"Filter by event type (e.g. payment_intent.succeeded, subscription.created)",
+		),
+		object_type: z
+			.string()
+			.optional()
+			.describe(
+				"Filter by the type of object the event relates to (e.g. payment_intent, invoice)",
+			),
+		object_id: z
+			.string()
+			.optional()
+			.describe("Filter by the ID of the object the event relates to"),
 		limit: z.coerce.number().int().positive().max(100).default(10).optional(),
 		starting_after: z.string().optional(),
 		ending_before: z.string().optional(),

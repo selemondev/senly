@@ -5,14 +5,7 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import {
 	deleteReportingValue,
 	type ReportingResource,
@@ -101,33 +94,9 @@ const createReportingEndpointPair = (spec: ReportingEndpointSpec) => {
 					},
 				},
 			},
-			"400": {
-				description: "Invalid path parameter or request body",
-				headers: { ...commonHeaders },
-				content: {
-					"application/json": {
-						schema: errorSchema(
-							"invalid_request_error",
-							["VALIDATION_ERROR", "INVALID_JSON"],
-							{ includeParam: true },
-						),
-					},
-				},
-			},
-			"403": originForbiddenResponse,
-			"404": {
-				description: `${spec.label} not found`,
-				headers: { ...commonHeaders },
-				content: {
-					"application/json": {
-						schema: errorSchema("invalid_request_error", [spec.notFoundCode]),
-					},
-				},
-			},
-			"415": unsupportedMediaTypeResponse,
-			"429": rateLimitResponse,
-			"500": internalErrorResponse,
-			"503": serviceUnavailableResponse,
+			"404": errorResponseOpenApi(404, `${spec.label} not found`, [
+				spec.notFoundCode,
+			]),
 		},
 	});
 	type ReportingEndpointMetadata = {
@@ -151,30 +120,9 @@ const createReportingEndpointPair = (spec: ReportingEndpointSpec) => {
 					},
 				},
 			},
-			"400": {
-				description: "Invalid path parameter",
-				headers: { ...commonHeaders },
-				content: {
-					"application/json": {
-						schema: errorSchema("invalid_request_error", ["VALIDATION_ERROR"], {
-							includeParam: true,
-						}),
-					},
-				},
-			},
-			"403": originForbiddenResponse,
-			"404": {
-				description: `${spec.label} not found`,
-				headers: { ...commonHeaders },
-				content: {
-					"application/json": {
-						schema: errorSchema("invalid_request_error", [spec.notFoundCode]),
-					},
-				},
-			},
-			"429": rateLimitResponse,
-			"500": internalErrorResponse,
-			"503": serviceUnavailableResponse,
+			"404": errorResponseOpenApi(404, `${spec.label} not found`, [
+				spec.notFoundCode,
+			]),
 		},
 	});
 	const deleteMetadata: ReportingEndpointMetadata = { openapi: deleteOpenApi };

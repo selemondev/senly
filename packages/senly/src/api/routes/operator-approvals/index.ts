@@ -1,10 +1,6 @@
 import { ApiError } from "@senly/errors";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -12,13 +8,8 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { openapi } from "@/core/api/utils/openapi";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
+	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
-	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -189,7 +180,6 @@ export const operatorApprovalOpenApiSchema: BetterCallOpenAPISchema = {
 const approvalIdParameter = {
 	name: "id",
 	in: "path" as const,
-	required: true,
 	description: "The operator approval identifier",
 };
 
@@ -209,54 +199,6 @@ export const listOperatorApprovals = (rateLimiter: RateLimiters) =>
 					tags: ["Operator Approvals"],
 					description:
 						"List pending and decided operator approvals, newest first.",
-					parameters: [
-						{
-							name: "status",
-							in: "query",
-							required: false,
-							schema: {
-								type: "string",
-								enum: ["pending", "approved", "canceled"],
-							},
-						},
-						{
-							name: "object_type",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-						},
-						{
-							name: "object_id",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-						},
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "string" },
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "A paginated list of operator approvals",
@@ -279,23 +221,6 @@ export const listOperatorApprovals = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid query parameters",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_CURSOR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -344,21 +269,9 @@ export const retrieveOperatorApproval = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: operatorApprovalOpenApiSchema },
 							},
 						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Operator approval not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"OPERATOR_APPROVAL_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Operator approval not found", [
+							"OPERATOR_APPROVAL_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -417,58 +330,27 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: operatorApprovalOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid actor or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"VALIDATION_ERROR",
-											"OPERATOR_ACTOR_INVALID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Operator approval not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"OPERATOR_APPROVAL_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours or to self-approve a buyer_claim approval, the held receipt resolution can no longer run, or the held refund is no longer waiting for approval",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"OPERATOR_APPROVAL_NOT_PENDING",
-										"OPERATOR_APPROVAL_SELF_TOO_EARLY",
-										"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
-										"PAYMENT_RECEIPT_NOT_REVIEWABLE",
-										"PAYMENT_ATTEMPT_NOT_APPLICABLE",
-										"INVOICE_NOT_OPEN",
-										"INVOICE_PAYMENT_IN_PROGRESS",
-										"REFUND_NOT_AWAITING_APPROVAL",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(400, "Invalid actor or request body", [
+							"OPERATOR_ACTOR_INVALID",
+						]),
+						"404": errorResponseOpenApi(404, "Operator approval not found", [
+							"OPERATOR_APPROVAL_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Approval is no longer pending, the requesting actor tried to self-approve before 24 hours or to self-approve a buyer_claim approval, the held receipt resolution can no longer run, or the held refund is no longer waiting for approval",
+							[
+								"OPERATOR_APPROVAL_NOT_PENDING",
+								"OPERATOR_APPROVAL_SELF_TOO_EARLY",
+								"OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED",
+								"PAYMENT_RECEIPT_NOT_REVIEWABLE",
+								"PAYMENT_ATTEMPT_NOT_APPLICABLE",
+								"INVOICE_NOT_OPEN",
+								"INVOICE_PAYMENT_IN_PROGRESS",
+								"REFUND_NOT_AWAITING_APPROVAL",
+							],
+						),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},
@@ -544,50 +426,16 @@ export const cancelOperatorApproval = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: operatorApprovalOpenApiSchema },
 							},
 						},
-						"400": {
-							description: "Invalid actor or request body",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"INVALID_JSON",
-											"VALIDATION_ERROR",
-											"OPERATOR_ACTOR_INVALID",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Operator approval not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"OPERATOR_APPROVAL_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "Approval is no longer pending",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"OPERATOR_APPROVAL_NOT_PENDING",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
+						"400": errorResponseOpenApi(400, "Invalid actor or request body", [
+							"OPERATOR_ACTOR_INVALID",
+						]),
+						"404": errorResponseOpenApi(404, "Operator approval not found", [
+							"OPERATOR_APPROVAL_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(409, "Approval is no longer pending", [
+							"OPERATOR_APPROVAL_NOT_PENDING",
+						]),
 						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
 					},
 				}),
 			},

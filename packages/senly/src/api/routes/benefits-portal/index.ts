@@ -10,13 +10,7 @@ import {
 	openapi,
 	type SenlyOpenAPIResponse,
 } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import {
 	createPortalSession,
 	requireBenefitPortalSession,
@@ -88,45 +82,19 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 						"hosted `/benefits/:token` portal. Lists every GRANTED benefit with " +
 						"its files (FILE_DOWNLOADS) and masked license keys (LICENSE_KEYS). " +
 						"Raw license keys and storage keys are never included.",
-					parameters: [
-						{
-							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-					],
 					responses: {
 						"200": {
 							description: "Benefit portal summary retrieved",
 							headers: { ...commonHeaders },
 						},
-						"401": {
-							description: "The benefits link expired",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("authentication_error", [
-										"BENEFIT_PORTAL_SESSION_EXPIRED",
-									]),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "The benefits link is invalid or was revoked",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_PORTAL_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"401": errorResponseOpenApi(401, "The benefits link expired", [
+							"BENEFIT_PORTAL_SESSION_EXPIRED",
+						]),
+						"404": errorResponseOpenApi(
+							404,
+							"The benefits link is invalid or was revoked",
+							["BENEFIT_PORTAL_NOT_FOUND"],
+						),
 					},
 				}),
 			},
@@ -285,66 +253,22 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"401": {
-							description: "The benefits link expired",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("authentication_error", [
-										"BENEFIT_PORTAL_SESSION_EXPIRED",
-									]),
-								},
-							},
-						},
-						"403": {
-							description: "The customer is not entitled to this file",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_FILE_FORBIDDEN",
-										"REQUEST_ORIGIN_FORBIDDEN",
-									]),
-								},
-							},
-						},
-						"404": {
-							description: "Benefit file or benefit portal not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_FILE_NOT_FOUND",
-										"BENEFIT_PORTAL_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"501": {
-							description: "File storage not configured",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("api_error", ["STORAGE_NOT_CONFIGURED"]),
-								},
-							},
-						},
-						"503": serviceUnavailableResponse,
+						"401": errorResponseOpenApi(401, "The benefits link expired", [
+							"BENEFIT_PORTAL_SESSION_EXPIRED",
+						]),
+						"403": errorResponseOpenApi(
+							403,
+							"The customer is not entitled to this file",
+							["BENEFIT_FILE_FORBIDDEN", "REQUEST_ORIGIN_FORBIDDEN"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Benefit file or benefit portal not found",
+							["BENEFIT_FILE_NOT_FOUND", "BENEFIT_PORTAL_NOT_FOUND"],
+						),
+						"501": errorResponseOpenApi(501, "File storage not configured", [
+							"STORAGE_NOT_CONFIGURED",
+						]),
 					},
 				}),
 			},
@@ -416,20 +340,9 @@ export const createBenefitPortalSession = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: sessionBody(benefitPortalSessionCreateResponseSchema),
 						},
-						"404": {
-							description: "Customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(404, "Customer not found", [
+							"CUSTOMER_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -460,20 +373,11 @@ export const revokeBenefitPortalSession = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: sessionBody(benefitPortalSessionResponseSchema),
 						},
-						"404": {
-							description: "Benefit portal session not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"BENEFIT_PORTAL_SESSION_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"404": errorResponseOpenApi(
+							404,
+							"Benefit portal session not found",
+							["BENEFIT_PORTAL_SESSION_NOT_FOUND"],
+						),
 					},
 				}),
 			},

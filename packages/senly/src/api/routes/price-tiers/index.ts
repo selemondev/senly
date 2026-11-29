@@ -4,11 +4,7 @@ import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 import * as z from "zod";
 
-import {
-	commonHeaders,
-	endingBeforeDescription,
-	startingAfterDescription,
-} from "@/core/api/constant";
+import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -20,14 +16,7 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	originForbiddenResponse,
-	rateLimitResponse,
-	serviceUnavailableResponse,
-	unsupportedMediaTypeResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -468,57 +457,26 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request or tier configuration",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVALID_PRICING_MODEL",
-											"INVALID_TIER_ORDER",
-											"INVALID_TIER_VALUE",
-											"INVALID_TIERS",
-											"MISSING_INFINITY_TIER",
-											"MULTIPLE_INFINITY_TIERS",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"Price tiers already exist, or a subscription that has not ended uses the price",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-										"TIERS_ALREADY_EXIST",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or tier configuration",
+							[
+								"INVALID_PRICING_MODEL",
+								"INVALID_TIER_ORDER",
+								"INVALID_TIER_VALUE",
+								"INVALID_TIERS",
+								"MISSING_INFINITY_TIER",
+								"MULTIPLE_INFINITY_TIERS",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"Price tiers already exist, or a subscription that has not ended uses the price",
+							["PRICE_HAS_ACTIVE_SUBSCRIPTIONS", "TIERS_ALREADY_EXIST"],
+						),
 					},
 				}),
 			},
@@ -738,55 +696,26 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid request or tier configuration",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_JSON",
-											"INVALID_PRICING_MODEL",
-											"INVALID_TIER_ORDER",
-											"INVALID_TIER_VALUE",
-											"INVALID_TIERS",
-											"MISSING_INFINITY_TIER",
-											"MULTIPLE_INFINITY_TIERS",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "A subscription that has not ended uses the price",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid request or tier configuration",
+							[
+								"INVALID_PRICING_MODEL",
+								"INVALID_TIER_ORDER",
+								"INVALID_TIER_VALUE",
+								"INVALID_TIERS",
+								"MISSING_INFINITY_TIER",
+								"MULTIPLE_INFINITY_TIERS",
+							],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
+						"409": errorResponseOpenApi(
+							409,
+							"A subscription that has not ended uses the price",
+							["PRICE_HAS_ACTIVE_SUBSCRIPTIONS"],
+						),
 					},
 				}),
 			},
@@ -952,34 +881,6 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 					tags: ["Price Tiers"],
 					description:
 						"List the tiers of a TIERED or VOLUME pricing model price in ascending up_to order, with the infinity tier last.",
-					parameters: [
-						{
-							name: "limit",
-							in: "query",
-							required: false,
-							schema: {
-								type: "integer",
-								minimum: 1,
-								maximum: 100,
-								default: 10,
-							},
-							description: "Number of tiers to return (1-100)",
-						},
-						{
-							name: "starting_after",
-							in: "query",
-							required: false,
-							schema: { type: "integer", minimum: 1 },
-							description: startingAfterDescription,
-						},
-						{
-							name: "ending_before",
-							in: "query",
-							required: false,
-							schema: { type: "integer", minimum: 1 },
-							description: endingBeforeDescription,
-						},
-					],
 					responses: {
 						"200": {
 							description: "Price tiers retrieved successfully",
@@ -990,39 +891,14 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description:
-								"Invalid path or query parameter, or the price is not tiered",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										[
-											"VALIDATION_ERROR",
-											"INVALID_CURSOR",
-											"INVALID_PRICING_MODEL",
-										],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path or query parameter, or the price is not tiered",
+							["INVALID_PRICING_MODEL"],
+						),
+						"404": errorResponseOpenApi(404, "Price not found", [
+							"PRICE_NOT_FOUND",
+						]),
 					},
 				}),
 			},
@@ -1101,46 +977,21 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"400": {
-							description: "Invalid path parameter, or the price is not tiered",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema(
-										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_PRICING_MODEL"],
-										{ includeParam: true },
-									),
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Price not found or no tiers exist",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"NO_TIERS_FOUND",
-										"PRICE_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description: "A subscription that has not ended uses the price",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
-									]),
-								},
-							},
-						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
-						"503": serviceUnavailableResponse,
+						"400": errorResponseOpenApi(
+							400,
+							"Invalid path parameter, or the price is not tiered",
+							["INVALID_PRICING_MODEL"],
+						),
+						"404": errorResponseOpenApi(
+							404,
+							"Price not found or no tiers exist",
+							["NO_TIERS_FOUND", "PRICE_NOT_FOUND"],
+						),
+						"409": errorResponseOpenApi(
+							409,
+							"A subscription that has not ended uses the price",
+							["PRICE_HAS_ACTIVE_SUBSCRIPTIONS"],
+						),
 					},
 				}),
 			},

@@ -2,11 +2,7 @@ import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
-import {
-	errorSchema,
-	internalErrorResponse,
-	rateLimitResponse,
-} from "@/core/api/utils/openapi-responses";
+import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { now } from "@/core/context/clock";
 import {
 	buildChurnReport,
@@ -20,44 +16,6 @@ import { reportRequestSchema } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
-
-const reportQueryParameters = [
-	{
-		name: "start",
-		in: "query",
-		required: false,
-		schema: { type: "integer" },
-		description:
-			"Unix time the first period starts. Defaults to 12 months, 12 weeks or 30 days before end.",
-	},
-	{
-		name: "end",
-		in: "query",
-		required: false,
-		schema: { type: "integer" },
-		description: "Unix time the last period ends. Defaults to now.",
-	},
-	{
-		name: "interval",
-		in: "query",
-		required: false,
-		schema: {
-			type: "string",
-			enum: ["day", "week", "month"],
-			default: "month",
-		},
-		description:
-			"Length of each period. A report holds at most 366 periods. A day is 86,400 seconds and a week is 604,800 seconds, counted from start. They do not follow UTC days or Monday weeks, so a report that starts at 10:00 gives day periods from 10:00 to 10:00. A month starts on the day and time of start.",
-	},
-	{
-		name: "currency",
-		in: "query",
-		required: false,
-		schema: { type: "string", pattern: "^[A-Z]{3}$" },
-		description:
-			"Optional 3-letter uppercase ISO currency code to limit rows to a single currency.",
-	},
-];
 
 const reportEndpoint =
 	(input: {
@@ -86,7 +44,6 @@ const reportEndpoint =
 						summary: input.summary,
 						description: input.description,
 						tags: ["Reports"],
-						parameters: reportQueryParameters,
 						responses: {
 							"200": {
 								description: `${input.summary} returned`,
@@ -99,22 +56,11 @@ const reportEndpoint =
 									},
 								},
 							},
-							"400": {
-								description:
-									"start is not earlier than end, or the range holds more than 366 periods",
-								headers: { ...commonHeaders },
-								content: {
-									"application/json": {
-										schema: errorSchema(
-											"invalid_request_error",
-											["VALIDATION_ERROR", "REPORT_RANGE_TOO_LARGE"],
-											{ includeParam: true },
-										),
-									},
-								},
-							},
-							"429": rateLimitResponse,
-							"500": internalErrorResponse,
+							"400": errorResponseOpenApi(
+								400,
+								"start is not earlier than end, or the range holds more than 366 periods",
+								["REPORT_RANGE_TOO_LARGE"],
+							),
 						},
 					}),
 				},
@@ -188,29 +134,17 @@ const reportExportEndpoint =
 						summary: input.summary,
 						description: input.description,
 						tags: ["Reports"],
-						parameters: reportQueryParameters,
 						responses: {
 							"200": {
 								description: "CSV file with one row per period and currency",
 								headers: { ...commonHeaders },
 								content: { "text/csv": { schema: { type: "string" } } },
 							},
-							"400": {
-								description:
-									"start is not earlier than end, or the range holds more than 366 periods",
-								headers: { ...commonHeaders },
-								content: {
-									"application/json": {
-										schema: errorSchema(
-											"invalid_request_error",
-											["VALIDATION_ERROR", "REPORT_RANGE_TOO_LARGE"],
-											{ includeParam: true },
-										),
-									},
-								},
-							},
-							"429": rateLimitResponse,
-							"500": internalErrorResponse,
+							"400": errorResponseOpenApi(
+								400,
+								"start is not earlier than end, or the range holds more than 366 periods",
+								["REPORT_RANGE_TOO_LARGE"],
+							),
 						},
 					}),
 				},

@@ -29,13 +29,21 @@ export const usageRecordRetrieveSchema = z.object({
 
 export const usageRecordListSchema = z
 	.object({
-		subscription_id: SubscriptionIdSchema.optional(),
-		subscription_item_id: SubscriptionItemIdSchema.optional(),
+		subscription_id: SubscriptionIdSchema.optional().describe(
+			"Filter by subscription ID",
+		),
+		subscription_item_id: SubscriptionItemIdSchema.optional().describe(
+			"Filter by subscription item ID",
+		),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: UsageRecordIdSchema.optional(),
 		ending_before: UsageRecordIdSchema.optional(),
-		recorded_at_gte: RecordedAtSchema.optional(),
-		recorded_at_lte: RecordedAtSchema.optional(),
+		recorded_at_gte: RecordedAtSchema.optional().describe(
+			"Only return usage records recorded at or after this Unix timestamp",
+		),
+		recorded_at_lte: RecordedAtSchema.optional().describe(
+			"Only return usage records recorded at or before this Unix timestamp",
+		),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
 		message: "starting_after and ending_before are mutually exclusive",
