@@ -1,4 +1,11 @@
 import {
+	jsxExt,
+	pageFile,
+	reactCheckoutBody,
+	reactCheckoutImports,
+	viteSsrFile,
+} from "./checkout";
+import {
 	addImports,
 	billingFile,
 	importPath,
@@ -55,23 +62,56 @@ export const loader = ({ request }) => billing.handler(request);
 export const action = ({ request }) => billing.handler(request);
 `;
 
-	const entry = `route("${routeDir(ctx.basePath)}/*", "routes/${name}.${ext}")`;
+	const page = `checkout.$token.${jsxExt(ctx)}`;
+	const entries = [
+		`route("${routeDir(ctx.basePath)}/*", "routes/${name}.${ext}")`,
+		`route("checkout/:token", "routes/${page}")`,
+	];
 	const config = `app/routes.${ext}`;
+	const listed = (before: string, entry: string) =>
+		before.includes(entry.slice(entry.indexOf('"routes/')));
 	const routes = {
 		path: config,
 		content: `import { ${ctx.ts ? "type RouteConfig, " : ""}route } from "@react-router/dev/routes";
 
-export default [${entry}]${ctx.ts ? " satisfies RouteConfig" : ""};
+export default [${entries.join(", ")}]${ctx.ts ? " satisfies RouteConfig" : ""};
 `,
 		role: "mount" as const,
 		dependencies: [],
 		done: (before: string) =>
-			before.includes("flatRoutes(") || before.includes(`routes/${name}.`),
+			before.includes("flatRoutes(") ||
+			entries.every((entry) => listed(before, entry)),
 		patch: (before: string) => {
-			const listed = prependToArray(before, /export default \[/, entry);
-			return listed === null ? null : importRoute(listed);
+			let next: string | null = before;
+			for (const entry of [...entries].reverse()) {
+				if (next === null || listed(next, entry)) continue;
+				next = prependToArray(next, /export default \[/, entry);
+			}
+			return next === null ? null : importRoute(next);
 		},
-		manual: `Add ${entry} to the route list in ${config}.`,
+		manual: `Add ${entries.join(" and ")} to the route list in ${config}.`,
 	};
-	return { files: [billing, mountFile(route, content), routes] };
+	const checkout = pageFile(
+		`app/routes/${page}`,
+		`${reactCheckoutImports(ctx).join("\n")}
+${ctx.ts ? 'import type { Route } from "./+types/checkout.$token";\n' : ""}
+export const meta${ctx.ts ? ": Route.MetaFunction" : ""} = () => [
+  { name: "referrer", content: "no-referrer" },
+];
+
+export default function CheckoutRoute(${ctx.ts ? "{ params }: Route.ComponentProps" : "{ params }"}) {
+  const { token } = params;
+${reactCheckoutBody(ctx)}}
+`,
+		"@senly/react",
+	);
+	return {
+		files: [
+			billing,
+			mountFile(route, content),
+			routes,
+			checkout,
+			viteSsrFile(ctx),
+		],
+	};
 };

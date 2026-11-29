@@ -67,7 +67,17 @@ describe("Checkout server render (Vue)", () => {
 	it("forwards nonce to every AnimatedNumber style tag and emits no inline styles on checkout elements", async () => {
 		const client = createCheckoutClient({
 			transport,
-			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+			initialPaymentOptions: {
+				currency: "KES",
+				options: OPTIONS,
+				totals: {
+					currency: "KES",
+					subtotal: 150_000,
+					discount: 0,
+					tax: 0,
+					total: 150_000,
+				},
+			},
 		});
 		const markup = await renderToString(
 			createSSRApp({
@@ -75,13 +85,6 @@ describe("Checkout server render (Vue)", () => {
 					h(Checkout, {
 						merchant: { name: "Senly Hono" },
 						product: { name: "Pro" },
-						price: 1500,
-						total: 1500,
-						format: {
-							style: "currency",
-							currency: "KES",
-							maximumFractionDigits: 0,
-						},
 						locales: "en-KE",
 						nonce: "checkout-csp-nonce",
 						client,

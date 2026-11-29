@@ -149,15 +149,7 @@ const wallets = [
 ];
 
 export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
-	<Checkout
-		client={client}
-		merchant={{ name: "Acme" }}
-		product={{ name: "Acme Pro" }}
-		price={1150}
-		total={1150}
-		format={{ style: "currency", currency: "USD" }}
-		wallets={wallets}
-	/>
+	<Checkout client={client} merchant={{ name: "Acme" }} wallets={wallets} />
 );
 ```
 

@@ -12,6 +12,7 @@ export type {
 	CheckoutPayResult,
 	CheckoutPaymentOption,
 	CheckoutPaymentSelection,
+	CheckoutLineItemImages,
 	CheckoutSessionLineItemSummary,
 	CheckoutSessionTotals,
 	CheckoutTokenKind,

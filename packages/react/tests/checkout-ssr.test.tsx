@@ -1,11 +1,12 @@
 // @vitest-environment node
 import {
 	type CheckoutPaymentOption,
+	type CheckoutSessionTotals,
 	type CheckoutTransport,
 	createCheckoutClient,
 } from "@senly/billing-core";
 import { renderToString } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Checkout } from "../src/components/checkout";
 
@@ -24,6 +25,23 @@ const transport: CheckoutTransport = {
 	pay: async () => ({ nextAction: { type: "approve_on_phone" } }),
 	attempt: async () => null,
 	reportTransaction: async () => {},
+};
+
+const TOTALS: CheckoutSessionTotals = {
+	currency: "KES",
+	subtotal: 150_000,
+	discount: 0,
+	tax: 0,
+	total: 150_000,
+	lineItems: [
+		{
+			priceId: "price_pro",
+			description: "Field guide",
+			quantity: 1,
+			unitAmount: 150_000,
+			amount: 150_000,
+		},
+	],
 };
 
 function render(initial: boolean): string {
@@ -63,19 +81,15 @@ describe("Checkout server render (React)", () => {
 	it("forwards nonce to every AnimatedNumber style tag and emits no inline styles on checkout elements", () => {
 		const client = createCheckoutClient({
 			transport,
-			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+			initialPaymentOptions: {
+				currency: "KES",
+				options: OPTIONS,
+				totals: TOTALS,
+			},
 		});
 		const markup = renderToString(
 			<Checkout
 				merchant={{ name: "Senly Hono" }}
-				product={{ name: "Pro" }}
-				price={1500}
-				total={1500}
-				format={{
-					style: "currency",
-					currency: "KES",
-					maximumFractionDigits: 0,
-				}}
 				locales="en-KE"
 				nonce="checkout-csp-nonce"
 				client={client}
@@ -115,5 +129,63 @@ describe("Checkout server render (React)", () => {
 		expect(markup).not.toContain('data-status="succeeded"');
 		expect(markup).not.toContain("senly-checkout__success");
 		expect(markup).not.toContain("Payment successful");
+	});
+
+	it("shows a loading state, never the host's price, until the server sends totals", () => {
+		const markup = render(false);
+		expect(markup).toContain("Loading the order total.");
+		expect(markup).toContain('aria-busy="true"');
+		expect(markup).not.toContain("KES 1,500");
+		expect(markup).not.toContain("senly-checkout__price-value");
+	});
+
+	it("shows only the server's totals and adds host images by price id", () => {
+		const client = createCheckoutClient({
+			transport,
+			initialPaymentOptions: {
+				currency: "KES",
+				options: OPTIONS,
+				totals: TOTALS,
+			},
+		});
+		const markup = renderToString(
+			<Checkout
+				client={client}
+				price="KES 9,999"
+				total="KES 9,999"
+				lineItemImages={{ price_pro: <img alt="Pro art" src="/pro.png" /> }}
+				discount={{ code: "LAUNCH20", amount: "KES 777" }}
+			/>,
+		);
+		client.destroy();
+
+		expect(markup).toContain("Field guide");
+		expect(markup).toContain('alt="Pro art"');
+		expect(markup).not.toContain("KES 9,999");
+		expect(markup).toContain("LAUNCH20");
+		expect(markup).not.toContain("KES 777");
+		expect(markup).not.toContain("Loading the order total.");
+		expect(markup).not.toContain("senly-checkout__merchant");
+	});
+
+	it("says the total is unavailable when options load without totals", async () => {
+		const client = createCheckoutClient({
+			transport: {
+				...transport,
+				paymentOptions: async () => {
+					throw new Error("offline");
+				},
+			},
+		});
+		await vi.waitFor(() =>
+			expect(client.getSnapshot().options.status).toBe("error"),
+		);
+		const markup = renderToString(
+			<Checkout client={client} price="KES 1,500" total="KES 1,500" />,
+		);
+		client.destroy();
+
+		expect(markup).toContain("The order total is not available right now.");
+		expect(markup).not.toContain("KES 1,500");
 	});
 });

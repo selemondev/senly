@@ -2,6 +2,7 @@ import {
 	createCheckoutClient,
 	type CheckoutClient,
 	type CheckoutPaymentOption,
+	type CheckoutSessionTotals,
 	type CheckoutTransport,
 	type MobileMoneyAttemptView,
 	type StablecoinAttemptStage,
@@ -161,7 +162,52 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 	});
 }
 
-export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
+const DEMO_PRICES = {
+	KES: { plan: 250_000, seats: 100_000, discount: 70_000 },
+	USD: { plan: 1_925, seats: 770, discount: 539 },
+} as const;
+
+export type DemoCurrency = keyof typeof DEMO_PRICES;
+
+export const DEMO_PLAN_PRICE = "price_acme_pro";
+export const DEMO_SEAT_PRICE = "price_extra_seat";
+
+function demoTotals(
+	currency: DemoCurrency,
+	discounted: boolean,
+): CheckoutSessionTotals {
+	const prices = DEMO_PRICES[currency];
+	const subtotal = prices.plan + prices.seats;
+	const discount = discounted ? prices.discount : 0;
+	return {
+		currency,
+		subtotal,
+		discount,
+		tax: 0,
+		total: subtotal - discount,
+		lineItems: [
+			{
+				priceId: DEMO_PLAN_PRICE,
+				description: "Acme Pro",
+				quantity: 1,
+				unitAmount: prices.plan,
+				amount: prices.plan,
+			},
+			{
+				priceId: DEMO_SEAT_PRICE,
+				description: "Extra seat",
+				quantity: 2,
+				unitAmount: prices.seats / 2,
+				amount: prices.seats,
+			},
+		],
+	};
+}
+
+export function createDemoCheckout(input: {
+	currency: DemoCurrency;
+	discounted: boolean;
+}): {
 	client: CheckoutClient;
 	wallets: readonly StablecoinFamilyClient[];
 } {
@@ -170,7 +216,7 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 		null;
 	let sentAt: number | null = null;
 	let manualTimer: number | undefined;
-	let currency = "KES";
+	let currency: DemoCurrency = input.currency;
 
 	function markSent(txId: string) {
 		if (!attempt || sentAt !== null) return;
@@ -190,10 +236,15 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 
 	const transport: CheckoutTransport = {
 		async paymentOptions() {
-			return { currency, options: OPTIONS };
+			return {
+				currency,
+				options: OPTIONS,
+				totals: demoTotals(currency, input.discounted),
+			};
 		},
 		async switchCurrency(next) {
-			currency = next;
+			currency = next === "USD" ? "USD" : "KES";
+			return demoTotals(currency, input.discounted);
 		},
 		async pay({ selection }) {
 			if ("id" in selection || selection.type === "mobile_money") {
@@ -213,7 +264,8 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 			}
 			const solana = selection.network === SOLANA_NETWORK.id;
 			const now = Date.now();
-			const amount = String(getAmountCents() * 10_000 + RESERVATION);
+			const usdCents = demoTotals("USD", input.discounted).total;
+			const amount = String(usdCents * 10_000 + RESERVATION);
 			sentAt = null;
 			mobileMoney = null;
 			clearTimeout(manualTimer);
@@ -337,7 +389,11 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 	return {
 		client: createCheckoutClient({
 			transport,
-			initialPaymentOptions: { currency, options: OPTIONS },
+			initialPaymentOptions: {
+				currency,
+				options: OPTIONS,
+				totals: demoTotals(currency, input.discounted),
+			},
 		}),
 		wallets: [
 			{ family: "evm", connector: evm },

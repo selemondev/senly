@@ -289,7 +289,7 @@ describe("init", () => {
 
 		expect(result.code).toBe(0);
 		expect(document(result).install).toEqual({
-			command: `npm install ${PACKAGES}`,
+			command: `npm install ${PACKAGES} @senly/react`,
 			ran: false,
 		});
 	});
@@ -516,7 +516,7 @@ describe("init", () => {
 
 		const result = await run("--yes", "--no-install", "--json");
 		expect(commands(result)).toEqual([
-			"pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+			"pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg @senly/react",
 			"pnpm dlx @senly/cli migrate",
 			"pnpm dlx @senly/cli agents",
 		]);

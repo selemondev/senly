@@ -25,7 +25,10 @@ const filled = {
 	defaultPhoneNumber: " 0712 345 678 ",
 };
 
-type Props = InstanceType<typeof Checkout>["$props"];
+type Props = Extract<
+	InstanceType<typeof Checkout>["$props"],
+	{ client?: undefined }
+>;
 
 function render(props: Partial<Props> = {}) {
 	return mount(Checkout, {

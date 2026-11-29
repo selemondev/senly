@@ -149,6 +149,7 @@ bunx @senly/cli init
 
 - **A billing file** that creates your Senly instance with the database and Redis client you picked, reading `DATABASE_URL` and your Redis keys.
 - **A route** that mounts every billing endpoint at `/api/billing`. For server frameworks, `init` adds the mount to your existing app entry when it can.
+- **A checkout page** at `/checkout/<token>`, the route a checkout session's `url` points to, for Next.js, React Router, Remix, TanStack Start, Waku, Nuxt and SvelteKit. The page loads the session by its token with `createCheckoutClient` and renders [`Checkout`](/docs/ui#checkout) with the server's totals. For Vite-based React frameworks, `init` also adds `@senly/react` and `@senly/ui` to `ssr.noExternal` in `vite.config`. In Nuxt, it swaps `<NuxtWelcome />` in `app.vue` for `<NuxtPage />`.
 - **`.env` keys** for the database, Redis, a freshly generated webhook secret and `SENLY_URL`, the address of the framework's dev server (for example `http://localhost:5173` for SvelteKit). Each payment provider gets a commented-out block of its keys, with sandbox defaults where they exist. Keys already set are never touched. The preview shows each value as `•••`.
 - **`.env.example`** with the same key names and no values.
 - **`.gitignore` lines** `.env*`, `!.env.example` and `.env.keys*`, plus `.senly/`.
