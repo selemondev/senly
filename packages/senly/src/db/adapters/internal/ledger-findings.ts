@@ -41,7 +41,7 @@ export const createLedgerFindingMethods = (
 	const cursorPage = createCursorPager(deps.ops);
 
 	return {
-		recordLedgerFindings: async (findings, { at, unchecked }) => {
+		recordLedgerFindings: async (findings, { at }) => {
 			const current = new Map(findings.map((f) => [f.finding_key, f]));
 			const open = new Map(
 				(
@@ -116,9 +116,7 @@ export const createLedgerFindingMethods = (
 
 			let resolved = 0;
 			for (const row of open.values()) {
-				if (current.has(row.finding_key) || unchecked.includes(row.invariant)) {
-					continue;
-				}
+				if (current.has(row.finding_key)) continue;
 				await update("ledger_findings", [{ field: "id", value: row.id }], {
 					resolved_at: at,
 				});

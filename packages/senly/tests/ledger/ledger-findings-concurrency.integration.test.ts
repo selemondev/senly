@@ -34,10 +34,7 @@ describe
 
 	const run = (findings: LedgerFindingInput[]) =>
 		runWithTransaction(db.adapter, () =>
-			db.internal.recordLedgerFindings(findings, {
-				at: new Date(),
-				unchecked: [],
-			}),
+			db.internal.recordLedgerFindings(findings, { at: new Date() }),
 		);
 
 	it("two runs at once leave one row per finding and report it detected once", async () => {

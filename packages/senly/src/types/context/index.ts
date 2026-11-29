@@ -2967,7 +2967,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 
 	recordLedgerFindings(
 		findings: LedgerFindingInput[],
-		options: { at: Date; unchecked: readonly string[] },
+		options: { at: Date },
 	): Promise<{ detected: LedgerFindingResponse[]; resolved: number }>;
 	listLedgerFindings(
 		limit?: number,
