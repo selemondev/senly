@@ -54,7 +54,7 @@ registerSchemaModule(CURRENT_SCHEMA_MODULE);
 export const getSchema = <T extends RegisteredSchemaName>(
 	version: ApiVersion,
 	schemaName: T,
-) => {
+): RegisteredSchemaModule[T] => {
 	if (!isValidVersion(version)) {
 		throw new SenlyError(
 			`Invalid API version: ${version}. Available versions: ${Object.keys(API_VERSIONS).join(", ")}`,
@@ -169,7 +169,7 @@ const getOpenApiResponseTarget = (
 export const resolveResponseSchemaForVersion = (
 	version: ApiVersion,
 	options: EndpointOptions,
-) => {
+): RegisteredSchemaModule[RegisteredSchemaName] | null => {
 	const target = getOpenApiResponseTarget(options);
 	if (!target) {
 		return null;
