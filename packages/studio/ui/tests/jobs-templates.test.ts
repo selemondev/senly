@@ -61,7 +61,7 @@ const DISPATCHING_QUEUES = {
 	payment: "PaymentJobData",
 	invoice: "InvoiceJobData",
 	subscription: "SubscriptionJobData",
-	email: "EmailJobVariant",
+	email: "EmailJobData",
 	testClock: "TestClockJobData",
 } as const;
 
