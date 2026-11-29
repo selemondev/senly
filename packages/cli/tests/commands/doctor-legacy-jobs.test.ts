@@ -32,7 +32,7 @@ const makeProject = async (redisUrl: string): Promise<string> => {
 	await writeFile(
 		join(dir, ".env"),
 		[
-			"SENLY_WEBHOOK_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+			"SENLY_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
 			`REDIS_URL=${redisUrl}`,
 			"",
 		].join("\n"),
@@ -109,7 +109,7 @@ describe("senly doctor legacy queue job check", () => {
 		await writeFile(
 			join(dir, ".env"),
 			[
-				"SENLY_WEBHOOK_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+				"SENLY_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
 				"REDIS_URL=rediss://default:test-token@example.upstash.io:6379",
 				"UPSTASH_REDIS_REST_URL=https://example.upstash.io",
 				"UPSTASH_REDIS_REST_TOKEN=test-token",
@@ -189,7 +189,7 @@ describe("senly doctor legacy queue job check", () => {
 		await writeFile(
 			join(dir, ".env"),
 			[
-				"SENLY_WEBHOOK_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+				"SENLY_SECRET=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
 				"REDIS_URL=rediss://default:test-token@example.upstash.io:6379",
 				"UPSTASH_REDIS_REST_URL=https://example.upstash.io",
 				"UPSTASH_REDIS_REST_TOKEN=test-token",

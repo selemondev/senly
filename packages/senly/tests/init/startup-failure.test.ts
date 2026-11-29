@@ -30,7 +30,7 @@ const request = () =>
 describe("requests after Senly failed to start", () => {
 	beforeEach(() => {
 		vi.stubEnv(
-			"SENLY_WEBHOOK_SECRET",
+			"SENLY_SECRET",
 			"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 		);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");

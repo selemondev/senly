@@ -50,6 +50,9 @@ import {
 	webhookEndpointUpdateRequestSchema,
 } from "@/core/schemas";
 import {
+	generateWebhookSecret,
+	sealWebhookSecret,
+	signsWithInstanceKey,
 	WebhookSecretUnreadableError,
 	webhookSecretOpens,
 } from "@/core/security/webhook-signing";
@@ -58,9 +61,7 @@ import type { RateLimiters } from "@/core/types/redis";
 import { assertWebhookApiVersion } from "@/core/utils/webhook-api-version";
 import { assertWebhookEventTypes } from "@/core/utils/webhook-event-types";
 import {
-	generateWebhookSecret,
 	isValidWebhookSecret,
-	sealWebhookSecret,
 	webhookEndpointSecretResponse,
 } from "@/core/webhooks/endpoint-secrets";
 
@@ -79,7 +80,6 @@ const webhookEndpointExample = {
 	event_shape: "snapshot",
 	api_version: "2026-11-26",
 	metadata: {},
-	shared_secret: true,
 	previous_secret_expires_at: null,
 	disabled_reason: null,
 	disabled_at: null,
@@ -94,7 +94,6 @@ const webhookEndpointExample = {
 const webhookEndpointSecretExample = {
 	object: "webhook_endpoint_secret",
 	endpoint_id: "we_01923f3a-7c2e-7000-8000-000000000070",
-	shared: false,
 	secret: "whsec_Q2hhbmdlVGhpc09uZVRoZVJlY2VpdmVyU2lkZQ==",
 	previous_secret_expires_at: 1756376400,
 };
@@ -117,11 +116,6 @@ const webhookEndpointOpenApiProperties = {
 	metadata: {
 		type: "object",
 		additionalProperties: { type: "string" },
-	},
-	shared_secret: {
-		type: "boolean",
-		description:
-			"True when the endpoint signs with SENLY_WEBHOOK_SECRET, false when it has its own secret",
 	},
 	previous_secret_expires_at: {
 		type: "integer",
@@ -171,7 +165,6 @@ const webhookEndpointOpenApiRequired = [
 	"event_shape",
 	"api_version",
 	"metadata",
-	"shared_secret",
 	"previous_secret_expires_at",
 	"disabled_reason",
 	"disabled_at",
@@ -193,15 +186,9 @@ const webhookEndpointSecretOpenApiSchema = {
 	properties: {
 		object: { type: "string", enum: ["webhook_endpoint_secret"] },
 		endpoint_id: publicIdOpenApi("we"),
-		shared: {
-			type: "boolean",
-			description: "True when the endpoint signs with SENLY_WEBHOOK_SECRET",
-		},
 		secret: {
 			type: "string",
-			nullable: true,
-			description:
-				"The endpoint's own whsec_ signing secret; null when the endpoint signs with SENLY_WEBHOOK_SECRET",
+			description: "The endpoint's whsec_ signing secret",
 		},
 		previous_secret_expires_at: {
 			type: "integer",
@@ -210,21 +197,21 @@ const webhookEndpointSecretOpenApiSchema = {
 				"Unix timestamp until which deliveries also carry a signature from the previous secret",
 		},
 	},
-	required: [
-		"object",
-		"endpoint_id",
-		"shared",
-		"secret",
-		"previous_secret_expires_at",
-	],
+	required: ["object", "endpoint_id", "secret", "previous_secret_expires_at"],
 };
 
 const HOUR_MS = 60 * 60 * 1000;
 
-const importedWebhookSecret = (secret: string): string => {
-	if (!isValidWebhookSecret(secret)) {
+const importedWebhookSecret = (
+	secret: string,
+	instanceSecret: string,
+): string => {
+	if (
+		!isValidWebhookSecret(secret) ||
+		signsWithInstanceKey(secret, instanceSecret)
+	) {
 		throw new ApiError(
-			"The webhook secret must be whsec_ followed by base64 of 24 to 64 bytes",
+			"The webhook secret must be whsec_ followed by base64 of 24 to 64 bytes and must not be the instance secret",
 			"INVALID_WEBHOOK_SECRET",
 			400,
 		);
@@ -233,12 +220,8 @@ const importedWebhookSecret = (secret: string): string => {
 };
 
 const secretAttributes = (
-	signing: Pick<
-		WebhookEndpointSigningState,
-		"secret_sealed" | "previous_secret_expires_at"
-	>,
+	signing: Pick<WebhookEndpointSigningState, "previous_secret_expires_at">,
 ) => ({
-	shared_secret: signing.secret_sealed === null,
 	previous_secret_expires_at: toUnix(signing.previous_secret_expires_at),
 });
 
@@ -264,7 +247,7 @@ const endpointSecretResponse = (
 	} catch (error) {
 		if (!(error instanceof WebhookSecretUnreadableError)) throw error;
 		throw new ApiError(
-			`Webhook endpoint ${addPrefix("webhook_endpoints", signing.id)} has a secret that does not open with the current SENLY_WEBHOOK_SECRET; rotate the secret to replace it`,
+			`Webhook endpoint ${addPrefix("webhook_endpoints", signing.id)} has a secret that does not open with the current SENLY_SECRET; rotate the secret to replace it`,
 			"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
 			409,
 		);
@@ -291,7 +274,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						"The URL must use HTTPS and a public host: localhost, .local names and private or reserved IP addresses are refused. " +
 						"Event types are exact names; wildcards such as 'invoice.*' are refused. You must specify at least one event type to listen for. " +
 						"Outbound webhook signatures follow the Standard Webhooks format. " +
-						"Every new endpoint signs with a secret of its own, returned once in the response: generated when secret is omitted or 'generate', or the imported whsec_ value. Endpoints created earlier without one keep signing with SENLY_WEBHOOK_SECRET until rotated.",
+						"Every endpoint signs with a secret of its own, returned once in the response: generated when secret is omitted or 'generate', or the imported whsec_ value.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -375,7 +358,6 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									},
 									example: {
 										...webhookEndpointExample,
-										shared_secret: false,
 										secret: webhookEndpointSecretExample.secret,
 									},
 								},
@@ -439,7 +421,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				const ownSecret =
 					secret === undefined || secret === "generate"
 						? generateWebhookSecret()
-						: importedWebhookSecret(secret);
+						: importedWebhookSecret(secret, ctx.context.secret);
 
 				const existingByUrl =
 					await ctx.context.internalAdapter.findWebhookEndpointByUrl(url);
@@ -529,7 +511,7 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					description:
 						"Retrieve a webhook endpoint by its ID. Returns the full webhook endpoint " +
 						"object including enabled events, active status, and metadata. " +
-						"shared_secret shows whether the endpoint signs with SENLY_WEBHOOK_SECRET or its own secret; the response never contains a secret.",
+						"The response never contains a secret.",
 					responses: {
 						"200": {
 							description: "Webhook endpoint retrieved successfully",
@@ -602,8 +584,7 @@ export const retrieveWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a webhook endpoint secret",
 					tags: ["Webhooks"],
 					description:
-						"Retrieve the whsec_ signing secret of a webhook endpoint that has its own secret. " +
-						"An endpoint that signs with SENLY_WEBHOOK_SECRET returns 409 WEBHOOK_ENDPOINT_SECRET_SHARED; the instance secret is never returned.",
+						"Retrieve the whsec_ signing secret of a webhook endpoint.",
 					responses: {
 						"200": {
 							description: "Webhook endpoint secret retrieved successfully",
@@ -642,12 +623,11 @@ export const retrieveWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The endpoint signs with SENLY_WEBHOOK_SECRET, or its secret does not open with the current SENLY_WEBHOOK_SECRET",
+								"The endpoint's secret does not open with the current SENLY_SECRET",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"WEBHOOK_ENDPOINT_SECRET_SHARED",
 										"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
 									]),
 								},
@@ -666,13 +646,6 @@ export const retrieveWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 			const signing =
 				await ctx.context.internalAdapter.findWebhookEndpointSigningState(id);
 			if (!signing) throw webhookEndpointNotFound(id);
-			if (signing.secret_sealed === null) {
-				throw new ApiError(
-					`Webhook endpoint ${id} signs with SENLY_WEBHOOK_SECRET and has no secret of its own`,
-					"WEBHOOK_ENDPOINT_SECRET_SHARED",
-					409,
-				);
-			}
 
 			return ctx.json(
 				endpointSecretResponse(signing, ctx.context.secret, realClock.now()),
@@ -697,12 +670,10 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 					summary: "Rotate a webhook endpoint secret",
 					tags: ["Webhooks"],
 					description:
-						"Move a webhook endpoint to a new signing secret. Without secret or shared, Senly generates a new whsec_ secret; " +
-						"secret imports a whsec_ secret; shared set to true moves the endpoint to SENLY_WEBHOOK_SECRET. " +
+						"Move a webhook endpoint to a new signing secret. Without secret, Senly generates a new whsec_ secret; secret imports a whsec_ secret. " +
 						"For expires_in_hours after the rotation, deliveries carry a second signature from the previous secret; 0 drops the previous secret at once. " +
-						"A previous secret that does not open with the current SENLY_WEBHOOK_SECRET is dropped at once. " +
+						"A previous secret that does not open with the current SENLY_SECRET is dropped at once. " +
 						"A second rotation inside that window drops the older previous secret. " +
-						"shared set to true on an endpoint that already signs with SENLY_WEBHOOK_SECRET changes nothing, except that a previous secret that does not open with the current SENLY_WEBHOOK_SECRET is dropped. " +
 						"Accepts an Idempotency-Key header.",
 					parameters: [
 						{
@@ -731,13 +702,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 										secret: {
 											type: "string",
 											description:
-												"A whsec_ secret to import: whsec_ followed by base64 of 24 to 64 bytes. Cannot be combined with shared.",
-										},
-										shared: {
-											type: "boolean",
-											enum: [true],
-											description:
-												"Set to true to sign with SENLY_WEBHOOK_SECRET. Cannot be combined with secret.",
+												"A whsec_ secret to import: whsec_ followed by base64 of 24 to 64 bytes.",
 										},
 									},
 								},
@@ -788,7 +753,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The stored secret does not open with the current SENLY_WEBHOOK_SECRET, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"The stored secret does not open with the current SENLY_SECRET, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -822,7 +787,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { id } = ctx.params;
-			const { expires_in_hours, secret, shared } = ctx.body;
+			const { expires_in_hours, secret } = ctx.body;
 			const instanceSecret = ctx.context.secret;
 			const idempotencyKey = readIdempotencyKey(ctx);
 			let idempotencyRecordId: string | null = null;
@@ -837,7 +802,6 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 							id,
 							expires_in_hours,
 							secret: secret ?? null,
-							shared: shared ?? null,
 						}),
 					});
 					if (idempotency.kind === "replay") {
@@ -861,44 +825,12 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 					await ctx.context.internalAdapter.findWebhookEndpointSigningState(id);
 				if (!current) throw webhookEndpointNotFound(id);
 
-				const previousUnreadable = (
-					state: Pick<WebhookEndpointSigningState, "previous_secret_sealed">,
-				): boolean =>
-					state.previous_secret_sealed !== null &&
-					!webhookSecretOpens(state.previous_secret_sealed, instanceSecret);
-
-				if (
-					shared === true &&
-					current.secret_sealed === null &&
-					!previousUnreadable(current)
-				) {
-					const unchanged = endpointSecretResponse(
-						current,
-						instanceSecret,
-						now,
-					);
-					if (idempotencyRecordId) {
-						await completeIdempotencyRecord(ctx.context, {
-							recordId: idempotencyRecordId,
-							lockToken: idempotencyLockToken!,
-							responseBody: { ...unchanged, secret: null },
-							responseStatus: 200,
-						});
-						idempotencyRecordId = null;
-						idempotencyLockToken = null;
-					}
-					return ctx.json(unchanged, { status: 200 });
-				}
-
-				const nextSecretSealed =
-					shared === true
-						? null
-						: sealWebhookSecret(
-								secret === undefined
-									? generateWebhookSecret()
-									: importedWebhookSecret(secret),
-								instanceSecret,
-							);
+				const nextSecretSealed = sealWebhookSecret(
+					secret === undefined
+						? generateWebhookSecret()
+						: importedWebhookSecret(secret, instanceSecret),
+					instanceSecret,
+				);
 				const previousSecretExpiresAt =
 					expires_in_hours > 0
 						? new Date(now.getTime() + expires_in_hours * HOUR_MS)
@@ -915,31 +847,9 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 									id,
 									(locked) => {
 										previousAttributes = secretAttributes(locked);
-										if (
-											nextSecretSealed === null &&
-											locked.secret_sealed === null
-										) {
-											return previousUnreadable(locked)
-												? {
-														secret_sealed: null,
-														previous_secret_sealed: null,
-														previous_secret_expires_at: null,
-													}
-												: {
-														secret_sealed: null,
-														previous_secret_sealed:
-															locked.previous_secret_sealed,
-														previous_secret_expires_at:
-															locked.previous_secret_expires_at,
-													};
-										}
 										const keepPrevious =
 											previousSecretExpiresAt !== null &&
-											(locked.secret_sealed === null ||
-												webhookSecretOpens(
-													locked.secret_sealed,
-													instanceSecret,
-												));
+											webhookSecretOpens(locked.secret_sealed, instanceSecret);
 										return {
 											secret_sealed: nextSecretSealed,
 											previous_secret_sealed: keepPrevious

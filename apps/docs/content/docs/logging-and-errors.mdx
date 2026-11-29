@@ -161,13 +161,12 @@ Payment and refund errors use lower-case codes, such as `insufficient_funds`, an
 
 Webhook endpoints and deliveries add these codes:
 
-| Code                                 | Status | Meaning                                                                          | Fix                                                                                                                                      |
-| ------------------------------------ | ------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `WEBHOOK_ENDPOINT_SECRET_SHARED`     | 409    | The endpoint signs with `SENLY_WEBHOOK_SECRET` and has no secret of its own.     | Generate an endpoint secret with `POST /webhook-endpoints/:id/rotate_secret`; the endpoint signs with `SENLY_WEBHOOK_SECRET` until then. |
-| `WEBHOOK_ENDPOINT_SECRET_UNREADABLE` | 409    | The endpoint's own secret does not open with the current `SENLY_WEBHOOK_SECRET`. | Replace the secret with `POST /webhook-endpoints/:id/rotate_secret`, or send `shared: true` to sign with `SENLY_WEBHOOK_SECRET`.         |
-| `INVALID_WEBHOOK_SECRET`             | 400    | `secret` is not `whsec_` plus base64 of 24 to 64 bytes.                          | Send a secret of that form or no `secret` field; on create, no field and `secret: "generate"` both generate one.                         |
-| `WEBHOOK_ENDPOINT_DISABLED`          | 409    | A replay names a delivery whose endpoint is disabled.                            | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.                                   |
-| `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days.    | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                                                      |
+| Code                                 | Status | Meaning                                                                       | Fix                                                                                                              |
+| ------------------------------------ | ------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_ENDPOINT_SECRET_UNREADABLE` | 409    | The endpoint's own secret does not open with the current `SENLY_SECRET`.      | Replace the secret with `POST /webhook-endpoints/:id/rotate_secret`.                                             |
+| `INVALID_WEBHOOK_SECRET`             | 400    | `secret` is not `whsec_` plus base64 of 24 to 64 bytes.                       | Send a secret of that form or no `secret` field; on create, no field and `secret: "generate"` both generate one. |
+| `WEBHOOK_ENDPOINT_DISABLED`          | 409    | A replay names a delivery whose endpoint is disabled.                         | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.           |
+| `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days. | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                              |
 
 Paid x402 routes add these codes. See [x402 paid routes](/docs/x402).
 
@@ -376,7 +375,7 @@ The billing instance writes these records through the same drains as `billing.lo
 | Action                      | Level   | Written when                                                                                                                  |
 | --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `webhook.endpoint_disabled` | `error` | A `410` response or the failure rule disables a webhook endpoint.                                                             |
-| `webhook.secret_unreadable` | `error` | An endpoint's own signing secret no longer opens after `SENLY_WEBHOOK_SECRET` changed.                                        |
+| `webhook.secret_unreadable` | `error` | An endpoint's own signing secret no longer opens after `SENLY_SECRET` changed.                                                |
 | `webhook.secret_unreadable` | `warn`  | A delivery inside a rotation window signs with the current secret only; the previous secret no longer opens.                  |
 | `retention.purge`           | `info`  | The hourly retention job reports how many payloads, event data entries, delivery rows and failed plugin hook rows it removed. |
 

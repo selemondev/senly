@@ -52,7 +52,7 @@ const recordingEmailAdapter = {
 describeRedis("queue setup from createSenly options", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
 	const savedNodeEnv = process.env.NODE_ENV;
-	const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
+	const savedSecret = process.env.SENLY_SECRET;
 
 	let redis: TestRedis;
 	let client: Redis;
@@ -93,7 +93,7 @@ describeRedis("queue setup from createSenly options", () => {
 	beforeEach(() => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
-		process.env.SENLY_WEBHOOK_SECRET =
+		process.env.SENLY_SECRET =
 			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 		resetRedis();
 	});
@@ -103,8 +103,8 @@ describeRedis("queue setup from createSenly options", () => {
 		else process.env.SENLY_STUDIO = savedStudio;
 		if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
 		else process.env.NODE_ENV = savedNodeEnv;
-		if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
-		else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
+		if (savedSecret === undefined) delete process.env.SENLY_SECRET;
+		else process.env.SENLY_SECRET = savedSecret;
 
 		await senly?.close();
 		senly = undefined;

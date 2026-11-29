@@ -1,6 +1,6 @@
+import { extractKey } from "@senly/webhooks";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
 import { signingSecrets } from "@/core/security/webhook-signing";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -16,8 +16,7 @@ const HOUR_MS = 60 * 60_000;
 type SecretResponse = {
 	object: string;
 	endpoint_id: string;
-	shared: boolean;
-	secret: string | null;
+	secret: string;
 	previous_secret_expires_at: number | null;
 };
 
@@ -63,25 +62,14 @@ describe.skipIf(skip !== null)(
 		};
 
 		const createEndpoint = async (
-			secret?: "generate" | "shared",
-		): Promise<{ id: string; secret?: string }> => {
+			secret?: "generate",
+		): Promise<{ id: string; secret: string }> => {
 			urlSeq += 1;
-			const url = `https://example.com/rotation-${crypto.randomUUID()}-${urlSeq}`;
-			if (secret === "shared") {
-				const { id } = await app.context.internalAdapter.createWebhookEndpoint(
-					webhookEndpointCreateRequestSchema.parse({
-						url,
-						enabled_events: ["invoice.paid"],
-						api_version: "2026-11-26",
-					}),
-				);
-				return { id };
-			}
-			const created = await call<{ id: string; secret?: string }>(
+			const created = await call<{ id: string; secret: string }>(
 				"POST",
 				"/webhook-endpoints",
 				{
-					url,
+					url: `https://example.com/rotation-${crypto.randomUUID()}-${urlSeq}`,
 					enabled_events: ["invoice.paid"],
 					api_version: "2026-11-26",
 					...(secret ? { secret } : {}),
@@ -104,7 +92,7 @@ describe.skipIf(skip !== null)(
 				(event) => event.object_id === endpointId.replace(/^we_/, ""),
 			);
 
-		test("an endpoint created without a secret field gets its own generated secret", async () => {
+		test("an endpoint created without a secret field gets its own generated secret and never the instance secret", async () => {
 			const created = await createEndpoint();
 
 			expect(created.secret).toMatch(/^whsec_/);
@@ -112,15 +100,28 @@ describe.skipIf(skip !== null)(
 			expect(signing).toEqual([created.secret]);
 			expect(signing).not.toContain(instanceSecret);
 
-			const fetched = await call<{ shared_secret: boolean }>(
+			const fetched = await call<{ id: string; shared_secret?: boolean }>(
 				"GET",
 				`/webhook-endpoints/${created.id}`,
 			);
-			expect(fetched.json.shared_secret).toBe(false);
+			expect(fetched.json).not.toHaveProperty("shared_secret");
+
+			const secret = await call<SecretResponse>(
+				"GET",
+				`/webhook-endpoints/${created.id}/secret`,
+			);
+			expect(secret.status).toBe(200);
+			expect(secret.json).toEqual({
+				object: "webhook_endpoint_secret",
+				endpoint_id: created.id,
+				secret: created.secret,
+				previous_secret_expires_at: null,
+			});
 		});
 
-		test("moving a shared endpoint to its own secret signs with both secrets for the window, then only the new one", async () => {
-			const endpoint = await createEndpoint("shared");
+		test("rotating from one own secret to another keeps the older one for the window, then only the new one", async () => {
+			const endpoint = await createEndpoint("generate");
+			const first = endpoint.secret;
 			const before = Date.now();
 
 			const rotated = await call<SecretResponse>(
@@ -130,85 +131,23 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect(rotated.status).toBe(200);
-			expect(rotated.json).toMatchObject({
-				object: "webhook_endpoint_secret",
-				endpoint_id: endpoint.id,
-				shared: false,
-			});
 			expect(rotated.json.secret).toMatch(/^whsec_/);
+			expect(rotated.json.secret).not.toBe(first);
 			expect(rotated.json.previous_secret_expires_at! * 1000).toBeGreaterThan(
 				before + 6 * HOUR_MS - 5_000,
 			);
-			expect(rotated.json.previous_secret_expires_at! * 1000).toBeLessThan(
-				Date.now() + 6 * HOUR_MS + 5_000,
-			);
-			expect(await signingAt(endpoint.id, new Date())).toEqual([
-				rotated.json.secret,
-				instanceSecret,
-			]);
-			expect(
-				await signingAt(endpoint.id, new Date(Date.now() + 7 * HOUR_MS)),
-			).toEqual([rotated.json.secret]);
-			expect(
-				(
-					await call<SecretResponse>(
-						"GET",
-						`/webhook-endpoints/${endpoint.id}/secret`,
-					)
-				).json.secret,
-			).toBe(rotated.json.secret);
-		});
-
-		test("moving an endpoint with its own secret back to the shared secret keeps the old own secret for the window", async () => {
-			const endpoint = await createEndpoint("generate");
-			const own = endpoint.secret!;
-
-			const rotated = await call<SecretResponse>(
-				"POST",
-				`/webhook-endpoints/${endpoint.id}/rotate_secret`,
-				{ shared: true },
-			);
-
-			expect(rotated.status).toBe(200);
-			expect(rotated.json).toMatchObject({ shared: true, secret: null });
-			expect(rotated.json.previous_secret_expires_at).not.toBeNull();
-			expect(await signingAt(endpoint.id, new Date())).toEqual([
-				instanceSecret,
-				own,
-			]);
-			expect(
-				await signingAt(endpoint.id, new Date(Date.now() + 25 * HOUR_MS)),
-			).toEqual([instanceSecret]);
-			const retrieved = await call<{ error: { code: string } }>(
-				"GET",
-				`/webhook-endpoints/${endpoint.id}/secret`,
-			);
-			expect([retrieved.status, retrieved.json.error.code]).toEqual([
-				409,
-				"WEBHOOK_ENDPOINT_SECRET_SHARED",
-			]);
-		});
-
-		test("rotating from one own secret to another keeps the older one for the window", async () => {
-			const endpoint = await createEndpoint("generate");
-			const first = endpoint.secret!;
-
-			const rotated = await call<SecretResponse>(
-				"POST",
-				`/webhook-endpoints/${endpoint.id}/rotate_secret`,
-				{},
-			);
-
-			expect(rotated.json.secret).not.toBe(first);
 			expect(await signingAt(endpoint.id, new Date())).toEqual([
 				rotated.json.secret,
 				first,
 			]);
+			expect(
+				await signingAt(endpoint.id, new Date(Date.now() + 7 * HOUR_MS)),
+			).toEqual([rotated.json.secret]);
 		});
 
 		test("a second rotation inside the window drops the oldest secret", async () => {
 			const endpoint = await createEndpoint("generate");
-			const first = endpoint.secret!;
+			const first = endpoint.secret;
 			const second = await call<SecretResponse>(
 				"POST",
 				`/webhook-endpoints/${endpoint.id}/rotate_secret`,
@@ -226,51 +165,24 @@ describe.skipIf(skip !== null)(
 			expect(signing).not.toContain(first);
 		});
 
-		test.each([
-			["from the shared secret", "shared" as const],
-			["from an own secret", "generate" as const],
-		])(
-			"expires_in_hours 0 %s drops the previous secret at once",
-			async (_label, initial) => {
-				const endpoint = await createEndpoint(initial);
-
-				const rotated = await call<SecretResponse>(
-					"POST",
-					`/webhook-endpoints/${endpoint.id}/rotate_secret`,
-					{ expires_in_hours: 0 },
-				);
-
-				expect(rotated.status).toBe(200);
-				expect(rotated.json.previous_secret_expires_at).toBeNull();
-				expect(await signingAt(endpoint.id, new Date())).toEqual([
-					rotated.json.secret,
-				]);
-			},
-		);
-
-		test("shared: true on an endpoint that already signs with the shared secret changes nothing and emits no event", async () => {
-			const endpoint = await createEndpoint("shared");
+		test("expires_in_hours 0 drops the previous secret at once", async () => {
+			const endpoint = await createEndpoint("generate");
 
 			const rotated = await call<SecretResponse>(
 				"POST",
 				`/webhook-endpoints/${endpoint.id}/rotate_secret`,
-				{ shared: true },
+				{ expires_in_hours: 0 },
 			);
 
 			expect(rotated.status).toBe(200);
-			expect(rotated.json).toMatchObject({
-				shared: true,
-				secret: null,
-				previous_secret_expires_at: null,
-			});
+			expect(rotated.json.previous_secret_expires_at).toBeNull();
 			expect(await signingAt(endpoint.id, new Date())).toEqual([
-				instanceSecret,
+				rotated.json.secret,
 			]);
-			expect(await updatedEvents(endpoint.id)).toHaveLength(0);
 		});
 
 		test("a replay with the same Idempotency-Key returns the same secret without rotating again", async () => {
-			const endpoint = await createEndpoint("shared");
+			const endpoint = await createEndpoint();
 			const key = crypto.randomUUID();
 			const path = `/webhook-endpoints/${endpoint.id}/rotate_secret`;
 
@@ -283,7 +195,7 @@ describe.skipIf(skip !== null)(
 			expect(await updatedEvents(endpoint.id)).toHaveLength(1);
 			expect(await signingAt(endpoint.id, new Date())).toEqual([
 				first.json.secret,
-				instanceSecret,
+				endpoint.secret,
 			]);
 		});
 
@@ -313,8 +225,8 @@ describe.skipIf(skip !== null)(
 				"INVALID_WEBHOOK_SECRET",
 			],
 			[
-				"both secret and shared",
-				{ secret: "whsec_c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0", shared: true },
+				"the removed shared option, so no endpoint moves to the instance secret",
+				{ shared: true },
 				"VALIDATION_ERROR",
 			],
 			["more than 168 hours", { expires_in_hours: 169 }, "VALIDATION_ERROR"],
@@ -328,6 +240,43 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect([rotated.status, rotated.json.error.code]).toEqual([400, code]);
+			expect(await updatedEvents(endpoint.id)).toHaveLength(0);
+			expect(await signingAt(endpoint.id, new Date())).toEqual([
+				endpoint.secret,
+			]);
+		});
+
+		test("refuses to create or rotate to a whsec_ secret with the instance secret's key", async () => {
+			const rootAsWhsec = `whsec_${Buffer.from(extractKey(instanceSecret)).toString("base64")}`;
+			urlSeq += 1;
+			const created = await call<{ error: { code: string } }>(
+				"POST",
+				"/webhook-endpoints",
+				{
+					url: `https://example.com/root-import-${crypto.randomUUID()}-${urlSeq}`,
+					enabled_events: ["invoice.paid"],
+					api_version: "2026-11-26",
+					secret: rootAsWhsec,
+				},
+			);
+			expect([created.status, created.json.error.code]).toEqual([
+				400,
+				"INVALID_WEBHOOK_SECRET",
+			]);
+
+			const endpoint = await createEndpoint();
+			const rotated = await call<{ error: { code: string } }>(
+				"POST",
+				`/webhook-endpoints/${endpoint.id}/rotate_secret`,
+				{ secret: rootAsWhsec },
+			);
+			expect([rotated.status, rotated.json.error.code]).toEqual([
+				400,
+				"INVALID_WEBHOOK_SECRET",
+			]);
+			expect(await signingAt(endpoint.id, new Date())).toEqual([
+				endpoint.secret,
+			]);
 			expect(await updatedEvents(endpoint.id)).toHaveLength(0);
 		});
 

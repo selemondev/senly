@@ -122,8 +122,8 @@ export const ENV = Object.freeze({
 	get SENLY_URL() {
 		return getEnvVar("SENLY_URL");
 	},
-	get SENLY_WEBHOOK_SECRET() {
-		return getEnvVar("SENLY_WEBHOOK_SECRET");
+	get SENLY_SECRET() {
+		return getEnvVar("SENLY_SECRET");
 	},
 	get SENLY_TUNNEL_CLOUDFLARE_TOKEN(): string | undefined {
 		return getEnvVar("SENLY_TUNNEL_CLOUDFLARE_TOKEN");

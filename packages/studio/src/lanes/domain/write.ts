@@ -1798,8 +1798,7 @@ export const enableWebhookEndpoint = async (
 const sdkWebhookEndpointSecretSchema = z.object({
 	object: z.literal("webhook_endpoint_secret"),
 	endpoint_id: z.string(),
-	shared: z.boolean(),
-	secret: z.string().nullable(),
+	secret: z.string(),
 	previous_secret_expires_at: z.number().int().nullable(),
 });
 
@@ -1833,7 +1832,6 @@ export const rotateWebhookEndpointSecret = async (
 			params: { id: endpointId },
 			body: {
 				expires_in_hours: parsed.data.expiresInHours,
-				...(parsed.data.shared === true ? { shared: true } : {}),
 			},
 			headers: { "idempotency-key": parsed.data.idempotencyKey },
 		});
@@ -1846,7 +1844,6 @@ export const rotateWebhookEndpointSecret = async (
 	const rotated = endpointSecretFrom(answer, "write_failed");
 	return {
 		endpointId: rotated.endpoint_id,
-		shared: rotated.shared,
 		previousSecretExpiresAt: isoFromUnixOrNull(
 			rotated.previous_secret_expires_at,
 		),
@@ -1867,12 +1864,6 @@ export const revealWebhookEndpointSecret = async (
 		throw recodeNotFound(toDomainError(error), "unknown_webhook_endpoint");
 	}
 	const revealed = endpointSecretFrom(answer, "domain_unavailable");
-	if (revealed.secret === null) {
-		throw new StudioDomainError(
-			"invalid_input",
-			"This endpoint signs with the instance secret (SENLY_WEBHOOK_SECRET), which Studio never shows.",
-		);
-	}
 	return {
 		endpointId: revealed.endpoint_id,
 		secret: revealed.secret,

@@ -18,6 +18,7 @@ import { settleFailedWebhookDeliveryJob } from "@/core/queue/workers/worker.conf
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { WebhookJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -46,11 +47,13 @@ describe.skipIf(skip !== null)("webhook delivery statuses (Postgres)", () => {
 
 	const seedDelivery = async () => {
 		const endpoint = await database.internalAdapter.createWebhookEndpoint(
-			webhookEndpointCreateRequestSchema.parse({
-				url: `https://hooks.example.com/${randomUUID()}`,
-				enabled_events: [EventsEnum.INVOICE_PAID],
-				api_version: DEFAULT_VERSION,
-			}),
+			withEndpointSecret(
+				webhookEndpointCreateRequestSchema.parse({
+					url: `https://hooks.example.com/${randomUUID()}`,
+					enabled_events: [EventsEnum.INVOICE_PAID],
+					api_version: DEFAULT_VERSION,
+				}),
+			),
 		);
 		const event = await database.internalAdapter.createEvent({
 			type: EventsEnum.INVOICE_PAID,

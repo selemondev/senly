@@ -119,9 +119,7 @@ const resolveAppForDevPay = async (input: {
 		}
 		const projectEnv = await readProjectEnv(input.cwd);
 		const secret =
-			process.env.SENLY_WEBHOOK_SECRET ||
-			projectEnv.values.SENLY_WEBHOOK_SECRET ||
-			undefined;
+			process.env.SENLY_SECRET || projectEnv.values.SENLY_SECRET || undefined;
 		const apiURL =
 			parsed.pathname === "/"
 				? `${parsed.origin}/api/billing`
@@ -160,7 +158,7 @@ const findAttemptFromApp = async (
 				message: "Couldn't read payment attempts from the local app.",
 				rows: [["App said", plain(apiErrorMessage(response, body))]],
 				fix: {
-					text: "Ensure the app runs with NODE_ENV=development and matching SENLY_WEBHOOK_SECRET, then run:",
+					text: "Ensure the app runs with NODE_ENV=development and matching SENLY_SECRET, then run:",
 					command: app.rerun,
 				},
 			});

@@ -22,6 +22,7 @@ import { reconcileWebhookDeliveries } from "@/core/queue/workers/worker.config";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -65,11 +66,13 @@ describe.skipIf(skip !== null)(
 
 		const createEndpoint = () =>
 			database.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: `https://hooks.example.com/${randomUUID()}`,
-					enabled_events: [EventsEnum.INVOICE_PAID],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: `https://hooks.example.com/${randomUUID()}`,
+						enabled_events: [EventsEnum.INVOICE_PAID],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 
 		const createInvoicePaidEvent = () =>

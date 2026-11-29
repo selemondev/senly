@@ -222,10 +222,11 @@ export const forwardEvents = async (input: {
 	output: Output;
 	target: string;
 	secret: string;
+	showSecret: boolean;
 	signal: AbortSignal;
 	reconnect: ReconnectPolicy;
 }): Promise<void> => {
-	const { app, output, target, secret, signal, reconnect } = input;
+	const { app, output, target, secret, showSecret, signal, reconnect } = input;
 	let newest: EventPage;
 	try {
 		newest = await readPage(app, "limit=1", signal);
@@ -239,8 +240,15 @@ export const forwardEvents = async (input: {
 	const forwarded = new Set<string>();
 	let unsettled: ApiEvent[] = [];
 	output.info(`Forwarding events to ${target}. Press Ctrl+C to stop.`);
+	if (showSecret) output.note(secret, "Signing secret");
 	if (output.json)
-		output.print(JSON.stringify({ event: "listening", forwardTo: target }));
+		output.print(
+			JSON.stringify(
+				showSecret
+					? { event: "listening", forwardTo: target, secret }
+					: { event: "listening", forwardTo: target },
+			),
+		);
 
 	let failures = 0;
 	let downSince = 0;

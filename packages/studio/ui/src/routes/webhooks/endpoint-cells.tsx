@@ -63,17 +63,6 @@ export const SigningSecretCell = ({
 	const copy = useCopy();
 	const [copying, setCopying] = useState(false);
 
-	if (endpoint.sharedSecret) {
-		return (
-			<StatusBadge
-				tone="warning"
-				title="Signs with SENLY_WEBHOOK_SECRET. Rotate the secret to give the endpoint its own."
-			>
-				Instance secret
-			</StatusBadge>
-		);
-	}
-
 	const copySecret = async (): Promise<void> => {
 		if (copying) return;
 		setCopying(true);

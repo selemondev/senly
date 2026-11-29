@@ -53,6 +53,7 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createPaybillRegistry, NO_CANCEL } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -766,14 +767,17 @@ describe.skipIf(skip !== null)(
 		test("no webhook delivery row is visible before the settle transaction commits", async () => {
 			const invoice = await seedOpenInvoice(150_000);
 			await kit.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: "https://hooks.example.com/settle",
-					enabled_events: [
-						EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-						EventsEnum.INVOICE_PAID,
-					],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: "https://hooks.example.com/settle",
+						enabled_events: [
+							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+							EventsEnum.INVOICE_PAID,
+						],
+						api_version: DEFAULT_VERSION,
+					}),
+					"c2b-status-instance-secret-0123456789",
+				),
 			);
 			const committedDeliveries = async () => {
 				const { rows } = await kit.pool.query<{ n: number }>(

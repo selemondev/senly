@@ -360,10 +360,10 @@ describe("appendEnv", () => {
 			[
 				{ key: "DATABASE_URL", value: "" },
 				{ key: "REDIS_URL", value: "redis://localhost:6379" },
-				{ key: "SENLY_WEBHOOK_SECRET", value: "" },
+				{ key: "SENLY_SECRET", value: "" },
 				{ key: "NAME", value: "has space" },
 			],
-			{ SENLY_WEBHOOK_SECRET: "from .env.local" },
+			{ SENLY_SECRET: "from .env.local" },
 		);
 		expect(result.content).toBe(
 			`A=1\nexport DATABASE_URL=postgres://x\n\n# Senly\nREDIS_URL=redis://localhost:6379\nNAME="has space"\n`,
@@ -390,7 +390,7 @@ describe("appendEnv", () => {
 
 	it("generates a fresh 32-byte webhook secret", () => {
 		const secret = (keys: EnvKey[]) =>
-			keys.find((key) => key.key === "SENLY_WEBHOOK_SECRET")?.value;
+			keys.find((key) => key.key === "SENLY_SECRET")?.value;
 		const input = {
 			answers: {},
 			tunnel: false,

@@ -105,13 +105,13 @@ export const CLI_ERROR_AGENT = {
 		"Point DATABASE_URL in .env at a running database, then run the command again.",
 	),
 	secret_rejected: none(
-		"Set SENLY_WEBHOOK_SECRET in .env to the secret the app runs with, then run the command again.",
+		"Set SENLY_SECRET in .env to the secret the app runs with, then run the command again.",
 	),
 	missing_secret: none(
-		"Add SENLY_WEBHOOK_SECRET to .env with the secret the app runs with, then run the command again.",
+		"Add SENLY_SECRET to .env with the secret the app runs with, then run the command again.",
 	),
 	invalid_secret: none(
-		"Run the command again with --secret set to the app's whsec_ secret, or set SENLY_WEBHOOK_SECRET in .env to it.",
+		"Run the command again with --secret set to a whsec_ secret, or set SENLY_SECRET in .env to the app's secret.",
 	),
 	events_unavailable: none(
 		"Restart the dev server with NODE_ENV=development, then run the command again.",
@@ -160,7 +160,7 @@ export const CLI_ERROR_AGENT = {
 		"Configure a provider for that currency or pass --network explicitly, then run the command again.",
 	),
 	app_secret_missing: none(
-		"Set SENLY_WEBHOOK_SECRET in .env to the secret the app runs with, start the app with NODE_ENV=development, then run the command again.",
+		"Set SENLY_SECRET in .env to the secret the app runs with, start the app with NODE_ENV=development, then run the command again.",
 	),
 	production_app: none(
 		"Do not run this command in production; run it again with NODE_ENV=development.",

@@ -12,7 +12,7 @@ export type WebhookEndpointSecretCheck =
 /** Opens an endpoint's current secret, and its previous secret inside the rotation window, with the instance secret. */
 export const checkWebhookEndpointSecrets = (
 	endpoint: {
-		secret_sealed: string | null;
+		secret_sealed: string;
 		previous_secret_sealed: string | null;
 		previous_secret_expires_at: Date | null;
 	},
@@ -41,3 +41,12 @@ export {
 
 /** Hashes a payer's type and identifier with a key derived from the instance secret, as payment methods store it. */
 export { payerHash } from "./instance-key";
+
+/** Generates a whsec_ endpoint secret and seals it with the instance secret, as webhook endpoints store it. */
+export { generateWebhookSecret, sealWebhookSecret } from "./webhook-signing";
+
+/** Whether a whsec_ secret signs with the same key as the instance secret. */
+export { signsWithInstanceKey } from "./webhook-signing";
+
+/** The whsec_ secret the CLI signs forwarded and test webhooks with, derived from the instance secret. */
+export { cliWebhookSecret } from "./instance-key";
