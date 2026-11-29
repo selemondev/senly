@@ -564,11 +564,7 @@ type TriggerMethodBody = {
 	phone_number?: string;
 };
 
-const buildPaymentMethodBody = (
-	run: Run,
-	customerId: string,
-	option: TriggerPaymentOption,
-): TriggerMethodBody => {
+const requirePhone = (run: Run, option: TriggerPaymentOption): string => {
 	if (run.phone === undefined) {
 		throw new CliError({
 			reason: "missing_phone",
@@ -580,12 +576,18 @@ const buildPaymentMethodBody = (
 			},
 		});
 	}
-	return {
-		customer_id: customerId,
-		provider: option.provider,
-		phone_number: run.phone,
-	};
+	return run.phone;
 };
+
+const buildPaymentMethodBody = (
+	run: Run,
+	customerId: string,
+	option: TriggerPaymentOption,
+): TriggerMethodBody => ({
+	customer_id: customerId,
+	provider: option.provider,
+	phone_number: requirePhone(run, option),
+});
 
 type TriggerEventJson = {
 	type: ApiTriggerEvent;
@@ -662,6 +664,7 @@ const subscription = async (
 	option: TriggerPaymentOption,
 	outcome: "success" | "insufficient_funds",
 ): Promise<{ clock: TestClock; customer: Created; subscription: Created }> => {
+	if (option.flow === "PUSH_PROMPT") requirePhone(run, option);
 	const clock = await testClock(run);
 	await queuePaymentOutcome(run, clock, option.network, outcome);
 	const owner = await customer(run, clock);
