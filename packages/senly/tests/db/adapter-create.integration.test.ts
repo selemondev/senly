@@ -3,7 +3,6 @@ import { Kysely, PostgresDialect } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
-import { mergeCanonicalTableMetadata } from "@/core/db/canonical-table-metadata";
 import { getTables } from "@/core/db/get-tables";
 import type { ModelName } from "@/core/db/hooks";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -223,12 +222,7 @@ describeIntegration("adapter create", () => {
 	};
 
 	const modelsWithTimestamps = async () => {
-		const models = Object.values(
-			mergeCanonicalTableMetadata(getTables()) as Record<
-				string,
-				{ modelName: string }
-			>,
-		);
+		const models = Object.values(getTables());
 		const found: string[] = [];
 		for (const model of models) {
 			const names = (await columnsOf(model.modelName)).map((c) => c.name);
