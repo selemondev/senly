@@ -1,0 +1,101 @@
+---
+title: Products, prices and customers
+description: Create the products, prices and customers a checkout needs, from server code, over HTTP or in Studio, and find their ids.
+---
+
+A checkout takes a customer id and one or more price ids. A price belongs to a product, so you create a product first, then its prices, then a customer for each buyer. Every amount is an integer in the currency's minor unit: `150000` with `KES` is KES 1,500.00.
+
+## From server code
+
+Import `billing` from the file `init` wrote. Each call returns the object it created, and its `id` is what the next call and the checkout take.
+
+```ts title="scripts/catalog.ts"
+import { billing } from "../src/billing";
+
+const product = await billing.products.create({
+	name: "Pro plan",
+	description: "Unlimited projects and priority support",
+});
+
+const monthly = await billing.prices.create({
+	product_id: product.id,
+	unit_amount: 150000,
+	currency: "KES",
+	type: "RECURRING",
+	billing_interval: "MONTH",
+	billing_interval_count: 1,
+});
+
+const customer = await billing.customers.create({
+	first_name: "Wanjiku",
+	email: "wanjiku@example.com",
+	phone_number: "+254711000001",
+	external_id: "user_42",
+});
+
+console.log(product.id, monthly.id, customer.id);
+```
+
+The ids look like `prod_01923f3a-…`, `price_01923f3a-…` and `cus_01923f3a-…`. Store the price ids your app sells in your own config, and store each customer id next to your user, or find the customer later by `external_id`.
+
+## Over HTTP
+
+With the handler mounted at `/api/billing`, the same three objects come from `POST /products`, `POST /prices` and `POST /customers`:
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/products \
+  -H "content-type: application/json" \
+  -d '{ "name": "Pro plan" }'
+```
+
+Pass the `id` from each response to the next request, as in the server code above.
+
+## Fields
+
+### Products
+
+| Field         | Value                                                           |
+| ------------- | --------------------------------------------------------------- |
+| `name`        | 1 to 255 characters. Two products can't share a name. Required. |
+| `description` | Text shown to buyers.                                           |
+| `type`        | `service`, the default, or `good`.                              |
+| `active`      | `false` creates the product inactive. Default `true`.           |
+| `tax`         | A VAT rate from `0` to `100`, with at most two decimals.        |
+| `metadata`    | Key-value pairs stored on the product.                          |
+
+### Prices
+
+| Field                    | Value                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `product_id`             | The product the price belongs to. Required.                                                                     |
+| `unit_amount`            | The amount in the currency's minor unit.                                                                        |
+| `currency`               | A currency code such as `KES` or `USD`. Required.                                                               |
+| `type`                   | `ONE_TIME`, the default, `RECURRING` or `METERED`.                                                              |
+| `billing_interval`       | `DAY`, `WEEK`, `MONTH` or `YEAR`. Required for `RECURRING` and `METERED` prices.                                |
+| `billing_interval_count` | How many intervals each period lasts, such as `3` with `MONTH` for quarterly. Required with `billing_interval`. |
+| `trial_period_days`      | Trial days for subscriptions to this price, from `0` to `730`.                                                  |
+| `meter_id`               | The meter a `METERED` price bills. Required for `METERED` prices only. See [Metering](/docs/metering).          |
+
+A price's amount and currency never change. To charge a different amount, create a new price and archive the old one.
+
+### Customers
+
+| Field           | Value                                                                                              |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| `first_name`    | 1 to 50 characters. Required.                                                                      |
+| `email`         | A valid email address. Required.                                                                   |
+| `last_name`     | 1 to 50 characters.                                                                                |
+| `phone_number`  | The M-PESA number in E.164 form, such as `+254711000001`.                                          |
+| `external_id`   | Your app's id for the user. `GET /customers/external/:external_id/state` finds the customer by it. |
+| `time_zone`     | An IANA time zone, such as `Africa/Nairobi`, for the customer's new subscriptions.                 |
+| `test_clock_id` | Puts the customer on a [test clock](/docs/test-clocks). Set only at creation.                      |
+
+## In Studio
+
+[Studio](/docs/ui) creates the same objects without code. Open it with your billing file, as in the [Quickstart](/docs#open-studio).
+
+1. On **Products**, choose **Create product**, fill in **Name**, then save.
+2. Open the product and choose **Create price**. Pick the **Currency**, set **Billing** to **One-time**, **Recurring** or **Usage-based**, fill in the amount and, for a recurring price, **Bill every** and **Period**, then save.
+3. On **Customers**, choose **Create customer**, fill in **First name** and **Email**, then save.
+
+Each detail page shows the object's id at the top with a copy button. Paste the customer and price ids into the checkout from the [Quickstart](/docs#start-a-checkout).

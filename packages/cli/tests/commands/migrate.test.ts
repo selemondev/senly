@@ -110,18 +110,26 @@ describe("migrate", () => {
 		expect(last.stderr).not.toMatch(/successfully|please|!\s*$/im);
 	}, 60_000);
 
-	it("prints the plan grouped by table and changes nothing with --dry-run", async () => {
+	it("prints one line per table and changes nothing with --dry-run", async () => {
 		expect(await run(["migrate", "--dry-run"])).toBe(0);
 		expect(last.stdout).toBe("");
 		const text = last.stderr;
 		expect(text).toMatch(/changes across 2 tables/);
-		expect(text).toContain('create table "customers"');
+		expect(text).toMatch(/customers: \d+ changes?/);
+		expect(text).not.toContain('create table "customers"');
 		expect(text).toContain("Record Senly's tables in senly_tables");
 		expect(text).toContain("Dry run. Nothing was changed.");
 		expect(await tables()).toEqual([]);
 		expect(await readdir(cwd)).toEqual([]);
+		expect(await run(["migrate", "--dry-run", "--verbose"])).toBe(0);
+		expect(last.stderr).toContain('create table "customers"');
 		expect(await run(["migrate", "--dry-run", "--json"])).toBe(0);
 		expect(stdoutJson().outcome).toBe("planned");
+		expect(
+			migration().statements.some((statement: { sql: string }) =>
+				statement.sql.includes('create table "customers"'),
+			),
+		).toBe(true);
 	}, 60_000);
 
 	it("records Senly's tables as one change in a database migrated before the record existed", async () => {
