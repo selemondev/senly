@@ -7,7 +7,7 @@ Each finalized invoice takes the next number in one sequence, such as `INV-00000
 
 ## One-call invoices
 
-`POST /invoices` with `lines`, `finalize: true` and `send: true` creates, finalizes and emails an invoice in one request.
+`POST /invoices` with `lines`, `finalize: true` and `send: true` creates, finalizes and emails an invoice in one request. This one bills the KES 1,500 Pro plan price with the 10% discount whose code is `SAVE10`:
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/invoices \
@@ -19,17 +19,20 @@ curl -X POST http://localhost:3000/api/billing/invoices \
     "collection_method": "SEND_INVOICE",
     "days_until_due": 7,
     "lines": [
-      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000020" },
-      { "description": "Setup fee", "unit_amount": 50000 }
+      {
+        "price_id": "price_01923f3a-7c2e-7000-8000-000000000020",
+        "discount_id": "di_01923f3a-7c2e-7000-8000-000000000050"
+      }
     ],
     "finalize": true,
     "send": true
   }'
 ```
 
-The response is the `OPEN` invoice with its number and both lines.
+The response is the `OPEN` invoice with its number, one `Pro plan` line and a total of `135000` (KES 1,350).
 
-- Each line takes `price_id`, or `unit_amount` with `description`, plus an optional `quantity` (default `1`) and `metadata`.
+- Each line takes `price_id`, or `unit_amount` with `description`, plus an optional `quantity` (default `1`), `discount_id` and `metadata`.
+- `discount_id` applies the discount to that line, as `POST /invoice_line_items` does. A fixed-amount discount with no amount in the invoice currency returns 400 `CURRENCY_MISMATCH`.
 - A price line takes the price's unit amount in the invoice currency and, without a `description`, the product name. A tiered, volume, package or metered price returns 400 `PRICE_NOT_QUOTABLE`.
 - Lines take the invoice currency. A line `currency` other than the invoice currency, or a price with no amount in it, returns 400 `CURRENCY_MISMATCH`.
 - `send: true` needs `finalize: true`, an email adapter and `baseURL`. After the invoice commits, it queues the invoice email with a payment link, as `POST /invoices/:id/send` does, and sends `invoice.sent` once the email is queued. Both routes send `invoice.sent`.

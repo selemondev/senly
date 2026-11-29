@@ -159,6 +159,7 @@ const priceLineInput = async (
 		quantity: line.quantity,
 		unit_amount: resolved.unit_amount,
 		currency: line.currency ?? invoice.currency,
+		discount_id: line.discount_id,
 		metadata: line.metadata,
 	};
 };
@@ -212,6 +213,7 @@ export const createInvoiceWithLinesInTransaction = async (
 						quantity: line.quantity,
 						unit_amount: line.unit_amount,
 						currency: line.currency ?? created.invoice.currency,
+						discount_id: line.discount_id,
 						metadata: line.metadata,
 					};
 		items.push(

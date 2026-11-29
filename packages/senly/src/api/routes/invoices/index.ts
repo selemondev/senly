@@ -304,6 +304,10 @@ const invoiceLineSharedOpenApi = {
 		description:
 			"Optional. Any value other than the invoice currency returns 400 CURRENCY_MISMATCH.",
 	},
+	discount_id: publicIdOpenApi("di", {
+		description:
+			"A discount to apply to this line, as POST /invoice_line_items applies it. A fixed-amount discount with no amount in the invoice currency returns 400 CURRENCY_MISMATCH.",
+	}),
 	metadata: {
 		type: "object",
 		additionalProperties: { type: "string" },
@@ -494,6 +498,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 										{
 											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
 											quantity: 1,
+											discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
 										},
 										{ description: "Setup fee", unit_amount: 50000 },
 									],
@@ -528,15 +533,17 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 								"PRODUCT_NOT_ACTIVE",
 								"PRICE_NOT_QUOTABLE",
 								"INVALID_AMOUNT",
+								"DISCOUNT_NOT_ACTIVE",
 							],
 						),
 						"404": errorResponseOpenApi(
 							404,
-							"Customer, subscription or line price not found",
+							"Customer, subscription, line price or line discount not found",
 							[
 								"CUSTOMER_NOT_FOUND",
 								"SUBSCRIPTION_NOT_FOUND",
 								"PRICE_NOT_FOUND",
+								"DISCOUNT_NOT_FOUND",
 							],
 						),
 						"409": errorResponseOpenApi(
