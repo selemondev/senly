@@ -1,4 +1,8 @@
-import { applySchema, pool as fixturePool, type Queryable } from "./database";
+import {
+	pool as fixturePool,
+	migrateDatabase,
+	type Queryable,
+} from "./database";
 import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
 import { SEEDED_OPS_TABLES, seedOps } from "./seed-ops";
 import {
@@ -3818,12 +3822,7 @@ const seedAll = async (): Promise<void> => {
 };
 
 if (import.meta.main) {
-	const created = await applySchema(fixturePool);
-	console.log(
-		created
-			? "schema: applied packages/senly/tests/support/schema.pg.sql"
-			: "schema: already present, reusing the existing database",
-	);
+	migrateDatabase();
 
 	await seed(fixturePool);
 
