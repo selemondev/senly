@@ -36,9 +36,11 @@ const ProrationBehaviorSchema = z.enum(
 const TrialSettingsSchema = z.object({
 	end_behavior: z.object({
 		// SAFETY: TrialMissingPaymentMethod is a non-empty string enum.
-		missing_payment_method: z.enum(
-			Object.values(TrialMissingPaymentMethod) as [string, ...string[]],
-		),
+		missing_payment_method: z
+			.enum(Object.values(TrialMissingPaymentMethod) as [string, ...string[]])
+			.describe(
+				"What happens at trial end when the subscription has no payment method and collection_method is CHARGE_AUTOMATICALLY. CANCEL cancels the subscription; CREATE_INVOICE invoices the first period.",
+			),
 	}),
 });
 const PriceIdSchema = publicIdSchema("price");
@@ -46,7 +48,11 @@ const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const DiscountIdSchema = publicIdSchema("di");
 const DiscountListSchema = z
-	.array(z.object({ discount_id: DiscountIdSchema }))
+	.array(
+		z.object({
+			discount_id: DiscountIdSchema.describe("A discount to apply."),
+		}),
+	)
 	.max(MAX_STACKED_DISCOUNTS_LIMIT);
 const SubscriptionIdSchema = publicIdSchema("sub");
 const SubscriptionItemIdSchema = publicIdSchema("si");
@@ -58,28 +64,69 @@ const MAX_TRIAL_DAYS = 730;
 const QuantitySchema = z.number().int();
 
 export const subscriptionItemRequestSchema = z.object({
-	price_id: PriceIdSchema,
+	price_id: PriceIdSchema.describe("A recurring price ID."),
 	quantity: QuantitySchema.min(1).default(1),
 	metadata: MetadataSchema.optional(),
 });
 
 export const subscriptionCreateRequestSchema = z
 	.object({
-		customer_id: CustomerIdSchema,
-		items: z.array(subscriptionItemRequestSchema).min(1),
-		currency: publishedCurrencySchema.optional(),
-		payment_method_id: PaymentMethodIdSchema.optional(),
-		discount_id: DiscountIdSchema.optional(),
-		discounts: DiscountListSchema.optional(),
-		trial_period_days: z.number().int().min(0).max(MAX_TRIAL_DAYS).optional(),
-		trial_end: TimestampSchema.optional(),
+		customer_id: CustomerIdSchema.describe("The customer to subscribe."),
+		items: z
+			.array(subscriptionItemRequestSchema)
+			.min(1)
+			.describe("The subscription items (price + quantity)."),
+		currency: publishedCurrencySchema
+			.optional()
+			.describe(
+				"Optional currency for the subscription. Defaults to the first item's price currency.",
+			),
+		payment_method_id: PaymentMethodIdSchema.optional().describe(
+			"The payment method to charge. Falls back to the customer's default.",
+		),
+		discount_id: DiscountIdSchema.optional().describe(
+			"A discount to apply to this subscription.",
+		),
+		discounts: DiscountListSchema.optional().describe(
+			"Discounts to apply, in the order they apply. Replaces discount_id and cannot be sent with it. The instance option discounts.maxStacked sets how many are accepted (default 1) and discounts.stacking sets whether they add together or only the largest applies.",
+		),
+		trial_period_days: z
+			.number()
+			.int()
+			.min(0)
+			.max(MAX_TRIAL_DAYS)
+			.optional()
+			.describe(
+				"Number of trial days before the first charge. Without it, the longest trial_period_days among the items' prices applies. Cannot be sent with trial_end.",
+			),
+		trial_end: TimestampSchema.optional().describe(
+			"Unix timestamp in seconds when the trial ends. Must be in the future. Cannot be sent with trial_period_days.",
+		),
 		trial_settings: TrialSettingsSchema.optional(),
-		cancel_at_period_end: z.boolean().default(false),
+		cancel_at_period_end: z
+			.boolean()
+			.default(false)
+			.describe(
+				"If true, the subscription will cancel at the end of the current period.",
+			),
 		collection_method: CollectionMethodSchema.default(
 			CollectionMethod.CHARGE_AUTOMATICALLY,
+		).describe(
+			"How to collect payment. SEND_INVOICE requires days_until_due and finalizes and emails the first invoice when the subscription starts.",
 		),
-		days_until_due: z.number().int().positive().optional(),
-		billing_thresholds: billingThresholdsSchema.optional(),
+		days_until_due: z
+			.number()
+			.int()
+			.positive()
+			.optional()
+			.describe(
+				"Number of days to pay an invoice. Required when collection_method is SEND_INVOICE.",
+			),
+		billing_thresholds: billingThresholdsSchema
+			.optional()
+			.describe(
+				"Finalizes an interim invoice for metered usage when the unbilled usage amount in the current period reaches amount_gte.",
+			),
 		metadata: MetadataSchema.optional(),
 		dunning: dunningOverrideSchema.optional(),
 	})
@@ -115,18 +162,41 @@ export const SUBSCRIPTION_UPDATE_APPLY_AT = ["now", "period_end"] as const;
 
 export const subscriptionUpdateRequestSchema = z
 	.object({
-		items: z.array(subscriptionItemRequestSchema).min(1).optional(),
+		items: z
+			.array(subscriptionItemRequestSchema)
+			.min(1)
+			.optional()
+			.describe("Replace the subscription's items entirely."),
 		payment_method_id: PaymentMethodIdSchema.optional(),
-		discount_id: DiscountIdSchema.nullable().optional(),
-		discounts: DiscountListSchema.optional(),
+		discount_id: DiscountIdSchema.nullable()
+			.optional()
+			.describe("Pass null to remove the discount."),
+		discounts: DiscountListSchema.optional().describe(
+			"Replaces the subscription's discounts, in the order they apply. Pass an empty array to remove every discount. Cannot be sent with discount_id.",
+		),
 		cancel_at_period_end: z.boolean().optional(),
 		collection_method: CollectionMethodSchema.optional(),
 		days_until_due: z.number().int().positive().optional(),
-		billing_thresholds: billingThresholdsSchema.nullable().optional(),
-		proration_behavior: ProrationBehaviorSchema.optional(),
-		trial_end: z.union([TimestampSchema, z.literal("now")]).optional(),
+		billing_thresholds: billingThresholdsSchema
+			.nullable()
+			.optional()
+			.describe("Pass null to stop threshold invoicing."),
+		proration_behavior: ProrationBehaviorSchema.optional().describe(
+			"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS when the items add or remove a price, and no proration when only quantities or metadata change. Items on a different billing interval start a new period now on an ACTIVE or PAST_DUE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds plus any proration credit applied to it, and NONE gives no credit. On a TRIALING subscription the new interval starts when the trial ends.",
+		),
+		trial_end: z
+			.union([TimestampSchema, z.literal("now")])
+			.optional()
+			.describe(
+				'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds. "now" ends the trial before the response, which shows the subscription in its post-trial status with the first invoice already created.',
+			),
 		trial_settings: TrialSettingsSchema.optional(),
-		apply_at: z.enum(SUBSCRIPTION_UPDATE_APPLY_AT).optional(),
+		apply_at: z
+			.enum(SUBSCRIPTION_UPDATE_APPLY_AT)
+			.optional()
+			.describe(
+				"period_end keeps the current items until the period ends and creates a subscription schedule that swaps in the new items at renewal. The response then carries the schedule. Only items go with period_end.",
+			),
 		metadata: MetadataSchema.optional(),
 		dunning: dunningOverrideSchema.nullable().optional(),
 	})
@@ -205,9 +275,24 @@ export const subscriptionUpdateRequestSchema = z
 
 export const subscriptionCancelRequestSchema = z
 	.object({
-		cancel_at_period_end: z.boolean().default(true),
-		prorate: z.boolean().default(true),
-		refund: z.boolean().default(false),
+		cancel_at_period_end: z
+			.boolean()
+			.default(true)
+			.describe(
+				"If true, the subscription remains active until the end of the current period. If false, cancels immediately.",
+			),
+		prorate: z
+			.boolean()
+			.default(true)
+			.describe(
+				"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and finalized in the same request. A paid period invoice credits the closing invoice, up to the amount paid net of refunds plus any proration credit applied to it, and the part the closing invoice cannot absorb goes to the customer's balance. The cancel is refused when the period invoice is open, uncollectible or void, or when a proration invoice for the period is unpaid.",
+			),
+		refund: z
+			.boolean()
+			.default(false)
+			.describe(
+				"With cancel_at_period_end: false and prorate: true, refunds the unused part of the current period to the shilling payments that paid for it, up to the amount paid net of refunds, instead of crediting it to the closing invoice and the customer's balance. A partial refund of a shilling payment rounds down to whole shillings; the remainder goes to the customer's balance. The response lists each refund in proration_refund.",
+			),
 	})
 	.refine(
 		(data) => !data.refund || (!data.cancel_at_period_end && data.prorate),
@@ -219,12 +304,20 @@ export const subscriptionCancelRequestSchema = z
 	);
 
 export const subscriptionPauseRequestSchema = z.object({
-	resumes_at: TimestampSchema.optional(),
-	pause_behavior: PauseBehaviorSchema.default(PauseBehavior.KEEP_AS_DRAFT),
+	resumes_at: TimestampSchema.optional().describe(
+		"Unix timestamp, in the future, when the subscription resumes on its own, without proration. If omitted, the subscription stays paused until manually resumed.",
+	),
+	pause_behavior: PauseBehaviorSchema.default(
+		PauseBehavior.KEEP_AS_DRAFT,
+	).describe(
+		"KEEP_AS_DRAFT leaves invoices as they are and holds their finalization and collection until the subscription resumes. VOID voids draft and open invoices and cancels their live payment intents. MARK_UNCOLLECTIBLE marks open invoices uncollectible.",
+	),
 });
 
 export const subscriptionResumeRequestSchema = z.object({
-	proration_behavior: ProrationBehaviorSchema.optional(),
+	proration_behavior: ProrationBehaviorSchema.optional().describe(
+		"How to handle the resumed portion of the current billing period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once.",
+	),
 });
 
 export const subscriptionListRequestSchema = z

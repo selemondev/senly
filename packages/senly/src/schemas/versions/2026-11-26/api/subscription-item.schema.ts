@@ -24,7 +24,9 @@ export const subscriptionItemCreateSchema = z.object({
 	price_id: PriceIdSchema,
 	quantity: QuantitySchema.min(1).default(1),
 	metadata: MetadataSchema.optional(),
-	proration_behavior: ProrationBehaviorSchema.optional(),
+	proration_behavior: ProrationBehaviorSchema.optional().describe(
+		"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS.",
+	),
 });
 
 export const subscriptionItemRetrieveSchema = SubscriptionItemIdRequestSchema;
@@ -34,7 +36,9 @@ export const subscriptionItemUpdateSchema = z
 		price_id: PriceIdSchema.optional(),
 		quantity: QuantitySchema.min(1).optional(),
 		metadata: MetadataSchema.optional(),
-		proration_behavior: ProrationBehaviorSchema.optional(),
+		proration_behavior: ProrationBehaviorSchema.optional().describe(
+			"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS when the price changes, and no proration when only the quantity or metadata changes.",
+		),
 	})
 	.refine(
 		({ proration_behavior: _prorationBehavior, ...fields }) =>

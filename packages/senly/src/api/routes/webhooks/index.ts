@@ -264,69 +264,13 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						"Event types are exact names; wildcards such as 'invoice.*' are refused. You must specify at least one event type to listen for. " +
 						"Outbound webhook signatures follow the Standard Webhooks format. " +
 						"Every endpoint signs with a secret of its own, returned once in the response: generated when secret is omitted or 'generate', or the imported whsec_ value.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["url", "enabled_events", "api_version"],
-									properties: {
-										url: {
-											type: "string",
-											format: "uri",
-											maxLength: 600,
-											description:
-												"The HTTPS URL that will receive webhook POST requests",
-										},
-										description: {
-											type: "string",
-											description:
-												"Optional description of this webhook endpoint",
-										},
-										enabled_events: {
-											type: "array",
-											minItems: 1,
-											items: {
-												type: "string",
-												description: "Event type to subscribe to",
-											},
-											description:
-												"List of event types this endpoint should receive. At least one is required.",
-										},
-										event_shape: {
-											type: "string",
-											enum: ["snapshot", "thin"],
-											default: "snapshot",
-											description:
-												"How event payloads are delivered. Use thin to receive event metadata and fetch the latest resource state from the API.",
-										},
-										api_version: {
-											type: "string",
-											description:
-												"A version Senly ships, e.g. '2026-11-26'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint and returned in its api_version. Deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-											description: "Arbitrary key-value pairs",
-										},
-										secret: {
-											type: "string",
-											description:
-												"Send a whsec_ value to import the endpoint's signing secret. Omitted or 'generate', Senly creates one.",
-										},
-									},
-								},
-								example: {
-									url: "https://hooks.example.co.ke/senly",
-									description: "Production listener",
-									enabled_events: ["payment_intent.succeeded", "invoice.paid"],
-									event_shape: "snapshot",
-									api_version: "2026-11-26",
-									secret: "generate",
-								},
-							},
-						},
+					requestBodyExample: {
+						url: "https://hooks.example.co.ke/senly",
+						description: "Production listener",
+						enabled_events: ["payment_intent.succeeded", "invoice.paid"],
+						event_shape: "snapshot",
+						api_version: "2026-11-26",
+						secret: "generate",
 					},
 					responses: {
 						"201": {
@@ -591,31 +535,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 								"A replay with the same key and body returns the endpoint's current secret without rotating again",
 						},
 					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										expires_in_hours: {
-											type: "integer",
-											minimum: 0,
-											maximum: 168,
-											default: 24,
-											description:
-												"Hours during which deliveries also carry a signature from the previous secret",
-										},
-										secret: {
-											type: "string",
-											description:
-												"A whsec_ secret to import: whsec_ followed by base64 of 24 to 64 bytes.",
-										},
-									},
-								},
-								example: { expires_in_hours: 24 },
-							},
-						},
-					},
+					requestBodyExample: { expires_in_hours: 24 },
 					responses: {
 						"200": {
 							description: "Webhook endpoint secret rotated successfully",
@@ -823,65 +743,14 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						"Update a webhook endpoint. You can change the URL, enabled events, " +
 						"active status, description, API version, and metadata. At least one field must be provided. " +
 						"If changing the URL, the new URL must use HTTPS with a public host and must not already be in use. ",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										url: {
-											type: "string",
-											format: "uri",
-											maxLength: 600,
-											description: "Updated HTTPS URL for webhook delivery",
-										},
-										description: {
-											type: "string",
-											nullable: true,
-											description: "Updated description. Set to null to clear.",
-										},
-										enabled_events: {
-											type: "array",
-											minItems: 1,
-											items: { type: "string" },
-											description:
-												"Updated list of event types. Replaces all existing events.",
-										},
-										is_active: {
-											type: "boolean",
-											description:
-												"false disables the endpoint without deleting it and fails its pending and retrying deliveries; true enables it and clears disabled_reason, disabled_at, failing_since and throttled_until",
-										},
-										event_shape: {
-											type: "string",
-											enum: ["snapshot", "thin"],
-											description:
-												"Choose snapshot to receive full event data or thin to receive event metadata and fetch the latest resource state.",
-										},
-										api_version: {
-											type: "string",
-											description:
-												"A version Senly ships, e.g. '2026-11-26'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint only: deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-											description:
-												"Updated metadata. Replaces the entire metadata object.",
-										},
-									},
-								},
-								example: {
-									description: "Production listener (v2)",
-									enabled_events: [
-										"payment_intent.succeeded",
-										"invoice.paid",
-										"subscription.updated",
-									],
-									is_active: true,
-								},
-							},
-						},
+					requestBodyExample: {
+						description: "Production listener (v2)",
+						enabled_events: [
+							"payment_intent.succeeded",
+							"invoice.paid",
+							"subscription.updated",
+						],
+						is_active: true,
 					},
 					responses: {
 						"200": {
