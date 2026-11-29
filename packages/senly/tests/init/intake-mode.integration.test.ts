@@ -108,7 +108,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await h.reset();
 			await intake.obliterate({ force: true });
 			vi.stubEnv("NODE_ENV", "test");
-			vi.stubEnv("SENLY_WEBHOOK_SECRET", SECRET);
+			vi.stubEnv("SENLY_SECRET", SECRET);
 			vi.stubEnv("SENLY_STUDIO", undefined);
 			vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 			vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
@@ -468,7 +468,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			);
 		});
 
-		test("a job whose sealed envelope was changed in Redis, sealed under another key or under another secret fails once, names SENLY_WEBHOOK_SECRET and applies nothing", async () => {
+		test("a job whose sealed envelope was changed in Redis, sealed under another key or under another secret fails once, names SENLY_SECRET and applies nothing", async () => {
 			await promptedIntent("ws_CO_INTAKE_5");
 			const body = JSON.stringify(
 				stkCallbackBody("ws_CO_INTAKE_5", 0, PHONE, "TKA1NTAKE5"),
@@ -528,7 +528,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				jobs: await intake.getJobCounts("completed", "failed"),
 				failures: failed.map((job) => ({
 					attempts: job.attemptsMade,
-					namesSecret: job.failedReason.includes("SENLY_WEBHOOK_SECRET"),
+					namesSecret: job.failedReason.includes("SENLY_SECRET"),
 				})),
 				rows: await h.db.select("provider_callbacks", {
 					receipt_number: "TKA1NTAKE5",

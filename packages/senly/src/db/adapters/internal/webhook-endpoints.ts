@@ -48,14 +48,14 @@ export const createWebhookEndpointsMethods = (
 	return {
 		createWebhookEndpoint: async (
 			endpoint: WebhookEndpointCreateRequest & {
-				secret_sealed?: string | null;
+				secret_sealed: string;
 			},
 		) => {
 			const { secret: _secret, secret_sealed, ...fields } = endpoint;
 			const timestamps = createTimestampPair();
 			const result = await create("webhook_endpoints", {
 				...fields,
-				secret_sealed: secret_sealed ?? null,
+				secret_sealed,
 				metadata: endpoint.metadata ?? {},
 				...timestamps,
 			});

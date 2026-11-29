@@ -204,7 +204,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let seq = 0;
 
 		beforeAll(async () => {
-			vi.stubEnv("SENLY_WEBHOOK_SECRET", TEST_SECRET);
+			vi.stubEnv("SENLY_SECRET", TEST_SECRET);
 			db = await createTestDatabase();
 		}, 120_000);
 

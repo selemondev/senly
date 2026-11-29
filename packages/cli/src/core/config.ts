@@ -31,7 +31,7 @@ export const instanceSecret = (
 	env: Record<string, string | undefined>,
 	_config?: LoadedConfig,
 ): string | null => {
-	return env.SENLY_WEBHOOK_SECRET || null;
+	return env.SENLY_SECRET || null;
 };
 
 export const CANDIDATES = BILLING_FILE_CANDIDATES;

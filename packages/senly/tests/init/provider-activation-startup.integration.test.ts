@@ -104,7 +104,7 @@ describeRedis("provider activation at startup", () => {
 
 	beforeEach(() => {
 		vi.stubEnv(
-			"SENLY_WEBHOOK_SECRET",
+			"SENLY_SECRET",
 			"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		);
 		vi.stubEnv("NODE_ENV", "test");
@@ -124,7 +124,7 @@ describeRedis("provider activation at startup", () => {
 		await redis?.teardown();
 	});
 
-	it("starts with only SENLY_WEBHOOK_SECRET and prints M-PESA inactive at error with the four collect variables", async () => {
+	it("starts with only SENLY_SECRET and prints M-PESA inactive at error with the four collect variables", async () => {
 		const printed = vi.spyOn(console, "error").mockImplementation(() => {});
 		const message =
 			"Payment providers: M-PESA inactive (no variables set): missing_variable DARAJA_CONSUMER_KEY | missing_variable DARAJA_CONSUMER_SECRET | missing_variable DARAJA_BUSINESS_SHORT_CODE | missing_variable DARAJA_PASS_KEY; EVM inactive (no variables set); Solana inactive (no variables set).";

@@ -192,7 +192,6 @@ export const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
-	shared_secret: result.secret_sealed === null,
 	previous_secret_expires_at: toUnix(result.previous_secret_expires_at),
 	disabled_reason:
 		result.disabled_reason as WebhookEndpointDisabledReason | null,
@@ -223,7 +222,7 @@ export const webhookEndpointSigningState = (
 	// SAFETY: disabled_reason is the webhook_endpoint_disabled_reason enum, whose values are WebhookEndpointDisabledReason.
 	disabled_reason:
 		result.disabled_reason as WebhookEndpointDisabledReason | null,
-	secret_sealed: result.secret_sealed ?? null,
+	secret_sealed: result.secret_sealed,
 	previous_secret_sealed: result.previous_secret_sealed ?? null,
 	previous_secret_expires_at: result.previous_secret_expires_at ?? null,
 	failing_since: result.failing_since ?? null,

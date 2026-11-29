@@ -40,7 +40,7 @@ describe("createSenly option guard", () => {
 		]?.warned.clear();
 		vi.stubEnv("NODE_ENV", "development");
 		vi.stubEnv("SENLY_STUDIO", "");
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", VALID_SECRET);
+		vi.stubEnv("SENLY_SECRET", VALID_SECRET);
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
@@ -186,8 +186,8 @@ describe("createSenly option guard", () => {
 		).not.toThrow();
 	});
 
-	test("the secret option is refused with SECRET_IN_OPTIONS naming SENLY_WEBHOOK_SECRET without printing its value", () => {
-		vi.stubEnv("SENLY_WEBHOOK_SECRET", "");
+	test("the secret option is refused with SECRET_IN_OPTIONS naming SENLY_SECRET without printing its value", () => {
+		vi.stubEnv("SENLY_SECRET", "");
 		const error = refusalOf({ secret: "x" });
 
 		expect(error.errorCode).toBe("SECRET_IN_OPTIONS");
@@ -195,15 +195,15 @@ describe("createSenly option guard", () => {
 		expect(error.details).toEqual({
 			path: "secret",
 			reason: "secret_name",
-			env: "SENLY_WEBHOOK_SECRET",
+			env: "SENLY_SECRET",
 		});
 		expect(error.context).toEqual({
 			path: "secret",
 			reason: "secret_name",
-			env: "SENLY_WEBHOOK_SECRET",
+			env: "SENLY_SECRET",
 		});
 		expect(error.message).toBe(
-			"The createSenly option secret holds a secret. Set SENLY_WEBHOOK_SECRET in the environment and remove secret from createSenly, then restart the server.",
+			"The createSenly option secret holds a secret. Set SENLY_SECRET in the environment and remove secret from createSenly, then restart the server.",
 		);
 		expect(error.message).not.toContain('"x"');
 		expect(error.message).not.toMatch(/\bx\b/);
@@ -223,7 +223,7 @@ describe("createSenly option guard", () => {
 			expect(error.details).toEqual({
 				path: "secret",
 				reason: "secret_name",
-				env: "SENLY_WEBHOOK_SECRET",
+				env: "SENLY_SECRET",
 			});
 			expect(error.context).toEqual(error.details);
 		},
@@ -255,7 +255,7 @@ describe("createSenly option guard", () => {
 			throw new Error("Expected SecretInOptionsError");
 		}
 		expect(caught.errorCode).toBe("SECRET_IN_OPTIONS");
-		expect(caught.details.env).toBe("SENLY_WEBHOOK_SECRET");
+		expect(caught.details.env).toBe("SENLY_SECRET");
 		expect(caught.context).toEqual(caught.details);
 		expect(caught.message).not.toContain(passedSecret);
 	});
@@ -268,10 +268,10 @@ describe("createSenly option guard", () => {
 		expect(error.details).toEqual({
 			path: "secret",
 			reason: "secret_name",
-			env: "SENLY_WEBHOOK_SECRET",
+			env: "SENLY_SECRET",
 		});
 		expect(error.context).toEqual(error.details);
-		expect(error.message).toContain("SENLY_WEBHOOK_SECRET");
+		expect(error.message).toContain("SENLY_SECRET");
 		expect(error.message).not.toContain(passedSecret);
 		expect(JSON.stringify(error.context)).not.toContain(passedSecret);
 		expect(JSON.stringify(error.details)).not.toContain(passedSecret);

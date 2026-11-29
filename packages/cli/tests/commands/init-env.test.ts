@@ -29,7 +29,7 @@ describe("envKeys", () => {
 		expect(keys("ioredis").map(({ key }) => key)).toEqual([
 			"DATABASE_URL",
 			"REDIS_URL",
-			"SENLY_WEBHOOK_SECRET",
+			"SENLY_SECRET",
 		]);
 	});
 

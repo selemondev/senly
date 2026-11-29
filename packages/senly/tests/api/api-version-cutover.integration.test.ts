@@ -39,6 +39,7 @@ import {
 	DEFAULT_VERSION,
 } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -196,10 +197,7 @@ describe.skipIf(skipReason !== null)(
 		};
 
 		beforeAll(async () => {
-			vi.stubEnv(
-				"SENLY_WEBHOOK_SECRET",
-				"test-instance-secret-0123456789abcdef",
-			);
+			vi.stubEnv("SENLY_SECRET", "test-instance-secret-0123456789abcdef");
 			stubDarajaCollectEnv();
 			await loadBullmq();
 			database = await createTestDatabase();
@@ -265,11 +263,13 @@ describe.skipIf(skipReason !== null)(
 
 		it("AC 2: redelivers a pre-cutover 2026-08-27 event with its exact stored payload and header senly-version: 2026-08-27, and sends 2026-11-26 for new events", async () => {
 			const endpoint = await database.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: "https://hooks.example.com/pre-cutover",
-					enabled_events: [EventsEnum.CUSTOMER_CREATED],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: "https://hooks.example.com/pre-cutover",
+						enabled_events: [EventsEnum.CUSTOMER_CREATED],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			const preCutoverEventId = uuidv7();
 			const preCutoverDeliveryId = uuidv7();
@@ -330,11 +330,13 @@ describe.skipIf(skipReason !== null)(
 			expect(JSON.parse(received.body)).toEqual(storedPayload);
 
 			const postEndpoint = await database.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: "https://hooks.example.com/post-cutover",
-					enabled_events: [EventsEnum.CUSTOMER_CREATED],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: "https://hooks.example.com/post-cutover",
+						enabled_events: [EventsEnum.CUSTOMER_CREATED],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 			const freshCustomer = await database.internalAdapter.createCustomer({
 				email: `fresh-${randomUUID().slice(0, 6)}@example.com`,
@@ -780,11 +782,13 @@ describe.skipIf(skipReason !== null)(
 				path === "/always-fail" ? { status: 500 } : { status: 200 };
 			const failingEndpoint =
 				await database.internalAdapter.createWebhookEndpoint(
-					webhookEndpointCreateRequestSchema.parse({
-						url: "https://hooks.example.com/always-fail",
-						enabled_events: [EventsEnum.CUSTOMER_CREATED],
-						api_version: DEFAULT_VERSION,
-					}),
+					withEndpointSecret(
+						webhookEndpointCreateRequestSchema.parse({
+							url: "https://hooks.example.com/always-fail",
+							enabled_events: [EventsEnum.CUSTOMER_CREATED],
+							api_version: DEFAULT_VERSION,
+						}),
+					),
 				);
 			const failCustomer = await database.internalAdapter.createCustomer({
 				email: `fail-${randomUUID().slice(0, 6)}@example.com`,
@@ -851,15 +855,17 @@ describe.skipIf(skipReason !== null)(
 			wiredCtx.paymentRegistry = paymentRegistry;
 
 			await wiredCtx.internalAdapter.createWebhookEndpoint(
-				webhookEndpointCreateRequestSchema.parse({
-					url: "https://hooks.example.com/immediate-lifecycle",
-					enabled_events: [
-						EventsEnum.PAYMENT_ATTEMPT_CREATED,
-						EventsEnum.PAYMENT_ATTEMPT_FAILED,
-						EventsEnum.PAYMENT_RECEIPT_SETTLED,
-					],
-					api_version: DEFAULT_VERSION,
-				}),
+				withEndpointSecret(
+					webhookEndpointCreateRequestSchema.parse({
+						url: "https://hooks.example.com/immediate-lifecycle",
+						enabled_events: [
+							EventsEnum.PAYMENT_ATTEMPT_CREATED,
+							EventsEnum.PAYMENT_ATTEMPT_FAILED,
+							EventsEnum.PAYMENT_RECEIPT_SETTLED,
+						],
+						api_version: DEFAULT_VERSION,
+					}),
+				),
 			);
 
 			const customer = await wiredCtx.internalAdapter.createCustomer({

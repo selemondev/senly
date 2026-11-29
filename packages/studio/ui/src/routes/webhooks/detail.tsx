@@ -76,11 +76,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 
 	const loaded = detail.data?.endpoint;
 	const paletteSecret =
-		loaded === undefined || handshake.readOnly
-			? null
-			: loaded.sharedSecret
-				? "Use own secret…"
-				: "Rotate secret…";
+		loaded === undefined || handshake.readOnly ? null : "Rotate secret…";
 	const actions = useMemo<StudioAction[]>(
 		() =>
 			paletteSecret === null
@@ -224,9 +220,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 						secondary={[
 							{
 								id: "secret",
-								label: endpoint.sharedSecret
-									? "Use own secret…"
-									: "Rotate secret…",
+								label: "Rotate secret…",
 								icon: <KeyRound aria-hidden="true" data-icon="inline-start" />,
 								disabledReason: readOnly,
 								onSelect: () => setRotating(true),

@@ -80,7 +80,7 @@ describe.skipIf(skip !== null)(
 
 		beforeEach(() => {
 			vi.stubEnv(
-				"SENLY_WEBHOOK_SECRET",
+				"SENLY_SECRET",
 				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 			);
 			vi.stubEnv("NODE_ENV", "test");
@@ -126,7 +126,7 @@ describe.skipIf(skip !== null)(
 			return { context: await senly.$context, queues: await senly.$queues };
 		};
 
-		it("starts with only SENLY_WEBHOOK_SECRET and refuses a confirm with PAYMENT_METHOD_INACTIVE, saving and queueing nothing", async () => {
+		it("starts with only SENLY_SECRET and refuses a confirm with PAYMENT_METHOD_INACTIVE, saving and queueing nothing", async () => {
 			const { context, queues } = await start();
 
 			expect(context.paymentRegistry.has("DARAJA")).toBe(false);

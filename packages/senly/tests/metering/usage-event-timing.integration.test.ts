@@ -68,7 +68,7 @@ interface GraceApp {
 
 const ENV: Record<string, string> = {
 	NODE_ENV: "development",
-	SENLY_WEBHOOK_SECRET: SECRET,
+	SENLY_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
