@@ -241,9 +241,6 @@ export type DBFieldAttributeConfig = {
 
 	fieldName?: string | undefined;
 
-	/** Makes a `text` field sortable by storing it as varchar. */
-	sortable?: boolean | undefined;
-
 	index?: boolean | undefined;
 };
 

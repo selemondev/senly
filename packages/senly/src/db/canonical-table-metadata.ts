@@ -91,7 +91,6 @@ export type TableOverride = {
 	order?: number;
 	relations?: Record<string, Relation>;
 	readOnly?: readonly string[];
-	sortable?: readonly string[];
 };
 
 const canonicalField = (
@@ -116,7 +115,6 @@ const canonicalField = (
 	unique: column.unique || undefined,
 	bigint: column.type === "bigint" || column.type === "id" || undefined,
 	index: column.indexed || undefined,
-	sortable: override?.sortable?.includes(propertyName) || undefined,
 });
 
 const portableWhere = (table: TableIR, name: string): string | undefined => {
@@ -238,10 +236,7 @@ const assertOverrideMatchesRegistry = (
 			`Table metadata names ${name}, which the schema registry does not have`,
 		);
 	}
-	for (const field of [
-		...(override.readOnly ?? []),
-		...(override.sortable ?? []),
-	]) {
+	for (const field of override.readOnly ?? []) {
 		if (!(field in table.columns)) {
 			throw new Error(
 				`Table metadata for ${name} names ${field}, which the table does not have`,
