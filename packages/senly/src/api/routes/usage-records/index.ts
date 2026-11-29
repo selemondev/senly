@@ -207,56 +207,6 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						"(TIERED or VOLUME with usage_aggregation set). " +
 						"Prices of type METERED bill from meter events and refuse usage records. " +
 						"Use idempotency_key to safely retry requests without double-counting.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: [
-										"subscription_item_id",
-										"quantity",
-										"idempotency_key",
-									],
-									properties: {
-										subscription_item_id: publicIdOpenApi("si", {
-											description: "The subscription item to report usage for",
-										}),
-										quantity: {
-											type: "integer",
-											minimum: 0,
-											maximum: 2147483647,
-											description:
-												"The usage quantity to record, from 0 to 2147483647. A quantity of 0 records a reading that fell to zero.",
-										},
-										recorded_at: {
-											type: "integer",
-											minimum: 0,
-											maximum: 253_402_300_799,
-											description:
-												"Unix timestamp of when the usage occurred. Defaults to the current time. " +
-												"Must be at most 5 minutes after the current time and not before the subscription's open billing period.",
-										},
-										idempotency_key: {
-											type: "string",
-											format: "uuid",
-											description:
-												"Required unique key to prevent duplicate usage records. A repeat with the same " +
-												"subscription_item_id, quantity, recorded_at and metadata returns the stored record with 201; " +
-												"a repeat with any of them changed returns 422 IDEMPOTENCY_KEY_REUSE.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-											description:
-												"Arbitrary key-value pairs for your own tracking",
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description:

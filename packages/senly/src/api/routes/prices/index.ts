@@ -44,7 +44,6 @@ import {
 	priceListSchema,
 	priceRetrieveSchema,
 	priceUpdateSchema,
-	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -315,125 +314,6 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Create a new price for a product. Prices define how much and how often to charge.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										product_id: publicIdOpenApi("prod"),
-										meter_id: {
-											type: "string",
-											description: "Meter ID required for METERED prices",
-										},
-										unit_amount: {
-											type: "integer",
-											minimum: 0,
-										},
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-										},
-										currency_options: {
-											type: "object",
-											additionalProperties: {
-												type: "object",
-												properties: {
-													unit_amount: {
-														type: "integer",
-														minimum: 0,
-														nullable: true,
-													},
-													billing_thresholds: {
-														type: "object",
-														nullable: true,
-														required: ["amount_gte"],
-														properties: {
-															amount_gte: {
-																type: "integer",
-																minimum: 1,
-															},
-														},
-													},
-												},
-											},
-										},
-										type: {
-											type: "string",
-											enum: priceTypeEnum,
-											default: Price.ONE_TIME,
-										},
-										pricing_model: {
-											type: "string",
-											enum: priceModelEnum,
-											default: Model.FLAT,
-										},
-										billing_interval: {
-											type: "string",
-											enum: ["DAY", "WEEK", "MONTH", "YEAR"],
-										},
-										billing_interval_count: {
-											type: "integer",
-											minimum: 1,
-											maximum: 2147483647,
-										},
-										trial_period_days: {
-											type: "integer",
-											minimum: 0,
-											maximum: 2147483647,
-										},
-										usage_aggregation: {
-											type: "string",
-											enum: usageAggregationEnum,
-										},
-										active: { type: "boolean", default: true },
-										transform_quantity: {
-											type: "object",
-											properties: {
-												divide_by: {
-													type: "integer",
-													minimum: 1,
-													maximum: 2147483647,
-												},
-												round: {
-													type: "string",
-													enum: transformQuantityRoundEnum,
-													default: TransformQuantityRound.UP,
-												},
-											},
-											required: ["divide_by"],
-										},
-										billing_thresholds: {
-											type: "object",
-											required: ["amount_gte"],
-											properties: {
-												amount_gte: {
-													type: "integer",
-													minimum: 1,
-												},
-											},
-											description:
-												"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
-										},
-										tax_behavior: {
-											type: "string",
-											enum: taxBehaviorEnum,
-											default: TaxBehavior.EXCLUSIVE,
-											description:
-												"exclusive adds the product's VAT on top of unit_amount; inclusive takes the VAT out of unit_amount, so the customer pays unit_amount.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-									required: ["product_id", "currency"],
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Price created successfully",
@@ -689,48 +569,6 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					tags: ["Prices"],
 					description:
 						"Update an existing price. Only active status and metadata can be modified.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										active: { type: "boolean" },
-										currency_options: {
-											type: "object",
-											additionalProperties: {
-												type: "object",
-												properties: {
-													unit_amount: {
-														type: "integer",
-														minimum: 0,
-														nullable: true,
-													},
-													billing_thresholds: {
-														type: "object",
-														nullable: true,
-														required: ["amount_gte"],
-														properties: {
-															amount_gte: {
-																type: "integer",
-																minimum: 1,
-															},
-														},
-													},
-												},
-											},
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Price updated successfully",

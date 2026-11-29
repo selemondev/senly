@@ -24,17 +24,42 @@ const ExternalIdSchema = z
 
 /** `id` is optional; `external_id` need not follow Senly's ID format. */
 export const customerCreateSchema = z.object({
-	id: z.uuid({ version: "v7" }).optional(),
-	phone_number: PhoneNumberSchema.optional(),
-	first_name: z.string().trim().min(1, "First name is required").max(50),
-	last_name: z.string().min(1).max(50).optional(),
-	email: z.email("Enter a valid email address"),
-	external_id: ExternalIdSchema.optional(),
-	metadata: MetadataSchema.optional(),
-	/** IANA time zone for the customer's new subscriptions. */
-	time_zone: z.string().max(64).optional(),
-	/** Puts the customer on a test clock; set only here, never by update. */
-	test_clock_id: TestClockIdSchema.optional(),
+	id: z
+		.uuid({ version: "v7" })
+		.optional()
+		.describe("Optional custom ID (UUIDv7)"),
+	phone_number: PhoneNumberSchema.optional().describe(
+		"Kenyan phone number in E.164 format",
+	),
+	first_name: z
+		.string()
+		.trim()
+		.min(1, "First name is required")
+		.max(50)
+		.describe("Customer's first name"),
+	last_name: z
+		.string()
+		.min(1)
+		.max(50)
+		.optional()
+		.describe("Customer's last name"),
+	email: z
+		.email("Enter a valid email address")
+		.describe("Customer's email address"),
+	external_id: ExternalIdSchema.optional().describe(
+		"Customer identifier in an external system",
+	),
+	metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs"),
+	time_zone: z
+		.string()
+		.max(64)
+		.optional()
+		.describe(
+			"IANA time zone for the customer's new subscriptions, such as Africa/Nairobi",
+		),
+	test_clock_id: TestClockIdSchema.optional().describe(
+		"Test clock to put the customer on; it can't change later",
+	),
 });
 
 export const customerRetrieveSchema = z.object({
@@ -44,14 +69,43 @@ export const customerRetrieveSchema = z.object({
 /** `external_id` can be changed or cleared. */
 export const customerUpdateSchema = z
 	.object({
-		first_name: z.string().trim().min(1).max(50).optional(),
-		last_name: z.string().min(1).max(50).optional(),
-		email: z.email("Enter a valid email address").optional(),
-		phone_number: PhoneNumberSchema.optional(),
-		default_payment_method: PaymentMethodIdSchema.optional(),
-		external_id: ExternalIdSchema.nullable().optional(),
-		time_zone: z.string().max(64).nullable().optional(),
-		metadata: MetadataSchema.optional(),
+		first_name: z
+			.string()
+			.trim()
+			.min(1)
+			.max(50)
+			.optional()
+			.describe("Customer's first name"),
+		last_name: z
+			.string()
+			.min(1)
+			.max(50)
+			.optional()
+			.describe("Customer's last name"),
+		email: z
+			.email("Enter a valid email address")
+			.optional()
+			.describe("Customer's email address"),
+		phone_number: PhoneNumberSchema.optional().describe(
+			"Kenyan phone number in E.164 format",
+		),
+		default_payment_method: PaymentMethodIdSchema.optional().describe(
+			"Default payment method for the customer",
+		),
+		external_id: ExternalIdSchema.nullable()
+			.optional()
+			.describe(
+				"Customer identifier in an external system; set null to clear it",
+			),
+		time_zone: z
+			.string()
+			.max(64)
+			.nullable()
+			.optional()
+			.describe(
+				"IANA time zone for the customer's new subscriptions, such as Europe/London; set null to use the default zone",
+			),
+		metadata: MetadataSchema.optional().describe("Arbitrary key-value pairs"),
 		test_clock_id: z.string().nullable().optional(),
 	})
 	.refine((data) => Object.values(data).some((value) => value !== undefined), {

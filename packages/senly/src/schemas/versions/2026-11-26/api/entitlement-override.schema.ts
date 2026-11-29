@@ -35,8 +35,12 @@ export const entitlementOverrideParamsSchema = z.object({
 
 export const entitlementOverrideSetSchema = z
 	.object({
-		key: entitlementKeySchema,
-		limit: entitlementLimitSchema,
+		key: entitlementKeySchema
+			.meta({ example: "seats" })
+			.describe(
+				"The LIMIT key, in lowercase letters, digits, hyphens and underscores.",
+			),
+		limit: entitlementLimitSchema.meta({ example: 25 }),
 	})
 	.strict();
 

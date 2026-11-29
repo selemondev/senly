@@ -119,12 +119,20 @@ type RouterEndpoint = {
 	options: {
 		method?: unknown;
 		body?: unknown;
+		params?: unknown;
 		query?: unknown;
 		operationId?: string;
 		metadata?: {
 			hideFromReference?: boolean;
 			senly?: { bodySchemaName?: string; querySchemaName?: string };
-			openapi?: { requestBody?: unknown };
+			openapi?: {
+				summary?: string;
+				description?: string;
+				parameters?: { name?: unknown; in?: unknown; schema?: unknown }[];
+				requestBody?: unknown;
+				requestBodyExample?: unknown;
+				responses?: Record<string, { description: string }>;
+			};
 		};
 	};
 };
@@ -269,9 +277,7 @@ describe("buildOpenApiDocument", () => {
 		};
 		walk(document, "#");
 
-		expect(uuidIds).toEqual([
-			"#/paths//customers/post/requestBody/content/application/json/schema.id",
-		]);
+		expect(uuidIds).toEqual(["#/components/schemas/CustomerCreate.id"]);
 
 		const listPaymentIntents = pathItem(document, "/payment_intents").get;
 		expect(
@@ -296,16 +302,10 @@ describe("buildOpenApiDocument", () => {
 				},
 			},
 		});
-		expect(pathItem(document, "/invoices").post?.requestBody).toMatchObject({
-			content: {
-				"application/json": {
-					schema: {
-						properties: {
-							customer_id: { pattern: prefixedIdPattern("cus") },
-							subscription_id: { pattern: prefixedIdPattern("sub") },
-						},
-					},
-				},
+		expect(document.components.schemas.InvoiceCreateRequest).toMatchObject({
+			properties: {
+				customer_id: { pattern: prefixedIdPattern("cus") },
+				subscription_id: { pattern: prefixedIdPattern("sub") },
 			},
 		});
 	});
@@ -333,40 +333,26 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("carries the endpoint's openapi metadata through verbatim", () => {
-		const declared = Object.values(getRouterEndpoints(testContext)).find(
-			(endpoint) =>
-				typeof endpoint === "function" &&
-				"options" in endpoint &&
-				// SAFETY: endpoint options are the better-call options object.
-				(endpoint.options as { operationId?: string }).operationId ===
-					"createCheckoutSession",
-		);
+		const source = routerEndpoint("createCustomer").options.metadata?.openapi;
+		const emitted = pathItem(document, "/customers").post;
 
-		expect(declared).toBeDefined();
-		// SAFETY: guarded above; the endpoint declares `metadata.openapi`.
-		const source = (
-			declared as {
-				options: {
-					metadata: {
-						openapi: {
-							summary: string;
-							description: string;
-							requestBody: unknown;
-							responses: Record<string, { description: string }>;
-						};
-					};
-				};
-			}
-		).options.metadata.openapi;
-		const emitted = pathItem(document, "/checkout/sessions").post;
-
-		expect(emitted?.summary).toBe(source.summary);
-		expect(emitted?.description).toBe(source.description);
-		expect(emitted?.requestBody).toEqual(source.requestBody);
-		for (const [status, { description }] of Object.entries(source.responses)) {
+		expect(source?.requestBodyExample).toBeDefined();
+		expect(emitted?.summary).toBe(source?.summary);
+		expect(emitted?.description).toBe(source?.description);
+		expect(emitted?.requestBody).toEqual({
+			required: true,
+			content: {
+				"application/json": {
+					schema: { $ref: "#/components/schemas/CustomerCreate" },
+					example: source?.requestBodyExample,
+				},
+			},
+		});
+		for (const [status, { description }] of Object.entries(
+			source?.responses ?? {},
+		)) {
 			expect(emitted?.responses?.[status]).toMatchObject({ description });
 		}
-		expect(JSON.stringify(emitted?.requestBody)).toContain('"example"');
 	});
 
 	test("synthesizes a request body from the schema the endpoint validates", () => {
@@ -391,7 +377,10 @@ describe("buildOpenApiDocument", () => {
 			type: "object",
 			required: ["payment_intent_id"],
 			properties: {
-				payment_intent_id: { type: "string" },
+				payment_intent_id: {
+					type: "string",
+					example: "pi_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+				},
 				amount: { type: "integer" },
 			},
 		});
@@ -409,17 +398,57 @@ describe("buildOpenApiDocument", () => {
 		});
 	});
 
-	test("never overwrites a hand-written requestBody", () => {
-		const endpoint = routerEndpoint("createCheckoutSession");
+	test("names every route that hand-writes OpenAPI type info its validation schemas generate", () => {
+		const handWrittenBodies = [
+			"initiatePaymentByToken",
+			"payCheckoutSessionByToken",
+		];
+		const offenders: string[] = [];
 
-		expect(endpoint.options.metadata?.senly?.bodySchemaName).toBe(
-			"CheckoutSessionCreateRequestSchema",
-		);
+		for (const { path, options } of routerEndpoints()) {
+			const route = options.operationId ?? path;
+			const openapi = options.metadata?.openapi;
+			const validatesBody =
+				options.metadata?.senly?.bodySchemaName !== undefined ||
+				options.body instanceof z.ZodType;
+			if (
+				openapi?.requestBody !== undefined &&
+				(validatesBody || !handWrittenBodies.includes(route))
+			) {
+				offenders.push(`${route}: requestBody`);
+			}
 
-		const emitted = pathItem(document, "/checkout/sessions").post?.requestBody;
+			const validated = new Set<string>();
+			for (const [location, schema] of [
+				["path", options.params],
+				["query", options.query],
+			] as const) {
+				if (schema instanceof z.ZodObject) {
+					for (const name of Object.keys(schema.shape)) {
+						validated.add(`${location}:${name}`);
+					}
+				}
+			}
+			for (const parameter of openapi?.parameters ?? []) {
+				const key = `${String(parameter.in)}:${String(parameter.name)}`;
+				if (parameter.schema !== undefined && validated.has(key)) {
+					offenders.push(`${route}: parameter ${key}`);
+				}
+			}
+		}
 
-		expect(emitted).toEqual(endpoint.options.metadata?.openapi?.requestBody);
-		expect(JSON.stringify(emitted)).not.toContain("#/components/schemas/");
+		expect(offenders).toEqual([]);
+	});
+
+	test("uses a hand-written requestBody only for an endpoint that validates no body", () => {
+		const source = routerEndpoint("payCheckoutSessionByToken").options.metadata
+			?.openapi?.requestBody;
+		const emitted = operations.find(
+			({ operation }) => operation.operationId === "payCheckoutSessionByToken",
+		)?.operation.requestBody;
+
+		expect(source).toBeDefined();
+		expect(emitted).toEqual(source);
 	});
 
 	test("documents a body for every operation whose endpoint validates one", () => {

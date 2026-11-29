@@ -179,21 +179,61 @@ export const paymentReceiptListRequestSchema = z
 	});
 
 export const paymentReceiptCreditRequestSchema = z.object({
-	customer: publicIdSchema("cus"),
-	apply_to_invoice: publicIdSchema("in").optional(),
+	customer: publicIdSchema("cus").describe(
+		"Customer whose balance receives the money",
+	),
+	apply_to_invoice: publicIdSchema("in")
+		.optional()
+		.describe(
+			"OPEN or UNCOLLECTIBLE invoice of that customer that the balance pays",
+		),
 });
 
 export const paymentReceiptResolveRequestSchema = z
 	.object({
-		actor: z.string(),
-		action: paymentReceiptResolutionActionSchema,
-		note: z.string().trim().min(1, "note is required").max(1000),
-		payment_attempt: publicIdSchema("pat").optional(),
-		customer: publicIdSchema("cus").optional(),
-		apply_to_invoice: publicIdSchema("in").optional(),
-		override_screening: z.boolean().optional(),
-		confirm_competing_hints: z.boolean().optional(),
-		transfer_predates_attempt: z.boolean().optional(),
+		actor: z
+			.string()
+			.describe(
+				"Operator identifier (3-64 characters, cannot start with 'studio:')",
+			),
+		action: paymentReceiptResolutionActionSchema.describe(
+			"Resolution action to apply",
+		),
+		note: z
+			.string()
+			.trim()
+			.min(1, "note is required")
+			.max(1000)
+			.describe("Required operator audit note"),
+		payment_attempt: publicIdSchema("pat")
+			.optional()
+			.describe(
+				"Target payment attempt ID (required when action is apply_to_attempt)",
+			),
+		customer: publicIdSchema("cus")
+			.optional()
+			.describe("Target customer ID (required when action is credit_customer)"),
+		apply_to_invoice: publicIdSchema("in")
+			.optional()
+			.describe(
+				"Optional OPEN or UNCOLLECTIBLE invoice of that customer when action is credit_customer",
+			),
+		override_screening: z
+			.boolean()
+			.optional()
+			.describe("Required to resolve a receipt that failed screening"),
+		confirm_competing_hints: z
+			.boolean()
+			.optional()
+			.describe(
+				"Required when two or more payment attempts hint at this receipt",
+			),
+		transfer_predates_attempt: z
+			.boolean()
+			.optional()
+			.describe(
+				"Required when applying a transfer that occurred before the target attempt was created",
+			),
 	})
 	.superRefine((data, ctx) => {
 		if (data.action === "apply_to_attempt" && !data.payment_attempt) {
@@ -213,9 +253,20 @@ export const paymentReceiptResolveRequestSchema = z
 	});
 
 export const paymentReceiptReassignCreditRequestSchema = z.object({
-	actor: z.string(),
-	note: z.string().trim().min(1, "note is required").max(1000),
-	customer: publicIdSchema("cus"),
+	actor: z
+		.string()
+		.describe(
+			"Operator identifier (3-64 characters, cannot start with 'studio:')",
+		),
+	note: z
+		.string()
+		.trim()
+		.min(1, "note is required")
+		.max(1000)
+		.describe("Required operator audit note"),
+	customer: publicIdSchema("cus").describe(
+		"Target customer ID receiving the credit",
+	),
 });
 
 export type PaymentReceiptStatus = z.infer<typeof PaymentReceiptStatusSchema>;
