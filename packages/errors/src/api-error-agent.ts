@@ -276,6 +276,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		30,
 		"send the same request again with the same Idempotency-Key.",
 	),
+	SCHEMA_NOT_MIGRATED: waitThen(
+		"Run npx @senly/cli migrate against this database with this build, then send the request again.",
+		60,
+		"send the same request again with the same Idempotency-Key.",
+	),
 	INSTANCE_MODE_CHANGED: waitThen(
 		"Start the server with the payment credentials of the mode named in context.stored_mode, or point it at a database created for context.running_mode, then send the request again.",
 		60,

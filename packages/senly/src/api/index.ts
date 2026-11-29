@@ -31,6 +31,7 @@ import {
 } from "../utils/schemas";
 import type { ApiVersion } from "../utils/version";
 import {
+	createMissingSchemaApiError,
 	createPersistenceApiError,
 	createUnavailableApiError,
 	errorResponse,
@@ -425,6 +426,9 @@ export const toCallError = (thrown: unknown): unknown => {
 
 	const unavailable = createUnavailableApiError(thrown);
 	if (unavailable) return unavailable;
+
+	const missingSchema = createMissingSchemaApiError(thrown);
+	if (missingSchema) return missingSchema;
 
 	if (!(error instanceof APIError)) return error;
 

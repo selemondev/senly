@@ -173,7 +173,7 @@ describe.skipIf(skip !== null)(
 					await kit.internalAdapter.createPrice(
 						priceCreateSchema.parse({
 							product_id: product.id,
-							unit_amount: 1_000 + index,
+							unit_amount: 1_000 + index * 100,
 							currency: Currency.KES,
 							type,
 							...cadence,
