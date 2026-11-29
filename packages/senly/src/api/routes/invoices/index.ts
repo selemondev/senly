@@ -114,11 +114,9 @@ import {
 	invoiceRetrieveRequestSchema,
 	invoiceUpdateRequestSchema,
 	invoiceVatBadDebtReliefRequestSchema,
-	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 	vatBadDebtReliefResponseSchema,
 } from "@/core/schemas";
-import { INVOICE_CREATE_LINES_LIMIT } from "@/core/schemas/versions/2026-11-26/api/invoice-items.schema";
 import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -296,24 +294,6 @@ const runFinalizedDraftEffects = async (
 	});
 };
 
-const invoiceLineSharedOpenApi = {
-	quantity: { type: "integer", minimum: 1, default: 1 },
-	currency: {
-		type: "string",
-		enum: [...PUBLISHED_CURRENCIES],
-		description:
-			"Optional. Any value other than the invoice currency returns 400 CURRENCY_MISMATCH.",
-	},
-	discount_id: publicIdOpenApi("di", {
-		description:
-			"A discount to apply to this line, as POST /invoice_line_items applies it. A fixed-amount discount with no amount in the invoice currency returns 400 CURRENCY_MISMATCH.",
-	}),
-	metadata: {
-		type: "object",
-		additionalProperties: { type: "string" },
-	},
-};
-
 const invoiceExample = {
 	id: "in_01923f3a-7c2e-7000-8000-000000000040",
 	object: "invoice",
@@ -397,116 +377,21 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					description:
 						"Create an invoice in DRAFT status. With `lines`, the same request adds its line items; with `finalize: true` it also finalizes the invoice, and with `send: true` it emails the open invoice to the customer. A request with `lines`, `finalize` or `send` needs an Idempotency-Key and runs in one transaction: a refusal at any step creates nothing. A retry with the same Idempotency-Key and body returns the first invoice; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(false)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										customer_id: publicIdOpenApi("cus", {
-											description: "The customer this invoice is for.",
-										}),
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-											description: "Three-letter ISO currency code.",
-										},
-										subscription_id: publicIdOpenApi("sub", {
-											description:
-												"Optional subscription this invoice is associated with.",
-										}),
-										collection_method: {
-											type: "string",
-											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
-											default: "CHARGE_AUTOMATICALLY",
-										},
-										days_until_due: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Required when collection_method is SEND_INVOICE.",
-										},
-										description: { type: "string" },
-										partial_payments: {
-											type: "string",
-											enum: ["allowed", "disallowed"],
-											description:
-												"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-										},
-										lines: {
-											type: "array",
-											minItems: 1,
-											maxItems: INVOICE_CREATE_LINES_LIMIT,
-											description:
-												"Line items to add to the invoice. Each line takes the invoice currency; a line or price in another currency returns 400 CURRENCY_MISMATCH.",
-											items: {
-												oneOf: [
-													{
-														type: "object",
-														additionalProperties: false,
-														properties: {
-															price_id: publicIdOpenApi("price", {
-																description:
-																	"A FLAT or PER_UNIT price with an amount in the invoice currency. The line takes its unit amount and, without a description, the product name.",
-															}),
-															...invoiceLineSharedOpenApi,
-															description: { type: "string", minLength: 1 },
-														},
-														required: ["price_id"],
-													},
-													{
-														type: "object",
-														additionalProperties: false,
-														properties: {
-															unit_amount: {
-																type: "integer",
-																minimum: 0,
-																description:
-																	"Amount of one unit in minor units of the invoice currency.",
-															},
-															...invoiceLineSharedOpenApi,
-															description: { type: "string", minLength: 1 },
-														},
-														required: ["unit_amount", "description"],
-													},
-												],
-											},
-										},
-										finalize: {
-											type: "boolean",
-											description:
-												"Finalize the invoice after its lines are added. The invoice is OPEN, or PAID when the customer balance covers it.",
-										},
-										send: {
-											type: "boolean",
-											description:
-												"Email the finalized invoice to the customer with a payment link, as POST /invoices/:id/send does, and send the invoice.sent event once the email is queued. Requires finalize: true. When the email cannot be queued, the invoice stays created and finalized and the request returns 503; a retry with the same Idempotency-Key sends it once.",
-										},
-									},
-									required: ["customer_id", "currency"],
-								},
-								example: {
-									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-									currency: PUBLISHED_CURRENCY,
-									collection_method: "SEND_INVOICE",
-									days_until_due: 7,
-									lines: [
-										{
-											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-											quantity: 1,
-											discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
-										},
-										{ description: "Setup fee", unit_amount: 50000 },
-									],
-									finalize: true,
-									send: true,
-								},
+					requestBodyExample: {
+						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+						currency: PUBLISHED_CURRENCY,
+						collection_method: "SEND_INVOICE",
+						days_until_due: 7,
+						lines: [
+							{
+								price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+								quantity: 1,
+								discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
 							},
-						},
+							{ description: "Setup fee", unit_amount: 50000 },
+						],
+						finalize: true,
+						send: true,
 					},
 					responses: {
 						"201": {
@@ -882,42 +767,9 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Update an invoice. Only DRAFT invoices can be updated. Once finalized, an invoice is immutable.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										description: { type: "string" },
-										collection_method: {
-											type: "string",
-											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
-										},
-										days_until_due: { type: "integer", minimum: 1 },
-										auto_advance: {
-											type: "boolean",
-											description:
-												"Whether to auto-finalize and auto-charge, and send due-date reminders.",
-										},
-										partial_payments: {
-											type: "string",
-											enum: ["allowed", "disallowed"],
-											nullable: true,
-											description:
-												"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-										},
-									},
-								},
-								example: {
-									description: "August subscription invoice (revised)",
-									auto_advance: true,
-								},
-							},
-						},
+					requestBodyExample: {
+						description: "August subscription invoice (revised)",
+						auto_advance: true,
 					},
 					responses: {
 						"200": {
@@ -1147,24 +999,8 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Finalize a draft invoice. This transitions it to OPEN, assigns an invoice number, calculates totals, and sets the due date. Once finalized, the invoice is immutable.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										auto_advance: {
-											type: "boolean",
-											description:
-												"Whether to auto-charge the invoice after finalizing, and send due-date reminders.",
-										},
-									},
-								},
-								example: {
-									auto_advance: true,
-								},
-							},
-						},
+					requestBodyExample: {
+						auto_advance: true,
 					},
 					responses: {
 						"200": {
@@ -1305,29 +1141,8 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method for amount_due, or for `amount` when it pays part of the invoice. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										payment_method_id: publicIdOpenApi("pm", {
-											description:
-												"Override the default payment method for this payment attempt.",
-										}),
-										amount: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Amount to charge in minor units, in whole shillings. Defaults to amount_due. A smaller amount pays an instalment and leaves the invoice OPEN with the rest due.",
-										},
-									},
-								},
-								example: {
-									payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
-								},
-							},
-						},
+					requestBodyExample: {
+						payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
 					},
 					responses: {
 						"200": {
@@ -2393,23 +2208,9 @@ export const recordVatBadDebtRelief = (rateLimiter: RateLimiters) =>
 					description:
 						"Records VAT bad-debt relief once on an UNCOLLECTIBLE accrual-basis invoice with unpaid VAT. Requires an Idempotency-Key header.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["actor", "note"],
-									properties: {
-										actor: { type: "string" },
-										note: { type: "string" },
-									},
-								},
-								example: {
-									actor: "finance@example.com",
-									note: "Customer written off after statutory relief period",
-								},
-							},
-						},
+					requestBodyExample: {
+						actor: "finance@example.com",
+						note: "Customer written off after statutory relief period",
 					},
 					responses: {
 						"201": {

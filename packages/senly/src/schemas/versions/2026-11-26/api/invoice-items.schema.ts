@@ -89,22 +89,32 @@ export const INVOICE_CREATE_LINES_LIMIT = 100;
 
 const invoiceLineSharedFields = {
 	quantity: PositiveIntegerSchema.default(1),
-	currency: publishedCurrencySchema.optional(),
-	discount_id: DiscountIdSchema.optional(),
+	currency: publishedCurrencySchema
+		.optional()
+		.describe(
+			"Optional. Any value other than the invoice currency returns 400 CURRENCY_MISMATCH.",
+		),
+	discount_id: DiscountIdSchema.optional().describe(
+		"A discount to apply to this line, as POST /invoice_line_items applies it. A fixed-amount discount with no amount in the invoice currency returns 400 CURRENCY_MISMATCH.",
+	),
 	metadata: InvoiceItemMetadataSchema.optional(),
 };
 
 export const invoiceLineCreateSchema = z.union([
 	z
 		.object({
-			price_id: PriceIdSchema,
+			price_id: PriceIdSchema.describe(
+				"A FLAT or PER_UNIT price with an amount in the invoice currency. The line takes its unit amount and, without a description, the product name.",
+			),
 			description: MerchantLineDescriptionSchema.optional(),
 			...invoiceLineSharedFields,
 		})
 		.strict(),
 	z
 		.object({
-			unit_amount: NonNegativeIntegerSchema,
+			unit_amount: NonNegativeIntegerSchema.describe(
+				"Amount of one unit in minor units of the invoice currency.",
+			),
 			description: MerchantLineDescriptionSchema,
 			...invoiceLineSharedFields,
 		})

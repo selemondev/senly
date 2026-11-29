@@ -33,7 +33,6 @@ import {
 	type BetterCallOpenAPISchema,
 	idempotencyKeyParameter,
 	openapi,
-	publicIdOpenApi,
 	type SenlyOpenAPIMediaType,
 } from "@/core/api/utils/openapi";
 import {
@@ -85,7 +84,6 @@ import {
 	refuseDiscountsPastLimit,
 	resolveDiscountStacking,
 } from "@/core/discounts/stack";
-import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { additionalSessionDiscountsColumn } from "@/core/discounts/stored-stack";
 import {
 	claimIdempotencyRecord,
@@ -150,8 +148,6 @@ import {
 	CheckoutSessionRetrieveRequestSchema,
 	CheckoutSessionSwitchCurrencyRequestSchema,
 	checkoutSessionLineItemListRequestSchema,
-	MAX_CHECKOUT_SESSION_LINE_ITEMS,
-	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -546,160 +542,19 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					description:
 						"Create a new checkout session. A checkout session represents a single payment or subscription setup flow for a customer.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										mode: {
-											type: "string",
-											enum: ["PAYMENT", "SUBSCRIPTION"],
-											description:
-												"The mode of the checkout session. 'PAYMENT' for one-time purchases, 'SUBSCRIPTION' for recurring billing.",
-										},
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-											description:
-												"Optional currency for the checkout session. Defaults to the currency shared by all line item prices.",
-										},
-										customer_id: publicIdOpenApi("cus", {
-											description:
-												"The customer for this session. Pass exactly one of customer_id or customer_email.",
-										}),
-										customer_email: {
-											type: "string",
-											format: "email",
-											description:
-												"The buyer's email for a guest checkout. Each session creates a new customer with this email, even when another customer already has it; pass customer_id to buy as an existing customer. When the session expires, the guest customer is deleted if it has no payment and no other session.",
-										},
-										customer_name: {
-											type: "string",
-											description:
-												"The buyer's name, used when a guest checkout creates the customer.",
-										},
-										success_url: {
-											type: "string",
-											description:
-												"App-relative path to redirect to after successful payment.",
-											example: "/billing/success",
-										},
-										cancel_url: {
-											type: "string",
-											description:
-												"App-relative path to redirect to if the customer cancels.",
-											example: "/billing/cancel",
-										},
-										line_items: {
-											type: "array",
-											minItems: 1,
-											maxItems: MAX_CHECKOUT_SESSION_LINE_ITEMS,
-											items: {
-												type: "object",
-												properties: {
-													price_id: publicIdOpenApi("price", {
-														description: "The ID of the price to charge.",
-													}),
-													quantity: {
-														type: "integer",
-														minimum: 1,
-														description: "The quantity of the line item.",
-													},
-												},
-												required: ["price_id", "quantity"],
-											},
-											description: "The line items the customer is purchasing.",
-										},
-										payment_method_id: publicIdOpenApi("pm", {
-											description:
-												"Optional default payment method for the session.",
-										}),
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-											description: "Arbitrary key-value pairs.",
-										},
-										checkout: {
-											type: "object",
-											description:
-												"Builds a checkout link on the merchant's own site. The link is base_url, then path, then '/', then the session's public_token: base_url 'https://shop.example.co.ke' with no path gives 'https://shop.example.co.ke/checkout/cs_pub_…'. The session's url and checkout_link hold the result.",
-											properties: {
-												base_url: {
-													type: "string",
-													format: "uri",
-													description:
-														"The merchant URL the link starts with. Its query string, fragment and trailing slashes are dropped, and its path is kept: 'https://shop.example.co.ke/store/' gives links under 'https://shop.example.co.ke/store/checkout/'.",
-												},
-												path: {
-													type: "string",
-													description:
-														"The route on the merchant site that shows the checkout page, placed between base_url and the public token. Defaults to '/checkout'. '/' puts the token straight after base_url.",
-												},
-											},
-											required: ["base_url"],
-										},
-										trial_period_days: {
-											type: "integer",
-											minimum: 1,
-											maximum: 730,
-											description:
-												"Trial days for the subscription a SUBSCRIPTION session starts, in place of the first price's trial. A session with a trial completes without a payment.",
-										},
-										days_until_due: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Days until invoice due date for a SEND_INVOICE subscription started from a SUBSCRIPTION checkout session. Defaults to 7.",
-										},
-										allow_promotion_codes: {
-											type: "boolean",
-											description:
-												"Lets the buyer apply a promotion code with POST /checkout/sessions/public/{token}/discount. Defaults to false.",
-										},
-										expires_in_minutes: {
-											type: "integer",
-											minimum: 5,
-											maximum: 10080,
-											description:
-												"Minutes the session stays open, from 5 to 10,080. Defaults to 1,440 (1 day). The response's expires_at shows the end time.",
-										},
-										discounts: {
-											type: "array",
-											maxItems: MAX_STACKED_DISCOUNTS_LIMIT,
-											items: {
-												type: "object",
-												properties: {
-													discount_id: publicIdOpenApi("di", {
-														description: "The discount the session applies.",
-													}),
-												},
-												required: ["discount_id"],
-											},
-											description:
-												"Discounts applied to the session from the start, in the order they apply. The instance option discounts.maxStacked sets how many are accepted (default 1) and discounts.stacking sets whether they add together or only the largest applies.",
-										},
-									},
-									required: ["mode", "success_url", "cancel_url", "line_items"],
-								},
-								example: {
-									mode: "PAYMENT",
-									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-									success_url: "/checkout/success",
-									cancel_url: "/checkout/cancel",
-									line_items: [
-										{
-											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-											quantity: 1,
-										},
-									],
-									checkout: {
-										base_url: "https://pay.example.co.ke",
-									},
-								},
+					requestBodyExample: {
+						mode: "PAYMENT",
+						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+						success_url: "/checkout/success",
+						cancel_url: "/checkout/cancel",
+						line_items: [
+							{
+								price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+								quantity: 1,
 							},
+						],
+						checkout: {
+							base_url: "https://pay.example.co.ke",
 						},
 					},
 					responses: {
@@ -3282,25 +3137,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Apply a promotion code to an open checkout session that allows promotion codes. The code is a discount code; its dates, redemption limits, minimum amount and customer, product and price restrictions apply. With discounts.maxStacked above 1 the code joins the codes already applied and a code past the limit is refused with 422 DISCOUNT_STACK_LIMIT_EXCEEDED; otherwise a new code replaces the one applied before it. The response is the public session with amount_discount and the new amount_total.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										code: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "The promotion code the buyer entered.",
-										},
-									},
-									required: ["code"],
-								},
-								example: { code: "KARIBU10" },
-							},
-						},
-					},
+					requestBodyExample: { code: "KARIBU10" },
 					responses: {
 						"200": {
 							description: "Promotion code applied",
@@ -3736,24 +3573,7 @@ export const switchCheckoutSessionCurrencyByPublicToken = (
 					tags: ["Checkout Sessions"],
 					description:
 						"Switch an open checkout session to one of its alternate_currencies. Refuses once a payment receipt exists or a push prompt is in flight, caps switches at 4 per session, supersedes receipt-less payer transfers while keeping their match keys quarantined, cancels the previous unpaid intent and creates a new REQUIRES_CONFIRMATION payment intent in the target currency.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										currency: {
-											type: "string",
-											description:
-												"Target 3-letter ISO currency code from alternate_currencies (or the current currency for a no-op).",
-										},
-									},
-									required: ["currency"],
-								},
-								example: { currency: PUBLISHED_CURRENCY },
-							},
-						},
-					},
+					requestBodyExample: { currency: PUBLISHED_CURRENCY },
 					responses: {
 						"200": {
 							description: "Checkout session currency updated",

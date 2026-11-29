@@ -1,13 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { ApiError } from "@senly/errors";
-import {
-	AuditAction,
-	AuditActor,
-	EventsEnum,
-	TaxBehavior,
-	UsageAggregation,
-} from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -19,11 +13,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import {
-	dunningOverrideOpenApi,
-	openapi,
-	publicIdOpenApi,
-} from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -42,7 +32,6 @@ import {
 	productListRequestSchema,
 	productRetrieveRequestSchema,
 	productUpdateRequestSchema,
-	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import { validateDunningOverride } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
@@ -50,8 +39,6 @@ import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
-
-const usageAggregationEnum = Object.values(UsageAggregation);
 
 type ProductRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -169,189 +156,6 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 					summary: "Create a product",
 					tags: ["Products"],
 					description: "Create a new product.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-										},
-										description: {
-											type: "string",
-											maxLength: 500,
-										},
-										images: {
-											type: "array",
-											items: {
-												type: "string",
-												format: "uri",
-											},
-										},
-										type: {
-											type: "string",
-											enum: ["good", "service"],
-											default: "service",
-										},
-										active: {
-											type: "boolean",
-											default: true,
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-										},
-										dunning: dunningOverrideOpenApi(),
-										marketing_features: {
-											type: "array",
-											items: {
-												type: "object",
-												properties: {
-													name: { type: "string" },
-												},
-												required: ["name"],
-											},
-										},
-										package_dimensions: {
-											type: "object",
-											properties: {
-												height: { type: "number" },
-												length: { type: "number" },
-												weight: { type: "number" },
-												width: { type: "number" },
-											},
-											required: ["height", "length", "weight", "width"],
-										},
-										shippable: {
-											type: "boolean",
-										},
-										url: {
-											type: "string",
-											format: "uri",
-										},
-										default_price_data: {
-											type: "object",
-											properties: {
-												unit_amount: {
-													type: "integer",
-													minimum: 0,
-												},
-												meter_id: { type: "string" },
-												currency: {
-													type: "string",
-													enum: [...PUBLISHED_CURRENCIES],
-												},
-												currency_options: {
-													type: "object",
-													additionalProperties: {
-														type: "object",
-														properties: {
-															unit_amount: {
-																type: "integer",
-																minimum: 0,
-																nullable: true,
-															},
-															billing_thresholds: {
-																type: "object",
-																nullable: true,
-																required: ["amount_gte"],
-																properties: {
-																	amount_gte: {
-																		type: "integer",
-																		minimum: 1,
-																	},
-																},
-															},
-														},
-													},
-												},
-												type: {
-													type: "string",
-													enum: ["ONE_TIME", "RECURRING", "METERED"],
-												},
-												pricing_model: {
-													type: "string",
-													enum: [
-														"FLAT",
-														"PER_UNIT",
-														"TIERED",
-														"VOLUME",
-														"PACKAGE",
-													],
-												},
-												billing_interval: {
-													type: "string",
-													enum: ["DAY", "WEEK", "MONTH", "YEAR"],
-												},
-												billing_interval_count: {
-													type: "integer",
-													minimum: 1,
-													maximum: 2147483647,
-												},
-												trial_period_days: {
-													type: "integer",
-													minimum: 0,
-													maximum: 2147483647,
-												},
-												usage_aggregation: {
-													type: "string",
-													enum: usageAggregationEnum,
-												},
-												transform_quantity: {
-													type: "object",
-													properties: {
-														divide_by: {
-															type: "integer",
-															minimum: 1,
-															maximum: 2147483647,
-														},
-														round: {
-															type: "string",
-															enum: ["UP", "DOWN", "NEAREST"],
-														},
-													},
-													required: ["divide_by"],
-												},
-												billing_thresholds: {
-													type: "object",
-													required: ["amount_gte"],
-													properties: {
-														amount_gte: {
-															type: "integer",
-															minimum: 1,
-														},
-													},
-													description:
-														"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
-												},
-												tax_behavior: {
-													type: "string",
-													enum: Object.values(TaxBehavior),
-													default: TaxBehavior.EXCLUSIVE,
-												},
-												metadata: {
-													type: "object",
-													additionalProperties: { type: "string" },
-												},
-											},
-											required: ["unit_amount", "currency"],
-										},
-										tax: {
-											type: "number",
-											minimum: 0,
-											maximum: 100,
-											description:
-												"Tax rate in percent, with at most two decimals, such as 7.5.",
-										},
-									},
-									required: ["name"],
-								},
-							},
-						},
-					},
 					responses: {
 						"201": {
 							description: "Product created successfully",
@@ -556,184 +360,6 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 					tags: ["Products"],
 					description:
 						"Update an existing product. Only the provided fields will be updated.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-										},
-										description: {
-											type: "string",
-											maxLength: 500,
-										},
-										images: {
-											type: "array",
-											items: {
-												type: "string",
-												format: "uri",
-											},
-										},
-										type: {
-											type: "string",
-											enum: ["good", "service"],
-										},
-										active: {
-											type: "boolean",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: { type: "string" },
-										},
-										dunning: dunningOverrideOpenApi({ nullable: true }),
-										marketing_features: {
-											type: "array",
-											items: {
-												type: "object",
-												properties: {
-													name: { type: "string" },
-												},
-												required: ["name"],
-											},
-										},
-										package_dimensions: {
-											type: "object",
-											nullable: true,
-											properties: {
-												height: { type: "number" },
-												length: { type: "number" },
-												weight: { type: "number" },
-												width: { type: "number" },
-											},
-											required: ["height", "length", "weight", "width"],
-										},
-										shippable: {
-											type: "boolean",
-										},
-										default_price: {
-											type: "string",
-										},
-										default_price_data: {
-											type: "object",
-											properties: {
-												unit_amount: {
-													type: "integer",
-													minimum: 0,
-												},
-												meter_id: { type: "string" },
-												currency: {
-													type: "string",
-													enum: [...PUBLISHED_CURRENCIES],
-												},
-												currency_options: {
-													type: "object",
-													additionalProperties: {
-														type: "object",
-														properties: {
-															unit_amount: {
-																type: "integer",
-																minimum: 0,
-																nullable: true,
-															},
-															billing_thresholds: {
-																type: "object",
-																nullable: true,
-																required: ["amount_gte"],
-																properties: {
-																	amount_gte: {
-																		type: "integer",
-																		minimum: 1,
-																	},
-																},
-															},
-														},
-													},
-												},
-												type: {
-													type: "string",
-													enum: ["ONE_TIME", "RECURRING", "METERED"],
-												},
-												pricing_model: {
-													type: "string",
-													enum: [
-														"FLAT",
-														"PER_UNIT",
-														"TIERED",
-														"VOLUME",
-														"PACKAGE",
-													],
-												},
-												billing_interval: {
-													type: "string",
-													enum: ["DAY", "WEEK", "MONTH", "YEAR"],
-												},
-												billing_interval_count: {
-													type: "integer",
-													minimum: 1,
-													maximum: 2147483647,
-												},
-												trial_period_days: {
-													type: "integer",
-													minimum: 0,
-													maximum: 2147483647,
-												},
-												usage_aggregation: {
-													type: "string",
-													enum: usageAggregationEnum,
-												},
-												transform_quantity: {
-													type: "object",
-													properties: {
-														divide_by: {
-															type: "integer",
-															minimum: 1,
-															maximum: 2147483647,
-														},
-														round: {
-															type: "string",
-															enum: ["UP", "DOWN", "NEAREST"],
-														},
-													},
-													required: ["divide_by"],
-												},
-												billing_thresholds: {
-													type: "object",
-													required: ["amount_gte"],
-													properties: {
-														amount_gte: {
-															type: "integer",
-															minimum: 1,
-														},
-													},
-													description:
-														"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
-												},
-												tax_behavior: {
-													type: "string",
-													enum: Object.values(TaxBehavior),
-													default: TaxBehavior.EXCLUSIVE,
-												},
-												metadata: {
-													type: "object",
-													additionalProperties: { type: "string" },
-												},
-											},
-											required: ["unit_amount", "currency"],
-										},
-										url: {
-											type: "string",
-											format: "uri",
-											nullable: true,
-										},
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Product updated successfully",

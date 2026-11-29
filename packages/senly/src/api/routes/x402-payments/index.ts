@@ -145,34 +145,9 @@ export const keepX402Payment = (rateLimiter: RateLimiters) =>
 						},
 						idempotencyKeyParameter(true),
 					],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										actor: {
-											type: "string",
-											minLength: 3,
-											maxLength: 64,
-											description:
-												"Operator identifier (3-64 characters, cannot start with 'studio:')",
-										},
-										note: {
-											type: "string",
-											minLength: 1,
-											maxLength: 1000,
-											description: "Required operator audit note",
-										},
-									},
-									required: ["actor", "note"],
-								},
-								example: {
-									actor: "ops@example.com",
-									note: "The agent confirmed it received the quote.",
-								},
-							},
-						},
+					requestBodyExample: {
+						actor: "ops@example.com",
+						note: "The agent confirmed it received the quote.",
 					},
 					responses: {
 						"200": {

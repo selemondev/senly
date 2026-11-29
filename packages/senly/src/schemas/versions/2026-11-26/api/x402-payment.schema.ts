@@ -57,8 +57,17 @@ export const x402PaymentListResponseSchema = z.object({
 });
 
 export const x402PaymentKeepRequestSchema = z.object({
-	actor: z.string(),
-	note: z.string().trim().min(1, "note is required").max(1000),
+	actor: z
+		.string()
+		.describe(
+			"Operator identifier (3-64 characters, cannot start with 'studio:')",
+		),
+	note: z
+		.string()
+		.trim()
+		.min(1, "note is required")
+		.max(1000)
+		.describe("Required operator audit note"),
 });
 
 export type X402PaymentResponse = z.infer<typeof x402PaymentResponseSchema>;

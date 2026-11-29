@@ -16,7 +16,7 @@ import type {
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import { openapi } from "@/core/api/utils/openapi";
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -34,7 +34,6 @@ import type {
 	SubscriptionScheduleUpdateRequest,
 } from "@/core/schemas";
 import {
-	SUBSCRIPTION_SCHEDULE_MAX_PHASES,
 	subscriptionScheduleCreateSchema,
 	subscriptionScheduleListSchema,
 	subscriptionScheduleRetrieveSchema,
@@ -288,21 +287,6 @@ export const scheduleSubscriptionPhases = async (
 	);
 };
 
-const phaseItemsOpenApi = {
-	type: "array",
-	minItems: 1,
-	items: {
-		type: "object",
-		required: ["price_id"],
-		properties: {
-			price_id: publicIdOpenApi("price"),
-			quantity: { type: "integer", minimum: 1, default: 1 },
-		},
-	},
-	description:
-		"The subscription's full item list for the phase. Each price appears once.",
-};
-
 const scheduleExample = {
 	id: "ss_01923f3a-7c2e-7000-8000-000000000050",
 	object: "subscription_schedule",
@@ -352,56 +336,18 @@ export const createSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Schedules"],
 					description:
 						"Schedule item changes for an ACTIVE or TRIALING subscription. The first phase starts at the current period end; each later phase starts after the previous phase's iterations. At each phase start the renewal replaces the subscription's items, then bills the new period at the new prices. A subscription has at most one PENDING schedule.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["subscription_id", "phases"],
-									properties: {
-										subscription_id: publicIdOpenApi("sub"),
-										phases: {
-											type: "array",
-											minItems: 1,
-											maxItems: SUBSCRIPTION_SCHEDULE_MAX_PHASES,
-											items: {
-												type: "object",
-												required: ["items"],
-												properties: {
-													items: phaseItemsOpenApi,
-													iterations: {
-														type: "integer",
-														minimum: 1,
-														description:
-															"Billing periods the phase lasts. Required on every phase except the last; the last phase runs until the subscription changes again.",
-													},
-												},
-											},
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
+					requestBodyExample: {
+						subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000010",
+						phases: [
+							{
+								items: [
+									{
+										price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+										quantity: 1,
 									},
-								},
-								example: {
-									subscription_id: "sub_01923f3a-7c2e-7000-8000-000000000010",
-									phases: [
-										{
-											items: [
-												{
-													price_id:
-														"price_01923f3a-7c2e-7000-8000-000000000020",
-													quantity: 1,
-												},
-											],
-										},
-									],
-								},
+								],
 							},
-						},
+						],
 					},
 					responses: {
 						"201": {
@@ -722,48 +668,17 @@ export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Schedules"],
 					description:
 						"Replace the phases of a PENDING schedule that have not applied yet. The schedule keeps its id and its events, phases already applied stay as they are, and the first replaced phase starts where the first unapplied phase started. Send the full list of phases to apply; a schedule in any other status returns SUBSCRIPTION_SCHEDULE_NOT_PENDING.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["phases"],
-									properties: {
-										phases: {
-											type: "array",
-											minItems: 1,
-											maxItems: SUBSCRIPTION_SCHEDULE_MAX_PHASES,
-											items: {
-												type: "object",
-												required: ["items"],
-												properties: {
-													items: phaseItemsOpenApi,
-													iterations: {
-														type: "integer",
-														minimum: 1,
-														description:
-															"Billing periods the phase lasts. Required on every phase except the last; the last phase runs until the subscription changes again.",
-													},
-												},
-											},
-										},
+					requestBodyExample: {
+						phases: [
+							{
+								items: [
+									{
+										price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+										quantity: 5,
 									},
-								},
-								example: {
-									phases: [
-										{
-											items: [
-												{
-													price_id:
-														"price_01923f3a-7c2e-7000-8000-000000000020",
-													quantity: 5,
-												},
-											],
-										},
-									],
-								},
+								],
 							},
-						},
+						],
 					},
 					responses: {
 						"200": {
