@@ -175,13 +175,22 @@ export const createInvoiceWithLinesInTransaction = async (
 	amountRules: (currency: string) => AmountRules,
 ): Promise<CreatedInvoice> => {
 	const { lines = [], finalize = false, send = false, ...draft } = request;
+	const oneCall = lines.length > 0 || finalize;
+	if (oneCall) {
+		if (draft.subscription_id) {
+			await internalAdapter.lockSubscription(
+				stripPrefix(draft.subscription_id),
+			);
+		}
+		await internalAdapter.lockCustomer(stripPrefix(draft.customer_id));
+	}
 	const created = await createInvoiceInTransaction(
 		internalAdapter,
 		draft,
 		writer,
 	);
 	const invoiceId = stripPrefix(created.invoice.id);
-	if (lines.length === 0 && !finalize) {
+	if (!oneCall) {
 		return {
 			invoice: created.invoice,
 			created,
@@ -191,7 +200,6 @@ export const createInvoiceWithLinesInTransaction = async (
 		};
 	}
 
-	await internalAdapter.lockInvoiceWithOwners(invoiceId);
 	const items: CreatedInvoiceItem[] = [];
 	for (const [index, line] of lines.entries()) {
 		const input =

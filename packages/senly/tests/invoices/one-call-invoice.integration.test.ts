@@ -125,6 +125,23 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 		return Number(row?.total);
 	};
 
+	const lastDeadlock = async () => {
+		if (dialect === "mysql") {
+			const [row] = await app.rows<{ Status: string }>(
+				"show engine innodb status",
+			);
+			const status = row?.Status ?? "";
+			const start = status.indexOf("LATEST DETECTED DEADLOCK");
+			return start === -1
+				? ""
+				: status.slice(start, status.indexOf("TRANSACTIONS\n", start));
+		}
+		const [row] = await app.rows<{ deadlocks: string | number }>(
+			"select deadlocks from pg_stat_database where datname = current_database()",
+		);
+		return String(row?.deadlocks);
+	};
+
 	const oneCallBody = (customerId: string) => ({
 		customer_id: customerId,
 		currency: Currency.KES,
@@ -362,6 +379,27 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 			events: 0,
 		});
 		expect(await invoiceEventTotal()).toBe(eventsBefore);
+	}, 120_000);
+
+	it("two one-call requests for one customer at once both return 201 without a deadlock", async () => {
+		const customer = await newCustomer();
+		const deadlockBefore = await lastDeadlock();
+
+		const results = await Promise.all(
+			[1, 2].map(() =>
+				app.request<Invoice>("POST", "/invoices", oneCallBody(customer.id)),
+			),
+		);
+
+		expect(
+			results.map((result) => [result.status, result.json.status]),
+			JSON.stringify(results.map((result) => result.json)),
+		).toEqual([
+			[201, "OPEN"],
+			[201, "OPEN"],
+		]);
+		expect(await lastDeadlock()).toBe(deadlockBefore);
+		expect((await customerFootprint(customer.id)).invoices).toBe(2);
 	}, 120_000);
 
 	it("a request with lines and no Idempotency-Key returns 400 IDEMPOTENCY_KEY_REQUIRED", async () => {
