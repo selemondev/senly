@@ -110,5 +110,9 @@ describe("signsWithInstanceKey", () => {
 		expect(signsWithInstanceKey(generateWebhookSecret(), ROOT)).toBe(false);
 		expect(signsWithInstanceKey(cliWebhookSecret(ROOT), ROOT)).toBe(false);
 		expect(signsWithInstanceKey("not base64 !", ROOT)).toBe(false);
+		const padded = Buffer.concat([rootKey, Buffer.alloc(4)]);
+		expect(
+			signsWithInstanceKey(`whsec_${padded.toString("base64")}`, ROOT),
+		).toBe(true);
 	});
 });
