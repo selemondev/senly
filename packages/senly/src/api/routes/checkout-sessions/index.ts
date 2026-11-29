@@ -122,7 +122,10 @@ import {
 	type WirePaymentMethod,
 } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
-import { refuseAmountOffStep } from "@/core/payments/money-scale";
+import {
+	isOnAmountStep,
+	refuseAmountOffStep,
+} from "@/core/payments/money-scale";
 import { filterBuyerPaymentOptions } from "@/core/payments/observe/network-availability";
 import type { PaymentRoute } from "@/core/payments/payment-method-router";
 import {
@@ -364,10 +367,14 @@ const priceSession = async (
 		discounts: CheckoutSessionResponse["discounts"];
 		trial_period_days: number | null;
 	},
+	currency?: Currency,
 ) => {
 	const lines = linesChargedAtCheckout(
 		session,
-		await context.internalAdapter.priceCheckoutSessionLineItems(session.id),
+		await context.internalAdapter.priceCheckoutSessionLineItems(
+			session.id,
+			currency,
+		),
 	);
 	const sessionDiscounts = await findSessionDiscounts(
 		context.internalAdapter,
@@ -755,6 +762,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"CURRENCY_MISMATCH",
 											"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
 											"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
+											"INVALID_AMOUNT",
 										],
 										{ includeParam: true },
 									),
@@ -1134,6 +1142,41 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							metadata: metadata ?? {},
 						},
 						async (created) => {
+							if (mode === CheckoutSessionMode.PAYMENT) {
+								const router = ctx.context.paymentRegistry.router();
+								const { totals } = await priceSession(ctx.context, created);
+								const chargeCurrency =
+									totals.lines[0]?.currency ?? sessionCurrency;
+								const rules = router.amountRules(chargeCurrency);
+								let payableElsewhere = false;
+								if (!isOnAmountStep(totals.total, rules.step)) {
+									for (const alternate of created.alternate_currencies) {
+										const priced = await priceSession(
+											ctx.context,
+											created,
+											alternate,
+										);
+										if (
+											isOnAmountStep(
+												priced.totals.total,
+												router.amountRules(alternate).step,
+											)
+										) {
+											payableElsewhere = true;
+											break;
+										}
+									}
+								}
+								if (!payableElsewhere) {
+									refuseAmountOffStep(
+										totals.total,
+										chargeCurrency,
+										rules,
+										"amount_total",
+										"line_items",
+									);
+								}
+							}
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: idempotency.recordId,
 								lockToken: idempotency.lockToken,

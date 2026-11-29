@@ -1,6 +1,8 @@
-import { Currency, Product } from "@senly/shared";
+import { Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
+import { priceCreateSchema } from "@/core/schemas";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -41,22 +43,27 @@ describe.skipIf(skip !== null)(
 		};
 
 		test("a PAYMENT checkout for 3 × KES 9.99 at 16% VAT charges the same VAT as an invoice for the same line", async () => {
-			const customer = await created<{ id: string }>("/customers", {
-				email: `vat-${crypto.randomUUID().slice(0, 8)}@example.com`,
-				first_name: "Achieng",
-				phone_number: "+254712000777",
-			});
+			const customer = await created<{ id: string; email: string }>(
+				"/customers",
+				{
+					email: `vat-${crypto.randomUUID().slice(0, 8)}@example.com`,
+					first_name: "Achieng",
+					phone_number: "+254712000777",
+				},
+			);
 			const product = await created<{ id: string }>("/products", {
 				name: "Field notebook",
 				type: Product.SERVICE,
 				tax: 16,
 			});
-			const price = await created<{ id: string }>("/prices", {
-				product_id: product.id,
-				unit_amount: 999,
-				currency: Currency.KES,
-				type: "ONE_TIME",
-			});
+			const price = await app.context.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 999,
+					currency: Currency.KES,
+					type: Price.ONE_TIME,
+				}),
+			);
 
 			const invoice = await created<{ id: string }>("/invoices", {
 				customer_id: customer.id,
@@ -79,17 +86,16 @@ describe.skipIf(skip !== null)(
 				)
 			).json;
 
-			const session = await created<{ id: string; public_token: string }>(
-				"/checkout/sessions",
-				{
-					mode: "PAYMENT",
-					customer_id: customer.id,
-					success_url: "/thanks",
-					cancel_url: "/cancel",
-					line_items: [{ price_id: price.id, quantity: 3 }],
-					checkout: { base_url: "https://shop.example.co.ke" },
-				},
-			);
+			const session = await app.context.internalAdapter.createCheckoutSession({
+				mode: "PAYMENT",
+				currency: Currency.KES,
+				customer_id: stripPrefix(customer.id),
+				customer_email: customer.email,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+				line_items: [{ price_id: stripPrefix(price.id), quantity: 3 }],
+				checkout: { base_url: "https://shop.example.co.ke" },
+			});
 			const view = (
 				await app.request<PublicSession>(
 					"GET",

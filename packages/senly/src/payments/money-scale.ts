@@ -58,6 +58,7 @@ export const refuseAmountOffStep = (
 	currency: string,
 	rules: AmountRules,
 	subject = "Amount",
+	param = "amount",
 ): void => {
 	if (!isOnAmountStep(minorUnits, rules.step)) {
 		const formatted = Number.isSafeInteger(minorUnits)
@@ -67,7 +68,7 @@ export const refuseAmountOffStep = (
 			`${subject} is ${minorUnits} minor units${formatted}, but payments in ${currency} take a multiple of ${rules.step} minor units`,
 			"INVALID_AMOUNT",
 			400,
-			{ param: "amount", amount: minorUnits, step: rules.step },
+			{ param, amount: minorUnits, step: rules.step },
 		);
 	}
 };

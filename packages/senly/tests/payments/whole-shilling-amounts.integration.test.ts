@@ -5,12 +5,16 @@ import {
 	InvoiceStatus,
 	money,
 	PaymentIntentStatus,
+	Price,
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
+import { priceCreateSchema } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -219,14 +223,14 @@ describe.skipIf(skip !== null)(
 				type: Product.SERVICE,
 				tax: 16,
 			});
-			const price = await app.request<{ id: string }>("POST", "/prices", {
-				currency: Currency.KES,
-				product_id: product.json.id,
-				unit_amount: 999,
-				type: "ONE_TIME",
-			});
-			expect(price.status, JSON.stringify(price.json)).toBeLessThan(300);
-			return price.json;
+			return app.context.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					currency: Currency.KES,
+					product_id: product.json.id,
+					unit_amount: 999,
+					type: Price.ONE_TIME,
+				}),
+			);
 		};
 
 		test("refuses to pay an invoice whose amount due is 3477 with VAT, and refuses the same amount sent as the amount to pay", async () => {
@@ -247,15 +251,24 @@ describe.skipIf(skip !== null)(
 				unit_amount: 999,
 			});
 			expect(line.status, JSON.stringify(line.json)).toBe(201);
-			const open = await app.request<{
-				status: string;
-				total: number;
-				tax: number;
-				amount_due: number;
-			}>("POST", `/invoices/${draft.json.id}/finalize`, {
-				auto_advance: false,
+			const refusedFinalize = await app.request<ErrorBody>(
+				"POST",
+				`/invoices/${draft.json.id}/finalize`,
+				{ auto_advance: false },
+			);
+			expect(refusedFinalize.status, JSON.stringify(refusedFinalize.json)).toBe(
+				400,
+			);
+			expect(refusedFinalize.json.error).toMatchObject({
+				code: "INVALID_AMOUNT",
+				param: "amount_due",
+				context: { amount: 3_477 },
 			});
-			expect(open.json).toMatchObject({
+			const open = await app.context.internalAdapter.finalizeInvoice(
+				draft.json.id,
+				{ auto_advance: false },
+			);
+			expect(open).toMatchObject({
 				status: InvoiceStatus.OPEN,
 				tax: 480,
 				total: 3_477,
@@ -312,7 +325,7 @@ describe.skipIf(skip !== null)(
 				quantity: 3,
 				unit_amount: 999,
 			});
-			await app.request("POST", `/invoices/${draft.json.id}/finalize`, {
+			await app.context.internalAdapter.finalizeInvoice(draft.json.id, {
 				auto_advance: false,
 			});
 			const before = await snapshot();
@@ -379,24 +392,47 @@ describe.skipIf(skip !== null)(
 
 		test("refuses checkout pay when the session total with VAT is not whole shillings", async () => {
 			const price = await seedVatPrice();
-			const session = await app.request<{
-				id: string;
-				public_token: string;
-			}>("POST", "/checkout/sessions", {
-				mode: "PAYMENT",
+			const sessionRequest = {
+				mode: "PAYMENT" as const,
 				customer_id: customerId,
 				success_url: "/thanks",
 				cancel_url: "/cancel",
 				line_items: [{ price_id: price.id, quantity: 3 }],
 				checkout: { base_url: "https://shop.example.co.ke" },
+			};
+			const refusedCreate = await app.request<ErrorBody>(
+				"POST",
+				"/checkout/sessions",
+				sessionRequest,
+			);
+			expect(refusedCreate.status, JSON.stringify(refusedCreate.json)).toBe(
+				400,
+			);
+			expect(refusedCreate.json.error).toMatchObject({
+				code: "INVALID_AMOUNT",
+				param: "line_items",
+				context: { amount: 3_477 },
 			});
-			expect([200, 201], JSON.stringify(session.json)).toContain(
-				session.status,
+			const customer =
+				await app.context.internalAdapter.findCustomerById(customerId);
+			const session = await runWithClock(
+				await resolveRowClock(
+					app.context.internalAdapter,
+					customer?.test_clock_id ?? null,
+				),
+				() =>
+					app.context.internalAdapter.createCheckoutSession({
+						...sessionRequest,
+						currency: Currency.KES,
+						customer_id: stripPrefix(customerId),
+						customer_email: customer?.email ?? "",
+						line_items: [{ price_id: stripPrefix(price.id), quantity: 3 }],
+					}),
 			);
 			const view = (
 				await app.request<{ amount_total: number }>(
 					"GET",
-					`/checkout/sessions/public/${session.json.public_token}`,
+					`/checkout/sessions/public/${session.public_token}`,
 				)
 			).json;
 			expect(view.amount_total % 100).not.toBe(0);
@@ -404,7 +440,7 @@ describe.skipIf(skip !== null)(
 
 			const paid = await app.request<ErrorBody>(
 				"POST",
-				`/checkout/sessions/public/${session.json.public_token}/pay`,
+				`/checkout/sessions/public/${session.public_token}/pay`,
 				{ phone_number: PHONE },
 			);
 

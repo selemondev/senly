@@ -64,6 +64,12 @@ export const paymentIntentSchema = defineTable(
 			table.status,
 			table.createdAt,
 		),
+		paymentIntentStatusUpdatedIdxIndex: index(
+			"payment_intent_status_updated_idx",
+		).on(table.status, table.updatedAt),
+		paymentIntentStatusCompletedIdxIndex: index(
+			"payment_intent_status_completed_idx",
+		).on(table.status, table.completedAt),
 		paymentIntentInvoiceIdxIndex: index("payment_intent_invoice_idx").on(
 			table.invoiceId,
 		),

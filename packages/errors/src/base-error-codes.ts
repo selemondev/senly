@@ -11,6 +11,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SCHEMA_VERSION_MISMATCH:
 		"The database schema version differs from the version this build needs",
 	SCHEMA_MIGRATING: "A senly migrate run on the database has not finished",
+	SCHEMA_NOT_MIGRATED:
+		"The database is missing a table or column; run npx @senly/cli migrate",
 	INSTANCE_MODE_CHANGED:
 		"The database takes payments in the other mode, test or live, than this server",
 	RECEIVING_ACCOUNT_CHANGED:
