@@ -309,19 +309,6 @@ export const approveOperatorApproval = (rateLimiter: RateLimiters) =>
 					description:
 						"Approves a pending operator approval and executes its deferred action. A second actor approves immediately (second_actor); the requesting actor may self-approve after 24 hours (timed_self), except a receipt resolution a buyer claimed (buyer_claim), which only a second actor can approve.",
 					parameters: [approvalIdParameter],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["actor"],
-									properties: {
-										actor: { type: "string", minLength: 3, maxLength: 64 },
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Operator approval approved and executed",
@@ -405,19 +392,6 @@ export const cancelOperatorApproval = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a pending operator approval",
 					tags: ["Operator Approvals"],
 					parameters: [approvalIdParameter],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									required: ["actor"],
-									properties: {
-										actor: { type: "string", minLength: 3, maxLength: 64 },
-									},
-								},
-							},
-						},
-					},
 					responses: {
 						"200": {
 							description: "Operator approval canceled",

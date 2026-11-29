@@ -192,18 +192,11 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 						"On an OPEN invoice the outcome REDUCE_AMOUNT_DUE lowers amount_due. " +
 						"On a PAID invoice the outcome REFUND creates a PENDING refund of the M-PESA payment, and CUSTOMER_BALANCE adds the amount to the customer balance. " +
 						"Requires an Idempotency-Key header.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: { type: "object" },
-								example: {
-									invoice_id: "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
-									amount: 58000,
-									outcome: "CUSTOMER_BALANCE",
-									reason: "PRODUCT_UNSATISFACTORY",
-								},
-							},
-						},
+					requestBodyExample: {
+						invoice_id: "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
+						amount: 58000,
+						outcome: "CUSTOMER_BALANCE",
+						reason: "PRODUCT_UNSATISFACTORY",
 					},
 					responses: {
 						"201": {

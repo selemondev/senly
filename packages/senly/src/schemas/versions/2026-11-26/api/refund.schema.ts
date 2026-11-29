@@ -51,11 +51,41 @@ export const refundCreateRequestSchema = z.object({
 });
 
 export const externalReversalCreateRequestSchema = z.object({
-	actor: operatorActorSchema,
-	amount: z.number().int().positive().max(2_147_483_647).optional(),
-	provider_reference: z.string().trim().min(1).max(255).optional(),
-	reversed_at: TimestampSchema.nonnegative().optional(),
-	note: z.string().trim().min(1).max(1000).optional(),
+	actor: operatorActorSchema.describe(
+		"The operator recording the reversal. Cannot start with studio:.",
+	),
+	amount: z
+		.number()
+		.int()
+		.positive()
+		.max(2_147_483_647)
+		.optional()
+		.describe(
+			"Amount reversed, in minor units. Defaults to the payment's remaining refundable amount.",
+		),
+	provider_reference: z
+		.string()
+		.trim()
+		.min(1)
+		.max(255)
+		.optional()
+		.describe(
+			"The provider's receipt number of the reversal. Required except on chain networks, where the missing receipt is the reference.",
+		),
+	reversed_at: TimestampSchema.nonnegative()
+		.optional()
+		.describe(
+			"When Safaricom reversed the payment, in epoch seconds. Defaults to the time of the request.",
+		),
+	note: z
+		.string()
+		.trim()
+		.min(1)
+		.max(1000)
+		.optional()
+		.describe(
+			"Why the reversal is recorded. Required on chain networks; kept on the audit log.",
+		),
 });
 
 export const refundRetrieveRequestSchema = z.object({

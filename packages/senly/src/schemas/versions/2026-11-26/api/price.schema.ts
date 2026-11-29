@@ -77,7 +77,9 @@ export const taxBehaviorSchema = z.enum(TaxBehavior);
 export const priceCreateSchema = z
 	.object({
 		product_id: SenlyProductIdSchema,
-		meter_id: SenlyMeterIdSchema.optional(),
+		meter_id: SenlyMeterIdSchema.optional().describe(
+			"Meter ID required for METERED prices",
+		),
 		unit_amount: NonNegativeAmountSchema.optional(),
 		currency: publishedCurrencySchema,
 		currency_options: priceCurrencyOptionsSchema.optional(),
@@ -89,8 +91,16 @@ export const priceCreateSchema = z
 		usage_aggregation: UsageAggregationSchema.optional(),
 		active: z.boolean().default(true),
 		transform_quantity: TransformQuantityCreateSchema.optional(),
-		billing_thresholds: billingThresholdsSchema.optional(),
-		tax_behavior: taxBehaviorSchema.default(TaxBehavior.EXCLUSIVE),
+		billing_thresholds: billingThresholdsSchema
+			.optional()
+			.describe(
+				"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+			),
+		tax_behavior: taxBehaviorSchema
+			.default(TaxBehavior.EXCLUSIVE)
+			.describe(
+				"exclusive adds the product's VAT on top of unit_amount; inclusive takes the VAT out of unit_amount, so the customer pays unit_amount.",
+			),
 		metadata: PriceMetadataSchema.optional(),
 	})
 	.refine(

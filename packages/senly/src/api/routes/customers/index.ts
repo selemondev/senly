@@ -372,78 +372,15 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 					summary: "Create a customer",
 					tags: ["Customers"],
 					description: "Create a new customer",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										id: {
-											type: "string",
-											format: "uuid",
-											description: "Optional custom ID (UUIDv7)",
-										},
-										email: {
-											type: "string",
-											format: "email",
-											description: "Customer's email address",
-										},
-										first_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's first name",
-										},
-										last_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's last name",
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description: "Kenyan phone number in E.164 format",
-										},
-										external_id: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-											description: "Customer identifier in an external system",
-										},
-										time_zone: {
-											type: "string",
-											maxLength: 64,
-											description:
-												"IANA time zone for the customer's new subscriptions, such as Africa/Nairobi",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												type: "string",
-											},
-											description: "Arbitrary key-value pairs",
-										},
-										test_clock_id: {
-											type: "string",
-											description:
-												"Test clock to put the customer on; it can't change later",
-										},
-									},
-									required: ["email", "first_name"],
-								},
-								example: {
-									email: "amina.wanjiru@example.co.ke",
-									first_name: "Amina",
-									last_name: "Wanjiru",
-									phone_number: "+254712345678",
-									time_zone: "Africa/Nairobi",
-									external_id: "crm_8842",
-									metadata: {
-										plan_tier: "growth",
-									},
-								},
-							},
+					requestBodyExample: {
+						email: "amina.wanjiru@example.co.ke",
+						first_name: "Amina",
+						last_name: "Wanjiru",
+						phone_number: "+254712345678",
+						time_zone: "Africa/Nairobi",
+						external_id: "crm_8842",
+						metadata: {
+							plan_tier: "growth",
 						},
 					},
 					responses: {
@@ -808,70 +745,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					tags: ["Customers"],
 					description:
 						"Update an existing customer. Only the provided fields will be updated.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										email: {
-											type: "string",
-											format: "email",
-											description: "Customer's email address",
-										},
-										first_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's first name",
-										},
-										last_name: {
-											type: "string",
-											minLength: 1,
-											maxLength: 50,
-											description: "Customer's last name",
-										},
-										phone_number: {
-											type: "string",
-											pattern: "^\\+254\\d{9}$",
-											description: "Kenyan phone number in E.164 format",
-										},
-										external_id: {
-											type: "string",
-											minLength: 1,
-											maxLength: 255,
-											nullable: true,
-											description:
-												"Customer identifier in an external system; set null to clear it",
-										},
-										time_zone: {
-											type: "string",
-											maxLength: 64,
-											nullable: true,
-											description:
-												"IANA time zone for the customer's new subscriptions, such as Europe/London; set null to use the default zone",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												type: "string",
-											},
-											description: "Arbitrary key-value pairs",
-										},
-										default_payment_method: {
-											type: "string",
-											description: "Default payment method for the customer",
-										},
-									},
-								},
-								example: {
-									phone_number: "+254722334455",
-									time_zone: "Europe/London",
-									metadata: {
-										plan_tier: "scale",
-									},
-								},
-							},
+					requestBodyExample: {
+						phone_number: "+254722334455",
+						time_zone: "Europe/London",
+						metadata: {
+							plan_tier: "scale",
 						},
 					},
 					responses: {

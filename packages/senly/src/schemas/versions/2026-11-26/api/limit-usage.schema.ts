@@ -15,10 +15,28 @@ export const limitUsageParamsSchema = z.object({
 
 export const limitUsageChangeRequestSchema = z
 	.object({
-		key: entitlementKeySchema,
-		add: z.number().int().optional(),
-		set: entitlementLimitSchema.optional(),
-		idempotency_key: z.string().min(1).max(255),
+		key: entitlementKeySchema
+			.meta({ example: "seats" })
+			.describe(
+				"The limit key, in lowercase letters, digits, hyphens and underscores.",
+			),
+		add: z
+			.number()
+			.int()
+			.optional()
+			.meta({ example: 1 })
+			.describe(
+				"The amount to add to the count. Send exactly one of add and set.",
+			),
+		set: entitlementLimitSchema
+			.optional()
+			.meta({ example: 4 })
+			.describe("The count to store. Send exactly one of add and set."),
+		idempotency_key: z
+			.string()
+			.min(1)
+			.max(255)
+			.meta({ example: "seat-added-7f3a" }),
 	})
 	.strict()
 	.refine((body) => (body.add === undefined) !== (body.set === undefined), {

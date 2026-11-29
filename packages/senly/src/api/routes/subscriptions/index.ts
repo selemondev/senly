@@ -27,12 +27,7 @@ import {
 	generateEventIdempotencyKey,
 	subscriptionEndedEventIdempotencyKey,
 } from "@/core/api/utils/generate-event-idempotency-key";
-import {
-	dunningOverrideOpenApi,
-	idempotencyKeyParameter,
-	openapi,
-	publicIdOpenApi,
-} from "@/core/api/utils/openapi";
+import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
 	errorResponseOpenApi,
 	transactionalInternalErrorResponse,
@@ -71,7 +66,6 @@ import {
 	refuseDiscountsPastLimit,
 	resolveDiscountStacking,
 } from "@/core/discounts/stack";
-import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { requestedDiscountIds } from "@/core/discounts/stored-stack";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import {
@@ -122,7 +116,6 @@ import type {
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
 import {
-	PUBLISHED_CURRENCIES,
 	PUBLISHED_CURRENCY,
 	subscriptionCancelRequestSchema,
 	subscriptionCreateRequestSchema,
@@ -213,26 +206,6 @@ const getSubscriptionApiEventMeta = (
 				apiVersion: event.api_version,
 			}
 		: null;
-
-const trialSettingsOpenApi = {
-	type: "object",
-	properties: {
-		end_behavior: {
-			type: "object",
-			properties: {
-				missing_payment_method: {
-					type: "string",
-					enum: ["CANCEL", "CREATE_INVOICE"],
-					default: "CREATE_INVOICE",
-					description:
-						"What happens at trial end when the subscription has no payment method and collection_method is CHARGE_AUTOMATICALLY. CANCEL cancels the subscription; CREATE_INVOICE invoices the first period.",
-				},
-			},
-			required: ["missing_payment_method"],
-		},
-	},
-	required: ["end_behavior"],
-} as const;
 
 const MAX_TRIAL_DAYS = 730;
 
@@ -796,137 +769,18 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										customer_id: publicIdOpenApi("cus", {
-											description: "The customer to subscribe.",
-										}),
-										items: {
-											type: "array",
-											minItems: 1,
-											items: {
-												type: "object",
-												properties: {
-													price_id: publicIdOpenApi("price", {
-														description: "A recurring price ID.",
-													}),
-													quantity: {
-														type: "integer",
-														minimum: 1,
-														default: 1,
-													},
-													metadata: {
-														type: "object",
-														additionalProperties: {
-															oneOf: [{ type: "string" }, { type: "number" }],
-														},
-													},
-												},
-												required: ["price_id"],
-											},
-											description: "The subscription items (price + quantity).",
-										},
-										currency: {
-											type: "string",
-											enum: [...PUBLISHED_CURRENCIES],
-											description:
-												"Optional currency for the subscription. Defaults to the first item's price currency.",
-										},
-										payment_method_id: publicIdOpenApi("pm", {
-											description:
-												"The payment method to charge. Falls back to the customer's default.",
-										}),
-										discount_id: publicIdOpenApi("di", {
-											description: "A discount to apply to this subscription.",
-										}),
-										discounts: {
-											type: "array",
-											maxItems: MAX_STACKED_DISCOUNTS_LIMIT,
-											items: {
-												type: "object",
-												properties: {
-													discount_id: publicIdOpenApi("di", {
-														description: "A discount to apply.",
-													}),
-												},
-												required: ["discount_id"],
-											},
-											description:
-												"Discounts to apply, in the order they apply. Replaces discount_id and cannot be sent with it. The instance option discounts.maxStacked sets how many are accepted (default 1) and discounts.stacking sets whether they add together or only the largest applies.",
-										},
-										trial_period_days: {
-											type: "integer",
-											minimum: 0,
-											description:
-												"Number of trial days before the first charge. Without it, the longest trial_period_days among the items' prices applies. Cannot be sent with trial_end.",
-										},
-										trial_end: {
-											type: "integer",
-											description:
-												"Unix timestamp in seconds when the trial ends. Must be in the future. Cannot be sent with trial_period_days.",
-										},
-										trial_settings: trialSettingsOpenApi,
-										cancel_at_period_end: {
-											type: "boolean",
-											default: false,
-											description:
-												"If true, the subscription will cancel at the end of the current period.",
-										},
-										collection_method: {
-											type: "string",
-											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
-											default: "CHARGE_AUTOMATICALLY",
-											description:
-												"How to collect payment. SEND_INVOICE requires days_until_due and finalizes and emails the first invoice when the subscription starts.",
-										},
-										days_until_due: {
-											type: "integer",
-											minimum: 1,
-											description:
-												"Number of days to pay an invoice. Required when collection_method is SEND_INVOICE.",
-										},
-										billing_thresholds: {
-											type: "object",
-											required: ["amount_gte"],
-											properties: {
-												amount_gte: {
-													type: "integer",
-													minimum: 1,
-													maximum: 2_147_483_647,
-												},
-											},
-											description:
-												"Finalizes an interim invoice for metered usage when the unbilled usage amount in the current period reaches amount_gte.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-										dunning: dunningOverrideOpenApi(),
-									},
-									required: ["customer_id", "items"],
-								},
-								example: {
-									customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-									items: [
-										{
-											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-											quantity: 1,
-										},
-									],
-									payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
-									collection_method: "CHARGE_AUTOMATICALLY",
-									metadata: {
-										plan_tier: "growth",
-									},
-								},
+					requestBodyExample: {
+						customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+						items: [
+							{
+								price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+								quantity: 1,
 							},
+						],
+						payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
+						collection_method: "CHARGE_AUTOMATICALLY",
+						metadata: {
+							plan_tier: "growth",
 						},
 					},
 					responses: {
@@ -1570,120 +1424,14 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Update an existing subscription. Can modify items, payment method, discount, collection method, and metadata. Proration behavior controls whether mid-cycle price changes are deferred to the next renewal or invoiced immediately.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										items: {
-											type: "array",
-											minItems: 1,
-											items: {
-												type: "object",
-												properties: {
-													price_id: publicIdOpenApi("price"),
-													quantity: {
-														type: "integer",
-														minimum: 1,
-														default: 1,
-													},
-													metadata: {
-														type: "object",
-														additionalProperties: {
-															oneOf: [{ type: "string" }, { type: "number" }],
-														},
-													},
-												},
-												required: ["price_id"],
-											},
-											description: "Replace the subscription's items entirely.",
-										},
-										payment_method_id: publicIdOpenApi("pm"),
-										discount_id: publicIdOpenApi("di", {
-											nullable: true,
-											description: "Pass null to remove the discount.",
-										}),
-										discounts: {
-											type: "array",
-											maxItems: MAX_STACKED_DISCOUNTS_LIMIT,
-											items: {
-												type: "object",
-												properties: {
-													discount_id: publicIdOpenApi("di", {
-														description: "A discount to apply.",
-													}),
-												},
-												required: ["discount_id"],
-											},
-											description:
-												"Replaces the subscription's discounts, in the order they apply. Pass an empty array to remove every discount. Cannot be sent with discount_id.",
-										},
-										cancel_at_period_end: {
-											type: "boolean",
-										},
-										collection_method: {
-											type: "string",
-											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
-										},
-										days_until_due: {
-											type: "integer",
-											minimum: 1,
-										},
-										billing_thresholds: {
-											type: ["object", "null"],
-											required: ["amount_gte"],
-											properties: {
-												amount_gte: {
-													type: "integer",
-													minimum: 1,
-													maximum: 2_147_483_647,
-												},
-											},
-											description: "Pass null to stop threshold invoicing.",
-										},
-										proration_behavior: {
-											type: "string",
-											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
-											description:
-												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS when the items add or remove a price, and no proration when only quantities or metadata change. Items on a different billing interval start a new period now on an ACTIVE or PAST_DUE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds plus any proration credit applied to it, and NONE gives no credit. On a TRIALING subscription the new interval starts when the trial ends.",
-										},
-										trial_end: {
-											oneOf: [
-												{ type: "integer" },
-												{ type: "string", enum: ["now"] },
-											],
-											description:
-												'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds. "now" ends the trial before the response, which shows the subscription in its post-trial status with the first invoice already created.',
-										},
-										trial_settings: trialSettingsOpenApi,
-										apply_at: {
-											type: "string",
-											enum: ["now", "period_end"],
-											default: "now",
-											description:
-												"period_end keeps the current items until the period ends and creates a subscription schedule that swaps in the new items at renewal. The response then carries the schedule. Only items go with period_end.",
-										},
-										metadata: {
-											type: "object",
-											additionalProperties: {
-												oneOf: [{ type: "string" }, { type: "number" }],
-											},
-										},
-										dunning: dunningOverrideOpenApi({ nullable: true }),
-									},
-								},
-								example: {
-									items: [
-										{
-											price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
-											quantity: 3,
-										},
-									],
-									proration_behavior: "CREATE_PRORATIONS",
-								},
+					requestBodyExample: {
+						items: [
+							{
+								price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+								quantity: 3,
 							},
-						},
+						],
+						proration_behavior: "CREATE_PRORATIONS",
 					},
 					responses: {
 						"200": {
@@ -2506,38 +2254,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					description:
 						"Cancel a subscription. By default, cancels at the end of the current billing period. Set cancel_at_period_end to false to cancel immediately. " +
 						"An immediate cancel after the period end and before the renewal runs ends the subscription at the period end.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										cancel_at_period_end: {
-											type: "boolean",
-											default: true,
-											description:
-												"If true, the subscription remains active until the end of the current period. If false, cancels immediately.",
-										},
-										prorate: {
-											type: "boolean",
-											default: true,
-											description:
-												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and finalized in the same request. A paid period invoice credits the closing invoice, up to the amount paid net of refunds plus any proration credit applied to it, and the part the closing invoice cannot absorb goes to the customer's balance. The cancel is refused when the period invoice is open, uncollectible or void, or when a proration invoice for the period is unpaid.",
-										},
-										refund: {
-											type: "boolean",
-											default: false,
-											description:
-												"With cancel_at_period_end: false and prorate: true, refunds the unused part of the current period to the M-PESA payments that paid for it, up to the amount paid net of refunds, instead of crediting it to the closing invoice and the customer's balance. A partial M-PESA refund rounds down to whole shillings; the remainder goes to the customer's balance. The response lists each refund in proration_refund.",
-										},
-									},
-								},
-								example: {
-									cancel_at_period_end: true,
-									prorate: true,
-								},
-							},
-						},
+					requestBodyExample: {
+						cancel_at_period_end: true,
+						prorate: true,
 					},
 					responses: {
 						"200": {
@@ -3056,32 +2775,9 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					description:
 						"Pause an active subscription. Optionally schedule automatic resumption and control how pending draft/open invoices are handled. " +
 						"A pause after the period end and before the renewal runs starts at the period end.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										resumes_at: {
-											type: "integer",
-											description:
-												"Unix timestamp, in the future, when the subscription resumes on its own, without proration. If omitted, the subscription stays paused until manually resumed.",
-										},
-										pause_behavior: {
-											type: "string",
-											enum: ["KEEP_AS_DRAFT", "VOID", "MARK_UNCOLLECTIBLE"],
-											default: "KEEP_AS_DRAFT",
-											description:
-												"KEEP_AS_DRAFT leaves invoices as they are and holds their finalization and collection until the subscription resumes. VOID voids draft and open invoices and cancels their live payment intents. MARK_UNCOLLECTIBLE marks open invoices uncollectible.",
-										},
-									},
-								},
-								example: {
-									resumes_at: 1758968400,
-									pause_behavior: "KEEP_AS_DRAFT",
-								},
-							},
-						},
+					requestBodyExample: {
+						resumes_at: 1758968400,
+						pause_behavior: "KEEP_AS_DRAFT",
 					},
 					responses: {
 						"200": {
@@ -3344,25 +3040,8 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Resume a paused subscription. Only paused subscriptions can be resumed. A subscription resumed before its trial_end returns to TRIALING; otherwise it returns to ACTIVE.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										proration_behavior: {
-											type: "string",
-											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
-											description:
-												"How to handle the resumed portion of the current billing period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once.",
-										},
-									},
-								},
-								example: {
-									proration_behavior: "CREATE_PRORATIONS",
-								},
-							},
-						},
+					requestBodyExample: {
+						proration_behavior: "CREATE_PRORATIONS",
 					},
 					responses: {
 						"200": {

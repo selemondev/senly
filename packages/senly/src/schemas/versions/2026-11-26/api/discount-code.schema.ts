@@ -12,12 +12,23 @@ export const discountCodeBatchParamsSchema = z.object({
 
 export const discountCodeBatchCreateRequestSchema = z.object({
 	count: z.number().int().min(1).max(1000),
-	max_uses: z.number().int().min(1).max(1_000_000).default(1),
-	customer_id: CustomerIdSchema.optional(),
+	max_uses: z
+		.number()
+		.int()
+		.min(1)
+		.max(1_000_000)
+		.default(1)
+		.describe("Uses allowed for each code."),
+	customer_id: CustomerIdSchema.optional().describe(
+		"Limits every code in the batch to this customer.",
+	),
 	prefix: z
 		.string()
 		.regex(/^[A-Za-z0-9]{1,16}$/, "Expected 1 to 16 letters or digits")
-		.optional(),
+		.optional()
+		.describe(
+			"Letters or digits placed before the random part, as PREFIX-XXXXXXXXXX.",
+		),
 });
 
 export const discountCodeListRequestSchema = z.object({

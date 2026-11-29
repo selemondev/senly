@@ -83,36 +83,7 @@ export const createDiscountCodes = (rateLimiter: RateLimiters) =>
 					tags: ["Discounts"],
 					description:
 						"Create up to 1,000 random codes for one discount and return them. Each code has its own max_uses, 1 by default, and an optional customer. A buyer who types a code gets the discount's rules; each use records the code.",
-					requestBody: {
-						content: {
-							"application/json": {
-								schema: {
-									type: "object",
-									properties: {
-										count: { type: "integer", minimum: 1, maximum: 1000 },
-										max_uses: {
-											type: "integer",
-											minimum: 1,
-											default: 1,
-											description: "Uses allowed for each code.",
-										},
-										customer_id: publicIdOpenApi("cus", {
-											description:
-												"Limits every code in the batch to this customer.",
-										}),
-										prefix: {
-											type: "string",
-											pattern: "^[A-Za-z0-9]{1,16}$",
-											description:
-												"Letters or digits placed before the random part, as PREFIX-XXXXXXXXXX.",
-										},
-									},
-									required: ["count"],
-								},
-								example: { count: 500, max_uses: 1, prefix: "LAUNCH" },
-							},
-						},
-					},
+					requestBodyExample: { count: 500, max_uses: 1, prefix: "LAUNCH" },
 					responses: {
 						"201": {
 							description: "Codes created",
