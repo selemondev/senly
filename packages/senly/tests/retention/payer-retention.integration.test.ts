@@ -217,18 +217,18 @@ describe.skipIf(skip !== null)(
 			await database.pool.query(
 				`insert into payment_receipts (
 					id, provider, provider_transaction_id, payment_reference, amount, currency,
-					provider_transaction_time, provider_recorded_at, receiver_account_id,
+					provider_transaction_time,
 					payer_phone_number, payer_is_masked, matched_invoice_id, payment_intent_id,
-					transaction_record_id, raw_payload, simulated, status, status_changes,
+					transaction_record_id, raw, simulated, status, status_changes,
 					network, asset_id, asset_amount, payer_type, payer_identifier, payer_hash,
-					account, occurred_at, settled_at, raw, created_at, updated_at
+					account, occurred_at, settled_at, created_at, updated_at
 				) values (
 					$1, 'DARAJA', $2, $3, 25000, 'USD',
-					'20260530120000', $4, '0xmerchant',
+					'20260530120000',
 					'', false, null, $5,
 					$6, $7::jsonb, false, $8, $9::jsonb,
 					'base', 'usdc', '250000000', 'address', $10, $11,
-					'0xmerchant', $4, $12, $13::jsonb, $4, $4
+					'0xmerchant', $4, $12, $4, $4
 				)`,
 				[
 					receiptId,
@@ -237,13 +237,17 @@ describe.skipIf(skip !== null)(
 					finalAt,
 					intentId,
 					txId,
-					JSON.stringify({ from: wallet, txHash: providerTxId }),
+					JSON.stringify({
+						from: wallet,
+						txHash: providerTxId,
+						sender: wallet.toLowerCase(),
+						amount: 25000,
+					}),
 					receiptStatus,
 					JSON.stringify([{ status: receiptStatus, note: wallet }]),
 					wallet,
 					hash,
 					receiptStatus === "SETTLED" ? finalAt : null,
-					JSON.stringify({ sender: wallet.toLowerCase(), amount: 25000 }),
 				],
 			);
 
@@ -472,14 +476,14 @@ describe.skipIf(skip !== null)(
 			await database.pool.query(
 				`insert into payment_receipts (
 					id, provider, provider_transaction_id, payment_reference, amount, currency,
-					provider_transaction_time, provider_recorded_at, receiver_account_id,
+					provider_transaction_time,
 					payer_phone_number, normalized_payer_phone_number, payer_is_masked,
-					raw_payload, simulated, status, status_changes,
+					raw, simulated, status, status_changes,
 					network, asset_id, asset_amount, payer_type, payer_identifier, payer_hash,
 					account, occurred_at, settled_at, created_at, updated_at
 				) values (
 					$1, 'DARAJA', 'MP_OLD_PHONE', 'REF_PHONE', 10000, 'KES',
-					'20260501120000', $2, '174379',
+					'20260501120000',
 					'+254712345678', '254712345678', false,
 					'{}'::jsonb, false, 'SETTLED', '[]'::jsonb,
 					'mpesa', 'KES', '10000', 'phone', '254712345678', $3,
@@ -504,7 +508,7 @@ describe.skipIf(skip !== null)(
 				await database.pool.query(
 					`select payer_type, payer_identifier, payer_hash, payer_removed_at,
 					        amount, currency, provider_transaction_id, transaction_record_id,
-					        payment_intent_id, raw_payload, raw, status_changes
+					        payment_intent_id, raw, status_changes
 					 from payment_receipts where id = $1`,
 					[expired.receiptId],
 				)
@@ -518,9 +522,6 @@ describe.skipIf(skip !== null)(
 			expect(expiredReceipt.provider_transaction_id).toBe(expired.providerTxId);
 			expect(expiredReceipt.transaction_record_id).toBe(expired.txId);
 			expect(expiredReceipt.payment_intent_id).toBe(expired.intentId);
-			expect(
-				JSON.stringify(expiredReceipt.raw_payload).toLowerCase(),
-			).not.toContain(WALLET.toLowerCase());
 			expect(JSON.stringify(expiredReceipt.raw).toLowerCase()).not.toContain(
 				WALLET.toLowerCase(),
 			);
@@ -672,25 +673,24 @@ describe.skipIf(skip !== null)(
 			await database.pool.query(
 				`insert into payment_receipts (
 					id, provider, provider_transaction_id, payment_reference, amount, currency,
-					provider_transaction_time, provider_recorded_at, receiver_account_id,
+					provider_transaction_time,
 					payer_phone_number, payer_is_masked, payment_intent_id,
-					raw_payload, simulated, status, status_changes,
+					raw, simulated, status, status_changes,
 					network, asset_id, asset_amount, payer_type, payer_identifier, payer_hash,
-					payer_removed_at, account, occurred_at, settled_at, raw, created_at, updated_at
+					payer_removed_at, account, occurred_at, settled_at, created_at, updated_at
 				) values (
 					$1, 'DARAJA', $2, 'ALLOC_REF', 5000, 'USD',
-					'20261001000000', $3, '0xmerchant',
+					'20261001000000',
 					'', false, null,
 					$4::jsonb, false, 'SETTLED', '[]'::jsonb,
 					'base', 'usdc', '50000000', 'address', null, null,
-					$3, '0xmerchant', $3, $3, $5::jsonb, $3, $3
+					$3, '0xmerchant', $3, $3, $3, $3
 				)`,
 				[
 					allocatedReceiptId,
 					`0xalloc_${allocatedReceiptId.slice(0, 8)}`,
 					priorRemovedAt,
-					JSON.stringify({ extra: WALLET }),
-					JSON.stringify({ leaked: WALLET }),
+					JSON.stringify({ extra: WALLET, leaked: WALLET }),
 				],
 			);
 			await database.pool.query(

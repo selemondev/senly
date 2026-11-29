@@ -36,7 +36,7 @@ import { FailureReasonCell } from "../../components/payment-record-cells";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { TRANSACTION_STATUS_TONES, formatMoney } from "../../lib/domain-format";
+import { TRANSACTION_STATUS_TONES } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -70,13 +70,6 @@ const STATUS_ITEMS: Record<string, string> = {
 	...TRANSACTION_STATUS_LABELS,
 };
 
-export const signedAmount = (
-	transaction: Pick<TransactionSummary, "type" | "amount" | "currency">,
-): string => {
-	const money = formatMoney(transaction.amount, transaction.currency);
-	return transaction.type === "REFUND" ? `−${money}` : money;
-};
-
 const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 	idColumn((txn) => txn.id),
 	{
@@ -92,11 +85,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 				state={{ from: "list" }}
 				className="domain-rows__link"
 			>
-				<MoneyCell
-					amount={txn.amount}
-					currency={txn.currency}
-					outgoing={txn.type === "REFUND"}
-				/>
+				<MoneyCell amount={txn.amount} currency={txn.currency} />
 			</Link>
 		),
 	},

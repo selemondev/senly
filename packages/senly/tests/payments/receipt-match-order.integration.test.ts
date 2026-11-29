@@ -261,9 +261,9 @@ describe.skipIf(skip !== null)(
 				status: string;
 				matched_invoice_id: string | null;
 				payment_intent_id: string | null;
-				raw_payload: PaymentReceiptRecord["raw_payload"];
+				raw: PaymentReceiptRecord["raw"];
 			}>(
-				"select status, matched_invoice_id, payment_intent_id, raw_payload from payment_receipts where provider_transaction_id = $1",
+				"select status, matched_invoice_id, payment_intent_id, raw from payment_receipts where provider_transaction_id = $1",
 				[transId],
 			);
 			return rows[0]!;
@@ -473,7 +473,7 @@ describe.skipIf(skip !== null)(
 				matched_invoice_id: null,
 				payment_intent_id: null,
 			});
-			expect(stored.raw_payload).toMatchObject({
+			expect(stored.raw).toMatchObject({
 				payload: expect.objectContaining({
 					TransID: "QKMATCH006",
 					BillRefNumber: "NO-SUCH-TARGET",
@@ -515,7 +515,7 @@ describe.skipIf(skip !== null)(
 				matched_invoice_id: null,
 				payment_intent_id: null,
 			});
-			expect(stored.raw_payload).toMatchObject({
+			expect(stored.raw).toMatchObject({
 				payload: expect.objectContaining({ TransID: "QKMATCH006B" }),
 			});
 			expect(await settlementCounts()).toEqual({

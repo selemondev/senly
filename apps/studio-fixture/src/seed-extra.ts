@@ -91,7 +91,6 @@ const BALANCE_PAYMENT = 129;
 const BALANCE_LEDGER = 130;
 const BALANCE_LEDGER_GROUP = 131;
 const REVERSAL_REFUND = 132;
-const REVERSAL_TRANSACTION = 133;
 const USD_PRICE = 210;
 const USD_DISCOUNT_OPTION = 211;
 const USD_INTENT = 212;
@@ -3127,8 +3126,6 @@ const PAYMENT_RECEIPT_COLUMNS = [
 	"amount",
 	"currency",
 	"provider_transaction_time",
-	"provider_recorded_at",
-	"receiver_account_id",
 	"receiver_reference",
 	"account_balance_snapshot",
 	"external_reference",
@@ -3141,7 +3138,7 @@ const PAYMENT_RECEIPT_COLUMNS = [
 	"matched_invoice_id",
 	"payment_intent_id",
 	"transaction_record_id",
-	"raw_payload",
+	"raw",
 	"created_at",
 	"updated_at",
 	"status",
@@ -3283,8 +3280,6 @@ const seedPaymentReceipts = async (core: Core) => {
 			receipt.amount,
 			"KES",
 			receipt.transTime,
-			iso(receipt.at),
-			PAYBILL_SHORT_CODE,
 			receipt.billRef,
 			orgBalance,
 			thirdParty,
@@ -3449,8 +3444,6 @@ const seedCustomerBalance = async (core: Core) => {
 			receipt.amount,
 			"KES",
 			transTime,
-			iso(receipt.at),
-			PAYBILL_SHORT_CODE,
 			receipt.billRef,
 			null,
 			null,
@@ -3612,7 +3605,7 @@ const seedCustomerBalance = async (core: Core) => {
 		.toUpperCase()
 		.replace(/[^A-Z0-9]/g, "3")}`;
 	const reversalRefundId = ctx.mintId(REVERSAL_REFUND, 0, reversedAt);
-	const reversalTransactionId = ctx.mintId(REVERSAL_TRANSACTION, 0, reversedAt);
+	const reversedPaymentId = reversedPayment?.id ?? null;
 
 	await ctx.insertRows(
 		"transactions",
@@ -3651,26 +3644,6 @@ const seedCustomerBalance = async (core: Core) => {
 				JSON.stringify({}),
 				iso(fundedAt + SECOND_MS),
 				iso(fundedAt + SECOND_MS),
-			],
-			[
-				reversalTransactionId,
-				reversal.customer_id,
-				reversal.id,
-				reversal.amount,
-				"KES",
-				"REFUND",
-				"COMPLETED",
-				"DARAJA",
-				reversalReference,
-				JSON.stringify({
-					receiptNumber: reversalReference,
-					originalReceipt: reversal.provider_transaction_id,
-					transactionDate: darajaTime(reversedAt),
-				}),
-				"M-PESA reversed the payment",
-				JSON.stringify({ reason: "EXTERNAL_REVERSAL" }),
-				iso(reversedAt),
-				iso(reversedAt),
 			],
 		],
 	);
@@ -3733,7 +3706,7 @@ const seedCustomerBalance = async (core: Core) => {
 			[
 				reversalRefundId,
 				reversal.id,
-				reversalTransactionId,
+				reversedPaymentId,
 				reversal.customer_id,
 				reversal.amount,
 				"KES",
@@ -3916,7 +3889,7 @@ const seedCustomerBalance = async (core: Core) => {
 		reversal.amount,
 		"refund",
 		reversalRefundId,
-		reversalTransactionId,
+		reversedPaymentId,
 		"REFUNDS_PAYABLE",
 		"PROVIDER_CLEARING",
 	);
@@ -4294,8 +4267,6 @@ const seedUsdRows = async (core: Core) => {
 			1_500,
 			"USD",
 			darajaTime(createdAt + 45 * SECOND_MS),
-			iso(createdAt + 45 * SECOND_MS),
-			recipientAddress,
 			"USD-1001",
 			null,
 			null,
@@ -4470,7 +4441,6 @@ const seedUsdRows = async (core: Core) => {
 			"review_reason",
 			"payer_type",
 			"payer_identifier",
-			"raw",
 		],
 		[
 			[
@@ -4481,8 +4451,6 @@ const seedUsdRows = async (core: Core) => {
 				770,
 				"USD",
 				darajaTime(createdAt + 3 * MINUTE_MS),
-				iso(createdAt + 3 * MINUTE_MS),
-				recipientAddress,
 				"USD-REVIEW-770",
 				null,
 				reviewTxHash,
@@ -4499,6 +4467,7 @@ const seedUsdRows = async (core: Core) => {
 					network: "base",
 					asset: "USDC",
 					tx_hash: reviewTxHash,
+					screening: { status: "clear" },
 				}),
 				iso(createdAt + 3 * MINUTE_MS),
 				iso(createdAt + 3 * MINUTE_MS),
@@ -4512,10 +4481,6 @@ const seedUsdRows = async (core: Core) => {
 				"short_transfer",
 				"address",
 				reviewPayerAddress,
-				JSON.stringify({
-					screening: { status: "clear" },
-					tx_hash: reviewTxHash,
-				}),
 			],
 		],
 	);

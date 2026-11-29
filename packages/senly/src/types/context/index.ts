@@ -60,6 +60,7 @@ import type {
 	EventDataFor,
 	EventType as CoreEventTypeArg,
 } from "@/core/db/adapters/internal/adapter-event-types";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
@@ -372,8 +373,6 @@ export interface PaymentReceiptRecord {
 	payment_reference: string;
 	amount: number;
 	provider_transaction_time: string;
-	provider_recorded_at: number;
-	receiver_account_id: string;
 	receiver_reference: string | null;
 	account_balance_snapshot: string | null;
 	external_reference: string | null;
@@ -399,7 +398,7 @@ export interface PaymentReceiptRecord {
 	settled_amount: number | null;
 	settled_currency: Currency | null;
 	review_reason: string | null;
-	raw_payload: Record<string, unknown>;
+	raw: UnknownRecord;
 	created_at: number;
 	updated_at: number;
 }
@@ -480,8 +479,8 @@ export interface PaymentReceiptInsert {
 	amount: number;
 	currency: Currency;
 	provider_transaction_time: string;
-	provider_recorded_at: number;
-	receiver_account_id: string;
+	occurred_at: number;
+	account: string;
 	receiver_reference?: string;
 	account_balance_snapshot?: string;
 	external_reference?: string;
@@ -497,7 +496,7 @@ export interface PaymentReceiptInsert {
 	matched_invoice_id?: string;
 	payment_intent_id?: string;
 	transaction_record_id?: string;
-	raw_payload: PaymentReceiptRecord["raw_payload"];
+	raw: PaymentReceiptRecord["raw"];
 	network: string;
 	asset_id: string;
 	asset_amount: string;
@@ -2746,7 +2745,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			matched_invoice_id?: string | null;
 			payment_intent_id?: string | null;
 			transaction_record_id?: string | null;
-			raw_payload?: Record<string, unknown>;
+			raw?: UnknownRecord;
 			payer_phone_number?: string | null;
 			normalized_payer_phone_number?: string | null;
 			payer_is_masked?: boolean;
@@ -2767,7 +2766,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		receipt_id: string,
 		change: (current: PaymentReceiptRecord) => {
 			amount?: number;
-			raw_payload: Record<string, unknown>;
+			raw: UnknownRecord;
 			payer_phone_number?: string | null;
 			normalized_payer_phone_number?: string | null;
 			payer_is_masked?: boolean;

@@ -10,7 +10,7 @@ const unclaimedReceipt = {
 	payer_is_masked: false,
 	matched_invoice_id: null,
 	payment_intent_id: null,
-	raw_payload: null,
+	raw: null,
 };
 
 const INTENT_ID = "pi_01923f3a-7c2e-7000-8000-000000000001";

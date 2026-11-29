@@ -225,15 +225,15 @@ describe.skipIf(skip !== null)(
 					amount,
 					currency: Currency.USD,
 					provider_transaction_time: "20261128000000",
-					provider_recorded_at: Math.floor(Date.now() / 1000),
-					receiver_account_id: PAYER,
+					occurred_at: Math.floor(Date.now() / 1000),
+					account: PAYER,
 					payer_phone_number: "",
 					payer_type: "address",
 					payer_identifier: receiptPayer,
 					payer_is_masked: false,
 					payment_intent_id: intent.id,
 					status: "SETTLED",
-					raw_payload: {},
+					raw: {},
 				});
 			}
 			if (options.invoiced === true) {
@@ -1103,14 +1103,14 @@ describe.skipIf(skip !== null)(
 					amount: 100_225,
 					currency: Currency.USD,
 					provider_transaction_time: "20261128000000",
-					provider_recorded_at: Math.floor(Date.now() / 1000),
-					receiver_account_id: PAYER,
+					occurred_at: Math.floor(Date.now() / 1000),
+					account: PAYER,
 					payer_phone_number: "",
 					payer_type: "address",
 					payer_identifier: DESTINATION.toLowerCase(),
 					payer_is_masked: false,
 					status: "UNMATCHED",
-					raw_payload: {},
+					raw: {},
 				});
 				await resolvePaymentReceipt(context, {
 					receiptId: receipt.id,

@@ -45,7 +45,7 @@ type Receipt = {
 	id: string;
 	matched_invoice_id: string | null;
 	payment_intent_id: string | null;
-	raw_payload: Record<string, string>;
+	raw: Record<string, string>;
 };
 
 const contextWith = (receipt: Receipt | null = null) =>
@@ -197,7 +197,7 @@ describe("paybill confirmation of a customer account reference", () => {
 			id: "rcpt_1",
 			matched_invoice_id: null,
 			payment_intent_id: null,
-			raw_payload: {},
+			raw: {},
 		});
 
 		expect(result).toMatchObject({
@@ -214,7 +214,7 @@ describe("paybill confirmation of a customer account reference", () => {
 			id: "rcpt_1",
 			matched_invoice_id: null,
 			payment_intent_id: "pi_1",
-			raw_payload: {},
+			raw: {},
 		});
 
 		expect(result).toMatchObject({ handled: true, duplicate: true });

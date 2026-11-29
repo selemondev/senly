@@ -28,7 +28,6 @@ import {
 } from "../lib/domain-format";
 import { TRANSACTION_STATUS_LABELS } from "../lib/domain-labels";
 import { paymentIntentStatusLabel } from "../routes/payment-intents/format";
-import { signedAmount } from "../routes/transactions/list";
 import { DeliveryStatusBadge } from "./delivery-columns";
 import type { DomainColumn } from "./domain-columns";
 import { cellClassName, headerClassName } from "./domain-columns";
@@ -328,7 +327,7 @@ export const TRANSACTION_COLUMNS: ReadonlyArray<
 		header: "Amount",
 		kind: "money",
 		priority: 1,
-		cell: (txn) => signedAmount(txn),
+		cell: (txn) => formatMoney(txn.amount, txn.currency),
 	},
 	{
 		id: "created",

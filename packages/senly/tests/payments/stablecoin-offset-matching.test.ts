@@ -130,15 +130,14 @@ interface TestReceiptRow {
 	provider_transaction_id?: string;
 	amount?: number;
 	currency?: Currency;
-	receiver_account_id?: string;
+	account?: string;
 	payment_intent_id?: string | null;
 	matched_invoice_id?: string | null;
 	review_reason?: string | null;
 	status?: string;
 	status_changes?: { from: string; to: string; at: string }[];
-	raw_payload?: Record<string, string | number | boolean | null | undefined>;
+	raw?: Record<string, string | number | boolean | null | undefined>;
 	occurred_at?: Date;
-	provider_recorded_at?: Date;
 	settled_at?: Date | null;
 	settled_amount?: number | null;
 	settled_currency?: string | null;
@@ -172,7 +171,7 @@ const applyReceiptPatch = (
 	if (patch.transaction_record_id !== undefined) {
 		next.transaction_record_id = patch.transaction_record_id;
 	}
-	if (patch.raw_payload !== undefined) next.raw_payload = patch.raw_payload;
+	if (patch.raw !== undefined) next.raw = patch.raw;
 	if (patch.review_reason !== undefined) {
 		next.review_reason = patch.review_reason;
 	}
@@ -901,7 +900,7 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 					payment_intent_id: null,
 					matched_invoice_id: null,
 					review_reason: data.review_reason ?? null,
-					raw_payload: data.raw_payload,
+					raw: data.raw,
 				});
 				receipts.set(rec.id, rec);
 				return rec;
@@ -1367,9 +1366,9 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 						payment_intent_id: null,
 						matched_invoice_id: null,
 						review_reason: data.review_reason ?? null,
-						receiver_account_id: data.receiver_account_id,
-						raw_payload: data.raw_payload,
-						occurred_at: data.provider_recorded_at,
+						account: data.account,
+						raw: data.raw,
+						occurred_at: data.occurred_at,
 						settled_at: null,
 					});
 					receipts.set(rec.id, rec);
@@ -1556,10 +1555,10 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			status: "HELD",
 			payment_intent_id: null,
 			matched_invoice_id: null,
-			receiver_account_id: recipient,
+			account: recipient,
 			occurred_at: Math.floor(T0.getTime() / 1000),
 			settled_at: null,
-			raw_payload: { held_for_attempt_id: "pat_sol_exp" },
+			raw: { held_for_attempt_id: "pat_sol_exp" },
 		});
 		const receipts = new Map<string, PaymentReceiptRecord>([
 			[heldReceipt.id, heldReceipt],
@@ -1898,10 +1897,10 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			status: "HELD",
 			payment_intent_id: null,
 			matched_invoice_id: null,
-			receiver_account_id: recipient,
+			account: recipient,
 			occurred_at: Math.floor(T0.getTime() / 1000),
 			settled_at: null,
-			raw_payload: { held_for_attempt_id: "pat_sol_retry" },
+			raw: { held_for_attempt_id: "pat_sol_retry" },
 		});
 		const receipts = new Map<string, PaymentReceiptRecord>([
 			[heldReceipt.id, heldReceipt],
@@ -2496,7 +2495,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 					payment_intent_id: null,
 					matched_invoice_id: null,
 					review_reason: data.review_reason ?? null,
-					raw_payload: data.raw_payload,
+					raw: data.raw,
 				});
 				receipts.set(rec.id, rec);
 				return rec;
@@ -2661,7 +2660,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 					payment_intent_id: null,
 					matched_invoice_id: null,
 					review_reason: data.review_reason ?? null,
-					raw_payload: data.raw_payload,
+					raw: data.raw,
 				});
 				receipts.set(rec.id, rec);
 				return rec;
@@ -2733,7 +2732,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 			payment_intent_id: null,
 			matched_invoice_id: null,
 			review_reason: null,
-			raw_payload: { transaction: txHash, verification: { status: "pending" } },
+			raw: { transaction: txHash, verification: { status: "pending" } },
 		});
 		receipts.set(verifyReceipt.id, verifyReceipt);
 
@@ -2832,11 +2831,11 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 			amount: 50,
 			currency: Currency.USD,
 			provider_transaction_time: T0.toISOString(),
-			provider_recorded_at: Math.floor(T0.getTime() / 1000),
-			receiver_account_id: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+			occurred_at: Math.floor(T0.getTime() / 1000),
+			account: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
 			payer_phone_number: "",
 			payer_is_masked: false,
-			raw_payload: {},
+			raw: {},
 			simulated: true,
 		};
 
@@ -2925,12 +2924,11 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 					provider_transaction_id: "DUPREC001",
 					amount: 100_000,
 					currency: Currency.KES,
-					receiver_account_id: "174379",
+					account: "174379",
 					payment_intent_id: null,
 					matched_invoice_id: null,
-					raw_payload: {},
+					raw: {},
 					occurred_at: T0,
-					provider_recorded_at: T0,
 					settled_at: null,
 					settled_amount: null,
 				},
@@ -2946,12 +2944,11 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 					provider_transaction_id: "DUPREC002",
 					amount: 100_000,
 					currency: Currency.KES,
-					receiver_account_id: "174379",
+					account: "174379",
 					payment_intent_id: null,
 					matched_invoice_id: null,
-					raw_payload: {},
+					raw: {},
 					occurred_at: T0,
-					provider_recorded_at: T0,
 					settled_at: null,
 					settled_amount: null,
 				},
@@ -3470,12 +3467,12 @@ describe("wrong-token and wrong-network payments", () => {
 						paymentReceiptStatusOf({
 							matched_invoice_id: data.matched_invoice_id ?? null,
 							payment_intent_id: data.payment_intent_id ?? null,
-							raw_payload: data.raw_payload,
+							raw: data.raw,
 						}),
 					payment_intent_id: null,
 					matched_invoice_id: null,
 					review_reason: data.review_reason ?? null,
-					raw_payload: data.raw_payload,
+					raw: data.raw,
 				});
 				receipts.set(rec.id, rec);
 				return rec;

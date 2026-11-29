@@ -15,7 +15,7 @@ const receipt = (
 ) => ({
 	matched_invoice_id: fields.matched_invoice_id ?? null,
 	payment_intent_id: fields.payment_intent_id ?? null,
-	raw_payload:
+	raw:
 		fields.verification === undefined
 			? { callback: {} }
 			: { callback: {}, verification: fields.verification },
@@ -33,7 +33,7 @@ describe("isUnverifiedPaymentReceipt", () => {
 		expect(
 			isUnverifiedPaymentReceipt(receipt({ verification: conflicting })),
 		).toBe(true);
-		expect(isUnverifiedPaymentReceipt({ raw_payload: null })).toBe(false);
+		expect(isUnverifiedPaymentReceipt({ raw: null })).toBe(false);
 	});
 });
 

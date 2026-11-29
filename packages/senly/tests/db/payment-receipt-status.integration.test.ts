@@ -54,11 +54,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				payment_reference: "INV-2041",
 				amount: 150_000,
 				provider_transaction_time: "20261122093000",
-				provider_recorded_at: 1_795_339_800,
-				receiver_account_id: "600123",
+				occurred_at: 1_795_339_800,
+				account: "600123",
 				payer_phone_number: "254708374149",
 				payer_is_masked: false,
-				raw_payload: {},
+				raw: {},
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "150000",
@@ -83,7 +83,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		it("settles a detected receipt once and appends one status change", async () => {
 			const receipt = await db.internal.createPaymentReceipt(
-				receiptInput({ raw_payload: UNVERIFIED }),
+				receiptInput({ raw: UNVERIFIED }),
 			);
 			expect(receipt.status).toBe("DETECTED");
 			const intentId = await createIntent();
@@ -103,7 +103,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).toBeNull();
 			const updated = await db.internal.updatePaymentReceipt(receipt.id, {
 				payment_intent_id: intentId,
-				raw_payload: {},
+				raw: {},
 			});
 			expect(updated.status).toBe("SETTLED");
 			expect(await transitionsOf(receipt.id)).toEqual(["DETECTED->SETTLED"]);
@@ -123,14 +123,14 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		it("moves a detected receipt to UNMATCHED once its check passes with no link", async () => {
 			const receipt = await db.internal.createPaymentReceipt(
-				receiptInput({ raw_payload: UNVERIFIED }),
+				receiptInput({ raw: UNVERIFIED }),
 			);
 			const confirmed = await db.internal.updatePaymentReceiptUnderLock(
 				receipt.id,
 				() => ({
 					amount: 120_000,
 					normalized_payer_phone_number: "254711000111",
-					raw_payload: {},
+					raw: {},
 				}),
 			);
 			expect({
@@ -162,7 +162,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 		it("settles an unverified confirmation that already holds the push-prompt receipt number", async () => {
 			const held = await db.internal.createPaymentReceipt(
-				receiptInput({ raw_payload: UNVERIFIED }),
+				receiptInput({ raw: UNVERIFIED }),
 			);
 			const intentId = await createIntent();
 			const recorded = await db.internal.recordPushPromptReceipt({

@@ -144,7 +144,7 @@ describe("phase 3 list queries", () => {
 			roundTrip(encodeTransactionListQuery, decodeTransactionListQuery, {
 				customer: CUSTOMER_ID,
 				status: "PENDING",
-				type: "REFUND",
+				type: "PAYMENT",
 			}),
 		).toBe(true);
 		expect(

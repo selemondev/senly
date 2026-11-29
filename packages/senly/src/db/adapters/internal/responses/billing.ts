@@ -615,8 +615,6 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	amount: result.amount,
 	currency: result.currency,
 	provider_transaction_time: result.provider_transaction_time,
-	provider_recorded_at: toUnix(result.provider_recorded_at)!,
-	receiver_account_id: result.receiver_account_id,
 	receiver_reference: result.receiver_reference,
 	account_balance_snapshot: result.account_balance_snapshot,
 	external_reference: result.external_reference,
@@ -651,7 +649,8 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	// SAFETY: payment_receipts.settled_currency is validated by the ISO-4217 check constraint and written from Currency.
 	settled_currency: (result.settled_currency as Currency | null) ?? null,
 	review_reason: result.review_reason,
-	raw_payload: result.raw_payload as Record<string, unknown>,
+	// SAFETY: payment_receipts.raw is a NOT NULL JSON column every receipt writer fills with an object.
+	raw: result.raw as UnknownRecord,
 	created_at: toUnix(result.created_at)!,
 	updated_at: toUnix(result.updated_at)!,
 });

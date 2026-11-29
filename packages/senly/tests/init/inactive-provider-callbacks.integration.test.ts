@@ -523,7 +523,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				.object({
 					verification: z.object({ reason: z.string() }).nullish(),
 				})
-				.parse(receipt?.raw_payload ?? {});
+				.parse(receipt?.raw ?? {});
 			return {
 				credited: receipt ? receipt.payment_intent_id !== null : null,
 				reason: payload.verification?.reason ?? null,
