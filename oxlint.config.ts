@@ -266,7 +266,7 @@ export default defineConfig({
 			},
 		},
 		{
-			files: ["tools/oxlint/**/*.test.ts"],
+			files: ["tools/oxlint/**/*.test.ts", "tools/unread-metadata/*.test.ts"],
 			rules: {
 				"eslint/no-restricted-imports": "off",
 			},
