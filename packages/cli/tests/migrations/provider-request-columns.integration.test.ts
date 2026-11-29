@@ -20,15 +20,9 @@ const WRITE = /^\s*(alter|update|insert|create|drop)\b/i;
 
 const currentTables = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
 
-const currentSchema = buildSchema({
-	schemaVersion: SENLY_TABLES_VERSION,
-	tables: currentTables,
-	plugins: [],
-});
-
 const stripTable = (
 	key: "refundSchema" | "payoutSchema",
-	addedColumns: readonly string[],
+	addedColumns: readonly string[] = [],
 	addedUniques: readonly string[] = [],
 ): TableIR => {
 	const builder = currentTables[key];
@@ -46,8 +40,19 @@ const stripTable = (
 		uniques: table.uniques.filter(
 			(unique) => !addedUniques.includes(unique.name),
 		),
+		mutationGuard: undefined,
 	};
 };
+
+const schemaAfterProviderRequest = buildSchema({
+	schemaVersion: SENLY_TABLES_VERSION,
+	tables: {
+		...currentTables,
+		refundSchema: stripTable("refundSchema"),
+		payoutSchema: stripTable("payoutSchema"),
+	},
+	plugins: [],
+});
 
 const schemaBeforeProviderRequest = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
@@ -424,7 +429,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			const live = await introspect({ dialect, query: db.query });
 			const plan = diffSchema({
-				schema: currentSchema,
+				schema: schemaAfterProviderRequest,
 				live,
 				dialect,
 			});
