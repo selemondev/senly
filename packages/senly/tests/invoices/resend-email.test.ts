@@ -7,7 +7,10 @@ import {
 } from "@/core/invoices/resend-email";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	EmailJobData,
+	InternalQueues,
+} from "@/core/types/queues.interface";
 
 const invoice = (overrides: Partial<InvoiceResponse>) =>
 	({
