@@ -48,6 +48,7 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 	const emailJobs: { type: string; data: Record<string, string | number> }[] =
 		[];
 	let customerSeq = 0;
+	let emailFailures = 0;
 
 	const created = async <T>(
 		path: string,
@@ -161,6 +162,10 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 		if (!queues) throw new Error("The test app has no queues");
 		queues.email = partialFake<NonNullable<InternalQueues["email"]>>({
 			add: async (_name: string, job: (typeof emailJobs)[number]) => {
+				if (emailFailures > 0) {
+					emailFailures -= 1;
+					throw new Error("Connection is closed.");
+				}
 				emailJobs.push(job);
 				return {};
 			},
@@ -459,6 +464,73 @@ describeLive.each(DIALECTS)("one-call invoice on %s", (dialect) => {
 				EventsEnum.INVOICE_ITEM_CREATED,
 				EventsEnum.INVOICE_SENT,
 			].sort(),
+		);
+	}, 120_000);
+
+	it("an email that cannot be queued returns 503 with no invoice.sent, and a same-key retry returns the same invoice and queues one email", async () => {
+		const customer = await newCustomer();
+		const key = crypto.randomUUID();
+		const body = oneCallBody(customer.id);
+		const emails = emailJobs.length;
+		emailFailures = 1;
+
+		const failed = await app.request<ApiFailure>(
+			"POST",
+			"/invoices",
+			body,
+			key,
+		);
+		const afterFailure = await customerFootprint(customer.id);
+		const retried = await app.request<Invoice>("POST", "/invoices", body, key);
+		const replayed = await app.request<Invoice>("POST", "/invoices", body, key);
+
+		expect([failed.status, failed.json.error.code]).toEqual([
+			503,
+			"SERVICE_UNAVAILABLE",
+		]);
+		expect(afterFailure).toEqual({ invoices: 1, lines: 2, events: 4 });
+		expect(retried.status, JSON.stringify(retried.json)).toBe(201);
+		expect(retried.json.status).toBe("OPEN");
+		expect(replayed.json).toEqual(retried.json);
+		expect(await customerFootprint(customer.id)).toEqual({
+			invoices: 1,
+			lines: 2,
+			events: 5,
+		});
+		expect(emailJobs.length - emails).toBe(1);
+	}, 120_000);
+
+	it("POST /invoices/:id/send that fails after queueing the email stores the failure, so a same-key retry sends no second email and no invoice.sent", async () => {
+		const customer = await newCustomer();
+		const open = await app.request<Invoice>("POST", "/invoices", {
+			...oneCallBody(customer.id),
+			send: false,
+		});
+		expect(open.status, JSON.stringify(open.json)).toBe(201);
+		const key = crypto.randomUUID();
+		const emails = emailJobs.length;
+		const spy = vi
+			.spyOn(app.context.internalAdapter, "createEvent")
+			.mockRejectedValueOnce(new Error("event write failed"));
+
+		const failed = await app.request<ApiFailure>(
+			"POST",
+			`/invoices/${open.json.id}/send`,
+			undefined,
+			key,
+		);
+		spy.mockRestore();
+		const retried = await app.request<ApiFailure>(
+			"POST",
+			`/invoices/${open.json.id}/send`,
+			undefined,
+			key,
+		);
+
+		expect([failed.status, retried.status]).toEqual([500, 500]);
+		expect(emailJobs.length - emails).toBe(1);
+		expect(await invoiceEventTypes(open.json)).not.toContain(
+			EventsEnum.INVOICE_SENT,
 		);
 	}, 120_000);
 });

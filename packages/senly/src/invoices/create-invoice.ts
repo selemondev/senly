@@ -13,10 +13,7 @@ import {
 	type FinalizedDraftInvoice,
 	finalizeDraftInvoiceInTransaction,
 } from "@/core/invoices/finalize-invoice";
-import {
-	createInvoiceSentEvent,
-	requireResendableInvoice,
-} from "@/core/invoices/resend-email";
+import { requireResendableInvoice } from "@/core/invoices/resend-email";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import type { AmountRules } from "@/core/payments/payment-method-router";
 import { refuseUnsellablePrice } from "@/core/prices/availability";
@@ -45,7 +42,6 @@ export interface CreatedInvoice {
 	created: { invoice: InvoiceResponse; event: EventResponse };
 	items: CreatedInvoiceItem[];
 	finalized: FinalizedDraftInvoice | null;
-	sentEvent: EventResponse | null;
 }
 
 export const createInvoiceInTransaction = async (
@@ -196,7 +192,6 @@ export const createInvoiceWithLinesInTransaction = async (
 			created,
 			items: [],
 			finalized: null,
-			sentEvent: null,
 		};
 	}
 
@@ -233,15 +228,7 @@ export const createInvoiceWithLinesInTransaction = async (
 				amountRules,
 			)
 		: null;
-	let sentEvent: EventResponse | null = null;
-	if (send && finalized) {
-		requireResendableInvoice(finalized.invoice);
-		sentEvent = await createInvoiceSentEvent(
-			internalAdapter,
-			finalized.invoice,
-			writer,
-		);
-	}
+	if (send && finalized) requireResendableInvoice(finalized.invoice);
 
 	const invoice =
 		finalized?.invoice ?? (await internalAdapter.findInvoiceById(invoiceId));
@@ -250,5 +237,5 @@ export const createInvoiceWithLinesInTransaction = async (
 			`Invoice ${created.invoice.id} vanished in its own transaction`,
 		);
 	}
-	return { invoice, created, items, finalized, sentEvent };
+	return { invoice, created, items, finalized };
 };

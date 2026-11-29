@@ -32,14 +32,15 @@ The response is the `OPEN` invoice with its number and both lines.
 - Each line takes `price_id`, or `unit_amount` with `description`, plus an optional `quantity` (default `1`) and `metadata`.
 - A price line takes the price's unit amount in the invoice currency and, without a `description`, the product name. A tiered, volume, package or metered price returns 400 `PRICE_NOT_QUOTABLE`.
 - Lines take the invoice currency. A line `currency` other than the invoice currency, or a price with no amount in it, returns 400 `CURRENCY_MISMATCH`.
-- `send: true` needs `finalize: true`, an email adapter and `baseURL`. It queues the invoice email with a payment link and sends `invoice.sent`. `POST /invoices/:id/send` sends `invoice.sent` too.
+- `send: true` needs `finalize: true`, an email adapter and `baseURL`. After the invoice commits, it queues the invoice email with a payment link, as `POST /invoices/:id/send` does, and sends `invoice.sent` once the email is queued. Both routes send `invoice.sent`.
+- An email that cannot be queued returns 503 `SERVICE_UNAVAILABLE` and leaves the invoice created and finalized, with no `invoice.sent`. A retry with the same `Idempotency-Key` returns the same invoice and queues the email once.
 - `finalize: true` on a `CHARGE_AUTOMATICALLY` invoice queues the automatic charge, as `POST /invoices/:id/finalize` does.
 
-A request with `lines` or `finalize` needs an `Idempotency-Key` and runs in one transaction.
+A request with `lines` or `finalize` needs an `Idempotency-Key`. The invoice, its lines and the finalize run in one transaction.
 
 - A refusal at any step, such as a line in another currency or a failed finalize, creates no invoice, line or event.
 - A retry with the same key and body returns the first invoice and creates nothing. The same key with another body returns 422 `IDEMPOTENCY_KEY_REUSE`.
-- `invoice.created`, one `invoice_item.created` per line, `invoice.finalized` and `invoice.sent` are each sent once, after the transaction commits.
+- `invoice.created`, one `invoice_item.created` per line and `invoice.finalized` are each sent once, after the transaction commits. `invoice.sent` is sent once, after the email is queued.
 
 ## Invoice numbers
 
