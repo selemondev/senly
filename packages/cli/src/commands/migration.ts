@@ -154,19 +154,29 @@ export const effectsDigestOf = (plan: MigrationPlan): string =>
 		.digest("hex")
 		.slice(0, 16);
 
-export const renderPlan = (output: Output, plan: MigrationPlan): void => {
+export const renderPlan = (
+	output: Output,
+	plan: MigrationPlan,
+	verbose = false,
+): void => {
 	const groups = new Map<string, string[]>();
-	for (const statement of onTables(plan)) {
-		const sql = statement.sql.split("\n").map((line) => `  ${line}`);
+	for (const statement of onTables(plan))
 		groups.set(statement.table, [
 			...(groups.get(statement.table) ?? []),
-			...sql,
+			statement.sql,
 		]);
-	}
 	output.progress(headline(plan));
-	for (const [table, lines] of groups) {
-		output.info(table || "shared types");
-		for (const line of lines) output.info(line);
+	for (const [table, statements] of groups) {
+		const name = table || "shared types";
+		if (!verbose) {
+			output.info(
+				`${name}: ${statements.length} ${statements.length === 1 ? "change" : "changes"}`,
+			);
+			continue;
+		}
+		output.info(name);
+		for (const sql of statements)
+			for (const line of sql.split("\n")) output.info(`  ${line}`);
 	}
 	if (onTables(plan).length < plan.statements.length)
 		output.info(`Record Senly's tables in ${REGISTRY_TABLE}`);
