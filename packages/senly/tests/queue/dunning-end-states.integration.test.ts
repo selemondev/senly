@@ -21,11 +21,11 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	enqueueDueSubscriptionDunning,
 	handleSubscriptionDunning,
 } from "@/core/queue/workers/subscriptions";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";

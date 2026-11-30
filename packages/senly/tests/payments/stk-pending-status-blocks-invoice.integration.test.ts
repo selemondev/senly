@@ -20,7 +20,7 @@ import { DARAJA_PROVIDER_ID } from "@/core/providers/daraja";
 import {
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";

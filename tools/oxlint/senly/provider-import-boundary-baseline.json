@@ -98,6 +98,16 @@
     "providers/daraja/callback-replay"
   ],
   "queue/workers/invoices.ts": ["providers/daraja/idempotency"],
+  "queue/workers/payments.ts": [
+    "providers/daraja",
+    "providers/daraja/callback-token",
+    "providers/daraja/constant",
+    "providers/daraja/idempotency",
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/stk-result-codes",
+    "providers/daraja/utils",
+    "type:providers/daraja/types"
+  ],
   "queue/workers/provider-calls.ts": ["providers/daraja"],
   "queue/workers/refunds.ts": [
     "providers/daraja",
@@ -111,16 +121,6 @@
     "providers/daraja/idempotency",
     "providers/daraja/status-query",
     "type:providers/daraja"
-  ],
-  "queue/workers/worker.ts": [
-    "providers/daraja",
-    "providers/daraja/callback-token",
-    "providers/daraja/constant",
-    "providers/daraja/idempotency",
-    "providers/daraja/initiation-outcome",
-    "providers/daraja/stk-result-codes",
-    "providers/daraja/utils",
-    "type:providers/daraja/types"
   ],
   "runtime/intake.ts": [
     "providers/daraja/callback-paths",

@@ -4,7 +4,7 @@ import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { processStkCallback } from "@/core/providers/daraja/process";
-import { handlePaymentInitiation } from "@/core/queue/workers/worker";
+import { handlePaymentInitiation } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { SenlyOptions } from "@/core/types/init";

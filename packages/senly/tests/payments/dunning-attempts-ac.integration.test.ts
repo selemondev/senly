@@ -39,8 +39,8 @@ import {
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/invoices";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { findSentPromptTimes } from "@/core/subscriptions/dunning";
 import {

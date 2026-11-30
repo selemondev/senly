@@ -187,6 +187,7 @@ import {
 	requeueWebhookDelivery,
 	webhookDeliveryJobData,
 } from "../queues/jobs";
+import { handleBenefitFulfillmentSweep } from "./benefit-fulfillment";
 import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce } from "./email-send-guard";
 import {
@@ -197,6 +198,7 @@ import {
 	settleExhaustedInvoiceAutoCharge,
 } from "./invoices";
 import { reportLedgerConservation } from "./ledger-conservation-log";
+import { expireDueMeterCredits } from "./meter-credits";
 import {
 	expireRefundAwaitingReceipt,
 	handleAttemptCheck,
@@ -214,6 +216,16 @@ import {
 	handleRefundSend,
 	requeueRecordedRefundChecks,
 } from "./neutral-payment-jobs";
+import {
+	handlePaymentCallback,
+	handlePaymentInitiation,
+	handlePaymentStatusCheck,
+	handleStkPromptChargeCheck,
+	handleStkReceiptVerification,
+	handlePaymentStatusPoll,
+	resolveUnconfirmedPaymentInitiations,
+	lateStkPromptChecker,
+} from "./payments";
 import type { DarajaAdapterResolver } from "./provider-calls";
 import {
 	handleRefundInitiation,
@@ -254,18 +266,6 @@ import {
 	webhookFailureMessage,
 	webhookThrottleMessage,
 } from "./webhook-request";
-import {
-	expireDueMeterCredits,
-	handleBenefitFulfillmentSweep,
-	handlePaymentCallback,
-	handlePaymentInitiation,
-	handlePaymentStatusCheck,
-	handleStkPromptChargeCheck,
-	handleStkReceiptVerification,
-	handlePaymentStatusPoll,
-	resolveUnconfirmedPaymentInitiations,
-	lateStkPromptChecker,
-} from "./worker";
 import { sweepLapsedX402Payments } from "./x402-lapsed-sweep";
 
 const ATTEMPT_FAILED_INTENT_SOURCES = paymentIntentLifecycle.sources({
