@@ -18,7 +18,7 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { stkAccountReference } from "@/core/payments/stk-receipt";
 import { stkReconciliation } from "@/core/payments/stk-reconciliation";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";

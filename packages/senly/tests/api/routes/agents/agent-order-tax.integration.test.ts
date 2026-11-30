@@ -29,7 +29,7 @@ import {
 } from "@/core/api/routes/agents/index";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	agentAuthorizationPolicyResponseSchema,
 	agentIdentityResponseSchema,

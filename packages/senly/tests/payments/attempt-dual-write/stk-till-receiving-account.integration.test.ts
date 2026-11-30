@@ -11,7 +11,7 @@ import {
 
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {

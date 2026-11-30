@@ -54,7 +54,7 @@ const loadWorker = async () => {
 	const http = await import("@/core/utils/fetch");
 	const circuit = await import("@/core/circuit-breaker");
 	const daraja = await import("@/test-support/daraja");
-	const worker = await import("@/core/queue/workers/worker");
+	const worker = await import("@/core/queue/workers/payments");
 	const refunds = await import("@/core/queue/workers/refunds");
 	const events = await import("@/core/runtime/events");
 	const claim = await import("@/test-support/initiation-claim");
