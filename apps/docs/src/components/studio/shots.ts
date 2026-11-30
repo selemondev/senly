@@ -20,7 +20,7 @@ function shot(name: string, alt: string): Shot {
 export const SHOTS = {
 	hero: shot(
 		"hero",
-		"Studio Customers page listing 37 customers with name, email, subscription, plan, total paid, phone, external ID and created date.",
+		"Studio Customers page showing 37 customers with name, email, subscription, plan, total paid, phone, external ID and created date.",
 	),
 	customers: shot(
 		"customers",
@@ -36,7 +36,7 @@ export const SHOTS = {
 	),
 	webhooks: shot(
 		"webhooks",
-		"Studio webhook deliveries list with event, endpoint, status, response code, attempts, duration and next retry for each delivery, under status, endpoint and time filters.",
+		"Studio webhook deliveries page with event, endpoint, status, response code, attempts, duration and next retry for each delivery, under status, endpoint and time filters.",
 	),
 	usage: shot(
 		"usage",
