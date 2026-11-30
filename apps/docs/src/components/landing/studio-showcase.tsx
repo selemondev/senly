@@ -14,11 +14,6 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		label: "Customers",
 		description:
 			"Studio shows each customer with its subscriptions, invoices, payment intents and database row.",
-		items: [
-			"Searches by name, email or phone",
-			"Opens each customer's database row",
-			"Creates, edits and deletes customers",
-		],
 		shot: SHOTS.customers,
 		title: "Customers",
 	},
@@ -27,11 +22,6 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		label: "Webhooks",
 		description:
 			"Studio shows each delivery with its status, response code, attempts and response body.",
-		items: [
-			"Filters by status and endpoint",
-			"Updates deliveries live",
-			"Retries failed deliveries",
-		],
 		shot: SHOTS.webhooks,
 		title: "Webhooks",
 	},
@@ -40,11 +30,6 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		label: "SQL console",
 		description:
 			"The SQL console runs queries on your billing tables and asks before running any query that changes data.",
-		items: [
-			"Saves and reruns queries",
-			"Draws EXPLAIN plans as a tree",
-			"Exports CSV, TSV or JSON",
-		],
 		shot: SHOTS.sql,
 		title: "SQL",
 	},
@@ -53,11 +38,6 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		label: "Usage",
 		description:
 			"Studio shows each meter with its prices, daily usage and recent usage events.",
-		items: [
-			"Creates, renames and retires meters",
-			"Aggregates by count, sum, max or last value",
-			"Records usage events",
-		],
 		shot: SHOTS.usage,
 		title: "Usage",
 	},
@@ -66,11 +46,6 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		label: "API Reference",
 		description:
 			"The API Reference shows every endpoint the application serves, with a cURL example for each.",
-		items: [
-			"Groups operations by tag",
-			"Shows request and response bodies",
-			"Switches API versions",
-		],
 		shot: SHOTS.reference,
 		title: "API Reference",
 	},
