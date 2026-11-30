@@ -5,7 +5,7 @@ import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import { testDarajaAdapterFor } from "@/test-support/daraja";

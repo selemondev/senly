@@ -40,12 +40,12 @@ import {
 } from "@/core/payments/stk-receipt";
 import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,

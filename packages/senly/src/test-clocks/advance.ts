@@ -29,6 +29,7 @@ import {
 	handleInvoiceFinalize,
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/invoices";
+import { handlePaymentStatusCheck } from "@/core/queue/workers/payments";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
 	handleSubscriptionDunning,
@@ -38,7 +39,6 @@ import {
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
 } from "@/core/queue/workers/subscriptions";
-import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
 import { resolveReminderLeadDays } from "@/core/subscriptions/reminders";
 import {

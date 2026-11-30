@@ -36,7 +36,7 @@ import {
 } from "@/core/api/routes/payment-intents";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { stripPrefix } from "@/core/db/utils";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	agentAuthorizationPolicyResponseSchema,
 	agentIdentityResponseSchema,

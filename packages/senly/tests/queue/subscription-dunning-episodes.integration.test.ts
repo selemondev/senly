@@ -17,8 +17,8 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { enqueueDueSubscriptionDunning } from "@/core/queue/workers/subscriptions";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";

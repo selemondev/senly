@@ -20,7 +20,7 @@ import {
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {

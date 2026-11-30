@@ -13,7 +13,7 @@ import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscrip
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { attemptSendJobId } from "@/core/queue/queues/jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,

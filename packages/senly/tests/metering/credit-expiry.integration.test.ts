@@ -25,7 +25,7 @@ import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { expireDueMeterCredits } from "@/core/queue/workers/worker";
+import { expireDueMeterCredits } from "@/core/queue/workers/meter-credits";
 import {
 	meterCreateSchema,
 	priceCreateSchema,

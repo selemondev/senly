@@ -196,8 +196,8 @@ import {
 	scheduleRefundCheckJob,
 	upsertNetworkCheckScheduler,
 } from "../queues/jobs";
+import { type LatePromptCheck } from "./payments";
 import { applyRefundCheckOutcome } from "./refunds";
-import { type LatePromptCheck } from "./worker";
 
 const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
 	type: "ATTEMPT_FAILED",

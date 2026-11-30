@@ -30,7 +30,7 @@ import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { CheckoutSessionResponse } from "@/core/schemas";
 import {
 	MAX_CHECKOUT_SESSION_LINE_ITEMS,

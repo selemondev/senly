@@ -63,14 +63,14 @@ import {
 	handleAttemptCheck,
 	handleRefundSend,
 } from "@/core/queue/workers/neutral-payment-jobs";
-import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
 	handlePaymentInitiation,
 	lateStkPromptChecker,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {

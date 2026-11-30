@@ -11,7 +11,7 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { expireDueMeterCredits } from "@/core/queue/workers/worker";
+import { expireDueMeterCredits } from "@/core/queue/workers/meter-credits";
 import { meterCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";

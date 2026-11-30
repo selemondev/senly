@@ -25,7 +25,7 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusPoll,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,

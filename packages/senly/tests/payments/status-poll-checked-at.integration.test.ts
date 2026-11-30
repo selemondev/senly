@@ -17,7 +17,7 @@ import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import type { STKQueryResponse } from "@/core/providers/daraja/types";
-import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
+import { handlePaymentStatusPoll } from "@/core/queue/workers/payments";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";

@@ -24,7 +24,7 @@ const load = async () => {
 	const client = await import("@/core/providers/daraja/client");
 	const http = await import("@/core/utils/fetch");
 	const daraja = await import("@/test-support/daraja");
-	const worker = await import("@/core/queue/workers/worker");
+	const worker = await import("@/core/queue/workers/payments");
 	const events = await import("@/core/runtime/events");
 	const claim = await import("@/test-support/initiation-claim");
 	const registry = await import("@/test-support/payment-registry");
