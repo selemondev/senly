@@ -48,7 +48,7 @@ export default async function SchemaPage() {
 				id="migrations"
 				label="Migrate"
 				title="Safe migrations"
-				lede="The migrate command lists every planned statement and refuses changes that lose data."
+				lede="The migrate command shows every planned statement and refuses changes that lose data."
 				points={[
 					"Refuses dropped columns and lossy type changes.",
 					"Applies those changes only with ‑‑accept‑data‑loss.",

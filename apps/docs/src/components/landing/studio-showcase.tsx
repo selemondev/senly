@@ -29,7 +29,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 			"Studio shows each delivery with its status, response code, attempts and response body.",
 		items: [
 			"Filters by status and endpoint",
-			"Updates the list live",
+			"Updates deliveries live",
 			"Retries failed deliveries",
 		],
 		shot: SHOTS.webhooks,
@@ -65,7 +65,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "reference",
 		label: "API Reference",
 		description:
-			"The API Reference lists every endpoint the application serves, with a cURL example for each.",
+			"The API Reference shows every endpoint the application serves, with a cURL example for each.",
 		items: [
 			"Groups operations by tag",
 			"Shows request and response bodies",
