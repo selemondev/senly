@@ -20,7 +20,7 @@ import {
 	SIMULATOR_DARAJA_SETTINGS,
 } from "@/core/providers/daraja/settings";
 import type { DarajaClient } from "@/core/providers/daraja/types";
-import type { DarajaAdapterResolver } from "@/core/queue/workers/worker";
+import type { DarajaAdapterResolver } from "@/core/queue/workers/provider-calls";
 
 import { createInactivePaymentRegistry } from "./inactive-payment-registry";
 

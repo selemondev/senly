@@ -3,10 +3,10 @@ import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";

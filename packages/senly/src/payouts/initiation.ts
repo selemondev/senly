@@ -26,15 +26,15 @@ import { issueB2CPayment } from "@/core/providers/daraja/issued-requests";
 import type { B2CPaymentResponse } from "@/core/providers/daraja/types";
 import { enqueuePayoutCheckJob } from "@/core/queue/queues/jobs";
 import {
-	runOnRowClock,
-	runWorkerPostCommitEffects,
-} from "@/core/queue/workers/shared";
-import {
 	callDarajaThroughBreaker,
 	holdOnUnreadableSendState,
 	type DarajaAdapterResolver,
 	resolveRowDarajaAdapter,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/provider-calls";
+import {
+	runOnRowClock,
+	runWorkerPostCommitEffects,
+} from "@/core/queue/workers/shared";
 import type { EventResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,

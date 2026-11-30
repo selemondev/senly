@@ -214,6 +214,13 @@ import {
 	handleRefundSend,
 	requeueRecordedRefundChecks,
 } from "./neutral-payment-jobs";
+import type { DarajaAdapterResolver } from "./provider-calls";
+import {
+	handleRefundInitiation,
+	handleRefundResult,
+	markRefundInitiationExhausted,
+	markRefundResultExhausted,
+} from "./refunds";
 import { runOnRowClock, sweepDueRows } from "./shared";
 import {
 	enqueueDueSubscriptionReminders,
@@ -247,7 +254,6 @@ import {
 	webhookFailureMessage,
 	webhookThrottleMessage,
 } from "./webhook-request";
-import type { DarajaAdapterResolver } from "./worker";
 import {
 	expireDueMeterCredits,
 	handleBenefitFulfillmentSweep,
@@ -258,11 +264,7 @@ import {
 	handleStkReceiptVerification,
 	handlePaymentStatusPoll,
 	resolveUnconfirmedPaymentInitiations,
-	handleRefundInitiation,
-	handleRefundResult,
 	lateStkPromptChecker,
-	markRefundInitiationExhausted,
-	markRefundResultExhausted,
 } from "./worker";
 import { sweepLapsedX402Payments } from "./x402-lapsed-sweep";
 

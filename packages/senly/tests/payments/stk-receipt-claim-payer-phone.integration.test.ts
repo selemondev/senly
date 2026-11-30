@@ -26,10 +26,10 @@ import {
 } from "@/core/payments/stk-receipt";
 import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";

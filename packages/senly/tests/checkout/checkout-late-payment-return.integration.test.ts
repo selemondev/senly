@@ -14,10 +14,8 @@ import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
-import {
-	handlePaymentCallbackDurable,
-	handleRefundResult,
-} from "@/core/queue/workers/worker";
+import { handleRefundResult } from "@/core/queue/workers/refunds";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";

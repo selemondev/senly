@@ -32,7 +32,7 @@ import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scal
 import {
 	handleRefundInitiation,
 	handleRefundResult,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/refunds";
 import { meterCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
