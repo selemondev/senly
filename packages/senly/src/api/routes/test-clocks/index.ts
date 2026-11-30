@@ -878,6 +878,7 @@ export const simulateTestClockTransfer = (r: RateLimiters) =>
 			const receipt = payment.accepted
 				? await internalAdapter.findPaymentReceiptByProviderTransactionId(
 						owner.adapter.id,
+						network,
 						payment.trans_id,
 					)
 				: null;

@@ -596,6 +596,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				context,
 				(await internal.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					announced.provider_transaction_id,
 				))!,
 				writer,

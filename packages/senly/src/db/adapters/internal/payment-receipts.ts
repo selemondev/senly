@@ -441,10 +441,12 @@ export const createPaymentReceiptsMethods = (
 
 		findPaymentReceiptByProviderTransactionId: async (
 			provider,
+			network,
 			providerTransactionId,
 		) => {
 			const result = await findOne("payment_receipts", [
 				{ field: "provider", value: provider },
+				{ field: "network", value: network },
 				{ field: "provider_transaction_id", value: providerTransactionId },
 			]);
 			if (!result) return null;
@@ -526,12 +528,14 @@ export const createPaymentReceiptsMethods = (
 
 		lockPaymentReceiptByProviderTransactionId: async (
 			provider,
+			network,
 			providerTransactionId,
 		) => {
 			const [row] = await findMany(
 				"payment_receipts",
 				[
 					{ field: "provider", value: provider },
+					{ field: "network", value: network },
 					{ field: "provider_transaction_id", value: providerTransactionId },
 				],
 				{ limit: 1, lock: "update" },

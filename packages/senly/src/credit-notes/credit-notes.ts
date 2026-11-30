@@ -298,6 +298,7 @@ export const creditableOnPayment = async (
 	adapter: DBAdapter,
 	paymentIntent: {
 		id: string;
+		customer_id: string;
 		amount: number;
 		currency: Currency;
 		invoice_id?: string | null;
@@ -802,6 +803,7 @@ export const voidCreditNote = async (
 				const credited = await getAdapterOperations(adapter).findOne(
 					"customer_balance_transactions",
 					[
+						{ field: "customer_id", value: existing.customer_id },
 						{
 							field: "idempotency_key",
 							value: `credit_note:${existing.id}`,

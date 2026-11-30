@@ -359,6 +359,7 @@ const ensureDetectedReceipt = async (
 	const existing =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			spec.providerId,
+			spec.networkId,
 			input.transactionId,
 		);
 	if (existing) return existing;
