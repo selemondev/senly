@@ -51,7 +51,10 @@ import {
 	stkSendPhase,
 	type StkSendPhase,
 } from "@/core/payments/attempts/attempt-rounds";
-import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
+import {
+	type IntentProviderState,
+	readIntentProviderState,
+} from "@/core/payments/attempts/intent-provider-state";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
 import { recordCallbackOutcome } from "@/core/payments/inbound/callback-log";
@@ -150,6 +153,8 @@ import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
 	PaymentContext,
+	PaymentReceiptRecord,
+	ProviderEventRecord,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
@@ -1515,6 +1520,18 @@ const confirmStkCallbackWithDaraja = async (
 	return false;
 };
 
+type StkCallbackSettlement = {
+	data: PaymentCallbackJobData;
+	context: PaymentContext;
+	internalAdapter: InternalAdapter;
+	adapter: DBAdapter;
+	apiVersion: ApiVersion;
+	paymentIntent: PaymentIntentResponse;
+	verifier: StkCallbackVerifier | undefined;
+	merchantRequestId: string | undefined;
+	rawPayload: string;
+};
+
 const settlePaymentCallback = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
@@ -1538,6 +1555,236 @@ const settlePaymentCallback = async (
 			? merchantRequestIdSchema.data.merchant_request_id
 			: undefined);
 
+	if (
+		!(await admitStkCallback(
+			data,
+			context,
+			paymentIntent,
+			intentState,
+			verifier,
+		))
+	) {
+		return;
+	}
+
+	const rawPayload = await storedProviderPayload(
+		internalAdapter,
+		data.provider_callback_id,
+		{
+			checkout_request_id: data.provider_transaction_id,
+			merchant_request_id: data.merchant_request_id,
+			provider_receipt_number: data.provider_receipt_number,
+			result_code: data.result_code,
+			result_desc: data.result_description,
+		},
+	);
+	const settlement: StkCallbackSettlement = {
+		data,
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		paymentIntent,
+		verifier,
+		merchantRequestId,
+		rawPayload,
+	};
+
+	if (success) {
+		await settleSucceededStkCallback(settlement);
+	} else {
+		await settleFailedStkCallback(settlement);
+	}
+};
+
+const settleSucceededStkCallback = async (
+	settlement: StkCallbackSettlement,
+) => {
+	const { data, context, internalAdapter } = settlement;
+	const paymentIntentSucceeded = await captureStkPayment(settlement);
+
+	const { receiptHolder, balanceApplication, reconciliation, duplicateCharge } =
+		paymentIntentSucceeded.result;
+	if (receiptHolder) {
+		context.logger.error(
+			new Error(
+				`STK payment ${data.payment_intent_id} succeeded with M-PESA receipt ${data.provider_receipt_number}, which payment intent ${receiptHolder} already recorded; the STK payment was not captured again`,
+			),
+			{
+				details: {
+					operation: "stk_receipt_already_recorded",
+					paymentIntentId: data.payment_intent_id,
+					receiptHolder,
+				},
+			},
+		);
+	}
+	if (balanceApplication) {
+		await runCustomerBalanceEffects(context, {
+			events: balanceApplication.events,
+			applications: [balanceApplication],
+		});
+	}
+	if (reconciliation?.movement) {
+		await runCustomerBalanceEffects(context, {
+			event: reconciliation.movement.event,
+		});
+	}
+	const newlySucceededPaymentIntent =
+		paymentIntentSucceeded.result.paymentIntent;
+	const callbackReceipt = data.provider_receipt_number;
+	const bookedDuplicate =
+		!duplicateCharge &&
+		!newlySucceededPaymentIntent &&
+		!receiptHolder &&
+		callbackReceipt
+			? await findBookedStkDuplicateCharge(internalAdapter, {
+					paymentIntentId: data.payment_intent_id,
+					receiptNumber: callbackReceipt,
+				})
+			: null;
+	if (
+		data.provider_receipt_number &&
+		!receiptHolder &&
+		(data.receipt_verified || bookedDuplicate)
+	) {
+		await claimStkCallbackReceipt(
+			settlement,
+			data.provider_receipt_number,
+			bookedDuplicate,
+		);
+	}
+	if (duplicateCharge) {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.PROCESSED,
+			outcome_code: "duplicate_charge_refunded",
+			payment_intent_id: duplicateCharge.paymentIntent.id,
+			provider_event_record_id: paymentIntentSucceeded.result.providerEvent?.id,
+			receipt_number: data.provider_receipt_number,
+			amount: data.amount,
+		});
+		await runStkDuplicateChargeEffects(
+			context,
+			duplicateCharge,
+			data.provider_account_id,
+		);
+	} else if (bookedDuplicate && callbackReceipt) {
+		const providerEvent = await internalAdapter.findProviderEventRecord(
+			data.provider,
+			data.provider_account_id,
+			data.provider_event_id,
+		);
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.PROCESSED,
+			outcome_code: "duplicate_charge_refunded",
+			payment_intent_id: bookedDuplicate.id,
+			provider_event_record_id: providerEvent?.id,
+			receipt_number: data.provider_receipt_number,
+			amount: data.amount,
+		});
+		await resumeReceiptRefund(
+			context,
+			internalAdapter,
+			callbackReceipt,
+			data.provider_account_id,
+		);
+	} else if (!newlySucceededPaymentIntent) {
+		if (!(await replayDuplicateStkCallback(settlement))) return;
+	} else {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.PROCESSED,
+			payment_intent_id: data.payment_intent_id,
+			provider_event_record_id: paymentIntentSucceeded.result.providerEvent?.id,
+			receipt_number: data.provider_receipt_number,
+			amount: data.amount,
+		});
+		await runWorkerPostCommitEffects(
+			context,
+			paymentIntentSucceeded.event,
+			"payment_intent.succeeded",
+			async () => {
+				emitEvent(context, {
+					type: "payment_intent.succeeded",
+					data: buildEventData({
+						domain: "payment_intent",
+						action: "succeeded",
+						resource: newlySucceededPaymentIntent,
+						apiEvent: getWorkerApiEventMeta(paymentIntentSucceeded.event),
+					}),
+				});
+			},
+		);
+		await runInvoicePaymentEffects(
+			context,
+			paymentIntentSucceeded.result.invoicePayment,
+			data.provider_account_id,
+		);
+	}
+	await finishSucceededStkCallback(settlement);
+};
+
+const settleFailedStkCallback = async (settlement: StkCallbackSettlement) => {
+	const { data, context } = settlement;
+	const paymentError = providerResultError(
+		context,
+		{ provider: data.provider },
+		"collect",
+		data.result_code,
+		realClock.now(),
+	);
+	const paymentIntentFailed = await failStkPayment(settlement, paymentError);
+
+	const failedPaymentIntent = paymentIntentFailed.result.paymentIntent;
+	if (!failedPaymentIntent) {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.DUPLICATE,
+			payment_intent_id: data.payment_intent_id,
+		});
+		return;
+	}
+	await recordCallbackOutcome(context, data.provider_callback_id, {
+		outcome: ProviderCallbackOutcome.PROCESSED,
+		payment_intent_id: data.payment_intent_id,
+		provider_event_record_id: paymentIntentFailed.result.providerEvent?.id,
+	});
+
+	await runWorkerPostCommitEffects(
+		context,
+		paymentIntentFailed.event,
+		"payment_intent.failed",
+		async () => {
+			emitEvent(context, {
+				type: "payment_intent.failed",
+				data: buildEventData({
+					domain: "payment_intent",
+					action: "failed",
+					outcome: "failed",
+					resource: failedPaymentIntent,
+					apiEvent: getWorkerApiEventMeta(paymentIntentFailed.event),
+					error: {
+						name: "ProviderError",
+						message: paymentError.message,
+						code: paymentError.code,
+						statusCode: 402,
+					},
+				}),
+			});
+		},
+	);
+	await runInvoicePaymentFailureEffects(
+		context,
+		paymentIntentFailed.result.invoiceFailure,
+	);
+};
+
+const admitStkCallback = async (
+	data: PaymentCallbackJobData,
+	context: PaymentContext,
+	paymentIntent: PaymentIntentResponse,
+	intentState: IntentProviderState,
+	verifier: StkCallbackVerifier | undefined,
+): Promise<boolean> => {
+	const success = data.result_code === 0;
 	if (
 		success &&
 		!isCallbackAmountAcceptable(
@@ -1564,7 +1811,7 @@ const settlePaymentCallback = async (
 			outcome: ProviderCallbackOutcome.REFUSED,
 			outcome_code: "amount_mismatch",
 		});
-		return;
+		return false;
 	}
 
 	if (
@@ -1579,7 +1826,7 @@ const settlePaymentCallback = async (
 			outcome: ProviderCallbackOutcome.REFUSED,
 			outcome_code: "phone_mismatch",
 		});
-		return;
+		return false;
 	}
 
 	if (data.verify_with_provider) {
@@ -1597,823 +1844,712 @@ const settlePaymentCallback = async (
 				verifier,
 			))
 		) {
-			return;
+			return false;
 		}
 	}
+	return true;
+};
 
-	const rawPayload = await storedProviderPayload(
+const captureStkPayment = async (settlement: StkCallbackSettlement) => {
+	const {
+		data,
+		context,
 		internalAdapter,
-		data.provider_callback_id,
-		{
-			checkout_request_id: data.provider_transaction_id,
-			merchant_request_id: data.merchant_request_id,
-			provider_receipt_number: data.provider_receipt_number,
-			result_code: data.result_code,
-			result_desc: data.result_description,
-		},
-	);
-
-	if (success) {
-		const paymentIntentSucceeded = await (async () => {
-			try {
-				return await atomicStateChange(adapter, internalAdapter, {
-					requireTransaction: true,
-					execute: async () => {
-						const paybillReceipt = data.provider_receipt_number
-							? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
-									"DARAJA",
-									data.provider_receipt_number,
-								)
-							: await lockBalanceCreditedStkReceipt(
-									internalAdapter,
-									paymentIntent,
-									context.paymentRegistry,
-								);
-						if (paymentIntent.invoice_id) {
-							await internalAdapter.lockInvoiceWithOwners(
-								paymentIntent.invoice_id,
-							);
-						} else {
-							await internalAdapter.lockCustomer(paymentIntent.customer_id);
-						}
-						await internalAdapter.lockPaymentIntent(data.payment_intent_id);
-						const providerEvent =
-							await internalAdapter.createProviderEventRecord({
-								provider: data.provider,
-								provider_account_id: data.provider_account_id,
-								event_id: data.provider_event_id,
-								event_type: "stk.callback",
-								payment_intent_id: data.payment_intent_id,
-								raw_payload: rawPayload,
-								payload_hash: data.provider_event_payload_hash,
-								status: ProviderEventRecordStatus.PROCESSING,
-							});
-
-						// Trade-off: this reads the callback's unconfirmed receipt only to refuse a second capture; it stores and claims nothing.
-						const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
-						if (
-							paybillReceipt &&
-							receiptHolder &&
-							stripPrefix(receiptHolder) !==
-								stripPrefix(data.payment_intent_id) &&
-							!(await isBookedStkDuplicateCharge(
-								internalAdapter,
-								receiptHolder,
-								{
-									paymentIntentId: data.payment_intent_id,
-									receiptNumber: paybillReceipt.provider_transaction_id,
-								},
-							))
-						) {
-							await internalAdapter.updateProviderEventRecord(
-								providerEvent.id,
-								{
-									status: ProviderEventRecordStatus.IGNORED,
-									processed_at: realClock.now(),
-								},
-							);
-							const balanceApplication = paymentIntent.invoice_id
-								? await applyBalanceToInvoice(
-										internalAdapter,
-										adapter,
-										{
-											invoiceId: paymentIntent.invoice_id,
-											onPaymentInProgress: "skip",
-										},
-										{
-											apiVersion,
-											requestId: `cb:${data.provider_transaction_id}`,
-										},
-									)
-								: null;
-							const reconciliation = await flagStkReconciliation(
-								internalAdapter,
-								adapter,
-								paymentIntent,
-								{
-									receiptNumber: paybillReceipt.provider_transaction_id,
-									holderPaymentIntentId: receiptHolder,
-									sameMoney:
-										data.provider_receipt_number ===
-										paybillReceipt.provider_transaction_id,
-								},
-								{
-									apiVersion,
-									requestId: `cb:${data.provider_transaction_id}`,
-								},
-							);
-							return {
-								paymentIntent: null,
-								providerEvent,
-								invoicePayment: null,
-								receiptHolder,
-								balanceApplication,
-								reconciliation,
-								duplicateCharge: null,
-							};
-						}
-
-						let transitioned =
-							await internalAdapter.updatePaymentIntentStatusIfCurrent(
-								data.payment_intent_id,
-								PAYMENT_SUCCEEDED_SOURCES,
-								{
-									status: PaymentIntentStatus.SUCCEEDED,
-									completed_at: now(),
-								},
-							);
-
-						let invoicePayment: InvoicePaymentOutcome = null;
-						if (!transitioned) {
-							const duplicateCharge =
-								data.provider_receipt_number && data.amount !== undefined
-									? await bookStkDuplicateCharge(
-											{
-												adapter,
-												internalAdapter,
-												internalQueues: context.internalQueues,
-												paymentRegistry: context.paymentRegistry,
-											},
-											{
-												paymentIntentId: data.payment_intent_id,
-												checkoutRequestId: data.provider_transaction_id,
-												receiptNumber: data.provider_receipt_number,
-												amount: data.amount,
-												receipt: paybillReceipt,
-												receiptVerified: Boolean(data.receipt_verified),
-											},
-											{
-												apiVersion,
-												requestId: `cb:${data.provider_transaction_id}`,
-											},
-										)
-									: null;
-							await internalAdapter.updateProviderEventRecord(
-								providerEvent.id,
-								{
-									status: duplicateCharge
-										? ProviderEventRecordStatus.PROCESSED
-										: ProviderEventRecordStatus.IGNORED,
-									processed_at: realClock.now(),
-								},
-							);
-							if (duplicateCharge) {
-								return {
-									paymentIntent: null,
-									providerEvent,
-									invoicePayment: null,
-									receiptHolder: null,
-									balanceApplication: null,
-									reconciliation: null,
-									duplicateCharge,
-								};
-							}
-						} else {
-							const settledAt = realClock.now();
-							const settledAttempt = await settleStkAttempt(
-								{
-									adapter,
-									internalAdapter,
-									paymentRegistry: context.paymentRegistry,
-								},
-								transitioned,
-								data.provider_transaction_id,
-								{ result: stkResultMetadata(data, merchantRequestId) },
-							);
-							transitioned =
-								(await internalAdapter.findPaymentIntentById(
-									data.payment_intent_id,
-								)) ?? transitioned;
-							await recordStkPaymentTransaction(
-								internalAdapter,
-								paymentIntent,
-								data.provider_transaction_id,
-								{ apiVersion, requestId: `cb:${data.provider_transaction_id}` },
-							);
-							const { clearingAmount } = await postPaymentCapture(
-								adapter,
-								internalAdapter,
-								context,
-								paymentIntent,
-								settledAt,
-							);
-							let claimedReceiptId: string | null = null;
-							if (
-								paybillReceipt &&
-								data.receipt_verified &&
-								!paybillReceipt.payment_intent_id &&
-								!paybillReceipt.matched_invoice_id
-							) {
-								const linked = await internalAdapter.claimPaymentReceipt(
-									paybillReceipt.id,
-									transitioned.id,
-									settledAt,
-								);
-								if (linked) {
-									claimedReceiptId = linked.id;
-								}
-							}
-							await recordIntentReceiptAllocation(adapter, {
-								paymentIntentId: transitioned.id,
-								receiptId: claimedReceiptId,
-								attemptId: settledAttempt?.id ?? null,
-								amount: clearingAmount,
-								currency: transitioned.currency,
-								settledAt,
-							});
-							invoicePayment = await applySucceededPaymentToInvoice(
-								internalAdapter,
-								transitioned,
-								{
-									apiVersion,
-									requestId: `cb:${data.provider_transaction_id}`,
-									refundUnapplied: true,
-									paymentRegistry: context.paymentRegistry,
-								},
-							);
-						}
-
-						return {
-							paymentIntent: transitioned,
-							providerEvent,
-							invoicePayment,
-							receiptHolder: null,
-							balanceApplication: null,
-							reconciliation: null,
-							duplicateCharge: null,
-						};
-					},
-					event: (result) =>
-						result.paymentIntent
-							? {
-									type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-									data: { payment_intent: result.paymentIntent },
-									object_type: "payment_intent",
-									object_id: data.payment_intent_id,
-									api_version: apiVersion,
-									request_id: `cb:${data.provider_transaction_id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-										data.payment_intent_id,
-									),
-								}
-							: result.reconciliation
-								? {
-										type: EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
-										data: result.reconciliation.event,
-										object_type: "payment_intent",
-										object_id: data.payment_intent_id,
-										api_version: apiVersion,
-										request_id: `cb:${data.provider_transaction_id}`,
-										idempotency_key: generateEventIdempotencyKey(
-											EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
-											data.payment_intent_id,
-										),
-									}
-								: null,
-					afterEvent: async ({ result, event }) => {
-						if (!result.paymentIntent) return;
-
-						await internalAdapter.updateProviderEventRecord(
-							result.providerEvent.id,
-							{
-								status: ProviderEventRecordStatus.PROCESSED,
-								processed_at: realClock.now(),
-							},
+		adapter,
+		apiVersion,
+		paymentIntent,
+		rawPayload,
+	} = settlement;
+	try {
+		return await atomicStateChange(adapter, internalAdapter, {
+			requireTransaction: true,
+			execute: async () => {
+				const paybillReceipt = data.provider_receipt_number
+					? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
+							"DARAJA",
+							data.provider_receipt_number,
+						)
+					: await lockBalanceCreditedStkReceipt(
+							internalAdapter,
+							paymentIntent,
+							context.paymentRegistry,
 						);
-
-						await internalAdapter.createAuditLog({
-							action: AuditAction.UPDATE,
-							actor_type: AuditActor.SYSTEM,
-							object_type: "payment_intent",
-							object_id: paymentIntent.id,
-							changes: {
-								before: paymentIntent,
-								after: result.paymentIntent,
-							},
-							api_version: event.api_version,
-							metadata: {
-								request_id: `cb:${data.provider_transaction_id}`,
-							},
-						});
-					},
+				if (paymentIntent.invoice_id) {
+					await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
+				} else {
+					await internalAdapter.lockCustomer(paymentIntent.customer_id);
+				}
+				await internalAdapter.lockPaymentIntent(data.payment_intent_id);
+				const providerEvent = await internalAdapter.createProviderEventRecord({
+					provider: data.provider,
+					provider_account_id: data.provider_account_id,
+					event_id: data.provider_event_id,
+					event_type: "stk.callback",
+					payment_intent_id: data.payment_intent_id,
+					raw_payload: rawPayload,
+					payload_hash: data.provider_event_payload_hash,
+					status: ProviderEventRecordStatus.PROCESSING,
 				});
-			} catch (error) {
+
+				// Trade-off: this reads the callback's unconfirmed receipt only to refuse a second capture; it stores and claims nothing.
+				const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
 				if (
-					violatesConstraint(error, "provider_event_records_provider_event_idx")
+					paybillReceipt &&
+					receiptHolder &&
+					stripPrefix(receiptHolder) !== stripPrefix(data.payment_intent_id) &&
+					!(await isBookedStkDuplicateCharge(internalAdapter, receiptHolder, {
+						paymentIntentId: data.payment_intent_id,
+						receiptNumber: paybillReceipt.provider_transaction_id,
+					}))
 				) {
-					return {
-						result: {
+					return ignoreHeldStkReceipt(
+						settlement,
+						providerEvent,
+						paybillReceipt,
+						receiptHolder,
+					);
+				}
+
+				let transitioned =
+					await internalAdapter.updatePaymentIntentStatusIfCurrent(
+						data.payment_intent_id,
+						PAYMENT_SUCCEEDED_SOURCES,
+						{
+							status: PaymentIntentStatus.SUCCEEDED,
+							completed_at: now(),
+						},
+					);
+
+				let invoicePayment: InvoicePaymentOutcome = null;
+				if (!transitioned) {
+					const duplicateCharge = await bookDuplicateStkCallback(
+						settlement,
+						providerEvent,
+						paybillReceipt,
+					);
+					if (duplicateCharge) {
+						return {
 							paymentIntent: null,
-							providerEvent: null,
+							providerEvent,
 							invoicePayment: null,
 							receiptHolder: null,
 							balanceApplication: null,
 							reconciliation: null,
-							duplicateCharge: null,
-						},
-						event: null,
-					};
+							duplicateCharge,
+						};
+					}
+				} else {
+					({ transitioned, invoicePayment } = await bookStkCapture(
+						settlement,
+						transitioned,
+						paybillReceipt,
+					));
 				}
-				throw error;
-			}
-		})();
 
-		const {
-			receiptHolder,
-			balanceApplication,
-			reconciliation,
-			duplicateCharge,
-		} = paymentIntentSucceeded.result;
-		if (receiptHolder) {
-			context.logger.error(
-				new Error(
-					`STK payment ${data.payment_intent_id} succeeded with M-PESA receipt ${data.provider_receipt_number}, which payment intent ${receiptHolder} already recorded; the STK payment was not captured again`,
-				),
-				{
-					details: {
-						operation: "stk_receipt_already_recorded",
-						paymentIntentId: data.payment_intent_id,
-						receiptHolder,
-					},
-				},
-			);
-		}
-		if (balanceApplication) {
-			await runCustomerBalanceEffects(context, {
-				events: balanceApplication.events,
-				applications: [balanceApplication],
-			});
-		}
-		if (reconciliation?.movement) {
-			await runCustomerBalanceEffects(context, {
-				event: reconciliation.movement.event,
-			});
-		}
-		const newlySucceededPaymentIntent =
-			paymentIntentSucceeded.result.paymentIntent;
-		const callbackReceipt = data.provider_receipt_number;
-		const bookedDuplicate =
-			!duplicateCharge &&
-			!newlySucceededPaymentIntent &&
-			!receiptHolder &&
-			callbackReceipt
-				? await findBookedStkDuplicateCharge(internalAdapter, {
-						paymentIntentId: data.payment_intent_id,
-						receiptNumber: callbackReceipt,
-					})
-				: null;
-		if (
-			data.provider_receipt_number &&
-			!receiptHolder &&
-			(data.receipt_verified || bookedDuplicate)
-		) {
-			const receiptNumber = data.provider_receipt_number;
-			await runWithTransaction(
-				adapter,
-				async () => {
-					const receipt =
-						await internalAdapter.lockPaymentReceiptByProviderTransactionId(
-							"DARAJA",
-							receiptNumber,
-						);
-					if (
-						!receipt ||
-						receipt.payment_intent_id ||
-						receipt.matched_invoice_id ||
-						(bookedDuplicate && !isClaimableReceipt(receipt))
-					) {
-						return;
-					}
-					const succeeded = bookedDuplicate
-						? null
-						: await internalAdapter.findPaymentIntentById(
+				return {
+					paymentIntent: transitioned,
+					providerEvent,
+					invoicePayment,
+					receiptHolder: null,
+					balanceApplication: null,
+					reconciliation: null,
+					duplicateCharge: null,
+				};
+			},
+			event: (result) =>
+				result.paymentIntent
+					? {
+							type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+							data: { payment_intent: result.paymentIntent },
+							object_type: "payment_intent",
+							object_id: data.payment_intent_id,
+							api_version: apiVersion,
+							request_id: `cb:${data.provider_transaction_id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_SUCCEEDED,
 								data.payment_intent_id,
-							);
-					const succeededState = succeeded
-						? await readIntentProviderState(internalAdapter, succeeded.id)
-						: null;
-					const ownerId =
-						bookedDuplicate?.id ??
-						(succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
-						succeededState?.provider_transaction_id ===
-							data.provider_transaction_id
-							? data.payment_intent_id
-							: null);
-					if (!ownerId) return;
-					const linked = await internalAdapter.claimPaymentReceipt(
-						receipt.id,
-						ownerId,
-					);
-					if (!linked) return;
-					if (!bookedDuplicate) {
-						await adoptReceiptAsTransactionReference(
-							internalAdapter,
+							),
+						}
+					: result.reconciliation
+						? {
+								type: EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
+								data: result.reconciliation.event,
+								object_type: "payment_intent",
+								object_id: data.payment_intent_id,
+								api_version: apiVersion,
+								request_id: `cb:${data.provider_transaction_id}`,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
+									data.payment_intent_id,
+								),
+							}
+						: null,
+			afterEvent: async ({ result, event }) => {
+				if (!result.paymentIntent) return;
+
+				await internalAdapter.updateProviderEventRecord(
+					result.providerEvent.id,
+					{
+						status: ProviderEventRecordStatus.PROCESSED,
+						processed_at: realClock.now(),
+					},
+				);
+
+				await internalAdapter.createAuditLog({
+					action: AuditAction.UPDATE,
+					actor_type: AuditActor.SYSTEM,
+					object_type: "payment_intent",
+					object_id: paymentIntent.id,
+					changes: {
+						before: paymentIntent,
+						after: result.paymentIntent,
+					},
+					api_version: event.api_version,
+					metadata: {
+						request_id: `cb:${data.provider_transaction_id}`,
+					},
+				});
+			},
+		});
+	} catch (error) {
+		if (
+			violatesConstraint(error, "provider_event_records_provider_event_idx")
+		) {
+			return {
+				result: {
+					paymentIntent: null,
+					providerEvent: null,
+					invoicePayment: null,
+					receiptHolder: null,
+					balanceApplication: null,
+					reconciliation: null,
+					duplicateCharge: null,
+				},
+				event: null,
+			};
+		}
+		throw error;
+	}
+};
+
+const failStkPayment = async (
+	settlement: StkCallbackSettlement,
+	paymentError: PaymentError,
+) => {
+	const {
+		data,
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		paymentIntent,
+		merchantRequestId,
+		rawPayload,
+	} = settlement;
+	try {
+		return await atomicStateChange(adapter, internalAdapter, {
+			execute: async () => {
+				if (paymentIntent.invoice_id) {
+					await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
+				}
+				await internalAdapter.lockPaymentIntent(data.payment_intent_id);
+				const providerEvent = await internalAdapter.createProviderEventRecord({
+					provider: data.provider,
+					provider_account_id: data.provider_account_id,
+					event_id: data.provider_event_id,
+					event_type: "stk.callback",
+					payment_intent_id: data.payment_intent_id,
+					raw_payload: rawPayload,
+					payload_hash: data.provider_event_payload_hash,
+					status: ProviderEventRecordStatus.PROCESSING,
+				});
+
+				const round = await readAttemptRound(
+					internalAdapter,
+					data.payment_intent_id,
+					{ lock: true },
+				);
+				const namedAttempt = data.provider_transaction_id
+					? round.attempts.find(
+							(attempt) =>
+								stkAttemptReference(attempt) === data.provider_transaction_id,
+						)
+					: undefined;
+				const hasLiveAttempt = round.attempts.some(isLivePaymentAttempt);
+				const staleFailure =
+					(namedAttempt !== undefined && !isLivePaymentAttempt(namedAttempt)) ||
+					(namedAttempt === undefined &&
+						hasLiveAttempt &&
+						!round.attempts.some(
+							(attempt) =>
+								isLivePaymentAttempt(attempt) &&
+								stkAttemptReference(attempt) === null,
+						));
+
+				let transitioned = staleFailure
+					? null
+					: await internalAdapter.updatePaymentIntentStatusIfCurrent(
 							data.payment_intent_id,
-							receiptNumber,
+							ATTEMPT_FAILED_SOURCES,
+							{
+								status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							},
 						);
-					}
-					await announceLinkedPaymentReceipt(
+
+				let invoiceFailure: InvoicePaymentFailure | null = null;
+				let attemptId: string | null = null;
+				if (!transitioned) {
+					await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+						status: ProviderEventRecordStatus.IGNORED,
+						processed_at: realClock.now(),
+					});
+				} else {
+					const failedAttempt = await failStkAttempt(
+						{ adapter, internalAdapter },
+						transitioned,
+						data.provider_transaction_id,
 						{
-							internalAdapter,
-							internalQueues: context.internalQueues,
-							paymentRegistry: context.paymentRegistry,
+							lastError: paymentError,
+							result: stkResultMetadata(data, merchantRequestId),
 						},
-						linked,
+					);
+					transitioned =
+						(await internalAdapter.findPaymentIntentById(
+							data.payment_intent_id,
+						)) ?? transitioned;
+					attemptId =
+						failedAttempt?.id ?? transitioned.latest_attempt?.id ?? null;
+					invoiceFailure = await recordInvoicePaymentFailure(
+						internalAdapter,
+						transitioned,
 						{
 							apiVersion,
 							requestId: `cb:${data.provider_transaction_id}`,
+							attemptId,
+							error: {
+								code: paymentError.code,
+								message: paymentError.message,
+							},
+							dunning: dunningPolicyOf(context),
 						},
 					);
+				}
+
+				return {
+					paymentIntent: transitioned,
+					providerEvent,
+					invoiceFailure,
+					attemptId,
+				};
+			},
+			event: (result) =>
+				result.paymentIntent
+					? {
+							type: EventsEnum.PAYMENT_INTENT_FAILED,
+							data: {
+								payment_intent: result.paymentIntent,
+								error: paymentError,
+							},
+							object_type: "payment_intent",
+							object_id: data.payment_intent_id,
+							api_version: apiVersion,
+							request_id: `cb:${data.provider_transaction_id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_FAILED,
+								`${data.payment_intent_id}:${result.attemptId ?? data.provider_transaction_id}`,
+							),
+						}
+					: null,
+			afterEvent: async ({ result, event }) => {
+				if (!result.paymentIntent) return;
+
+				await internalAdapter.updateProviderEventRecord(
+					result.providerEvent.id,
+					{
+						status: ProviderEventRecordStatus.PROCESSED,
+						processed_at: realClock.now(),
+					},
+				);
+
+				await internalAdapter.createAuditLog({
+					action: AuditAction.UPDATE,
+					actor_type: AuditActor.SYSTEM,
+					object_type: "payment_intent",
+					object_id: paymentIntent.id,
+					changes: {
+						before: paymentIntent,
+						after: result.paymentIntent,
+					},
+					api_version: event.api_version,
+					metadata: {
+						request_id: `cb:${data.provider_transaction_id}`,
+					},
+				});
+			},
+		});
+	} catch (error) {
+		if (
+			violatesConstraint(error, "provider_event_records_provider_event_idx")
+		) {
+			return {
+				result: {
+					paymentIntent: null,
+					providerEvent: null,
+					invoiceFailure: null,
+					attemptId: null,
 				},
-				{ requireTransaction: true },
-			);
+				event: null,
+			};
 		}
-		if (duplicateCharge) {
-			await recordCallbackOutcome(context, data.provider_callback_id, {
-				outcome: ProviderCallbackOutcome.PROCESSED,
-				outcome_code: "duplicate_charge_refunded",
-				payment_intent_id: duplicateCharge.paymentIntent.id,
-				provider_event_record_id:
-					paymentIntentSucceeded.result.providerEvent?.id,
-				receipt_number: data.provider_receipt_number,
-				amount: data.amount,
-			});
-			await runStkDuplicateChargeEffects(
-				context,
-				duplicateCharge,
-				data.provider_account_id,
-			);
-		} else if (bookedDuplicate && callbackReceipt) {
-			const providerEvent = await internalAdapter.findProviderEventRecord(
-				data.provider,
-				data.provider_account_id,
-				data.provider_event_id,
-			);
-			await recordCallbackOutcome(context, data.provider_callback_id, {
-				outcome: ProviderCallbackOutcome.PROCESSED,
-				outcome_code: "duplicate_charge_refunded",
-				payment_intent_id: bookedDuplicate.id,
-				provider_event_record_id: providerEvent?.id,
-				receipt_number: data.provider_receipt_number,
-				amount: data.amount,
-			});
-			await resumeReceiptRefund(
-				context,
+		throw error;
+	}
+};
+
+const ignoreHeldStkReceipt = async (
+	settlement: StkCallbackSettlement,
+	providerEvent: ProviderEventRecord,
+	paybillReceipt: PaymentReceiptRecord,
+	receiptHolder: string,
+) => {
+	const { data, internalAdapter, adapter, apiVersion, paymentIntent } =
+		settlement;
+	await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+		status: ProviderEventRecordStatus.IGNORED,
+		processed_at: realClock.now(),
+	});
+	const balanceApplication = paymentIntent.invoice_id
+		? await applyBalanceToInvoice(
 				internalAdapter,
-				callbackReceipt,
-				data.provider_account_id,
-			);
-		} else if (!newlySucceededPaymentIntent) {
-			await recordCallbackOutcome(context, data.provider_callback_id, {
-				outcome: ProviderCallbackOutcome.DUPLICATE,
-				payment_intent_id: data.payment_intent_id,
-			});
-			const currentPaymentIntent = await internalAdapter.findPaymentIntentById(
-				data.payment_intent_id,
-			);
-			if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
+				adapter,
+				{
+					invoiceId: paymentIntent.invoice_id,
+					onPaymentInProgress: "skip",
+				},
+				{
+					apiVersion,
+					requestId: `cb:${data.provider_transaction_id}`,
+				},
+			)
+		: null;
+	const reconciliation = await flagStkReconciliation(
+		internalAdapter,
+		adapter,
+		paymentIntent,
+		{
+			receiptNumber: paybillReceipt.provider_transaction_id,
+			holderPaymentIntentId: receiptHolder,
+			sameMoney:
+				data.provider_receipt_number === paybillReceipt.provider_transaction_id,
+		},
+		{
+			apiVersion,
+			requestId: `cb:${data.provider_transaction_id}`,
+		},
+	);
+	return {
+		paymentIntent: null,
+		providerEvent,
+		invoicePayment: null,
+		receiptHolder,
+		balanceApplication,
+		reconciliation,
+		duplicateCharge: null,
+	};
+};
+
+const bookDuplicateStkCallback = async (
+	settlement: StkCallbackSettlement,
+	providerEvent: ProviderEventRecord,
+	paybillReceipt: PaymentReceiptRecord | null,
+) => {
+	const { data, context, internalAdapter, adapter, apiVersion } = settlement;
+	const duplicateCharge =
+		data.provider_receipt_number && data.amount !== undefined
+			? await bookStkDuplicateCharge(
+					{
+						adapter,
+						internalAdapter,
+						internalQueues: context.internalQueues,
+						paymentRegistry: context.paymentRegistry,
+					},
+					{
+						paymentIntentId: data.payment_intent_id,
+						checkoutRequestId: data.provider_transaction_id,
+						receiptNumber: data.provider_receipt_number,
+						amount: data.amount,
+						receipt: paybillReceipt,
+						receiptVerified: Boolean(data.receipt_verified),
+					},
+					{
+						apiVersion,
+						requestId: `cb:${data.provider_transaction_id}`,
+					},
+				)
+			: null;
+	await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+		status: duplicateCharge
+			? ProviderEventRecordStatus.PROCESSED
+			: ProviderEventRecordStatus.IGNORED,
+		processed_at: realClock.now(),
+	});
+	return duplicateCharge;
+};
+
+const bookStkCapture = async (
+	settlement: StkCallbackSettlement,
+	succeeded: PaymentIntentResponse,
+	paybillReceipt: PaymentReceiptRecord | null,
+) => {
+	const {
+		data,
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		paymentIntent,
+		merchantRequestId,
+	} = settlement;
+	let transitioned = succeeded;
+	let invoicePayment: InvoicePaymentOutcome = null;
+	const settledAt = realClock.now();
+	const settledAttempt = await settleStkAttempt(
+		{
+			adapter,
+			internalAdapter,
+			paymentRegistry: context.paymentRegistry,
+		},
+		transitioned,
+		data.provider_transaction_id,
+		{ result: stkResultMetadata(data, merchantRequestId) },
+	);
+	transitioned =
+		(await internalAdapter.findPaymentIntentById(data.payment_intent_id)) ??
+		transitioned;
+	await recordStkPaymentTransaction(
+		internalAdapter,
+		paymentIntent,
+		data.provider_transaction_id,
+		{ apiVersion, requestId: `cb:${data.provider_transaction_id}` },
+	);
+	const { clearingAmount } = await postPaymentCapture(
+		adapter,
+		internalAdapter,
+		context,
+		paymentIntent,
+		settledAt,
+	);
+	let claimedReceiptId: string | null = null;
+	if (
+		paybillReceipt &&
+		data.receipt_verified &&
+		!paybillReceipt.payment_intent_id &&
+		!paybillReceipt.matched_invoice_id
+	) {
+		const linked = await internalAdapter.claimPaymentReceipt(
+			paybillReceipt.id,
+			transitioned.id,
+			settledAt,
+		);
+		if (linked) {
+			claimedReceiptId = linked.id;
+		}
+	}
+	await recordIntentReceiptAllocation(adapter, {
+		paymentIntentId: transitioned.id,
+		receiptId: claimedReceiptId,
+		attemptId: settledAttempt?.id ?? null,
+		amount: clearingAmount,
+		currency: transitioned.currency,
+		settledAt,
+	});
+	invoicePayment = await applySucceededPaymentToInvoice(
+		internalAdapter,
+		transitioned,
+		{
+			apiVersion,
+			requestId: `cb:${data.provider_transaction_id}`,
+			refundUnapplied: true,
+			paymentRegistry: context.paymentRegistry,
+		},
+	);
+	return { transitioned, invoicePayment };
+};
+
+const claimStkCallbackReceipt = async (
+	settlement: StkCallbackSettlement,
+	receiptNumber: string,
+	bookedDuplicate: PaymentIntentResponse | null,
+) => {
+	const { data, context, internalAdapter, adapter, apiVersion } = settlement;
+	await runWithTransaction(
+		adapter,
+		async () => {
+			const receipt =
+				await internalAdapter.lockPaymentReceiptByProviderTransactionId(
+					"DARAJA",
+					receiptNumber,
+				);
+			if (
+				!receipt ||
+				receipt.payment_intent_id ||
+				receipt.matched_invoice_id ||
+				(bookedDuplicate && !isClaimableReceipt(receipt))
+			) {
 				return;
 			}
-			const currentState = await readIntentProviderState(
-				internalAdapter,
-				currentPaymentIntent.id,
+			const succeeded = bookedDuplicate
+				? null
+				: await internalAdapter.findPaymentIntentById(data.payment_intent_id);
+			const succeededState = succeeded
+				? await readIntentProviderState(internalAdapter, succeeded.id)
+				: null;
+			const ownerId =
+				bookedDuplicate?.id ??
+				(succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
+				succeededState?.provider_transaction_id === data.provider_transaction_id
+					? data.payment_intent_id
+					: null);
+			if (!ownerId) return;
+			const linked = await internalAdapter.claimPaymentReceipt(
+				receipt.id,
+				ownerId,
 			);
-			if (
-				data.receipt_verified &&
-				data.provider_receipt_number &&
-				!stkReceiptNumber({
-					provider_metadata: currentState.provider_metadata,
-				}) &&
-				currentState.provider_transaction_id === data.provider_transaction_id
-			) {
-				await storeVerifiedStkReceipt(
-					context,
+			if (!linked) return;
+			if (!bookedDuplicate) {
+				await adoptReceiptAsTransactionReference(
 					internalAdapter,
-					adapter,
-					currentPaymentIntent,
-					data.provider_receipt_number,
-					apiVersion,
-					`cb:${data.provider_transaction_id}`,
+					data.payment_intent_id,
+					receiptNumber,
 				);
 			}
-			await resumeAutomaticRefund(
-				context,
-				internalAdapter,
-				data.payment_intent_id,
-				data.provider_account_id,
-			);
-			const invoicePayment = await runWithTransaction(
-				adapter,
-				() =>
-					applySucceededPaymentToInvoice(
-						internalAdapter,
-						currentPaymentIntent,
-						{
-							apiVersion,
-							requestId: `cb:${data.provider_transaction_id}`,
-							refundUnapplied: false,
-							paymentRegistry: context.paymentRegistry,
-						},
-					),
-				{ requireTransaction: true },
-			);
-			await runInvoicePaymentEffects(
-				context,
-				invoicePayment,
-				data.provider_account_id,
-			);
-		} else {
-			await recordCallbackOutcome(context, data.provider_callback_id, {
-				outcome: ProviderCallbackOutcome.PROCESSED,
-				payment_intent_id: data.payment_intent_id,
-				provider_event_record_id:
-					paymentIntentSucceeded.result.providerEvent?.id,
-				receipt_number: data.provider_receipt_number,
-				amount: data.amount,
-			});
-			await runWorkerPostCommitEffects(
-				context,
-				paymentIntentSucceeded.event,
-				"payment_intent.succeeded",
-				async () => {
-					emitEvent(context, {
-						type: "payment_intent.succeeded",
-						data: buildEventData({
-							domain: "payment_intent",
-							action: "succeeded",
-							resource: newlySucceededPaymentIntent,
-							apiEvent: getWorkerApiEventMeta(paymentIntentSucceeded.event),
-						}),
-					});
-				},
-			);
-			await runInvoicePaymentEffects(
-				context,
-				paymentIntentSucceeded.result.invoicePayment,
-				data.provider_account_id,
-			);
-		}
-		await startStkReceiptVerification(context, internalAdapter, verifier, data);
-		const settled = await internalAdapter.findPaymentIntentById(
-			data.payment_intent_id,
-		);
-		const settledState = settled
-			? await readIntentProviderState(internalAdapter, settled.id)
-			: null;
-		const promptQueues = verifier?.queues ?? context.internalQueues;
-		if (
-			promptQueues &&
-			settled &&
-			settledState?.provider_transaction_id === data.provider_transaction_id
-		) {
-			await scheduleStkPromptChargeChecks(
+			await announceLinkedPaymentReceipt(
 				{
-					adapter,
 					internalAdapter,
-					internalQueues: promptQueues,
+					internalQueues: context.internalQueues,
 					paymentRegistry: context.paymentRegistry,
 				},
-				settled,
-				data.provider_account_id,
+				linked,
+				{
+					apiVersion,
+					requestId: `cb:${data.provider_transaction_id}`,
+				},
 			);
-		}
-		await completePaymentMethodConfirmation(
-			{ context },
-			data.payment_intent_id,
-		);
+		},
+		{ requireTransaction: true },
+	);
+};
 
-		await settleCheckoutForPaidIntent(
+const replayDuplicateStkCallback = async (
+	settlement: StkCallbackSettlement,
+): Promise<boolean> => {
+	const { data, context, internalAdapter, adapter, apiVersion } = settlement;
+	await recordCallbackOutcome(context, data.provider_callback_id, {
+		outcome: ProviderCallbackOutcome.DUPLICATE,
+		payment_intent_id: data.payment_intent_id,
+	});
+	const currentPaymentIntent = await internalAdapter.findPaymentIntentById(
+		data.payment_intent_id,
+	);
+	if (currentPaymentIntent?.status !== PaymentIntentStatus.SUCCEEDED) {
+		return false;
+	}
+	const currentState = await readIntentProviderState(
+		internalAdapter,
+		currentPaymentIntent.id,
+	);
+	if (
+		data.receipt_verified &&
+		data.provider_receipt_number &&
+		!stkReceiptNumber({
+			provider_metadata: currentState.provider_metadata,
+		}) &&
+		currentState.provider_transaction_id === data.provider_transaction_id
+	) {
+		await storeVerifiedStkReceipt(
 			context,
 			internalAdapter,
 			adapter,
-			paymentIntent,
-			{
-				apiVersion,
-				requestId: `cb:${data.provider_transaction_id}`,
-				providerAccountId: data.provider_account_id,
-				provider: data.provider,
-			},
-		);
-	} else {
-		const paymentError = providerResultError(
-			context,
-			{ provider: data.provider },
-			"collect",
-			data.result_code,
-			realClock.now(),
-		);
-		const paymentIntentFailed = await (async () => {
-			try {
-				return await atomicStateChange(adapter, internalAdapter, {
-					execute: async () => {
-						if (paymentIntent.invoice_id) {
-							await internalAdapter.lockInvoiceWithOwners(
-								paymentIntent.invoice_id,
-							);
-						}
-						await internalAdapter.lockPaymentIntent(data.payment_intent_id);
-						const providerEvent =
-							await internalAdapter.createProviderEventRecord({
-								provider: data.provider,
-								provider_account_id: data.provider_account_id,
-								event_id: data.provider_event_id,
-								event_type: "stk.callback",
-								payment_intent_id: data.payment_intent_id,
-								raw_payload: rawPayload,
-								payload_hash: data.provider_event_payload_hash,
-								status: ProviderEventRecordStatus.PROCESSING,
-							});
-
-						const round = await readAttemptRound(
-							internalAdapter,
-							data.payment_intent_id,
-							{ lock: true },
-						);
-						const namedAttempt = data.provider_transaction_id
-							? round.attempts.find(
-									(attempt) =>
-										stkAttemptReference(attempt) ===
-										data.provider_transaction_id,
-								)
-							: undefined;
-						const hasLiveAttempt = round.attempts.some(isLivePaymentAttempt);
-						const staleFailure =
-							(namedAttempt !== undefined &&
-								!isLivePaymentAttempt(namedAttempt)) ||
-							(namedAttempt === undefined &&
-								hasLiveAttempt &&
-								!round.attempts.some(
-									(attempt) =>
-										isLivePaymentAttempt(attempt) &&
-										stkAttemptReference(attempt) === null,
-								));
-
-						let transitioned = staleFailure
-							? null
-							: await internalAdapter.updatePaymentIntentStatusIfCurrent(
-									data.payment_intent_id,
-									ATTEMPT_FAILED_SOURCES,
-									{
-										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-									},
-								);
-
-						let invoiceFailure: InvoicePaymentFailure | null = null;
-						let attemptId: string | null = null;
-						if (!transitioned) {
-							await internalAdapter.updateProviderEventRecord(
-								providerEvent.id,
-								{
-									status: ProviderEventRecordStatus.IGNORED,
-									processed_at: realClock.now(),
-								},
-							);
-						} else {
-							const failedAttempt = await failStkAttempt(
-								{ adapter, internalAdapter },
-								transitioned,
-								data.provider_transaction_id,
-								{
-									lastError: paymentError,
-									result: stkResultMetadata(data, merchantRequestId),
-								},
-							);
-							transitioned =
-								(await internalAdapter.findPaymentIntentById(
-									data.payment_intent_id,
-								)) ?? transitioned;
-							attemptId =
-								failedAttempt?.id ?? transitioned.latest_attempt?.id ?? null;
-							invoiceFailure = await recordInvoicePaymentFailure(
-								internalAdapter,
-								transitioned,
-								{
-									apiVersion,
-									requestId: `cb:${data.provider_transaction_id}`,
-									attemptId,
-									error: {
-										code: paymentError.code,
-										message: paymentError.message,
-									},
-									dunning: dunningPolicyOf(context),
-								},
-							);
-						}
-
-						return {
-							paymentIntent: transitioned,
-							providerEvent,
-							invoiceFailure,
-							attemptId,
-						};
-					},
-					event: (result) =>
-						result.paymentIntent
-							? {
-									type: EventsEnum.PAYMENT_INTENT_FAILED,
-									data: {
-										payment_intent: result.paymentIntent,
-										error: paymentError,
-									},
-									object_type: "payment_intent",
-									object_id: data.payment_intent_id,
-									api_version: apiVersion,
-									request_id: `cb:${data.provider_transaction_id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYMENT_INTENT_FAILED,
-										`${data.payment_intent_id}:${result.attemptId ?? data.provider_transaction_id}`,
-									),
-								}
-							: null,
-					afterEvent: async ({ result, event }) => {
-						if (!result.paymentIntent) return;
-
-						await internalAdapter.updateProviderEventRecord(
-							result.providerEvent.id,
-							{
-								status: ProviderEventRecordStatus.PROCESSED,
-								processed_at: realClock.now(),
-							},
-						);
-
-						await internalAdapter.createAuditLog({
-							action: AuditAction.UPDATE,
-							actor_type: AuditActor.SYSTEM,
-							object_type: "payment_intent",
-							object_id: paymentIntent.id,
-							changes: {
-								before: paymentIntent,
-								after: result.paymentIntent,
-							},
-							api_version: event.api_version,
-							metadata: {
-								request_id: `cb:${data.provider_transaction_id}`,
-							},
-						});
-					},
-				});
-			} catch (error) {
-				if (
-					violatesConstraint(error, "provider_event_records_provider_event_idx")
-				) {
-					return {
-						result: {
-							paymentIntent: null,
-							providerEvent: null,
-							invoiceFailure: null,
-							attemptId: null,
-						},
-						event: null,
-					};
-				}
-				throw error;
-			}
-		})();
-
-		if (!paymentIntentFailed.result.paymentIntent) {
-			await recordCallbackOutcome(context, data.provider_callback_id, {
-				outcome: ProviderCallbackOutcome.DUPLICATE,
-				payment_intent_id: data.payment_intent_id,
-			});
-			return;
-		}
-		await recordCallbackOutcome(context, data.provider_callback_id, {
-			outcome: ProviderCallbackOutcome.PROCESSED,
-			payment_intent_id: data.payment_intent_id,
-			provider_event_record_id: paymentIntentFailed.result.providerEvent?.id,
-		});
-
-		await runWorkerPostCommitEffects(
-			context,
-			paymentIntentFailed.event,
-			"payment_intent.failed",
-			async () => {
-				const failedPaymentIntent = paymentIntentFailed.result.paymentIntent!;
-
-				emitEvent(context, {
-					type: "payment_intent.failed",
-					data: buildEventData({
-						domain: "payment_intent",
-						action: "failed",
-						outcome: "failed",
-						resource: failedPaymentIntent,
-						apiEvent: getWorkerApiEventMeta(paymentIntentFailed.event),
-						error: {
-							name: "ProviderError",
-							message: paymentError.message,
-							code: paymentError.code,
-							statusCode: 402,
-						},
-					}),
-				});
-			},
-		);
-		await runInvoicePaymentFailureEffects(
-			context,
-			paymentIntentFailed.result.invoiceFailure,
+			currentPaymentIntent,
+			data.provider_receipt_number,
+			apiVersion,
+			`cb:${data.provider_transaction_id}`,
 		);
 	}
+	await resumeAutomaticRefund(
+		context,
+		internalAdapter,
+		data.payment_intent_id,
+		data.provider_account_id,
+	);
+	const invoicePayment = await runWithTransaction(
+		adapter,
+		() =>
+			applySucceededPaymentToInvoice(internalAdapter, currentPaymentIntent, {
+				apiVersion,
+				requestId: `cb:${data.provider_transaction_id}`,
+				refundUnapplied: false,
+				paymentRegistry: context.paymentRegistry,
+			}),
+		{ requireTransaction: true },
+	);
+	await runInvoicePaymentEffects(
+		context,
+		invoicePayment,
+		data.provider_account_id,
+	);
+	return true;
+};
+
+const finishSucceededStkCallback = async (
+	settlement: StkCallbackSettlement,
+) => {
+	const {
+		data,
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		paymentIntent,
+		verifier,
+	} = settlement;
+	await startStkReceiptVerification(context, internalAdapter, verifier, data);
+	const settled = await internalAdapter.findPaymentIntentById(
+		data.payment_intent_id,
+	);
+	const settledState = settled
+		? await readIntentProviderState(internalAdapter, settled.id)
+		: null;
+	const promptQueues = verifier?.queues ?? context.internalQueues;
+	if (
+		promptQueues &&
+		settled &&
+		settledState?.provider_transaction_id === data.provider_transaction_id
+	) {
+		await scheduleStkPromptChargeChecks(
+			{
+				adapter,
+				internalAdapter,
+				internalQueues: promptQueues,
+				paymentRegistry: context.paymentRegistry,
+			},
+			settled,
+			data.provider_account_id,
+		);
+	}
+	await completePaymentMethodConfirmation({ context }, data.payment_intent_id);
+
+	await settleCheckoutForPaidIntent(
+		context,
+		internalAdapter,
+		adapter,
+		paymentIntent,
+		{
+			apiVersion,
+			requestId: `cb:${data.provider_transaction_id}`,
+			providerAccountId: data.provider_account_id,
+			provider: data.provider,
+		},
+	);
 };
 
 export const handlePaymentCallback = async (
