@@ -44,6 +44,7 @@ import { receiptNeutralColumns } from "./2026-11-28-14-receipt-neutral-columns";
 import { endpointSecrets } from "./2026-11-28-15-endpoint-secrets";
 import { paymentIntentWindowIndexes } from "./2026-11-28-16-payment-intent-window-indexes";
 import { usageEventCustomerNameIndex } from "./2026-11-30-01-usage-event-customer-name-index";
+import { paymentAttemptPayerIndex } from "./2026-11-30-02-payment-attempt-payer-index";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -89,4 +90,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	endpointSecrets,
 	paymentIntentWindowIndexes,
 	usageEventCustomerNameIndex,
+	paymentAttemptPayerIndex,
 ];
