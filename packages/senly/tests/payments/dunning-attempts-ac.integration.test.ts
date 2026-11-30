@@ -561,10 +561,15 @@ describe.skipIf(skip !== null)(
 				config: context.dunning,
 				sentPrompts: sentTimes,
 			});
-			expect(capped.nextAttemptAt).not.toBeNull();
-			expect(capped.nextAttemptAt!.getTime()).toBeGreaterThan(
-				nowAt.getTime() + 60 * 60_000,
-			);
+			const nairobiDay = (at: Date) =>
+				new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(
+					at,
+				);
+			const nextAttemptAt = capped.nextAttemptAt;
+			expect(nextAttemptAt).not.toBeNull();
+			expect(
+				nextAttemptAt !== null && nairobiDay(nextAttemptAt) > nairobiDay(nowAt),
+			).toBe(true);
 
 			const noMethod = await seedOpenSubscriptionInvoice(false);
 			await handleInvoiceAutoCharge(

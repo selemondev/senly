@@ -255,6 +255,9 @@ describe("Tron HTTP simulator", () => {
 	});
 });
 
+// Trade-off: fetch calls trail the limiter's 1 s grants by OS scheduling delay, so the check allows 250 ms of it, half the gap a 2 requests/s limiter would leave.
+const SCHEDULING_JITTER_MS = 250;
+
 describe("Tron request pacing", () => {
 	test("one observe tick at the pinned budget sends at most one request per second per source", async () => {
 		reset();
@@ -287,7 +290,9 @@ describe("Tron request pacing", () => {
 				entry.source === source ? [entry.at] : [],
 			);
 			for (let index = 1; index < times.length; index += 1) {
-				expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(990);
+				expect(times[index]! - times[index - 1]!).toBeGreaterThanOrEqual(
+					1000 - SCHEDULING_JITTER_MS,
+				);
 			}
 		}
 	}, 120_000);

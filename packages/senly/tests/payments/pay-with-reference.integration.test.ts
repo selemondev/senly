@@ -385,17 +385,21 @@ describe.skipIf(skip !== null)(
 
 		test("confirm without a phone returns pay_with_reference for the paybill and queues no STK prompt", async () => {
 			const intent = await seedIntent();
+			const confirmStartedAt = Math.floor(Date.now() / 1000);
 			const confirmed = await confirm(intent.id, {
 				payment_method: { type: "mobile_money", network: "mpesa" },
 			});
-			const createdAt = confirmed.latest_attempt!.created_at;
+			const confirmEndedAt = Math.ceil(Date.now() / 1000);
+			const expiresAt = confirmed.next_action?.expires_at ?? 0;
 
 			expect({
 				status: confirmed.status,
 				flow: confirmed.latest_attempt?.flow,
 				payer: confirmed.latest_attempt?.payer,
 				next_action: confirmed.next_action,
-				expiresAfter: (confirmed.next_action?.expires_at ?? 0) - createdAt,
+				expiresWithinWindow:
+					expiresAt >= confirmStartedAt + 900 &&
+					expiresAt <= confirmEndedAt + 900,
 				jobs: await queuedJobs(),
 			}).toEqual({
 				status: "PROCESSING",
@@ -410,7 +414,7 @@ describe.skipIf(skip !== null)(
 					currency: "KES",
 					expires_at: expect.any(Number),
 				},
-				expiresAfter: 900,
+				expiresWithinWindow: true,
 				jobs: ["payment:attempt_expire"],
 			});
 		});
