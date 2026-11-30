@@ -251,6 +251,25 @@ describeIntegration.each(bindings)(
 			);
 		}, 30_000);
 
+		it("pages events of one type both ways when other types share their creation times", async () => {
+			const expected = await seedEvents();
+			for (const row of tiedRows()) {
+				await database.pool.query(
+					`insert into events
+					   (id, type, data, api_version, idempotency_key, delivery_count, created_at)
+					 values ($1, 'invoice.paid', '{}', '2026-11-26', $3, 0, $2)`,
+					[uuidv7(), row.at, `evt-other-${row.id}`],
+				);
+			}
+			await expectStripePaging(
+				(limit, after, before) =>
+					internal.listEvents(limit, after, before, {
+						type: "customer.created",
+					}),
+				expected,
+			);
+		}, 30_000);
+
 		it("pages events it created itself", async () => {
 			for (let index = 0; index < 5; index++) {
 				await internal.createEvent({
