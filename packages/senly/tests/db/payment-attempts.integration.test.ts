@@ -220,6 +220,24 @@ const expectRoundTrips = async (
 	expect(readWidest?.asset_amount.toString()).toBe(MAX_38_DIGITS);
 	expect(readWidest?.asset_offset.toString()).toBe(MAX_38_DIGITS);
 	expect(readWidest?.asset_amount_received.toString()).toBe(MAX_38_DIGITS);
+	const emptyIntentId = uuidv7();
+	const batched = await internal.listPaymentAttemptsForIntents([
+		`pi_${paymentIntentId}`,
+		secondIntentId,
+		emptyIntentId,
+	]);
+	expect(
+		Object.fromEntries(
+			[...batched].map(([id, attempts]) => [
+				id,
+				attempts.map((attempt) => attempt.id),
+			]),
+		),
+	).toEqual({
+		[`pi_${paymentIntentId}`]: [large.id],
+		[`pi_${secondIntentId}`]: [widest.id],
+		[`pi_${emptyIntentId}`]: [],
+	});
 	return large.id;
 };
 
