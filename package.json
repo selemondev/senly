@@ -36,6 +36,7 @@
     "release:check-pack": "bun tools/release/check-pack.ts",
     "test:packed": "bun run build && bun test --config=tools/test/bunfig.packed.toml --timeout=300000 ./packages/senly/tests/packaging/packed-packages.test.ts",
     "test:template-builds": "bun test --config=tools/test/bunfig.packed.toml --timeout=900000 ./packages/cli/tests/template-builds.test.ts",
+    "test:module-load": "bun test --config=tools/test/bunfig.packed.toml ./tools/test/module-load-order.test.ts",
     "test:watch": "bun test --isolate --watch",
     "test:lint-rules": "node --test \"tools/oxlint/**/*.test.ts\" \"tools/unread-metadata/*.test.ts\"",
     "test:e2e": "turbo run test:e2e",
