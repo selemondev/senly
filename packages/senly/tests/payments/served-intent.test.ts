@@ -49,7 +49,8 @@ const servedWith = (stored: PaymentAttemptRecord, expand?: readonly string[]) =>
 		{
 			internalAdapter: {
 				findLatestPaymentAttempts: async () => new Map([[INTENT_ID, stored]]),
-				listPaymentAttemptsForIntent: async () => [stored],
+				listPaymentAttemptsForIntents: async () =>
+					new Map([[INTENT_ID, [stored]]]),
 			},
 			paymentRegistry: createTestPaymentRegistry(),
 		},

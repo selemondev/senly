@@ -193,7 +193,7 @@ describe("resolvedIntentPhone", () => {
 			{
 				internalAdapter: {
 					findLatestPaymentAttempts: async () => new Map([["pi_1", attempt]]),
-					listPaymentAttemptsForIntent: async () => [attempt],
+					listPaymentAttemptsForIntents: async () => new Map(),
 				},
 				paymentRegistry: new ProviderRegistry(),
 			},
