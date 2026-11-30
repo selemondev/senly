@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { handleInvoiceDunningSweep } from "@/core/queue/workers/worker";
+import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";

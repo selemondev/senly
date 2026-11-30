@@ -97,6 +97,7 @@
     "providers/daraja/callback-paths",
     "providers/daraja/callback-replay"
   ],
+  "queue/workers/invoices.ts": ["providers/daraja/idempotency"],
   "queue/workers/worker.config.ts": [
     "providers/daraja/constant",
     "providers/daraja/idempotency",
