@@ -178,6 +178,11 @@ export const invoiceSchema: any = pgTable(
 			table.nextPaymentAttempt,
 			table.status,
 		),
+		index("invoices_finalized_at_idx").on(table.finalizedAt),
+		index("invoices_voided_at_idx").on(table.voidedAt),
+		index("invoices_marked_uncollectible_at_idx").on(
+			table.markedUncollectibleAt,
+		),
 		uniqueIndex("invoices_number_idx")
 			.on(table.number)
 			.where(sql.raw('"number" IS NOT NULL')),
