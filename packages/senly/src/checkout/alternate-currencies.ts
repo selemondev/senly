@@ -16,7 +16,11 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { requireDiscountAmountsIn } from "@/core/discounts/currency-options";
 import { sessionDiscountRefs } from "@/core/discounts/stored-stack";
-import { findPriceAmountIn } from "@/core/prices/currency-options";
+import {
+	priceAmountIn,
+	priceFromRows,
+	type PriceWithCurrencyOptions,
+} from "@/core/prices/currency-options";
 import { publishedCurrencySchema } from "@/core/schemas/versions/2026-11-26/api/published-currency";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type {
@@ -90,13 +94,13 @@ export const withTrackedDiscountRedemptionIds = (
 	[TRACKED_DISCOUNT_REDEMPTIONS_KEY]: [...new Set(ids.map(stripPrefix))],
 });
 
-const lineAmountInCurrency = async (
-	adapter: DBAdapter | DBTransactionAdapter,
+const lineAmountInCurrency = (
 	price: DbPrice,
+	priceInput: PriceWithCurrencyOptions,
 	quantity: number,
 	currency: Currency,
-): Promise<number | null> => {
-	const resolved = await findPriceAmountIn(adapter, price.id, currency);
+): number | null => {
+	const resolved = priceAmountIn(priceInput, currency);
 	if (!resolved) return null;
 	if (resolved.kind === "tiered") {
 		const tiers: DbPriceTier[] = resolved.tiers.map((tier) => ({
@@ -168,7 +172,6 @@ export const computeCheckoutAlternateCurrencies = async (
 					},
 				])
 			: [];
-
 	const currenciesByPrice = new Map<string, Set<string>>();
 	for (const price of priceRows) {
 		currenciesByPrice.set(price.id, new Set([price.currency]));
@@ -180,6 +183,18 @@ export const computeCheckoutAlternateCurrencies = async (
 		const priceId = tierPriceById.get(tierOption.price_tier_id);
 		if (priceId) currenciesByPrice.get(priceId)?.add(tierOption.currency);
 	}
+	const priceInputs = new Map(
+		priceRows.map((price) => [
+			price.id,
+			priceFromRows(price, {
+				options: priceOptions.filter((option) => option.price_id === price.id),
+				tiers: tiers.filter((tier) => tier.price_id === price.id),
+				tierOptions: tierOptions.filter(
+					(option) => tierPriceById.get(option.price_tier_id) === price.id,
+				),
+			}),
+		]),
+	);
 
 	let intersection: Set<string> | null = null;
 	for (const priceId of uniquePriceIds) {
@@ -239,9 +254,9 @@ export const computeCheckoutAlternateCurrencies = async (
 		let allLinesPriced = true;
 		for (const item of lineItems) {
 			const price = pricesById.get(item.price_id)!;
-			const amount = await lineAmountInCurrency(
-				adapter,
+			const amount = lineAmountInCurrency(
 				price,
+				priceInputs.get(price.id)!,
 				item.quantity,
 				parseCurrency(candidate),
 			);

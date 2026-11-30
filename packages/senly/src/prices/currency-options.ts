@@ -88,6 +88,20 @@ const toPriceInput = (row: DbPrice): PriceWithCurrencyOptions => ({
 			: Number(row.billing_threshold_amount_gte),
 });
 
+export const priceFromRows = (
+	price: DbPrice,
+	rows: {
+		options: readonly DbPriceCurrencyOption[];
+		tiers: readonly DbPriceTier[];
+		tierOptions: readonly DbPriceTierCurrencyOption[];
+	},
+): PriceWithCurrencyOptions => ({
+	...toPriceInput(price),
+	currency_options: rows.options.map(toPriceOption),
+	tiers: rows.tiers.map(toPriceTier),
+	tier_currency_options: rows.tierOptions.map(toPriceTierOption),
+});
+
 const withTransaction = async <T>(
 	adapter: DBAdapter | DBTransactionAdapter,
 	fn: () => Promise<T>,
