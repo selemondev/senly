@@ -360,6 +360,7 @@
   "listPaymentAttemptMatchKeysForAttempt",
   "listPaymentAttemptMatchKeysForGroup",
   "listPaymentAttemptsForIntent",
+  "listPaymentAttemptsForIntents",
   "listPaymentIntents",
   "listPaymentMethods",
   "listPaymentReceiptsInReview",
