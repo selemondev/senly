@@ -63,6 +63,11 @@ export const usageEventSchema: any = pgTable(
 		index("usage_events_name_timestamp_idx").on(table.name, table.timestamp),
 		index("usage_events_timestamp_id_idx").on(table.timestamp, table.id),
 		index("usage_events_customer_id_idx").on(table.customerId),
+		index("usage_events_customer_id_name_timestamp_idx").on(
+			table.customerId,
+			table.name,
+			table.timestamp,
+		),
 		uniqueIndex("usage_events_customer_idempotency_key_idx")
 			.on(table.customerId, table.name, table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),
