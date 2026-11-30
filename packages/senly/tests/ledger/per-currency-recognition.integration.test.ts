@@ -27,7 +27,7 @@ import {
 	perCurrencyConservation,
 	type RevenueRecognitionSliceRow,
 } from "@/core/invariants";
-import { recognizeDueRevenue } from "@/core/ledger/accrual";
+import { addUtcMonths, recognizeDueRevenue } from "@/core/ledger/accrual";
 import { buildLedgerBalances } from "@/core/ledger/balances";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postPaymentCapture } from "@/core/payments/capture";
@@ -253,8 +253,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			for (const backend of backends) {
 				await backend.reset();
 				const start = new Date(Date.now() - 3_600_000);
-				const end = new Date(start);
-				end.setUTCMonth(end.getUTCMonth() + 3);
+				const end = addUtcMonths(start, 3);
 
 				await seedPrepaidInvoice(backend, Currency.KES, 300_000, {
 					start,
@@ -335,8 +334,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			for (const backend of backends) {
 				await backend.reset();
 				const start = new Date(Date.now() - 3_600_000);
-				const end = new Date(start);
-				end.setUTCMonth(end.getUTCMonth() + 2);
+				const end = addUtcMonths(start, 2);
 
 				const kes = await seedPrepaidInvoice(backend, Currency.KES, 20_000, {
 					start,
