@@ -21,6 +21,7 @@ import { assertInvariants, type Snapshot } from "@/core/invariants";
 import type {
 	CollectPort,
 	InboundRequest,
+	NetworkCheck,
 	PaymentProviderAdapter,
 	ProviderAsset,
 	ProviderNetwork,
@@ -1428,7 +1429,7 @@ const observeScanCase = (context: CaseContext) => async () => {
 		}),
 		cursors: advanceStore.cursors,
 	});
-	expect(advanced.status).toBe("advanced");
+	expect(advanced).toMatchObject({ status: "advanced" });
 	if (advanced.status === "advanced") {
 		expect(advanced.next.order).toBeGreaterThanOrEqual(sample.after.order);
 		expect(advanceStore.advances.length).toBeGreaterThan(0);
@@ -1575,6 +1576,15 @@ const unknownCodesCase = (context: CaseContext) => async () => {
 	}
 };
 
+const withoutLiveHeadTimes = (check: NetworkCheck) => ({
+	...check,
+	latestTime: null,
+	results: check.results.map((result) => ({
+		...result,
+		latestBlockTime: null,
+	})),
+});
+
 const cacheClearRecoveryCase = (context: CaseContext) => async () => {
 	const { network, provider } = context;
 	const session = openSession(context);
@@ -1597,7 +1607,14 @@ const cacheClearRecoveryCase = (context: CaseContext) => async () => {
 
 	const secondCheck = await session.calls.check({ network: network.id });
 	context.outcomes.push(secondCheck);
-	expect(secondCheck).toEqual(firstCheck);
+	expect(secondCheck.ok).toBe(firstCheck.ok);
+	if (firstCheck.ok && secondCheck.ok) {
+		expect(withoutLiveHeadTimes(secondCheck.value)).toEqual(
+			withoutLiveHeadTimes(firstCheck.value),
+		);
+	} else {
+		expect(secondCheck).toEqual(firstCheck);
+	}
 
 	const query = readOperations(context).find(
 		(operation) => operation.method === "collect.query",

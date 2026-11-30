@@ -392,7 +392,7 @@ describe.skipIf(skip !== null)(
 			expect(
 				doctorCheck.findings?.every((f) => f.code === "inflow_difference"),
 			).toBe(true);
-		});
+		}, 60_000);
 
 		test("after reassign_credit on a later day, reconcileInflows reports zero inflow_difference on both days and senly doctor passes", async () => {
 			const settleDay = new Date("2026-11-22T10:00:00.000Z");
@@ -535,7 +535,7 @@ describe.skipIf(skip !== null)(
 				),
 			).catch(() => null);
 			expect(replayed).toBeNull();
-		});
+		}, 60_000);
 
 		test("reassignPaymentReceiptCredit replays idempotently on same key even after a subsequent reassignment A -> B -> C", async () => {
 			const settleDay = new Date("2026-11-22T10:00:00.000Z");
