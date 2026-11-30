@@ -7,16 +7,10 @@ export const UI_HERO = {
 
 export type ScreenId = "checkout" | "pricing" | "portal" | "invoices" | "usage";
 
-export interface ScreenFeature {
-	title: string;
-	text: string;
-}
-
 export interface ScreenCopy {
 	id: ScreenId;
 	title: string;
 	lede: string;
-	features: readonly ScreenFeature[];
 }
 
 export const UI_SCREENS: readonly ScreenCopy[] = [
@@ -24,84 +18,26 @@ export const UI_SCREENS: readonly ScreenCopy[] = [
 		id: "checkout",
 		title: "Checkout",
 		lede: "Checkout collects mobile money for purchases and subscriptions.",
-		features: [
-			{
-				title: "Order summary",
-				text: "Shows line items, quantities and totals.",
-			},
-			{ title: "Discount codes", text: "Applies a code before payment." },
-			{
-				title: "Receipt",
-				text: "Shows the amount paid, payment method and reference.",
-			},
-		],
 	},
 	{
 		id: "pricing",
 		title: "Pricing table",
 		lede: "The pricing table shows plans with monthly and yearly prices.",
-		features: [
-			{
-				title: "Billing switch",
-				text: "Switches between monthly and yearly prices.",
-			},
-			{
-				title: "Recommended plan",
-				text: "Highlights one plan with a badge.",
-			},
-			{
-				title: "Current plan",
-				text: "Labels the current plan and disables its button.",
-			},
-		],
 	},
 	{
 		id: "portal",
 		title: "Customer portal",
 		lede: "The portal shows a customer's plan, payment methods, invoices and usage.",
-		features: [
-			{ title: "Plan changes", text: "Changes, cancels and resumes plans." },
-			{
-				title: "Undo",
-				text: "Restores a cancelled plan or removed payment method.",
-			},
-			{
-				title: "Invoice history",
-				text: "Filters invoices by status: paid or open.",
-			},
-		],
 	},
 	{
 		id: "invoices",
 		title: "Invoices",
 		lede: "The invoices screen opens each invoice with its line items and amount due.",
-		features: [
-			{
-				title: "Statuses",
-				text: "Marks invoices draft, open, paid, overdue or void.",
-			},
-			{
-				title: "Pay button",
-				text: "Shows a Pay button on open and overdue invoices.",
-			},
-			{ title: "PDF download", text: "Downloads any invoice as a PDF." },
-		],
 	},
 	{
 		id: "usage",
 		title: "Usage meters",
 		lede: "Usage meters show how much of each plan limit a customer has used.",
-		features: [
-			{
-				title: "Limit colours",
-				text: "Turns each meter amber at 80% and red at 100%.",
-			},
-			{
-				title: "Upgrade prompt",
-				text: "Offers an upgrade as a customer nears a limit.",
-			},
-			{ title: "Usage chart", text: "Charts daily usage over a chosen range." },
-		],
 	},
 ];
 
