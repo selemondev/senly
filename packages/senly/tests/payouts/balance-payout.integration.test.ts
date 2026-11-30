@@ -21,7 +21,7 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { markPayoutInitiationFailed } from "@/core/payouts/initiation";
 import { handlePayoutResult } from "@/core/payouts/result";
-import { handlePayoutSend } from "@/core/queue/workers/neutral-payment-jobs";
+import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";

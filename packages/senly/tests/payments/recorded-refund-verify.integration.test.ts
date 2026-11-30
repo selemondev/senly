@@ -52,7 +52,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handleRefundCheck,
 	requeueRecordedRefundChecks,
-} from "@/core/queue/workers/neutral-payment-jobs";
+} from "@/core/queue/workers/neutral-refunds";
 import type {
 	CheckoutSessionResponse,
 	RefundCreateRequest,
