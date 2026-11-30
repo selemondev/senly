@@ -21,11 +21,9 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handleInvoiceAutoCharge,
-	handlePaymentCallbackDurable,
-	handleSubscriptionDunning,
-} from "@/core/queue/workers/worker";
+import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
+import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import {
 	DEFAULT_DUNNING_CONFIG,

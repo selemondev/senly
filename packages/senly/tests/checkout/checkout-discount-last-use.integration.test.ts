@@ -24,7 +24,7 @@ import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { CheckoutSessionResponse } from "@/core/schemas";
 import {
 	discountCreateRequestSchema,

@@ -54,7 +54,8 @@ const loadWorker = async () => {
 	const http = await import("@/core/utils/fetch");
 	const circuit = await import("@/core/circuit-breaker");
 	const daraja = await import("@/test-support/daraja");
-	const worker = await import("@/core/queue/workers/worker");
+	const worker = await import("@/core/queue/workers/payments");
+	const refunds = await import("@/core/queue/workers/refunds");
 	const events = await import("@/core/runtime/events");
 	const claim = await import("@/test-support/initiation-claim");
 	return {
@@ -64,6 +65,7 @@ const loadWorker = async () => {
 		circuit,
 		daraja,
 		worker,
+		refunds,
 		events,
 		claim,
 	};
@@ -178,7 +180,8 @@ describe("a token stall under the real Daraja breaker", () => {
 	});
 
 	test("a refund reversal is released as a definitive failure, not recorded as reversal_outcome_unknown", async () => {
-		const { token, client, http, circuit, daraja, worker } = await loadWorker();
+		const { token, client, http, circuit, daraja, refunds } =
+			await loadWorker();
 		vi.stubGlobal("fetch", stalledOAuthFetch([]));
 		http.initFetch({
 			baseURL: "https://sandbox.safaricom.test",
@@ -260,7 +263,7 @@ describe("a token stall under the real Daraja breaker", () => {
 			provider_account_id: "600000",
 		} satisfies RefundInitiationJobData;
 
-		const outcome = worker
+		const outcome = refunds
 			.handleRefundInitiation(
 				job,
 				partialFake<PaymentContext>({ paymentRegistry }),

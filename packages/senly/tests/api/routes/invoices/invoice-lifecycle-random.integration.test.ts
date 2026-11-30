@@ -36,12 +36,12 @@ import {
 	taxLiability,
 } from "@/core/invariants";
 import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
+import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
-	handleInvoiceDunningSweep,
-	handlePaymentCallbackDurable,
 	handleRefundInitiation,
 	handleRefundResult,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/refunds";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";

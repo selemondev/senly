@@ -33,8 +33,8 @@ import { readProviderEnvironment } from "@/core/providers/load";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";

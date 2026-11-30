@@ -29,8 +29,8 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {

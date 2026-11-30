@@ -11,7 +11,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
+import { handlePaymentStatusPoll } from "@/core/queue/workers/payments";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";

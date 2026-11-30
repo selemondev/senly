@@ -34,16 +34,16 @@ import {
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
-	handleBenefitFulfillmentSweep,
-	handlePaymentCallbackDurable,
 	handleSubscriptionCancel,
 	handleSubscriptionDunning,
 	handleSubscriptionPause,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/subscriptions";
 import {
 	meterCreateSchema,
 	priceCreateSchema,

@@ -27,7 +27,7 @@ import type { ReversalRequest } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/refunds";
 import { refundResponseSchema } from "@/core/schemas/versions/2026-11-26/api/refund.schema";
 import type { refundCreateRequestSchema } from "@/core/schemas/versions/2026-11-26/api/refund.schema";
 import type { PaymentContext } from "@/core/types/context";

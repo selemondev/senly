@@ -25,7 +25,7 @@ import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import {

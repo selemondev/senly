@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import type { DarajaClient } from "@/core/providers/daraja/types";
-import { handlePaymentStatusCheck } from "@/core/queue/workers/worker";
+import { handlePaymentStatusCheck } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import { testDarajaAdapterFor } from "@/test-support/daraja";
 import {
