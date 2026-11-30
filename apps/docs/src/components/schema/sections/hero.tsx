@@ -47,23 +47,6 @@ export async function SchemaHero() {
 				<div className="mx-auto flex max-w-4xl flex-col items-center gap-8 text-center">
 					<div className="relative flex flex-col items-center gap-5">
 						<HeroCorners />
-						<a
-							href="#playground"
-							className="group inline-flex min-h-8 items-center gap-2 rounded-full border border-fd-border bg-fd-card py-1 pr-3 pl-1 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-						>
-							<span className="rounded-full bg-fd-muted px-2 py-0.5 text-xs font-medium text-brand-text">
-								Playground
-							</span>
-							Edit a schema, see the SQL
-							<svg
-								aria-hidden="true"
-								viewBox="0 0 8 8"
-								className="size-2 rotate-90 transition-transform group-hover:translate-y-0.5 motion-reduce:transition-none"
-								fill="currentColor"
-							>
-								<path d="M1.5 0.75v6.5L7 4z" />
-							</svg>
-						</a>
 						<h1
 							id="hero-title"
 							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem]"
