@@ -2186,6 +2186,7 @@ create table "payment_attempts" (
   "raw" jsonb,
   "receipt_id" uuid,
   "hint_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "hint_key" varchar(255) collate pg_catalog.ucs_basic,
   "hint_checked_at" timestamp(6) with time zone,
   "dunning_attempt" integer,
   "sent_at" timestamp(6) with time zone,
@@ -2219,6 +2220,8 @@ create index "payment_attempt_provider_created_at_idx" on "payment_attempts" ("p
 create index "payment_attempt_payer_retention_idx" on "payment_attempts" ("payer_type", "payer_removed_at", "updated_at");
 
 create index "payment_attempt_payer_created_idx" on "payment_attempts" ("payer_identifier", "payer_type", "created_at");
+
+create index "payment_attempt_hint_key_idx" on "payment_attempts" ("provider", "network", "hint_key");
 
 create unique index "payment_attempt_provider_reference_idx" on "payment_attempts" ("provider", "provider_reference") where "provider_reference" is not null;
 
