@@ -21,11 +21,13 @@ function slot(open: boolean) {
 		: { x: "-50%", y: 12, scale: 0.98, opacity: 0, filter: "blur(4px)" };
 }
 
+export type TabbedStageView = ShowcaseView & { items: readonly string[] };
+
 export function TabbedStage({
 	views,
 	rowMs = 7000,
 }: {
-	views: readonly ShowcaseView[];
+	views: readonly TabbedStageView[];
 	rowMs?: number;
 }) {
 	const baseId = useId();

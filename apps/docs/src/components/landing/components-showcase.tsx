@@ -14,8 +14,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { Section } from "./kit/section";
-import { type ShowcaseView } from "./kit/showcase";
-import { TabbedStage } from "./kit/tabbed-stage";
+import { TabbedStage, type TabbedStageView } from "./kit/tabbed-stage";
 import { usePrefersReducedMotion } from "./kit/use-playback";
 
 const ignore = () => {};
@@ -574,7 +573,7 @@ const USAGE = [
 	{ date: "Oct 4", calls: 11000 },
 ];
 
-const VIEWS: readonly ShowcaseView[] = [
+const VIEWS: readonly TabbedStageView[] = [
 	{
 		id: "checkout",
 		label: "Checkout",
