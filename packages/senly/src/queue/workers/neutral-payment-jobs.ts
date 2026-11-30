@@ -4,21 +4,16 @@ import { ApiError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
 import {
 	canTransitionProviderRequest,
-	ProviderRequestStatus,
+	type ProviderRequestStatus,
 	transitionProviderRequest,
 	x402PaymentLifecycle,
 } from "@senly/machines";
 import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
-import { payoutLifecycle } from "@senly/machines/payout/payout.transition.machine";
-import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
-	money,
 	PaymentIntentStatus,
-	PayoutStatus,
-	RefundStatus,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
@@ -52,7 +47,7 @@ import {
 } from "@/core/db/adapters/internal/responses/billing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { fromBaseUnits, toBaseUnits } from "@/core/payments/asset-amount";
+import { fromBaseUnits } from "@/core/payments/asset-amount";
 import {
 	isLivePaymentAttempt,
 	settleUnsolicitedAttempt,
@@ -109,16 +104,6 @@ import {
 } from "@/core/payments/provider-errors";
 import { recordReceiptAllocation } from "@/core/payments/receipt-allocations";
 import {
-	AWAITING_RECEIPT_SINCE,
-	awaitingReceiptSince,
-	isAwaitingReceipt,
-	isReceiptWaitOver,
-} from "@/core/payments/refund-reversal-claim";
-import {
-	checkRecordedRefundTransfer,
-	recordedRefundRecheckMs,
-} from "@/core/payments/refund-transfer-check";
-import {
 	assertConfirmedSettleCheck,
 	countSettleCheck,
 	foldSettleChecks,
@@ -135,15 +120,8 @@ import {
 	voidX402Payment,
 	X402_MAX_VALIDITY_MS,
 } from "@/core/payments/x402/protect";
-import { emitPayoutLifecycle } from "@/core/payouts/lifecycle";
-import { returnPayoutBalance } from "@/core/payouts/payout-balance";
-import { applyPayoutCheckOutcome } from "@/core/payouts/result";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
-import type {
-	EventResponse,
-	PaymentIntentResponse,
-	RefundResponse,
-} from "@/core/schemas";
+import type { EventResponse, PaymentIntentResponse } from "@/core/schemas";
 import {
 	dunningPolicyOf,
 	recordInvoicePaymentFailure,
@@ -166,12 +144,8 @@ import type {
 	NetworkCheckJobData,
 	ObserveJobData,
 	PaymentJobData,
-	PayoutCheckJobData,
-	PayoutSendJobData,
 	ReceiptRecheckJobData,
 	ReceiptVerifyJobData,
-	RefundCheckJobData,
-	RefundSendJobData,
 } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";
@@ -183,21 +157,15 @@ import {
 	enqueueAttemptCheckJob,
 	enqueueAttemptRemainderJob,
 	enqueueReceiptVerifyJob,
-	enqueueRefundCheckJob,
-	payoutCheckJobId,
 	receiptRecheckJobId,
 	receiptVerifyJobId,
-	refundCheckJobId,
 	scheduleAttemptCheckJob,
 	scheduleAttemptExpireJob,
-	schedulePayoutCheckJob,
 	scheduleReceiptRecheckJob,
 	scheduleReceiptVerifyJob,
-	scheduleRefundCheckJob,
 	upsertNetworkCheckScheduler,
 } from "../queues/jobs";
 import { type LatePromptCheck } from "./payments";
-import { applyRefundCheckOutcome } from "./refunds";
 
 const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
 	type: "ATTEMPT_FAILED",
@@ -211,27 +179,7 @@ const isLateSettleableAttempt = (
 	attempt: Pick<PaymentAttemptRecord, "status">,
 ): boolean => attempt.status === "FAILED" || attempt.status === "SUPERSEDED";
 
-const REFUND_FAILED_SOURCES = refundLifecycle.sources({
-	type: "REFUND_FAILED",
-});
-
-const PAYOUT_FAILED_SOURCES = payoutLifecycle.sources({
-	type: "PAYOUT_FAILED",
-});
-
-const TERMINAL_REFUND_STATUSES: ReadonlySet<RefundStatus> = new Set([
-	RefundStatus.SUCCEEDED,
-	RefundStatus.FAILED,
-	RefundStatus.CANCELED,
-]);
-
-const TERMINAL_PAYOUT_STATUSES: ReadonlySet<PayoutStatus> = new Set([
-	PayoutStatus.SUCCEEDED,
-	PayoutStatus.FAILED,
-	PayoutStatus.CANCELED,
-]);
-
-const MAX_CHECK_STEPS = 24;
+export const MAX_CHECK_STEPS = 24;
 
 const heldReceiptIdsSchema = z
 	.looseObject({
@@ -606,7 +554,7 @@ export const delayUnresolvableNetwork = async (
 	throw delayedError();
 };
 
-const rescheduleActiveOrEnqueue = async (
+export const rescheduleActiveOrEnqueue = async (
 	deps: Pick<NeutralJobDependencies, "job" | "token" | "queues">,
 	expectedJobId: string,
 	nextJobData: PaymentJobData,
@@ -632,7 +580,7 @@ const rescheduleActiveOrEnqueue = async (
 	return "skipped";
 };
 
-const runWithOptionalRowClock = async <T>(
+export const runWithOptionalRowClock = async <T>(
 	internalAdapter: InternalAdapter,
 	testClockId: string | null | undefined,
 	fn: () => Promise<T>,
@@ -690,7 +638,7 @@ const resolveNetworkOrDelay = async (
 	);
 };
 
-const resolveProviderNetwork = async (
+export const resolveProviderNetwork = async (
 	deps: Pick<NeutralJobDependencies, "context" | "adapterFor">,
 	provider: string,
 	preferredNetwork?: string | null,
@@ -718,7 +666,7 @@ const resolveProviderNetwork = async (
 	return ownerFromAdapter(adapter, preferredNetwork);
 };
 
-const loadStoredFacts = async (
+export const loadStoredFacts = async (
 	internalAdapter: InternalAdapter,
 	where: Parameters<InternalAdapter["listProviderCallbackFacts"]>[0],
 ): Promise<StoredFacts[]> => {
@@ -1077,7 +1025,7 @@ const attemptHoldUntil = (attempt: PaymentAttemptRecord): Date | null =>
 		? attempt.watch_until
 		: (attempt.watch_until ?? attempt.expires_at);
 
-const assetForNetwork = (
+export const assetForNetwork = (
 	network: ProviderNetwork,
 	assetId: string,
 ): ProviderAsset | null =>
@@ -1085,7 +1033,7 @@ const assetForNetwork = (
 	network.assets[0] ??
 	null;
 
-const rawPayloadSchema = z.looseObject({}).catch({});
+export const rawPayloadSchema = z.looseObject({}).catch({});
 
 const rawTransactionSchema = z
 	.looseObject({
@@ -4204,7 +4152,7 @@ export const handleObserve = async (
 	});
 };
 
-const transitionSendState = (
+export const transitionSendState = (
 	current: ProviderRequestStatus,
 	event: {
 		type: "SEND" | "ANSWER" | "OUTCOME_UNKNOWN" | "RELEASE" | "EXHAUST";
@@ -4214,1098 +4162,8 @@ const transitionSendState = (
 		? transitionProviderRequest(current, event)
 		: null;
 
-const resolveSettledReceiptIdForRefund = async (
-	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
-	latestAttempt: PaymentAttemptRecord | undefined,
-): Promise<string | null> => {
-	if (latestAttempt?.receipt_id) {
-		const byId = await internalAdapter.findPaymentReceiptById(
-			latestAttempt.receipt_id,
-		);
-		if (byId) return byId.provider_transaction_id;
-	}
-	if (internalAdapter.findSettledReceiptForPaymentIntent) {
-		const settled =
-			await internalAdapter.findSettledReceiptForPaymentIntent(paymentIntentId);
-		if (settled) return settled.provider_transaction_id;
-	}
-	return null;
-};
-
-type RefundFailDependencies = Pick<
-	NeutralJobDependencies,
-	"context" | "adapter" | "internalAdapter" | "apiVersion"
->;
-
-const failRefundReceiptNeverArrived = async (
-	{ context, adapter, internalAdapter, apiVersion }: RefundFailDependencies,
-	refundId: string,
-	requestId: string,
-) =>
-	(
-		await atomicStateChange(adapter, internalAdapter, {
-			requireTransaction: true,
-			execute: async () => {
-				const locked = await internalAdapter.lockRefund(refundId);
-				const lockedState = await internalAdapter.findRefundSendState(refundId);
-				if (
-					!locked ||
-					lockedState?.send_status !== ProviderRequestStatus.NOT_SENT ||
-					!isAwaitingReceipt(locked) ||
-					!isReceiptWaitOver(locked, now())
-				) {
-					return null;
-				}
-				const attempts = await internalAdapter.listPaymentAttemptsForIntent(
-					locked.payment_intent_id,
-				);
-				if (
-					(await resolveSettledReceiptIdForRefund(
-						internalAdapter,
-						locked.payment_intent_id,
-						attempts[attempts.length - 1],
-					)) !== null
-				) {
-					return null;
-				}
-				const lastError = paymentErrorForOwner(
-					context.paymentRegistry,
-					{ provider: locked.provider },
-					"reversal_receipt_not_found",
-					now(),
-				);
-				const failed = await internalAdapter.updateRefundStatusIfCurrent(
-					refundId,
-					REFUND_FAILED_SOURCES,
-					{
-						status: RefundStatus.FAILED,
-						send_status: ProviderRequestStatus.EXHAUSTED,
-						failed_at: now(),
-						last_error: lastError,
-					},
-				);
-				return failed ? { refund: failed, lastError } : null;
-			},
-			event: (failed) =>
-				failed
-					? {
-							type: EventsEnum.REFUND_FAILED,
-							data: { refund: failed.refund, error: failed.lastError },
-							object_type: "refund",
-							object_id: failed.refund.id,
-							api_version: apiVersion,
-							request_id: requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.REFUND_FAILED,
-								`${failed.refund.id}:failed`,
-							),
-						}
-					: null,
-		})
-	).result;
-
-export const expireRefundAwaitingReceipt = (
-	deps: RefundFailDependencies,
-	refund: RefundResponse,
-) =>
-	runWithOptionalRowClock(
-		deps.internalAdapter,
-		refund.test_clock_id,
-		async () => {
-			if (!isAwaitingReceipt(refund) || !isReceiptWaitOver(refund, now())) {
-				return null;
-			}
-			return failRefundReceiptNeverArrived(
-				deps,
-				refund.id,
-				`refund-sweep:${refund.id}`,
-			);
-		},
-	);
-
-export const handleRefundSend = async (
-	data: RefundSendJobData,
-	deps: NeutralJobDependencies,
-) => {
-	const { context, adapter, internalAdapter, queues, apiVersion } = deps;
-	const refund = await internalAdapter.findRefundById(data.refund_id);
-	const sendState = await internalAdapter.findRefundSendState(data.refund_id);
-	if (!refund || !sendState) return { status: "missing" as const };
-	return runWithOptionalRowClock(
-		internalAdapter,
-		refund.test_clock_id,
-		async () => {
-			if (
-				refund.status !== RefundStatus.PROCESSING ||
-				sendState.send_status !== ProviderRequestStatus.NOT_SENT
-			) {
-				if (
-					refund.status === RefundStatus.PROCESSING &&
-					sendState.send_status === ProviderRequestStatus.SENT &&
-					sendState.sent_at !== null &&
-					refund.provider_reference === null
-				) {
-					const resolved = await resolveProviderNetwork(
-						deps,
-						refund.provider,
-						data.network,
-						refund.test_clock_id,
-					);
-					const nextStatus = transitionSendState(sendState.send_status, {
-						type: "OUTCOME_UNKNOWN",
-					});
-					if (nextStatus) {
-						await internalAdapter.updateRefund(refund.id, {
-							send_status: nextStatus,
-						});
-					}
-					if (queues && resolved) {
-						const timing = resolved.adapter.describe().timing;
-						await scheduleRefundCheckJob(
-							queues,
-							{
-								refund_id: refund.id,
-								attempt: 0,
-								network: resolved.network.id,
-							},
-							timing.checksAfterMs[0] ?? timing.checkEveryMs,
-						);
-					}
-					return {
-						status: "outcome_unknown" as const,
-						refundId: refund.id,
-						reference: sendState.reference,
-					};
-				}
-				return {
-					status: "skipped" as const,
-					sendStatus: sendState.send_status,
-				};
-			}
-
-			const attempts = await internalAdapter.listPaymentAttemptsForIntent(
-				refund.payment_intent_id,
-			);
-			const latestAttempt = attempts[attempts.length - 1];
-			const resolved = await resolveProviderNetwork(
-				deps,
-				refund.provider,
-				data.network ?? latestAttempt?.network,
-				refund.test_clock_id,
-			);
-			if (!resolved) {
-				return delayUnresolvableNetwork(
-					deps.job,
-					deps.token,
-					data.network ?? latestAttempt?.network ?? refund.provider,
-					context,
-				);
-			}
-			const refundPort = resolved.adapter.refund;
-			if (!refundPort) return { status: "unsupported" as const };
-
-			const asset = assetForNetwork(
-				resolved.network,
-				latestAttempt?.asset_id ?? resolved.network.assets[0]?.id ?? "",
-			);
-			if (!asset) return { status: "unsupported" as const };
-
-			let settledReceiptTxId = await resolveSettledReceiptIdForRefund(
-				internalAdapter,
-				refund.payment_intent_id,
-				latestAttempt,
-			);
-			const existingRefundMetadata = rawPayloadSchema.parse(
-				refund.provider_metadata,
-			);
-			const awaitingReceipt = z
-				.object({ awaiting_receipt: z.boolean().optional() })
-				.safeParse(existingRefundMetadata).data?.awaiting_receipt;
-			if (settledReceiptTxId === null) {
-				if (
-					awaitingReceipt === true &&
-					awaitingReceiptSince(refund) !== undefined
-				) {
-					if (
-						isReceiptWaitOver(refund, now()) &&
-						(await failRefundReceiptNeverArrived(
-							deps,
-							refund.id,
-							`refund-send:${refund.id}`,
-						))
-					) {
-						return {
-							status: "receipt_not_found" as const,
-							refundId: refund.id,
-						};
-					}
-					return { status: "awaiting_receipt" as const, refundId: refund.id };
-				}
-				await internalAdapter.updateRefund(refund.id, {
-					provider_metadata: {
-						...existingRefundMetadata,
-						awaiting_receipt: true,
-						[AWAITING_RECEIPT_SINCE]: now().getTime(),
-					},
-				});
-				settledReceiptTxId = await resolveSettledReceiptIdForRefund(
-					internalAdapter,
-					refund.payment_intent_id,
-					latestAttempt,
-				);
-				if (settledReceiptTxId === null) {
-					return { status: "awaiting_receipt" as const, refundId: refund.id };
-				}
-			}
-
-			const sendTime = now();
-			const claimed = await runWithTransaction(
-				adapter,
-				async () => {
-					const locked = await internalAdapter.lockRefund(refund.id);
-					const lockedState = await internalAdapter.findRefundSendState(
-						refund.id,
-					);
-					if (
-						!locked ||
-						!lockedState ||
-						locked.status !== RefundStatus.PROCESSING
-					) {
-						return null;
-					}
-					const nextStatus = transitionSendState(lockedState.send_status, {
-						type: "SEND",
-					});
-					if (nextStatus === null) return null;
-					const {
-						awaiting_receipt: wasAwaitingReceipt,
-						[AWAITING_RECEIPT_SINCE]: awaitingSince,
-						...lockedMetadata
-					} = rawPayloadSchema.parse(locked.provider_metadata);
-					const sendUpdate: Parameters<InternalAdapter["updateRefund"]>[1] = {
-						send_status: nextStatus,
-						sent_at: sendTime,
-					};
-					if (wasAwaitingReceipt !== undefined || awaitingSince !== undefined) {
-						sendUpdate.provider_metadata = lockedMetadata;
-					}
-					await internalAdapter.updateRefund(refund.id, sendUpdate);
-					return lockedState;
-				},
-				{ requireTransaction: true },
-			);
-			if (!claimed) {
-				return {
-					status: "skipped" as const,
-					sendStatus: sendState.send_status,
-				};
-			}
-
-			const receipt = settledReceiptTxId;
-			const timeoutMs =
-				deps.sendTimeoutMs ?? PROVIDER_CALL_SETTINGS.timeoutMs["refund.start"];
-			const outcome = await invokeOnceWithSignal(
-				timeoutMs,
-				(signal) =>
-					refundPort.start(
-						{
-							reference: claimed.reference,
-							idempotencyKey: claimed.reference,
-							network: resolved.network.id,
-							receipt,
-							assetId: asset.id,
-							amount: toBaseUnits(money(refund.amount, asset.unit), asset),
-							payer: latestAttempt?.payer_identifier ?? null,
-						},
-						signal,
-					),
-				deps.signal,
-			);
-
-			const timing = resolved.adapter.describe().timing;
-
-			if (!outcome.ok || outcome.value.kind === "outcome_unknown") {
-				await internalAdapter.updateRefund(refund.id, {
-					send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-						type: "OUTCOME_UNKNOWN",
-					}),
-				});
-				if (queues) {
-					await scheduleRefundCheckJob(
-						queues,
-						{ refund_id: refund.id, attempt: 0, network: resolved.network.id },
-						timing.checksAfterMs[0] ?? timing.checkEveryMs,
-					);
-				}
-				return {
-					status: "outcome_unknown" as const,
-					refundId: refund.id,
-					reference: claimed.reference,
-				};
-			}
-
-			if (outcome.value.kind === "not_sent") {
-				await internalAdapter.updateRefund(refund.id, {
-					send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-						type: "RELEASE",
-					}),
-					sent_at: null,
-				});
-				throw new Error(`Provider did not send refund ${refund.id}`);
-			}
-
-			if (outcome.value.kind === "refused") {
-				const lastError = providerResultError(
-					context,
-					{ provider: refund.provider },
-					"refund",
-					outcome.value.providerCode,
-					now(),
-				);
-				await atomicStateChange(adapter, internalAdapter, {
-					requireTransaction: true,
-					execute: async () => {
-						const locked = await internalAdapter.lockRefund(refund.id);
-						if (!locked) return null;
-						return internalAdapter.updateRefundStatusIfCurrent(
-							refund.id,
-							REFUND_FAILED_SOURCES,
-							{
-								status: RefundStatus.FAILED,
-								send_status: transitionProviderRequest(
-									ProviderRequestStatus.SENT,
-									{
-										type: "ANSWER",
-									},
-								),
-								failed_at: now(),
-								last_error: lastError,
-							},
-						);
-					},
-					event: (failed) =>
-						failed
-							? {
-									type: EventsEnum.REFUND_FAILED,
-									data: { refund: failed, error: lastError },
-									object_type: "refund",
-									object_id: failed.id,
-									api_version: apiVersion,
-									request_id: `refund-send:${refund.id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.REFUND_FAILED,
-										`${failed.id}:failed`,
-									),
-								}
-							: null,
-				});
-				return {
-					status: "refused" as const,
-					refundId: refund.id,
-					reference: claimed.reference,
-				};
-			}
-
-			const refundUpdate: Parameters<InternalAdapter["updateRefund"]>[1] = {
-				send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-					type: "ANSWER",
-				}),
-			};
-			if (outcome.value.providerRefundReference !== null) {
-				refundUpdate.provider_reference = outcome.value.providerRefundReference;
-			}
-			await internalAdapter.updateRefund(refund.id, refundUpdate);
-			if (queues && timing.silentQueryAfterMs !== null) {
-				await scheduleRefundCheckJob(
-					queues,
-					{ refund_id: refund.id, attempt: 0, network: resolved.network.id },
-					timing.silentQueryAfterMs,
-				);
-			}
-			return {
-				status: "started" as const,
-				refundId: refund.id,
-				reference: claimed.reference,
-				providerRefundReference: outcome.value.providerRefundReference,
-			};
-		},
-	);
-};
-
-const eventHashOf = (value: string): string =>
+export const eventHashOf = (value: string): string =>
 	createHash("sha256").update(value).digest("hex");
-
-const handleRecordedRefundCheck = (
-	data: RefundCheckJobData,
-	refund: RefundResponse,
-	deps: NeutralJobDependencies,
-) =>
-	runWithOptionalRowClock(
-		deps.internalAdapter,
-		refund.test_clock_id,
-		async () => {
-			const checked = await checkRecordedRefundTransfer(
-				deps.context,
-				{
-					refundId: refund.id,
-					apiVersion: deps.apiVersion,
-					requestId: `refund-check:${refund.id}`,
-				},
-				deps.signal,
-			);
-			if (checked.status !== "waiting") {
-				return {
-					status: checked.status,
-					refundId: refund.id,
-					refundStatus: checked.refund?.status ?? null,
-				};
-			}
-			const attempt = (data.attempt ?? 0) + 1;
-			const nextDelayMs = recordedRefundRecheckMs(
-				deps.context,
-				checked.refund,
-				checked.reason,
-				attempt,
-			);
-			const nextData: RefundCheckJobData = {
-				refund_id: refund.id,
-				attempt,
-				network: checked.refund.network ?? undefined,
-			};
-			await rescheduleActiveOrEnqueue(
-				deps,
-				refundCheckJobId(refund.id),
-				{ type: "refund_check", data: nextData },
-				nextDelayMs,
-				async (queues, delay) => {
-					await scheduleRefundCheckJob(queues, nextData, delay);
-				},
-			);
-			return {
-				status: checked.reason,
-				refundId: refund.id,
-				refundStatus: checked.refund.status,
-				nextDelayMs,
-			};
-		},
-	);
-
-const LIVE_JOB_STATES: ReadonlySet<string> = new Set([
-	"waiting",
-	"delayed",
-	"active",
-	"prioritized",
-	"waiting-children",
-]);
-
-export const requeueRecordedRefundChecks = async (
-	deps: Pick<NeutralJobDependencies, "context" | "internalAdapter">,
-	queues: InternalQueues,
-	limit: number,
-): Promise<number> => {
-	const checking =
-		await deps.internalAdapter.findCheckingRecordedRefunds(limit);
-	let requeued = 0;
-	for (const refund of checking) {
-		const job = await queues.payment.getJob(refundCheckJobId(refund.id));
-		if (job && LIVE_JOB_STATES.has(await job.getState())) continue;
-		await enqueueRefundCheckJob(
-			queues,
-			{
-				refund_id: refund.id,
-				attempt: 0,
-				network: refund.network ?? undefined,
-			},
-			{
-				delay: recordedRefundRecheckMs(deps.context, refund, null, 0),
-			},
-		);
-		requeued++;
-	}
-	return requeued;
-};
-
-export const handleRefundCheck = async (
-	data: RefundCheckJobData,
-	deps: NeutralJobDependencies,
-) => {
-	const { context, adapter, internalAdapter, apiVersion } = deps;
-	const refund = await internalAdapter.findRefundById(data.refund_id);
-	if (refund !== null && refund.transfer_status !== null) {
-		return handleRecordedRefundCheck(data, refund, deps);
-	}
-	const sendState = await internalAdapter.findRefundSendState(data.refund_id);
-	if (!refund || !sendState) return { status: "missing" as const };
-	return runWithOptionalRowClock(
-		internalAdapter,
-		refund.test_clock_id,
-		async () => {
-			if (TERMINAL_REFUND_STATUSES.has(refund.status)) {
-				return {
-					status: "closed" as const,
-					refundId: refund.id,
-					refundStatus: refund.status,
-				};
-			}
-			const resolved = await resolveProviderNetwork(
-				deps,
-				refund.provider,
-				data.network,
-				refund.test_clock_id,
-			);
-			if (!resolved) {
-				return delayUnresolvableNetwork(
-					deps.job,
-					deps.token,
-					data.network ?? refund.provider,
-					context,
-				);
-			}
-			const storedEvents =
-				sendState.sent_at !== null
-					? await loadStoredFacts(internalAdapter, {
-							refund_id: refund.id,
-							created_gte: sendState.sent_at,
-						})
-					: refund.provider_reference !== null
-						? await loadStoredFacts(internalAdapter, {
-								refund_id: refund.id,
-								provider_reference: refund.provider_reference,
-							})
-						: [];
-			const calls = context.paymentRegistry.callsFor(resolved.adapter);
-			const outcome = await calls.refundQuery(
-				{
-					reference: sendState.reference,
-					network: resolved.network.id,
-					providerRefundReference: refund.provider_reference ?? null,
-					events: storedEvents,
-				},
-				deps.signal,
-			);
-
-			if (outcome.ok && outcome.value.status === "succeeded") {
-				const answeredStatus = transitionSendState(sendState.send_status, {
-					type: "ANSWER",
-				});
-				if (answeredStatus) {
-					await internalAdapter.updateRefund(refund.id, {
-						send_status: answeredStatus,
-					});
-				}
-				const asset = resolved.network.assets[0];
-				const reversedAmount = asset
-					? fromBaseUnits(outcome.value.amount, asset).value.amount
-					: refund.amount;
-				const eventId = `refund-check:${refund.id}:${outcome.value.receipt ?? "succeeded"}`;
-				await applyRefundCheckOutcome(
-					{
-						refundId: refund.id,
-						provider: refund.provider,
-						account: resolved.network.accounts[0] ?? "default",
-						eventId,
-						eventPayloadHash: eventHashOf(eventId),
-						outcome: "succeeded",
-						receipt: outcome.value.receipt,
-						amount: reversedAmount,
-					},
-					context,
-					internalAdapter,
-					adapter,
-					apiVersion,
-				);
-				return { status: "succeeded" as const, refundId: refund.id };
-			}
-
-			if (outcome.ok && outcome.value.status === "failed") {
-				const answeredStatus = transitionSendState(sendState.send_status, {
-					type: "ANSWER",
-				});
-				if (answeredStatus) {
-					await internalAdapter.updateRefund(refund.id, {
-						send_status: answeredStatus,
-					});
-				}
-				const code = outcome.value.providerCode;
-				const eventId = `refund-check:${refund.id}:${code}`;
-				await applyRefundCheckOutcome(
-					{
-						refundId: refund.id,
-						provider: refund.provider,
-						account: resolved.network.accounts[0] ?? "default",
-						eventId,
-						eventPayloadHash: eventHashOf(eventId),
-						outcome: "failed",
-						providerCode: code,
-					},
-					context,
-					internalAdapter,
-					adapter,
-					apiVersion,
-				);
-				return { status: "failed" as const, refundId: refund.id };
-			}
-
-			const step = data.attempt ?? 0;
-			const timing = resolved.adapter.describe().timing;
-			if (step + 1 >= MAX_CHECK_STEPS) {
-				const exhausted = transitionSendState(sendState.send_status, {
-					type: "EXHAUST",
-				});
-				if (exhausted) {
-					await internalAdapter.updateRefund(refund.id, {
-						send_status: exhausted,
-					});
-				}
-				return { status: "exhausted" as const, refundId: refund.id };
-			}
-
-			const nextDelayMs = timing.checksAfterMs[step + 1] ?? timing.checkEveryMs;
-			const nextData: RefundCheckJobData = {
-				refund_id: refund.id,
-				attempt: step + 1,
-				network: resolved.network.id,
-			};
-			await rescheduleActiveOrEnqueue(
-				deps,
-				refundCheckJobId(refund.id),
-				{ type: "refund_check", data: nextData },
-				nextDelayMs,
-				async (queues, delay) => {
-					await scheduleRefundCheckJob(queues, nextData, delay);
-				},
-			);
-			return {
-				status: outcome.ok ? outcome.value.status : "unavailable",
-				refundId: refund.id,
-				nextDelayMs,
-			};
-		},
-	);
-};
-
-export const handlePayoutSend = async (
-	data: PayoutSendJobData,
-	deps: NeutralJobDependencies,
-) => {
-	const { context, adapter, internalAdapter, queues, apiVersion } = deps;
-	const payout = await internalAdapter.findPayoutById(data.payout_id);
-	const sendState = await internalAdapter.findPayoutSendState(data.payout_id);
-	if (!payout || !sendState) return { status: "missing" as const };
-	return runWithOptionalRowClock(
-		internalAdapter,
-		payout.test_clock_id,
-		async () => {
-			if (
-				payout.status !== PayoutStatus.PROCESSING ||
-				sendState.send_status !== ProviderRequestStatus.NOT_SENT
-			) {
-				if (
-					payout.status === PayoutStatus.PROCESSING &&
-					sendState.send_status === ProviderRequestStatus.SENT &&
-					sendState.sent_at !== null &&
-					payout.conversation_id === null
-				) {
-					const resolved = await resolveProviderNetwork(
-						deps,
-						payout.provider,
-						data.network,
-						payout.test_clock_id,
-					);
-					const nextStatus = transitionSendState(sendState.send_status, {
-						type: "OUTCOME_UNKNOWN",
-					});
-					if (nextStatus) {
-						await internalAdapter.updatePayout(payout.id, {
-							send_status: nextStatus,
-						});
-					}
-					if (queues && resolved) {
-						const timing = resolved.adapter.describe().timing;
-						await schedulePayoutCheckJob(
-							queues,
-							{
-								payout_id: payout.id,
-								attempt: 0,
-								network: resolved.network.id,
-							},
-							timing.checksAfterMs[0] ?? timing.checkEveryMs,
-						);
-					}
-					return {
-						status: "outcome_unknown" as const,
-						payoutId: payout.id,
-						reference: sendState.reference,
-					};
-				}
-				return {
-					status: "skipped" as const,
-					sendStatus: sendState.send_status,
-				};
-			}
-
-			const resolved = await resolveProviderNetwork(
-				deps,
-				payout.provider,
-				data.network,
-				payout.test_clock_id,
-			);
-			if (!resolved) {
-				return delayUnresolvableNetwork(
-					deps.job,
-					deps.token,
-					data.network ?? payout.provider,
-					context,
-				);
-			}
-			const payoutPort = resolved.adapter.payout;
-			if (!payoutPort) return { status: "unsupported" as const };
-			const asset = resolved.network.assets[0];
-			if (!asset) return { status: "unsupported" as const };
-
-			const sendTime = now();
-			const claimed = await runWithTransaction(
-				adapter,
-				async () => {
-					const locked = await internalAdapter.lockPayout(payout.id);
-					const lockedState = await internalAdapter.findPayoutSendState(
-						payout.id,
-					);
-					if (
-						!locked ||
-						!lockedState ||
-						locked.status !== PayoutStatus.PROCESSING
-					) {
-						return null;
-					}
-					const nextStatus = transitionSendState(lockedState.send_status, {
-						type: "SEND",
-					});
-					if (nextStatus === null) return null;
-					await internalAdapter.updatePayout(payout.id, {
-						send_status: nextStatus,
-						sent_at: sendTime,
-					});
-					return lockedState;
-				},
-				{ requireTransaction: true },
-			);
-			if (!claimed) {
-				return {
-					status: "skipped" as const,
-					sendStatus: sendState.send_status,
-				};
-			}
-
-			const timeoutMs =
-				deps.sendTimeoutMs ?? PROVIDER_CALL_SETTINGS.timeoutMs["payout.start"];
-			const outcome = await invokeOnceWithSignal(
-				timeoutMs,
-				(signal) =>
-					payoutPort.start(
-						{
-							reference: claimed.reference,
-							idempotencyKey: claimed.reference,
-							network: resolved.network.id,
-							assetId: asset.id,
-							amount: toBaseUnits(money(payout.amount, asset.unit), asset),
-							recipient: payout.phone_number,
-						},
-						signal,
-					),
-				deps.signal,
-			);
-
-			const timing = resolved.adapter.describe().timing;
-
-			if (!outcome.ok || outcome.value.kind === "outcome_unknown") {
-				await internalAdapter.updatePayout(payout.id, {
-					send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-						type: "OUTCOME_UNKNOWN",
-					}),
-				});
-				if (queues) {
-					await schedulePayoutCheckJob(
-						queues,
-						{ payout_id: payout.id, attempt: 0, network: resolved.network.id },
-						timing.checksAfterMs[0] ?? timing.checkEveryMs,
-					);
-				}
-				return {
-					status: "outcome_unknown" as const,
-					payoutId: payout.id,
-					reference: claimed.reference,
-				};
-			}
-
-			if (outcome.value.kind === "not_sent") {
-				await internalAdapter.updatePayout(payout.id, {
-					send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-						type: "RELEASE",
-					}),
-					sent_at: null,
-				});
-				throw new Error(`Provider did not send payout ${payout.id}`);
-			}
-
-			if (outcome.value.kind === "refused") {
-				const lastError = providerResultError(
-					context,
-					{ provider: payout.provider },
-					"payout",
-					outcome.value.providerCode,
-					now(),
-				);
-				let balanceEvent: EventResponse | null = null;
-				const change = await atomicStateChange(adapter, internalAdapter, {
-					requireTransaction: true,
-					execute: async () => {
-						balanceEvent = null;
-						await internalAdapter.lockCustomer(payout.customer_id);
-						const locked = await internalAdapter.lockPayout(payout.id);
-						if (!locked) return null;
-						const failed = await internalAdapter.updatePayoutStatusIfCurrent(
-							payout.id,
-							PAYOUT_FAILED_SOURCES,
-							{
-								status: PayoutStatus.FAILED,
-								send_status: transitionProviderRequest(
-									ProviderRequestStatus.SENT,
-									{
-										type: "ANSWER",
-									},
-								),
-								failed_at: now(),
-								last_error: lastError,
-							},
-						);
-						if (failed) {
-							balanceEvent = await returnPayoutBalance(
-								internalAdapter,
-								adapter,
-								failed,
-								{ apiVersion, requestId: `payout-send:${payout.id}` },
-							);
-						}
-						return failed;
-					},
-					event: (failed) =>
-						failed
-							? {
-									type: EventsEnum.PAYOUT_FAILED,
-									data: { payout: failed, error: lastError },
-									object_type: "payout",
-									object_id: failed.id,
-									api_version: apiVersion,
-									request_id: `payout-send:${payout.id}`,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.PAYOUT_FAILED,
-										payout.id,
-									),
-								}
-							: null,
-				});
-				await runCustomerBalanceEffects(context, { event: balanceEvent });
-				if (change.result) {
-					await emitPayoutLifecycle(
-						context,
-						internalAdapter,
-						{ result: change.result, event: change.event },
-						{
-							scope: "payout.failed",
-							runtimeType: "payout.failed",
-							action: "failed",
-							objectId: payout.id,
-							outcome: "failed",
-							error: {
-								name: "ProviderError",
-								message: lastError.message,
-								code: lastError.code,
-								statusCode: 402,
-							},
-						},
-					);
-				}
-				return {
-					status: "refused" as const,
-					payoutId: payout.id,
-					reference: claimed.reference,
-				};
-			}
-
-			const payoutUpdate: Parameters<InternalAdapter["updatePayout"]>[1] = {
-				send_status: transitionProviderRequest(ProviderRequestStatus.SENT, {
-					type: "ANSWER",
-				}),
-			};
-			if (outcome.value.providerPayoutReference !== null) {
-				payoutUpdate.conversation_id = outcome.value.providerPayoutReference;
-			}
-			await internalAdapter.updatePayout(payout.id, payoutUpdate);
-			if (queues && timing.silentQueryAfterMs !== null) {
-				await schedulePayoutCheckJob(
-					queues,
-					{ payout_id: payout.id, attempt: 0, network: resolved.network.id },
-					timing.silentQueryAfterMs,
-				);
-			}
-			return {
-				status: "started" as const,
-				payoutId: payout.id,
-				reference: claimed.reference,
-				providerPayoutReference: outcome.value.providerPayoutReference,
-			};
-		},
-	);
-};
-
-export const handlePayoutCheck = async (
-	data: PayoutCheckJobData,
-	deps: NeutralJobDependencies,
-) => {
-	const { context, adapter, internalAdapter, apiVersion } = deps;
-	const payout = await internalAdapter.findPayoutById(data.payout_id);
-	const sendState = await internalAdapter.findPayoutSendState(data.payout_id);
-	if (!payout || !sendState) return { status: "missing" as const };
-	return runWithOptionalRowClock(
-		internalAdapter,
-		payout.test_clock_id,
-		async () => {
-			if (TERMINAL_PAYOUT_STATUSES.has(payout.status)) {
-				return {
-					status: "closed" as const,
-					payoutId: payout.id,
-					payoutStatus: payout.status,
-				};
-			}
-			const resolved = await resolveProviderNetwork(
-				deps,
-				payout.provider,
-				data.network,
-				payout.test_clock_id,
-			);
-			if (!resolved) {
-				return delayUnresolvableNetwork(
-					deps.job,
-					deps.token,
-					data.network ?? payout.provider,
-					context,
-				);
-			}
-			const storedEvents = await loadStoredFacts(internalAdapter, {
-				provider_reference: sendState.reference,
-			});
-			const calls = context.paymentRegistry.callsFor(resolved.adapter);
-			const outcome = await calls.payoutQuery(
-				{
-					reference: sendState.reference,
-					network: resolved.network.id,
-					providerPayoutReference: payout.conversation_id ?? null,
-					events: storedEvents,
-				},
-				deps.signal,
-			);
-
-			if (outcome.ok && outcome.value.status === "succeeded") {
-				const answeredStatus = transitionSendState(sendState.send_status, {
-					type: "ANSWER",
-				});
-				if (answeredStatus) {
-					await internalAdapter.updatePayout(payout.id, {
-						send_status: answeredStatus,
-					});
-				}
-				const asset = resolved.network.assets[0];
-				const paidAmount = asset
-					? fromBaseUnits(outcome.value.amount, asset).value.amount
-					: payout.amount;
-				const eventId = `payout-check:${payout.id}:${outcome.value.receipt ?? "succeeded"}`;
-				await applyPayoutCheckOutcome(
-					{
-						payoutId: payout.id,
-						provider: payout.provider,
-						account: resolved.network.accounts[0] ?? "default",
-						eventId,
-						eventPayloadHash: eventHashOf(eventId),
-						outcome: "succeeded",
-						receipt: outcome.value.receipt,
-						amount: paidAmount,
-					},
-					context,
-					internalAdapter,
-					adapter,
-					apiVersion,
-				);
-				return { status: "succeeded" as const, payoutId: payout.id };
-			}
-
-			if (outcome.ok && outcome.value.status === "failed") {
-				const answeredStatus = transitionSendState(sendState.send_status, {
-					type: "ANSWER",
-				});
-				if (answeredStatus) {
-					await internalAdapter.updatePayout(payout.id, {
-						send_status: answeredStatus,
-					});
-				}
-				const code = outcome.value.providerCode;
-				const eventId = `payout-check:${payout.id}:${code}`;
-				await applyPayoutCheckOutcome(
-					{
-						payoutId: payout.id,
-						provider: payout.provider,
-						account: resolved.network.accounts[0] ?? "default",
-						eventId,
-						eventPayloadHash: eventHashOf(eventId),
-						outcome: "failed",
-						providerCode: code,
-					},
-					context,
-					internalAdapter,
-					adapter,
-					apiVersion,
-				);
-				return { status: "failed" as const, payoutId: payout.id };
-			}
-
-			const step = data.attempt ?? 0;
-			const timing = resolved.adapter.describe().timing;
-			if (step + 1 >= MAX_CHECK_STEPS) {
-				const exhausted = transitionSendState(sendState.send_status, {
-					type: "EXHAUST",
-				});
-				if (exhausted) {
-					await internalAdapter.updatePayout(payout.id, {
-						send_status: exhausted,
-					});
-				}
-				return { status: "exhausted" as const, payoutId: payout.id };
-			}
-
-			const nextDelayMs = timing.checksAfterMs[step + 1] ?? timing.checkEveryMs;
-			const nextData: PayoutCheckJobData = {
-				payout_id: payout.id,
-				attempt: step + 1,
-				network: resolved.network.id,
-			};
-			await rescheduleActiveOrEnqueue(
-				deps,
-				payoutCheckJobId(payout.id),
-				{ type: "payout_check", data: nextData },
-				nextDelayMs,
-				async (queues, delay) => {
-					await schedulePayoutCheckJob(queues, nextData, delay);
-				},
-			);
-			return {
-				status: outcome.ok ? outcome.value.status : "unavailable",
-				payoutId: payout.id,
-				nextDelayMs,
-			};
-		},
-	);
-};
 
 export const handleAttemptSweep = async (
 	internalAdapter: InternalAdapter,
