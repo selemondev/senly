@@ -5,6 +5,7 @@ import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 import type {
@@ -437,6 +438,7 @@ export const isC2BConfirmationConflicting = async (
 	isConflictingC2BReceipt(
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			DARAJA_PROVIDER_ID,
+			DARAJA_CATALOG_NETWORK.id,
 			transactionId,
 		),
 	);

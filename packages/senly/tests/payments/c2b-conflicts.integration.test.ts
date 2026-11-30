@@ -253,6 +253,7 @@ describe.skipIf(skip !== null)(
 			const receipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					transId,
 				);
 			if (!receipt) return undefined;
@@ -494,6 +495,7 @@ describe.skipIf(skip !== null)(
 			const noAtomicReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"QKNOATOMIC1",
 				);
 			expect(noAtomicReceipt).not.toBeNull();

@@ -252,6 +252,7 @@ describe.skipIf(skip !== null)(
 			const receipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					transId,
 				);
 			expect(receipt).not.toBeNull();
@@ -482,6 +483,7 @@ describe.skipIf(skip !== null)(
 			const storedReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"QKNOCRED06",
 				);
 			expect(storedReceipt).not.toBeNull();

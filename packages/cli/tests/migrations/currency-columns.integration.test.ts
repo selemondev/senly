@@ -577,6 +577,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 			const read = await db.internal.findPaymentReceiptByProviderTransactionId(
 				"DARAJA",
+				"mpesa",
 				"SKL3000000",
 			);
 			expect(read).toMatchObject({ amount: 3_000_000_000, currency: "KES" });

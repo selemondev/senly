@@ -387,6 +387,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				{
 					id: intentId,
+					customer_id: customer.id,
 					amount: ROWS * 100,
 					currency: Currency.KES,
 					invoice_id: invoiceId,

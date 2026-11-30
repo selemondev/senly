@@ -1795,6 +1795,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								const storedReceipt =
 									await internalAdapter.findPaymentReceiptByProviderTransactionId(
 										"DARAJA",
+										DARAJA_CATALOG_NETWORK.id,
 										data.transaction_id,
 									);
 								await enqueueReceiptVerifyJob(
@@ -1876,6 +1877,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								const storedReceipt =
 									await internalAdapter.findPaymentReceiptByProviderTransactionId(
 										"DARAJA",
+										DARAJA_CATALOG_NETWORK.id,
 										data.transaction_id,
 									);
 								await enqueueReceiptVerifyJob(
