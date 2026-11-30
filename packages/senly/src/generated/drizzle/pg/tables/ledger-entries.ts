@@ -63,6 +63,10 @@ export const ledgerEntrySchema: any = pgTable(
 		index("ledger_entries_entry_group_idx").on(table.entryGroupId),
 		index("ledger_entries_account_idx").on(table.account, table.createdAt),
 		index("ledger_entries_source_idx").on(table.sourceType, table.sourceId),
+		index("ledger_entries_currency_created_idx").on(
+			table.currency,
+			table.createdAt,
+		),
 		uniqueIndex("ledger_entries_source_clearing_idx")
 			.on(table.sourceType, table.sourceId)
 			.where(sql.raw("\"account\" = 'PROVIDER_CLEARING'")),

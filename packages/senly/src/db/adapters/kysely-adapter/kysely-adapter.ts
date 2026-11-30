@@ -590,7 +590,7 @@ export const kyselyAdapter = (
 					const groupByField = getFieldName({ model, field: groupBy });
 					const sumField = getFieldName({ model, field });
 					const bucketField = getFieldName({ model, field: bucket.field });
-					const index = sql<number>`floor((extract(epoch from ${sql.ref(bucketField)}) - ${sql.lit(bucket.origin)}) / ${sql.lit(bucket.width)})::bigint`;
+					const index = sql<number>`floor((date_part('epoch', ${sql.ref(bucketField)}) - ${sql.lit(bucket.origin)}) / ${sql.lit(bucket.width)})::bigint`;
 
 					const res = await applyWhereToSelect(
 						db.selectFrom(model),
