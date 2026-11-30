@@ -22,7 +22,7 @@ import {
 } from "@/core/payments/refund-reversal-claim";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleRefundInitiation } from "@/core/queue/workers/worker";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";

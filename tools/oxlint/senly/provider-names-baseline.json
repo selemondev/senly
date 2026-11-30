@@ -141,6 +141,13 @@
   "packages/senly/src/queue/queues/jobs.ts": ["c2b", "daraja", "stk"],
   "packages/senly/src/queue/workers/callback-intake.ts": ["c2b", "daraja"],
   "packages/senly/src/queue/workers/invoices.ts": ["daraja"],
+  "packages/senly/src/queue/workers/provider-calls.ts": ["daraja"],
+  "packages/senly/src/queue/workers/refunds.ts": [
+    "daraja",
+    "mpesa",
+    "resultcode",
+    "stk"
+  ],
   "packages/senly/src/queue/workers/worker.config.ts": [
     "c2b",
     "daraja",

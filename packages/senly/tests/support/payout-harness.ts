@@ -22,7 +22,7 @@ import type {
 	B2CPaymentResponse,
 	DarajaClient,
 } from "@/core/providers/daraja/types";
-import type { DarajaAdapterResolver } from "@/core/queue/workers/worker";
+import type { DarajaAdapterResolver } from "@/core/queue/workers/provider-calls";
 import type { PaymentContext, PayoutRecord } from "@/core/types/context";
 import type {
 	InternalQueues,

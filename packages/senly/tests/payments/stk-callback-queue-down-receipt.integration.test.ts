@@ -29,10 +29,10 @@ import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import type { ReversalRequest } from "@/core/providers/daraja/types";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
 	handleStkReceiptVerification,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";

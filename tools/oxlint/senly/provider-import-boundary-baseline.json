@@ -98,6 +98,14 @@
     "providers/daraja/callback-replay"
   ],
   "queue/workers/invoices.ts": ["providers/daraja/idempotency"],
+  "queue/workers/provider-calls.ts": ["providers/daraja"],
+  "queue/workers/refunds.ts": [
+    "providers/daraja",
+    "providers/daraja/initiation-outcome",
+    "providers/daraja/process",
+    "providers/daraja/reversal-requests",
+    "type:providers/daraja/types"
+  ],
   "queue/workers/worker.config.ts": [
     "providers/daraja/constant",
     "providers/daraja/idempotency",
@@ -110,8 +118,6 @@
     "providers/daraja/constant",
     "providers/daraja/idempotency",
     "providers/daraja/initiation-outcome",
-    "providers/daraja/process",
-    "providers/daraja/reversal-requests",
     "providers/daraja/stk-result-codes",
     "providers/daraja/utils",
     "type:providers/daraja/types"

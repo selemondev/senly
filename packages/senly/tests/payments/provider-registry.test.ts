@@ -19,7 +19,7 @@ import { createDarajaClient } from "@/core/providers/daraja/client";
 import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
 import type { EnvSnapshot } from "@/core/providers/types";
-import { callDarajaThroughBreaker } from "@/core/queue/workers/worker";
+import { callDarajaThroughBreaker } from "@/core/queue/workers/provider-calls";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";

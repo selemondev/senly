@@ -26,7 +26,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import type { ReversalRequest } from "@/core/providers/daraja/types";
-import { handleRefundInitiation } from "@/core/queue/workers/worker";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import {
