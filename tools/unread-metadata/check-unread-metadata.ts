@@ -50,6 +50,7 @@ const providerDescription =
 const allowed: AllowedProperty[] = [
 	{ property: "SenlyOpenAPI.parameters", reason: untypedOpenApi },
 	{ property: "SenlyOpenAPI.requestBody", reason: untypedOpenApi },
+	{ property: "SenlyOpenAPI.requestBodyExample", reason: untypedOpenApi },
 	{ property: "SenlyOpenAPI.responses", reason: untypedOpenApi },
 	{ property: "SenlyOpenAPIResponse.headers", reason: copiedResponse },
 	{ property: "SenlyOpenAPIResponse.content", reason: copiedResponse },
