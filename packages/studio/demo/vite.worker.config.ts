@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 import {
+	corePeerImports,
 	DIST,
 	nodeBuiltinStubs,
 	WORKER_BASE,
@@ -14,7 +15,7 @@ export default defineConfig({
 	root: fileURLToPath(new URL(".", import.meta.url)),
 	base: WORKER_BASE,
 	logLevel: "warn",
-	plugins: [nodeBuiltinStubs()],
+	plugins: [nodeBuiltinStubs(), corePeerImports()],
 	environments: { client: { keepProcessEnv: true } },
 	define: workerDefines(),
 	resolve: {

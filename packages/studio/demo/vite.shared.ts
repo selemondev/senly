@@ -1,6 +1,6 @@
-import { statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules, createRequire } from "node:module";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Alias, Plugin } from "vite";
@@ -45,6 +45,53 @@ export const workerAliases: Alias[] = [
 	},
 	{ find: /^(node:)?buffer$/, replacement: local("./src/stubs/buffer.ts") },
 ];
+
+const CORE_SRC = local("../../senly/src");
+const PEER_CALL = /importPeer(?:<[^>]*>)?\(\s*"([^"]+)"/g;
+const PEER_LOADER = "var importPeer = (specifier) => import(specifier);";
+
+const corePeers = (): string[] => {
+	const peers = new Set<string>();
+	for (const file of readdirSync(CORE_SRC, {
+		recursive: true,
+		encoding: "utf8",
+	})) {
+		if (!file.endsWith(".ts")) continue;
+		const source = readFileSync(join(CORE_SRC, file), "utf8");
+		for (const [, peer] of source.matchAll(PEER_CALL)) {
+			if (peer) peers.add(peer);
+		}
+	}
+	return [...peers].sort();
+};
+
+export const corePeerImports = (): Plugin => {
+	let rewritten = false;
+	return {
+		name: "studio-demo-core-peers",
+		transform(code) {
+			if (!code.includes(PEER_LOADER)) return null;
+			rewritten = true;
+			const cases = corePeers()
+				.map((peer) => {
+					const name = JSON.stringify(peer);
+					return `case ${name}: return import(${name});`;
+				})
+				.join(" ");
+			return code.replace(
+				PEER_LOADER,
+				`var importPeer = (specifier) => { switch (specifier) { ${cases} default: return Promise.reject(new Error("Unknown peer " + specifier)); } };`,
+			);
+		},
+		buildEnd(error) {
+			if (!error && !rewritten) {
+				this.error(
+					"Core's importPeer loader was not found; update corePeerImports",
+				);
+			}
+		},
+	};
+};
 
 const STUB_PREFIX = "\0demo-node:";
 const BUILTINS = new Set(builtinModules);
