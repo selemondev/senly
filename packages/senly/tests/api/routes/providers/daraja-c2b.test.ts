@@ -98,10 +98,12 @@ class FakeInternalAdapter {
 
 	async lockPaymentReceiptByProviderTransactionId(
 		provider: string,
+		network: string,
 		providerTransactionId: string,
 	) {
 		return this.findPaymentReceiptByProviderTransactionId(
 			provider,
+			network,
 			providerTransactionId,
 		);
 	}
@@ -271,12 +273,14 @@ class FakeInternalAdapter {
 
 	async findPaymentReceiptByProviderTransactionId(
 		provider: string,
+		network: string,
 		providerTransactionId: string,
 	) {
 		return (
 			[...this.receipts.values()].find(
 				(receipt) =>
 					receipt.provider === provider &&
+					receipt.network === network &&
 					receipt.provider_transaction_id === providerTransactionId,
 			) ?? null
 		);
@@ -285,6 +289,7 @@ class FakeInternalAdapter {
 	async createPaymentReceipt(input: Record<string, unknown>) {
 		const existing = await this.findPaymentReceiptByProviderTransactionId(
 			input.provider as string,
+			String(input.network),
 			input.provider_transaction_id as string,
 		);
 		if (existing) {
@@ -400,6 +405,7 @@ describe("Daraja C2B confirmation consistency", () => {
 
 		await internalAdapter.createPaymentReceipt({
 			provider: "DARAJA",
+			network: "mpesa",
 			provider_transaction_id: callback.transaction_id,
 			payment_reference: callback.bill_ref_number,
 			amount: callback.transaction_amount,
@@ -624,6 +630,7 @@ describe("Pull Transactions recovery convergence", () => {
 
 		await internalAdapter.createPaymentReceipt({
 			provider: "DARAJA",
+			network: "mpesa",
 			provider_transaction_id: recovered.callback.transaction_id,
 			matched_invoice_id: recovered.invoice_id,
 			raw: {},
@@ -743,6 +750,7 @@ const conflictingReceipt = (
 	confirmations = [FIRST_BINDING, SECOND_BINDING],
 ) => ({
 	provider: "DARAJA",
+	network: "mpesa",
 	provider_transaction_id: C2B_BODY.TransID,
 	matched_invoice_id: null,
 	payment_intent_id: null,
@@ -862,6 +870,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const receipt = await internalAdapter.createPaymentReceipt({
 			provider: "DARAJA",
+			network: "mpesa",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: null,
 			raw: { callback: FIRST_BINDING },
@@ -898,6 +907,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const internalAdapter = new FakeInternalAdapter();
 		const receipt = await internalAdapter.createPaymentReceipt({
 			provider: "DARAJA",
+			network: "mpesa",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: "inv_1",
 			payment_intent_id: "pi_1",
@@ -986,6 +996,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const ctx = createContext(internalAdapter);
 		const receipt = await internalAdapter.createPaymentReceipt({
 			provider: "DARAJA",
+			network: "mpesa",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: null,
 			raw: {
@@ -1014,6 +1025,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		const ctx = createContext(internalAdapter);
 		const receipt = await internalAdapter.createPaymentReceipt({
 			provider: "DARAJA",
+			network: "mpesa",
 			provider_transaction_id: C2B_BODY.TransID,
 			matched_invoice_id: "inv_1",
 			raw: {

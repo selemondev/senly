@@ -113,6 +113,7 @@ describe.skipIf(unavailable !== null)(
 			const receipt =
 				await app.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					paid.trans_id,
 				);
 			expect(receipt?.matched_invoice_id).toBe(stripPrefix(invoice.id));
@@ -164,6 +165,7 @@ describe.skipIf(unavailable !== null)(
 			expect(
 				await app.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					rejected.trans_id,
 				),
 			).toBeNull();

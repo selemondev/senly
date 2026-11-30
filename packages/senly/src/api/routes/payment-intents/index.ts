@@ -102,6 +102,7 @@ import { PULLED_RECOVERY_OUTCOMES } from "@/core/payments/pull-sweeper";
 import { refundModeOf } from "@/core/payments/recorded-refund";
 import { foldSettleChecks } from "@/core/payments/settle-check";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import { callbackReceivedAt } from "@/core/providers/daraja/callback-replay";
 import {
 	checkStkCallbackToken,
@@ -2931,6 +2932,7 @@ export const receiveDarajaCallback = () =>
 								...(await receiptLinks(
 									ctx.context,
 									"DARAJA",
+									DARAJA_CATALOG_NETWORK.id,
 									result.c2b_settlement.TransID,
 								)),
 							};

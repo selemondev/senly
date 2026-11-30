@@ -130,6 +130,7 @@ const stkPush = async (
 			body,
 			ready: async () =>
 				(await internalAdapter.findPaymentIntentByProviderTransactionId(
+					"DARAJA",
 					checkoutRequestId,
 				)) !== null,
 		});

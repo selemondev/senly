@@ -1,6 +1,7 @@
 import type { PublicLogger } from "@senly/logger";
 
 import { attemptProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import {
 	isStkReceiptContradicted,
@@ -106,6 +107,7 @@ export const verifyStkReceipt = async (
 		const storedReceipt =
 			await deps.internalAdapter.findPaymentReceiptByProviderTransactionId?.(
 				job.callback.provider,
+				DARAJA_CATALOG_NETWORK.id,
 				receipt,
 			);
 		const nextData: ReceiptVerifyJobData = {

@@ -23,6 +23,7 @@ import {
 	readWindowStream,
 	type WindowStreamReadResult,
 } from "@/core/payments/observe/window-stream";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import {
 	formatDarajaPullWindowDate,
 	parseDarajaTimestamp,
@@ -258,7 +259,12 @@ export const recordC2BConfirmationVerificationOutcome = async (
 		return;
 	}
 	await recordCallbackOutcome(context, job.provider_callback_id, {
-		...(await receiptLinks(context, "DARAJA", job.transaction_id)),
+		...(await receiptLinks(
+			context,
+			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
+			job.transaction_id,
+		)),
 		outcome: PULLED_RECOVERY_OUTCOMES[outcome],
 	});
 };

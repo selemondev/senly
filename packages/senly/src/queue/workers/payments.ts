@@ -746,6 +746,7 @@ const storeVerifiedStkReceipt = async (
 	const paybillHolder =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_NETWORK_ID,
 			receipt,
 		);
 	const completedMs =
@@ -1390,6 +1391,7 @@ const lockBalanceCreditedStkReceipt = async (
 		) {
 			return internalAdapter.lockPaymentReceiptByProviderTransactionId(
 				"DARAJA",
+				DARAJA_NETWORK_ID,
 				receipt.provider_transaction_id,
 			);
 		}
@@ -1861,6 +1863,7 @@ const captureStkPayment = async (settlement: StkCallbackSettlement) => {
 				const paybillReceipt = data.provider_receipt_number
 					? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
 							"DARAJA",
+							DARAJA_NETWORK_ID,
 							data.provider_receipt_number,
 						)
 					: await lockBalanceCreditedStkReceipt(
@@ -2381,6 +2384,7 @@ const claimStkCallbackReceipt = async (
 			const receipt =
 				await internalAdapter.lockPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					DARAJA_NETWORK_ID,
 					receiptNumber,
 				);
 			if (

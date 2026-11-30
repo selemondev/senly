@@ -525,6 +525,7 @@ const recordTransfers = async (
 		const existing =
 			await internalAdapter.findPaymentReceiptByProviderTransactionId(
 				offer.route.provider,
+				transfer.network,
 				receiptKey,
 			);
 		if (existing) {
