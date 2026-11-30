@@ -11,4 +11,5 @@ pathIgnorePatterns = [
 	"**/template-builds.test.ts",
 	"apps/docs/tests-unit/cli-capture.test.ts",
 	"tools/oxlint/**",
+	"tools/unread-metadata/**",
 ]
