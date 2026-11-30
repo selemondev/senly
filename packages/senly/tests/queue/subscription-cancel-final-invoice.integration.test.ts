@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleSubscriptionRenewal } from "@/core/queue/workers/worker";
+import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import {
 	meterCreateSchema,
 	priceCreateSchema,

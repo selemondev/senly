@@ -40,7 +40,7 @@ import { stripPrefix } from "@/core/db/utils";
 import * as schema from "@/core/generated/drizzle/pg/schema";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { handleSubscriptionRenewal } from "@/core/queue/workers/worker";
+import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import {
 	meterCreateSchema,
 	priceCreateSchema,

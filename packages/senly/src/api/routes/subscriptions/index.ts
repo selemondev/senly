@@ -99,7 +99,7 @@ import {
 	enqueueRefundSendJob,
 	scheduleSubscriptionRenewal,
 } from "@/core/queue/queues/jobs";
-import { handleSubscriptionTrialEnd } from "@/core/queue/workers/worker";
+import { handleSubscriptionTrialEnd } from "@/core/queue/workers/subscriptions";
 import type {
 	DiscountResponse,
 	EventResponse,

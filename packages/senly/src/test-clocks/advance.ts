@@ -27,14 +27,16 @@ import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency"
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
-	handleInvoiceFinalize,
-	handlePaymentStatusCheck,
 	handleSubscriptionDunning,
 	handleSubscriptionDunningReminder,
 	handleSubscriptionIncompleteExpiry,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
+} from "@/core/queue/workers/subscriptions";
+import {
+	handleInvoiceFinalize,
+	handlePaymentStatusCheck,
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/worker";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
