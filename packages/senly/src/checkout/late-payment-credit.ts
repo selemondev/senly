@@ -18,11 +18,12 @@ export const lateCheckoutCreditKey = (
 
 export const findLateCheckoutCredits = (
 	adapter: DBAdapter,
-	paymentIntent: { id: string; currency: Currency },
+	paymentIntent: { id: string; customer_id: string; currency: Currency },
 ) =>
 	getAdapterOperations(adapter).findMany(
 		"customer_balance_transactions",
 		[
+			{ field: "customer_id", value: paymentIntent.customer_id },
 			{
 				field: "idempotency_key",
 				value: LATE_CHECKOUT_CREDIT_KINDS.map((kind) =>
@@ -37,7 +38,7 @@ export const findLateCheckoutCredits = (
 
 export const lateCheckoutCreditTotal = async (
 	adapter: DBAdapter,
-	paymentIntent: { id: string; currency: Currency },
+	paymentIntent: { id: string; customer_id: string; currency: Currency },
 ): Promise<number> =>
 	(await findLateCheckoutCredits(adapter, paymentIntent)).reduce(
 		(sum, credit) => sum + Number(credit.amount),

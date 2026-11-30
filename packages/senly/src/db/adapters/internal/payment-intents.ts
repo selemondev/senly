@@ -310,8 +310,12 @@ export const createPaymentIntentsMethods = (
 			return hydrateSettled(result);
 		},
 
-		findPaymentIntentByProviderTransactionId: async (transactionId) => {
+		findPaymentIntentByProviderTransactionId: async (
+			provider,
+			transactionId,
+		) => {
 			const attempt = await findOne("payment_attempts", [
+				{ field: "provider", value: provider },
 				{ field: "provider_reference", value: transactionId },
 			]);
 			if (!attempt) return null;

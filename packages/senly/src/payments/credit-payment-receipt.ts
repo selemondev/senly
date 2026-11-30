@@ -59,6 +59,7 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
 import type {
 	EventResponse,
@@ -277,6 +278,7 @@ export const findStkPaymentIntentForReceipt = async (
 				...new Set(
 					(
 						await findMany("payment_attempts", [
+							{ field: "provider", value: "DARAJA" },
 							{
 								field: "provider_reference",
 								value: reportedRefs,
@@ -692,6 +694,7 @@ const findReceiptRecord = async (
 	const record =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			providerTransactionId,
 		);
 	if (!record) {
@@ -794,6 +797,7 @@ export const creditPaymentReceipt = async (
 			const recordedBy =
 				(
 					await internalAdapter.findPaymentIntentByProviderTransactionId(
+						"DARAJA",
 						row.provider_transaction_id,
 					)
 				)?.id ??

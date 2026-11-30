@@ -1171,6 +1171,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 				context: partialFake<PaymentContext>({}),
 			},
 			EVM_PROVIDER_ID,
+			"base",
 			[`${TX_HASH_1}:0`],
 			currentTime,
 		);
@@ -1928,6 +1929,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 		const secondGrace = await applyDroppedReceiptGrace(
 			deps,
 			EVM_PROVIDER_ID,
+			receipt.network,
 			[receipt.provider_transaction_id],
 			nowTime,
 		);

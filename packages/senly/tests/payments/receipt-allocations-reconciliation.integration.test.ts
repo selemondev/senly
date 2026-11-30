@@ -836,6 +836,7 @@ describe.skipIf(skip !== null)(
 			const usdReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"RCPT-GUARD-USD",
 				);
 			await expect(
@@ -864,6 +865,7 @@ describe.skipIf(skip !== null)(
 			const kesReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"RCPT-GUARD-KES",
 				);
 			const [firstResult, secondResult] = await Promise.all([
@@ -957,6 +959,7 @@ describe.skipIf(skip !== null)(
 			const dupReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"RCPT-DUP-1",
 				);
 			expect(dupReceipt).not.toBeNull();
