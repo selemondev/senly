@@ -2,7 +2,7 @@ export const UI_HERO = {
 	label: "Senly UI",
 	title: "Every billing screen your application needs",
 	titleLines: ["Every billing screen", "your application needs"] as const,
-	lede: "The components include checkout, a pricing table, a customer portal, invoices and usage meters.",
+	lede: "Checkout, a pricing table, a customer portal, invoices and usage meters.",
 };
 
 export type ScreenId = "checkout" | "pricing" | "portal" | "invoices" | "usage";
