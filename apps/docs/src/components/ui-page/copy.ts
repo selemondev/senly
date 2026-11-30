@@ -113,7 +113,6 @@ export const UI_THEMING = {
 
 export const UI_CLOSING = {
 	id: "get-started",
-	label: "Get started",
 	title: "12 billing screens for React, Vue and Svelte",
 	lede: "One package per framework adds checkout, pricing, the customer portal, invoices and usage to your application.",
 };
