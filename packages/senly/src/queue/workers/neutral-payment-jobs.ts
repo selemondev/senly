@@ -1073,6 +1073,7 @@ const settleAttemptSuccess = async (
 					const existingReceipt =
 						await internalAdapter.findPaymentReceiptByProviderTransactionId(
 							attempt.provider,
+							attempt.network,
 							input.receiptCode,
 						);
 					if (existingReceipt) {
@@ -1154,6 +1155,7 @@ const settleAttemptSuccess = async (
 				const existingReceipt =
 					await internalAdapter.findPaymentReceiptByProviderTransactionId(
 						attempt.provider,
+						attempt.network,
 						input.receiptCode,
 					);
 				if (existingReceipt) {

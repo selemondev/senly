@@ -191,6 +191,7 @@ export const bookDuplicateSuccess = async (
 					receiptNumber ||
 				paidState.provider_transaction_id === receiptNumber ||
 				(await internalAdapter.findPaymentIntentByProviderTransactionId(
+					lockedReceipt.provider,
 					receiptNumber,
 				)) ||
 				(await internalAdapter.findTransactionByProviderReference(

@@ -453,6 +453,7 @@ const claimStkC2BReceipt = async (
 ): Promise<PaymentReceiptRecord | null> => {
 	const recordedBy =
 		await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(
+			"DARAJA",
 			receipt.provider_transaction_id,
 		);
 	const recordedProvider = recordedBy
@@ -643,6 +644,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 				const existingReceipt =
 					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
 						"DARAJA",
+						DARAJA_CATALOG_NETWORK.id,
 						result.callback.transaction_id,
 					);
 				if (
@@ -1093,6 +1095,7 @@ const confirmMatchedDarajaPaymentIntentOnce = async (
 				const existingReceipt =
 					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
 						"DARAJA",
+						DARAJA_CATALOG_NETWORK.id,
 						result.callback.transaction_id,
 					);
 				if (
@@ -1768,6 +1771,7 @@ const storeUnmatchedC2BReceipt = async (
 				const locked =
 					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
 						"DARAJA",
+						DARAJA_CATALOG_NETWORK.id,
 						stored.provider_transaction_id,
 					);
 				return locked && isClaimableReceipt(locked)
@@ -1837,6 +1841,7 @@ export const settleC2BConfirmationBody = async (
 	const reviewed =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			body.TransID,
 		);
 	if (reviewed?.status === "NEEDS_REVIEW") {
@@ -1956,6 +1961,7 @@ export const settleC2BConfirmationBody = async (
 			const stored =
 				await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					DARAJA_CATALOG_NETWORK.id,
 					result.callback.transaction_id,
 				);
 			if (stored && isClaimableReceipt(stored)) {
@@ -1965,6 +1971,7 @@ export const settleC2BConfirmationBody = async (
 		const settledReceipt =
 			await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 				"DARAJA",
+				DARAJA_CATALOG_NETWORK.id,
 				result.callback.transaction_id,
 			);
 		if (settledReceipt?.payment_intent_id) {
@@ -2019,6 +2026,7 @@ const relabelUnverifiedC2BReceipt = async (
 	const receipt =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			transactionId,
 		);
 	if (!receipt) return;
@@ -2085,6 +2093,7 @@ const recordUnverifiedC2BConfirmationWithReceipt = async (
 		const existing =
 			await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 				"DARAJA",
+				DARAJA_CATALOG_NETWORK.id,
 				body.TransID,
 			);
 		return { status: "duplicate", receipt: existing };
@@ -2116,6 +2125,7 @@ export const isC2BReceiptSettled = async (
 	const receipt =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			transactionId,
 		);
 	return Boolean(receipt && isReceiptSettled(receipt));
@@ -2140,6 +2150,7 @@ const scheduleUnverifiedReceiptReview = async (
 	const existing =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			transactionId,
 		);
 	const receiptId = existing?.id ?? transactionId;
@@ -2168,7 +2179,12 @@ export const settleHeldC2BConfirmation = async (
 	const callback = parseC2BCallbackBody(body);
 	if (callback.business_short_code !== darajaPaybillShortCode()) {
 		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
-			...(await receiptLinks(ctx.context, "DARAJA", held.transaction_id)),
+			...(await receiptLinks(
+				ctx.context,
+				"DARAJA",
+				DARAJA_CATALOG_NETWORK.id,
+				held.transaction_id,
+			)),
 			outcome: ProviderCallbackOutcome.REFUSED,
 			outcome_code: "short_code_mismatch",
 		});
@@ -2177,11 +2193,17 @@ export const settleHeldC2BConfirmation = async (
 	const receipt =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			held.transaction_id,
 		);
 	if (receipt && isConflictingC2BReceipt(receipt)) {
 		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
-			...(await receiptLinks(ctx.context, "DARAJA", held.transaction_id)),
+			...(await receiptLinks(
+				ctx.context,
+				"DARAJA",
+				DARAJA_CATALOG_NETWORK.id,
+				held.transaction_id,
+			)),
 			outcome: ProviderCallbackOutcome.REFUSED,
 			outcome_code: "conflicting_confirmations",
 		});
@@ -2229,7 +2251,12 @@ export const settleHeldC2BConfirmation = async (
 		held.confirmation,
 	);
 	await recordCallbackOutcome(ctx.context, held.provider_callback_id, {
-		...(await receiptLinks(ctx.context, "DARAJA", held.transaction_id)),
+		...(await receiptLinks(
+			ctx.context,
+			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
+			held.transaction_id,
+		)),
 		outcome: ProviderCallbackOutcome.UNMATCHED,
 		outcome_code: "verification_unavailable",
 	});
@@ -2577,6 +2604,7 @@ export const receiveDarajaC2BConfirmation = () =>
 							const receipt =
 								await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 									"DARAJA",
+									DARAJA_CATALOG_NETWORK.id,
 									result.callback.transaction_id,
 								);
 							const first =
@@ -2654,6 +2682,7 @@ export const receiveDarajaC2BConfirmation = () =>
 									? await ctx.context.internalAdapter
 											.findPaymentReceiptByProviderTransactionId(
 												"DARAJA",
+												DARAJA_CATALOG_NETWORK.id,
 												result.callback.transaction_id,
 											)
 											.catch(() => null)
@@ -2697,6 +2726,7 @@ export const receiveDarajaC2BConfirmation = () =>
 										? null
 										: await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 												"DARAJA",
+												DARAJA_CATALOG_NETWORK.id,
 												result.callback.transaction_id,
 											);
 								const current = storedC2BBinding(
@@ -2747,6 +2777,7 @@ export const receiveDarajaC2BConfirmation = () =>
 													...(await receiptLinks(
 														ctx.context,
 														"DARAJA",
+														DARAJA_CATALOG_NETWORK.id,
 														result.callback.transaction_id,
 													)),
 												};
@@ -2822,6 +2853,7 @@ export const receiveDarajaC2BConfirmation = () =>
 										...(await receiptLinks(
 											ctx.context,
 											"DARAJA",
+											DARAJA_CATALOG_NETWORK.id,
 											result.callback.transaction_id,
 										)),
 									};
@@ -2884,6 +2916,7 @@ export const receiveDarajaC2BConfirmation = () =>
 												...(await receiptLinks(
 													ctx.context,
 													"DARAJA",
+													DARAJA_CATALOG_NETWORK.id,
 													result.callback.transaction_id,
 												)),
 											};

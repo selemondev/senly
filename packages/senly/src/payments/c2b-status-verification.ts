@@ -11,6 +11,7 @@ import {
 	foldSettleChecks,
 	UNAVAILABLE_CHECK_RETRY_MS,
 } from "@/core/payments/settle-check";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import type { UnverifiedC2BReason } from "@/core/providers/daraja/status-query";
 import type {
 	InternalAdapter,
@@ -211,6 +212,7 @@ export const reviewUnverifiedC2BReceipt = async (
 	const receipt =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			transactionId,
 		);
 	return receipt
@@ -244,7 +246,12 @@ export const recordC2BStatusVerificationOutcome = async (
 		return;
 	}
 
-	const links = await receiptLinks(context, "DARAJA", job.transaction_id);
+	const links = await receiptLinks(
+		context,
+		"DARAJA",
+		DARAJA_CATALOG_NETWORK.id,
+		job.transaction_id,
+	);
 	await recordCallbackOutcome(
 		context,
 		job.provider_callback_id,

@@ -798,11 +798,13 @@ describe.skipIf(skip !== null)(
 			const receipt1 =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"RCPT_AC3_LATE_1",
 				);
 			const receipt2 =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"RCPT_AC6_LATE_2",
 				);
 			expect(receipt1).not.toBeNull();

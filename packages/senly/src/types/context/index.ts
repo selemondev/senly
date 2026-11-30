@@ -1509,6 +1509,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		key: string,
 	): Promise<PaymentIntentResponse | null>;
 	findPaymentIntentByProviderTransactionId(
+		provider: string,
 		transaction_id: string,
 	): Promise<PaymentIntentResponse | null>;
 	updatePaymentIntent(
@@ -2570,6 +2571,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord | null>;
 	findPaymentReceiptByProviderTransactionId(
 		provider: string,
+		network: string,
 		provider_transaction_id: string,
 	): Promise<PaymentReceiptRecord | null>;
 	findSettledReceiptForPaymentIntent(
@@ -2761,6 +2763,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord>;
 	lockPaymentReceiptByProviderTransactionId(
 		provider: string,
+		network: string,
 		provider_transaction_id: string,
 	): Promise<PaymentReceiptRecord | null>;
 	updatePaymentReceiptUnderLock(

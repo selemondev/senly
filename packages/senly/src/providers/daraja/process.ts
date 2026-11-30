@@ -1116,6 +1116,7 @@ export const processTransactionStatusResult = async (
 	const queriedC2BReceipt = issuedQuery.c2b_receipt
 		? await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 				DARAJA_PROVIDER_ID,
+				DARAJA_NETWORK_ID,
 				issuedQuery.c2b_receipt,
 			)
 		: null;
@@ -1159,6 +1160,7 @@ export const processTransactionStatusResult = async (
 		const receipt =
 			await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 				DARAJA_PROVIDER_ID,
+				DARAJA_NETWORK_ID,
 				transactionId,
 			);
 		const receiptConflicting = isConflictingC2BReceipt(receipt);
@@ -1691,6 +1693,7 @@ export const processC2BConfirmation = async (
 	const existingReceipt =
 		await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			DARAJA_PROVIDER_ID,
+			DARAJA_NETWORK_ID,
 			callback.transaction_id,
 		);
 	const receiptUnverified = existingReceipt
@@ -1731,6 +1734,7 @@ export const processC2BConfirmation = async (
 		resolvePushPromptIntent: async () => {
 			const recordedBy =
 				await context.internalAdapter.findPaymentIntentByProviderTransactionId(
+					"DARAJA",
 					callback.transaction_id,
 				);
 			const recordedProvider = recordedBy

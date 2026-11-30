@@ -282,6 +282,7 @@ export const findStkPromptReceipts = async (
 			const receiptNumber = receipt.provider_transaction_id;
 			if (
 				(await internalAdapter.findPaymentIntentByProviderTransactionId(
+					"DARAJA",
 					receiptNumber,
 				)) ||
 				(await internalAdapter.findTransactionByProviderReference(

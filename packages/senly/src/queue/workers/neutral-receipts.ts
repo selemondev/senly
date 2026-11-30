@@ -804,6 +804,7 @@ const recordSeenTransferOnReceipt = async (
 		const existingOther =
 			await internalAdapter.findPaymentReceiptByProviderTransactionId(
 				receipt.provider,
+				transfer.network,
 				receiptKey,
 			);
 		if (existingOther) continue;
@@ -1183,6 +1184,7 @@ export const handleReceiptVerify = async (
 			await applyDroppedReceiptGrace(
 				deps,
 				receipt.provider,
+				receipt.network,
 				[receipt.provider_transaction_id],
 				currentTime,
 			);
@@ -1771,6 +1773,7 @@ export const handleNetworkCheck = async (
 export const applyDroppedReceiptGrace = async (
 	deps: Pick<NeutralJobDependencies, "internalAdapter" | "queues" | "context">,
 	provider: string,
+	network: string,
 	droppedReceipts: readonly string[],
 	currentTime: Date,
 ): Promise<number> => {
@@ -1786,6 +1789,7 @@ export const applyDroppedReceiptGrace = async (
 		const receipt =
 			(await internalAdapter.findPaymentReceiptByProviderTransactionId(
 				provider,
+				network,
 				droppedId,
 			)) ?? (await internalAdapter.findPaymentReceiptById(droppedId));
 		if (!receipt) continue;
@@ -1915,6 +1919,7 @@ export const handleObserve = async (
 					const existing =
 						await internalAdapter.findPaymentReceiptByProviderTransactionId(
 							adapter.id,
+							fact.network,
 							receiptKey,
 						);
 					if (
@@ -2048,7 +2053,13 @@ export const handleObserve = async (
 				},
 			}),
 		onDropped: async (dropped) => {
-			await applyDroppedReceiptGrace(deps, adapter.id, dropped, currentTime);
+			await applyDroppedReceiptGrace(
+				deps,
+				adapter.id,
+				owner.network.id,
+				dropped,
+				currentTime,
+			);
 		},
 		cursors: internalAdapter,
 		logger: context.logger,

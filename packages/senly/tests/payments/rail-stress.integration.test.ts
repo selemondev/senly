@@ -2104,14 +2104,15 @@ describe.skipIf(skip !== null)(
 			vi.spyOn(
 				kit.internalAdapter,
 				"lockPaymentReceiptByProviderTransactionId",
-			).mockImplementationOnce(async (provider, transactionId) => {
+			).mockImplementationOnce(async (provider, network, transactionId) => {
 				const receipt =
 					await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 						provider,
+						network,
 						transactionId,
 					);
 				await kit.internalAdapter.claimPaymentReceipt(receipt!.id, stk.id);
-				return lockReceipt(provider, transactionId);
+				return lockReceipt(provider, network, transactionId);
 			});
 
 			expect((await withPull(runQueuedCheck)).outcome).toBe("rechecking");
