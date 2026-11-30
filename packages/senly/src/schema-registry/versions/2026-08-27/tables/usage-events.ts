@@ -31,6 +31,9 @@ export const usageEventSchema = defineTable(
 		usageEventsCustomerIdIdxIndex: index("usage_events_customer_id_idx").on(
 			table.customerId,
 		),
+		usageEventsCustomerIdNameTimestampIdxIndex: index(
+			"usage_events_customer_id_name_timestamp_idx",
+		).on(table.customerId, table.name, table.timestamp),
 		usageEventsCustomerIdempotencyKeyIdxUnique: unique(
 			"usage_events_customer_idempotency_key_idx",
 		)
