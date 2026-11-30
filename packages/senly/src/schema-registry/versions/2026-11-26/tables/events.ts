@@ -25,6 +25,11 @@ export const eventSchema = defineTable(
 	},
 	(table) => ({
 		eventsTypeIdxIndex: index("events_type_idx").on(table.type),
+		eventsTypeCreatedIdxIndex: index("events_type_created_idx").on(
+			table.type,
+			table.createdAt,
+			table.id,
+		),
 		eventsObjectIdxIndex: index("events_object_idx").on(
 			table.objectType,
 			table.objectId,
