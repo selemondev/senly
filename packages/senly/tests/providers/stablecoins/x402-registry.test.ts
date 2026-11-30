@@ -28,10 +28,8 @@ import {
 	SOLANA_NETWORKS,
 	TRON_NETWORKS,
 } from "@/core/providers/stablecoins/registry";
-import {
-	handleNetworkCheck,
-	type NeutralJobDependencies,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { type NeutralJobDependencies } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleNetworkCheck } from "@/core/queue/workers/neutral-receipts";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { NetworkCheckJobData } from "@/core/types/queues.interface";

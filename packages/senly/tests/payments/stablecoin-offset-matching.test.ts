@@ -55,9 +55,11 @@ import { attemptRemainderJobId } from "@/core/queue/queues/jobs";
 import {
 	handleAttemptExpire,
 	handleAttemptRemainder,
+} from "@/core/queue/workers/neutral-payment-jobs";
+import {
 	handleObserve,
 	handleReceiptVerify,
-} from "@/core/queue/workers/neutral-payment-jobs";
+} from "@/core/queue/workers/neutral-receipts";
 import {
 	computeRefundableAmount,
 	type PaymentIntentResponse,

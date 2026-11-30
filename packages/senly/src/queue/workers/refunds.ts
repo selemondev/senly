@@ -2,10 +2,7 @@ import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderRequestStatus } from "@senly/machines";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
-import {
-	refundLifecycle,
-	transitionRefund,
-} from "@senly/machines/refund/refund.transition.machine";
+import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import {
 	AuditAction,
 	AuditActor,
@@ -131,16 +128,13 @@ import {
 import {
 	getWorkerApiEventMeta,
 	getWorkerAuditMetadata,
+	REFUND_FAILED_SOURCES,
 	runOnRowClock,
 	runWorkerPostCommitEffects,
 } from "./shared";
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
-
-const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
-	type: "REFUND_FAILED",
-});
 
 const providerMetadataSchema = z
 	.record(z.string(), z.unknown())
@@ -265,7 +259,7 @@ export const markRefundInitiationFailed = async (
 			}
 			const failed = await internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
-				FAILABLE_REFUND_STATUSES,
+				REFUND_FAILED_SOURCES,
 				{
 					status: RefundStatus.FAILED,
 					send_status:
@@ -875,7 +869,7 @@ const failRefundsFlaggedAgainst = async (
 		const metadata = providerMetadataSchema.parse(current.provider_metadata);
 		const failed = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
-			FAILABLE_REFUND_STATUSES,
+			REFUND_FAILED_SOURCES,
 			{
 				status: RefundStatus.FAILED,
 				failed_at: now(),
