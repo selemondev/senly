@@ -15,6 +15,7 @@ import { runPendingSteps } from "../../src/migrations/run-steps";
 import { usageEventCustomerNameIndex } from "../../src/migrations/steps/2026-11-30-01-usage-event-customer-name-index";
 import { paymentAttemptPayerIndex } from "../../src/migrations/steps/2026-11-30-02-payment-attempt-payer-index";
 import { checkoutSessionPaymentLinkIndex } from "../../src/migrations/steps/2026-11-30-03-checkout-session-payment-link-index";
+import { eventTypeCreatedIndex } from "../../src/migrations/steps/2026-11-30-04-event-type-created-index";
 
 const STEPS = [
 	{
@@ -37,6 +38,13 @@ const STEPS = [
 		table: "checkout_sessions",
 		index: "checkout_session_payment_link_idx",
 		columns: ["payment_link_id", "status", "expires_at"],
+	},
+	{
+		step: eventTypeCreatedIndex,
+		builder: "eventSchema",
+		table: "events",
+		index: "events_type_created_idx",
+		columns: ["type", "created_at", "id"],
 	},
 ];
 
