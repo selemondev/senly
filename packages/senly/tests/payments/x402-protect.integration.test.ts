@@ -27,7 +27,7 @@ import {
 	EVM_NETWORKS,
 	type ViemModule,
 } from "@/core/providers/stablecoins";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
 	priceCreateSchema,

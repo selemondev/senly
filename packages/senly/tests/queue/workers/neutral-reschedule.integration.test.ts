@@ -11,10 +11,8 @@ import {
 	receiptVerifyJobId,
 } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handleAttemptCheck,
-	handleReceiptVerify,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
