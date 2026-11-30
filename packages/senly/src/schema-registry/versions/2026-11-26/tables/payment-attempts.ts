@@ -99,6 +99,9 @@ export const paymentAttemptSchema = defineTable(
 		paymentAttemptPayerRetentionIdx: index(
 			"payment_attempt_payer_retention_idx",
 		).on(table.payerType, table.payerRemovedAt, table.updatedAt),
+		paymentAttemptPayerCreatedIdx: index(
+			"payment_attempt_payer_created_idx",
+		).on(table.payerIdentifier, table.payerType, table.createdAt),
 		paymentAttemptProviderReferenceIdx: unique(
 			"payment_attempt_provider_reference_idx",
 		)

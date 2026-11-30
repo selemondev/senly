@@ -151,6 +151,11 @@ export const paymentAttemptSchema: any = pgTable(
 			table.payerRemovedAt,
 			table.updatedAt,
 		),
+		index("payment_attempt_payer_created_idx").on(
+			table.payerIdentifier,
+			table.payerType,
+			table.createdAt,
+		),
 		uniqueIndex("payment_attempt_provider_reference_idx")
 			.on(table.provider, table.providerReference)
 			.where(sql.raw('"provider_reference" IS NOT NULL')),
