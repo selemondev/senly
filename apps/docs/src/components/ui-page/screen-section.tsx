@@ -29,19 +29,6 @@ export function ScreenSection({
 					</p>
 				</div>
 				<div className="min-w-0">{demo}</div>
-				<ul className="grid grid-cols-1 border-t border-fd-border md:grid-cols-3">
-					{copy.features.map((feature) => (
-						<li
-							key={feature.title}
-							className="flex flex-col gap-1 border-b border-fd-border py-5 md:border-l md:px-6 md:first:border-l-0 md:first:pl-0 md:last:pr-0"
-						>
-							<p className="text-sm font-medium text-fd-foreground">
-								{feature.title}
-							</p>
-							<p className="text-sm text-fd-muted-foreground">{feature.text}</p>
-						</li>
-					))}
-				</ul>
 			</div>
 		</section>
 	);
