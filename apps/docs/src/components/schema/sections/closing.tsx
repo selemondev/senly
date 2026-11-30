@@ -25,8 +25,8 @@ export async function SchemaClosing() {
 						Schema setup
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						@senly/schema defines the tables, and @senly/cli migrates PostgreSQL
-						or MySQL to match.
+						Schema defines the tables, and the CLI migrates PostgreSQL or MySQL
+						to match.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">
