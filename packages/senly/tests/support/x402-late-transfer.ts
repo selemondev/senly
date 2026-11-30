@@ -5,10 +5,8 @@ import { Currency } from "@senly/shared";
 import { stripPrefix } from "@/core/db/utils";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
-import {
-	handleReceiptVerify,
-	type NeutralJobDependencies,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { type NeutralJobDependencies } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 

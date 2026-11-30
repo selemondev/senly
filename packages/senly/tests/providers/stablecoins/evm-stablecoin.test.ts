@@ -36,7 +36,7 @@ import {
 } from "@/core/providers/stablecoins";
 import { providersStartupLine } from "@/core/providers/startup-line";
 import type { CatalogEntry, EnvSnapshot } from "@/core/providers/types";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { partialFake } from "@/test-support/partial-fake";

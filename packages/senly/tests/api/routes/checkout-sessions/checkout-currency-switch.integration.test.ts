@@ -22,10 +22,8 @@ import { stripPrefix } from "@/core/db/utils";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { foldSettleChecks } from "@/core/payments/settle-check";
-import {
-	handleAttemptCheck,
-	handleReceiptVerify,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { CheckoutSessionPublicResponseSchema } from "@/core/schemas";
 import type { JsonValue } from "@/core/utils/metadata";

@@ -39,11 +39,13 @@ import {
 	handleAttemptCheck,
 	handleAttemptExpire,
 	handleAttemptSend,
+} from "@/core/queue/workers/neutral-payment-jobs";
+import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
+import {
 	handleNetworkCheck,
 	handleObserve,
 	handleReceiptVerify,
-} from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
+} from "@/core/queue/workers/neutral-receipts";
 import { handleRefundSend } from "@/core/queue/workers/neutral-refunds";
 import type {
 	InternalAdapter,
