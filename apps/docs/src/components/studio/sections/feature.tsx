@@ -21,7 +21,6 @@ export type FeatureSectionProps = {
 	label: string;
 	title: string;
 	lede: string;
-	points: readonly string[];
 	link?: { label: string; href: string };
 	reverse?: boolean;
 } & (
@@ -40,7 +39,6 @@ export function FeatureSection({
 	label,
 	title,
 	lede,
-	points,
 	shot,
 	media,
 	link,
@@ -70,17 +68,6 @@ export function FeatureSection({
 						)}
 					>
 						{header}
-						<ul className="flex flex-col gap-2.5 text-sm text-fd-muted-foreground md:text-base">
-							{points.map((point) => (
-								<li key={point} className="flex items-start gap-2.5">
-									<span
-										aria-hidden="true"
-										className="mt-[calc(0.5lh-0.1875rem)] size-1.5 shrink-0 rounded-full bg-brand"
-									/>
-									<span className="text-pretty">{point}</span>
-								</li>
-							))}
-						</ul>
 						{link ? (
 							<ArrowLink href={link.href} className="-my-1 self-start">
 								{link.label}
