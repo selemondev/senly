@@ -30,7 +30,7 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			label: "migrate",
 			description: "Updates your database to match the billing schema.",
 			items: [
-				"Lists every change it will make",
+				"Shows every change it will make",
 				"Previews with --dry-run",
 				"Asks before it changes anything",
 				"Refuses changes that lose data",
@@ -67,7 +67,7 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 			items: [
 				"Works with Claude Code, Codex, Cursor, Gemini CLI or GitHub Copilot",
 				"Gives the agent Senly's billing rules",
-				"Lists the files the agent changed",
+				"Shows the files the agent changed",
 				"Runs the doctor checks afterwards",
 			],
 		},
