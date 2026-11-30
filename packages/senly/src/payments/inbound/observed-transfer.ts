@@ -189,6 +189,7 @@ export const ingestObservedTransfers = async (
 			const links = await receiptLinks(
 				input.context,
 				input.provider,
+				fact.network,
 				receiptKey,
 			);
 			const eventRecordId = await recordObservedEvent(input.context, {
@@ -200,6 +201,7 @@ export const ingestObservedTransfers = async (
 			});
 			await recordPulledCallback(input.context, {
 				provider: input.provider,
+				network: fact.network,
 				kind: input.kind,
 				redactedBody,
 				receipt: receiptKey,

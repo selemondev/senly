@@ -262,6 +262,7 @@ describe.skipIf(skip !== null)(
 			const stored =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					receipt,
 				);
 			expect(stored?.account).toBe(PAYBILL);

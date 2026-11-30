@@ -472,6 +472,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				(
 					await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 						"DARAJA",
+						"mpesa",
 						receipt,
 					)
 				)?.payment_intent_id ?? null;
@@ -764,6 +765,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const held =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					receipt,
 				);
 

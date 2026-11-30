@@ -884,9 +884,16 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 			createProviderEventRecord: async () => partialFake({ id: "per_1" }),
 			createProviderCallback: async () => partialFake({ id: "cb_1" }),
 			updateProviderCallback: async () => true,
-			findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+			findPaymentReceiptByProviderTransactionId: async (
+				provider,
+				network,
+				txId,
+			) =>
 				[...receipts.values()].find(
-					(r) => r.provider === provider && r.provider_transaction_id === txId,
+					(r) =>
+						r.provider === provider &&
+						r.network === network &&
+						r.provider_transaction_id === txId,
 				) ?? null,
 			createPaymentReceipt: async (data) => {
 				const rec = partialFake<PaymentReceiptRecord>({
@@ -1349,10 +1356,16 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 				},
 				createEvent: async () => partialFake({ id: "evt_sol" }),
 				findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
-				findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+				findPaymentReceiptByProviderTransactionId: async (
+					provider,
+					network,
+					txId,
+				) =>
 					[...receipts.values()].find(
 						(r) =>
-							r.provider === provider && r.provider_transaction_id === txId,
+							r.provider === provider &&
+							r.network === network &&
+							r.provider_transaction_id === txId,
 					) ?? null,
 				createPaymentReceipt: async (data) => {
 					const rec = partialFake<PaymentReceiptRecord>({
@@ -2479,9 +2492,16 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 			createProviderCallback: async () => partialFake({ id: "cb_1" }),
 			updateProviderCallback: async () => true,
 			findHeldPaymentAttemptMatchKey: async () => null,
-			findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+			findPaymentReceiptByProviderTransactionId: async (
+				provider,
+				network,
+				txId,
+			) =>
 				[...receipts.values()].find(
-					(r) => r.provider === provider && r.provider_transaction_id === txId,
+					(r) =>
+						r.provider === provider &&
+						r.network === network &&
+						r.provider_transaction_id === txId,
 				) ?? null,
 			createPaymentReceipt: async (data) => {
 				const rec = partialFake<PaymentReceiptRecord>({
@@ -2640,9 +2660,16 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 			updateProviderCallback: async () => true,
 			findHeldPaymentAttemptMatchKey: async () => null,
 			findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
-			findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+			findPaymentReceiptByProviderTransactionId: async (
+				provider,
+				network,
+				txId,
+			) =>
 				[...receipts.values()].find(
-					(r) => r.provider === provider && r.provider_transaction_id === txId,
+					(r) =>
+						r.provider === provider &&
+						r.network === network &&
+						r.provider_transaction_id === txId,
 				) ?? null,
 			createEvent: async (evt) => {
 				createdEvents.push(evt);
@@ -3450,9 +3477,16 @@ describe("wrong-token and wrong-network payments", () => {
 			createProviderEventRecord: async () => partialFake({ id: "per_1" }),
 			createProviderCallback: async () => partialFake({ id: "cb_1" }),
 			updateProviderCallback: async () => true,
-			findPaymentReceiptByProviderTransactionId: async (provider, txId) =>
+			findPaymentReceiptByProviderTransactionId: async (
+				provider,
+				network,
+				txId,
+			) =>
 				[...receipts.values()].find(
-					(r) => r.provider === provider && r.provider_transaction_id === txId,
+					(r) =>
+						r.provider === provider &&
+						r.network === network &&
+						r.provider_transaction_id === txId,
 				) ?? null,
 			createPaymentReceipt: async (data) => {
 				const rec = partialFake<PaymentReceiptRecord>({

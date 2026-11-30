@@ -128,6 +128,7 @@ export const findBookedStkDuplicateCharge = async (
 	charge: { paymentIntentId: string; receiptNumber: string },
 ) => {
 	const holder = await internalAdapter.findPaymentIntentByProviderTransactionId(
+		"DARAJA",
 		charge.receiptNumber,
 	);
 	if (!holder) return null;
@@ -186,6 +187,7 @@ export const bookStkDuplicateCharge = async (
 	}
 	if (
 		(await internalAdapter.findPaymentIntentByProviderTransactionId(
+			"DARAJA",
 			charge.receiptNumber,
 		)) ||
 		(await internalAdapter.findTransactionByProviderReference(

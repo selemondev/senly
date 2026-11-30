@@ -80,6 +80,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			(
 				await h.db.internal.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					receipt,
 				)
 			)?.account;

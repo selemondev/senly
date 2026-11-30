@@ -9,6 +9,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import type { ProviderTiming } from "@/core/payments/contract";
 import type { ProviderRegistry } from "@/core/payments/provider-registry";
+import { DARAJA_CATALOG_NETWORK } from "@/core/providers/catalog";
 import { enqueueAttemptCheckJob } from "@/core/queue/queues/jobs";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
@@ -179,6 +180,7 @@ export const isPaidReceiptKnown = async (
 	const settledBy =
 		await stores.internalAdapter.findPaymentReceiptByProviderTransactionId(
 			"DARAJA",
+			DARAJA_CATALOG_NETWORK.id,
 			providerTransactionId,
 		);
 	if (settledBy) return true;
@@ -205,6 +207,7 @@ export const bookStkPromptCharge = (
 			const receipt =
 				await stores.internalAdapter.lockPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					DARAJA_CATALOG_NETWORK.id,
 					receiptNumber,
 				);
 			const lockedAttempts =

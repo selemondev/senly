@@ -761,6 +761,7 @@ describe.skipIf(skip !== null)(
 			const secondReceipt =
 				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"QKDOUBLE2",
 				);
 			expect(secondReceipt?.status).toBe("UNMATCHED");

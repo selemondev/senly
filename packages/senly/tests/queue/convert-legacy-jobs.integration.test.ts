@@ -562,21 +562,25 @@ describe.skipIf(skip !== null)(
 			const c2bPullReceipt1 =
 				await internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"C2B_PULL_TX_1",
 				);
 			const c2bStatusReceipt1 =
 				await internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"C2B_STATUS_TX_1",
 				);
 			const c2bHeldReceipt1 =
 				await internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"C2B_HELD_TX_1",
 				);
 			const stkVerifyReceipt1 =
 				await internalAdapter.findPaymentReceiptByProviderTransactionId(
 					"DARAJA",
+					"mpesa",
 					"STK_VERIFY_RCPT_1",
 				);
 
@@ -687,12 +691,14 @@ describe.skipIf(skip !== null)(
 				c2bStatusReceiptId: (
 					await internalAdapter.findPaymentReceiptByProviderTransactionId(
 						"DARAJA",
+						"mpesa",
 						"C2B_STATUS_TX_1",
 					)
 				)?.id,
 				c2bHeldReceiptId: (
 					await internalAdapter.findPaymentReceiptByProviderTransactionId(
 						"DARAJA",
+						"mpesa",
 						"C2B_HELD_TX_1",
 					)
 				)?.id,

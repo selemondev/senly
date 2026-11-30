@@ -370,6 +370,7 @@ export const callbackErrorClose = (thrown: unknown): CallbackLogClose => {
 export const receiptLinks = async (
 	context: ReceiptLookupContext,
 	provider: string,
+	network: string,
 	receipt: string,
 ): Promise<
 	Pick<CallbackLogOutcome, "payment_receipt_id" | "payment_intent_id">
@@ -378,6 +379,7 @@ export const receiptLinks = async (
 		const found =
 			await context.internalAdapter.findPaymentReceiptByProviderTransactionId(
 				provider,
+				network,
 				receipt,
 			);
 		return found
@@ -396,6 +398,7 @@ export const recordPulledCallback = async (
 	context: CallbackLogContext & ReceiptLookupContext,
 	input: {
 		provider: string;
+		network: string;
 		kind: string;
 		redactedBody: Record<string, string | number | null>;
 		receipt: string;
@@ -424,6 +427,11 @@ export const recordPulledCallback = async (
 		outcome: input.outcome,
 		receipt_number: input.receipt,
 		provider_event_record_id: input.provider_event_record_id,
-		...(await receiptLinks(context, input.provider, input.receipt)),
+		...(await receiptLinks(
+			context,
+			input.provider,
+			input.network,
+			input.receipt,
+		)),
 	});
 };
