@@ -25,14 +25,12 @@ import { initiatePaymentByToken } from "@/core/api/routes/pay";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
 import {
 	enqueueDueSubscriptionDunning,
 	handleSubscriptionDunning,
 } from "@/core/queue/workers/subscriptions";
-import {
-	handleInvoiceAutoCharge,
-	handlePaymentCallbackDurable,
-} from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";

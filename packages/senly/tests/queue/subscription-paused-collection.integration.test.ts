@@ -23,7 +23,7 @@ import {
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
 	handleInvoiceFinalize,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/invoices";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { requeueHeldCollection } from "@/core/subscriptions/resume";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
