@@ -14,6 +14,7 @@ import { integrationUnavailableReason } from "@/test-support/mysql-harness";
 import { runPendingSteps } from "../../src/migrations/run-steps";
 import { usageEventCustomerNameIndex } from "../../src/migrations/steps/2026-11-30-01-usage-event-customer-name-index";
 import { paymentAttemptPayerIndex } from "../../src/migrations/steps/2026-11-30-02-payment-attempt-payer-index";
+import { checkoutSessionPaymentLinkIndex } from "../../src/migrations/steps/2026-11-30-03-checkout-session-payment-link-index";
 
 const STEPS = [
 	{
@@ -29,6 +30,13 @@ const STEPS = [
 		table: "payment_attempts",
 		index: "payment_attempt_payer_created_idx",
 		columns: ["payer_identifier", "payer_type", "created_at"],
+	},
+	{
+		step: checkoutSessionPaymentLinkIndex,
+		builder: "checkoutSessionSchema",
+		table: "checkout_sessions",
+		index: "checkout_session_payment_link_idx",
+		columns: ["payment_link_id", "status", "expires_at"],
 	},
 ];
 
