@@ -20,13 +20,13 @@ import {
 import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import {
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
 	handleInvoiceFinalize,
 	runInvoiceDunningAction,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/invoices";
+import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";

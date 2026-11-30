@@ -19,10 +19,8 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { payInvoice } from "@/core/api/routes/invoices/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handleInvoiceAutoCharge,
-	handlePaymentCallbackDurable,
-} from "@/core/queue/workers/worker";
+import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,

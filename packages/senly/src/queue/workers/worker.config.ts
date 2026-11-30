@@ -189,6 +189,13 @@ import {
 } from "../queues/jobs";
 import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce } from "./email-send-guard";
+import {
+	handleInvoiceAutoCharge,
+	handleInvoiceDunningSweep,
+	handleInvoiceFinalize,
+	handleInvoiceVoid,
+	settleExhaustedInvoiceAutoCharge,
+} from "./invoices";
 import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
 	expireRefundAwaitingReceipt,
@@ -244,10 +251,6 @@ import type { DarajaAdapterResolver } from "./worker";
 import {
 	expireDueMeterCredits,
 	handleBenefitFulfillmentSweep,
-	handleInvoiceAutoCharge,
-	handleInvoiceDunningSweep,
-	handleInvoiceFinalize,
-	handleInvoiceVoid,
 	handlePaymentCallback,
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
@@ -260,7 +263,6 @@ import {
 	lateStkPromptChecker,
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
-	settleExhaustedInvoiceAutoCharge,
 } from "./worker";
 import { sweepLapsedX402Payments } from "./x402-lapsed-sweep";
 

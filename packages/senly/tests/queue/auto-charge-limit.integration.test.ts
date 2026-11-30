@@ -26,7 +26,7 @@ import {
 	enqueueSubscriptionRenewal,
 } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleInvoiceAutoCharge } from "@/core/queue/workers/worker";
+import { handleInvoiceAutoCharge } from "@/core/queue/workers/invoices";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import {
 	createWorkers,
