@@ -13,7 +13,7 @@ export async function Studio() {
 			wide
 			label="Studio"
 			title="Customers, webhooks and SQL"
-			lede="Studio lists customers and invoices, shows new events as they arrive, retries failed webhook deliveries and runs SQL."
+			lede="Studio opens customers and invoices, shows new events as they arrive, retries failed webhook deliveries and runs SQL."
 			actionSlot={
 				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={commands} />

@@ -27,23 +27,6 @@ export async function StudioHero() {
 				<div className="mx-auto flex max-w-4xl flex-col items-center gap-8 text-center">
 					<div className="relative flex flex-col items-center gap-5">
 						<HeroCorners />
-						<a
-							href="#live-demo"
-							className="group inline-flex min-h-11 items-center gap-2 rounded-full border border-fd-border bg-fd-card py-1 pr-3 pl-1 text-sm font-medium text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-						>
-							<span className="rounded-full bg-fd-muted px-2 py-0.5 text-xs font-medium text-brand-text">
-								Live demo
-							</span>
-							Studio on sample data
-							<svg
-								aria-hidden="true"
-								viewBox="0 0 8 8"
-								className="size-2 rotate-90 transition-transform group-hover:translate-y-0.5 motion-reduce:transition-none"
-								fill="currentColor"
-							>
-								<path d="M1.5 0.75v6.5L7 4z" />
-							</svg>
-						</a>
 						<h1
 							id="hero-title"
 							className="font-display text-[2.375rem] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem]"
@@ -51,7 +34,7 @@ export async function StudioHero() {
 							The devtool for billing data
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Studio lists customers, invoices, webhook deliveries, usage meters
+							Studio shows customers, invoices, webhook deliveries, usage meters
 							and database tables, and runs SQL.
 						</p>
 					</div>

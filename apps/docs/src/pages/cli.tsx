@@ -84,7 +84,7 @@ export default async function CliPage() {
 				points={[
 					"Triggers succeeded, failed and cancelled payments.",
 					"Sends the payment prompt to a phone number.",
-					"Lists each event with its amount, reference and latency.",
+					"Shows each event with its amount, reference and latency.",
 				]}
 				media={media.payments}
 				link={{
@@ -101,7 +101,7 @@ export default async function CliPage() {
 					lede="The agents command writes billing rules for coding agents, and ai hands them a billing task."
 					points={[
 						"Writes rule files for Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and Windsurf.",
-						"Lists the files the agent changed.",
+						"Shows the files the agent changed.",
 						"Runs the doctor checks and a type check afterwards.",
 					]}
 					media={media.agents}

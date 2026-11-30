@@ -27,7 +27,7 @@ export const UI_SCREENS: readonly ScreenCopy[] = [
 		features: [
 			{
 				title: "Order summary",
-				text: "Lists line items, quantities and totals.",
+				text: "Shows line items, quantities and totals.",
 			},
 			{ title: "Discount codes", text: "Applies a code before payment." },
 			{
@@ -39,7 +39,7 @@ export const UI_SCREENS: readonly ScreenCopy[] = [
 	{
 		id: "pricing",
 		title: "Pricing table",
-		lede: "The pricing table lists plans with monthly and yearly prices.",
+		lede: "The pricing table shows plans with monthly and yearly prices.",
 		features: [
 			{
 				title: "Billing switch",
@@ -74,7 +74,7 @@ export const UI_SCREENS: readonly ScreenCopy[] = [
 	{
 		id: "invoices",
 		title: "Invoices",
-		lede: "The invoice list opens each invoice with its line items and amount due.",
+		lede: "The invoices screen opens each invoice with its line items and amount due.",
 		features: [
 			{
 				title: "Statuses",
