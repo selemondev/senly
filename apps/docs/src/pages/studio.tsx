@@ -16,7 +16,7 @@ import {
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
-	"Studio lists customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL.";
+	"Studio shows customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL.";
 
 const StudioLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -60,7 +60,7 @@ export default function StudioPage() {
 				lede="Studio shows each delivery with its payload, request headers, response code and attempts."
 				points={[
 					"Filters deliveries by status, endpoint and time.",
-					"Updates the delivery list live.",
+					"Updates deliveries live.",
 					"Retries failed deliveries.",
 				]}
 				shot={{
@@ -122,7 +122,7 @@ export default function StudioPage() {
 					id="reference"
 					label="API"
 					title="API Reference"
-					lede="The API Reference lists every endpoint the application serves, plugin endpoints included."
+					lede="The API Reference shows every endpoint the application serves, plugin endpoints included."
 					points={[
 						"Groups operations by tag, such as Customers and Discounts.",
 						"Shows each request body and cURL example.",
