@@ -45,6 +45,7 @@ import { endpointSecrets } from "./2026-11-28-15-endpoint-secrets";
 import { paymentIntentWindowIndexes } from "./2026-11-28-16-payment-intent-window-indexes";
 import { usageEventCustomerNameIndex } from "./2026-11-30-01-usage-event-customer-name-index";
 import { paymentAttemptPayerIndex } from "./2026-11-30-02-payment-attempt-payer-index";
+import { checkoutSessionPaymentLinkIndex } from "./2026-11-30-03-checkout-session-payment-link-index";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -91,4 +92,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	paymentIntentWindowIndexes,
 	usageEventCustomerNameIndex,
 	paymentAttemptPayerIndex,
+	checkoutSessionPaymentLinkIndex,
 ];
