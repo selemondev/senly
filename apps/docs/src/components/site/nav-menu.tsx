@@ -169,7 +169,7 @@ export function NavMenu({ id }: { id: MenuId }) {
 				className="invisible absolute top-full left-0 z-50 pt-2 opacity-0 transition-[opacity,translate,visibility] duration-150 ease-out motion-reduce:transition-none data-instant:transition-none data-open:visible data-open:opacity-100 [&:not([data-open])]:-translate-y-1"
 			>
 				<div className="w-[23rem] rounded-xl border border-fd-border bg-fd-popover p-1.5 text-fd-popover-foreground shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-12px_rgb(0_0_0/0.18)]">
-					<p className="px-2.5 pt-2 pb-1.5 font-mono text-[11px] tracking-[0.14em] text-fd-muted-foreground uppercase">
+					<p className="px-2.5 pt-2 pb-1.5 font-mono text-xs text-fd-muted-foreground">
 						{menu.text}
 					</p>
 					<ul>
