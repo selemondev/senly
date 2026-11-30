@@ -37,11 +37,6 @@ export default function StudioPage() {
 					label="Customers"
 					title="Customer records"
 					lede="Studio shows each customer with its subscriptions, invoices, payment intents and database row."
-					points={[
-						"Searches customers by name, email or phone.",
-						"Opens a customer's row in the customers table.",
-						"Filters, sorts and counts rows in any table.",
-					]}
 					shot={{
 						shot: SHOTS.customers,
 						title: "Customers",
@@ -58,11 +53,6 @@ export default function StudioPage() {
 				label="Webhooks"
 				title="Webhook deliveries"
 				lede="Studio shows each delivery with its payload, request headers, response code and attempts."
-				points={[
-					"Filters deliveries by status, endpoint and time.",
-					"Updates deliveries live.",
-					"Retries failed deliveries.",
-				]}
 				shot={{
 					shot: SHOTS.webhooks,
 					title: "Webhooks",
@@ -80,11 +70,6 @@ export default function StudioPage() {
 					label="Database"
 					title="SQL console"
 					lede="The SQL console runs queries on your billing tables and asks before running any query that changes data."
-					points={[
-						"Saves named queries and keeps the last 100 runs.",
-						"Draws EXPLAIN ANALYZE plans as a tree.",
-						"Exports results as CSV, TSV or JSON.",
-					]}
 					shot={{
 						shot: SHOTS.sql,
 						title: "SQL",
@@ -101,11 +86,6 @@ export default function StudioPage() {
 				label="Usage"
 				title="Usage meters"
 				lede="Studio charts each meter's daily usage with a customer's measured, credited and billable totals."
-				points={[
-					"Creates meters that aggregate by count, sum, max or last value.",
-					"Retires and reactivates meters.",
-					"Records usage events for a customer.",
-				]}
 				shot={{
 					shot: SHOTS.usage,
 					title: "Usage",
@@ -123,11 +103,6 @@ export default function StudioPage() {
 					label="API"
 					title="API Reference"
 					lede="The API Reference shows every endpoint the application serves, plugin endpoints included."
-					points={[
-						"Groups operations by tag, such as Customers and Discounts.",
-						"Shows each request body and cURL example.",
-						"Switches between API versions.",
-					]}
 					media={<ReferenceDemo />}
 					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
 				/>
