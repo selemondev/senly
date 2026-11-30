@@ -126,6 +126,11 @@ export const checkoutSessionSchema: any = pgTable(
 		index("checkout_session_customer_idx").on(table.customerId),
 		index("checkout_session_status_idx").on(table.status),
 		index("checkout_session_expires_at_idx").on(table.expiresAt, table.status),
+		index("checkout_session_payment_link_idx").on(
+			table.paymentLinkId,
+			table.status,
+			table.expiresAt,
+		),
 		uniqueIndex("checkout_session_public_token_idx")
 			.on(table.publicToken)
 			.where(sql.raw('"public_token" IS NOT NULL')),
