@@ -811,6 +811,7 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			total: 150_000,
 			lineItems: [
 				{
+					priceId: PRICE_ID,
 					description: "Pro Plan",
 					quantity: 1,
 					unitAmount: 150_000,
