@@ -11,7 +11,7 @@ import { isLivePaymentAttempt } from "./attempt-rounds";
 type ServingContext = {
 	internalAdapter: Pick<
 		InternalAdapter,
-		"findLatestPaymentAttempts" | "listPaymentAttemptsForIntent"
+		"findLatestPaymentAttempts" | "listPaymentAttemptsForIntents"
 	>;
 	paymentRegistry: PaymentErrorRegistry;
 };
@@ -54,14 +54,15 @@ export const servePaymentIntents = async <T extends PaymentIntentResponse>(
 		servedFromAttempt(paymentRegistry, intent, latest.get(intent.id)),
 	);
 	if (!options?.expand?.includes("attempts")) return served;
-	return Promise.all(
-		served.map(async (intent) => ({
-			...intent,
-			attempts: (
-				await internalAdapter.listPaymentAttemptsForIntent(intent.id)
-			).map((entry) => paymentAttemptResponse(entry, paymentRegistry)),
-		})),
+	const attempts = await internalAdapter.listPaymentAttemptsForIntents(
+		served.map((intent) => intent.id),
 	);
+	return served.map((intent) => ({
+		...intent,
+		attempts: (attempts.get(intent.id) ?? []).map((entry) =>
+			paymentAttemptResponse(entry, paymentRegistry),
+		),
+	}));
 };
 
 export const servePaymentIntent = async <T extends PaymentIntentResponse>(
