@@ -25,7 +25,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handleInvoiceAutoCharge,
 	settleExhaustedInvoiceAutoCharge,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/invoices";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,

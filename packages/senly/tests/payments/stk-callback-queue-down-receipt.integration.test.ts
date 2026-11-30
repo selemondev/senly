@@ -32,9 +32,9 @@ import type { ReversalRequest } from "@/core/providers/daraja/types";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
 	handleStkReceiptVerification,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,

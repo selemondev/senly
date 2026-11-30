@@ -20,7 +20,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { cancelPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {

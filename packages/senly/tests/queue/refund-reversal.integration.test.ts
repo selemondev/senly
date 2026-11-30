@@ -47,7 +47,7 @@ import {
 	handleRefundInitiation,
 	handleRefundResult,
 	markRefundInitiationExhausted,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";

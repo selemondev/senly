@@ -187,9 +187,18 @@ import {
 	requeueWebhookDelivery,
 	webhookDeliveryJobData,
 } from "../queues/jobs";
+import { handleBenefitFulfillmentSweep } from "./benefit-fulfillment";
 import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce } from "./email-send-guard";
+import {
+	handleInvoiceAutoCharge,
+	handleInvoiceDunningSweep,
+	handleInvoiceFinalize,
+	handleInvoiceVoid,
+	settleExhaustedInvoiceAutoCharge,
+} from "./invoices";
 import { reportLedgerConservation } from "./ledger-conservation-log";
+import { expireDueMeterCredits } from "./meter-credits";
 import {
 	expireRefundAwaitingReceipt,
 	handleAttemptCheck,
@@ -208,9 +217,40 @@ import {
 	requeueRecordedRefundChecks,
 } from "./neutral-payment-jobs";
 import {
+	handlePaymentCallback,
+	handlePaymentInitiation,
+	handlePaymentStatusCheck,
+	handleStkPromptChargeCheck,
+	handleStkReceiptVerification,
+	handlePaymentStatusPoll,
+	resolveUnconfirmedPaymentInitiations,
+	lateStkPromptChecker,
+} from "./payments";
+import type { DarajaAdapterResolver } from "./provider-calls";
+import {
+	handleRefundInitiation,
+	handleRefundResult,
+	markRefundInitiationExhausted,
+	markRefundResultExhausted,
+} from "./refunds";
+import { runOnRowClock, sweepDueRows } from "./shared";
+import {
 	enqueueDueSubscriptionReminders,
 	handleSubscriptionReminder,
 } from "./subscription-reminders";
+import {
+	enqueueDueIncompleteExpiries,
+	enqueueDueSubscriptionDunning,
+	enqueueDueSubscriptionResumes,
+	handleSubscriptionCancel,
+	handleSubscriptionDunning,
+	handleSubscriptionDunningReminder,
+	handleSubscriptionIncompleteExpiry,
+	handleSubscriptionPause,
+	handleSubscriptionRenewal,
+	handleSubscriptionResume,
+	handleSubscriptionTrialEnd,
+} from "./subscriptions";
 import { handleSubscriptionThresholdCheck } from "./threshold-check";
 import {
 	isWebhookDeliveryFailureLogged,
@@ -226,41 +266,6 @@ import {
 	webhookFailureMessage,
 	webhookThrottleMessage,
 } from "./webhook-request";
-import type { DarajaAdapterResolver } from "./worker";
-import {
-	enqueueDueIncompleteExpiries,
-	enqueueDueSubscriptionDunning,
-	enqueueDueSubscriptionResumes,
-	expireDueMeterCredits,
-	handleBenefitFulfillmentSweep,
-	handleInvoiceAutoCharge,
-	handleInvoiceDunningSweep,
-	handleInvoiceFinalize,
-	handleInvoiceVoid,
-	handlePaymentCallback,
-	handlePaymentInitiation,
-	handlePaymentStatusCheck,
-	handleStkPromptChargeCheck,
-	handleStkReceiptVerification,
-	handlePaymentStatusPoll,
-	resolveUnconfirmedPaymentInitiations,
-	handleRefundInitiation,
-	handleRefundResult,
-	handleSubscriptionCancel,
-	handleSubscriptionDunning,
-	handleSubscriptionDunningReminder,
-	handleSubscriptionIncompleteExpiry,
-	handleSubscriptionPause,
-	handleSubscriptionRenewal,
-	handleSubscriptionResume,
-	handleSubscriptionTrialEnd,
-	lateStkPromptChecker,
-	markRefundInitiationExhausted,
-	markRefundResultExhausted,
-	runOnRowClock,
-	settleExhaustedInvoiceAutoCharge,
-	sweepDueRows,
-} from "./worker";
 import { sweepLapsedX402Payments } from "./x402-lapsed-sweep";
 
 const ATTEMPT_FAILED_INTENT_SOURCES = paymentIntentLifecycle.sources({

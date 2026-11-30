@@ -6,7 +6,7 @@ import {
 	getWorkerApiEventMeta,
 	getWorkerAuditMetadata,
 	runWorkerPostCommitEffects,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/shared";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 

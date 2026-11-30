@@ -1,9 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import {
-	enqueueDueSubscriptionDunning,
-	handleInvoiceDunningSweep,
-} from "@/core/queue/workers/worker";
+import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
+import { enqueueDueSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";

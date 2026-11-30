@@ -16,7 +16,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
 	resolveUnconfirmedPaymentInitiations,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";

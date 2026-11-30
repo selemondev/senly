@@ -3,7 +3,7 @@
 import { BenefitFulfillmentStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
-import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/worker";
+import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
 import type { PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";

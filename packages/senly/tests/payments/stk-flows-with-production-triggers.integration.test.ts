@@ -44,8 +44,8 @@ import {
 	handlePaymentCallbackDurable,
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
-	handleRefundInitiation,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
