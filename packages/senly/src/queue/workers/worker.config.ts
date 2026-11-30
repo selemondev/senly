@@ -8,7 +8,6 @@ import {
 	webhookDeliveryLifecycle,
 	webhookEndpointHealth,
 } from "@senly/machines";
-import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type { Currency, RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
@@ -236,7 +235,11 @@ import {
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
 } from "./refunds";
-import { runOnRowClock, sweepDueRows } from "./shared";
+import {
+	ATTEMPT_FAILED_SOURCES as ATTEMPT_FAILED_INTENT_SOURCES,
+	runOnRowClock,
+	sweepDueRows,
+} from "./shared";
 import {
 	enqueueDueSubscriptionReminders,
 	handleSubscriptionReminder,
@@ -270,10 +273,6 @@ import {
 	webhookThrottleMessage,
 } from "./webhook-request";
 import { sweepLapsedX402Payments } from "./x402-lapsed-sweep";
-
-const ATTEMPT_FAILED_INTENT_SOURCES = paymentIntentLifecycle.sources({
-	type: "ATTEMPT_FAILED",
-});
 
 export interface WorkerDependencies {
 	context: PaymentContext;

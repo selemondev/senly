@@ -1,5 +1,4 @@
 import type { PaymentError } from "@senly/errors/types";
-import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
 	AuditAction,
@@ -181,17 +180,12 @@ import {
 	storedProviderPayload,
 } from "./provider-calls";
 import {
+	ATTEMPT_FAILED_SOURCES,
 	getWorkerApiEventMeta,
+	PAYMENT_SUCCEEDED_SOURCES,
 	runOnRowClock,
 	runWorkerPostCommitEffects,
 } from "./shared";
-
-const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
-	type: "PAYMENT_SUCCEEDED",
-});
-const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
-	type: "ATTEMPT_FAILED",
-});
 
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
