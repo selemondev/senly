@@ -672,6 +672,8 @@ create index "usage_events_timestamp_id_idx" on "usage_events" ("timestamp", "id
 
 create index "usage_events_customer_id_idx" on "usage_events" ("customer_id");
 
+create index "usage_events_customer_id_name_timestamp_idx" on "usage_events" ("customer_id", "name", "timestamp");
+
 create unique index "usage_events_customer_idempotency_key_idx" on "usage_events" ("customer_id", "name", "idempotency_key") where "idempotency_key" is not null;
 
 create table "meter_usage_rollups" (
