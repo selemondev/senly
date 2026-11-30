@@ -59,10 +59,8 @@ import type {
 import { readProviderEnvironment } from "@/core/providers/load";
 import { refundSendJobId } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handleAttemptCheck,
-	handleRefundSend,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleRefundSend } from "@/core/queue/workers/neutral-refunds";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,

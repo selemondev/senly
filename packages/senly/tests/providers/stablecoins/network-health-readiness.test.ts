@@ -45,14 +45,16 @@ import type {
 } from "@/core/providers/stablecoins/evm/viem-types";
 import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
 import {
-	applyDroppedReceiptGrace,
 	handleAttemptExpire,
+	type NeutralJobDependencies,
+} from "@/core/queue/workers/neutral-payment-jobs";
+import {
+	applyDroppedReceiptGrace,
 	handleNetworkCheck,
 	handleObserve,
 	handleReceiptRecheck,
 	handleReceiptVerify,
-	type NeutralJobDependencies,
-} from "@/core/queue/workers/neutral-payment-jobs";
+} from "@/core/queue/workers/neutral-receipts";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,

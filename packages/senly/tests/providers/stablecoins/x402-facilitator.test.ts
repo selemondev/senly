@@ -40,10 +40,8 @@ import type {
 } from "@/core/providers/stablecoins/evm/viem-types";
 import { findEvmNetworkById } from "@/core/providers/stablecoins/registry";
 import { providersStartupLine } from "@/core/providers/startup-line";
-import {
-	handleNetworkCheck,
-	type NeutralJobDependencies,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { type NeutralJobDependencies } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleNetworkCheck } from "@/core/queue/workers/neutral-receipts";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 import { DEFAULT_VERSION } from "@/core/utils/version";

@@ -33,7 +33,7 @@ import type {
 	ViemPublicClient,
 } from "@/core/providers/stablecoins/evm/viem-types";
 import type { EnvSnapshot } from "@/core/providers/types";
-import { handleReceiptVerify } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import type {
 	InternalAdapter,
 	PaymentAttemptMatchKeyInsert,
