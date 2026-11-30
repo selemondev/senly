@@ -298,7 +298,7 @@ export function LiveDemo() {
 			</p>
 
 			<figcaption className="flex flex-col items-center gap-x-6 gap-y-1 text-center text-sm text-fd-muted-foreground sm:flex-row sm:justify-between sm:text-left">
-				<span className="text-pretty">Live demo on sample data.</span>
+				<span className="text-pretty">Live demo on sample data</span>
 				<ArrowLink href={DEMO_APP_URL} className="shrink-0">
 					Open full screen
 				</ArrowLink>

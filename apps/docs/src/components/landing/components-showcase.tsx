@@ -617,7 +617,7 @@ const VIEWS: readonly ShowcaseView[] = [
 		id: "invoices",
 		label: "Invoices",
 		description:
-			"Lists every invoice and opens each one to read, pay or download as a PDF.",
+			"Shows every invoice and opens each one to read, pay or download as a PDF.",
 		items: ["<InvoiceDetail />", "<InvoiceList />"],
 		cardClassName: "w-[min(36rem,100%)]",
 		render: () => (
