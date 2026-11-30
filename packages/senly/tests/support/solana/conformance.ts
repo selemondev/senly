@@ -49,6 +49,7 @@ export const solanaTestNetwork = (genesisHash: string, mint: string) => {
 		family: "solana",
 		genesisHash,
 		testnet: true,
+		local: true,
 		fee_asset: "SOL",
 		expected_wait_seconds: { min: 1, max: 20 },
 		explorer_name: "Solana Explorer",
@@ -313,6 +314,7 @@ export const createSolanaFamilyHarness = (
 					{
 						id: fixture.network.id,
 						genesisHash: fixture.network.genesisHash,
+						local: true,
 						rpcUrls: [rpcUrlWithSecret],
 						receivingAccount: fixture.recipient,
 						assets: [

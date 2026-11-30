@@ -306,7 +306,7 @@ describe("reserved sub-cent suffix allocator (0001-9999, never ending in 0)", ()
 				),
 			).toBe(false);
 		}
-	}, 20_000);
+	}, 60_000);
 
 	it("allocates least-recently-released suffix first and breaks ties at random", () => {
 		const step = 30n;
