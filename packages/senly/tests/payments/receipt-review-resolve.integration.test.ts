@@ -633,6 +633,50 @@ describe.skipIf(skip !== null)(
 			).toEqual([suffixed.attempt.id]);
 		});
 
+		test("GET suggests a failed attempt created 10 days before the receipt whose window closed 2 days before it, and drops one whose window closed 8 days before", async () => {
+			const customer = await createCustomer("late-window");
+			const occurredAt = new Date("2027-03-10T10:00:00.000Z");
+			const day = 86_400_000;
+			const receipt = await insertReceipt({
+				transId: "0xlatewindow000000000000000000000000000001",
+				amount: 770,
+				assetAmount: "7700000",
+				occurredAt,
+			});
+			const inWindow = await insertTransferAttempt({
+				customerId: customer.id,
+				amount: 775,
+				assetAmount: 7_754_401n,
+				assetOffset: 4_401n,
+				status: "FAILED",
+				createdAt: new Date(occurredAt.getTime() - 10 * day),
+				expiresAt: new Date(occurredAt.getTime() - 2 * day),
+			});
+			await insertTransferAttempt({
+				customerId: customer.id,
+				amount: 775,
+				assetAmount: 7_754_402n,
+				assetOffset: 4_402n,
+				status: "FAILED",
+				createdAt: new Date(occurredAt.getTime() - 9 * day),
+				expiresAt: new Date(occurredAt.getTime() - 8 * day),
+			});
+
+			const parsed = paymentReceiptResponseSchema.parse(
+				(
+					await runWithClock(fixedClock(occurredAt), () =>
+						apiRequest(
+							"GET",
+							`/payment_receipts/${addPrefix("payment_receipts", receipt.id)}`,
+						),
+					)
+				).json,
+			);
+			expect(
+				(parsed.suggested_matches?.late ?? []).map((entry) => entry.attempt_id),
+			).toEqual([inWindow.attempt.id]);
+		});
+
 		test("applying a USD 7.70 receipt to an attempt whose buyer claimed it answers 202 with buyer_claim, moves nothing, refuses the requester even after 24 hours, and a second operator's approval applies it", async () => {
 			const customer = await createCustomer("buyer-claim");
 			const occurredAt = new Date("2026-11-26T10:00:00.000Z");
