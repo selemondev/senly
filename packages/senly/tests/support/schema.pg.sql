@@ -998,6 +998,8 @@ create index "checkout_session_status_idx" on "checkout_sessions" ("status");
 
 create index "checkout_session_expires_at_idx" on "checkout_sessions" ("expires_at", "status");
 
+create index "checkout_session_payment_link_idx" on "checkout_sessions" ("payment_link_id", "status", "expires_at");
+
 create index "checkout_sessions_test_clock_idx" on "checkout_sessions" ("test_clock_id");
 
 create unique index "checkout_session_public_token_idx" on "checkout_sessions" ("public_token") where "public_token" is not null;

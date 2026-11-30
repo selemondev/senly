@@ -75,6 +75,9 @@ export const checkoutSessionSchema = defineTable(
 		checkoutSessionExpiresAtIdxIndex: index(
 			"checkout_session_expires_at_idx",
 		).on(table.expiresAt, table.status),
+		checkoutSessionPaymentLinkIdxIndex: index(
+			"checkout_session_payment_link_idx",
+		).on(table.paymentLinkId, table.status, table.expiresAt),
 		checkoutSessionPublicTokenIdxUnique: unique(
 			"checkout_session_public_token_idx",
 		)
