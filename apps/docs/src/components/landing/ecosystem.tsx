@@ -38,7 +38,7 @@ function TileGrid({ label, tiles }: { label: string; tiles: Tile[] }) {
 							href="/docs"
 							data-tile
 							data-palette={LOGO_PALETTES[tile.id]}
-							className="group flex h-32 w-full flex-col items-center justify-center gap-3 px-3 text-center text-fd-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:h-[150px]"
+							className="group flex h-32 w-full flex-col items-center justify-center gap-3 px-3 text-center text-fd-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:h-38"
 						>
 							<EcosystemLogo
 								id={tile.id}

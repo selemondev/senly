@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { cn, usePlayback } from "@/components/landing/kit/client";
+import { cn } from "@/components/landing/kit/client";
 
 const VERTEX = `
 attribute vec2 a_position;
@@ -80,10 +80,6 @@ void main() {
 `;
 
 const MAX_SCALE = 0.75;
-const FRAME_MS = 1000 / 30;
-const SLOW_FRAME_MS = 120;
-const SLOW_FRAME_LIMIT = 10;
-const SLOW_WARMUP_MS = 1500;
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
 	const shader = gl.createShader(type);
@@ -173,20 +169,9 @@ const FALLBACK = [
 ].join(", ");
 
 export function HeroTexture() {
-	const rootRef = useRef<HTMLDivElement>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const rendererRef = useRef<Renderer | null>(null);
-	const elapsedRef = useRef(START_SECONDS);
 	const [ready, setReady] = useState(false);
-	const [hidden, setHidden] = useState(false);
-	const [tooSlow, setTooSlow] = useState(false);
-	const { active, reduced } = usePlayback(rootRef);
-	const [wasActive, setWasActive] = useState(active);
-
-	if (active !== wasActive) {
-		setWasActive(active);
-		if (active) setTooSlow(false);
-	}
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
@@ -196,14 +181,14 @@ export function HeroTexture() {
 			rendererRef.current = renderer;
 			if (!renderer) return;
 			renderer.resize();
-			renderer.draw(elapsedRef.current);
+			renderer.draw(START_SECONDS);
 			setReady(true);
 		};
 		start();
 
 		const observer = new ResizeObserver(() => {
 			rendererRef.current?.resize();
-			rendererRef.current?.draw(elapsedRef.current);
+			rendererRef.current?.draw(START_SECONDS);
 		});
 		observer.observe(canvas);
 		const onLost = (event: Event) => {
@@ -223,51 +208,9 @@ export function HeroTexture() {
 		};
 	}, []);
 
-	useEffect(() => {
-		const update = () => {
-			const isHidden = document.visibilityState === "hidden";
-			setHidden(isHidden);
-			if (!isHidden) setTooSlow(false);
-		};
-		update();
-		document.addEventListener("visibilitychange", update);
-		return () => document.removeEventListener("visibilitychange", update);
-	}, []);
-
-	const playing = ready && active && !reduced && !hidden && !tooSlow;
-
-	useEffect(() => {
-		if (!playing) return;
-		let frame = 0;
-		const startedAt = performance.now();
-		let last = startedAt;
-		let slowFrames = 0;
-		const tick = (now: number) => {
-			frame = requestAnimationFrame(tick);
-			const delta = now - last;
-			if (delta < FRAME_MS) return;
-			last = now;
-			const counted = now - startedAt > SLOW_WARMUP_MS && delta > SLOW_FRAME_MS;
-			slowFrames = counted ? slowFrames + 1 : 0;
-			if (slowFrames >= SLOW_FRAME_LIMIT) {
-				cancelAnimationFrame(frame);
-				setTooSlow(true);
-				return;
-			}
-			elapsedRef.current += Math.min(delta, 100) / 1000;
-			rendererRef.current?.draw(elapsedRef.current);
-		};
-		frame = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(frame);
-	}, [playing]);
-
 	return (
 		<div
-			ref={rootRef}
 			aria-hidden="true"
-			data-texture-state={
-				playing ? "playing" : !ready ? "fallback" : tooSlow ? "slow" : "paused"
-			}
 			className="absolute inset-0 bg-[#2a0c02]"
 			style={{ backgroundImage: FALLBACK }}
 		>
