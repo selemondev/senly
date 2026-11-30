@@ -14,6 +14,7 @@ import { handlePaymentInitiation } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { $fetch } from "@/core/utils/fetch";
 import {
 	createDarajaRegistry,
@@ -26,6 +27,7 @@ import {
 	fakeTransactionAdapter,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const workerContext = {
@@ -310,7 +312,11 @@ describe("handleRefundInitiation ambiguity", () => {
 			updateRefundStatusIfCurrent: async () => null,
 		};
 	};
-	const db = { transaction: async (fn: (trx: unknown) => unknown) => fn({}) };
+	const noLateCredits = partialFake<DBAdapter>({ findMany: async () => [] });
+	const db = partialFake<DBAdapter>({
+		findMany: async () => [],
+		transaction: async (fn) => fn(noLateCredits),
+	});
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
 		const adapter = makeAdapter();
