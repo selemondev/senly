@@ -35,9 +35,6 @@ export async function UiClosing() {
 			<ClosingField />
 			<div className="relative mx-auto flex w-full max-w-5xl flex-col items-center py-20 sm:py-28">
 				<div className="flex flex-col items-center gap-4 text-center">
-					<p className="font-mono text-xs tracking-[0.14em] text-brand-text uppercase">
-						{UI_CLOSING.label}
-					</p>
 					<h2
 						id={`${UI_CLOSING.id}-title`}
 						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl lg:text-6xl"
