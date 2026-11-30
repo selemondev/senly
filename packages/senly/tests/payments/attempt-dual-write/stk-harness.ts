@@ -23,7 +23,7 @@ import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
 	resolveUnconfirmedPaymentInitiations,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {

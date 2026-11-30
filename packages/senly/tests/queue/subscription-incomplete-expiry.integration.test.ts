@@ -24,7 +24,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	enqueueDueIncompleteExpiries,
 	handleSubscriptionIncompleteExpiry,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";

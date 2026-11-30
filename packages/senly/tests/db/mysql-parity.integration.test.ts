@@ -40,7 +40,7 @@ import {
 	webhookDeliveryJobData,
 } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { buildRevenueReport } from "@/core/reports/build";
 import {
 	discountCreateRequestSchema,

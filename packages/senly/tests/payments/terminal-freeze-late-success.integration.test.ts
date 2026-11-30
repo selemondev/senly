@@ -21,7 +21,7 @@ import { cancelPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { senlySchema } from "@/core/db/schema";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,

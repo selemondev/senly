@@ -22,7 +22,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { senlySchema } from "@/core/db/schema";
-import { handleRefundResult } from "@/core/queue/workers/worker";
+import { handleRefundResult } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";

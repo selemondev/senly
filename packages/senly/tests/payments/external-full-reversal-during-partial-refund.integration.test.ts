@@ -30,7 +30,7 @@ import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-quer
 import {
 	handleRefundInitiation,
 	handleRefundResult,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";

@@ -6,7 +6,7 @@ import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentInitiationJobData } from "@/core/types/queues.interface";

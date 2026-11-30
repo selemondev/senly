@@ -26,7 +26,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handleSubscriptionCancel,
 	handleSubscriptionRenewal,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/subscriptions";
 import { buildEmailContent } from "@/core/queue/workers/worker.config";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";

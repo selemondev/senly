@@ -24,7 +24,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";

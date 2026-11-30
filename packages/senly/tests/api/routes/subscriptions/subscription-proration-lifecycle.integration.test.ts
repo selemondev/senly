@@ -21,7 +21,7 @@ import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizeSubscriptionDraftsInTransaction } from "@/core/invoices/finalize-invoice";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleSubscriptionRenewal } from "@/core/queue/workers/worker";
+import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";

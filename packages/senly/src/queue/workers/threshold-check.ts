@@ -14,7 +14,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { ApiVersion } from "@/core/utils/version";
 
-import { runWorkerResourceTransitionEffects } from "./worker";
+import { runWorkerResourceTransitionEffects } from "./shared";
 
 export const handleSubscriptionThresholdCheck = async (
 	context: PaymentContext,

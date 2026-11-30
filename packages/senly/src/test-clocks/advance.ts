@@ -25,18 +25,20 @@ import { handlePayoutStatusCheck } from "@/core/payouts/status";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
-import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
 	handleInvoiceFinalize,
-	handlePaymentStatusCheck,
+	runInvoiceDunningAction,
+} from "@/core/queue/workers/invoices";
+import { handlePaymentStatusCheck } from "@/core/queue/workers/payments";
+import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
+import {
 	handleSubscriptionDunning,
 	handleSubscriptionDunningReminder,
 	handleSubscriptionIncompleteExpiry,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
 	handleSubscriptionTrialEnd,
-	runInvoiceDunningAction,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/subscriptions";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
 import { resolveReminderLeadDays } from "@/core/subscriptions/reminders";
 import {

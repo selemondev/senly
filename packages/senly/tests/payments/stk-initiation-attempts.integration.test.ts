@@ -31,7 +31,7 @@ import {
 	handlePaymentCallbackDurable,
 	handlePaymentInitiation,
 	resolveUnconfirmedPaymentInitiations,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";

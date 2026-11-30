@@ -5,7 +5,7 @@ import {
 	type NeutralJobDependencies,
 	voidLapsedX402Payment,
 } from "./neutral-payment-jobs";
-import { sweepDueRows } from "./worker";
+import { sweepDueRows } from "./shared";
 
 export const sweepLapsedX402Payments = async (
 	deps: NeutralJobDependencies,

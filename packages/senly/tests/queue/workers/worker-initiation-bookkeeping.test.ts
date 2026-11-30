@@ -12,7 +12,7 @@ import type {
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type {
 	InternalAdapter,

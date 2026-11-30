@@ -26,7 +26,7 @@ import {
 	handleAttemptCheck,
 	handleReceiptVerify,
 } from "@/core/queue/workers/neutral-payment-jobs";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { CheckoutSessionPublicResponseSchema } from "@/core/schemas";
 import type { JsonValue } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";

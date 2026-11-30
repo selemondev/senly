@@ -34,13 +34,13 @@ import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { loadBullmq } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
 import {
 	handleInvoiceAutoCharge,
-	handlePaymentCallbackDurable,
-	handleSubscriptionDunning,
 	runInvoiceDunningAction,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/invoices";
+import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
+import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { findSentPromptTimes } from "@/core/subscriptions/dunning";
 import {
