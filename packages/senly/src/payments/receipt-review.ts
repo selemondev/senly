@@ -396,18 +396,11 @@ export const findHintingAttempts = async (
 	const refs = receiptHintReferences(receipt);
 	if (refs.size === 0) return [];
 	const ops = getAdapterOperations(adapter);
-	const rows = await ops.findAll("payment_attempts", [
+	const matching = await ops.findAll("payment_attempts", [
 		{ field: "provider", value: receipt.provider },
 		{ field: "network", value: receipt.network },
-		{ field: "hint_reference", value: null, operator: "ne" },
+		{ field: "hint_key", value: [...refs], operator: "in" },
 	]);
-	const matching = rows.filter((attempt) => {
-		const hint = attempt.hint_reference?.trim().toLowerCase();
-		if (!hint) return false;
-		if (refs.has(hint)) return true;
-		const colonIdx = hint.indexOf(":");
-		return colonIdx > 0 && refs.has(hint.slice(0, colonIdx).trim());
-	});
 	if (matching.length === 0) return [];
 	const intents = await loadIntentsMap(adapter, matching);
 	const receiptUnits = parseBigInt(receipt.asset_amount);

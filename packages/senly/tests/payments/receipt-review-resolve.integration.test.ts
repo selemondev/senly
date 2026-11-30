@@ -593,6 +593,46 @@ describe.skipIf(skip !== null)(
 			expect(applied.resolution?.confirm_competing_hints).toBe(true);
 		});
 
+		test("GET lists an attempt whose buyer reported the receipt's transaction in other case with a log suffix, and skips attempts that reported another transaction", async () => {
+			const customer = await createCustomer("hint-key");
+			const occurredAt = new Date("2026-11-26T10:00:00.000Z");
+			const txHash = "0xhintkeymatch0000000000000000000000000001";
+			const receipt = await insertReceipt({
+				transId: txHash,
+				amount: 770,
+				assetAmount: "7700000",
+				occurredAt,
+			});
+			const suffixed = await insertTransferAttempt({
+				customerId: customer.id,
+				amount: 775,
+				assetAmount: 7_754_301n,
+				assetOffset: 4_301n,
+				hintReference: `  ${txHash.toUpperCase().replace("0X", "0x")}:log-3 `,
+			});
+			await insertTransferAttempt({
+				customerId: customer.id,
+				amount: 775,
+				assetAmount: 7_754_302n,
+				assetOffset: 4_302n,
+				hintReference: "0xhintkeyother000000000000000000000000000001",
+			});
+
+			const parsed = paymentReceiptResponseSchema.parse(
+				(
+					await runWithClock(fixedClock(occurredAt), () =>
+						apiRequest(
+							"GET",
+							`/payment_receipts/${addPrefix("payment_receipts", receipt.id)}`,
+						),
+					)
+				).json,
+			);
+			expect(
+				(parsed.hinting_attempts ?? []).map((entry) => entry.attempt_id),
+			).toEqual([suffixed.attempt.id]);
+		});
+
 		test("applying a USD 7.70 receipt to an attempt whose buyer claimed it answers 202 with buyer_claim, moves nothing, refuses the requester even after 24 hours, and a second operator's approval applies it", async () => {
 			const customer = await createCustomer("buyer-claim");
 			const occurredAt = new Date("2026-11-26T10:00:00.000Z");
@@ -810,8 +850,8 @@ describe.skipIf(skip !== null)(
 			expect(pending.reasons).toEqual(["high_value"]);
 
 			await kit.pool.query(
-				"update payment_attempts set hint_reference = $1 where id = $2",
-				[txHash, stripPrefix(attempt.id)],
+				"update payment_attempts set hint_reference = $1, hint_key = $3 where id = $2",
+				[txHash, stripPrefix(attempt.id), txHash.toLowerCase()],
 			);
 			await kit.pool.query(
 				"update operator_approvals set requested_at = requested_at - interval '25 hours', self_approve_after = self_approve_after - interval '25 hours' where id = $1",
