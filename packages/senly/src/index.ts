@@ -47,6 +47,7 @@ export {
 	receiptHintReferences,
 	registryPayerCanonicalizer,
 } from "./payments/receipt-review";
+export { receiptHintKey } from "./payments/receipt-hint-key";
 export { accountsMatch } from "./providers/account-match";
 export { describeProviders, PROVIDER_CATALOG } from "./providers/catalog";
 export {

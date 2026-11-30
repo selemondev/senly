@@ -73,6 +73,7 @@ export const paymentAttemptSchema = defineTable(
 		raw: column.json("raw"),
 		receiptId: column.uuid("receipt_id"),
 		hintReference: column.string("hint_reference", { length: 255 }),
+		hintKey: column.string("hint_key", { length: 255 }),
 		hintCheckedAt: column.timestamptz("hint_checked_at"),
 		dunningAttempt: column.integer("dunning_attempt"),
 		sentAt: column.timestamptz("sent_at"),
@@ -102,6 +103,11 @@ export const paymentAttemptSchema = defineTable(
 		paymentAttemptPayerCreatedIdx: index(
 			"payment_attempt_payer_created_idx",
 		).on(table.payerIdentifier, table.payerType, table.createdAt),
+		paymentAttemptHintKeyIdx: index("payment_attempt_hint_key_idx").on(
+			table.provider,
+			table.network,
+			table.hintKey,
+		),
 		paymentAttemptProviderReferenceIdx: unique(
 			"payment_attempt_provider_reference_idx",
 		)
