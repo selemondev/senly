@@ -310,6 +310,8 @@ Step `2026-11-28-16-payment-intent-window-indexes` adds the `payment_intent_stat
 
 Step `2026-11-30-01-usage-event-customer-name-index` adds the `usage_events_customer_id_name_timestamp_idx` index on `customer_id`, `name` and `timestamp` to `usage_events`, so meter usage totals stop reading a customer's whole event history. It builds the index the same way: `create index concurrently` on PostgreSQL, `algorithm=inplace, lock=none` on MySQL, and the next `migrate` rebuilds an index a stopped PostgreSQL build left invalid.
 
+Step `2026-11-30-02-payment-attempt-payer-index` adds the `payment_attempt_payer_created_idx` index on `payer_identifier`, `payer_type` and `created_at` to `payment_attempts`, so finding a phone number's in-flight and recent M-PESA prompts stops reading every payment attempt. It builds the index the same way as the step above.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
