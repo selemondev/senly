@@ -843,6 +843,8 @@ create table "events" (
 
 create index "events_type_idx" on "events" ("type");
 
+create index "events_type_created_idx" on "events" ("type", "created_at", "id");
+
 create index "events_object_idx" on "events" ("object_type", "object_id");
 
 create index "events_created_at_idx" on "events" ("created_at");

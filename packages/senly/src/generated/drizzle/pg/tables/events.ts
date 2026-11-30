@@ -53,6 +53,7 @@ export const eventSchema: any = pgTable(
 	},
 	(table) => [
 		index("events_type_idx").on(table.type),
+		index("events_type_created_idx").on(table.type, table.createdAt, table.id),
 		index("events_object_idx").on(table.objectType, table.objectId),
 		uniqueIndex("events_object_sequence_idx")
 			.on(table.objectType, table.objectId, table.sequence)

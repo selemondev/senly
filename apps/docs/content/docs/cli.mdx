@@ -314,6 +314,8 @@ Step `2026-11-30-02-payment-attempt-payer-index` adds the `payment_attempt_payer
 
 Step `2026-11-30-03-checkout-session-payment-link-index` adds the `checkout_session_payment_link_idx` index on `payment_link_id`, `status` and `expires_at` to `checkout_sessions`, so checking a payment link's purchase limit counts only that link's sessions instead of every checkout session. It builds the index the same way as the steps above.
 
+Step `2026-11-30-04-event-type-created-index` adds the `events_type_created_idx` index on `type`, `created_at` and `id` to `events`, so listing events of one type newest first reads only that page instead of sorting every event of the type. It builds the index the same way as the steps above.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
