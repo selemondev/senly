@@ -22,7 +22,7 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { enqueueDueIncompleteExpiries } from "@/core/queue/workers/worker";
+import { enqueueDueIncompleteExpiries } from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { TestDatabase } from "@/test-support/pg-harness";

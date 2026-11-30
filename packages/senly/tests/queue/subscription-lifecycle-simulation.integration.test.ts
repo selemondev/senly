@@ -27,11 +27,11 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { quantizeToShillingMinorUnits } from "@/core/providers/daraja/money-scale";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
-	handlePaymentCallbackDurable,
 	handleSubscriptionDunning,
 	handleSubscriptionRenewal,
 	handleSubscriptionTrialEnd,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/subscriptions";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import {
 	discountCreateRequestSchema,
 	priceCreateSchema,

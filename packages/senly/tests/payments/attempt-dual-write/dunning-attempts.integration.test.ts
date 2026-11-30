@@ -18,10 +18,8 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import {
-	handleInvoiceAutoCharge,
-	handleSubscriptionDunning,
-} from "@/core/queue/workers/worker";
+import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
+import { handleInvoiceAutoCharge } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type {
 	InvoiceJobData,

@@ -3,7 +3,7 @@ import type { Job } from "bullmq";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { handleSubscriptionTrialEnd } from "@/core/queue/workers/worker";
+import { handleSubscriptionTrialEnd } from "@/core/queue/workers/subscriptions";
 import type { SubscriptionJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";

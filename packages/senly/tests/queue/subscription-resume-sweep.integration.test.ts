@@ -21,7 +21,7 @@ import {
 	enqueueDueSubscriptionResumes,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
-} from "@/core/queue/workers/worker";
+} from "@/core/queue/workers/subscriptions";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
