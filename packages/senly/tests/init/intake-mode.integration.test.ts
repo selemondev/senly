@@ -345,6 +345,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				},
 				{ timeout: 10_000, interval: 100 },
 			);
+			await paymentQueueIdle();
 			const rows = await h.db.select("provider_callbacks", {
 				source_ip: SAFARICOM_IP,
 			});
@@ -377,7 +378,6 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				],
 			});
 
-			await paymentQueueIdle();
 			const before = {
 				intent: await h.intentRow(id),
 				attempts: await h.attemptsOf(id),
