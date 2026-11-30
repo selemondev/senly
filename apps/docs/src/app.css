@@ -655,7 +655,6 @@ html:has(#nd-nav) {
 	background-image: url("/home/hero-texture.webp");
 	background-size: 300% auto;
 	background-position: 0% 50%;
-	animation: ember-drift 16s linear infinite alternate;
 }
 .btn-ember::after {
 	content: "";
@@ -682,16 +681,6 @@ html:has(#nd-nav) {
 			var(--color-brand) 8%,
 			var(--color-fd-background)
 		);
-	}
-}
-@keyframes ember-drift {
-	to {
-		background-position: 100% 50%;
-	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.btn-ember::before {
-		animation: none;
 	}
 }
 

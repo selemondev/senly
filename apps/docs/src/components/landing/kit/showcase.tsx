@@ -219,7 +219,7 @@ export function Showcase(props: ShowcaseProps) {
 									/>
 									<span
 										className={cn(
-											"flex-1 font-mono text-xs font-medium tracking-[0.12em] uppercase transition-colors motion-reduce:transition-none",
+											"flex-1 font-mono text-sm font-medium transition-colors motion-reduce:transition-none",
 											open
 												? "text-fd-foreground"
 												: "text-fd-muted-foreground group-hover:text-fd-foreground",
