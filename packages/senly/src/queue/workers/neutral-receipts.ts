@@ -52,6 +52,7 @@ import {
 	X402_CHECK_TIMEOUT_MS,
 	X402_HEALTH_PROVIDER,
 } from "@/core/payments/x402/network-health";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PaymentAttemptRecord,
@@ -128,6 +129,502 @@ const allocateCaptureAcrossReceipts = (
 const SETTLEMENT_HELD_REVIEW_REASON = "settlement_held";
 const SETTLEMENT_HELD_RELEASE_LIMIT = 500;
 
+type ReceiptMatchOutcome = { matched: boolean; paymentIntentId: string | null };
+
+type ReceiptMatch = {
+	deps: NeutralJobDependencies;
+	receipt: PaymentReceiptRecord;
+	owner: NetworkOwner;
+	currentTime: Date;
+	requestId: string;
+	existingRaw: z.infer<typeof rawPayloadSchema>;
+	settledTransaction: string | null;
+	targetIntentId: string;
+	matchedInvoiceId: string | null;
+};
+
+type ReceiptSettlementState = {
+	matchedAttempt: PaymentAttemptRecord | null;
+	alreadySucceeded: boolean;
+	invalidIncomingReceipt: boolean;
+	heldAttempt: PaymentAttemptRecord | null;
+	capturedReceipts: Pick<PaymentReceiptRecord, "id" | "amount">[];
+	settledAllocations: { receiptId: string; amount: number }[];
+};
+
+const holdSettlementOnUnhealthyNetwork = async (
+	internalAdapter: InternalAdapter,
+	receipt: PaymentReceiptRecord,
+	owner: NetworkOwner,
+): Promise<boolean> => {
+	if (
+		owner.network.flow !== "PAYER_TRANSFER" ||
+		receipt.status === "SETTLED" ||
+		onTestClock() ||
+		!internalAdapter.findProviderNetworkHealth
+	) {
+		return false;
+	}
+	const health = await internalAdapter.findProviderNetworkHealth(
+		receipt.provider,
+		receipt.network,
+	);
+	if (health?.status !== "unhealthy" || health.hold_settlement !== true) {
+		return false;
+	}
+	await internalAdapter.reviewPaymentReceipt(
+		receipt.id,
+		SETTLEMENT_HELD_REVIEW_REASON,
+	);
+	return true;
+};
+
+const findAttemptByMatchKey = async (
+	internalAdapter: InternalAdapter,
+	receipt: PaymentReceiptRecord,
+	matchKeys: readonly string[] | undefined,
+): Promise<PaymentAttemptRecord | null> => {
+	if (!internalAdapter.findHeldPaymentAttemptMatchKey) return null;
+	const candidateKeys = [
+		...new Set(
+			[
+				...(matchKeys ?? []),
+				...rawMatchKeysSchema.parse(receipt.raw).match_keys,
+				receipt.payment_reference,
+			].filter((key) => key.trim() !== ""),
+		),
+	];
+	for (const key of candidateKeys) {
+		const heldKey = await internalAdapter.findHeldPaymentAttemptMatchKey(
+			receipt.provider,
+			receipt.network,
+			key,
+		);
+		if (!heldKey) continue;
+		const candidateAttempt = await internalAdapter.findPaymentAttempt(
+			heldKey.attempt_id,
+		);
+		if (
+			candidateAttempt &&
+			(!isAuthorizationMatchKey(key) ||
+				receipt.asset_amount === candidateAttempt.asset_amount.toString()) &&
+			(isLivePaymentAttempt(candidateAttempt) ||
+				isLateSettleableAttempt(candidateAttempt) ||
+				isSettledPaymentAttempt(candidateAttempt))
+		) {
+			return candidateAttempt;
+		}
+	}
+	return null;
+};
+
+const findSucceedableIntentByReference = async (
+	internalAdapter: InternalAdapter,
+	receipt: PaymentReceiptRecord,
+): Promise<string | null> => {
+	if (!internalAdapter.findPaymentIntentById) return null;
+	const byRef = await internalAdapter
+		.findPaymentIntentById(receipt.payment_reference)
+		.catch(() => null);
+	return byRef &&
+		(PAYMENT_SUCCEEDED_SOURCES.includes(byRef.status) ||
+			byRef.status === PaymentIntentStatus.SUCCEEDED)
+		? byRef.id
+		: null;
+};
+
+const findInvoiceByReference = async (
+	internalAdapter: InternalAdapter,
+	receipt: PaymentReceiptRecord,
+): Promise<{ invoiceId: string; paymentIntentId: string | null } | null> => {
+	if (!internalAdapter.findInvoiceByNumber) return null;
+	const invoice = await internalAdapter
+		.findInvoiceByNumber(receipt.payment_reference)
+		.catch(() => null);
+	if (!invoice) return null;
+	if (!internalAdapter.findPaymentIntentsByInvoice) {
+		return { invoiceId: invoice.id, paymentIntentId: null };
+	}
+	const intents = await internalAdapter.findPaymentIntentsByInvoice(invoice.id);
+	const liveIntent = intents.find((candidate) =>
+		PAYMENT_SUCCEEDED_SOURCES.includes(candidate.status),
+	);
+	return { invoiceId: invoice.id, paymentIntentId: liveIntent?.id ?? null };
+};
+
+const parkUnmatchedReceipt = async (
+	internalAdapter: InternalAdapter,
+	receipt: PaymentReceiptRecord,
+	owner: NetworkOwner,
+	existingRaw: z.infer<typeof rawPayloadSchema>,
+	matchedInvoiceId: string | null,
+) => {
+	const asset = assetForNetwork(owner.network, receipt.asset_id);
+	const receiptBaseUnits = /^\d+$/.test(receipt.asset_amount)
+		? BigInt(receipt.asset_amount)
+		: null;
+	const isLowValue =
+		receipt.review_reason === "low_value" ||
+		(owner.network.flow === "PAYER_TRANSFER" &&
+			asset !== null &&
+			receiptBaseUnits !== null &&
+			receiptBaseUnits < asset.min);
+	if (isLowValue) {
+		await internalAdapter.updatePaymentReceipt(receipt.id, {
+			raw: existingRaw,
+			status: "IGNORED",
+			review_reason: "low_value",
+		});
+		return;
+	}
+	await internalAdapter.updatePaymentReceipt(receipt.id, {
+		raw: existingRaw,
+		matched_invoice_id: matchedInvoiceId,
+	});
+};
+
+const bookMatchedReceiptDuplicate = async (
+	match: ReceiptMatch,
+	matchedAttempt: PaymentAttemptRecord | null,
+): Promise<ReceiptMatchOutcome> => {
+	const { deps, receipt, owner, requestId, existingRaw, targetIntentId } =
+		match;
+	const { context, adapter, internalAdapter, apiVersion } = deps;
+	const cleanedReceipt = await internalAdapter.updatePaymentReceipt(
+		receipt.id,
+		{ raw: existingRaw },
+	);
+	const booking = await bookDuplicateSuccess(
+		{
+			adapter,
+			internalAdapter,
+			internalQueues: deps.queues ?? context.internalQueues,
+			paymentRegistry: context.paymentRegistry,
+		},
+		{
+			paymentIntentId: targetIntentId,
+			receipt: cleanedReceipt,
+			autoRefund: owner.adapter.describe().refunds === "provider",
+			checkoutRequestId: matchedAttempt?.provider_reference ?? null,
+			attemptId: matchedAttempt?.id ?? null,
+		},
+		{ apiVersion, requestId },
+	);
+	if (booking && context.version && context.options) {
+		await runDuplicateSuccessEffects(context, booking, receipt.account);
+	}
+	return { matched: true, paymentIntentId: targetIntentId };
+};
+
+const intentCaptureAmount = (
+	match: ReceiptMatch,
+	lockedIntent: PaymentIntentResponse,
+) =>
+	quantizeToAmountStep(
+		lockedIntent.amount,
+		providerAmountStep(
+			match.deps.context.paymentRegistry?.router(),
+			match.receipt.provider,
+			lockedIntent.currency,
+		),
+	);
+
+const settlePayerTransferReceipt = async (
+	match: ReceiptMatch,
+	state: ReceiptSettlementState,
+	targetAttempt: PaymentAttemptRecord,
+	lockedIntent: PaymentIntentResponse | null,
+) => {
+	const {
+		deps,
+		receipt,
+		currentTime,
+		existingRaw,
+		settledTransaction,
+		targetIntentId,
+		matchedInvoiceId,
+	} = match;
+	const { adapter, internalAdapter } = deps;
+	const attemptRaw = rawPayloadSchema.parse(targetAttempt.raw);
+	const prevHeldIds = heldReceiptIdsSchema.parse(attemptRaw).held_receipt_ids;
+	if (prevHeldIds.includes(receipt.id)) {
+		state.heldAttempt = targetAttempt;
+		return null;
+	}
+	const incomingBase = /^\d+$/.test(receipt.asset_amount)
+		? BigInt(receipt.asset_amount)
+		: 0n;
+	if (incomingBase <= 0n) {
+		state.invalidIncomingReceipt = true;
+		return null;
+	}
+	const newReceivedBase = targetAttempt.asset_amount_received + incomingBase;
+	const expectedBase = targetAttempt.asset_amount - targetAttempt.asset_offset;
+	if (newReceivedBase < expectedBase) {
+		const updatedAttempt =
+			await internalAdapter.updatePaymentAttemptStatusIfCurrent(
+				targetAttempt.id,
+				[targetAttempt.status],
+				{
+					status: targetAttempt.status,
+					asset_amount_received: newReceivedBase,
+					checked_at: currentTime,
+					raw: {
+						...attemptRaw,
+						held_receipt_ids: [...prevHeldIds, receipt.id],
+					},
+				},
+			);
+		await internalAdapter.updatePaymentReceipt(receipt.id, {
+			status: "HELD",
+			raw: {
+				...existingRaw,
+				held_for_attempt_id: targetAttempt.id,
+				held_for_payment_intent_id: targetIntentId,
+			},
+		});
+		state.heldAttempt = updatedAttempt ?? targetAttempt;
+		return null;
+	}
+
+	const heldRows: PaymentReceiptRecord[] = [];
+	for (const heldId of prevHeldIds) {
+		const heldRow = await internalAdapter.findPaymentReceiptById(heldId);
+		if (!heldRow || heldRow.status !== "HELD") continue;
+		heldRows.push(heldRow);
+	}
+	state.capturedReceipts = [...heldRows, receipt];
+	const captureTargetAmount = lockedIntent
+		? intentCaptureAmount(match, lockedIntent)
+		: state.capturedReceipts.reduce(
+				(sum, item) => sum + Number(item.amount),
+				0,
+			);
+	state.settledAllocations = allocateCaptureAcrossReceipts(
+		state.capturedReceipts,
+		captureTargetAmount,
+	);
+	const allocationByReceiptId = new Map(
+		state.settledAllocations.map((entry) => [entry.receiptId, entry.amount]),
+	);
+	for (const heldRow of heldRows) {
+		await internalAdapter.updatePaymentReceipt(heldRow.id, {
+			payment_intent_id: targetIntentId,
+			matched_invoice_id: matchedInvoiceId,
+			settled_at: currentTime,
+			settled_amount: allocationByReceiptId.get(heldRow.id),
+			status: "SETTLED",
+		});
+	}
+	await internalAdapter.updatePaymentReceipt(receipt.id, {
+		raw: existingRaw,
+		payment_intent_id: targetIntentId,
+		matched_invoice_id: matchedInvoiceId,
+		settled_at: currentTime,
+		settled_amount: allocationByReceiptId.get(receipt.id),
+	});
+	state.matchedAttempt = targetAttempt;
+	await movePaymentAttempt(
+		{ adapter, internalAdapter },
+		targetAttempt,
+		{ type: "SETTLE" },
+		{
+			receipt_id: receipt.id,
+			asset_amount_received: newReceivedBase,
+			checked_at: currentTime,
+			next_check_at: null,
+			raw: settledAttemptRaw(targetAttempt.raw, {
+				receipt: receipt.provider_transaction_id,
+				transaction: settledTransaction,
+			}),
+		},
+	);
+	if (internalAdapter.setPaymentIntentLatestAttempt) {
+		await internalAdapter.setPaymentIntentLatestAttempt(
+			targetIntentId,
+			targetAttempt.id,
+		);
+	}
+	return internalAdapter.updatePaymentIntentStatusIfCurrent(
+		targetIntentId,
+		PAYMENT_SUCCEEDED_SOURCES,
+		{
+			status: PaymentIntentStatus.SUCCEEDED,
+			completed_at: currentTime,
+		},
+	);
+};
+
+const settleSingleReceipt = async (
+	match: ReceiptMatch,
+	state: ReceiptSettlementState,
+	targetAttempt: PaymentAttemptRecord | null,
+	lockedIntent: PaymentIntentResponse | null,
+) => {
+	const {
+		deps,
+		receipt,
+		currentTime,
+		existingRaw,
+		settledTransaction,
+		targetIntentId,
+		matchedInvoiceId,
+	} = match;
+	const { adapter, internalAdapter } = deps;
+	await internalAdapter.updatePaymentReceipt(receipt.id, {
+		raw: existingRaw,
+		payment_intent_id: targetIntentId,
+		matched_invoice_id: matchedInvoiceId,
+		settled_at: currentTime,
+		settled_amount: lockedIntent
+			? intentCaptureAmount(match, lockedIntent)
+			: undefined,
+	});
+	if (
+		targetAttempt &&
+		(isLivePaymentAttempt(targetAttempt) ||
+			isLateSettleableAttempt(targetAttempt))
+	) {
+		state.matchedAttempt = targetAttempt;
+		await movePaymentAttempt(
+			{ adapter, internalAdapter },
+			targetAttempt,
+			isLivePaymentAttempt(targetAttempt)
+				? { type: "SETTLE" }
+				: { type: "SETTLE_LATE" },
+			{
+				receipt_id: receipt.id,
+				checked_at: currentTime,
+				next_check_at: null,
+				raw: settledAttemptRaw(targetAttempt.raw, {
+					receipt: receipt.provider_transaction_id,
+					transaction: settledTransaction,
+				}),
+			},
+		);
+		if (internalAdapter.setPaymentIntentLatestAttempt) {
+			await internalAdapter.setPaymentIntentLatestAttempt(
+				targetIntentId,
+				targetAttempt.id,
+			);
+		}
+	}
+	return internalAdapter.updatePaymentIntentStatusIfCurrent(
+		targetIntentId,
+		PAYMENT_SUCCEEDED_SOURCES,
+		{
+			status: PaymentIntentStatus.SUCCEEDED,
+			completed_at: currentTime,
+		},
+	);
+};
+
+const settleMatchedReceipt = async (
+	match: ReceiptMatch,
+	state: ReceiptSettlementState,
+) => {
+	const { internalAdapter } = match.deps;
+	const { targetIntentId } = match;
+	await internalAdapter.lockPaymentIntent(targetIntentId);
+	const lockedIntent = internalAdapter.findPaymentIntentById
+		? await internalAdapter.findPaymentIntentById(targetIntentId)
+		: null;
+	if (lockedIntent?.status === PaymentIntentStatus.SUCCEEDED) {
+		state.alreadySucceeded = true;
+		return null;
+	}
+	const attempts =
+		await internalAdapter.lockPaymentAttemptsForIntent(targetIntentId);
+	const targetAttempt =
+		(state.matchedAttempt
+			? attempts.find((row) => row.id === state.matchedAttempt?.id)
+			: attempts.find((row) => isLivePaymentAttempt(row))) ?? null;
+	if (
+		targetAttempt &&
+		targetAttempt.flow === "PAYER_TRANSFER" &&
+		isLivePaymentAttempt(targetAttempt)
+	) {
+		return settlePayerTransferReceipt(
+			match,
+			state,
+			targetAttempt,
+			lockedIntent,
+		);
+	}
+	return settleSingleReceipt(match, state, targetAttempt, lockedIntent);
+};
+
+const continueHeldAttempt = async (
+	deps: NeutralJobDependencies,
+	heldAttempt: PaymentAttemptRecord,
+) => {
+	if (deps.queues) {
+		await enqueueAttemptRemainderJob(deps.queues, {
+			attempt_id: heldAttempt.id,
+			network: heldAttempt.network,
+		});
+		return;
+	}
+	await handleAttemptRemainder(
+		{
+			attempt_id: heldAttempt.id,
+			network: heldAttempt.network,
+		},
+		deps,
+	);
+};
+
+const runReceiptSettlementEffects = async (
+	match: ReceiptMatch,
+	state: ReceiptSettlementState,
+	paymentIntent: PaymentIntentResponse,
+) => {
+	const { deps, receipt, owner, requestId } = match;
+	const { context, adapter, internalAdapter, apiVersion } = deps;
+	const check = foldSettleChecks([{ source: "lookup", outcome: "confirmed" }]);
+	assertConfirmedSettleCheck(check);
+	const step = providerAmountStep(
+		context.paymentRegistry?.router(),
+		receipt.provider,
+		paymentIntent.currency,
+	);
+	const clearingAmount = quantizeToAmountStep(paymentIntent.amount, step);
+	const receiptAllocations =
+		state.settledAllocations.length > 0
+			? state.settledAllocations
+			: allocateCaptureAcrossReceipts(state.capturedReceipts, clearingAmount);
+	await settleReceipt(context, {
+		check,
+		paymentIntent,
+		captured: true,
+		requestId,
+		receiptId: receipt.id,
+		attemptId: state.matchedAttempt?.id ?? null,
+		receiptAllocations,
+	});
+	await settleCheckoutForCheckoutIntent(
+		context,
+		internalAdapter,
+		adapter,
+		paymentIntent,
+		{
+			apiVersion,
+			requestId,
+			providerAccountId: receipt.account,
+			provider: receipt.provider,
+			refundMode: owner.adapter.describe().refunds,
+		},
+	);
+	const queues = deps.queues ?? context.internalQueues;
+	if (owner.network.flow === "PAYER_TRANSFER" && queues) {
+		await scheduleReceiptRecheckJob(
+			queues,
+			{ receipt_id: receipt.id, network: receipt.network },
+			RECEIPT_RECHECK_AFTER_MS,
+		);
+	}
+};
+
 const matchAndSettleVerifiedReceipt = async (
 	deps: NeutralJobDependencies,
 	receipt: PaymentReceiptRecord,
@@ -136,158 +633,61 @@ const matchAndSettleVerifiedReceipt = async (
 	requestId: string,
 	transaction?: string | null,
 	matchKeys?: readonly string[],
-): Promise<{ matched: boolean; paymentIntentId: string | null }> => {
+): Promise<ReceiptMatchOutcome> => {
 	const { context, adapter, internalAdapter, apiVersion } = deps;
-	if (
-		owner.network.flow === "PAYER_TRANSFER" &&
-		receipt.status !== "SETTLED" &&
-		!onTestClock() &&
-		internalAdapter.findProviderNetworkHealth
-	) {
-		const health = await internalAdapter.findProviderNetworkHealth(
-			receipt.provider,
-			receipt.network,
-		);
-		if (health?.status === "unhealthy" && health.hold_settlement === true) {
-			await internalAdapter.reviewPaymentReceipt(
-				receipt.id,
-				SETTLEMENT_HELD_REVIEW_REASON,
-			);
-			return { matched: false, paymentIntentId: null };
-		}
+	if (await holdSettlementOnUnhealthyNetwork(internalAdapter, receipt, owner)) {
+		return { matched: false, paymentIntentId: null };
 	}
 	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw) };
 	delete existingRaw.verification;
 	const settledTransaction =
 		transaction?.trim() || extractTransactionId(receipt.raw);
-	const asset = assetForNetwork(owner.network, receipt.asset_id);
 
 	let targetIntentId: string | null = receipt.payment_intent_id;
 	let matchedAttempt: PaymentAttemptRecord | null = null;
 	let matchedInvoiceId: string | null = receipt.matched_invoice_id;
-
-	if (!targetIntentId && internalAdapter.findHeldPaymentAttemptMatchKey) {
-		const candidateKeys = [
-			...new Set(
-				[
-					...(matchKeys ?? []),
-					...rawMatchKeysSchema.parse(receipt.raw).match_keys,
-					receipt.payment_reference,
-				].filter((key) => key.trim() !== ""),
-			),
-		];
-		for (const key of candidateKeys) {
-			const heldKey = await internalAdapter.findHeldPaymentAttemptMatchKey(
-				receipt.provider,
-				receipt.network,
-				key,
-			);
-			if (!heldKey) continue;
-			const candidateAttempt = await internalAdapter.findPaymentAttempt(
-				heldKey.attempt_id,
-			);
-			if (
-				candidateAttempt &&
-				(!isAuthorizationMatchKey(key) ||
-					receipt.asset_amount === candidateAttempt.asset_amount.toString()) &&
-				(isLivePaymentAttempt(candidateAttempt) ||
-					isLateSettleableAttempt(candidateAttempt) ||
-					isSettledPaymentAttempt(candidateAttempt))
-			) {
-				matchedAttempt = candidateAttempt;
-				targetIntentId = candidateAttempt.payment_intent_id;
-				break;
-			}
-		}
-	}
-
-	if (!targetIntentId && internalAdapter.findPaymentIntentById) {
-		const byRef = await internalAdapter
-			.findPaymentIntentById(receipt.payment_reference)
-			.catch(() => null);
-		if (
-			byRef &&
-			(PAYMENT_SUCCEEDED_SOURCES.includes(byRef.status) ||
-				byRef.status === PaymentIntentStatus.SUCCEEDED)
-		) {
-			targetIntentId = byRef.id;
-		}
-	}
-
-	if (
-		!targetIntentId &&
-		!matchedInvoiceId &&
-		internalAdapter.findInvoiceByNumber
-	) {
-		const invoice = await internalAdapter
-			.findInvoiceByNumber(receipt.payment_reference)
-			.catch(() => null);
-		if (invoice) {
-			matchedInvoiceId = invoice.id;
-			if (internalAdapter.findPaymentIntentsByInvoice) {
-				const intents = await internalAdapter.findPaymentIntentsByInvoice(
-					invoice.id,
-				);
-				const liveIntent = intents.find((candidate) =>
-					PAYMENT_SUCCEEDED_SOURCES.includes(candidate.status),
-				);
-				if (liveIntent) {
-					targetIntentId = liveIntent.id;
-				}
-			}
-		}
-	}
-
 	if (!targetIntentId) {
-		const receiptBaseUnits = /^\d+$/.test(receipt.asset_amount)
-			? BigInt(receipt.asset_amount)
-			: null;
-		const isLowValue =
-			receipt.review_reason === "low_value" ||
-			(owner.network.flow === "PAYER_TRANSFER" &&
-				asset !== null &&
-				receiptBaseUnits !== null &&
-				receiptBaseUnits < asset.min);
-		if (isLowValue) {
-			await internalAdapter.updatePaymentReceipt(receipt.id, {
-				raw: existingRaw,
-				status: "IGNORED",
-				review_reason: "low_value",
-			});
-			return { matched: false, paymentIntentId: null };
+		matchedAttempt = await findAttemptByMatchKey(
+			internalAdapter,
+			receipt,
+			matchKeys,
+		);
+		targetIntentId = matchedAttempt?.payment_intent_id ?? null;
+	}
+	if (!targetIntentId) {
+		targetIntentId = await findSucceedableIntentByReference(
+			internalAdapter,
+			receipt,
+		);
+	}
+	if (!targetIntentId && !matchedInvoiceId) {
+		const invoiceMatch = await findInvoiceByReference(internalAdapter, receipt);
+		if (invoiceMatch) {
+			matchedInvoiceId = invoiceMatch.invoiceId;
+			targetIntentId = invoiceMatch.paymentIntentId;
 		}
-		await internalAdapter.updatePaymentReceipt(receipt.id, {
-			raw: existingRaw,
-			matched_invoice_id: matchedInvoiceId,
-		});
+	}
+	if (!targetIntentId) {
+		await parkUnmatchedReceipt(
+			internalAdapter,
+			receipt,
+			owner,
+			existingRaw,
+			matchedInvoiceId,
+		);
 		return { matched: false, paymentIntentId: null };
 	}
 
-	const bookMatchedDuplicate = async () => {
-		const cleanedReceipt = await internalAdapter.updatePaymentReceipt(
-			receipt.id,
-			{ raw: existingRaw },
-		);
-		const booking = await bookDuplicateSuccess(
-			{
-				adapter,
-				internalAdapter,
-				internalQueues: deps.queues ?? context.internalQueues,
-				paymentRegistry: context.paymentRegistry,
-			},
-			{
-				paymentIntentId: targetIntentId,
-				receipt: cleanedReceipt,
-				autoRefund: owner.adapter.describe().refunds === "provider",
-				checkoutRequestId: matchedAttempt?.provider_reference ?? null,
-				attemptId: matchedAttempt?.id ?? null,
-			},
-			{ apiVersion, requestId },
-		);
-		if (booking && context.version && context.options) {
-			await runDuplicateSuccessEffects(context, booking, receipt.account);
-		}
-		return { matched: true, paymentIntentId: targetIntentId };
+	const match: ReceiptMatch = {
+		deps,
+		receipt,
+		owner,
+		currentTime,
+		requestId,
+		existingRaw,
+		settledTransaction,
+		targetIntentId,
+		matchedInvoiceId,
 	};
 
 	const existingTarget = internalAdapter.findPaymentIntentById
@@ -315,214 +715,20 @@ const matchAndSettleVerifiedReceipt = async (
 			}
 			return { matched: true, paymentIntentId: targetIntentId };
 		}
-		return bookMatchedDuplicate();
+		return bookMatchedReceiptDuplicate(match, matchedAttempt);
 	}
 
-	let alreadySucceeded = false;
-	let invalidIncomingReceipt = false;
-	let heldAttempt: PaymentAttemptRecord | null = null;
-	let capturedReceipts: Pick<PaymentReceiptRecord, "id" | "amount">[] = [
-		receipt,
-	];
-	let settledAllocations: { receiptId: string; amount: number }[] = [];
+	const state: ReceiptSettlementState = {
+		matchedAttempt,
+		alreadySucceeded: false,
+		invalidIncomingReceipt: false,
+		heldAttempt: null,
+		capturedReceipts: [receipt],
+		settledAllocations: [],
+	};
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
-		execute: async () => {
-			await internalAdapter.lockPaymentIntent(targetIntentId);
-			const lockedIntent = internalAdapter.findPaymentIntentById
-				? await internalAdapter.findPaymentIntentById(targetIntentId)
-				: null;
-			if (lockedIntent?.status === PaymentIntentStatus.SUCCEEDED) {
-				alreadySucceeded = true;
-				return null;
-			}
-			const attempts =
-				await internalAdapter.lockPaymentAttemptsForIntent(targetIntentId);
-			const targetAttempt =
-				(matchedAttempt
-					? attempts.find((row) => row.id === matchedAttempt?.id)
-					: attempts.find((row) => isLivePaymentAttempt(row))) ?? null;
-
-			if (
-				targetAttempt &&
-				targetAttempt.flow === "PAYER_TRANSFER" &&
-				isLivePaymentAttempt(targetAttempt)
-			) {
-				const attemptRaw = rawPayloadSchema.parse(targetAttempt.raw);
-				const prevHeldIds =
-					heldReceiptIdsSchema.parse(attemptRaw).held_receipt_ids;
-				if (prevHeldIds.includes(receipt.id)) {
-					heldAttempt = targetAttempt;
-					return null;
-				}
-				const incomingBase = /^\d+$/.test(receipt.asset_amount)
-					? BigInt(receipt.asset_amount)
-					: 0n;
-				if (incomingBase <= 0n) {
-					invalidIncomingReceipt = true;
-					return null;
-				}
-				const newReceivedBase =
-					targetAttempt.asset_amount_received + incomingBase;
-				const expectedBase =
-					targetAttempt.asset_amount - targetAttempt.asset_offset;
-				if (newReceivedBase < expectedBase) {
-					const updatedAttempt =
-						await internalAdapter.updatePaymentAttemptStatusIfCurrent(
-							targetAttempt.id,
-							[targetAttempt.status],
-							{
-								status: targetAttempt.status,
-								asset_amount_received: newReceivedBase,
-								checked_at: currentTime,
-								raw: {
-									...attemptRaw,
-									held_receipt_ids: [...prevHeldIds, receipt.id],
-								},
-							},
-						);
-					await internalAdapter.updatePaymentReceipt(receipt.id, {
-						status: "HELD",
-						raw: {
-							...existingRaw,
-							held_for_attempt_id: targetAttempt.id,
-							held_for_payment_intent_id: targetIntentId,
-						},
-					});
-					heldAttempt = updatedAttempt ?? targetAttempt;
-					return null;
-				}
-
-				const heldRows: PaymentReceiptRecord[] = [];
-				for (const heldId of prevHeldIds) {
-					const heldRow = await internalAdapter.findPaymentReceiptById(heldId);
-					if (!heldRow || heldRow.status !== "HELD") continue;
-					heldRows.push(heldRow);
-				}
-				capturedReceipts = [...heldRows, receipt];
-				const captureTargetAmount = lockedIntent
-					? quantizeToAmountStep(
-							lockedIntent.amount,
-							providerAmountStep(
-								context.paymentRegistry?.router(),
-								receipt.provider,
-								lockedIntent.currency,
-							),
-						)
-					: capturedReceipts.reduce(
-							(sum, item) => sum + Number(item.amount),
-							0,
-						);
-				settledAllocations = allocateCaptureAcrossReceipts(
-					capturedReceipts,
-					captureTargetAmount,
-				);
-				const allocationByReceiptId = new Map(
-					settledAllocations.map((entry) => [entry.receiptId, entry.amount]),
-				);
-				for (const heldRow of heldRows) {
-					await internalAdapter.updatePaymentReceipt(heldRow.id, {
-						payment_intent_id: targetIntentId,
-						matched_invoice_id: matchedInvoiceId,
-						settled_at: currentTime,
-						settled_amount: allocationByReceiptId.get(heldRow.id),
-						status: "SETTLED",
-					});
-				}
-				await internalAdapter.updatePaymentReceipt(receipt.id, {
-					raw: existingRaw,
-					payment_intent_id: targetIntentId,
-					matched_invoice_id: matchedInvoiceId,
-					settled_at: currentTime,
-					settled_amount: allocationByReceiptId.get(receipt.id),
-				});
-				matchedAttempt = targetAttempt;
-				await movePaymentAttempt(
-					{ adapter, internalAdapter },
-					targetAttempt,
-					{ type: "SETTLE" },
-					{
-						receipt_id: receipt.id,
-						asset_amount_received: newReceivedBase,
-						checked_at: currentTime,
-						next_check_at: null,
-						raw: settledAttemptRaw(targetAttempt.raw, {
-							receipt: receipt.provider_transaction_id,
-							transaction: settledTransaction,
-						}),
-					},
-				);
-				if (internalAdapter.setPaymentIntentLatestAttempt) {
-					await internalAdapter.setPaymentIntentLatestAttempt(
-						targetIntentId,
-						targetAttempt.id,
-					);
-				}
-				return internalAdapter.updatePaymentIntentStatusIfCurrent(
-					targetIntentId,
-					PAYMENT_SUCCEEDED_SOURCES,
-					{
-						status: PaymentIntentStatus.SUCCEEDED,
-						completed_at: currentTime,
-					},
-				);
-			}
-
-			const singleSettledAmount = lockedIntent
-				? quantizeToAmountStep(
-						lockedIntent.amount,
-						providerAmountStep(
-							context.paymentRegistry?.router(),
-							receipt.provider,
-							lockedIntent.currency,
-						),
-					)
-				: undefined;
-			await internalAdapter.updatePaymentReceipt(receipt.id, {
-				raw: existingRaw,
-				payment_intent_id: targetIntentId,
-				matched_invoice_id: matchedInvoiceId,
-				settled_at: currentTime,
-				settled_amount: singleSettledAmount,
-			});
-			if (
-				targetAttempt &&
-				(isLivePaymentAttempt(targetAttempt) ||
-					isLateSettleableAttempt(targetAttempt))
-			) {
-				matchedAttempt = targetAttempt;
-				await movePaymentAttempt(
-					{ adapter, internalAdapter },
-					targetAttempt,
-					isLivePaymentAttempt(targetAttempt)
-						? { type: "SETTLE" }
-						: { type: "SETTLE_LATE" },
-					{
-						receipt_id: receipt.id,
-						checked_at: currentTime,
-						next_check_at: null,
-						raw: settledAttemptRaw(targetAttempt.raw, {
-							receipt: receipt.provider_transaction_id,
-							transaction: settledTransaction,
-						}),
-					},
-				);
-				if (internalAdapter.setPaymentIntentLatestAttempt) {
-					await internalAdapter.setPaymentIntentLatestAttempt(
-						targetIntentId,
-						targetAttempt.id,
-					);
-				}
-			}
-			return internalAdapter.updatePaymentIntentStatusIfCurrent(
-				targetIntentId,
-				PAYMENT_SUCCEEDED_SOURCES,
-				{
-					status: PaymentIntentStatus.SUCCEEDED,
-					completed_at: currentTime,
-				},
-			);
-		},
+		execute: () => settleMatchedReceipt(match, state),
 		event: (paymentIntent) =>
 			paymentIntent
 				? {
@@ -540,83 +746,22 @@ const matchAndSettleVerifiedReceipt = async (
 				: null,
 	});
 
-	if (invalidIncomingReceipt) {
+	if (state.invalidIncomingReceipt) {
 		if (internalAdapter.reviewPaymentReceipt) {
 			await internalAdapter.reviewPaymentReceipt(receipt.id, "unverified");
 		}
 		return { matched: false, paymentIntentId: null };
 	}
-
-	if (heldAttempt) {
-		const remainderTarget: PaymentAttemptRecord = heldAttempt;
-		if (deps.queues) {
-			await enqueueAttemptRemainderJob(deps.queues, {
-				attempt_id: remainderTarget.id,
-				network: remainderTarget.network,
-			});
-		} else {
-			await handleAttemptRemainder(
-				{
-					attempt_id: remainderTarget.id,
-					network: remainderTarget.network,
-				},
-				deps,
-			);
-		}
+	if (state.heldAttempt) {
+		await continueHeldAttempt(deps, state.heldAttempt);
 		return { matched: true, paymentIntentId: targetIntentId };
 	}
-
-	if (alreadySucceeded) {
-		return bookMatchedDuplicate();
+	if (state.alreadySucceeded) {
+		return bookMatchedReceiptDuplicate(match, state.matchedAttempt);
 	}
-
 	if (change.result && context.version && context.options) {
-		const check = foldSettleChecks([
-			{ source: "lookup", outcome: "confirmed" },
-		]);
-		assertConfirmedSettleCheck(check);
-		const step = providerAmountStep(
-			context.paymentRegistry?.router(),
-			receipt.provider,
-			change.result.currency,
-		);
-		const clearingAmount = quantizeToAmountStep(change.result.amount, step);
-		const receiptAllocations =
-			settledAllocations.length > 0
-				? settledAllocations
-				: allocateCaptureAcrossReceipts(capturedReceipts, clearingAmount);
-		await settleReceipt(context, {
-			check,
-			paymentIntent: change.result,
-			captured: true,
-			requestId,
-			receiptId: receipt.id,
-			attemptId: matchedAttempt?.id ?? null,
-			receiptAllocations,
-		});
-		await settleCheckoutForCheckoutIntent(
-			context,
-			internalAdapter,
-			adapter,
-			change.result,
-			{
-				apiVersion,
-				requestId,
-				providerAccountId: receipt.account,
-				provider: receipt.provider,
-				refundMode: owner.adapter.describe().refunds,
-			},
-		);
-		const queues = deps.queues ?? context.internalQueues;
-		if (owner.network.flow === "PAYER_TRANSFER" && queues) {
-			await scheduleReceiptRecheckJob(
-				queues,
-				{ receipt_id: receipt.id, network: receipt.network },
-				RECEIPT_RECHECK_AFTER_MS,
-			);
-		}
+		await runReceiptSettlementEffects(match, state, change.result);
 	}
-
 	return { matched: true, paymentIntentId: targetIntentId };
 };
 
