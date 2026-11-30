@@ -48,10 +48,8 @@ import {
 	EVM_NETWORKS,
 	type ViemModule,
 } from "@/core/providers/stablecoins";
-import {
-	handleAttemptExpire,
-	handleReceiptVerify,
-} from "@/core/queue/workers/neutral-payment-jobs";
+import { handleAttemptExpire } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleReceiptVerify } from "@/core/queue/workers/neutral-receipts";
 import { sweepLapsedX402Payments } from "@/core/queue/workers/x402-lapsed-sweep";
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
