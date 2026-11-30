@@ -2593,6 +2593,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	listPaymentAttemptsForIntent(
 		payment_intent_id: string,
 	): Promise<PaymentAttemptRecord[]>;
+	listPaymentAttemptsForIntents(
+		payment_intent_ids: readonly string[],
+	): Promise<Map<string, PaymentAttemptRecord[]>>;
 	lockPaymentAttemptsForIntent(
 		payment_intent_id: string,
 	): Promise<PaymentAttemptRecord[]>;

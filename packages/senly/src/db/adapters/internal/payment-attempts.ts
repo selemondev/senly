@@ -32,6 +32,7 @@ type PaymentAttemptsMethodKeys =
 	| "findDueLivePaymentAttempts"
 	| "findPaymentAttemptByProviderReference"
 	| "listPaymentAttemptsForIntent"
+	| "listPaymentAttemptsForIntents"
 	| "lockPaymentAttemptsForIntent"
 	| "findLatestPaymentAttempts"
 	| "updatePaymentAttemptStatusIfCurrent"
@@ -340,6 +341,36 @@ export const createPaymentAttemptsMethods = (
 				{ field: "payment_intent_id", value: paymentIntentId },
 			]);
 			return rows.map(paymentAttemptRecord).sort(byCreation);
+		},
+
+		listPaymentAttemptsForIntents: async (paymentIntentIds) => {
+			const uniqueIds = [
+				...new Set(
+					paymentIntentIds.map((id) => addPrefix("payment_intents", id)),
+				),
+			];
+			const byIntent = new Map<string, PaymentAttemptRecord[]>(
+				uniqueIds.map((id) => [id, []]),
+			);
+			for (
+				let offset = 0;
+				offset < uniqueIds.length;
+				offset += ATTEMPT_LOOKUP_CHUNK
+			) {
+				const rows = await findAll("payment_attempts", [
+					{
+						field: "payment_intent_id",
+						value: uniqueIds.slice(offset, offset + ATTEMPT_LOOKUP_CHUNK),
+						operator: "in",
+					},
+				]);
+				for (const row of rows) {
+					const attempt = paymentAttemptRecord(row);
+					byIntent.get(attempt.payment_intent_id)?.push(attempt);
+				}
+			}
+			for (const attempts of byIntent.values()) attempts.sort(byCreation);
+			return byIntent;
 		},
 
 		lockPaymentAttemptsForIntent: async (paymentIntentId) => {
