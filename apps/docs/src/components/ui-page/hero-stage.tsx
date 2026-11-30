@@ -219,7 +219,7 @@ export function HeroStage() {
 				role="tablist"
 				aria-label="Billing screens"
 				onKeyDown={onKeyDown}
-				className="hero-stage__ring relative z-30 -mb-6 grid w-[min(100%-2rem,54rem)] grid-cols-5 gap-0.5 rounded-[14px] bg-fd-card p-1 max-sm:p-[4px]"
+				className="hero-stage__ring relative z-30 -mb-6 grid w-[min(100%-2rem,54rem)] grid-cols-5 gap-0.5 rounded-[14px] bg-fd-card p-1"
 			>
 				{SCREENS.map((screen, index) => {
 					const selected = index === current;
@@ -237,7 +237,7 @@ export function HeroStage() {
 							tabIndex={selected ? 0 : -1}
 							onClick={() => select(index)}
 							className={cn(
-								"group relative isolate inline-flex h-10 min-w-0 items-center justify-center gap-2 rounded-[10px] px-1 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none sm:px-3 sm:text-sm",
+								"group relative isolate inline-flex h-10 min-w-0 items-center justify-center gap-2 rounded-[10px] px-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand motion-reduce:transition-none sm:px-3 sm:text-sm",
 								selected
 									? "text-fd-foreground"
 									: "text-fd-muted-foreground hover:text-fd-foreground",
@@ -251,7 +251,7 @@ export function HeroStage() {
 									transition={
 										reduced
 											? { duration: 0 }
-											: { type: "spring", bounce: 0.12, duration: 0.45 }
+											: { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
 									}
 								/>
 							) : null}
@@ -379,7 +379,7 @@ function Frame({
 				aria-labelledby={labelledBy}
 				tabIndex={open ? 0 : -1}
 				className={cn(
-					"min-h-0 rounded-[11px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
+					"min-h-0 rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
 					!fits && "scrollbar-subtle h-full overflow-y-auto overscroll-contain",
 					cell === null && "w-full",
 				)}
