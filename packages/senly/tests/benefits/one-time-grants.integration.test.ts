@@ -21,7 +21,7 @@ import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
-import { handleRefundResult } from "@/core/queue/workers/worker";
+import { handleRefundResult } from "@/core/queue/workers/refunds";
 import { meterCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";

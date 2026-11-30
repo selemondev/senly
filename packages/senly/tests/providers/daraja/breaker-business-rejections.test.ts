@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
-import { callDarajaThroughBreaker } from "@/core/queue/workers/worker";
+import { callDarajaThroughBreaker } from "@/core/queue/workers/provider-calls";
 import type { $fetch } from "@/core/utils/fetch";
 import {
 	createDarajaBreakers,

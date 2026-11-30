@@ -21,8 +21,8 @@ import {
 	type PaymentErrorRegistry,
 	providerResultError,
 } from "@/core/payments/provider-errors";
+import { storedProviderPayload } from "@/core/queue/workers/provider-calls";
 import { runOnRowClock } from "@/core/queue/workers/shared";
-import { storedProviderPayload } from "@/core/queue/workers/worker";
 import type { EventResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,

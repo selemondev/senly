@@ -10,10 +10,8 @@ import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownResolution,
 } from "@/core/providers/daraja/initiation-outcome";
-import {
-	handlePaymentInitiation,
-	handleRefundInitiation,
-} from "@/core/queue/workers/worker";
+import { handleRefundInitiation } from "@/core/queue/workers/refunds";
+import { handlePaymentInitiation } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
 import type { $fetch } from "@/core/utils/fetch";
