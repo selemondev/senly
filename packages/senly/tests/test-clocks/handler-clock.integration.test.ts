@@ -11,10 +11,8 @@ import {
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import {
-	handleInvoiceFinalize,
-	handleSubscriptionRenewal,
-} from "@/core/queue/workers/worker";
+import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
+import { handleInvoiceFinalize } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {

@@ -35,10 +35,10 @@ import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { loadBullmq } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleAttemptCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import {
 	handleInvoiceAutoCharge,
 	handlePaymentCallbackDurable,
-	handleSubscriptionDunning,
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
