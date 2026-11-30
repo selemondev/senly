@@ -89,6 +89,8 @@ export const creditNoteSchema: any = pgTable(
 		uniqueIndex("credit_notes_number_idx").on(table.number),
 		index("credit_notes_invoice_idx").on(table.invoiceId, table.createdAt),
 		index("credit_notes_customer_idx").on(table.customerId, table.createdAt),
+		index("credit_notes_created_at_idx").on(table.createdAt),
+		index("credit_notes_voided_at_idx").on(table.voidedAt),
 		uniqueIndex("credit_notes_refund_idx")
 			.on(table.refundId)
 			.where(sql.raw('"refund_id" IS NOT NULL')),

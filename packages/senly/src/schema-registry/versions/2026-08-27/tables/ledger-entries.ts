@@ -72,6 +72,9 @@ export const ledgerEntrySchema = defineTable(
 			table.sourceType,
 			table.sourceId,
 		),
+		ledgerEntriesCurrencyCreatedIdxIndex: index(
+			"ledger_entries_currency_created_idx",
+		).on(table.currency, table.createdAt),
 		ledgerEntriesSourceClearingIdxUnique: unique(
 			"ledger_entries_source_clearing_idx",
 		)
