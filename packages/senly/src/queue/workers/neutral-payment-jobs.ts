@@ -8,7 +8,6 @@ import {
 	transitionProviderRequest,
 	x402PaymentLifecycle,
 } from "@senly/machines";
-import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import {
 	AuditAction,
 	AuditActor,
@@ -139,14 +138,7 @@ import {
 	scheduleReceiptRecheckJob,
 } from "../queues/jobs";
 import { type LatePromptCheck } from "./payments";
-
-const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
-	type: "ATTEMPT_FAILED",
-});
-
-export const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
-	type: "PAYMENT_SUCCEEDED",
-});
+import { ATTEMPT_FAILED_SOURCES, PAYMENT_SUCCEEDED_SOURCES } from "./shared";
 
 export const isLateSettleableAttempt = (
 	attempt: Pick<PaymentAttemptRecord, "status">,

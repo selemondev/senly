@@ -1,3 +1,5 @@
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
 	AuditAction,
 	AuditActor,
@@ -34,6 +36,16 @@ export const MARK_UNPAID = { type: "MARK_UNPAID" } as const;
 export const DUNNING_EXHAUSTED_FAILABLE_STATUSES: PaymentIntentStatus[] = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 ];
+
+export const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_SUCCEEDED",
+});
+export const ATTEMPT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "ATTEMPT_FAILED",
+});
+export const REFUND_FAILED_SOURCES = refundLifecycle.sources({
+	type: "REFUND_FAILED",
+});
 
 export const runWorkerPostCommitEffects = async <TTaskResult>(
 	context: PaymentContext,
