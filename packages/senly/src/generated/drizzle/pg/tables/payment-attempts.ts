@@ -76,6 +76,7 @@ export const paymentAttemptSchema: any = pgTable(
 		raw: jsonb("raw"),
 		receiptId: uuid("receipt_id"),
 		hintReference: varchar("hint_reference", { length: 255 }),
+		hintKey: varchar("hint_key", { length: 255 }),
 		hintCheckedAt: timestamp("hint_checked_at", {
 			precision: 6,
 			withTimezone: true,
@@ -155,6 +156,11 @@ export const paymentAttemptSchema: any = pgTable(
 			table.payerIdentifier,
 			table.payerType,
 			table.createdAt,
+		),
+		index("payment_attempt_hint_key_idx").on(
+			table.provider,
+			table.network,
+			table.hintKey,
 		),
 		uniqueIndex("payment_attempt_provider_reference_idx")
 			.on(table.provider, table.providerReference)

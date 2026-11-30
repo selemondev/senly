@@ -14,6 +14,7 @@ import {
 	attemptWindowAt,
 	promptWindowMs,
 } from "@/core/payments/attempts/windows";
+import { receiptHintKey } from "@/core/payments/receipt-hint-key";
 import type {
 	InternalAdapter,
 	PaymentAttemptFlow,
@@ -274,6 +275,7 @@ export const createPaymentAttemptsMethods = (
 							asset_amount: asset_amount.toString(),
 							asset_offset: asset_offset?.toString(),
 							asset_amount_received: asset_amount_received?.toString(),
+							hint_key: receiptHintKey(rest.hint_reference ?? null),
 							...stamps,
 						}),
 					);
@@ -420,13 +422,15 @@ export const createPaymentAttemptsMethods = (
 							: null,
 				);
 				const { asset_amount_received, ...restData } = data;
-				const dbPatch =
-					asset_amount_received !== undefined
-						? {
-								...restData,
-								asset_amount_received: asset_amount_received.toString(),
-							}
-						: restData;
+				const dbPatch = {
+					...restData,
+					...(asset_amount_received !== undefined && {
+						asset_amount_received: asset_amount_received.toString(),
+					}),
+					...(data.hint_reference !== undefined && {
+						hint_key: receiptHintKey(data.hint_reference),
+					}),
+				};
 				const row = await update(
 					"payment_attempts",
 					[
