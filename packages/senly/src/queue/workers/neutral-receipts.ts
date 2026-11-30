@@ -76,7 +76,6 @@ import {
 } from "../queues/jobs";
 import {
 	type NeutralJobDependencies,
-	PAYMENT_SUCCEEDED_SOURCES,
 	assetForNetwork,
 	compactTimestamp,
 	delayUnresolvableNetwork,
@@ -93,6 +92,7 @@ import {
 	runWithOptionalRowClock,
 	settledAttemptRaw,
 } from "./neutral-payment-jobs";
+import { PAYMENT_SUCCEEDED_SOURCES } from "./shared";
 
 const rawMatchKeysSchema = z
 	.looseObject({

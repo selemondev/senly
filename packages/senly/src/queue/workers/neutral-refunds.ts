@@ -2,7 +2,6 @@ import {
 	ProviderRequestStatus,
 	transitionProviderRequest,
 } from "@senly/machines";
-import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import { EventsEnum, money, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -57,10 +56,7 @@ import {
 	transitionSendState,
 } from "./neutral-payment-jobs";
 import { applyRefundCheckOutcome } from "./refunds";
-
-const REFUND_FAILED_SOURCES = refundLifecycle.sources({
-	type: "REFUND_FAILED",
-});
+import { REFUND_FAILED_SOURCES } from "./shared";
 
 const TERMINAL_REFUND_STATUSES: ReadonlySet<RefundStatus> = new Set([
 	RefundStatus.SUCCEEDED,
