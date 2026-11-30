@@ -441,6 +441,15 @@ export const findSuggestedMatches = async (
 			value: [...LIVE_ATTEMPT_STATUSES, ...RELEASED_ATTEMPT_STATUSES],
 			operator: "in",
 		},
+		{
+			field: "status",
+			value: [...LIVE_ATTEMPT_STATUSES],
+			operator: "in",
+			connector: "OR",
+		},
+		{ field: "expires_at", value: cutoff, operator: "gte", connector: "OR" },
+		{ field: "updated_at", value: cutoff, operator: "gte", connector: "OR" },
+		{ field: "created_at", value: cutoff, operator: "gte", connector: "OR" },
 	]);
 	if (attempts.length === 0) return { late: [], short: [] };
 	const intents = await loadIntentsMap(adapter, attempts);
