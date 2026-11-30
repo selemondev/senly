@@ -32,11 +32,6 @@ export default async function SchemaPage() {
 					label="PostgreSQL and MySQL"
 					title="Two databases"
 					lede="One schema file generates the tables, enums and triggers for PostgreSQL and MySQL."
-					points={[
-						"Creates native enums on PostgreSQL and MySQL.",
-						"Locks immutable tables and frozen rows on both databases.",
-						"Rejects tables that would behave differently on each database.",
-					]}
 					media={media.databases}
 					link={{
 						label: "Edit a schema in the playground",
@@ -49,11 +44,6 @@ export default async function SchemaPage() {
 				label="Migrate"
 				title="Safe migrations"
 				lede="The migrate command shows every planned statement and refuses changes that lose data."
-				points={[
-					"Refuses dropped columns and lossy type changes.",
-					"Applies those changes only with ‑‑accept‑data‑loss.",
-					"Refuses a new required column that has no default.",
-				]}
 				media={media.migrations}
 				link={{
 					label: "Read the migrate reference",
@@ -67,11 +57,6 @@ export default async function SchemaPage() {
 					label="Existing databases"
 					title="Live database diff"
 					lede="Migrate reads the tables, columns, indexes and enums of an existing database and plans only the difference."
-					points={[
-						"Works with pg, mysql2 and Kysely.",
-						"Reports when the database already matches the schema.",
-						"Writes the same plan to a SQL file with generate.",
-					]}
 					media={media.liveDiff}
 					link={{
 						label: "Read the generate reference",
@@ -84,11 +69,6 @@ export default async function SchemaPage() {
 				label="Plugins"
 				title="Plugin tables"
 				lede="A plugin adds its own tables to a schema and extends existing tables with columns and constraints."
-				points={[
-					"Adds tables with their keys, indexes and foreign keys.",
-					"Orders plugins by their declared dependencies.",
-					"Rejects duplicate plugin names and dependency cycles.",
-				]}
 				media={media.plugins}
 				reverse
 			/>
@@ -98,11 +78,6 @@ export default async function SchemaPage() {
 					label="TypeScript"
 					title="Row types"
 					lede="Every table infers a select row type and an insert row type from its columns."
-					points={[
-						"Maps each column to its TypeScript type, null included.",
-						"Lets inserts omit nullable, defaulted and generated columns.",
-						"Types enums as their values and JSON as its declared shape.",
-					]}
 					media={media.typedQueries}
 				/>
 			</Band>
