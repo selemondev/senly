@@ -30,7 +30,7 @@ import {
 	findEvmNetworkById,
 } from "@/core/providers/stablecoins";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleRefundCheck } from "@/core/queue/workers/neutral-payment-jobs";
+import { handleRefundCheck } from "@/core/queue/workers/neutral-refunds";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
