@@ -20,7 +20,6 @@ export interface ShowcaseItem {
 	id: string;
 	label: string;
 	description: string;
-	items: readonly string[];
 	alt?: string;
 	ms?: number;
 }
@@ -71,19 +70,6 @@ function PanelBody({ item, hidden }: { item: ShowcaseItem; hidden: boolean }) {
 			<p className="text-[13px] text-pretty text-fd-muted-foreground">
 				{item.description}
 			</p>
-			<ul className="mt-3 font-mono text-xs">
-				{item.items.map((entry, entryIndex) => (
-					<li
-						key={entry}
-						className={cn(
-							"py-1.5",
-							entryIndex === 0 ? "text-brand-text" : "text-fd-foreground",
-						)}
-					>
-						{entry}
-					</li>
-				))}
-			</ul>
 		</div>
 	);
 }
