@@ -25,6 +25,8 @@ import type {
 } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 
+import { type ListOrder, matchAny } from "./pagination";
+
 type WebhookDeliveriesMethodKeys =
 	| "createWebhookDelivery"
 	| "findWebhookDeliveryById"
@@ -111,9 +113,10 @@ export const createWebhookDeliveriesMethods = (
 				| {
 						endpoint_id?: string;
 						event_id?: string;
-						status?: WebHookStatus;
+						status?: WebHookStatus | readonly WebHookStatus[];
 				  }
 				| undefined,
+			order?: ListOrder,
 		) => {
 			const filters: Where[] = [];
 
@@ -121,7 +124,7 @@ export const createWebhookDeliveriesMethods = (
 				filters.push({ field: "endpoint_id", value: where.endpoint_id });
 			if (where?.event_id)
 				filters.push({ field: "event_id", value: where.event_id });
-			if (where?.status) filters.push({ field: "status", value: where.status });
+			filters.push(...matchAny("status", where?.status));
 			const { rows: results, hasMore } = await cursorPage(
 				"webhook_deliveries",
 				filters,
@@ -129,6 +132,7 @@ export const createWebhookDeliveriesMethods = (
 					limit,
 					startingAfter,
 					endingBefore,
+					order,
 				},
 			);
 

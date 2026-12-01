@@ -52,6 +52,8 @@ import {
 } from "@/core/utils/checkout-links";
 import { type Metadata } from "@/core/utils/metadata";
 
+import { type ListOrder, matchAny } from "./pagination";
+
 type CheckoutSessionsMethodKeys =
 	| "findAgentOrderByCheckoutSessionId"
 	| "createCheckoutSession"
@@ -491,15 +493,16 @@ export const createCheckoutSessionsMethods = (
 			where:
 				| {
 						customer_id?: string;
-						status?: CheckoutSessionStatus;
+						status?: CheckoutSessionStatus | readonly CheckoutSessionStatus[];
 				  }
 				| undefined,
+			order?: ListOrder,
 		) => {
 			const filters: Where[] = [];
 
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
-			if (where?.status) filters.push({ field: "status", value: where.status });
+			filters.push(...matchAny("status", where?.status));
 			const { rows: results, hasMore } = await cursorPage(
 				"checkout_sessions",
 				filters,
@@ -507,6 +510,7 @@ export const createCheckoutSessionsMethods = (
 					limit,
 					startingAfter: starting_after,
 					endingBefore: ending_before,
+					order,
 				},
 			);
 

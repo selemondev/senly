@@ -45,6 +45,8 @@ import type { Where } from "@/core/types/db/adapter";
 import type { DbPriceInsert, DbProduct } from "@/core/types/db/schema/db";
 import { productTaxColumns } from "@/core/utils/basis-points";
 
+import { type ListOrder, matchAny } from "./pagination";
+
 type ProductsMethodKeys =
 	| "createProduct"
 	| "findProductById"
@@ -477,6 +479,7 @@ export const createProductsMethods = (
 			starting_after?: string,
 			ending_before?: string,
 			where?: { active?: boolean },
+			order?: ListOrder,
 		): Promise<AdapterList<ProductListResponse>> => {
 			if (starting_after && ending_before) {
 				throw new Error(
@@ -490,6 +493,7 @@ export const createProductsMethods = (
 				limit,
 				startingAfter: starting_after,
 				endingBefore: ending_before,
+				order,
 			});
 
 			const priceIds = data
@@ -700,9 +704,10 @@ export const createProductsMethods = (
 				product_id?: string;
 				active?: boolean;
 				currency?: string;
-				type?: string;
-				pricing_model?: string;
+				type?: string | readonly string[];
+				pricing_model?: string | readonly string[];
 			},
+			order?: ListOrder,
 		): Promise<AdapterList<PriceListResponse>> => {
 			if (starting_after && ending_before) {
 				throw new Error(
@@ -720,16 +725,15 @@ export const createProductsMethods = (
 			if (where?.currency) {
 				filters.push({ field: "currency", value: where.currency });
 			}
-			if (where?.type) {
-				filters.push({ field: "type", value: where.type });
-			}
-			if (where?.pricing_model) {
-				filters.push({ field: "model", value: where.pricing_model });
-			}
+			filters.push(
+				...matchAny("type", where?.type),
+				...matchAny("model", where?.pricing_model),
+			);
 			const { rows, hasMore } = await cursorPage("prices", filters, {
 				limit,
 				startingAfter: starting_after,
 				endingBefore: ending_before,
+				order,
 			});
 
 			return {

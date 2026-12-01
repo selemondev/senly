@@ -24,6 +24,8 @@ import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";
 
+import type { ListOrder } from "./pagination";
+
 type DiscountsMethodKeys =
 	| "createDiscount"
 	| "findDiscountById"
@@ -308,6 +310,7 @@ export const createDiscountsMethods = (
 			starting_after?: string,
 			ending_before?: string,
 			where?: { code?: string; active?: boolean },
+			order?: ListOrder,
 		): Promise<{
 			object: "list";
 			data: DiscountResponse[];
@@ -328,6 +331,7 @@ export const createDiscountsMethods = (
 				limit,
 				startingAfter: starting_after,
 				endingBefore: ending_before,
+				order,
 			});
 
 			const ids = rows.map((d) => d.id);

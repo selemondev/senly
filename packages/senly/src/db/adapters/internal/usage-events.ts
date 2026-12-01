@@ -343,6 +343,7 @@ export const createUsageEventsMethods = (
 			startingAfter,
 			endingBefore,
 			where,
+			order,
 		): Promise<AdapterList<UsageEventListResponse>> => {
 			const filters: Where[] = [{ field: "canceled_at", value: null }];
 			if (where?.customer_id) {
@@ -374,7 +375,7 @@ export const createUsageEventsMethods = (
 			const { rows, hasMore } = await keysetPage(
 				"usage_events",
 				filters,
-				{ field: "timestamp", direction: "desc" },
+				{ field: "timestamp", direction: order ?? "desc" },
 				{ limit, startingAfter, endingBefore },
 			);
 			return {

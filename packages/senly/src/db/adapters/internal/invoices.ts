@@ -47,6 +47,8 @@ import { generatePublicToken } from "@/core/utils/checkout-links";
 import { type Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
+import { matchAny } from "./pagination";
+
 type InvoicesMethodKeys =
 	| "createInvoice"
 	| "findInvoiceById"
@@ -251,7 +253,7 @@ export const createInvoicesMethods = (
 			return result ? hydrateInvoice(result) : null;
 		},
 
-		listInvoices: async (limit, startingAfter, endingBefore, where) => {
+		listInvoices: async (limit, startingAfter, endingBefore, where, order) => {
 			const filters: Where[] = [];
 
 			if (where?.customer_id)
@@ -261,11 +263,12 @@ export const createInvoicesMethods = (
 					field: "subscription_id",
 					value: where.subscription_id,
 				});
-			if (where?.status) filters.push({ field: "status", value: where.status });
+			filters.push(...matchAny("status", where?.status));
 			const { rows: results, hasMore } = await cursorPage("invoices", filters, {
 				limit,
 				startingAfter,
 				endingBefore,
+				order,
 			});
 
 			return {
