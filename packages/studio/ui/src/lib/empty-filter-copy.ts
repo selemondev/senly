@@ -15,6 +15,14 @@ const LIST = new Intl.ListFormat("en-US", {
 	type: "conjunction",
 });
 
+const EITHER = new Intl.ListFormat("en-US", {
+	style: "long",
+	type: "disjunction",
+});
+
+export const facetValueText = (labels: readonly string[]): string =>
+	EITHER.format(labels);
+
 const quoted = (value: string): string => `“${value}”`;
 
 export const emptyFilterCopy = (

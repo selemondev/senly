@@ -5,13 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -19,8 +12,15 @@ import type { ReactElement } from "react";
 
 import type { DiscountListRow } from "../../../../src/lanes/domain/contract";
 import { IdCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CountBadge } from "../../components/count-badge";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -31,19 +31,16 @@ import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useDiscountList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
-import { useDomainClient } from "../customers/client";
+import { ActiveFacet } from "../active-facet";
 
 import "../domain.css";
+import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
@@ -53,7 +50,7 @@ import {
 	termsText,
 } from "./list-cells";
 import { discountQueryFromSearch } from "./search";
-import type { DiscountActiveFilter, DiscountsSearch } from "./search";
+import type { DiscountsSearch } from "./search";
 import { DiscountCreateSheet } from "./write";
 
 const route = getRouteApi("/discounts/");
@@ -141,15 +138,10 @@ const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (discount) => <TimeCell iso={discount.createdAt} />,
 	},
 ];
-
-const ACTIVE_ITEMS: Record<DiscountActiveFilter, string> = {
-	all: ALL_STATUSES_LABEL,
-	active: "Active",
-	inactive: "Inactive",
-};
 
 const CODE_MAX_LENGTH = 50;
 
@@ -188,12 +180,17 @@ export const DiscountsListPage = (): ReactElement => {
 			: { label: "Create discount", run: () => setCreating(true) },
 	});
 
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] = [];
 	if (search.active !== "all") {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: ACTIVE_ITEMS[search.active],
+			value: search.active === "active" ? "Active" : "Inactive",
 		});
 	}
 	if (committed !== "") {
@@ -230,8 +227,10 @@ export const DiscountsListPage = (): ReactElement => {
 						Create discount
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -265,31 +264,26 @@ export const DiscountsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<div className="domain-list__group">
-						<Select
-							items={ACTIVE_ITEMS}
-							value={search.active}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
-								setSearch({
-									active:
-										value === "active" || value === "inactive" ? value : "all",
-									...firstPage,
-								});
-							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
-								<SelectItem value="active">Active</SelectItem>
-								<SelectItem value="inactive">Inactive</SelectItem>
-							</SelectContent>
-						</Select>
+				}
+				filters={
+					<ActiveFacet
+						value={
+							search.active === "all" ? undefined : search.active === "active"
+						}
+						inactiveLabel="Inactive"
+						onChange={(active) =>
+							setSearch({
+								active:
+									active === undefined ? "all" : active ? "active" : "inactive",
+								...firstPage,
+							})
+						}
+					/>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -299,14 +293,15 @@ export const DiscountsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={DISCOUNT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={DISCOUNT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -332,6 +327,18 @@ export const DiscountsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(discount) => ({
+							open: (
+								<Link
+									to="/discounts/$id"
+									params={{ id: discount.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "discounts",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -354,7 +361,6 @@ export const DiscountsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Discounts"
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

@@ -1,11 +1,4 @@
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
@@ -18,8 +11,16 @@ import {
 import type { BenefitGrantSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { EmptyCell, LinkedRecordCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -30,15 +31,12 @@ import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { shortId } from "../../lib/domain-format";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
 	useBenefit,
 	useBenefitGrantList,
+	useFacetCounts,
 	useListTotal,
 } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
@@ -61,19 +59,14 @@ import "./benefit-grants.css";
 
 const route = getRouteApi("/benefit-grants/");
 
-const ALL = "__all";
+const STATUS_OPTIONS = benefitGrantStatusSchema.options.map((status) => ({
+	value: status,
+	label: BENEFIT_GRANT_STATUS_LABELS[status],
+}));
 
-const ALL_DELIVERIES_LABEL = "All deliveries";
-
-const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...BENEFIT_GRANT_STATUS_LABELS,
-};
-
-const DELIVERY_ITEMS: Record<string, string> = {
-	[ALL]: ALL_DELIVERIES_LABEL,
-	...BENEFIT_DELIVERY_LABELS,
-};
+const DELIVERY_OPTIONS = benefitFulfillmentStatusSchema.options.map(
+	(status) => ({ value: status, label: BENEFIT_DELIVERY_LABELS[status] }),
+);
 
 const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 	{
@@ -183,6 +176,7 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		hiddenByDefault: true,
 		cell: (grant) => <TimeCell iso={grant.createdAt} />,
 	},
@@ -220,19 +214,29 @@ export const BenefitGrantsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const statusCounts = useFacetCounts(client, "benefit_grants", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: BENEFIT_GRANT_STATUS_LABELS[search.status],
+			value: facetValueText(
+				search.status.map((status) => BENEFIT_GRANT_STATUS_LABELS[status]),
+			),
 		});
 	}
 	if (search.fulfillment !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "delivery",
-			value: BENEFIT_DELIVERY_LABELS[search.fulfillment],
+			value: facetValueText(
+				search.fulfillment.map((status) => BENEFIT_DELIVERY_LABELS[status]),
+			),
 		});
 	}
 	if (benefitLabel !== null) {
@@ -260,108 +264,105 @@ export const BenefitGrantsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<BenefitsTabs view="grants" />
 				</div>
+			</div>
 
-				<div className="domain-list__tools benefit-grants__tools">
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = benefitGrantStatusSchema.safeParse(next);
-							setSearch({
-								status: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-							{benefitGrantStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{BENEFIT_GRANT_STATUS_LABELS[status]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Select
-						items={DELIVERY_ITEMS}
-						value={search.fulfillment ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = benefitFulfillmentStatusSchema.safeParse(next);
-							setSearch({
-								fulfillment: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by delivery"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_DELIVERIES_LABEL}</SelectItem>
-							{benefitFulfillmentStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{BENEFIT_DELIVERY_LABELS[status]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
-						<BenefitPicker
-							name="benefit"
-							label="Filter by benefit"
-							placeholder="Filter by benefit"
-							className="invoice-customer-filter"
-							value={search.benefit ?? null}
-							invalid={false}
-							disabled={false}
-							includeDeleted
-							onValueChange={(benefit) =>
-								setSearch({ benefit: benefit ?? undefined, ...firstPage })
-							}
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = benefitGrantStatusSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
 						/>
-						{search.benefit === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear benefit filter"
-								onClick={() => setSearch({ benefit: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
-					</div>
-					<div className="domain-list__group">
-						<CustomerSelect
-							name="customer"
-							label="Filter by customer"
-							placeholder="Filter by customer"
-							className="invoice-customer-filter"
-							value={search.customer ?? null}
-							invalid={false}
-							disabled={false}
-							onValueChange={(customer) =>
-								setSearch({ customer: customer ?? undefined, ...firstPage })
-							}
+						<FacetFilter
+							title="Delivery"
+							options={DELIVERY_OPTIONS}
+							selected={search.fulfillment ?? []}
+							onChange={(values) => {
+								const parsed = benefitFulfillmentStatusSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									fulfillment:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
+						<div className="domain-list__group">
+							<BenefitPicker
+								name="benefit"
+								label="Filter by benefit"
+								placeholder="Filter by benefit"
+								className="invoice-customer-filter"
+								value={search.benefit ?? null}
+								invalid={false}
+								disabled={false}
+								includeDeleted
+								onValueChange={(benefit) =>
+									setSearch({ benefit: benefit ?? undefined, ...firstPage })
+								}
+							/>
+							{search.benefit === undefined ? null : (
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label="Clear benefit filter"
+									onClick={() =>
+										setSearch({ benefit: undefined, ...firstPage })
+									}
+								>
+									<X aria-hidden="true" />
+								</Button>
+							)}
+						</div>
+						<div className="domain-list__group">
+							<CustomerSelect
+								name="customer"
+								label="Filter by customer"
+								placeholder="Filter by customer"
+								className="invoice-customer-filter"
+								value={search.customer ?? null}
+								invalid={false}
+								disabled={false}
+								onValueChange={(customer) =>
+									setSearch({ customer: customer ?? undefined, ...firstPage })
+								}
+							/>
+							{search.customer === undefined ? null : (
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label="Clear customer filter"
+									onClick={() =>
+										setSearch({ customer: undefined, ...firstPage })
+									}
+								>
+									<X aria-hidden="true" />
+								</Button>
+							)}
+						</div>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -371,14 +372,15 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={GRANT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={GRANT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -404,6 +406,18 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(grant) => ({
+							open: (
+								<Link
+									to="/benefit-grants/$id"
+									params={{ id: grant.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "benefit_grants",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -426,7 +440,6 @@ export const BenefitGrantsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Grants"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

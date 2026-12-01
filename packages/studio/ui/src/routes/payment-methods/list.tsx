@@ -5,13 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -21,8 +14,16 @@ import { paymentMethodStateSchema } from "../../../../src/lanes/domain/contract"
 import type { PaymentMethodSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { EmptyCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -33,10 +34,14 @@ import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { sentenceCase, STATUS_FILTER_LABEL } from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { sentenceCase } from "../../lib/domain-labels";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useListTotal, usePaymentMethodList } from "../../lib/queries";
+import {
+	useFacetCounts,
+	useListTotal,
+	usePaymentMethodList,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -46,7 +51,6 @@ import { useListHotkeys } from "../use-list-hotkeys";
 import { paymentMethodQueryFromSearch } from "./search";
 import type { PaymentMethodsSearch } from "./search";
 import {
-	ALL_LIVE_LABEL,
 	DefaultBadge,
 	PAYMENT_METHOD_STATE_FILTER_LABELS,
 	PaymentMethodStateBadge,
@@ -59,12 +63,10 @@ import "./payment-methods.css";
 
 const route = getRouteApi("/payment-methods/");
 
-const ALL = "__all";
-
-const STATE_ITEMS: Record<string, string> = {
-	[ALL]: ALL_LIVE_LABEL,
-	...PAYMENT_METHOD_STATE_FILTER_LABELS,
-};
+const STATE_OPTIONS = paymentMethodStateSchema.options.map((state) => ({
+	value: state,
+	label: PAYMENT_METHOD_STATE_FILTER_LABELS[state],
+}));
 
 const CREATE_LABEL = "Add payment method";
 
@@ -162,6 +164,7 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (method) => <TimeCell iso={method.createdAt} />,
 	},
 ];
@@ -200,6 +203,11 @@ export const PaymentMethodsListPage = (): ReactElement => {
 			: { label: CREATE_LABEL, run: () => setCreating(true) },
 	});
 
+	const stateCounts = useFacetCounts(client, "payment_methods", "state");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (committed !== "") {
 		filters.push({ kind: "term", label: "phone", value: committed });
@@ -208,7 +216,9 @@ export const PaymentMethodsListPage = (): ReactElement => {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: PAYMENT_METHOD_STATE_FILTER_LABELS[search.state],
+			value: facetValueText(
+				search.state.map((state) => PAYMENT_METHOD_STATE_FILTER_LABELS[state]),
+			),
 		});
 	}
 	if (customerLabel !== null) {
@@ -245,8 +255,10 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						{CREATE_LABEL}
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search payment-method-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -282,33 +294,27 @@ export const PaymentMethodsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Select
-						items={STATE_ITEMS}
-						value={search.state ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = paymentMethodStateSchema.safeParse(next);
-							setSearch({
-								state: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_LIVE_LABEL}</SelectItem>
-							{paymentMethodStateSchema.options.map((state) => (
-								<SelectItem key={state} value={state}>
-									{PAYMENT_METHOD_STATE_FILTER_LABELS[state]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
+				}
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATE_OPTIONS}
+							counts={stateCounts}
+							selected={search.state ?? []}
+							onChange={(values) => {
+								const parsed = paymentMethodStateSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									state:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
 						<CustomerSelect
 							name="customer"
 							label="Filter by customer"
@@ -321,16 +327,12 @@ export const PaymentMethodsListPage = (): ReactElement => {
 								setSearch({ customer: customer ?? undefined, ...firstPage })
 							}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -340,14 +342,15 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={PAYMENT_METHOD_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={PAYMENT_METHOD_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -373,6 +376,18 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(method) => ({
+							open: (
+								<Link
+									to="/payment-methods/$id"
+									params={{ id: method.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "payment_methods",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -395,7 +410,6 @@ export const PaymentMethodsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Payment methods"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

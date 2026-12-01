@@ -19,12 +19,12 @@ describe("receiptQueryFromSearch", () => {
 		expect(
 			receiptQueryFromSearch({
 				...initialReceiptsSearch,
-				match: "unmatched",
+				match: ["unmatched"],
 				review_reason: "low_value",
 				q: "  TJD4K8L2QX ",
 			}),
 		).toMatchObject({
-			match: "unmatched",
+			match: ["unmatched"],
 			reviewReason: "low_value",
 			search: "TJD4K8L2QX",
 		});
@@ -50,7 +50,7 @@ describe("receiptsSearchSchema", () => {
 			}),
 		).toEqual({
 			limit: 25,
-			match: "claimed",
+			match: ["claimed"],
 			q: "INV-0042",
 			ending_before: CURSOR,
 			page: 3,

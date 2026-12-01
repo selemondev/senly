@@ -5,13 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef } from "react";
@@ -29,8 +22,16 @@ import {
 	MoneyCell,
 	TextCell,
 } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -41,12 +42,8 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	ALL_STATUSES_LABEL,
-	receiptReviewReasonLabel,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { receiptReviewReasonLabel } from "../../lib/domain-labels";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useListTotal, useReceiptList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
@@ -69,12 +66,10 @@ import "./receipts.css";
 
 const route = getRouteApi("/receipts/");
 
-const ALL = "__all";
-
-const MATCH_ITEMS: Record<string, string> = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...RECEIPT_MATCH_LABELS,
-};
+const MATCH_OPTIONS = receiptMatchSchema.options.map((match) => ({
+	value: match,
+	label: RECEIPT_MATCH_LABELS[match],
+}));
 
 const SEARCH_LABEL = "receipt number, account, phone or name";
 
@@ -311,6 +306,7 @@ export const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		header: "Received",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (receipt) => <TimeCell iso={receipt.receivedAt} />,
 	},
 ];
@@ -343,6 +339,10 @@ export const ReceiptsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (committed !== "") {
 		filters.push({ kind: "term", label: SEARCH_LABEL, value: committed });
@@ -351,7 +351,9 @@ export const ReceiptsListPage = (): ReactElement => {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: RECEIPT_MATCH_LABELS[search.match],
+			value: facetValueText(
+				search.match.map((match) => RECEIPT_MATCH_LABELS[match]),
+			),
 		});
 	}
 	if (search.review_reason !== undefined) {
@@ -374,8 +376,10 @@ export const ReceiptsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Receipts</h1>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search receipt-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -408,50 +412,29 @@ export const ReceiptsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<div className="domain-list__group">
-						<Select
-							items={MATCH_ITEMS}
-							value={search.match ?? ALL}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
+				}
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={MATCH_OPTIONS}
+							selected={search.match ?? []}
+							onChange={(values) => {
+								const parsed = receiptMatchSchema.array().safeParse(values);
 								setSearch({
 									match:
-										value === ALL ? undefined : receiptMatchSchema.parse(value),
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
 									...firstPage,
 								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-								{receiptMatchSchema.options.map((match) => (
-									<SelectItem key={match} value={match}>
-										{RECEIPT_MATCH_LABELS[match]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-						<Button
-							variant={search.match === "unmatched" ? "secondary" : "outline"}
-							aria-pressed={search.match === "unmatched"}
-							onClick={() =>
-								setSearch({
-									match: search.match === "unmatched" ? undefined : "unmatched",
-									...firstPage,
-								})
-							}
-						>
-							Unmatched
-						</Button>
+						/>
 						<Button
 							variant={
 								search.review_reason === "low_value" ? "secondary" : "outline"
 							}
+							size="sm"
 							aria-pressed={search.review_reason === "low_value"}
 							onClick={() =>
 								setSearch({
@@ -465,6 +448,12 @@ export const ReceiptsListPage = (): ReactElement => {
 						>
 							Low value
 						</Button>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -474,14 +463,15 @@ export const ReceiptsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={RECEIPT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={RECEIPT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -507,6 +497,18 @@ export const ReceiptsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(receipt) => ({
+							open: (
+								<Link
+									to="/receipts/$id"
+									params={{ id: receipt.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "receipts",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -529,7 +531,6 @@ export const ReceiptsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Receipts"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

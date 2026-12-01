@@ -39,7 +39,7 @@ describe("payoutsSearchSchema", () => {
 			}),
 		).toEqual({
 			limit: 50,
-			status: "FAILED",
+			status: ["FAILED"],
 			q: "0712",
 			starting_after: PAYOUT,
 			page: 3,
@@ -54,7 +54,7 @@ describe("payoutsSearchSchema", () => {
 			"FAILED",
 			"CANCELED",
 		]) {
-			expect(payoutsSearchSchema.parse({ status }).status).toBe(status);
+			expect(payoutsSearchSchema.parse({ status }).status).toEqual([status]);
 		}
 		expect(payoutsSearchSchema.parse({ status: "pending" }).status).toBe(
 			undefined,
@@ -90,13 +90,13 @@ describe("payoutQueryFromSearch", () => {
 		expect(
 			payoutQueryFromSearch({
 				limit: 100,
-				status: "PENDING",
+				status: ["PENDING"],
 				q: "  Ada  ",
 				ending_before: PAYOUT,
 			}),
 		).toEqual({
 			limit: 100,
-			status: "PENDING",
+			status: ["PENDING"],
 			search: "Ada",
 			startingAfter: undefined,
 			endingBefore: PAYOUT,
@@ -110,7 +110,7 @@ describe("payout list query wire format", () => {
 			limit: 50,
 			startingAfter: PAYOUT,
 			search: "+254712345678",
-			status: "SUCCEEDED" as const,
+			status: ["SUCCEEDED" as const],
 			customer: CUSTOMER,
 		};
 

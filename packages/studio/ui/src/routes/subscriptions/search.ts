@@ -6,7 +6,11 @@ import {
 	subscriptionIdSchema,
 	subscriptionStatusSchema,
 } from "../../../../src/lanes/domain/contract";
-import type { SubscriptionListQuery } from "../../../../src/lanes/domain/contract";
+import type { SubscriptionListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const subscriptionsSearchSchema = z
@@ -15,7 +19,8 @@ export const subscriptionsSearchSchema = z
 		...cursorSearchFields,
 		starting_after: subscriptionIdSchema.optional().catch(undefined),
 		ending_before: subscriptionIdSchema.optional().catch(undefined),
-		status: subscriptionStatusSchema.optional().catch(undefined),
+		status: facetSearchField(subscriptionStatusSchema),
+		order: orderSearchField,
 		customer: customerIdSchema.optional().catch(undefined),
 	})
 	.transform((search) =>
@@ -32,8 +37,8 @@ export const initialSubscriptionsSearch: SubscriptionsSearch = {
 
 export const subscriptionQueryFromSearch = (
 	search: SubscriptionsSearch,
-): SubscriptionListQuery => {
-	const query: SubscriptionListQuery = { limit: search.limit };
+): SubscriptionListQueryInput => {
+	const query: SubscriptionListQueryInput = { limit: search.limit };
 	if (search.starting_after !== undefined) {
 		query.startingAfter = search.starting_after;
 	}
@@ -41,6 +46,7 @@ export const subscriptionQueryFromSearch = (
 		query.endingBefore = search.ending_before;
 	}
 	if (search.status !== undefined) query.status = search.status;
+	if (search.order !== undefined) query.order = search.order;
 	if (search.customer !== undefined) query.customer = search.customer;
 	return query;
 };

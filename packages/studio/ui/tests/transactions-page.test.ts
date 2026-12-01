@@ -26,13 +26,13 @@ describe("transactionQueryFromSearch", () => {
 		expect(
 			transactionQueryFromSearch({
 				...initialTransactionsSearch,
-				status: "COMPLETED",
-				type: "PAYMENT",
+				status: ["COMPLETED"],
+				type: ["PAYMENT"],
 				customer: CUSTOMER,
 			}),
 		).toMatchObject({
-			status: "COMPLETED",
-			type: "PAYMENT",
+			status: ["COMPLETED"],
+			type: ["PAYMENT"],
 			customer: CUSTOMER,
 		});
 	});
@@ -50,16 +50,16 @@ describe("transactionsSearchSchema", () => {
 		expect(
 			transactionsSearchSchema.parse({
 				limit: "50",
-				status: "COMPLETED",
-				type: "PAYMENT",
+				status: ["COMPLETED"],
+				type: ["PAYMENT"],
 				customer: CUSTOMER,
 				ending_before: CURSOR,
 				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
-			status: "COMPLETED",
-			type: "PAYMENT",
+			status: ["COMPLETED"],
+			type: ["PAYMENT"],
 			customer: CUSTOMER,
 			ending_before: CURSOR,
 			page: 3,

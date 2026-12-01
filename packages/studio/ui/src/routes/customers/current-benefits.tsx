@@ -222,7 +222,7 @@ const SourceCell = ({ row }: { row: BenefitRow }): ReactElement => {
 						...initialBenefitGrantsSearch,
 						customer: row.customerId,
 						benefit: row.benefitId,
-						status: "GRANTED",
+						status: ["GRANTED"],
 					}}
 					className="domain-field__link"
 				>

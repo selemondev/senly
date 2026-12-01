@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { DateTimePicker } from "@senly/ui/date-time-picker";
 import { getRouteApi } from "@tanstack/react-router";
-import { Plus, RefreshCw, X } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -12,8 +12,15 @@ import type {
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { CellValueView } from "../../components/cell-value";
 import { EmptyCell, IdCell, LinkedRecordCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -237,6 +244,7 @@ const usageColumns = (
 		header: "Received",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (event) => <StreamTimeCell iso={event.createdAt} />,
 	},
 	{
@@ -388,6 +396,11 @@ export const UsageEventsListPage = (): ReactElement => {
 		setSearch({ ...bounds, ...firstPage }),
 	);
 
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const clearFilters = (): void => {
 		setSearch({
 			customer: undefined,
@@ -460,9 +473,11 @@ export const UsageEventsListPage = (): ReactElement => {
 						onToggle={() => setLive((on) => !on)}
 					/>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
+			<DataTableToolbar
+				filters={
+					<>
 						<CustomerSelect
 							name="customer"
 							label="Filter by customer"
@@ -475,30 +490,18 @@ export const UsageEventsListPage = (): ReactElement => {
 								setSearch({ customer: customer ?? undefined, ...firstPage })
 							}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
-					</div>
-					<EventNameFilter
-						value={search.event_name}
-						onValueChange={(event_name) =>
-							setSearch({ event_name, ...firstPage })
-						}
-					/>
-					<DateFilter
-						label="From"
-						text={dates.draft.from}
-						max={dates.draft.to || undefined}
-						onText={(text) => dates.edit("from", text)}
-					/>
-					<div className="domain-list__group usage-date-to">
+						<EventNameFilter
+							value={search.event_name}
+							onValueChange={(event_name) =>
+								setSearch({ event_name, ...firstPage })
+							}
+						/>
+						<DateFilter
+							label="From"
+							text={dates.draft.from}
+							max={dates.draft.to || undefined}
+							onText={(text) => dates.edit("from", text)}
+						/>
 						<DateFilter
 							label="To"
 							text={dates.draft.to}
@@ -506,6 +509,12 @@ export const UsageEventsListPage = (): ReactElement => {
 							errorId={dates.toError === undefined ? undefined : toErrorId}
 							onText={(text) => dates.edit("to", text)}
 						/>
+					</>
+				}
+				filtered={filteredEmpty !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -515,14 +524,15 @@ export const UsageEventsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={columns}
-						value={search.columns}
-						onChange={(next) => setSearch({ columns: next })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={columns}
+							value={search.columns}
+							onChange={(next) => setSearch({ columns: next })}
+						/>
+					</>
+				}
+			/>
 			{(dates.draft.from === "" && dates.draft.to === "") ||
 			timeZone === null ? null : (
 				<p className="meter-usage__caption">
@@ -559,6 +569,9 @@ export const UsageEventsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(next) => setSearch({ columns: next })}
+						rowActions={() => ({ table: "usage_events" })}
 						empty={
 							filteredEmpty === null ? (
 								<DomainEmpty
@@ -582,8 +595,7 @@ export const UsageEventsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Usage events"
-						total={total}
+						total={filteredEmpty === null ? total : undefined}
 						pending={list.isPending}
 						onPage={setSearch}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
