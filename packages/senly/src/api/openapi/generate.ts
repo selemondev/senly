@@ -814,7 +814,7 @@ const buildResponses = (
 	return sorted;
 };
 
-const WEBHOOKS_TAG = "Webhooks";
+const WEBHOOKS_TAG = "Webhook Events";
 
 const WEBHOOK_HEADER_PARAMETERS: OpenApiParameter[] = [
 	{
@@ -886,7 +886,7 @@ const WEBHOOK_RESPONSES = {
 };
 
 const WEBHOOK_DATA_DESCRIPTION =
-	"The event's data. Absent when the endpoint receives thin events (`event_shape: thin`) and the event names an object in `object_type` and `object_id`.";
+	"The event's data. A thin endpoint (`event_shape: thin`) receives no `data` when the event names an object in `object_type` and `object_id`.";
 
 const withoutDialect = (schema: JsonRecord | null): JsonRecord => {
 	if (!schema) {
@@ -1017,6 +1017,10 @@ const buildWebhookEnvelopeSchema = (
 			description: WEBHOOK_DATA_DESCRIPTION,
 			...buildWebhookDataSchema(type, dataSchema, hoisted),
 		};
+		envelope.required = [
+			...(Array.isArray(envelope.required) ? envelope.required : []),
+			"data",
+		];
 	}
 	return envelope;
 };
