@@ -73,12 +73,11 @@ export const createInvoiceInTransaction = async (
 	return { invoice, event };
 };
 
-export const createInvoiceItemInTransaction = async (
+const recordInvoiceItemCreated = async (
 	internalAdapter: InternalAdapter,
-	input: InvoiceItemInput,
+	item: InvoiceItemsResponse,
 	writer: VoidInvoiceWriter,
 ): Promise<CreatedInvoiceItem> => {
-	const item = await internalAdapter.createInvoiceItem(input);
 	const event = await internalAdapter.createEvent({
 		type: EventsEnum.INVOICE_ITEM_CREATED,
 		data: { invoice_item: item },
@@ -101,6 +100,17 @@ export const createInvoiceItemInTransaction = async (
 	});
 	return { item, event };
 };
+
+export const createInvoiceItemInTransaction = async (
+	internalAdapter: InternalAdapter,
+	input: InvoiceItemInput,
+	writer: VoidInvoiceWriter,
+): Promise<CreatedInvoiceItem> =>
+	recordInvoiceItemCreated(
+		internalAdapter,
+		await internalAdapter.createInvoiceItem(input),
+		writer,
+	);
 
 const priceLineInput = async (
 	internalAdapter: InternalAdapter,
@@ -196,9 +206,9 @@ export const createInvoiceWithLinesInTransaction = async (
 		};
 	}
 
-	const items: CreatedInvoiceItem[] = [];
+	const inputs: Omit<InvoiceItemInput, "invoice_id">[] = [];
 	for (const [index, line] of lines.entries()) {
-		const input =
+		inputs.push(
 			"price_id" in line
 				? await priceLineInput(
 						internalAdapter,
@@ -208,17 +218,21 @@ export const createInvoiceWithLinesInTransaction = async (
 						index,
 					)
 				: {
-						invoice_id: invoiceId,
 						description: line.description,
 						quantity: line.quantity,
 						unit_amount: line.unit_amount,
 						currency: line.currency ?? created.invoice.currency,
 						discount_id: line.discount_id,
 						metadata: line.metadata,
-					};
-		items.push(
-			await createInvoiceItemInTransaction(internalAdapter, input, writer),
+					},
 		);
+	}
+	const items: CreatedInvoiceItem[] = [];
+	for (const item of await internalAdapter.createInvoiceItems(
+		invoiceId,
+		inputs,
+	)) {
+		items.push(await recordInvoiceItemCreated(internalAdapter, item, writer));
 	}
 
 	const finalized = finalize

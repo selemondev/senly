@@ -1442,6 +1442,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	createInvoiceItem(
 		item: Omit<InvoiceItemCreateRequest, "currency"> & { currency: Currency },
 	): Promise<InvoiceItemsResponse>;
+	/** Adds several lines to one draft invoice, then re-taxes and re-totals the invoice once. */
+	createInvoiceItems(
+		invoice_id: string,
+		items: readonly (Omit<
+			InvoiceItemCreateRequest,
+			"currency" | "invoice_id"
+		> & {
+			currency: Currency;
+		})[],
+	): Promise<InvoiceItemsResponse[]>;
 	findInvoiceItemById(item_id: string): Promise<InvoiceItemsResponse | null>;
 	/** Locks the line's draft invoice and reads the line under that lock; call inside a transaction. */
 	lockInvoiceItem(item_id: string): Promise<InvoiceItemsResponse>;
