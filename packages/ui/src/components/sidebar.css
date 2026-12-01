@@ -276,6 +276,34 @@
 	background-color: var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"]) {
+	width: 3rem;
+	border-right-color: var(--senly-color-border, rgb(19 19 22 / 8%));
+	visibility: visible;
+	transition-delay: 0s;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__footer) {
+	padding-inline: 0.5rem;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__group-label) {
+	display: none;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__menu-button) {
+	justify-content: center;
+	padding: 0;
+}
+
+:where(.senly-sidebar[data-collapsible="icon"][data-state="collapsed"])
+	:where(.senly-sidebar__menu-button > :not(:first-child)) {
+	display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:where(.senly-sidebar),
 	:where(.senly-sidebar__menu-button),

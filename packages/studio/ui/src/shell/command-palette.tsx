@@ -40,7 +40,8 @@ const recordNoteFor = (
 	term: string,
 ): string | null => {
 	if (status === "loading") return "Searching provider records…";
-	if (status === "empty") return `No provider record matches “${term}”.`;
+	if (status === "empty")
+		return `No record matches “${term}”. Paste a full record ID such as cus_… or pi_…, or a provider receipt or request ID.`;
 	if (status === "error") return "Provider record search failed.";
 	return null;
 };
@@ -120,7 +121,7 @@ export const CommandPalette = ({
 				</DialogTitle>
 				<Input
 					ref={inputRef}
-					placeholder="Search actions or provider IDs…"
+					placeholder="Search pages, actions, record IDs or provider receipts…"
 					value={query}
 					onChange={(event) => {
 						setQuery(event.target.value);
@@ -151,13 +152,14 @@ export const CommandPalette = ({
 					aria-activedescendant={
 						active === undefined ? undefined : `${listId}-${active.id}`
 					}
-					aria-label="Search actions and provider IDs"
+					aria-label="Search pages, actions, record IDs or provider receipts"
 				/>
 				<div className="studio-palette__list" id={listId} role="listbox">
 					{visible.length === 0 ? (
 						recordNote === null ? (
 							<p className="studio-palette__empty">
-								No actions match “{query}”.
+								No page or action matches “{query}”. Try a page name, an action,
+								a record ID such as cus_…, or a provider receipt.
 							</p>
 						) : null
 					) : (
