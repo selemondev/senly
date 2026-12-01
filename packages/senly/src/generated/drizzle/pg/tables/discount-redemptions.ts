@@ -80,5 +80,6 @@ export const discountRedemptionSchema: any = pgTable(
 			table.discountId,
 			table.customerId,
 		),
+		index("discount_redemptions_subscription_idx").on(table.subscriptionId),
 	],
 );
