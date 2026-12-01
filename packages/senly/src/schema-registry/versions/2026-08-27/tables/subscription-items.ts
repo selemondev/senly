@@ -34,6 +34,9 @@ export const subscriptionItemSchema = defineTable(
 		subscriptionItemCopiedFromItemIdxIndex: index(
 			"subscription_item_copied_from_item_idx",
 		).on(table.copiedFromItemId),
+		subscriptionItemMeterIdxIndex: index("subscription_item_meter_idx").on(
+			table.meterId,
+		),
 		subscriptionItemsQuantityCheck: positive(
 			"subscription_items_quantity_check",
 			table.quantity,

@@ -79,6 +79,15 @@ export const providerCallbackSchema = defineTable(
 		providerCallbacksReceiptNumberIdxIndex: index(
 			"provider_callbacks_receipt_number_idx",
 		).on(table.receiptNumber),
+		providerCallbacksPaymentReceiptIdxIndex: index(
+			"provider_callbacks_payment_receipt_idx",
+		).on(table.paymentReceiptId),
+		providerCallbacksRefundIdxIndex: index("provider_callbacks_refund_idx").on(
+			table.refundId,
+		),
+		providerCallbacksEventRecordIdxIndex: index(
+			"provider_callbacks_event_record_idx",
+		).on(table.providerEventRecordId),
 		providerCallbacksBodyBytesCheck: nonNegative(
 			"provider_callbacks_body_bytes_check",
 			table.bodyBytes,
