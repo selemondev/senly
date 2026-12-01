@@ -14,7 +14,11 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { ConnectorClient, Handshake } from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
-import { CustomerCreateDialog } from "../src/routes/customers/write";
+import {
+	ConfirmDeleteDialog,
+	CustomerCreateDialog,
+} from "../src/routes/customers/write";
+import { EnqueueJobSheet } from "../src/routes/jobs/enqueue";
 import { ProductCreateDialog } from "../src/routes/products/write";
 import { TestClockCreateSheet } from "../src/routes/test-clocks/write";
 import { ConnectionContext } from "../src/shell/connection";
@@ -316,5 +320,49 @@ describe("write sheets", () => {
 		expect(
 			document.querySelector<HTMLInputElement>('[name="name"]')?.value,
 		).toBe("");
+	});
+
+	it("asks before discarding a typed job name", async () => {
+		const EnqueueHost: Sheet = ({ open: shown, onOpenChange }) => (
+			<EnqueueJobSheet
+				open={shown}
+				onOpenChange={onOpenChange}
+				draft={undefined}
+			/>
+		);
+		stubRoutes({});
+		await mount(EnqueueHost);
+		await open(true);
+		await type("name", "send-receipt");
+		await click("Cancel");
+		await click("Keep editing");
+		expect(
+			document.querySelector<HTMLInputElement>('[name="name"]')?.value,
+		).toBe("send-receipt");
+	});
+
+	it("keeps the delete button disabled until the confirmation matches", async () => {
+		const deleted: string[] = [];
+		const DeleteHost: Sheet = ({ open: shown, onOpenChange }) => (
+			<ConfirmDeleteDialog
+				open={shown}
+				onOpenChange={onOpenChange}
+				title="Delete this customer?"
+				description="Marks the customer deleted."
+				target={CUSTOMER.email}
+				action="Delete customer"
+				pending={false}
+				onDelete={() => deleted.push(CUSTOMER.email)}
+			/>
+		);
+		await mount(DeleteHost);
+		await open(true);
+		expect(button("Delete customer").disabled).toBe(true);
+		await type("confirmation", "wanjiru@");
+		expect(button("Delete customer").disabled).toBe(true);
+		await type("confirmation", CUSTOMER.email);
+		expect(button("Delete customer").disabled).toBe(false);
+		await click("Delete customer");
+		expect(deleted).toEqual([CUSTOMER.email]);
 	});
 });

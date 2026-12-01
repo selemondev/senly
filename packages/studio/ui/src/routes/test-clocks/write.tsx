@@ -116,7 +116,7 @@ export const TestClockCreateSheet = ({
 					</SheetDescription>
 				</SheetHeader>
 				<form id={formId} className="customer-sheet__body" onSubmit={submit}>
-					<Field name="name" invalid={errors.name !== undefined}>
+					<Field name="name" invalid={errors.name !== undefined} required>
 						<FieldLabel>Name</FieldLabel>
 						<FieldControl
 							value={form.name}
@@ -131,7 +131,11 @@ export const TestClockCreateSheet = ({
 							{errors.name}
 						</FieldError>
 					</Field>
-					<Field name="frozen_time" invalid={errors.frozenTime !== undefined}>
+					<Field
+						name="frozen_time"
+						invalid={errors.frozenTime !== undefined}
+						required
+					>
 						<FieldLabel htmlFor={startId}>Start time</FieldLabel>
 						<DateTimePicker
 							id={startId}

@@ -27,21 +27,28 @@ import {
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import type { ChangeEvent, ReactElement } from "react";
+import type {
+	ChangeEvent,
+	Dispatch,
+	ReactElement,
+	SetStateAction,
+} from "react";
 
-import type { EnqueueInput } from "../../../../src/lanes/jobs/contract";
+import type { EnqueueInput, JobRef } from "../../../../src/lanes/jobs/contract";
 import { verdictErrors } from "../../components/field-errors";
 import { SheetError } from "../../components/sheet-error";
-import { useFieldErrors } from "../../components/use-field-errors";
+import { useWriteDialog } from "../../components/use-write-dialog";
+import type { WriteDialog } from "../../components/use-write-dialog";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime } from "../../lib/domain-format";
 import { useEnqueueJob, useJobsOverview } from "../../lib/jobs-queries";
-import { keepNumberText } from "../../lib/number-text";
 import { useConnection } from "../../shell/connection";
-import { focusFirstInvalid } from "../invoices/write";
+import { DiscardGuard } from "../customers/write";
+import { focusFirstInvalid, StepperField } from "../invoices/write";
 
 import "./enqueue.css";
 import type { JobDraft } from "./enqueue-context";
@@ -56,45 +63,6 @@ const ATTEMPTS_MAX = 50;
 const NAME_MAX = 200;
 
 const SUBMIT_HOTKEY = "Mod+Enter";
-
-const OptionField = ({
-	name,
-	label,
-	description,
-	value,
-	error,
-	disabled,
-	inputMode,
-	placeholder,
-	onChange,
-}: {
-	name: string;
-	label: string;
-	description: string;
-	value: string;
-	error: string | undefined;
-	disabled: boolean;
-	inputMode: "numeric" | "decimal";
-	placeholder?: string;
-	onChange: (value: string) => void;
-}): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
-		<FieldLabel>{label}</FieldLabel>
-		<FieldControl
-			inputMode={inputMode}
-			value={value}
-			placeholder={placeholder}
-			disabled={disabled}
-			autoComplete="off"
-			spellCheck={false}
-			onChange={(event: ChangeEvent<HTMLInputElement>) =>
-				onChange(keepNumberText(event.target))
-			}
-		/>
-		<FieldDescription>{description}</FieldDescription>
-		<FieldError match={error !== undefined}>{error}</FieldError>
-	</Field>
-);
 
 type EnqueueValues = {
 	queue: string;
@@ -140,6 +108,21 @@ const enqueueFormFor = (draft: JobDraft | undefined): EnqueueValues => ({
 	attempts: draft?.attempts === undefined ? "" : String(draft.attempts),
 });
 
+const enqueueDirty = (
+	values: EnqueueValues,
+	draft: JobDraft | undefined,
+): boolean => {
+	const seeded = enqueueFormFor(draft);
+	return (
+		values.queue !== seeded.queue ||
+		values.name !== seeded.name ||
+		values.payload !== seeded.payload ||
+		values.delay !== seeded.delay ||
+		values.priority !== seeded.priority ||
+		values.attempts !== seeded.attempts
+	);
+};
+
 const parsePayload = (
 	text: string,
 ): { data: Record<string, unknown> } | { error: string } => {
@@ -174,7 +157,7 @@ const validateEnqueue = (
 	| { state: "invalid"; errors: EnqueueErrors } => {
 	const errors: EnqueueErrors = {};
 	const name = values.name.trim();
-	if (values.queue === "") errors.queue = "Select a queue.";
+	if (values.queue === "") errors.queue = "Choose a queue";
 	if (name === "" || name.length > NAME_MAX) {
 		errors.name = `Enter a job name of up to ${NAME_MAX} characters.`;
 	}
@@ -229,27 +212,21 @@ const selectedTemplate = (
 };
 
 const EnqueueForm = ({
-	draft,
-	open,
-	onOpenChange,
+	values,
+	setValues,
+	dialog,
+	enqueue,
 }: {
-	draft: JobDraft | undefined;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
+	values: EnqueueValues;
+	setValues: Dispatch<SetStateAction<EnqueueValues>>;
+	dialog: WriteDialog<EnqueueErrors>;
+	enqueue: UseMutationResult<JobRef, Error, EnqueueInput>;
 }): ReactElement => {
 	const { handshake } = useConnection();
 	const readOnly = handshake.readOnly;
 	const navigate = useNavigate();
 	const overview = useJobsOverview();
-	const enqueue = useEnqueueJob(open ? "inline" : "toast");
-	const [values, setValues] = useState<EnqueueValues>(() =>
-		enqueueFormFor(draft),
-	);
-	const [errors, setErrors] = useFieldErrors(
-		values,
-		(next) => verdictErrors(validateEnqueue(next), {}),
-		{},
-	);
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
 	const payloadId = useId();
 	const payloadErrorId = useId();
@@ -314,7 +291,7 @@ const EnqueueForm = ({
 	};
 
 	const submit = (): void => {
-		if (readOnly || enqueue.isPending) return;
+		if (readOnly || pending) return;
 		const verdict = validateEnqueue(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -323,6 +300,7 @@ const EnqueueForm = ({
 		}
 		setErrors({});
 		const { input } = verdict;
+		dialog.submitted();
 		enqueue.mutate(input, {
 			onSuccess: (ref) => {
 				const now = new Date();
@@ -346,8 +324,9 @@ const EnqueueForm = ({
 						},
 					},
 				});
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
@@ -380,12 +359,12 @@ const EnqueueForm = ({
 				<div className="customer-sheet__section">
 					<h3 className="customer-sheet__section-title">Job</h3>
 					<div className="customer-sheet__grid">
-						<Field name="queue" invalid={errors.queue !== undefined}>
+						<Field name="queue" invalid={errors.queue !== undefined} required>
 							<FieldLabel>Queue</FieldLabel>
 							<Select
 								items={queueItems}
 								value={values.queue === "" ? null : values.queue}
-								disabled={enqueue.isPending}
+								disabled={pending}
 								onValueChange={(next: string | null) => {
 									if (next !== null && next !== values.queue) changeQueue(next);
 								}}
@@ -393,7 +372,7 @@ const EnqueueForm = ({
 								<SelectTrigger aria-label="Queue">
 									<SelectValue
 										placeholder={
-											overview.isPending ? "Loading queues…" : "Select a queue"
+											overview.isPending ? "Loading queues…" : "Choose a queue"
 										}
 									/>
 								</SelectTrigger>
@@ -415,7 +394,7 @@ const EnqueueForm = ({
 								key={values.queue}
 								items={templateItems}
 								value={templateValue}
-								disabled={enqueue.isPending || values.queue === ""}
+								disabled={pending || values.queue === ""}
 								onValueChange={(next: string | null) => {
 									if (next === null || next === templateValue) return;
 									const picked = templates.find((entry) => entry.id === next);
@@ -454,11 +433,11 @@ const EnqueueForm = ({
 								Fills the job name and payload.
 							</FieldDescription>
 						</Field>
-						<Field name="name" invalid={errors.name !== undefined}>
+						<Field name="name" invalid={errors.name !== undefined} required>
 							<FieldLabel>Job name</FieldLabel>
 							<FieldControl
 								value={values.name}
-								disabled={enqueue.isPending}
+								disabled={pending}
 								spellCheck={false}
 								autoComplete="off"
 								translate="no"
@@ -470,7 +449,11 @@ const EnqueueForm = ({
 								{errors.name}
 							</FieldError>
 						</Field>
-						<Field name="payload" invalid={errors.payload !== undefined}>
+						<Field
+							name="payload"
+							invalid={errors.payload !== undefined}
+							required
+						>
 							<FieldLabel htmlFor={payloadId}>Payload</FieldLabel>
 							<Textarea
 								id={payloadId}
@@ -478,23 +461,24 @@ const EnqueueForm = ({
 								className="jobs-enqueue__payload"
 								rows={12}
 								value={values.payload}
-								disabled={enqueue.isPending}
+								disabled={pending}
 								spellCheck={false}
 								autoComplete="off"
 								autoCapitalize="off"
 								translate="no"
+								aria-required
 								aria-invalid={errors.payload !== undefined}
 								aria-describedby={
-									errors.payload === undefined
-										? payloadHelpId
-										: `${payloadHelpId} ${payloadErrorId}`
+									errors.payload === undefined ? payloadHelpId : payloadErrorId
 								}
 								onChange={(event) => change({ payload: event.target.value })}
 								onBlur={checkPayload}
 							/>
-							<FieldDescription id={payloadHelpId}>
-								A JSON object the job receives as its data.
-							</FieldDescription>
+							{errors.payload === undefined ? (
+								<FieldDescription id={payloadHelpId}>
+									A JSON object the job receives as its data.
+								</FieldDescription>
+							) : null}
 							<FieldError
 								id={payloadErrorId}
 								match={errors.payload !== undefined}
@@ -510,35 +494,37 @@ const EnqueueForm = ({
 						Empty fields keep the queue's defaults.
 					</p>
 					<div className="customer-sheet__grid">
-						<OptionField
+						<StepperField
 							name="delay"
 							label="Delay in seconds"
 							description="Empty or 0 runs the job now."
-							inputMode="decimal"
+							min={0}
 							placeholder="0"
 							value={values.delay}
 							error={errors.delay}
-							disabled={enqueue.isPending}
+							disabled={pending}
 							onChange={(delay) => change({ delay })}
 						/>
-						<OptionField
+						<StepperField
 							name="priority"
 							label="Priority"
 							description="1 runs first; larger numbers wait longer."
-							inputMode="numeric"
+							min={1}
+							max={PRIORITY_MAX}
 							value={values.priority}
 							error={errors.priority}
-							disabled={enqueue.isPending}
+							disabled={pending}
 							onChange={(priority) => change({ priority })}
 						/>
-						<OptionField
+						<StepperField
 							name="attempts"
 							label="Attempts"
 							description="Tries before the job is marked failed."
-							inputMode="numeric"
+							min={1}
+							max={ATTEMPTS_MAX}
 							value={values.attempts}
 							error={errors.attempts}
-							disabled={enqueue.isPending}
+							disabled={pending}
 							onChange={(attempts) => change({ attempts })}
 						/>
 					</div>
@@ -558,7 +544,7 @@ const EnqueueForm = ({
 				</SheetClose>
 				<Button
 					size="sm"
-					pending={enqueue.isPending}
+					pending={pending}
 					disabled={readOnly}
 					focusableWhenDisabled
 					aria-keyshortcuts="Meta+Enter Control+Enter"
@@ -585,10 +571,35 @@ export const EnqueueJobSheet = ({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	draft: JobDraft | undefined;
-}): ReactElement => (
-	<Sheet open={open} onOpenChange={onOpenChange}>
-		<SheetContent side="right" className="customer-sheet">
-			<EnqueueForm draft={draft} open={open} onOpenChange={onOpenChange} />
-		</SheetContent>
-	</Sheet>
-);
+}): ReactElement => {
+	const enqueue = useEnqueueJob(open ? "inline" : "toast");
+	const [values, setValues] = useState<EnqueueValues>(() =>
+		enqueueFormFor(draft),
+	);
+	const reseed = (): void => setValues(enqueueFormFor(draft));
+	const dialog = useWriteDialog({
+		open,
+		onOpenChange,
+		dirty: enqueueDirty(values, draft),
+		values,
+		check: (next) => verdictErrors(validateEnqueue(next), {}),
+		noErrors: {},
+		resetRequests: enqueue.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+
+	return (
+		<Sheet {...dialog.sheet}>
+			<SheetContent side="right" className="customer-sheet">
+				<EnqueueForm
+					values={values}
+					setValues={setValues}
+					dialog={dialog}
+					enqueue={enqueue}
+				/>
+				<DiscardGuard {...dialog.discardGuard} />
+			</SheetContent>
+		</Sheet>
+	);
+};

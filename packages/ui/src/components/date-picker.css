@@ -89,3 +89,10 @@
 		transition-duration: 0.01ms;
 	}
 }
+
+@media (pointer: coarse) {
+	:where(.senly-date-picker) {
+		height: 2.5rem;
+		font-size: var(--senly-text-lg, 1rem);
+	}
+}

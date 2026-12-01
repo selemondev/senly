@@ -221,6 +221,17 @@
 	background-color: var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
+@media (pointer: coarse) {
+	:where(.senly-select-trigger) {
+		height: 2.5rem;
+		font-size: var(--senly-text-lg, 1rem);
+	}
+
+	:where(.senly-select__item) {
+		min-height: 2.5rem;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:where(.senly-select),
 	:where(.senly-select-trigger),
