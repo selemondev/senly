@@ -73,14 +73,22 @@ export const createDiscountCodeMethods = ({
 			{ field: "discount_code_id", value: codeId },
 		]);
 
-	const codeTaken = async (normalized: string): Promise<boolean> =>
-		(await findOne("discount_codes", [
-			{ field: "normalized_code", value: normalized },
-		])) !== null ||
-		(await findOne("discounts", [
-			{ field: "normalized_code", value: normalized },
-			{ field: "deleted", value: false },
-		])) !== null;
+	const takenCodes = async (normalized: string[]): Promise<Set<string>> => {
+		const codes = await findMany(
+			"discount_codes",
+			[{ field: "normalized_code", value: normalized, operator: "in" }],
+			{ limit: normalized.length },
+		);
+		const discounts = await findMany(
+			"discounts",
+			[
+				{ field: "normalized_code", value: normalized, operator: "in" },
+				{ field: "deleted", value: false },
+			],
+			{ limit: normalized.length },
+		);
+		return new Set([...codes, ...discounts].map((row) => row.normalized_code));
+	};
 
 	return {
 		createDiscountCodes: (input) =>
@@ -92,18 +100,28 @@ export const createDiscountCodeMethods = ({
 				const created: DiscountCodeResponse[] = [];
 				const seen = new Set<string>();
 				while (created.length < input.count) {
-					const code = randomCode(input.prefix);
-					const normalized = code.toUpperCase();
-					if (seen.has(normalized) || (await codeTaken(normalized))) continue;
-					seen.add(normalized);
-					const row = await create("discount_codes", {
-						discount_id: discountId,
-						code,
-						normalized_code: normalized,
-						max_uses: input.max_uses,
-						customer_id: customerId,
-					});
-					created.push(toResponse(row, 0));
+					const batch: { code: string; normalized: string }[] = [];
+					while (batch.length < input.count - created.length) {
+						const code = randomCode(input.prefix);
+						const normalized = code.toUpperCase();
+						if (seen.has(normalized)) continue;
+						seen.add(normalized);
+						batch.push({ code, normalized });
+					}
+					const taken = await takenCodes(
+						batch.map(({ normalized }) => normalized),
+					);
+					for (const { code, normalized } of batch) {
+						if (taken.has(normalized)) continue;
+						const row = await create("discount_codes", {
+							discount_id: discountId,
+							code,
+							normalized_code: normalized,
+							max_uses: input.max_uses,
+							customer_id: customerId,
+						});
+						created.push(toResponse(row, 0));
+					}
 				}
 				return created;
 			}),

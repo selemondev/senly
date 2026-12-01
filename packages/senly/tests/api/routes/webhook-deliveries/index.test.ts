@@ -175,9 +175,12 @@ describe("webhook delivery routes", () => {
 								has_more: from + data.length < rows.length,
 							};
 						},
-						retryWebhookDelivery: async (value) => {
-							retried.push(value);
-							return delivery;
+						retryWebhookDeliveries: async (values) => {
+							retried.push(...values);
+							return values.map((value) => ({
+								...delivery,
+								id: `whd_${value}`,
+							}));
 						},
 					}),
 					internalQueues: queues,
