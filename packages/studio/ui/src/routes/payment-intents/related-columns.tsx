@@ -3,7 +3,7 @@ import { LinkedRecordCell, MoneyCell, TextCell } from "../../components/cells";
 import { failureTitle } from "../../components/payment-error";
 import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import type { RelatedColumn } from "../../components/related-columns";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { REFUND_STATUS_TONES, toneOf } from "../../lib/domain-format";
 import {
@@ -36,17 +36,15 @@ const REFUND_COLUMNS: RelatedColumn<RefundRow>[] = [
 		kind: "status",
 		priority: 1,
 		cell: (refund) => (
-			<StatusCell>
-				<StatusBadge
-					tone={toneOf(REFUND_STATUS_TONES, refund.status)}
-					title={failureTitle(
-						refund.error?.code ?? null,
-						refund.error?.message ?? null,
-					)}
-				>
-					{sentenceCase(refund.status)}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge
+				tone={toneOf(REFUND_STATUS_TONES, refund.status)}
+				title={failureTitle(
+					refund.error?.code ?? null,
+					refund.error?.message ?? null,
+				)}
+			>
+				{sentenceCase(refund.status)}
+			</StatusBadge>
 		),
 	},
 	{

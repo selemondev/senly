@@ -27,7 +27,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { REFUND_STATUS_TONES, shortId, toneOf } from "../../lib/domain-format";
@@ -38,7 +38,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useCreditNoteList } from "../../lib/queries";
+import { useCreditNoteList, useListTotal } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -94,11 +94,9 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 		kind: "status",
 		priority: 1,
 		cell: (note) => (
-			<StatusCell>
-				<StatusBadge tone={CREDIT_NOTE_STATUS_TONES[note.status]}>
-					{CREDIT_NOTE_STATUS_LABELS[note.status]}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge tone={CREDIT_NOTE_STATUS_TONES[note.status]}>
+				{CREDIT_NOTE_STATUS_LABELS[note.status]}
+			</StatusBadge>
 		),
 	},
 	{
@@ -123,28 +121,34 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 	},
 	{
 		id: "refund",
-		header: "Refund payout",
+		header: "Refund",
 		kind: "status",
 		priority: 2,
 		cell: (note) =>
 			note.refund === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell
-					note={
-						<LinkedRecordCell
-							link={{
-								to: "/payment-intents/$id",
-								params: { id: note.refund.paymentIntentId },
-							}}
-							id={note.refund.id}
-						/>
-					}
-				>
-					<StatusBadge tone={toneOf(REFUND_STATUS_TONES, note.refund.status)}>
-						{sentenceCase(note.refund.status)}
-					</StatusBadge>
-				</StatusCell>
+				<StatusBadge tone={toneOf(REFUND_STATUS_TONES, note.refund.status)}>
+					{sentenceCase(note.refund.status)}
+				</StatusBadge>
+			),
+	},
+	{
+		id: "refundId",
+		header: "Refund payout",
+		kind: "id",
+		priority: 3,
+		cell: (note) =>
+			note.refund === null ? (
+				<EmptyCell />
+			) : (
+				<LinkedRecordCell
+					link={{
+						to: "/payment-intents/$id",
+						params: { id: note.refund.paymentIntentId },
+					}}
+					id={note.refund.id}
+				/>
 			),
 	},
 	{
@@ -232,6 +236,7 @@ export const CreditNotesListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("credit notes", filters);
+	const total = useListTotal(client, "credit_notes", filtered === null);
 	const clearFilters = (): void =>
 		setSearch({
 			status: undefined,
@@ -417,6 +422,7 @@ export const CreditNotesListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Credit notes"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

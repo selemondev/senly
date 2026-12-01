@@ -30,14 +30,13 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { sentenceCase, STATUS_FILTER_LABEL } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { usePaymentMethodList } from "../../lib/queries";
+import { useListTotal, usePaymentMethodList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -119,11 +118,7 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (method) => (
-			<StatusCell>
-				<PaymentMethodStateBadge state={method.state} />
-			</StatusCell>
-		),
+		cell: (method) => <PaymentMethodStateBadge state={method.state} />,
 	},
 	{
 		id: "default",
@@ -220,6 +215,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payment methods", filters);
+	const total = useListTotal(client, "payment_methods", filtered === null);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -400,6 +396,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Payment methods"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

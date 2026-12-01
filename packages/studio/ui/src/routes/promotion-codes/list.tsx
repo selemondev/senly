@@ -24,7 +24,7 @@ import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useDiscountList } from "../../lib/queries";
+import { useDiscountList, useListTotal } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { CheckoutTabs } from "../checkout-sessions/tabs";
@@ -161,6 +161,7 @@ export const PromotionCodesListPage = (): ReactElement => {
 	const filters: ListFilter[] =
 		committed === "" ? [] : [{ kind: "term", label: "code", value: committed }];
 	const filtered = emptyFilterCopy("promotion codes", filters);
+	const total = useListTotal(client, "promotion_codes", filtered === null);
 	const clearFilters = (): void => {
 		box.clear();
 	};
@@ -272,6 +273,7 @@ export const PromotionCodesListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Promotion codes"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

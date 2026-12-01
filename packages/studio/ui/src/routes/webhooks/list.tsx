@@ -30,7 +30,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useWebhookEndpointList } from "../../lib/queries";
+import { useListTotal, useWebhookEndpointList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -209,6 +209,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					},
 				];
 	const filtered = emptyFilterCopy("webhook endpoints", filters);
+	const total = useListTotal(client, "webhook_endpoints", filtered === null);
 	const clearFilters = (): void =>
 		setSearch({ active: undefined, ...firstPage });
 
@@ -313,6 +314,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Endpoints"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

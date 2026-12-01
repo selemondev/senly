@@ -21,18 +21,3 @@ export const StatusBadge = ({
 		{children}
 	</Badge>
 );
-
-export const StatusCell = ({
-	children,
-	note,
-}: {
-	children: ReactNode;
-	note?: ReactNode;
-}): ReactElement => (
-	<span className="domain-status-cell">
-		{children}
-		{note === undefined || note === null ? null : (
-			<span className="domain-note">{note}</span>
-		)}
-	</span>
-);

@@ -27,7 +27,6 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { shortId } from "../../lib/domain-format";
@@ -37,7 +36,11 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useBenefit, useBenefitGrantList } from "../../lib/queries";
+import {
+	useBenefit,
+	useBenefitGrantList,
+	useListTotal,
+} from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { BenefitPicker } from "../benefits/benefit-picker";
 import {
@@ -106,11 +109,7 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (grant) => (
-			<StatusCell>
-				<BenefitGrantStatusBadge status={grant.status} />
-			</StatusCell>
-		),
+		cell: (grant) => <BenefitGrantStatusBadge status={grant.status} />,
 	},
 	{
 		id: "error",
@@ -162,9 +161,7 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 			grant.fulfillmentStatus === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell>
-					<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
-				</StatusCell>
+				<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
 			),
 	},
 	{
@@ -245,6 +242,7 @@ export const BenefitGrantsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("grants", filters);
+	const total = useListTotal(client, "benefit_grants", filtered === null);
 
 	const clearFilters = (): void => {
 		setSearch({
@@ -429,6 +427,7 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Grants"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

@@ -41,7 +41,7 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { JsonCard } from "../../components/json-card";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { jsonText } from "../../lib/detail-copy";
@@ -50,6 +50,7 @@ import { providerLabel } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
+	useListTotal,
 	useProviderCallback,
 	useProviderCallbackList,
 	useProviderReport,
@@ -195,14 +196,12 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 			return result === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell>
-					<StatusBadge
-						tone={result.tone}
-						title={callback.resultDescription ?? undefined}
-					>
-						{result.label}
-					</StatusBadge>
-				</StatusCell>
+				<StatusBadge
+					tone={result.tone}
+					title={callback.resultDescription ?? undefined}
+				>
+					{result.label}
+				</StatusBadge>
 			);
 		},
 	},
@@ -236,12 +235,10 @@ export const CALLBACK_COLUMNS: ReadonlyArray<
 		kind: "status",
 		priority: 1,
 		cell: (callback) => (
-			<StatusCell>
-				<CallbackOutcomeBadge
-					outcome={callback.outcome}
-					code={callback.outcomeCode}
-				/>
-			</StatusCell>
+			<CallbackOutcomeBadge
+				outcome={callback.outcome}
+				code={callback.outcomeCode}
+			/>
 		),
 	},
 	{
@@ -466,6 +463,7 @@ export const CallbacksListPage = (): ReactElement => {
 		});
 	}
 	const filtered = emptyFilterCopy("callbacks", filters);
+	const total = useListTotal(client, "callbacks", filtered === null);
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({
@@ -696,6 +694,7 @@ export const CallbacksListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Callbacks"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

@@ -25,7 +25,6 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { EventNameFilter } from "../../components/meter-picker";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -35,7 +34,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useMeterList } from "../../lib/queries";
+import { useListTotal, useMeterList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -96,11 +95,7 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (meter) => (
-			<StatusCell>
-				<MeterStatusBadge active={meter.active} />
-			</StatusCell>
-		),
+		cell: (meter) => <MeterStatusBadge active={meter.active} />,
 	},
 	{
 		id: "eventName",
@@ -255,6 +250,7 @@ export const MetersListPage = (): ReactElement => {
 	];
 	const filteredEmpty = emptyFilterCopy("meters", filters);
 	const filtered = filteredEmpty !== null;
+	const total = useListTotal(client, "meters", !filtered);
 
 	return (
 		<div className="domain-list">
@@ -383,6 +379,7 @@ export const MetersListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Meters"
+						total={total}
 						pending={list.isPending}
 						onPage={setSearch}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
