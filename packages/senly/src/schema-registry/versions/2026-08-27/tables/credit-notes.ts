@@ -72,6 +72,12 @@ export const creditNoteSchema = defineTable(
 			table.customerId,
 			table.createdAt,
 		),
+		creditNotesCreatedAtIdx: index("credit_notes_created_at_idx").on(
+			table.createdAt,
+		),
+		creditNotesVoidedAtIdx: index("credit_notes_voided_at_idx").on(
+			table.voidedAt,
+		),
 		creditNotesRefundIdx: unique("credit_notes_refund_idx")
 			.on(table.refundId)
 			.when(table.refundId.isNotNull()),

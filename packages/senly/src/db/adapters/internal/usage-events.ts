@@ -65,10 +65,12 @@ export const createUsageEventsMethods = (
 			input: UsageEventCreate,
 			options?: UsageWriteOptions,
 		): Promise<UsageEventResponse> => {
-			const customer = await findOne("customers", [
-				{ field: "external_id", value: input.external_customer_id },
-				{ field: "deleted", value: false },
-			]);
+			const customer =
+				options?.resolved?.customer ??
+				(await findOne("customers", [
+					{ field: "external_id", value: input.external_customer_id },
+					{ field: "deleted", value: false },
+				]));
 			if (!customer) {
 				throw new ApiError(
 					`Customer with external_id '${input.external_customer_id}' not found`,
@@ -81,13 +83,17 @@ export const createUsageEventsMethods = (
 				{ field: "name", value: input.event_name },
 				{ field: "idempotency_key", value: input.idempotency_key },
 			];
-			const existing = await findOne("usage_events", replayKey);
-			if (existing) return usageEventResponse(existing);
+			if (!options?.resolved) {
+				const existing = await findOne("usage_events", replayKey);
+				if (existing) return usageEventResponse(existing);
+			}
 
-			const activeMeters = await findMany("meters", [
-				{ field: "event_name", value: input.event_name },
-				{ field: "active", value: true },
-			]);
+			const activeMeters =
+				options?.resolved?.meters ??
+				(await findMany("meters", [
+					{ field: "event_name", value: input.event_name },
+					{ field: "active", value: true },
+				]));
 			if (activeMeters.length === 0) {
 				throw new ApiError(
 					`No active meter accepts event '${input.event_name}'`,

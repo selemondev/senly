@@ -27,6 +27,7 @@ const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 		version: "2026-11-26",
 		baseURL: "https://example.test",
 		internalAdapter: methods,
+		adapter: { findMany: async () => [] },
 		internalQueues: { subscription: { add: async () => ({}) } },
 		runtimeEvents: { emit: () => undefined },
 	}) as unknown as PaymentContext;
@@ -91,8 +92,6 @@ describe("meter routes", () => {
 		let eventInput: unknown;
 		let filters: unknown;
 		const ctx = context({
-			listCustomers: async () =>
-				({ object: "list", data: [], has_more: false }) as never,
 			createUsageEvent: async (input) => {
 				eventInput = input;
 				return {
