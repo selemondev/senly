@@ -22,7 +22,9 @@ import {
 	debitBalance,
 	lockInvoiceForBalance,
 } from "@/core/customer-balance";
+import { REFUND_PAGE_SIZE } from "@/core/db/adapters/internal/adapter-constants";
 import { createCursorPager } from "@/core/db/adapters/internal/pagination";
+import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
 import {
 	hydrateReporting,
 	hydrateReportingMap,
@@ -225,6 +227,38 @@ interface InvoiceCreditRoom {
 	unappliedLeft: Map<string, number>;
 }
 
+const findRefundsByIntents = async (
+	adapter: DBAdapter,
+	paymentIntentIds: string[],
+): Promise<Map<string, RefundResponse[]>> => {
+	const byIntent = new Map<string, RefundResponse[]>();
+	if (paymentIntentIds.length === 0) return byIntent;
+	const { findMany } = getAdapterOperations(adapter);
+	for (let offset = 0; ; offset += REFUND_PAGE_SIZE) {
+		const page = await findMany(
+			"refunds",
+			[
+				{
+					field: "payment_intent_id",
+					value: paymentIntentIds,
+					operator: "in",
+				},
+			],
+			{
+				limit: REFUND_PAGE_SIZE,
+				offset,
+				sortBy: { field: "id", direction: "asc" },
+			},
+		);
+		for (const row of page) {
+			const list = byIntent.get(row.payment_intent_id) ?? [];
+			list.push(refundResponse(row));
+			byIntent.set(row.payment_intent_id, list);
+		}
+		if (page.length < REFUND_PAGE_SIZE) return byIntent;
+	}
+};
+
 const invoiceCreditRoom = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
@@ -260,8 +294,12 @@ const invoiceCreditRoom = async (
 	);
 	let countedRefunded = 0;
 	const unappliedLeft = new Map<string, number>();
+	const refundsByIntent = await findRefundsByIntents(
+		adapter,
+		succeeded.map((intent) => stripPrefix(intent.id)),
+	);
 	for (const intent of succeeded) {
-		const refunds = await internalAdapter.findRefundsByPaymentIntent(intent.id);
+		const refunds = refundsByIntent.get(stripPrefix(intent.id)) ?? [];
 		const automatic = refunds.find(
 			(refund) =>
 				refund.idempotency_key === `auto_refund_${stripPrefix(intent.id)}`,

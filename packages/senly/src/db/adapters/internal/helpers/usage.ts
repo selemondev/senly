@@ -100,11 +100,15 @@ export const createUsageHelpers = (ctx: BaseHelpers) => {
 				subscription,
 			]),
 		);
+		const checkedSubscriptionIds = new Set<string>();
 		for (const item of items) {
 			const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
 			if (!meterId || !meterIds.has(meterId)) continue;
 			const subscription = subscriptionsById.get(item.subscription_id);
-			if (!subscription) continue;
+			if (!subscription || checkedSubscriptionIds.has(subscription.id)) {
+				continue;
+			}
+			checkedSubscriptionIds.add(subscription.id);
 			const knownStarts = [
 				subscription.trial_start,
 				subscription.billing_cycle_anchor,
