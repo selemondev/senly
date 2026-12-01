@@ -27,6 +27,9 @@ export const discountRedemptionSchema = defineTable(
 		discountRedemptionsDiscountCustomerIdxIndex: index(
 			"discount_redemptions_discount_customer_idx",
 		).on(table.discountId, table.customerId),
+		discountRedemptionsSubscriptionIdxIndex: index(
+			"discount_redemptions_subscription_idx",
+		).on(table.subscriptionId),
 		discountRedemptionsDiscountIdDiscountsIdFk0ForeignKey: foreignKey(
 			"discount_redemptions_discount_id_discounts_id_fk_0",
 		)

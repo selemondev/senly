@@ -499,6 +499,8 @@ create index "discount_redemptions_customer_idx" on "discount_redemptions" ("cus
 
 create index "discount_redemptions_discount_customer_idx" on "discount_redemptions" ("discount_id", "customer_id");
 
+create index "discount_redemptions_subscription_idx" on "discount_redemptions" ("subscription_id");
+
 create index "discount_redemptions_discount_code_idx" on "discount_redemptions" ("discount_code_id");
 
 create table "subscriptions" (
@@ -569,6 +571,8 @@ create index "subscriptions_customer_status_idx" on "subscriptions" ("customer_i
 create index "subscriptions_resumes_at_idx" on "subscriptions" ("resumes_at", "status");
 
 create index "subscriptions_status_idx" on "subscriptions" ("status");
+
+create index "subscriptions_discount_status_idx" on "subscriptions" ("discount_id", "status");
 
 create index "subscriptions_period_end_idx" on "subscriptions" ("current_period_end", "status");
 
