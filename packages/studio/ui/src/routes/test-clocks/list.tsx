@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw } from "lucide-react";
+import { Clock, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -11,6 +11,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CountCell, EmptyCell } from "../../components/cells";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -173,6 +174,11 @@ export const TestClocksListPage = (): ReactElement => {
 			replace: true,
 		});
 	};
+	const shownColumns = useListColumns(
+		"test-clocks",
+		search.columns,
+		setColumns,
+	);
 	const rowsRef = useListHotkeys({
 		resource: "test_clocks",
 		hasRows: list.error === null && rows.length > 0,
@@ -227,8 +233,8 @@ export const TestClocksListPage = (): ReactElement => {
 							</Button>
 							<ViewMenu
 								columns={COLUMNS}
-								value={search.columns}
-								onChange={setColumns}
+								value={shownColumns.value}
+								onChange={shownColumns.onChange}
 							/>
 						</>
 					}
@@ -252,13 +258,13 @@ export const TestClocksListPage = (): ReactElement => {
 					<DomainListTable
 						label="Test clocks"
 						columns={COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={QUERY.limit}
 						rowsRef={rowsRef}
-						onColumnsChange={setColumns}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(clock) => ({
 							open: (
 								<Link
@@ -272,8 +278,21 @@ export const TestClocksListPage = (): ReactElement => {
 						})}
 						empty={
 							<DomainEmpty
+								icon={<Clock />}
 								title="No test clocks yet"
 								body="A test clock holds customers whose billing time moves only when the clock advances. Create a clock, then create customers on it."
+								action={
+									createBlocked !== null ? undefined : (
+										<Button
+											variant="outline"
+											size="sm"
+											onClick={() => setCreating(true)}
+										>
+											<Plus aria-hidden="true" data-icon="inline-start" />
+											Create test clock
+										</Button>
+									)
+								}
 							/>
 						}
 					/>

@@ -1,8 +1,8 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
-import { useMemo } from "react";
+import { CreditCard, RefreshCw, X } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
@@ -17,20 +17,23 @@ import {
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
+import { ListSearch } from "../../components/data-table/list-search";
 import {
 	orderParam,
 	SORT_ORDER_DEFAULT,
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
+import type { DetailMenuItem } from "../../components/detail-actions";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { failureTitle } from "../../components/payment-error";
 import {
 	FailureReasonCell,
@@ -39,6 +42,7 @@ import {
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -47,13 +51,16 @@ import {
 	useListTotal,
 	usePaymentIntentList,
 } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
+import { RowRefund } from "./row-refund";
 import { paymentIntentQueryFromSearch } from "./search";
 import type { PaymentIntentsSearch } from "./search";
 
@@ -235,13 +242,39 @@ export const PaymentIntentsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<PaymentIntentsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"payment-intents",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
+
+	const { handshake } = useConnection();
+	const box = useSearchTerm(search.q ?? "", (term) =>
+		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
+	const committed = (search.q ?? "").trim();
+	const [refunding, setRefunding] = useState<string | null>(null);
+	const stopRefund = useCallback(() => setRefunding(null), []);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
 		resource: "payment_intents",
+		search: { ref: searchInput, label: "Search payment intents" },
 		hasRows: list.error === null && rows.length > 0,
 	});
+	const rowItems = (intent: PaymentIntentSummary): DetailMenuItem[] =>
+		intent.status === "SUCCEEDED"
+			? [
+					{
+						id: "refund",
+						label: "Refund…",
+						disabledReason: handshake.readOnly ? READ_ONLY_REASON : null,
+						onSelect: () => setRefunding(intent.id),
+					},
+				]
+			: [];
 
 	const statusCounts = useFacetCounts(client, "payment_intents", "status");
 	const sort: SortState = {
@@ -249,6 +282,13 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
 	};
 	const filters: ListFilter[] = [];
+	if (committed !== "") {
+		filters.push({
+			kind: "term",
+			label: "ID, customer or provider reference",
+			value: committed,
+		});
+	}
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
@@ -269,14 +309,20 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payment intents", filters);
-	const total = useListTotal(client, "payment_intents", filtered === null);
-	const clearFilters = (): void =>
+	const total = listTotal(
+		useListTotal(client, "payment_intents", filtered === null),
+		filters.length,
+		[{ counts: statusCounts, selected: search.status }],
+	);
+	const clearFilters = (): void => {
+		box.clear();
 		setSearch({
 			status: undefined,
 			customer: undefined,
 			reconciliation: undefined,
 			...firstPage,
 		});
+	};
 
 	return (
 		<div className="domain-list">
@@ -287,6 +333,15 @@ export const PaymentIntentsListPage = (): ReactElement => {
 			</div>
 
 			<DataTableToolbar
+				search={
+					<ListSearch
+						box={box}
+						inputRef={searchInput}
+						placeholder="Search ID, customer or reference"
+						label="Search payment intents by ID, customer name, email, phone or provider reference"
+						identifier
+					/>
+				}
 				filters={
 					<>
 						<FacetFilter
@@ -339,8 +394,8 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={INTENT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -386,14 +441,14 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payment intents"
 						columns={INTENT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(intent) => ({
 							open: (
 								<Link
@@ -403,10 +458,12 @@ export const PaymentIntentsListPage = (): ReactElement => {
 								/>
 							),
 							table: "payment_intents",
+							items: rowItems(intent),
 						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<CreditCard />}
 									title="No payment intents yet"
 									body="Payment intents appear here as the app creates them."
 								/>
@@ -432,6 +489,13 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
 					/>
 				</>
+			)}
+			{refunding === null ? null : (
+				<RowRefund
+					key={refunding}
+					paymentIntentId={refunding}
+					onDone={stopRefund}
+				/>
 			)}
 		</div>
 	);

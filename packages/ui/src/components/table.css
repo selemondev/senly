@@ -163,8 +163,100 @@
 	line-height: var(--senly-leading-sm, 1rem);
 }
 
+:where(.senly-table[data-sticky-first])
+	:where(
+		.senly-table__head:first-child,
+		.senly-table__cell:first-child:not([colspan])
+	)::after,
+:where(.senly-table[data-sticky-last])
+	:where(
+		.senly-table__head:last-child,
+		.senly-table__cell:last-child:not([colspan])
+	)::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 1.5rem;
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity var(--senly-duration-control, 150ms)
+		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+}
+
+:where(.senly-table[data-sticky-first])
+	:where(
+		.senly-table__head:first-child,
+		.senly-table__cell:first-child:not([colspan])
+	)::after {
+	left: 100%;
+	background: linear-gradient(
+		to right,
+		var(--senly-color-card, #ffffff),
+		transparent
+	);
+}
+
+:where(.senly-table[data-sticky-last])
+	:where(
+		.senly-table__head:last-child,
+		.senly-table__cell:last-child:not([colspan])
+	)::before {
+	right: 100%;
+	background: linear-gradient(
+		to left,
+		var(--senly-color-card, #ffffff),
+		transparent
+	);
+}
+
+:where(.senly-table__container[data-overflow-start])
+	:where(.senly-table[data-sticky-first])
+	:where(
+		.senly-table__head:first-child,
+		.senly-table__cell:first-child:not([colspan])
+	)::after,
+:where(.senly-table__container[data-overflow-end])
+	:where(.senly-table[data-sticky-last])
+	:where(
+		.senly-table__head:last-child,
+		.senly-table__cell:last-child:not([colspan])
+	)::before {
+	opacity: 1;
+}
+
+:where(
+	.senly-table__container[data-overflow-start]:not(:has(> [data-sticky-first]))
+) {
+	--senly-table-fade-start: transparent;
+}
+
+:where(
+	.senly-table__container[data-overflow-end]:not(:has(> [data-sticky-last]))
+) {
+	--senly-table-fade-end: transparent;
+}
+
+:where(
+	.senly-table__container[data-overflow-start]:not(:has(> [data-sticky-first])),
+	.senly-table__container[data-overflow-end]:not(:has(> [data-sticky-last]))
+) {
+	mask-image: linear-gradient(
+		to right,
+		var(--senly-table-fade-start, black),
+		black 1.5rem,
+		black calc(100% - 1.5rem),
+		var(--senly-table-fade-end, black)
+	);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:where(.senly-table__row, .senly-table__row > *) {
+		transition-duration: 0.01ms;
+	}
+
+	:where(.senly-table__head, .senly-table__cell)::before,
+	:where(.senly-table__head, .senly-table__cell)::after {
 		transition-duration: 0.01ms;
 	}
 }

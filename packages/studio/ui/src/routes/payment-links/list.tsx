@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { useCopy } from "@senly/ui/copy-button";
 import { getRouteApi } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, ShoppingCart } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -14,6 +14,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -152,6 +153,11 @@ export const PaymentLinksListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<PaymentLinksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"payment-links",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -207,8 +213,8 @@ export const PaymentLinksListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={LINK_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -232,13 +238,13 @@ export const PaymentLinksListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payment links"
 						columns={LINK_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(link) => ({
 							open: <a href={link.url} target="_blank" rel="noreferrer" />,
 							table: "payment_links",
@@ -254,6 +260,7 @@ export const PaymentLinksListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<ShoppingCart />}
 									title="No payment links yet"
 									body="Payment links appear here once the app or the API creates them."
 								/>
