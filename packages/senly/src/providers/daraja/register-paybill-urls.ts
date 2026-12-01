@@ -11,6 +11,7 @@ import type { C2BRegisterUrlsResponse } from "./types";
 import { configuredDarajaShortCode, resolveC2BUrls } from "./utils";
 
 export { DARAJA_PROVIDER_ID };
+export { stkCallbackReceiptNumber } from "@/core/payments/stk-receipt";
 
 /** Thrown when the app has no public https address to register. */
 export class PaybillUrlError extends Error {
