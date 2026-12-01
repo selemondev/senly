@@ -51,6 +51,7 @@ import { paymentAttemptHintKeyIndex } from "./2026-11-30-05-payment-attempt-hint
 import { paymentAttemptHintKeys } from "./2026-11-30-06-payment-attempt-hint-keys";
 import { reportDateIndexes } from "./2026-11-30-07-report-date-indexes";
 import { discountTrialIndexes } from "./2026-11-30-08-discount-trial-indexes";
+import { invoiceCustomerIdIndex } from "./2026-11-30-09-invoice-customer-id-index";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -103,4 +104,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	paymentAttemptHintKeys,
 	reportDateIndexes,
 	discountTrialIndexes,
+	invoiceCustomerIdIndex,
 ];
