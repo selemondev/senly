@@ -461,14 +461,14 @@ export const JobMetricsPage = (): ReactElement => {
 						<ChartCard
 							title="Run time"
 							label="Average and p95 run time per hour"
-							meta="Seconds per hour, all queues"
+							meta="Per hour, all queues"
 							buckets={data?.buckets}
 							chart={runTimeChart}
 						/>
 						<ChartCard
 							title="Wait time"
 							label="Average wait before a run starts, per hour"
-							meta="Seconds per hour, all queues"
+							meta="Per hour, all queues"
 							buckets={data?.buckets}
 							chart={waitTimeChart}
 						/>

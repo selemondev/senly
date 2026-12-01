@@ -82,6 +82,7 @@ import {
 import type { MetadataErrors } from "../customers/write";
 import { metadataPatch, metadataRows } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
+import { StepperField } from "../invoices/write";
 import {
 	formatBilling,
 	formatPriceAmount,
@@ -177,9 +178,9 @@ const TextField = ({
 	value,
 	error,
 	disabled,
-	inputMode,
 	placeholder,
 	description,
+	required = false,
 	onChange,
 }: {
 	name: string;
@@ -187,15 +188,15 @@ const TextField = ({
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
-	inputMode: "decimal" | "numeric";
 	placeholder?: string;
 	description?: string;
+	required?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
-			inputMode={inputMode}
+			inputMode="decimal"
 			value={value}
 			placeholder={placeholder}
 			disabled={disabled}
@@ -205,7 +206,7 @@ const TextField = ({
 				onChange(keepNumberText(event.target))
 			}
 		/>
-		{description === undefined ? null : (
+		{description === undefined || error !== undefined ? null : (
 			<FieldDescription>{description}</FieldDescription>
 		)}
 		<FieldError match={error !== undefined}>{error}</FieldError>
@@ -442,7 +443,11 @@ export const PriceFormFields = ({
 			<div className="customer-sheet__section">
 				<h3 className="customer-sheet__section-title">Price</h3>
 				<div className="customer-sheet__grid">
-					<Field name="currency" invalid={errors.currency !== undefined}>
+					<Field
+						name="currency"
+						invalid={errors.currency !== undefined}
+						required
+					>
 						<FieldLabel>Currency</FieldLabel>
 						{currencyOptions.length > 0 ? (
 							<Select
@@ -548,7 +553,7 @@ export const PriceFormFields = ({
 								AMOUNT_LABELS[values.model] ?? "Amount",
 								values.currency,
 							)}
-							inputMode="decimal"
+							required
 							placeholder="0.00"
 							value={values.amount}
 							error={errors.amount}
@@ -601,10 +606,11 @@ export const PriceFormFields = ({
 					) : null}
 
 					{visible.has("packageSize") ? (
-						<TextField
+						<StepperField
 							name="packageSize"
 							label="Units per package"
-							inputMode="numeric"
+							required
+							min={1}
 							value={values.packageSize}
 							error={errors.packageSize}
 							disabled={disabled}
@@ -698,7 +704,7 @@ export const PriceFormFields = ({
 						</Field>
 					) : null}
 					{visible.has("meterId") ? (
-						<Field name="meter" invalid={errors.meterId !== undefined}>
+						<Field name="meter" invalid={errors.meterId !== undefined} required>
 							<FieldLabel>Meter</FieldLabel>
 							<MeterPicker
 								name="meterId"
@@ -725,10 +731,11 @@ export const PriceFormFields = ({
 					<h3 className="customer-sheet__section-title">Billing period</h3>
 					<div className="customer-sheet__grid">
 						<div className="price-sheet__pair">
-							<TextField
+							<StepperField
 								name="intervalCount"
 								label="Bill every"
-								inputMode="numeric"
+								required
+								min={1}
 								value={values.intervalCount}
 								error={errors.intervalCount}
 								disabled={disabled}
@@ -764,10 +771,10 @@ export const PriceFormFields = ({
 							</Field>
 						</div>
 						{visible.has("trialDays") ? (
-							<TextField
+							<StepperField
 								name="trialDays"
 								label="Trial days"
-								inputMode="numeric"
+								min={0}
 								placeholder="None"
 								value={values.trialDays}
 								error={errors.trialDays}
@@ -853,7 +860,7 @@ export const PriceCreateSheet = ({
 	const client = useDomainClient();
 	const report = useProviderReport(client);
 	const currencies = useMemo(
-		() => Object.keys(report.data?.currencies ?? {}),
+		() => report.data?.currencies ?? [],
 		[report.data],
 	);
 	const defaultCurrency = currencies[0] ?? "";
@@ -1121,7 +1128,12 @@ export const PriceEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save price
 					</Button>
 				</SheetFooter>

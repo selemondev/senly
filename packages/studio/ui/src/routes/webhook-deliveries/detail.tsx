@@ -18,11 +18,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
 import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
-import {
-	DeliveryStatusBadge,
-	responseCodeTone,
-} from "../../components/delivery-columns";
+import { DeliveryStatusBadge } from "../../components/delivery-columns";
 import { DetailActions } from "../../components/detail-actions";
+import type { DetailAction } from "../../components/detail-actions";
 import { timeValue } from "../../components/detail-fields";
 import {
 	ActivityCard,
@@ -36,6 +34,7 @@ import {
 	DetailHeader,
 	DetailPage,
 	DetailSkeleton,
+	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -45,7 +44,6 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { RelatedCard } from "../../components/related-cards";
-import { StatusBadge } from "../../components/status-badge";
 import { eventActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -216,7 +214,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 			to="/webhooks"
 			search={{ ...initialWebhooksSearch, view: "deliveries" }}
 		>
-			Deliveries
+			Webhook deliveries
 		</DetailBackLink>
 	);
 
@@ -224,7 +222,8 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 		return (
 			<DetailError
 				back={back}
-				section="Deliveries"
+				section="Webhook deliveries"
+				notFound="unknown_webhook_delivery"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -297,27 +296,37 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 					},
 				]),
 	];
+	const retryAction: DetailAction | undefined = canRetryDelivery(
+		delivery.status,
+	)
+		? {
+				id: "retry",
+				label: "Retry delivery",
+				icon: <RotateCw aria-hidden="true" data-icon="inline-start" />,
+				disabledReason: retryBlocked,
+				pending: retry.isPending,
+				onSelect: () => setRetrying(true),
+			}
+		: undefined;
 
 	return (
 		<DetailPage
 			title={title}
-			section="Deliveries"
+			section="Webhook deliveries"
 			header={
 				<DetailHeader
 					back={back}
 					headingRef={heading}
 					recordType="Webhook delivery"
 					title={title}
-					status={
-						<>
-							<DeliveryStatusBadge status={delivery.status} />
-							{delivery.statusCode === null ? null : (
-								<StatusBadge tone={responseCodeTone(delivery.statusCode)}>
-									{`HTTP ${delivery.statusCode}`}
-								</StatusBadge>
-							)}
-						</>
-					}
+					status={<DeliveryStatusBadge status={delivery.status} />}
+					meta={[
+						delivery.statusCode === null ? null : (
+							<DetailStamp key="code">
+								<span translate="no">{`HTTP ${delivery.statusCode}`}</span>
+							</DetailStamp>
+						),
+					]}
 					createdAt={delivery.createdAt}
 					updatedAt={delivery.updatedAt}
 					id={delivery.id}
@@ -325,19 +334,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 					actions={
 						<DetailActions
 							menuLabel="More delivery actions"
-							primary={
-								canRetryDelivery(delivery.status)
-									? {
-											id: "retry",
-											label: "Retry delivery",
-											icon: (
-												<RotateCw aria-hidden="true" data-icon="inline-start" />
-											),
-											disabledReason: retryBlocked,
-											pending: retry.isPending,
-											onSelect: () => setRetrying(true),
-										}
-									: undefined
+							primary={failure === null ? undefined : retryAction}
+							secondary={
+								failure === null && retryAction !== undefined
+									? [retryAction]
+									: []
 							}
 							menu={[
 								{
@@ -359,6 +360,13 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
+			}
+			attention={
+				failure === null ? null : (
+					<AttentionBanner title={failure.title}>
+						{failure.reason}
+					</AttentionBanner>
+				)
 			}
 			aside={
 				<>
@@ -428,12 +436,6 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{failure === null ? null : (
-						<AttentionBanner title={failure.title}>
-							{failure.reason}
-						</AttentionBanner>
-					)}
-
 					<RelatedCard
 						title="Request headers"
 						columns={HEADER_COLUMNS}

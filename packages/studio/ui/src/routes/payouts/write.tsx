@@ -175,7 +175,11 @@ export const PayoutSheet = ({
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
 					<div className="customer-sheet__section">
-						<Field name="customer" invalid={errors.customer !== undefined}>
+						<Field
+							name="customer"
+							invalid={errors.customer !== undefined}
+							required
+						>
 							<FieldLabel>Customer</FieldLabel>
 							<CustomerSelect
 								name="customer"
@@ -190,7 +194,11 @@ export const PayoutSheet = ({
 								{errors.customer}
 							</FieldError>
 						</Field>
-						<Field name="currency" invalid={errors.currency !== undefined}>
+						<Field
+							name="currency"
+							invalid={errors.currency !== undefined}
+							required
+						>
 							<FieldLabel htmlFor={currencyId}>Currency</FieldLabel>
 							{currencies.length > 0 ? (
 								<Select
@@ -252,7 +260,7 @@ export const PayoutSheet = ({
 								</Select>
 							</Field>
 						) : null}
-						<Field name="amount" invalid={errors.amount !== undefined}>
+						<Field name="amount" invalid={errors.amount !== undefined} required>
 							<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
 							<InputGroup>
 								<FieldControl
@@ -274,9 +282,11 @@ export const PayoutSheet = ({
 									</InputGroupAddon>
 								)}
 							</InputGroup>
-							<FieldDescription>
-								Enter the amount in major currency units.
-							</FieldDescription>
+							{errors.amount === undefined ? (
+								<FieldDescription>
+									Enter the amount in major currency units.
+								</FieldDescription>
+							) : null}
 							<FieldError match={errors.amount !== undefined}>
 								{errors.amount}
 							</FieldError>

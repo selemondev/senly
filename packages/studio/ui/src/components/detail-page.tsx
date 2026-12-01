@@ -1,6 +1,7 @@
 import { Card } from "@senly/ui/card";
 import { CopyButton } from "@senly/ui/copy-button";
 import { Skeleton } from "@senly/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
 import { createLink } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { forwardRef, useEffect, useLayoutEffect, useRef } from "react";
@@ -11,7 +12,10 @@ import type {
 	RefObject,
 } from "react";
 
+import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { detailDocumentTitle } from "../lib/detail-copy";
+import { DomainLaneError } from "../lib/domain-client";
+import { JobsLaneError } from "../lib/jobs-client";
 import { useBackToList } from "../routes/customers/back-to-list";
 import { DomainErrorPanel, isRecordNotFound } from "../routes/customers/errors";
 import { FieldGrid } from "./detail-fields";
@@ -84,21 +88,25 @@ const IdChip = ({
 	id: string;
 	subject: string;
 }): ReactElement => (
-	<span className="domain-chip-group">
-		<CopyButton
-			value={id}
-			subject={subject}
-			variant="secondary"
-			iconPlacement="end"
-			className="domain-idchip"
-			title={id}
-			aria-label={`Copy ${subject} ${id}`}
-		>
-			<code className="domain-idchip__value" translate="no">
-				{id}
-			</code>
-		</CopyButton>
-	</span>
+	<Tooltip>
+		<TooltipTrigger render={<span className="domain-chip-group" />}>
+			<CopyButton
+				value={id}
+				subject={subject}
+				variant="secondary"
+				iconPlacement="end"
+				className="domain-idchip"
+				aria-label={`Copy ${subject} ${id}`}
+			>
+				<code className="domain-idchip__value" translate="no">
+					{id}
+				</code>
+			</CopyButton>
+		</TooltipTrigger>
+		<TooltipContent>
+			<span translate="no">{id}</span>
+		</TooltipContent>
+	</Tooltip>
 );
 
 export type DetailHeaderProps = {
@@ -236,12 +244,14 @@ export const DetailPage = ({
 	title,
 	section,
 	header,
+	attention,
 	main,
 	aside,
 }: {
 	title: string;
 	section: string;
 	header: ReactNode;
+	attention?: ReactNode;
 	main: ReactNode;
 	aside: ReactNode;
 }): ReactElement => {
@@ -249,6 +259,9 @@ export const DetailPage = ({
 	return (
 		<div className="domain-detail">
 			{header}
+			{attention === undefined ? null : (
+				<div className="domain-detail__attention">{attention}</div>
+			)}
 			<DetailColumns main={main} aside={aside} />
 		</div>
 	);
@@ -325,19 +338,33 @@ export const DetailSkeleton = ({
 	</div>
 );
 
+export type NotFoundCode = Extract<DomainErrorCode, `unknown_${string}`>;
+
 export const DetailError = ({
 	back,
 	section,
 	error,
+	notFound,
 	onRetry,
 }: {
 	back: ReactNode;
 	section: string;
 	error: Error;
+	notFound?: NotFoundCode;
 	onRetry: () => void;
 }): ReactElement => {
 	const rootRef = useRef<HTMLDivElement>(null);
-	useDocumentTitle(null, section, isRecordNotFound(error));
+	const shown =
+		notFound !== undefined &&
+		error instanceof DomainLaneError &&
+		error.code === "invalid_input"
+			? new DomainLaneError(notFound, error.message, 404)
+			: error;
+	const missing =
+		isRecordNotFound(shown) ||
+		(shown instanceof JobsLaneError &&
+			(shown.code === "unknown_job" || shown.code === "unknown_queue"));
+	useDocumentTitle(null, section, missing);
 	useEffect(() => {
 		if (document.activeElement?.id !== "main") return;
 		rootRef.current
@@ -348,8 +375,8 @@ export const DetailError = ({
 		<div className="domain-detail" ref={rootRef}>
 			<div className="domain-detail__header">{back}</div>
 			<DomainErrorPanel
-				error={error}
-				onRetry={onRetry}
+				error={shown}
+				onRetry={missing ? undefined : onRetry}
 				headingLevel={1}
 				showBack={false}
 			/>

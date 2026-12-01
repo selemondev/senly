@@ -123,7 +123,6 @@ const SECOND_STEPS_MS = [
 	50, 100, 200, 250, 500, 1_000, 2_000, 2_500, 5_000, 10_000, 15_000, 30_000,
 	60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000,
 ];
-const SECONDS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
 const durationTicks = (peakMs: number): number[] => {
 	const step =
@@ -175,7 +174,9 @@ export const DurationChart = ({
 					tickMargin={6}
 					ticks={ticks}
 					domain={[0, ticks.at(-1) ?? 0]}
-					tickFormatter={(value: number) => SECONDS.format(value / 1_000)}
+					tickFormatter={(value: number) =>
+						value === 0 ? "0" : formatDurationMs(value)
+					}
 				/>
 				<ChartTooltip
 					cursor={{ fill: "var(--senly-color-muted)" }}

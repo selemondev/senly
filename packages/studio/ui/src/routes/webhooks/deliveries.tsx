@@ -8,7 +8,7 @@ import {
 } from "@senly/ui/select";
 import { useDebouncer, useThrottler } from "@tanstack/react-pacer";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Webhook } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -25,6 +25,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { deliveryColumns } from "../../components/delivery-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -32,7 +33,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DELIVERY_STATUS_LABELS } from "../../lib/domain-labels";
@@ -87,6 +88,11 @@ export const WebhookDeliveries = ({
 	const setSearch = (patch: Partial<WebhooksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"webhook-deliveries",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 	const minute = Math.floor(Date.now() / 60_000);
 	const query = useMemo(
 		() => deliveriesQueryFromSearch(search, new Date(minute * 60_000)),
@@ -150,7 +156,11 @@ export const WebhookDeliveries = ({
 			: [{ kind: "value" as const, label: "time", value: "last 24 hours" }]),
 	];
 	const filtered = emptyFilterCopy("deliveries", filters);
-	const total = useListTotal(client, "webhook_deliveries", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "webhook_deliveries", filtered === null),
+		filters.length,
+		[{ counts: statusCounts, selected: search.status }],
+	);
 	const clearFilters = (): void =>
 		setSearch({
 			status: undefined,
@@ -289,8 +299,8 @@ export const WebhookDeliveries = ({
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -308,14 +318,14 @@ export const WebhookDeliveries = ({
 					<DomainListTable
 						label="Deliveries"
 						columns={COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(delivery) => ({
 							open: (
 								<Link
@@ -347,6 +357,7 @@ export const WebhookDeliveries = ({
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Webhook />}
 									title="No deliveries yet"
 									body="Deliveries appear here when the app sends events to an endpoint."
 								/>

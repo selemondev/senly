@@ -188,6 +188,7 @@ export const CustomerDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Customers"
+				notFound="unknown_customer"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

@@ -232,7 +232,7 @@ const FIELD_BY_KEY: Readonly<Record<string, BenefitField>> = Object.fromEntries(
 	]),
 );
 
-const REQUIRED: Partial<Record<TextField, string>> = {
+export const REQUIRED: Partial<Record<TextField, string>> = {
 	name: "Enter a name",
 	slug: "Enter a slug",
 	meterSlug: "Choose a meter",

@@ -206,6 +206,24 @@ describe("DateTimePicker in date-and-time mode", () => {
 		expect(isOpen()).toBe(true);
 	});
 
+	it("jumps to a typed date and keeps the stored time", () => {
+		const { changes } = renderPicker({ initial: "2026-11-13T10:45" });
+		open();
+		const typed = popup().querySelector<HTMLInputElement>(
+			".senly-date-time-picker__typed-input",
+		);
+		if (!typed) throw new Error("No typed date input");
+		type(typed, "2031-4-15");
+
+		expect(changes).toEqual(["2031-04-15T10:45"]);
+		expect(popup().querySelector('[aria-label="Month"]')?.textContent).toBe(
+			"April",
+		);
+		expect(popup().querySelector('[aria-label="Year"]')?.textContent).toBe(
+			"2031",
+		);
+	});
+
 	it("closes with Done and leaves the value unchanged", () => {
 		const { changes } = renderPicker({ initial: "2026-11-13T10:00" });
 		open();
@@ -283,9 +301,9 @@ describe("DateTimePicker with an empty value", () => {
 
 		expect(segment("Hours").value).toBe("");
 		expect(segment("Minutes").value).toBe("");
-		expect(
-			popup().querySelector(".senly-calendar__caption-month")?.textContent,
-		).toBe("November");
+		expect(popup().querySelector('[aria-label="Month"]')?.textContent).toBe(
+			"November",
+		);
 		expect(popup().querySelector('[data-selected="true"]')).toBeNull();
 	});
 
@@ -301,9 +319,9 @@ describe("DateTimePicker with an empty value", () => {
 		renderPicker({ min: "2027-03-02T08:00" });
 		open();
 
-		expect(
-			popup().querySelector(".senly-calendar__caption-month")?.textContent,
-		).toBe("March");
+		expect(popup().querySelector('[aria-label="Month"]')?.textContent).toBe(
+			"March",
+		);
 	});
 });
 
@@ -319,9 +337,9 @@ describe("DateTimePicker with the impossible value 2026-13-45T10:00", () => {
 		renderPicker({ initial: "2026-13-45T10:00" });
 		open();
 
-		expect(
-			popup().querySelector(".senly-calendar__caption-month")?.textContent,
-		).toBe("November");
+		expect(popup().querySelector('[aria-label="Month"]')?.textContent).toBe(
+			"November",
+		);
 		expect(popup().querySelector('[data-selected="true"]')).toBeNull();
 		expect(segment("Hours").value).toBe("");
 	});

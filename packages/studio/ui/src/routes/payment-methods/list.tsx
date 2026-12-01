@@ -6,7 +6,7 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { Plus, RefreshCw, Search, Wallet, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -23,6 +23,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -30,7 +31,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -183,6 +184,11 @@ export const PaymentMethodsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<PaymentMethodsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"payment-methods",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term.trim() === "" ? undefined : term, ...firstPage }),
@@ -225,7 +231,11 @@ export const PaymentMethodsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payment methods", filters);
-	const total = useListTotal(client, "payment_methods", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "payment_methods", filtered === null),
+		filters.length,
+		[{ counts: stateCounts, selected: search.state }],
+	);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -345,8 +355,8 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={PAYMENT_METHOD_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -370,14 +380,14 @@ export const PaymentMethodsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payment methods"
 						columns={PAYMENT_METHOD_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(method) => ({
 							open: (
 								<Link
@@ -391,8 +401,21 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Wallet />}
 									title="No payment methods yet"
 									body="Payment methods appear here when the app adds one to a customer."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												{CREATE_LABEL}
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty

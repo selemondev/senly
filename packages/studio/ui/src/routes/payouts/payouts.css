@@ -58,10 +58,3 @@
 	order: 2;
 	margin-inline-start: auto;
 }
-
-.payout-notices {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	min-width: 0;
-}

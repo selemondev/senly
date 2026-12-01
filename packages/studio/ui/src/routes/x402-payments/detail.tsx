@@ -154,6 +154,7 @@ export const X402PaymentDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_x402_payment"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

@@ -8,7 +8,7 @@ import {
 } from "@senly/ui/input-group";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, Search, X } from "lucide-react";
+import { RefreshCw, Search, X, Zap } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -21,6 +21,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -225,6 +226,9 @@ export const EventsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<EventsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("events", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.type ?? "", (term) =>
 		setSearch({ type: term === "" ? undefined : term, ...firstPage }),
@@ -358,8 +362,8 @@ export const EventsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={EVENT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -420,14 +424,14 @@ export const EventsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Events"
 						columns={EVENT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(event) => ({
 							open: (
 								<Link
@@ -448,6 +452,7 @@ export const EventsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Zap />}
 									title="No events yet"
 									body="Events appear here as the app emits them."
 								/>

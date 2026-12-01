@@ -38,6 +38,7 @@ import {
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
 	invoiceIdSchema,
+	invoiceStatusSchema,
 	METER_EVENT_SCAN,
 	meterIdSchema,
 	subscriptionIdSchema,
@@ -138,6 +139,7 @@ import type {
 	InvoiceLine,
 	InvoiceList,
 	InvoiceListQuery,
+	InvoiceDue,
 	InvoiceStatus,
 	InvoiceSummary,
 	LedgerEntry,
@@ -274,9 +276,22 @@ export type CountableModel =
 	| "payment_links"
 	| "usage_events";
 
+export type DomainWhereSubquery = {
+	model: CountableModel | "customer_balances";
+	field: string;
+	where: DomainWhere[];
+};
+
 export type DomainWhere = {
 	field: string;
-	value: string | number | boolean | Date | string[] | null;
+	value:
+		| string
+		| number
+		| boolean
+		| Date
+		| string[]
+		| null
+		| DomainWhereSubquery;
 	operator?: "eq" | "ne" | "gte" | "gt" | "lt" | "contains" | "in" | undefined;
 	connector?: "AND" | "OR" | undefined;
 };
@@ -2798,18 +2813,13 @@ export const customerMatchesTerm = (
 			);
 		});
 
-const searchCustomers = async (
-	ctx: DomainContext,
-	query: CustomerListQuery,
-	term: string,
-): Promise<CustomerList> => {
+const customerTermClauses = (term: string): DomainWhere[] => {
 	const lead = term
 		.trim()
 		.split(/\s+/)
 		.reduce((longest, word) => (word.length > longest.length ? word : longest));
 	const phonePattern = lead.startsWith("+") ? lead.slice(1) : lead;
-
-	const or: DomainWhere[] = [
+	return [
 		{ field: "email", value: caseFoldedPattern(lead) },
 		{ field: "phone_number", value: caseFoldedPattern(phonePattern) },
 		{ field: "first_name", value: caseFoldedPattern(lead) },
@@ -2819,6 +2829,39 @@ const searchCustomers = async (
 		operator: "contains" as const,
 		connector: "OR" as const,
 	}));
+};
+
+const customerIdsMatching = async (
+	ctx: DomainContext,
+	term: string,
+): Promise<string[]> => {
+	const rows = await ctx.adapter.findMany({
+		model: "customers",
+		where: [{ field: "deleted", value: false }, ...customerTermClauses(term)],
+		limit: NAME_MATCH_LIMIT,
+	});
+	// SAFETY: the customers model returns full customer rows; the overload types them as Partial.
+	return (rows as CustomerRow[])
+		.filter((row) => customerMatchesTerm(row, term))
+		.map((row) => row.id);
+};
+
+const searchCustomers = async (
+	ctx: DomainContext,
+	query: CustomerListQuery,
+	term: string,
+): Promise<CustomerList> => {
+	const or = customerTermClauses(term);
+
+	const holdsBalance: DomainWhere = {
+		field: "id",
+		operator: "in",
+		value: {
+			model: "customer_balances",
+			field: "customer_id",
+			where: [{ field: "balance", value: 0, operator: "gt" }],
+		},
+	};
 
 	const {
 		direction,
@@ -2830,9 +2873,7 @@ const searchCustomers = async (
 	const matched: CustomerRow[] = [];
 	for (;;) {
 		const and: DomainWhere[] = [{ field: "deleted", value: false }];
-		if (query.hasBalance === true) {
-			and.push({ field: "balance", value: 0, operator: "gt" });
-		}
+		if (query.hasBalance === true) and.push(holdsBalance);
 		if (bound !== null) and.push(pastBound(direction, bound));
 
 		const page = await ctx.adapter.findMany({
@@ -3425,10 +3466,109 @@ export const readCustomerBalanceTransactions = async (
 	};
 };
 
+const INTENT_ID_PREFIX_PATTERN = /^pi_/;
+
+const searchPaymentIntents = async (
+	ctx: DomainContext,
+	query: PaymentIntentListQuery,
+	term: string,
+): Promise<PaymentIntentList> => {
+	const [customerIds, attempts] = await Promise.all([
+		customerIdsMatching(ctx, term),
+		ctx.adapter.findMany({
+			model: "payment_attempts",
+			where: [
+				{
+					field: "provider_reference",
+					value: referenceCases(term),
+					operator: "in",
+				},
+			],
+			limit: NAME_MATCH_LIMIT,
+		}),
+	]);
+	const intentIds = new Set(
+		attempts.flatMap((row) =>
+			row.payment_intent_id === undefined
+				? []
+				: [row.payment_intent_id.replace(INTENT_ID_PREFIX_PATTERN, "")],
+		),
+	);
+	if (term.startsWith(INTENT_ID_PREFIX)) {
+		intentIds.add(term.slice(INTENT_ID_PREFIX.length));
+	}
+
+	const or: DomainWhere[] = [];
+	if (intentIds.size > 0) {
+		or.push({
+			field: "id",
+			value: [...intentIds],
+			operator: "in",
+			connector: "OR",
+		});
+	}
+	if (customerIds.length > 0) {
+		or.push({
+			field: "customer_id",
+			value: customerIds,
+			operator: "in",
+			connector: "OR",
+		});
+	}
+	if (or.length === 0) return { data: [], hasMore: false };
+
+	const { direction, backward, bound } = cursorWindow(query, INTENT_ID_PREFIX);
+	const where: DomainWhere[] = whereIn("status", query.status);
+	if (query.customer !== undefined) {
+		where.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	if (query.reconciliation === true) {
+		where.push({
+			field: "reconciliation_required_at",
+			value: null,
+			operator: "ne",
+		});
+	}
+	if (bound !== null) where.push(pastBound(direction, bound));
+
+	const rows = await ctx.adapter.findMany({
+		model: "payment_intents",
+		where: [...where, ...or],
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const cut = cursorPage(rows, query.limit, backward);
+	const intents = await Promise.all(
+		cut.rows.flatMap((row) =>
+			row.id === undefined
+				? []
+				: [
+						ctx.internalAdapter.findPaymentIntentById(
+							`${INTENT_ID_PREFIX}${row.id}`,
+						),
+					],
+		),
+	);
+	return {
+		data: await toPaymentIntentSummaries(
+			ctx,
+			intents.filter((intent) => intent !== null),
+		),
+		hasMore: cut.hasMore,
+	};
+};
+
 export const readPaymentIntents = async (
 	ctx: DomainContext,
 	query: PaymentIntentListQuery,
 ): Promise<PaymentIntentList> => {
+	if (query.search !== undefined) {
+		return searchPaymentIntents(ctx, query, query.search);
+	}
+
 	const where: PaymentIntentFilter = {};
 	if (query.customer !== undefined) where.customer_id = query.customer;
 	if (query.status !== undefined) where.status = oneOrMany(query.status);
@@ -6977,10 +7117,28 @@ const PRICE_STATUS_HOLDS: Record<PriceStatus, (row: PriceRow) => boolean> = {
 	archived: (row) => row.archived_at !== null && row.archived_at.getTime() > 0,
 };
 
+type FacetWhere = Readonly<Record<string, readonly DomainWhere[]>>;
+
 type FacetCounter = {
 	model: CountableModel;
-	where: Readonly<Record<string, readonly DomainWhere[]>>;
+	where: FacetWhere;
+	whereAt?: (now: Date) => FacetWhere;
 };
+
+const openInvoiceDue = (due: InvoiceDue, now: Date): DomainWhere[] => [
+	{ field: "status", value: "OPEN" },
+	...(due === "past"
+		? [{ field: "due_date", value: now, operator: "lt" as const }]
+		: [
+				{
+					field: "due_date",
+					value: now,
+					operator: "gte" as const,
+					connector: "OR" as const,
+				},
+				{ field: "due_date", value: null, connector: "OR" as const },
+			]),
+];
 
 const columnFacet = (
 	model: CountableModel,
@@ -6998,9 +7156,21 @@ type FacetCounters = {
 	[R in FacetResource]: { [F in FacetField<R>]: FacetCounter };
 };
 
+const INVOICE_STATUS_FACET = columnFacet(
+	"invoices",
+	"status",
+	FACET_VALUES.invoices.status,
+);
+
 const FACET_COUNTERS = {
 	invoices: {
-		status: columnFacet("invoices", "status", FACET_VALUES.invoices.status),
+		status: {
+			...INVOICE_STATUS_FACET,
+			whereAt: (now) => ({
+				OPEN: openInvoiceDue("current", now),
+				PAST_DUE: openInvoiceDue("past", now),
+			}),
+		},
 	},
 	subscriptions: {
 		status: columnFacet(
@@ -7095,7 +7265,10 @@ export const readFacetCounts = async (
 		);
 	}
 	const counts = await Promise.all(
-		Object.entries(counter.where).map(
+		Object.entries({
+			...counter.where,
+			...counter.whereAt?.(new Date()),
+		}).map(
 			async ([value, where]) =>
 				[
 					value,
@@ -8779,8 +8952,16 @@ const readInvoiceByNumber = async (
 	number: string,
 ): Promise<InvoiceList> => {
 	const invoice = await ctx.internalAdapter.findInvoiceByNumber(number);
+	const now = Date.now();
+	const dueMatches =
+		invoice === null ||
+		query.due === undefined ||
+		invoice.status !== "OPEN" ||
+		(invoice.due_date !== null && invoice.due_date * 1000 < now) ===
+			(query.due === "past");
 	const matches =
 		invoice !== null &&
+		dueMatches &&
 		(query.status === undefined ||
 			query.status.length === 0 ||
 			query.status.some((status) => status === invoice.status)) &&
@@ -8794,12 +8975,81 @@ const readInvoiceByNumber = async (
 	};
 };
 
+const readInvoicesByDue = async (
+	ctx: DomainContext,
+	query: InvoiceListQuery,
+	due: InvoiceDue,
+): Promise<InvoiceList> => {
+	const statuses = query.status ?? invoiceStatusSchema.options;
+	const others = statuses.filter((status) => status !== "OPEN");
+	const or: DomainWhere[] = [];
+	if (others.length > 0) {
+		or.push({
+			field: "status",
+			value: others,
+			operator: "in",
+			connector: "OR",
+		});
+	}
+	if (statuses.includes("OPEN")) {
+		or.push({
+			field: "id",
+			operator: "in",
+			value: {
+				model: "invoices",
+				field: "id",
+				where: openInvoiceDue(due, new Date()),
+			},
+			connector: "OR",
+		});
+	}
+
+	const { direction, backward, bound } = cursorWindow(query, INVOICE_ID_PREFIX);
+	const where: DomainWhere[] = [];
+	if (query.customer !== undefined) {
+		where.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	if (query.subscription !== undefined) {
+		where.push({
+			field: "subscription_id",
+			value: query.subscription.slice(SUBSCRIPTION_ID_PREFIX.length),
+		});
+	}
+	if (bound !== null) where.push(pastBound(direction, bound));
+
+	const rows = await ctx.adapter.findMany({
+		model: "invoices",
+		where: [...where, ...or],
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const cut = cursorPage(rows, query.limit, backward);
+	const invoices = await Promise.all(
+		cut.rows.flatMap((row) =>
+			row.id === undefined ? [] : [ctx.internalAdapter.findInvoiceById(row.id)],
+		),
+	);
+	return {
+		data: await toInvoiceListRows(
+			ctx,
+			invoices.filter((invoice) => invoice !== null),
+		),
+		hasMore: cut.hasMore,
+	};
+};
+
 export const readInvoices = async (
 	ctx: DomainContext,
 	query: InvoiceListQuery,
 ): Promise<InvoiceList> => {
 	if (query.number !== undefined) {
 		return readInvoiceByNumber(ctx, query, query.number);
+	}
+	if (query.due !== undefined) {
+		return readInvoicesByDue(ctx, query, query.due);
 	}
 
 	const where: InvoiceFilter = {};
@@ -9784,10 +10034,74 @@ export const toSubscriptionSummaries = async (
 	});
 };
 
+const searchSubscriptions = async (
+	ctx: DomainContext,
+	query: SubscriptionListQuery,
+	term: string,
+): Promise<SubscriptionList> => {
+	const customerIds = await customerIdsMatching(ctx, term);
+	const or: DomainWhere[] = [];
+	if (term.startsWith(SUBSCRIPTION_ID_PREFIX)) {
+		or.push({
+			field: "id",
+			value: term.slice(SUBSCRIPTION_ID_PREFIX.length),
+			connector: "OR",
+		});
+	}
+	if (customerIds.length > 0) {
+		or.push({
+			field: "customer_id",
+			value: customerIds,
+			operator: "in",
+			connector: "OR",
+		});
+	}
+	if (or.length === 0) return { data: [], hasMore: false };
+
+	const { direction, backward, bound } = cursorWindow(
+		query,
+		SUBSCRIPTION_ID_PREFIX,
+	);
+	const where: DomainWhere[] = whereIn("status", query.status);
+	if (query.customer !== undefined) {
+		where.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	if (bound !== null) where.push(pastBound(direction, bound));
+
+	const rows = await ctx.adapter.findMany({
+		model: "subscriptions",
+		where: [...where, ...or],
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const cut = cursorPage(rows, query.limit, backward);
+	const subscriptions = await Promise.all(
+		cut.rows.flatMap((row) =>
+			row.id === undefined
+				? []
+				: [ctx.internalAdapter.findSubscriptionById(row.id)],
+		),
+	);
+	return {
+		data: await toSubscriptionSummaries(
+			ctx,
+			subscriptions.filter((subscription) => subscription !== null),
+		),
+		hasMore: cut.hasMore,
+	};
+};
+
 export const readSubscriptions = async (
 	ctx: DomainContext,
 	query: SubscriptionListQuery,
 ): Promise<SubscriptionList> => {
+	if (query.search !== undefined) {
+		return searchSubscriptions(ctx, query, query.search);
+	}
+
 	const where: CustomerStatusFilter = {};
 	if (query.status !== undefined) where.status = oneOrMany(query.status);
 	if (query.customer !== undefined) where.customer_id = query.customer;

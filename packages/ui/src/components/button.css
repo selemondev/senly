@@ -382,6 +382,21 @@
 	transition-delay: 0s, 0s, 0s, 0s, 0s, 150ms;
 }
 
+@media (pointer: coarse) {
+	:where(.senly-button:not(.senly-button--link)) {
+		min-height: 2.5rem;
+	}
+
+	:where(.senly-button[class*="--size-icon"]) {
+		min-width: 2.5rem;
+	}
+
+	:where(.senly-input-group__addon .senly-button) {
+		min-width: 0;
+		min-height: 0;
+	}
+}
+
 @media (prefers-reduced-motion: no-preference) {
 	:where(.senly-button[data-pending] [data-slot="button-spinner"] > svg) {
 		animation: senly-spin 0.8s linear infinite;
