@@ -56,7 +56,6 @@ export const createCustomersMethods = (
 	const {
 		adapter,
 		admitTestClockCustomer,
-		count,
 		create,
 		creditNoteNumbers,
 		cursorPage,
@@ -436,23 +435,19 @@ export const createCustomersMethods = (
 			if (where?.external_id)
 				filters.push({ field: "external_id", value: where.external_id });
 			if (where?.balance_gt !== undefined) {
-				const balanceWhere: Where[] = [
-					...(where.currency
-						? [{ field: "currency", value: where.currency }]
-						: []),
-					{ field: "balance", value: where.balance_gt, operator: "gt" },
-				];
-				const totalMatching = await count("customer_balances", balanceWhere);
-				if (totalMatching === 0) {
-					return { object: "list", data: [], has_more: false };
-				}
-				const matchingRows = await findMany("customer_balances", balanceWhere, {
-					limit: totalMatching,
-				});
 				filters.push({
 					field: "id",
-					value: [...new Set(matchingRows.map((row) => row.customer_id))],
 					operator: "in",
+					value: {
+						model: "customer_balances",
+						field: "customer_id",
+						where: [
+							...(where.currency
+								? [{ field: "currency", value: where.currency }]
+								: []),
+							{ field: "balance", value: where.balance_gt, operator: "gt" },
+						],
+					},
 				});
 			}
 			if (where?.test_clock_id)
