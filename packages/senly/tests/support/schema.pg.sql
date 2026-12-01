@@ -1211,6 +1211,7 @@ create table "provider_event_records" (
   "payment_intent_id" uuid,
   "checkout_session_id" uuid,
   "raw_payload" text collate pg_catalog.ucs_basic not null,
+  "provider_receipt_number" varchar(64) collate pg_catalog.ucs_basic,
   "payload_hash" varchar(128) collate pg_catalog.ucs_basic not null,
   "status" varchar(20) collate pg_catalog.ucs_basic not null,
   "processed_at" timestamp(6) with time zone,
@@ -1224,6 +1225,8 @@ create table "provider_event_records" (
 create index "provider_event_records_payment_intent_idx" on "provider_event_records" ("payment_intent_id");
 
 create index "provider_event_records_status_idx" on "provider_event_records" ("status");
+
+create index "provider_event_records_stk_receipt_idx" on "provider_event_records" ("event_type", "provider_receipt_number");
 
 create unique index "provider_event_records_provider_event_idx" on "provider_event_records" ("provider", "provider_account_id", "event_id");
 
@@ -1999,6 +2002,8 @@ create index "provider_callbacks_outcome_idx" on "provider_callbacks" ("outcome"
 create index "provider_callbacks_provider_reference_idx" on "provider_callbacks" ("provider_reference");
 
 create index "provider_callbacks_payment_intent_idx" on "provider_callbacks" ("payment_intent_id");
+
+create index "provider_callbacks_receipt_number_idx" on "provider_callbacks" ("receipt_number");
 
 create table "entitlement_overrides" (
   "id" uuid not null primary key,
