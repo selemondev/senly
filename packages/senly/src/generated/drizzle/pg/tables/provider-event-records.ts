@@ -75,6 +75,9 @@ export const providerEventRecordSchema: any = pgTable(
 			table.eventType,
 			table.providerReceiptNumber,
 		),
+		index("provider_event_records_checkout_session_idx").on(
+			table.checkoutSessionId,
+		),
 		uniqueIndex("provider_event_records_provider_event_idx").on(
 			table.provider,
 			table.providerAccountId,
