@@ -189,7 +189,7 @@ const VersionedReference = (props: {
 					/>
 				}
 			/>
-			<main className="min-h-0 min-w-0 flex-1 overflow-y-auto max-md:peer-data-open:hidden">
+			<main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto max-md:peer-data-open:hidden">
 				{document.pending && (
 					<p className="border-b border-fd-border px-4 py-2 text-xs text-fd-muted-foreground md:px-8">
 						Loading {version}…
