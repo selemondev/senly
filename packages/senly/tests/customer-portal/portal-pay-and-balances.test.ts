@@ -60,7 +60,14 @@ const makePortalContext = (
 					tokens.set(id, created);
 					return created;
 				},
-				listInvoices: async () => ({ data: invoices, has_more: false }),
+				sumPayableInvoices: async () => {
+					const amountsDue: Record<string, number> = {};
+					for (const invoice of invoices) {
+						amountsDue[invoice.currency] =
+							(amountsDue[invoice.currency] ?? 0) + invoice.amount_due;
+					}
+					return { count: invoices.length, amountsDue };
+				},
 				findPaymentMethodById: async () => null,
 			},
 		},

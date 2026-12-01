@@ -40,8 +40,6 @@ import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
 import type { PortalRouteContext, PortalSession } from "./session";
 import { auditPortalAction } from "./session";
 
-const OPEN_INVOICE_PAGE = 100;
-
 export type PortalActor = { sessionId: string; customer: { id: string } };
 
 const portalActor = ({ sessionId, customer }: PortalActor) => ({
@@ -128,29 +126,6 @@ const portalSubscriptionView = async (
 	paused_at: subscription.paused_at,
 });
 
-const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
-	let count = 0;
-	const amountsDue: Record<string, number> = {};
-	let startingAfter: string | undefined;
-	for (;;) {
-		const page = await ctx.context.internalAdapter.listInvoices(
-			OPEN_INVOICE_PAGE,
-			startingAfter,
-			undefined,
-			{ customer_id: customerId },
-		);
-		for (const invoice of page.data) {
-			if (!isPayable(invoice)) continue;
-			count += 1;
-			amountsDue[invoice.currency] =
-				(amountsDue[invoice.currency] ?? 0) + invoice.amount_due;
-		}
-		const last = page.data.at(-1);
-		if (!page.has_more || !last) return { count, amountsDue };
-		startingAfter = last.id;
-	}
-};
-
 export const portalSummary = async (
 	ctx: PortalRouteContext,
 	portal: PortalSession,
@@ -160,7 +135,9 @@ export const portalSummary = async (
 	const defaultMethod = defaultId
 		? await ctx.context.internalAdapter.findPaymentMethodById(defaultId)
 		: null;
-	const open = await sumOpenInvoices(ctx, customer.id);
+	const open = await ctx.context.internalAdapter.sumPayableInvoices(
+		customer.id,
+	);
 	const name = [customer.first_name, customer.last_name]
 		.filter(Boolean)
 		.join(" ");
