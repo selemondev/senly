@@ -112,98 +112,98 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 					customerId,
 				);
 
-			const benefits = await Promise.all(
-				grants.map(async (grant) => {
-					const benefit = await ctx.context.internalAdapter.findBenefitById(
-						grant.benefit_id,
-					);
+			const { internalAdapter } = ctx.context;
+			const benefitById = new Map(
+				(
+					await internalAdapter.findBenefitsByIds([
+						...new Set(grants.map((grant) => grant.benefit_id)),
+					])
+				).map((benefit) => [benefit.id, benefit]),
+			);
+			const integrationOf = (grant: (typeof grants)[number]) => {
+				const type = benefitById.get(grant.benefit_id)?.type;
+				return type ? INTEGRATION_PROVIDERS[type] : undefined;
+			};
+			const fileBenefitIds = [...benefitById.values()].flatMap((benefit) =>
+				benefit.type === BenefitType.FILE_DOWNLOADS ? [benefit.id] : [],
+			);
+			const keyGrantIds = grants.flatMap((grant) =>
+				benefitById.get(grant.benefit_id)?.type === BenefitType.LICENSE_KEYS
+					? [grant.id]
+					: [],
+			);
+			const integrationGrants = grants.filter((grant) => integrationOf(grant));
+			const [files, keys, fulfillments, linkedProviders] = await Promise.all([
+				internalAdapter.findBenefitFilesByBenefits(fileBenefitIds),
+				internalAdapter.findLicenseKeysByGrants(keyGrantIds),
+				internalAdapter.findBenefitFulfillmentsByGrants(
+					integrationGrants.map((grant) => grant.id),
+				),
+				integrationGrants.some((grant) => integrationOf(grant)?.connectPath)
+					? internalAdapter.findBenefitOauthLinkProviders(customerId)
+					: [],
+			]);
+			const filesByBenefit = Map.groupBy(files, (file) => file.benefit_id);
+			const keysByGrant = Map.groupBy(keys, (key) => key.benefit_grant_id);
+			const fulfillmentOf = new Map(
+				fulfillments.map((row) => [
+					`${row.benefit_grant_id}:${row.provider}`,
+					row,
+				]),
+			);
+			const linked = new Set<string>(linkedProviders);
 
-					const benefitType = benefit?.type as string | undefined;
-					const files =
-						benefitType === BenefitType.FILE_DOWNLOADS
-							? (
-									await ctx.context.internalAdapter.findBenefitFilesByBenefit(
-										grant.benefit_id,
-									)
-								).map((file) => ({
+			const benefits = grants.map((grant) => {
+				const benefit = benefitById.get(grant.benefit_id);
+				const integration = integrationOf(grant);
+				const row = integration
+					? fulfillmentOf.get(`${grant.id}:${integration.provider}`)
+					: undefined;
+				return {
+					benefit_grant_id: grant.id,
+					benefit: benefit
+						? {
+								id: benefit.id,
+								type: benefit.type,
+								name: benefit.name,
+								description: benefit.description,
+							}
+						: null,
+					status: grant.status,
+					granted_at: grant.granted_at,
+					files:
+						benefit?.type === BenefitType.FILE_DOWNLOADS
+							? (filesByBenefit.get(benefit.id) ?? []).map((file) => ({
 									id: file.id,
 									filename: file.filename,
 									size: file.size,
 									content_type: file.content_type,
 								}))
-							: [];
-
-					const license_keys =
-						benefitType === BenefitType.LICENSE_KEYS
-							? (
-									await ctx.context.internalAdapter.findLicenseKeysByGrant(
-										grant.id,
-									)
-								).map((key) => ({
+							: [],
+					license_keys:
+						benefit?.type === BenefitType.LICENSE_KEYS
+							? (keysByGrant.get(grant.id) ?? []).map((key) => ({
 									display_key: key.display_key,
 									status: key.status,
 									expires_at: key.expires_at,
 								}))
-							: [];
-
-					const integration = benefitType
-						? INTEGRATION_PROVIDERS[benefitType]
-						: undefined;
-					let fulfillment: { provider: string; status: string } | null = null;
-					let connect: {
-						provider: string;
-						linked: boolean;
-						connect_url: string | null;
-					} | null = null;
-					if (integration) {
-						const row =
-							await ctx.context.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
-								grant.id,
-								integration.provider,
-							);
-						fulfillment = row
+							: [],
+					fulfillment: integration
+						? row
 							? { provider: row.provider, status: row.status }
-							: { provider: integration.provider, status: "PENDING" };
-
-						if (integration.connectPath) {
-							const oauthProvider = integration.provider as
-								| "DISCORD"
-								| "GITHUB_REPOSITORY";
-							const link =
-								await ctx.context.internalAdapter.findBenefitOauthLink(
-									customerId,
-									oauthProvider,
-								);
-							const linked = Boolean(link);
-							connect = {
+							: { provider: integration.provider, status: "PENDING" }
+						: null,
+					connect: integration?.connectPath
+						? {
 								provider: integration.provider,
-								linked,
-								connect_url: linked
+								linked: linked.has(integration.provider),
+								connect_url: linked.has(integration.provider)
 									? null
 									: `${ctx.context.baseURL}/${integration.connectPath}/connect?token=${encodeURIComponent(token)}`,
-							};
-						}
-					}
-
-					return {
-						benefit_grant_id: grant.id,
-						benefit: benefit
-							? {
-									id: benefit.id,
-									type: benefit.type,
-									name: benefit.name,
-									description: benefit.description,
-								}
-							: null,
-						status: grant.status,
-						granted_at: grant.granted_at,
-						files,
-						license_keys,
-						fulfillment,
-						connect,
-					};
-				}),
-			);
+							}
+						: null,
+				};
+			});
 
 			return ctx.json(
 				{
