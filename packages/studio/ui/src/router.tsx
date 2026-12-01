@@ -646,15 +646,6 @@ const reportsRoute = createRoute({
 	component: lazyRoute(() => import("./router-domain.lazy"), "ReportsPage"),
 });
 
-const reconciliationRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/reconciliation",
-	component: lazyRoute(
-		() => import("./router-domain.lazy"),
-		"ReconciliationPage",
-	),
-});
-
 const testClocksRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/test-clocks",
@@ -777,7 +768,6 @@ const routeTree = rootRoute.addChildren([
 	webhooksRoute.addChildren([webhooksListRoute, webhookDetailRoute]),
 	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),
 	reportsRoute,
-	reconciliationRoute,
 	logsRoute,
 	testClocksRoute.addChildren([testClocksListRoute, testClockDetailRoute]),
 	jobsRoute.addChildren([

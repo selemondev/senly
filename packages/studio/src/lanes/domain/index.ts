@@ -29,7 +29,6 @@ import {
 	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
 	decodeReportQuery,
-	decodeInflowReconciliationQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
 	decodeTestClockListQuery,
@@ -56,7 +55,6 @@ import {
 	refundAttachTransactionInputSchema,
 	refundCreateInputSchema,
 	reportQuerySchema,
-	inflowReconciliationQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -108,8 +106,6 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
-	InflowReconciliation,
-	InflowReconciliationQueryInput,
 	InvoiceDetail,
 	InvoiceLine,
 	InvoiceLineDeleted,
@@ -211,7 +207,6 @@ import {
 	readCreditNotes,
 	readCustomerBalanceTransactions,
 	readCustomerName,
-	readInflowReconciliation,
 	readInvoiceDetail,
 	readInvoices,
 	readCustomerDetail,
@@ -345,11 +340,7 @@ import type {
 	DomainWriteCallables,
 	PaymentMethodDetailOf,
 } from "./write";
-import {
-	keepX402Payment,
-	readX402Payment,
-	readX402Payments,
-} from "./x402";
+import { keepX402Payment, readX402Payment, readX402Payments } from "./x402";
 
 export type { CountableModel, DomainContext, DomainWhere } from "./read";
 export type {
@@ -402,9 +393,6 @@ export type DomainLane = {
 	): Promise<X402PaymentDetail>;
 	getMrrReport(query: ReportQueryInput): Promise<MrrReport>;
 	getRevenueReport(query: ReportQueryInput): Promise<RevenueReport>;
-	getInflowReconciliation(
-		query: InflowReconciliationQueryInput,
-	): Promise<InflowReconciliation>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -785,18 +773,6 @@ export const createDomainLane = (input: {
 				);
 			}
 			return readRevenueReport(callables(), parsed.data);
-		},
-		getInflowReconciliation: (query) => {
-			const parsed = inflowReconciliationQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(
-						parsed.error,
-						"the inflow reconciliation query could not be parsed.",
-					),
-				);
-			}
-			return run((ctx) => readInflowReconciliation(ctx, parsed.data, now()));
 		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
@@ -1404,7 +1380,6 @@ const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
 const REPORTS_MRR_PATH = `${DOMAIN_LANE_BASE}/reports/mrr`;
 const REPORTS_REVENUE_PATH = `${DOMAIN_LANE_BASE}/reports/revenue`;
-const RECONCILIATION_INFLOWS_PATH = `${DOMAIN_LANE_BASE}/reconciliation/inflows`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
 const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
@@ -1615,18 +1590,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				url,
 				"the revenue report query could not be parsed.",
 				(query) => lane.getRevenueReport(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "reconciliation.inflows",
-		path: RECONCILIATION_INFLOWS_PATH,
-		handle: (url) =>
-			listing(
-				decodeInflowReconciliationQuery,
-				url,
-				"the inflow reconciliation query could not be parsed.",
-				(query) => lane.getInflowReconciliation(query),
 			),
 	},
 	{
