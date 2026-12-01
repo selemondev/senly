@@ -193,5 +193,5 @@ export const callbackActivityRow = (
 			? callback.providerReference
 			: `Provider code ${callback.providerCode}`,
 	status,
-	link: { to: "/callbacks/$id", params: { id: callback.id } },
+	link: null,
 });

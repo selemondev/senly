@@ -49,9 +49,7 @@ import {
 	encodeX402PaymentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
-	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
-	encodeReportQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
 	encodeUsageEventListQuery,
@@ -69,7 +67,6 @@ import {
 	meterListSchema,
 	meterSummarySchema,
 	meterUsageSchema,
-	mrrReportSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
 	paymentLinkListSchema,
@@ -90,13 +87,10 @@ import {
 	productListSchema,
 	productSummarySchema,
 	correlationSearchSchema,
-	providerCallbackDetailSchema,
-	providerCallbackListSchema,
 	providersReportSchema,
 	receiptDetailSchema,
 	refundDetailSchema,
 	receiptListSchema,
-	revenueReportSchema,
 	subscriptionCancelResultSchema,
 	subscriptionDetailSchema,
 	subscriptionListSchema,
@@ -188,7 +182,6 @@ import type {
 	MeterUpdateInput,
 	MeterUsage,
 	MeterUsageQuery,
-	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -223,9 +216,6 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 	CorrelationSearch,
-	ProviderCallbackDetail,
-	ProviderCallbackList,
-	ProviderCallbackListQueryInput,
 	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
@@ -236,8 +226,6 @@ import type {
 	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
-	ReportQueryInput,
-	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -319,14 +307,6 @@ export type DomainClient = {
 		input: X402PaymentKeepInput,
 		signal?: AbortSignal,
 	): Promise<X402PaymentDetail>;
-	getMrrReport(
-		query: ReportQueryInput,
-		signal?: AbortSignal,
-	): Promise<MrrReport>;
-	getRevenueReport(
-		query: ReportQueryInput,
-		signal?: AbortSignal,
-	): Promise<RevenueReport>;
 	fetchCustomers(
 		query: CustomerListQueryInput,
 		signal?: AbortSignal,
@@ -383,14 +363,6 @@ export type DomainClient = {
 		input: RefundAttachTransactionInput,
 		signal?: AbortSignal,
 	): Promise<RefundDetail>;
-	listProviderCallbacks(
-		query: ProviderCallbackListQueryInput,
-		signal?: AbortSignal,
-	): Promise<ProviderCallbackList>;
-	getProviderCallback(
-		id: string,
-		signal?: AbortSignal,
-	): Promise<ProviderCallbackDetail>;
 	searchCorrelation(
 		term: string,
 		signal?: AbortSignal,
@@ -909,22 +881,6 @@ export const createDomainClient = (
 				signal,
 				{ method: "POST", body: input },
 			),
-		getMrrReport: (query, signal) => {
-			const encoded = encodeReportQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/reports/mrr${encoded === "" ? "" : `?${encoded}`}`,
-				mrrReportSchema,
-				signal,
-			);
-		},
-		getRevenueReport: (query, signal) => {
-			const encoded = encodeReportQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/reports/revenue${encoded === "" ? "" : `?${encoded}`}`,
-				revenueReportSchema,
-				signal,
-			);
-		},
 		fetchCustomers: (query, signal) => {
 			const encoded = encodeCustomerListQuery(query);
 			return request(
@@ -1052,20 +1008,6 @@ export const createDomainClient = (
 				refundDetailSchema,
 				signal,
 				{ method: "POST", body: input },
-			),
-		listProviderCallbacks: (query, signal) => {
-			const encoded = encodeProviderCallbackListQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/callbacks${encoded === "" ? "" : `?${encoded}`}`,
-				providerCallbackListSchema,
-				signal,
-			);
-		},
-		getProviderCallback: (id, signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/callbacks/${encodeURIComponent(id)}`,
-				providerCallbackDetailSchema,
-				signal,
 			),
 		searchCorrelation: (term, signal) =>
 			request(

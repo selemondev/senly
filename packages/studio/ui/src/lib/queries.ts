@@ -86,7 +86,6 @@ import type {
 	MeterUpdateInput,
 	MeterUsage,
 	MeterUsageQuery,
-	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -121,9 +120,6 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 	CorrelationSearch,
-	ProviderCallbackDetail,
-	ProviderCallbackList,
-	ProviderCallbackListQueryInput,
 	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
@@ -134,8 +130,6 @@ import type {
 	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
-	ReportQueryInput,
-	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -239,18 +233,6 @@ export const studioQueryKeys = {
 			"list-total",
 			resource,
 		],
-		mrrReport: (clientId: string, query: ReportQueryInput): unknown[] => [
-			"domain",
-			clientId,
-			"mrr-report",
-			query,
-		],
-		revenueReport: (clientId: string, query: ReportQueryInput): unknown[] => [
-			"domain",
-			clientId,
-			"revenue-report",
-			query,
-		],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -310,16 +292,6 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"refund",
-			id,
-		],
-		callbacks: (
-			clientId: string,
-			query: ProviderCallbackListQueryInput,
-		): unknown[] => ["domain", clientId, "callbacks", query],
-		callback: (clientId: string, id: string): unknown[] => [
-			"domain",
-			clientId,
-			"callback",
 			id,
 		],
 		correlation: (clientId: string, term: string): unknown[] => [
@@ -700,30 +672,6 @@ export const useProviderReport = (
 		retry: retryTransportOnly,
 	});
 
-export const useMrrReport = (
-	client: DomainClient,
-	query: ReportQueryInput,
-): UseQueryResult<MrrReport, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.mrrReport(client.id, query),
-		queryFn: ({ signal }) => client.getMrrReport(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 10_000,
-		retry: retryTransportOnly,
-	});
-
-export const useRevenueReport = (
-	client: DomainClient,
-	query: ReportQueryInput,
-): UseQueryResult<RevenueReport, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.revenueReport(client.id, query),
-		queryFn: ({ signal }) => client.getRevenueReport(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 10_000,
-		retry: retryTransportOnly,
-	});
-
 export const useCustomerList = (
 	client: DomainClient,
 	query: CustomerListQueryInput,
@@ -1003,29 +951,6 @@ export const useAttachRefundTransaction = (
 			client.attachRefundTransaction(id, input),
 		isStaleRefundWrite,
 	);
-
-export const useProviderCallbackList = (
-	client: DomainClient,
-	query: ProviderCallbackListQueryInput,
-): UseQueryResult<ProviderCallbackList, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.callbacks(client.id, query),
-		queryFn: ({ signal }) => client.listProviderCallbacks(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 5_000,
-		retry: retryTransportOnly,
-	});
-
-export const useProviderCallback = (
-	client: DomainClient,
-	id: string,
-): UseQueryResult<ProviderCallbackDetail, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.callback(client.id, id),
-		queryFn: ({ signal }) => client.getProviderCallback(id, signal),
-		staleTime: 5_000,
-		retry: retryTransportOnly,
-	});
 
 export const useCorrelationSearch = (
 	client: DomainClient | null,

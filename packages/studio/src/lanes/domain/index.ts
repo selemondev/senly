@@ -26,10 +26,8 @@ import {
 	decodeX402PaymentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
-	decodeProviderCallbackListQuery,
 	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
-	decodeReportQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
 	decodeTestClockListQuery,
@@ -51,12 +49,10 @@ import {
 	priceListQuerySchema,
 	priceUpdateInputSchema,
 	productListQuerySchema,
-	providerCallbackListQuerySchema,
 	correlationSearchQuerySchema,
 	receiptListQuerySchema,
 	refundAttachTransactionInputSchema,
 	refundCreateInputSchema,
-	reportQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -121,7 +117,6 @@ import type {
 	MeterListQueryInput,
 	MeterSummary,
 	MeterUsage,
-	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -149,9 +144,6 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
-	ProviderCallbackDetail,
-	ProviderCallbackList,
-	ProviderCallbackListQueryInput,
 	ProvidersReportView,
 	CorrelationSearch,
 	CorrelationSearchQuery,
@@ -161,8 +153,6 @@ import type {
 	RefundAttachTransactionInput,
 	RefundCreateInput,
 	RefundDetail,
-	ReportQueryInput,
-	RevenueReport,
 	ReceiptList,
 	ReceiptListQueryInput,
 	SubscriptionCancelResult,
@@ -233,9 +223,7 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
-	readProviderCallbackDetail,
 	readCorrelationSearch,
-	readProviderCallbacks,
 	readProviderReport,
 	readReceiptDetail,
 	readRefundDetail,
@@ -288,8 +276,6 @@ import {
 	processRefund,
 	cancelPayout,
 	readAccountBalance,
-	readMrrReport,
-	readRevenueReport,
 	requestAccountBalance,
 	customerState,
 	createInvoice,
@@ -397,8 +383,6 @@ export type DomainLane = {
 		paymentId: string,
 		input: X402PaymentKeep,
 	): Promise<X402PaymentDetail>;
-	getMrrReport(query: ReportQueryInput): Promise<MrrReport>;
-	getRevenueReport(query: ReportQueryInput): Promise<RevenueReport>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -429,10 +413,6 @@ export type DomainLane = {
 		refundId: string,
 		input: RefundAttachTransactionInput,
 	): Promise<RefundDetail>;
-	listProviderCallbacks(
-		query: ProviderCallbackListQueryInput,
-	): Promise<ProviderCallbackList>;
-	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
 	searchCorrelation(query: CorrelationSearchQuery): Promise<CorrelationSearch>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	resolveReceipt(
@@ -765,30 +745,6 @@ export const createDomainLane = (input: {
 				paymentId,
 				payload,
 			),
-		getMrrReport: (query) => {
-			const parsed = reportQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(
-						parsed.error,
-						"the MRR report query could not be parsed.",
-					),
-				);
-			}
-			return readMrrReport(callables(), parsed.data);
-		},
-		getRevenueReport: (query) => {
-			const parsed = reportQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(
-						parsed.error,
-						"the revenue report query could not be parsed.",
-					),
-				);
-			}
-			return readRevenueReport(callables(), parsed.data);
-		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -900,17 +856,6 @@ export const createDomainLane = (input: {
 			attachRefundTransaction(callables(), refundId, payload, (id) =>
 				run((ctx) => readRefundDetail(ctx, id)),
 			),
-		listProviderCallbacks: (query) => {
-			const parsed = providerCallbackListQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(parsed.error, "the callback query could not be parsed."),
-				);
-			}
-			return run((ctx) => readProviderCallbacks(ctx, parsed.data));
-		},
-		getProviderCallback: (callbackId) =>
-			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
 		searchCorrelation: (query) => {
 			const parsed = correlationSearchQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1394,15 +1339,11 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
 const COUNTS_PATH = `${DOMAIN_LANE_BASE}/counts`;
-const REPORTS_MRR_PATH = `${DOMAIN_LANE_BASE}/reports/mrr`;
-const REPORTS_REVENUE_PATH = `${DOMAIN_LANE_BASE}/reports/revenue`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
 const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
 const REFUND_CANCEL_PATH = `${REFUND_DETAIL_PATH}/cancel`;
 const REFUND_ATTACH_PATH = `${REFUND_DETAIL_PATH}/attach`;
-const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
-const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
 const SEARCH_PATH = `${DOMAIN_LANE_BASE}/search`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const RECEIPT_RESOLVE_PATH = `${RECEIPT_DETAIL_PATH}/resolve`;
@@ -1595,30 +1536,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "provider_report.get",
 		path: PROVIDER_REPORT_PATH,
 		handle: () => answer(() => lane.getProviderReport()),
-	},
-	{
-		method: "GET",
-		op: "reports.mrr",
-		path: REPORTS_MRR_PATH,
-		handle: (url) =>
-			listing(
-				decodeReportQuery,
-				url,
-				"the MRR report query could not be parsed.",
-				(query) => lane.getMrrReport(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "reports.revenue",
-		path: REPORTS_REVENUE_PATH,
-		handle: (url) =>
-			listing(
-				decodeReportQuery,
-				url,
-				"the revenue report query could not be parsed.",
-				(query) => lane.getRevenueReport(query),
-			),
 	},
 	{
 		method: "GET",
@@ -1916,27 +1833,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"reassign_credit",
 			);
 		},
-	},
-	{
-		method: "GET",
-		op: "provider_callbacks.list",
-		path: CALLBACKS_PATH,
-		handle: (url) =>
-			listing(
-				decodeProviderCallbackListQuery,
-				url,
-				"the callback query could not be parsed.",
-				(query) => lane.listProviderCallbacks(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "provider_callbacks.get",
-		path: CALLBACK_DETAIL_PATH,
-		handle: (url) =>
-			byId(CALLBACKS_PATH, url, "callback", (id) =>
-				lane.getProviderCallback(id),
-			),
 	},
 	{
 		method: "GET",

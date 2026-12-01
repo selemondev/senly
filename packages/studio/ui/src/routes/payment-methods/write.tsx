@@ -47,6 +47,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { verdictErrors } from "../../components/field-errors";
+import { NetworkLogo, networkLogo } from "../../components/network-logo";
 import { SheetError } from "../../components/sheet-error";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { DomainLaneError } from "../../lib/domain-client";
@@ -74,6 +75,23 @@ const PICK_CUSTOMER = "Pick a customer.";
 
 const asSentence = (message: string): string =>
 	/[.!?]$/.test(message) ? message : `${message}.`;
+
+const NetworkOption = ({
+	name,
+	logo,
+}: {
+	name: string;
+	logo: ReturnType<typeof networkLogo>;
+}): ReactElement => (
+	<span className="network-option">
+		{logo === null ? (
+			<span className="network-option__blank" aria-hidden="true" />
+		) : (
+			<NetworkLogo logo={logo} />
+		)}
+		<span className="network-option__name">{name}</span>
+	</span>
+);
 
 const duplicatePhoneRefusal = (error: Error | null): string | undefined =>
 	error instanceof DomainLaneError &&
@@ -242,20 +260,31 @@ export const PaymentMethodCreateSheet = ({
 				provider.networks.map((network) => ({
 					slug: network.slug,
 					name: network.name,
+					rail: network.rail,
+					logo: networkLogo(network),
 				})),
 			),
 		[report.data],
 	);
-	const defaultNetwork = networks[0]?.slug ?? "";
 	const create = useCreatePaymentMethod(client, open ? "inline" : "toast");
 	const fresh = (): CreateValues => ({
 		customerId: customerId ?? null,
 		type: "mobile_money",
-		network: defaultNetwork,
+		network: "",
 		identifier: "",
 	});
 	const [values, setValues] = useState<CreateValues>(fresh);
-	const activeNetwork = values.network === "" ? defaultNetwork : values.network;
+	const typedNetworks = networks.filter(
+		(network) => network.rail === values.type,
+	);
+	const activeNetwork =
+		typedNetworks.length === 0 ||
+		typedNetworks.some((network) => network.slug === values.network)
+			? values.network
+			: (typedNetworks[0]?.slug ?? "");
+	const selectedNetwork = typedNetworks.find(
+		(network) => network.slug === activeNetwork,
+	);
 	const effectiveValues = { ...values, network: activeNetwork };
 	const locked = customerId !== undefined;
 	const dialog = useWriteDialog({
@@ -348,6 +377,7 @@ export const PaymentMethodCreateSheet = ({
 										setValues((current) => ({
 											...current,
 											type: next,
+											network: "",
 											identifier: "",
 										}));
 									}
@@ -364,7 +394,7 @@ export const PaymentMethodCreateSheet = ({
 						</Field>
 						<Field name="network" invalid={errors.network !== undefined}>
 							<FieldLabel>Network</FieldLabel>
-							{networks.length > 0 ? (
+							{typedNetworks.length > 0 ? (
 								<Select
 									value={activeNetwork}
 									disabled={pending}
@@ -375,12 +405,22 @@ export const PaymentMethodCreateSheet = ({
 									}}
 								>
 									<SelectTrigger aria-label="Payment network">
-										<SelectValue />
+										<SelectValue>
+											{selectedNetwork === undefined ? null : (
+												<NetworkOption
+													name={selectedNetwork.name}
+													logo={selectedNetwork.logo}
+												/>
+											)}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent>
-										{networks.map((network) => (
+										{typedNetworks.map((network) => (
 											<SelectItem key={network.slug} value={network.slug}>
-												{network.name}
+												<NetworkOption
+													name={network.name}
+													logo={network.logo}
+												/>
 											</SelectItem>
 										))}
 									</SelectContent>

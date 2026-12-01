@@ -9,6 +9,10 @@ import type {
 	RefundFull,
 	RefundTransferStatus,
 } from "../../../../src/lanes/domain/contract";
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../../components/callback-columns";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
@@ -35,6 +39,11 @@ import { PaymentErrorFields } from "../../components/payment-error";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import {
+	CALLBACK_OUTCOME_LABELS,
+	CALLBACK_OUTCOME_TONES,
+	callbackKindLabel,
+} from "../../lib/callback-labels";
+import {
 	callbackActivityRow,
 	eventActivityRow,
 } from "../../lib/detail-activity";
@@ -55,15 +64,6 @@ import {
 	useRefund,
 } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
-import {
-	CALLBACK_FILTER_LABELS,
-	CALLBACK_TABLE_COLUMNS,
-} from "../callbacks/related-columns";
-import {
-	CALLBACK_OUTCOME_LABELS,
-	CALLBACK_OUTCOME_TONES,
-	callbackKindLabel,
-} from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import {

@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { DomainContext } from "../src/lanes/domain";
-import {
-	correlationSearchQuerySchema,
-	providerCallbackListQuerySchema,
-} from "../src/lanes/domain/contract";
+import { correlationSearchQuerySchema } from "../src/lanes/domain/contract";
 import {
 	readCorrelationSearch,
-	readProviderCallbackDetail,
-	readProviderCallbacks,
+	readCallbackPayoutIds,
+	toProviderCallbackListRow,
 } from "../src/lanes/domain/read";
 import type { PayoutRow, ProviderCallbackRow } from "../src/lanes/domain/read";
 
@@ -142,9 +139,23 @@ const stkBody = {
 	},
 };
 
+const listRows = async (seed: Seed) => {
+	const { ctx } = contextOver(seed);
+	const rows = seed.callbacks ?? [];
+	const payoutIds = await readCallbackPayoutIds(ctx, rows);
+	return rows.map((row) =>
+		toProviderCallbackListRow(
+			row,
+			row.provider_reference === null
+				? null
+				: (payoutIds.get(row.provider_reference) ?? null),
+		),
+	);
+};
+
 describe("studio callback list rows", () => {
 	it("reads the result description and masked phone out of the stored body", async () => {
-		const { ctx } = contextOver({
+		const data = await listRows({
 			callbacks: [
 				callbackRow(1, {
 					body: stkBody,
@@ -154,10 +165,6 @@ describe("studio callback list rows", () => {
 				}),
 			],
 		});
-		const { data } = await readProviderCallbacks(
-			ctx,
-			providerCallbackListQuerySchema.parse({}),
-		);
 		expect(data[0]).toMatchObject({
 			providerCode: "1032",
 			resultDescription: "Request cancelled by user",
@@ -169,11 +176,7 @@ describe("studio callback list rows", () => {
 	});
 
 	it("leaves description and phone empty when no body was stored", async () => {
-		const { ctx } = contextOver({ callbacks: [callbackRow(2)] });
-		const { data } = await readProviderCallbacks(
-			ctx,
-			providerCallbackListQuerySchema.parse({}),
-		);
+		const data = await listRows({ callbacks: [callbackRow(2)] });
 		expect(data[0]).toMatchObject({
 			resultDescription: null,
 			phone: null,
@@ -182,7 +185,7 @@ describe("studio callback list rows", () => {
 	});
 
 	it("links a B2C result to the payout with the same originator conversation id", async () => {
-		const { ctx } = contextOver({
+		const data = await listRows({
 			callbacks: [
 				callbackRow(3, {
 					kind: "b2c_result",
@@ -192,15 +195,11 @@ describe("studio callback list rows", () => {
 			],
 			payouts: [payoutRow(77, { originator_conversation_id: "orig-77" })],
 		});
-		const { data } = await readProviderCallbacks(
-			ctx,
-			providerCallbackListQuerySchema.parse({}),
-		);
 		expect(data[0]?.object).toEqual({ type: "payout", id: `po_${uuid(77)}` });
 	});
 
 	it("prefers the receipt over the funding intent for a matched C2B confirmation", async () => {
-		const { ctx } = contextOver({
+		const data = await listRows({
 			callbacks: [
 				callbackRow(4, {
 					kind: "c2b_confirmation",
@@ -209,78 +208,7 @@ describe("studio callback list rows", () => {
 				}),
 			],
 		});
-		const { data } = await readProviderCallbacks(
-			ctx,
-			providerCallbackListQuerySchema.parse({}),
-		);
 		expect(data[0]?.object).toEqual({ type: "receipt", id: uuid(60) });
-	});
-
-	it("keeps the detail row in step with the list row", async () => {
-		const { ctx } = contextOver({
-			callbacks: [callbackRow(5, { body: stkBody, receipt_number: "SLK1" })],
-		});
-		const detail = await readProviderCallbackDetail(ctx, `pcb_${uuid(5)}`);
-		expect(detail.callback).toMatchObject({
-			resultDescription: "Request cancelled by user",
-			receiptNumber: "SLK1",
-			durationMs: 12,
-		});
-	});
-
-	it("lists the other callbacks that share the reference, without the one opened", async () => {
-		const { ctx, wheres } = contextOver({
-			callbacks: [
-				callbackRow(5, { provider_reference: "ws_CO_1" }),
-				callbackRow(6, { provider_reference: "ws_CO_1", outcome: "duplicate" }),
-			],
-		});
-		const detail = await readProviderCallbackDetail(ctx, `pcb_${uuid(5)}`);
-		expect(detail.sameReference.map((row) => row.id)).toEqual([
-			`pcb_${uuid(6)}`,
-		]);
-		expect(
-			wheres.some(
-				(call) =>
-					call.model === "provider_callbacks" &&
-					JSON.stringify(call.where).includes("ws_CO_1"),
-			),
-		).toBe(true);
-	});
-
-	it("lists no other callbacks for a callback without a reference", async () => {
-		const { ctx } = contextOver({
-			callbacks: [callbackRow(5, { provider_reference: null })],
-		});
-		const detail = await readProviderCallbackDetail(ctx, `pcb_${uuid(5)}`);
-		expect(detail.sameReference).toEqual([]);
-	});
-
-	it("widens the search with the originator id of a payout found by ConversationID", async () => {
-		const { ctx, wheres } = contextOver({
-			callbacks: [
-				callbackRow(6, { kind: "b2c_result", provider_reference: "orig-9" }),
-			],
-			payouts: [
-				payoutRow(9, {
-					originator_conversation_id: "orig-9",
-					conversation_id: "AG_2026_conv",
-				}),
-			],
-		});
-		const { data } = await readProviderCallbacks(
-			ctx,
-			providerCallbackListQuerySchema.parse({ search: "AG_2026_conv" }),
-		);
-		expect(data.map((row) => row.providerReference)).toEqual(["orig-9"]);
-		expect(
-			wheres.some(
-				(call) =>
-					call.model === "provider_callbacks" &&
-					JSON.stringify(call.where).includes('"operator":"in"') &&
-					JSON.stringify(call.where).includes("orig-9"),
-			),
-		).toBe(true);
 	});
 });
 
@@ -322,13 +250,12 @@ describe("studio correlation search", () => {
 		});
 		const result = await readCorrelationSearch(ctx, { q: "ws_CO_0001" });
 		expect(result.hits.map((hit) => [hit.type, hit.matchedOn]).sort()).toEqual([
-			["callback", "checkout_request_id"],
 			["payment_intent", "checkout_request_id"],
 			["transaction", "checkout_request_id"],
 		]);
 	});
 
-	it("finds the receipt, callback and linked intent behind an M-PESA receipt", async () => {
+	it("finds the receipt and linked intent behind an M-PESA receipt", async () => {
 		const { ctx } = contextOver({
 			intents: {
 				x: {
@@ -355,13 +282,12 @@ describe("studio correlation search", () => {
 		});
 		const result = await readCorrelationSearch(ctx, { q: "slk4aaaa01" });
 		expect(result.hits.map((hit) => [hit.type, hit.matchedOn]).sort()).toEqual([
-			["callback", "provider_receipt"],
 			["payment_intent", "linked"],
 			["receipt", "provider_receipt"],
 		]);
 	});
 
-	it("finds the payout and its callbacks behind a B2C ConversationID", async () => {
+	it("finds the payout behind a B2C ConversationID", async () => {
 		const { ctx } = contextOver({
 			payouts: [
 				payoutRow(9, {
@@ -375,7 +301,6 @@ describe("studio correlation search", () => {
 		});
 		const result = await readCorrelationSearch(ctx, { q: "AG_2026_conv" });
 		expect(result.hits.map((hit) => [hit.type, hit.matchedOn]).sort()).toEqual([
-			["callback", "conversation_id"],
 			["payout", "conversation_id"],
 		]);
 	});

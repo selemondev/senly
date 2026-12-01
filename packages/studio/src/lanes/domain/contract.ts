@@ -163,7 +163,6 @@ export const listTotalResourceSchema = z.enum([
 	"credit_notes",
 	"payouts",
 	"receipts",
-	"callbacks",
 	"payment_methods",
 	"benefits",
 	"benefit_grants",
@@ -1689,34 +1688,6 @@ export type ProviderCallbackListRow = z.infer<
 	typeof providerCallbackListRowSchema
 >;
 
-export const providerCallbackListSchema = z.object({
-	data: z.array(providerCallbackListRowSchema),
-	hasMore: z.boolean(),
-});
-export type ProviderCallbackList = z.infer<typeof providerCallbackListSchema>;
-
-export const providerCallbackDetailSchema = z.object({
-	callback: providerCallbackListRowSchema.extend({
-		route: z.string(),
-		sourceIp: z.string().nullable(),
-		tokenPresent: z.boolean(),
-		bodyBytes: z.number().int(),
-		bodySha256: z.string().nullable(),
-		bodyTruncated: z.boolean(),
-		refundId: z.string().nullable(),
-		paymentReceiptId: z.string().nullable(),
-		processedAt: z.string().nullable(),
-		updatedAt: z.string(),
-	}),
-	headers: z.record(z.string(), z.string()),
-	body: z.unknown(),
-	responseBody: z.unknown(),
-	sameReference: z.array(providerCallbackSummarySchema).default([]),
-});
-export type ProviderCallbackDetail = z.infer<
-	typeof providerCallbackDetailSchema
->;
-
 export const correlationFieldSchema = z.enum([
 	"checkout_request_id",
 	"conversation_id",
@@ -1727,7 +1698,6 @@ export type CorrelationField = z.infer<typeof correlationFieldSchema>;
 
 export const correlationHitTypeSchema = z.enum([
 	"payment_intent",
-	"callback",
 	"transaction",
 	"receipt",
 	"payout",
@@ -1762,73 +1732,6 @@ export const decodeCorrelationSearchQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<CorrelationSearchQuery> =>
 	correlationSearchQuerySchema.safeParse({ q: params.get("q") ?? undefined });
-
-export const providerCallbackListQuerySchema = z
-	.object({
-		limit: z
-			.number()
-			.int()
-			.min(1)
-			.max(DOMAIN_LIST_LIMIT_MAX)
-			.default(DOMAIN_LIST_LIMIT_DEFAULT),
-		startingAfter: providerCallbackIdSchema.optional(),
-		endingBefore: providerCallbackIdSchema.optional(),
-		provider: z.string().trim().min(1).max(64).optional(),
-		outcome: providerCallbackOutcomeSchema.optional(),
-		kind: providerCallbackKindSchema.optional(),
-		paymentIntent: paymentIntentIdSchema.optional(),
-		search: z.string().trim().min(1).max(100).optional(),
-	})
-	.refine(
-		(query) =>
-			query.startingAfter === undefined || query.endingBefore === undefined,
-		{ message: "startingAfter and endingBefore are mutually exclusive" },
-	);
-export type ProviderCallbackListQuery = z.infer<
-	typeof providerCallbackListQuerySchema
->;
-export type ProviderCallbackListQueryInput = z.input<
-	typeof providerCallbackListQuerySchema
->;
-
-export const encodeProviderCallbackListQuery = (
-	query: ProviderCallbackListQueryInput,
-): string => {
-	const params = new URLSearchParams();
-	if (query.limit !== undefined) params.set("limit", String(query.limit));
-	if (query.startingAfter !== undefined) {
-		params.set("starting_after", query.startingAfter);
-	}
-	if (query.endingBefore !== undefined) {
-		params.set("ending_before", query.endingBefore);
-	}
-	if (query.provider !== undefined) params.set("provider", query.provider);
-	if (query.outcome !== undefined) params.set("outcome", query.outcome);
-	if (query.kind !== undefined) params.set("kind", query.kind);
-	if (query.paymentIntent !== undefined) {
-		params.set("payment_intent", query.paymentIntent);
-	}
-	if (query.search !== undefined && query.search.trim() !== "") {
-		params.set("search", query.search);
-	}
-	return params.toString();
-};
-
-export const decodeProviderCallbackListQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<ProviderCallbackListQuery> => {
-	const limit = params.get("limit");
-	return providerCallbackListQuerySchema.safeParse({
-		limit: limit === null ? undefined : Number(limit),
-		startingAfter: params.get("starting_after") ?? undefined,
-		endingBefore: params.get("ending_before") ?? undefined,
-		provider: params.get("provider") ?? undefined,
-		outcome: params.get("outcome") ?? undefined,
-		kind: params.get("kind") ?? undefined,
-		paymentIntent: params.get("payment_intent") ?? undefined,
-		search: params.get("search") ?? undefined,
-	});
-};
 
 export const eventCausedBySchema = z.object({
 	kind: z.enum(["api", "test_clock", "system"]),
@@ -4866,6 +4769,7 @@ export const networkReportSchema = z.object({
 	slug: z.string(),
 	name: z.string(),
 	mode: z.enum(["live", "test"]),
+	rail: z.enum(["mobile_money", "stablecoin"]),
 	assets: z.array(z.string()),
 	state: networkStateSchema,
 	ports: z.array(z.enum(["collect", "refund", "payout"])),
@@ -5003,102 +4907,10 @@ export const x402PaymentKeepInputSchema = z.object({
 export type X402PaymentKeepInput = z.input<typeof x402PaymentKeepInputSchema>;
 export type X402PaymentKeep = z.output<typeof x402PaymentKeepInputSchema>;
 
-export const reportIntervalSchema = z.enum(["day", "week", "month"]);
-export type ReportInterval = z.infer<typeof reportIntervalSchema>;
-
-export const reportQuerySchema = z.object({
-	start: z.number().int().nonnegative().optional(),
-	end: z.number().int().nonnegative().optional(),
-	interval: reportIntervalSchema.default("month"),
-	currency: z
-		.string()
-		.regex(/^[A-Z]{3}$/)
-		.optional(),
-});
-export type ReportQuery = z.infer<typeof reportQuerySchema>;
-export type ReportQueryInput = z.input<typeof reportQuerySchema>;
-
-export const encodeReportQuery = (query: ReportQueryInput): string => {
-	const params = new URLSearchParams();
-	if (query.start !== undefined) params.set("start", String(query.start));
-	if (query.end !== undefined) params.set("end", String(query.end));
-	if (query.interval !== undefined) params.set("interval", query.interval);
-	if (query.currency !== undefined) params.set("currency", query.currency);
-	return params.toString();
-};
-
-export const decodeReportQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<ReportQuery> => {
-	const start = params.get("start");
-	const end = params.get("end");
-	return reportQuerySchema.safeParse({
-		start: start === null ? undefined : Number(start),
-		end: end === null ? undefined : Number(end),
-		interval: params.get("interval") ?? undefined,
-		currency: params.get("currency") ?? undefined,
-	});
-};
-
-export const mrrReportPeriodSchema = z.object({
-	periodStart: z.string(),
-	periodEnd: z.string(),
-	currency: z.string(),
-	mrr: z.number().int(),
-	arr: z.number().int(),
-	startingMrr: z.number().int(),
-	newMrr: z.number().int(),
-	expansionMrr: z.number().int(),
-	contractionMrr: z.number().int(),
-	churnedMrr: z.number().int(),
-	netNewMrr: z.number().int(),
-	activeCustomers: z.number().int(),
-	newCustomers: z.number().int(),
-});
-export type MrrReportPeriod = z.infer<typeof mrrReportPeriodSchema>;
-
-export const mrrReportSchema = z.object({
-	interval: reportIntervalSchema,
-	start: z.string(),
-	end: z.string(),
-	data: z.array(mrrReportPeriodSchema),
-});
-export type MrrReport = z.infer<typeof mrrReportSchema>;
-
-export const revenueReportPeriodSchema = z.object({
-	periodStart: z.string(),
-	periodEnd: z.string(),
-	currency: z.string(),
-	paymentsCollected: z.number().int(),
-	refunded: z.number().int(),
-	netRevenue: z.number().int(),
-	vatCollected: z.number().int(),
-	vatDue: z.number().int(),
-	vatDueCash: z.number().int(),
-	vatDueAccrual: z.number().int(),
-	roundingDifferences: z.number().int(),
-	invoiced: z.number().int(),
-	voided: z.number().int(),
-	creditNotes: z.number().int(),
-	netInvoiced: z.number().int(),
-	uncollectible: z.number().int(),
-});
-export type RevenueReportPeriod = z.infer<typeof revenueReportPeriodSchema>;
-
-export const revenueReportSchema = z.object({
-	interval: reportIntervalSchema,
-	start: z.string(),
-	end: z.string(),
-	data: z.array(revenueReportPeriodSchema),
-});
-export type RevenueReport = z.infer<typeof revenueReportSchema>;
-
 export const domainOpSchema = z.enum([
 	"overview.read",
 	"counts.read",
 	"provider_report.get",
-	"reports.mrr",
-	"reports.revenue",
 	"customers.list",
 	"customers.get",
 	"customers.create",
@@ -5118,8 +4930,6 @@ export const domainOpSchema = z.enum([
 	"refunds.process",
 	"refunds.cancel",
 	"refunds.attach",
-	"provider_callbacks.list",
-	"provider_callbacks.get",
 	"search.correlation",
 	"receipts.credit",
 	"receipts.resolve",
