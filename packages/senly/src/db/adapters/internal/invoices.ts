@@ -53,6 +53,7 @@ type InvoicesMethodKeys =
 	| "findInvoiceBillingTimeZone"
 	| "findInvoiceByNumber"
 	| "findInvoicePaymentToken"
+	| "findInvoicePaymentTokens"
 	| "findInvoiceByPaymentToken"
 	| "updateInvoice"
 	| "updateDraftInvoice"
@@ -189,6 +190,22 @@ export const createInvoicesMethods = (
 				{ field: "id", value: invoiceId },
 			]);
 			return result?.payment_token ?? null;
+		},
+
+		findInvoicePaymentTokens: async (invoiceIds) => {
+			if (invoiceIds.length === 0) return new Map();
+			const rows = await findMany(
+				"invoices",
+				[{ field: "id", value: invoiceIds, operator: "in" }],
+				{ limit: invoiceIds.length, select: ["id", "payment_token"] },
+			);
+			return new Map(
+				rows.flatMap((row) =>
+					row.payment_token
+						? [[addPrefix("invoices", row.id), row.payment_token] as const]
+						: [],
+				),
+			);
 		},
 
 		findInvoiceByPaymentToken: async (token) => {
