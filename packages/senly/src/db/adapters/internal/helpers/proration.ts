@@ -97,6 +97,7 @@ export const createProrationHelpers = (
 		measuredMeterUsage,
 		meterCreditLiveAfter,
 		meterWindowsOfOtherSubscriptions,
+		pricesById,
 		productTaxRates,
 		recordProrationRedemption,
 		reportedPriceUsage,
@@ -412,10 +413,11 @@ export const createProrationHelpers = (
 				const reportedUsagePrices = new Set<string>();
 				const liveMeterIds = new Set<string>();
 				const endedMeterItems = new Map<string, DbSubscriptionItem>();
+				const priceMap = await pricesById(
+					billedItems.map(({ item }) => item.price_id),
+				);
 				for (const candidate of billsUsage ? usageItems : []) {
-					const candidatePrice = await findOne("prices", [
-						{ field: "id", value: candidate.price_id },
-					]);
+					const candidatePrice = priceMap.get(candidate.price_id);
 					if (candidatePrice?.type !== "METERED") continue;
 					const candidateMeterId =
 						candidate.meter_id ?? candidatePrice.meter_id;
@@ -440,10 +442,27 @@ export const createProrationHelpers = (
 				const livePriceIds = new Set(
 					usageItems.flatMap((item) => (item.ended_at ? [] : [item.price_id])),
 				);
+				const meterIds = [
+					...new Set(
+						billedItems.flatMap(({ item, usage }) => {
+							const price = priceMap.get(item.price_id);
+							if (!billsUsage || !usage || price?.type !== "METERED") return [];
+							const meterId = item.meter_id ?? price.meter_id;
+							return meterId ? [meterId] : [];
+						}),
+					),
+				];
+				const meters =
+					meterIds.length === 0
+						? []
+						: await findMany(
+								"meters",
+								[{ field: "id", value: meterIds, operator: "in" }],
+								{ limit: meterIds.length },
+							);
+				const meterMap = new Map(meters.map((meter) => [meter.id, meter]));
 				for (const { item, licensed, usage } of billedItems) {
-					const price = await findOne("prices", [
-						{ field: "id", value: item.price_id },
-					]);
+					const price = priceMap.get(item.price_id);
 					if (!price) continue;
 
 					if (price.type !== "METERED") {
@@ -517,9 +536,7 @@ export const createProrationHelpers = (
 								(billed.end.getTime() === usageEnd.getTime() &&
 									billed.subscriptionId < subscription.id)),
 					);
-					const meter = await findOne("meters", [
-						{ field: "id", value: meterId },
-					]);
+					const meter = meterMap.get(meterId);
 					if (!meter) throw new Error(`Meter ${meterId} not found`);
 					const measuredUsage = await measuredMeterUsage(
 						meter,
