@@ -63,59 +63,64 @@ const isPayable = (invoice: InvoiceResponse) =>
 		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
 	invoice.amount_due > 0;
 
-const portalInvoiceView = async (
+const portalInvoiceView = (
 	ctx: PortalRouteContext,
 	invoice: InvoiceResponse,
-): Promise<CustomerPortalInvoice> => {
-	const paymentToken = isPayable(invoice)
-		? await ctx.context.internalAdapter.findInvoicePaymentToken(invoice.id)
-		: null;
-	return {
-		id: invoice.id,
-		object: "invoice",
-		number: invoice.number,
-		status: invoice.status,
-		currency: invoice.currency,
-		total: invoice.total,
-		amount_paid: invoice.amount_paid,
-		balance_applied: invoice.balance_applied,
-		amount_due: invoice.amount_due,
-		due_date: invoice.due_date,
-		period: invoice.period,
-		created_at: invoice.created_at,
-		finalized_at: invoice.finalized_at,
-		paid_at: invoice.paid_at,
-		pay_url: paymentToken
-			? buildInvoicePaymentUrl(ctx.context.baseURL, paymentToken)
-			: null,
-	};
-};
+	paymentToken: string | null,
+): CustomerPortalInvoice => ({
+	id: invoice.id,
+	object: "invoice",
+	number: invoice.number,
+	status: invoice.status,
+	currency: invoice.currency,
+	total: invoice.total,
+	amount_paid: invoice.amount_paid,
+	balance_applied: invoice.balance_applied,
+	amount_due: invoice.amount_due,
+	due_date: invoice.due_date,
+	period: invoice.period,
+	created_at: invoice.created_at,
+	finalized_at: invoice.finalized_at,
+	paid_at: invoice.paid_at,
+	pay_url: paymentToken
+		? buildInvoicePaymentUrl(ctx.context.baseURL, paymentToken)
+		: null,
+});
 
-const portalSubscriptionView = async (
+const productNames = async (
 	ctx: PortalRouteContext,
+	subscriptions: readonly SubscriptionResponse[],
+): Promise<ReadonlyMap<string, string>> =>
+	new Map(
+		(
+			await ctx.context.internalAdapter.findProductsByIds([
+				...new Set(
+					subscriptions.flatMap((subscription) =>
+						subscription.items.map((item) => item.price.product_id),
+					),
+				),
+			])
+		).map((product) => [product.id, product.name]),
+	);
+
+const portalSubscriptionView = (
 	subscription: SubscriptionResponse,
-): Promise<CustomerPortalSubscription> => ({
+	names: ReadonlyMap<string, string>,
+): CustomerPortalSubscription => ({
 	id: subscription.id,
 	object: "subscription",
 	status: subscription.status,
-	items: await Promise.all(
-		subscription.items.map(async (item) => {
-			const product = await ctx.context.internalAdapter.findProductById(
-				item.price.product_id,
-			);
-			return {
-				id: item.id,
-				price_id: item.price.id,
-				product_id: item.price.product_id,
-				product_name: product?.name ?? null,
-				unit_amount: item.price.unit_amount,
-				currency: item.price.currency,
-				billing_interval: item.price.billing_interval,
-				billing_interval_count: item.price.billing_interval_count,
-				quantity: item.quantity,
-			};
-		}),
-	),
+	items: subscription.items.map((item) => ({
+		id: item.id,
+		price_id: item.price.id,
+		product_id: item.price.product_id,
+		product_name: names.get(item.price.product_id) ?? null,
+		unit_amount: item.price.unit_amount,
+		currency: item.price.currency,
+		billing_interval: item.price.billing_interval,
+		billing_interval_count: item.price.billing_interval_count,
+		quantity: item.quantity,
+	})),
 	current_period_start: subscription.current_period_start,
 	current_period_end: subscription.current_period_end,
 	trial_end: subscription.trial_end,
@@ -194,10 +199,13 @@ export const listPortalInvoices = async (
 	const visible = list.data.filter(
 		(invoice) => invoice.status !== InvoiceStatus.DRAFT,
 	);
+	const tokens = await ctx.context.internalAdapter.findInvoicePaymentTokens(
+		visible.filter(isPayable).map((invoice) => invoice.id),
+	);
 	return {
 		object: "list" as const,
-		data: await Promise.all(
-			visible.map((invoice) => portalInvoiceView(ctx, invoice)),
+		data: visible.map((invoice) =>
+			portalInvoiceView(ctx, invoice, tokens.get(invoice.id) ?? null),
 		),
 		has_more: list.has_more,
 	};
@@ -322,10 +330,11 @@ export const listPortalSubscriptions = async (
 	const subscriptions =
 		await ctx.context.internalAdapter.findSubscriptionsByCustomer(customer.id);
 	const sorted = [...subscriptions].sort((a, b) => b.created_at - a.created_at);
+	const names = await productNames(ctx, sorted);
 	return {
 		object: "list" as const,
-		data: await Promise.all(
-			sorted.map((subscription) => portalSubscriptionView(ctx, subscription)),
+		data: sorted.map((subscription) =>
+			portalSubscriptionView(subscription, names),
 		),
 		has_more: false,
 	};
@@ -374,7 +383,10 @@ export const cancelPortalSubscription = async (
 	);
 	ensureSubscriptionModifiable(existing);
 	if (existing.cancel_at_period_end) {
-		return portalSubscriptionView(ctx, existing);
+		return portalSubscriptionView(
+			existing,
+			await productNames(ctx, [existing]),
+		);
 	}
 
 	const clock = await resolveRowClock(
@@ -455,7 +467,8 @@ export const cancelPortalSubscription = async (
 	const fresh = await ctx.context.internalAdapter.findSubscriptionById(
 		result.id,
 	);
-	return portalSubscriptionView(ctx, fresh ?? existing);
+	const shown = fresh ?? existing;
+	return portalSubscriptionView(shown, await productNames(ctx, [shown]));
 };
 
 const notCanceling = (subscriptionId: string) =>
@@ -547,7 +560,10 @@ export const resumePortalSubscription = async (
 		event,
 		scope: "customer_portal.subscription.resume",
 	});
-	return portalSubscriptionView(ctx, result.subscription);
+	return portalSubscriptionView(
+		result.subscription,
+		await productNames(ctx, [result.subscription]),
+	);
 };
 
 export const listPortalPaymentMethods = async (
@@ -796,36 +812,41 @@ export const listPortalUsage = async (
 	const subscriptions = await internalAdapter.findSubscriptionsByCustomer(
 		customer.id,
 	);
-	const data: CustomerPortalMeterUsage[] = [];
-	for (const subscription of subscriptions) {
-		if (!PORTAL_USAGE_SUBSCRIPTION_STATUSES.has(subscription.status)) continue;
-		const meterIds = new Set(
-			subscription.items.flatMap((item) => {
-				const meterId = item.meter_id ?? item.price.meter_id;
-				return meterId ? [meterId] : [];
-			}),
-		);
-		for (const meterId of meterIds) {
-			const meter = await internalAdapter.findMeterById(meterId);
-			if (!meter) continue;
-			const usage = await internalAdapter.getMeterUsage(
-				meterId,
-				customer.id,
-				new Date(subscription.current_period_start * 1000),
-				new Date(subscription.current_period_end * 1000),
-			);
-			data.push({
-				object: "meter_usage",
-				meter_id: usage.meter_id,
-				meter_name: meter.name,
-				subscription_id: subscription.id,
-				period_start: usage.period_start,
-				period_end: usage.period_end,
-				measured_usage: usage.measured_usage,
-				available_credits: usage.available_credits,
-				billable_usage: usage.billable_usage,
-			});
-		}
-	}
+	const periods = subscriptions.flatMap((subscription) =>
+		PORTAL_USAGE_SUBSCRIPTION_STATUSES.has(subscription.status)
+			? [
+					...new Set(
+						subscription.items.flatMap((item) => {
+							const meterId = item.meter_id ?? item.price.meter_id;
+							return meterId ? [meterId] : [];
+						}),
+					),
+				].map((meterId) => ({
+					meter_id: meterId,
+					period_start: new Date(subscription.current_period_start * 1000),
+					period_end: new Date(subscription.current_period_end * 1000),
+					subscription_id: subscription.id,
+				}))
+			: [],
+	);
+	const usages = await internalAdapter.getMeterUsages(customer.id, periods);
+	const data = periods.flatMap((period, index): CustomerPortalMeterUsage[] => {
+		const found = usages[index];
+		return found
+			? [
+					{
+						object: "meter_usage",
+						meter_id: found.usage.meter_id,
+						meter_name: found.meter.name,
+						subscription_id: period.subscription_id,
+						period_start: found.usage.period_start,
+						period_end: found.usage.period_end,
+						measured_usage: found.usage.measured_usage,
+						available_credits: found.usage.available_credits,
+						billable_usage: found.usage.billable_usage,
+					},
+				]
+			: [];
+	});
 	return { object: "list" as const, data, has_more: false };
 };
