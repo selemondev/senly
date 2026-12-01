@@ -34,6 +34,7 @@ import {
 	hydrateReporting,
 	hydrateReportingMap,
 } from "@/core/db/adapters/internal/responses/reporting";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
@@ -56,6 +57,7 @@ type InvoicesMethodKeys =
 	| "updateInvoice"
 	| "updateDraftInvoice"
 	| "listInvoices"
+	| "sumPayableInvoices"
 	| "findInvoicesDue"
 	| "findInvoicesDueForAutoFinalize"
 	| "lockInvoice"
@@ -253,6 +255,44 @@ export const createInvoicesMethods = (
 				object: "list" as const,
 				data: await hydrateInvoices(results),
 				has_more: hasMore,
+			};
+		},
+
+		sumPayableInvoices: async (customerId) => {
+			const ops = getAdapterOperations(adapter);
+			const payable: Where[] = [
+				{ field: "customer_id", value: customerId },
+				{
+					field: "status",
+					value: [InvoiceStatus.OPEN, InvoiceStatus.UNCOLLECTIBLE],
+					operator: "in",
+				},
+				{ field: "amount_due", value: 0, operator: "gt" },
+			];
+			const counts = await ops.countBy("invoices", "currency", payable);
+			if (counts.length === 0) return { count: 0, amountsDue: {} };
+			const sums = await ops.sumBy(
+				"invoices",
+				"currency",
+				"amount_due",
+				payable,
+			);
+			const [newest] = await findMany("invoices", payable, {
+				limit: 1,
+				sortBy: { field: "id", direction: "desc" },
+			});
+			const sumOf = new Map(
+				sums.map((group) => [String(group.key), group.sum]),
+			);
+			const others = [...sumOf.keys()]
+				.filter((currency) => currency !== newest?.currency)
+				.sort();
+			const currencies = newest ? [newest.currency, ...others] : others;
+			return {
+				count: counts.reduce((total, group) => total + group.count, 0),
+				amountsDue: Object.fromEntries(
+					currencies.map((currency) => [currency, sumOf.get(currency) ?? 0]),
+				),
 			};
 		},
 

@@ -1376,6 +1376,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			status?: InvoiceStatus;
 		},
 	): Promise<AdapterList<InvoiceListResponse>>;
+	sumPayableInvoices(customer_id: string): Promise<{
+		count: number;
+		amountsDue: Record<string, number>;
+	}>;
 	findInvoicesDue(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForRetry(before: Date): Promise<InvoiceResponse[]>;
 	findInvoicesForDunning(
