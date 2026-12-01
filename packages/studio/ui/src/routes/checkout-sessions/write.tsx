@@ -46,7 +46,7 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { focusFirstInvalid, NumberField } from "../invoices/write";
+import { focusFirstInvalid, StepperField } from "../invoices/write";
 import {
 	checkoutCreateDirty,
 	emptyCheckoutForm,
@@ -69,6 +69,7 @@ const TextField = ({
 	hint,
 	placeholder,
 	disabled,
+	required = false,
 	onChange,
 }: {
 	name: string;
@@ -78,9 +79,10 @@ const TextField = ({
 	hint?: string;
 	placeholder?: string;
 	disabled: boolean;
+	required?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			value={value}
@@ -93,7 +95,9 @@ const TextField = ({
 				onChange(event.target.value)
 			}
 		/>
-		{hint === undefined ? null : <FieldDescription>{hint}</FieldDescription>}
+		{hint === undefined || error !== undefined ? null : (
+			<FieldDescription>{hint}</FieldDescription>
+		)}
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
 );
@@ -239,7 +243,11 @@ export const CheckoutSessionCreateSheet = ({
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
 					<div className="customer-sheet__section">
-						<Field name="customer" invalid={errors.customer !== undefined}>
+						<Field
+							name="customer"
+							invalid={errors.customer !== undefined}
+							required
+						>
 							<FieldLabel>Customer</FieldLabel>
 							<CustomerSelect
 								name="customer"
@@ -292,6 +300,7 @@ export const CheckoutSessionCreateSheet = ({
 									<Field
 										name={`price-${index}`}
 										invalid={lineErrors?.price !== undefined}
+										required
 									>
 										<FieldLabel>Price</FieldLabel>
 										<LinePricePicker
@@ -307,10 +316,11 @@ export const CheckoutSessionCreateSheet = ({
 											{lineErrors?.price}
 										</FieldError>
 									</Field>
-									<NumberField
+									<StepperField
 										name={`quantity-${index}`}
 										label="Quantity"
-										inputMode="numeric"
+										required
+										min={1}
 										value={line.quantity}
 										error={lineErrors?.quantity}
 										disabled={pending}
@@ -337,6 +347,7 @@ export const CheckoutSessionCreateSheet = ({
 							<TextField
 								name="successPath"
 								label="Success path"
+								required
 								value={values.successPath}
 								error={errors.successPath}
 								disabled={pending}
@@ -347,6 +358,7 @@ export const CheckoutSessionCreateSheet = ({
 							<TextField
 								name="cancelPath"
 								label="Cancel path"
+								required
 								value={values.cancelPath}
 								error={errors.cancelPath}
 								disabled={pending}

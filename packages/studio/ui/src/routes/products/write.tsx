@@ -125,6 +125,7 @@ const TextField = ({
 	type = "text",
 	inputMode,
 	placeholder,
+	required = false,
 	onChange,
 }: {
 	name: string;
@@ -135,9 +136,10 @@ const TextField = ({
 	type?: string;
 	inputMode?: "decimal";
 	placeholder?: string;
+	required?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			type={type}
@@ -295,6 +297,7 @@ const ProductSheetBody = ({
 					<TextField
 						name="name"
 						label="Name"
+						required
 						value={values.name}
 						error={errors.name}
 						disabled={disabled}
@@ -444,7 +447,7 @@ export const ProductCreateDialog = ({
 	const client = useDomainClient();
 	const report = useProviderReport(client);
 	const currencies = useMemo(
-		() => Object.keys(report.data?.currencies ?? {}),
+		() => report.data?.currencies ?? [],
 		[report.data],
 	);
 	const defaultCurrency = currencies[0] ?? "";
@@ -784,7 +787,12 @@ export const ProductEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save product
 					</Button>
 				</SheetFooter>
