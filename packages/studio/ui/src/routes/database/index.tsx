@@ -15,13 +15,19 @@ import "./database.css";
 
 const SUGGESTION_LIMIT = 6;
 
+const ROW_COUNT = new Intl.NumberFormat(undefined, {
+	notation: "compact",
+	maximumFractionDigits: 1,
+});
+
 export const DatabaseIndexPage = (): ReactElement => {
 	const client = useDatabaseClient();
 	const snapshot = useSchemaSnapshot(client);
 	const tables = snapshot.data?.tables ?? [];
 	const panel = useContext(LeftPanelContext);
 	const suggestions = tables
-		.filter((table) => table.senlyOwned)
+		.filter((table) => (table.approximateRowCount ?? 0) > 0)
+		.sort((a, b) => (b.approximateRowCount ?? 0) - (a.approximateRowCount ?? 0))
 		.slice(0, SUGGESTION_LIMIT);
 
 	return (
@@ -30,7 +36,7 @@ export const DatabaseIndexPage = (): ReactElement => {
 				<Table2 />
 			</span>
 			<h1 className="db-blank__title" tabIndex={-1}>
-				Pick a table
+				Database
 			</h1>
 			<p className="db-blank__body">
 				{snapshot.isPending ? (
@@ -41,7 +47,7 @@ export const DatabaseIndexPage = (): ReactElement => {
 							snapshot.data === undefined
 								? ""
 								: ` (${snapshot.data.dialect}${snapshot.data.readOnly ? ", read-only" : ""})`
-						}. Choose one from the table list`}
+						}. Pick one from the table list`}
 						<span className="studio-shortcut">
 							, or press <Kbd>/</Kbd> to filter them
 						</span>
@@ -63,20 +69,28 @@ export const DatabaseIndexPage = (): ReactElement => {
 			) : null}
 
 			{suggestions.length === 0 ? null : (
-				<ul className="db-blank__links">
-					{suggestions.map((table) => (
-						<li key={`${table.schema}.${table.name}`}>
-							<Link
-								to="/database/$table"
-								params={{ table: table.name }}
-								search={initialTableSearch(table.schema)}
-								className="db-blank__link"
-							>
-								<span translate="no">{table.name}</span>
-							</Link>
-						</li>
-					))}
-				</ul>
+				<section className="db-blank__suggestions" aria-labelledby="db-largest">
+					<h2 id="db-largest" className="db-blank__label">
+						Largest tables
+					</h2>
+					<ul className="db-blank__links">
+						{suggestions.map((table) => (
+							<li key={`${table.schema}.${table.name}`}>
+								<Link
+									to="/database/$table"
+									params={{ table: table.name }}
+									search={initialTableSearch(table.schema)}
+									className="db-blank__link"
+								>
+									<span translate="no">{table.name}</span>
+									<span className="db-blank__count">
+										{ROW_COUNT.format(table.approximateRowCount ?? 0)}
+									</span>
+								</Link>
+							</li>
+						))}
+					</ul>
+				</section>
 			)}
 		</div>
 	);
