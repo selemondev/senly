@@ -74,7 +74,7 @@ export type ExplorerToolbarProps = {
 	limit: number;
 	onLimitChange: (next: number) => void;
 	rangeStart: number;
-	rangeEnd: number;
+	rangeEnd: number | null;
 	total: number | null;
 	counting: boolean;
 	countError: Error | null;
@@ -356,9 +356,11 @@ export const ExplorerToolbar = ({
 						</Select>
 
 						<span className="db-toolbar__range" role="status">
-							{rangeEnd === 0
-								? "No rows"
-								: `${COUNT.format(rangeStart)}–${COUNT.format(rangeEnd)}`}
+							{rangeEnd === null
+								? null
+								: rangeEnd === 0
+									? "No rows"
+									: `${COUNT.format(rangeStart)}–${COUNT.format(rangeEnd)}`}
 							{total === null ? null : ` of ${COUNT.format(total)}`}
 						</span>
 

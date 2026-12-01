@@ -2,10 +2,6 @@
 	align-self: flex-start;
 }
 
-.schedulers__count {
-	font-variant-numeric: tabular-nums;
-}
-
 .schedulers__schedule {
 	display: inline-flex;
 	align-items: center;

@@ -464,6 +464,7 @@ export const RelatedTableView = <T extends object>({
 			id={id}
 			className="domain-card related-table"
 			aria-busy={pending || fetching}
+			data-pending={pending || undefined}
 		>
 			{heading}
 			<div className="domain-list__tools related-table__tools">
@@ -518,109 +519,99 @@ export const RelatedTableView = <T extends object>({
 				</p>
 			)}
 			<div className="related-table__rows" data-busy={fetching && !pending}>
-				<Table
-					className="domain-related-table"
-					density="compact"
-					stickyLastColumn={stickyLastColumn}
-					aria-label={title}
-				>
-					<TableHeader>
-						{table.getHeaderGroups().map((group) => (
-							<TableRow key={group.id}>
-								{group.headers.map((header) => {
-									const column = byId.get(header.column.id);
-									if (column === undefined) return null;
-									const sorted = header.column.getIsSorted();
-									const Icon =
-										sorted === false ? ChevronsUpDown : SORT_ICONS[sorted];
-									return (
-										<TableHead
-											key={header.id}
-											className={headerClassName(column.kind)}
-											data-priority={column.priority}
-											aria-sort={
-												!sortable || !header.column.getCanSort()
-													? undefined
-													: sorted === "asc"
-														? "ascending"
-														: sorted === "desc"
-															? "descending"
-															: "none"
-											}
-										>
-											{column.hideHeader === true ? (
-												<span className="studio-visually-hidden">
-													{column.header}
-												</span>
-											) : header.column.getCanSort() ? (
-												<Button
-													variant="ghost"
-													size="xs"
-													className="related-table__sort"
-													data-sorted={sorted === false ? undefined : sorted}
-													aria-label={`Sort by ${column.header}`}
-													onClick={header.column.getToggleSortingHandler()}
-												>
-													{column.header}
-													<Icon aria-hidden="true" data-icon="inline-end" />
-												</Button>
-											) : (
-												column.header
-											)}
-										</TableHead>
-									);
-								})}
-							</TableRow>
-						))}
-					</TableHeader>
-					<TableBody>
-						{pending
-							? Array.from(
-									{ length: skeletonRowCount(state.limit) },
-									(_, index) => (
-										<TableRow key={index} aria-hidden="true">
-											{table.getVisibleLeafColumns().map((leaf) => {
-												const column = byId.get(leaf.id);
-												if (column === undefined) return null;
-												return (
-													<TableCell
-														key={leaf.id}
-														className={cellClassName(column)}
-														data-priority={column.priority}
+				{pending ? (
+					<div className="domain-skeleton-rows" aria-hidden="true">
+						{Array.from(
+							{ length: skeletonRowCount(state.limit) },
+							(_, index) => (
+								<Skeleton
+									key={index}
+									className="domain-line domain-line--row"
+								/>
+							),
+						)}
+					</div>
+				) : (
+					<Table
+						className="domain-related-table"
+						density="compact"
+						stickyLastColumn={stickyLastColumn}
+						aria-label={title}
+					>
+						<TableHeader>
+							{table.getHeaderGroups().map((group) => (
+								<TableRow key={group.id}>
+									{group.headers.map((header) => {
+										const column = byId.get(header.column.id);
+										if (column === undefined) return null;
+										const sorted = header.column.getIsSorted();
+										const Icon =
+											sorted === false ? ChevronsUpDown : SORT_ICONS[sorted];
+										return (
+											<TableHead
+												key={header.id}
+												className={headerClassName(column.kind)}
+												data-priority={column.priority}
+												aria-sort={
+													!sortable || !header.column.getCanSort()
+														? undefined
+														: sorted === "asc"
+															? "ascending"
+															: sorted === "desc"
+																? "descending"
+																: "none"
+												}
+											>
+												{column.hideHeader === true ? (
+													<span className="studio-visually-hidden">
+														{column.header}
+													</span>
+												) : header.column.getCanSort() ? (
+													<Button
+														variant="ghost"
+														size="xs"
+														className="related-table__sort"
+														data-sorted={sorted === false ? undefined : sorted}
+														aria-label={`Sort by ${column.header}`}
+														onClick={header.column.getToggleSortingHandler()}
 													>
-														<Skeleton
-															className="domain-line"
-															data-kind={column.kind}
-														/>
-													</TableCell>
-												);
-											})}
-										</TableRow>
-									),
-								)
-							: table.getRowModel().rows.map((row) => (
-									<TableRow key={row.id}>
-										{row.getVisibleCells().map((cell) => {
-											const column = byId.get(cell.column.id);
-											if (column === undefined) return null;
-											return (
-												<TableCell
-													key={cell.id}
-													className={cellClassName(column)}
-													data-priority={column.priority}
-													title={column.title?.(row.original)}
-												>
-													{flexRender(
-														cell.column.columnDef.cell,
-														cell.getContext(),
-													)}
-												</TableCell>
-											);
-										})}
-									</TableRow>
-								))}
-					</TableBody>
-				</Table>
+														{column.header}
+														<Icon aria-hidden="true" data-icon="inline-end" />
+													</Button>
+												) : (
+													column.header
+												)}
+											</TableHead>
+										);
+									})}
+								</TableRow>
+							))}
+						</TableHeader>
+						<TableBody>
+							{table.getRowModel().rows.map((row) => (
+								<TableRow key={row.id}>
+									{row.getVisibleCells().map((cell) => {
+										const column = byId.get(cell.column.id);
+										if (column === undefined) return null;
+										return (
+											<TableCell
+												key={cell.id}
+												className={cellClassName(column)}
+												data-priority={column.priority}
+												title={column.title?.(row.original)}
+											>
+												{flexRender(
+													cell.column.columnDef.cell,
+													cell.getContext(),
+												)}
+											</TableCell>
+										);
+									})}
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				)}
 				{pending || rows.length > 0 ? null : (
 					<div className="related-table__empty">
 						{stranded ? (

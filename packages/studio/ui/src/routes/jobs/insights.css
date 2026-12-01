@@ -43,7 +43,7 @@
 	text-wrap: pretty;
 }
 
-.jobs-insights__head > .jobs-insights__window {
+.jobs-insights__head > .jobs-insights__window + * {
 	margin-inline-start: auto;
 }
 
@@ -190,6 +190,13 @@
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
 	text-wrap: pretty;
+	min-height: var(--senly-leading-sm);
+}
+
+@container jobs-insights (width < 44rem) {
+	.jobs-insights__stat-context[data-lines="2"] {
+		min-height: calc(2 * var(--senly-leading-sm));
+	}
 }
 
 .jobs-insights__stat-skeleton {
