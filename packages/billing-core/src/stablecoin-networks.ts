@@ -190,6 +190,16 @@ export const PHANTOM_LOGO: NetworkLogo = {
 	],
 };
 
+const TRON_MARK: NetworkLogo = {
+	viewBox: "40 36 328 340",
+	paths: [
+		{
+			fill: "#ea0029",
+			d: "M281.47,79.08L51.81,46.8l128.27,317.5,176.81-226.3-75.42-58.92ZM314.13,133.86l-74.64,15.97,38.82-43.95,35.81,27.98ZM254.05,98.51l-47.91,54.24-95.16-74.34,143.07,20.11ZM177.86,297.25L96.79,96.58l98.47,76.93-17.39,123.74ZM200.7,300.45l17.21-122.43,94.19-20.15-111.39,142.58Z",
+		},
+	],
+};
+
 /** Network ids that have a stablecoin network mark. */
 export type StablecoinNetworkLogoId =
 	| "ethereum"
@@ -203,7 +213,8 @@ export type StablecoinNetworkLogoId =
 	| "optimism-sepolia"
 	| "polygon-amoy"
 	| "eip155:31337"
-	| "solana";
+	| "solana"
+	| "tron";
 
 /** Brand marks for each stablecoin network; testnets share their mainnet mark. */
 export const STABLECOIN_NETWORK_LOGOS: Record<
@@ -222,6 +233,7 @@ export const STABLECOIN_NETWORK_LOGOS: Record<
 	"polygon-amoy": POLYGON_MARK,
 	"eip155:31337": ETHEREUM_MARK,
 	solana: SOLANA_MARK,
+	tron: TRON_MARK,
 };
 
 /** Token marks for each supported stablecoin. */
@@ -258,6 +270,7 @@ const NETWORK_COLOR_BY_ID = new Map<string, string>([
 	["optimism-sepolia", "#FF0420"],
 	["polygon-amoy", "#7B3FE4"],
 	["eip155:31337", "#627EEA"],
+	["tron", "#EA0029"],
 ]);
 
 const ASSET_COLOR_BY_SYMBOL = new Map<string, string>([
@@ -285,6 +298,11 @@ export const STABLECOIN_LOGO_SOURCES: readonly {
 		mark: "ethereum",
 		url: "https://ethereum.org/images/assets/svgs/eth-diamond-purple.svg",
 		checked: "2026-11-18",
+	},
+	{
+		mark: "tron",
+		url: "https://tron.network/static/doc/%E6%A0%87%E5%BF%97%E4%B8%8E%E5%9B%BE%E5%BD%A2%E6%8C%87%E5%8D%97.zip",
+		checked: "2026-12-01",
 	},
 	{
 		mark: "base",

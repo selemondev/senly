@@ -5,6 +5,10 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { RefundFull } from "../../../../src/lanes/domain/contract";
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../../components/callback-columns";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
@@ -37,6 +41,11 @@ import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import {
+	CALLBACK_OUTCOME_LABELS,
+	CALLBACK_OUTCOME_TONES,
+	callbackKindLabel,
+} from "../../lib/callback-labels";
+import {
 	callbackActivityRow,
 	eventActivityRow,
 } from "../../lib/detail-activity";
@@ -50,15 +59,6 @@ import {
 import { providerLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
-import {
-	CALLBACK_FILTER_LABELS,
-	CALLBACK_TABLE_COLUMNS,
-} from "../callbacks/related-columns";
-import {
-	CALLBACK_OUTCOME_LABELS,
-	CALLBACK_OUTCOME_TONES,
-	callbackKindLabel,
-} from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { RefundCreateSheet, RefundTransferSheet } from "../refunds/write";

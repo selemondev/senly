@@ -178,7 +178,6 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		cell: (intent) => (
 			<IntentCallbackCell
 				state={intent.callback}
-				paymentIntentId={intent.id}
 				processing={intent.status === "PROCESSING"}
 			/>
 		),

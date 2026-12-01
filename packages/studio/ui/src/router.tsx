@@ -9,7 +9,6 @@ import { lazyRoute } from "./lib/route-chunks";
 import { rootRoute } from "./router-root";
 import { benefitGrantsSearchSchema } from "./routes/benefit-grants/search";
 import { benefitsSearchSchema } from "./routes/benefits/search";
-import { callbacksSearchSchema } from "./routes/callbacks/search";
 import { checkoutSessionsSearchSchema } from "./routes/checkout-sessions/search";
 import { creditNotesSearchSchema } from "./routes/credit-notes/search";
 import { customersSearchSchema } from "./routes/customers/search";
@@ -524,31 +523,6 @@ const refundDetailRoute = createRoute({
 	),
 });
 
-const callbacksRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/callbacks",
-});
-
-const callbacksListRoute = createRoute({
-	getParentRoute: () => callbacksRoute,
-	path: "/",
-	validateSearch: (input: Record<string, unknown>) =>
-		callbacksSearchSchema.parse(input),
-	component: lazyRoute(
-		() => import("./router-domain.lazy"),
-		"CallbacksListPage",
-	),
-});
-
-const callbackDetailRoute = createRoute({
-	getParentRoute: () => callbacksRoute,
-	path: "$id",
-	component: lazyRoute(
-		() => import("./router-domain.lazy"),
-		"CallbackDetailPage",
-	),
-});
-
 const paymentMethodsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-methods",
@@ -638,12 +612,6 @@ const logsRoute = createRoute({
 	validateSearch: (input: Record<string, unknown>) =>
 		logsSearchSchema.parse(input),
 	component: lazyRoute(() => import("./routes/logs/index"), "LogsPage"),
-});
-
-const reportsRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/reports",
-	component: lazyRoute(() => import("./router-domain.lazy"), "ReportsPage"),
 });
 
 const testClocksRoute = createRoute({
@@ -759,7 +727,6 @@ const routeTree = rootRoute.addChildren([
 	]),
 	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
 	refundsRoute.addChildren([refundDetailRoute]),
-	callbacksRoute.addChildren([callbacksListRoute, callbackDetailRoute]),
 	paymentMethodsRoute.addChildren([
 		paymentMethodsListRoute,
 		paymentMethodDetailRoute,
@@ -767,7 +734,6 @@ const routeTree = rootRoute.addChildren([
 	eventsRoute.addChildren([eventsListRoute, eventDetailRoute]),
 	webhooksRoute.addChildren([webhooksListRoute, webhookDetailRoute]),
 	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),
-	reportsRoute,
 	logsRoute,
 	testClocksRoute.addChildren([testClocksListRoute, testClockDetailRoute]),
 	jobsRoute.addChildren([

@@ -20,7 +20,6 @@ import { FileTextIcon } from "../icons/file-text";
 import { GaugeIcon } from "../icons/gauge";
 import { HistoryIcon } from "../icons/history";
 import { LayoutGridIcon } from "../icons/layout-grid";
-import { PhoneIncomingIcon } from "../icons/phone-incoming";
 import { ReceiptIcon } from "../icons/receipt";
 import { RefreshCWIcon } from "../icons/refresh-cw";
 import { TerminalIcon } from "../icons/terminal";
@@ -112,13 +111,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "V",
 			},
 			{
-				id: "callbacks",
-				label: "Callbacks",
-				icon: PhoneIncomingIcon,
-				to: "/callbacks",
-				goKey: "Y",
-			},
-			{
 				id: "payment-methods",
 				label: "Payment methods",
 				icon: WalletIcon,
@@ -198,13 +190,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/webhooks",
 				goKey: "W",
 				alsoOwns: ["/webhook-deliveries"],
-			},
-			{
-				id: "reports",
-				label: "Reports",
-				icon: TrendingUpDownIcon,
-				to: "/reports",
-				goKey: "F",
 			},
 		],
 	},
