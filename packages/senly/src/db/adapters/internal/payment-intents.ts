@@ -49,6 +49,8 @@ import type {
 } from "@/core/types/db/schema/db";
 import { type Metadata } from "@/core/utils/metadata";
 
+import { type ListOrder, matchAny } from "./pagination";
+
 type PaymentIntentsMethodKeys =
 	| "createPaymentIntent"
 	| "findPaymentIntentById"
@@ -494,10 +496,11 @@ export const createPaymentIntentsMethods = (
 			where:
 				| {
 						customer_id?: string;
-						status?: PaymentIntentStatus;
+						status?: PaymentIntentStatus | readonly PaymentIntentStatus[];
 						reconciliation?: boolean;
 				  }
 				| undefined,
+			order?: ListOrder,
 		) => {
 			const filters: Where[] = [];
 
@@ -509,7 +512,7 @@ export const createPaymentIntentsMethods = (
 					value: null,
 					operator: "ne",
 				});
-			if (where?.status) filters.push({ field: "status", value: where.status });
+			filters.push(...matchAny("status", where?.status));
 			const { rows: results, hasMore } = await cursorPage(
 				"payment_intents",
 				filters,
@@ -517,6 +520,7 @@ export const createPaymentIntentsMethods = (
 					limit,
 					startingAfter: starting_after,
 					endingBefore: ending_before,
+					order,
 				},
 			);
 

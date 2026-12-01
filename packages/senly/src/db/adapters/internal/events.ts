@@ -19,6 +19,8 @@ import {
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 
+import type { ListOrder } from "./pagination";
+
 type EventsMethodKeys =
 	| "createEvent"
 	| "findEventById"
@@ -160,6 +162,7 @@ export const createEventsMethods = (
 						object_id?: string;
 				  }
 				| undefined,
+			order?: ListOrder,
 		) => {
 			const filters: Where[] = [];
 
@@ -171,7 +174,7 @@ export const createEventsMethods = (
 			const { rows, hasMore } = await keysetPage(
 				"events",
 				filters,
-				{ field: "created_at", direction: "desc" },
+				{ field: "created_at", direction: order ?? "desc" },
 				{
 					limit,
 					startingAfter: starting_after,
