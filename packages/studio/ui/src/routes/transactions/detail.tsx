@@ -169,6 +169,7 @@ export const TransactionDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_transaction"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

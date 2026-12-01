@@ -232,6 +232,7 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Checkout sessions"
+				notFound="unknown_checkout_session"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

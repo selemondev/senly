@@ -130,6 +130,7 @@ export const CreditNoteDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_credit_note"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

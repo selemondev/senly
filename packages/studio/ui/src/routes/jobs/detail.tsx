@@ -9,7 +9,7 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Badge } from "@senly/ui/badge";
-import { Button, buttonVariants } from "@senly/ui/button";
+import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { CopyButton } from "@senly/ui/copy-button";
 import { Progress } from "@senly/ui/progress";
@@ -19,15 +19,8 @@ import { toast } from "@senly/ui/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import {
-	ChevronRight,
-	CircleAlert,
-	CopyPlus,
-	Download,
-	Play,
-	RotateCw,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, CircleAlert, Play, RotateCw } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import * as z from "zod";
 
@@ -42,11 +35,11 @@ import {
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
+	DetailError,
 	DetailHeader,
 	DetailPage,
 	DetailSkeleton,
 	DetailStamp,
-	useDocumentTitle,
 } from "../../components/detail-page";
 import type { SkeletonLayout } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
@@ -55,7 +48,6 @@ import { jsonText, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import type { StatusTone } from "../../lib/domain-format";
 import { download } from "../../lib/download";
-import { JobsLaneError } from "../../lib/jobs-client";
 import {
 	jobsKeys,
 	useJob,
@@ -436,49 +428,6 @@ const RemoveJobDialog = ({
 	</AlertDialog>
 );
 
-const JobDetailError = ({
-	back,
-	error,
-	onRetry,
-}: {
-	back: ReactNode;
-	error: Error;
-	onRetry: () => void;
-}): ReactElement => {
-	const rootRef = useRef<HTMLDivElement>(null);
-	const notFound =
-		error instanceof JobsLaneError &&
-		(error.code === "unknown_job" || error.code === "unknown_queue");
-	useDocumentTitle(null, "Jobs", notFound);
-	useEffect(() => {
-		if (document.activeElement?.id !== "main") return;
-		rootRef.current
-			?.querySelector<HTMLElement>("[data-landing]")
-			?.focus({ preventScroll: true });
-	}, [error]);
-	return (
-		<div className="domain-detail" ref={rootRef}>
-			<div className="domain-detail__header">{back}</div>
-			<DomainErrorPanel
-				error={error}
-				onRetry={notFound ? undefined : onRetry}
-				headingLevel={1}
-				showBack={false}
-			>
-				{notFound ? (
-					<Link
-						to="/jobs/runs"
-						search={initialJobRunsSearch}
-						className={buttonVariants({ variant: "outline", size: "sm" })}
-					>
-						Back to runs
-					</Link>
-				) : undefined}
-			</DomainErrorPanel>
-		</div>
-	);
-};
-
 export const JobDetailPage = (): ReactElement => {
 	const { queue, id } = route.useParams();
 	const search = route.useSearch();
@@ -598,14 +547,15 @@ export const JobDetailPage = (): ReactElement => {
 
 	const back = (
 		<DetailBackLink to="/jobs/runs" search={initialJobRunsSearch}>
-			Runs
+			Job runs
 		</DetailBackLink>
 	);
 
 	if (detail.error !== null) {
 		return (
-			<JobDetailError
+			<DetailError
 				back={back}
+				section="Jobs"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -700,27 +650,18 @@ export const JobDetailPage = (): ReactElement => {
 											}
 										: undefined
 							}
-							secondary={[
+							menu={[
 								{
 									id: "clone",
 									label: "Clone job",
-									icon: (
-										<CopyPlus aria-hidden="true" data-icon="inline-start" />
-									),
 									disabledReason: writeReason,
 									onSelect: () => runAction("job.clone"),
 								},
 								{
 									id: "export",
-									label: "Export JSON",
-									name: "Export job as JSON",
-									icon: (
-										<Download aria-hidden="true" data-icon="inline-start" />
-									),
+									label: "Export job as JSON",
 									onSelect: () => runAction("job.export"),
 								},
-							]}
-							menu={[
 								{
 									id: "remove",
 									label: "Remove job…",
@@ -732,6 +673,27 @@ export const JobDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
+			}
+			attention={
+				job.state === "failed" ? (
+					<AttentionBanner
+						title="The job failed"
+						action={
+							tab === "error" ? undefined : (
+								<Link
+									to="/jobs/runs/$queue/$id"
+									params={{ queue: job.queue, id: job.id }}
+									search={{ tab: "error" }}
+									className="domain-field__link"
+								>
+									Show the error
+								</Link>
+							)
+						}
+					>
+						{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}`}
+					</AttentionBanner>
+				) : null
 			}
 			aside={
 				<KeyFacts
@@ -841,26 +803,6 @@ export const JobDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{job.state === "failed" ? (
-						<AttentionBanner
-							title="The job failed"
-							action={
-								tab === "error" ? undefined : (
-									<Link
-										to="/jobs/runs/$queue/$id"
-										params={{ queue: job.queue, id: job.id }}
-										search={{ tab: "error" }}
-										className="domain-field__link"
-									>
-										Show the error
-									</Link>
-								)
-							}
-						>
-							{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}`}
-						</AttentionBanner>
-					) : null}
-
 					<Tabs
 						className="jobs-detail-tabs"
 						value={tab}
