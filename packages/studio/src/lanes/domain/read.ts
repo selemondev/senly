@@ -58,8 +58,15 @@ import {
 	refundIdSchema,
 	refundReviewSchema,
 	refundScreeningResultSchema,
+	FACET_VALUES,
 } from "./contract";
 import type {
+	FacetCounts,
+	FacetQuery,
+	FacetResource,
+	FacetField,
+	ListOrder,
+	PriceStatus,
 	BenefitDetail,
 	BenefitFulfillmentStatus,
 	BenefitGrantDetail,
@@ -688,7 +695,26 @@ type SdkList<T> = { data: T[]; has_more: boolean };
 export type InvoiceFilter = {
 	customer_id?: string;
 	subscription_id?: string;
-	status?: string;
+	status?: string | readonly string[];
+};
+
+export type CustomerStatusFilter = {
+	customer_id?: string;
+	status?: string | readonly string[];
+};
+
+export type PaymentIntentFilter = CustomerStatusFilter & {
+	reconciliation?: boolean;
+};
+
+export type TransactionFilter = CustomerStatusFilter & {
+	type?: string | readonly string[];
+};
+
+export type DeliveryFilter = {
+	endpoint_id?: string;
+	event_id?: string;
+	status?: string | readonly string[];
 };
 
 export type CustomerFilter = {
@@ -700,8 +726,8 @@ export type CustomerFilter = {
 export type PriceFilter = {
 	product_id?: string;
 	active?: boolean;
-	type?: string;
-	pricing_model?: string;
+	type?: string | readonly string[];
+	pricing_model?: string | readonly string[];
 };
 
 export type CustomerRow = {
@@ -1569,12 +1595,14 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: CustomerFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkCustomer>>;
 		listSubscriptions(
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: { customer_id?: string; status?: string },
+			where?: CustomerStatusFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkSubscription>>;
 		findSubscriptionById(
 			subscriptionId: string,
@@ -1597,17 +1625,15 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: {
-				customer_id?: string;
-				status?: string;
-				reconciliation?: boolean;
-			},
+			where?: PaymentIntentFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkPaymentIntentFull>>;
 		listInvoices(
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: InvoiceFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkInvoice>>;
 		findPaymentIntentById(
 			intentId: string,
@@ -1626,7 +1652,8 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: { customer_id?: string; status?: string; type?: string },
+			where?: TransactionFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkTransactionFull>>;
 		findTransactionsByPaymentIntent(
 			paymentIntentId: string,
@@ -1642,6 +1669,7 @@ export type DomainContext = {
 				object_type?: string;
 				object_id?: string;
 			},
+			order?: ListOrder,
 		): Promise<SdkList<SdkEventFull>>;
 		findWebhookEndpointById(
 			endpointId: string,
@@ -1651,6 +1679,7 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: { is_active?: boolean },
+			order?: ListOrder,
 		): Promise<SdkList<SdkWebhookEndpoint>>;
 		findWebhookDeliveryById(
 			deliveryId: string,
@@ -1659,11 +1688,8 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: {
-				endpoint_id?: string;
-				event_id?: string;
-				status?: string;
-			},
+			where?: DeliveryFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkWebhookDeliveryFull>>;
 		findWebhookDeliveriesByEvent(
 			eventId: string,
@@ -1673,6 +1699,7 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: { active?: boolean },
+			order?: ListOrder,
 		): Promise<SdkList<SdkProduct>>;
 		findProductById(productId: string): Promise<SdkProduct | null>;
 		findPricesByProduct(productId: string): Promise<SdkPrice[]>;
@@ -1682,6 +1709,7 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: PriceFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkPrice>>;
 		findPriceById(
 			priceId: string,
@@ -1694,6 +1722,7 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: { active?: boolean; event_name?: string },
+			order?: ListOrder,
 		): Promise<SdkList<SdkMeter>>;
 		findMeterById(meterId: string): Promise<SdkMeter | null>;
 		findCustomersByIds(customerIds: string[]): Promise<SdkCustomer[]>;
@@ -1702,6 +1731,7 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: { code?: string; active?: boolean },
+			order?: ListOrder,
 		): Promise<SdkList<SdkDiscount>>;
 		findDiscountById(discountId: string): Promise<SdkDiscount | null>;
 		findDiscountProductIds(discountId: string): Promise<string[]>;
@@ -1727,7 +1757,8 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: { customer_id?: string; status?: string },
+			where?: CustomerStatusFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkCheckoutSession>>;
 		findCheckoutSessionById(
 			sessionId: string,
@@ -1743,6 +1774,7 @@ export type DomainContext = {
 			startingAfter?: string,
 			endingBefore?: string,
 			where?: UsageEventFilter,
+			order?: ListOrder,
 		): Promise<SdkList<SdkUsageEvent>>;
 	};
 	pluginEndpoints?: { get(namespace: string): unknown };
@@ -2627,33 +2659,38 @@ export const CUSTOMER_ID_PREFIX = "cus_";
 const SEARCH_SCAN_BATCH = 200;
 
 type CursorWindow = {
-	direction: "asc" | "desc";
+	direction: ListOrder;
 	bound: string | null;
+	backward: boolean;
 };
 
 const cursorWindow = (
 	query: {
 		startingAfter?: string | undefined;
 		endingBefore?: string | undefined;
+		order?: ListOrder | undefined;
 	},
 	prefix: string,
 ): CursorWindow => {
+	const order = query.order ?? "desc";
 	if (query.endingBefore !== undefined) {
-		return { direction: "asc", bound: query.endingBefore.slice(prefix.length) };
+		return {
+			direction: order === "asc" ? "desc" : "asc",
+			bound: query.endingBefore.slice(prefix.length),
+			backward: true,
+		};
 	}
 	return {
-		direction: "desc",
+		direction: order,
 		bound:
 			query.startingAfter === undefined
 				? null
 				: query.startingAfter.slice(prefix.length),
+		backward: false,
 	};
 };
 
-const pastBound = (
-	direction: CursorWindow["direction"],
-	bound: string,
-): DomainWhere => ({
+const pastBound = (direction: ListOrder, bound: string): DomainWhere => ({
 	field: "id",
 	value: bound,
 	operator: direction === "asc" ? "gt" : "lt",
@@ -2664,11 +2701,59 @@ type CursorPage<T> = { rows: T[]; hasMore: boolean };
 const cursorPage = <T>(
 	rows: T[],
 	limit: number,
-	direction: CursorWindow["direction"],
+	backward: boolean,
 ): CursorPage<T> => {
 	const page = rows.slice(0, limit);
-	if (direction === "asc") page.reverse();
+	if (backward) page.reverse();
 	return { rows: page, hasMore: rows.length > limit };
+};
+
+const oneOrMany = (values: readonly string[]): string | readonly string[] => {
+	const [only, ...rest] = values;
+	return only !== undefined && rest.length === 0 ? only : values;
+};
+
+const whereIn = (
+	field: string,
+	values: readonly string[] | undefined,
+): DomainWhere[] => {
+	const [only, ...rest] = values ?? [];
+	if (only === undefined) return [];
+	if (rest.length === 0) return [{ field, value: only }];
+	return [{ field, value: [only, ...rest], operator: "in" }];
+};
+
+const sameClause = (a: DomainWhere, b: DomainWhere): boolean =>
+	a.field === b.field &&
+	(a.operator ?? "eq") === (b.operator ?? "eq") &&
+	(a.value instanceof Date && b.value instanceof Date
+		? a.value.getTime() === b.value.getTime()
+		: a.value === b.value);
+
+type WhereUnion<Row> = {
+	where: DomainWhere[];
+	keep: ((row: Row) => boolean) | null;
+};
+
+const whereAny = <Value extends string, Row>(
+	values: readonly Value[],
+	where: Readonly<Record<Value, readonly DomainWhere[]>>,
+	holds: Readonly<Record<Value, (row: Row) => boolean>>,
+): WhereUnion<Row> => {
+	const groups = values.map((value) => where[value]);
+	const [first, ...others] = groups;
+	if (first === undefined) return { where: [], keep: null };
+	if (others.length === 0) return { where: [...first], keep: null };
+	const shared = first.filter((clause) =>
+		others.every((group) => group.some((other) => sameClause(clause, other))),
+	);
+	const narrows = groups.every((group) =>
+		group.some((clause) => !shared.some((kept) => sameClause(clause, kept))),
+	);
+	return {
+		where: shared,
+		keep: narrows ? (row) => values.some((value) => holds[value](row)) : null,
+	};
 };
 
 const caseFoldedPattern = (term: string): string => {
@@ -2735,7 +2820,11 @@ const searchCustomers = async (
 		connector: "OR" as const,
 	}));
 
-	const { direction, bound: start } = cursorWindow(query, CUSTOMER_ID_PREFIX);
+	const {
+		direction,
+		backward,
+		bound: start,
+	} = cursorWindow(query, CUSTOMER_ID_PREFIX);
 	let bound = start;
 
 	const matched: CustomerRow[] = [];
@@ -2762,7 +2851,7 @@ const searchCustomers = async (
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
-	const cut = cursorPage(matched, query.limit, direction);
+	const cut = cursorPage(matched, query.limit, backward);
 	return {
 		data: await withSnapshots(ctx, cut.rows.map(rowToCustomerSummary)),
 		hasMore: cut.hasMore,
@@ -2782,6 +2871,7 @@ export const readCustomers = async (
 		query.startingAfter,
 		query.endingBefore,
 		query.hasBalance === true ? { balance_gt: 0 } : undefined,
+		query.order,
 	);
 
 	return {
@@ -3307,7 +3397,7 @@ export const readCustomerBalanceTransactions = async (
 		);
 	}
 
-	const { direction, bound } = cursorWindow(
+	const { direction, backward, bound } = cursorWindow(
 		query,
 		BALANCE_TRANSACTION_ID_PREFIX,
 	);
@@ -3327,7 +3417,7 @@ export const readCustomerBalanceTransactions = async (
 	const cut = cursorPage(
 		rows as CustomerBalanceTransactionRow[],
 		query.limit,
-		direction,
+		backward,
 	);
 	return {
 		data: await toCustomerBalanceTransactions(ctx, cut.rows),
@@ -3339,13 +3429,9 @@ export const readPaymentIntents = async (
 	ctx: DomainContext,
 	query: PaymentIntentListQuery,
 ): Promise<PaymentIntentList> => {
-	const where: {
-		customer_id?: string;
-		status?: string;
-		reconciliation?: boolean;
-	} = {};
+	const where: PaymentIntentFilter = {};
 	if (query.customer !== undefined) where.customer_id = query.customer;
-	if (query.status !== undefined) where.status = query.status;
+	if (query.status !== undefined) where.status = oneOrMany(query.status);
 	if (query.reconciliation === true) where.reconciliation = true;
 
 	const page = await ctx.internalAdapter.listPaymentIntents(
@@ -3353,6 +3439,7 @@ export const readPaymentIntents = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -3784,16 +3871,17 @@ export const readTransactions = async (
 	ctx: DomainContext,
 	query: TransactionListQuery,
 ): Promise<TransactionList> => {
-	const where: { customer_id?: string; status?: string; type?: string } = {};
+	const where: TransactionFilter = {};
 	if (query.customer !== undefined) where.customer_id = query.customer;
-	if (query.status !== undefined) where.status = query.status;
-	if (query.type !== undefined) where.type = query.type;
+	if (query.status !== undefined) where.status = oneOrMany(query.status);
+	if (query.type !== undefined) where.type = oneOrMany(query.type);
 
 	const page = await ctx.internalAdapter.listTransactions(
 		query.limit,
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -4673,8 +4761,13 @@ export const readReceipts = async (
 	ctx: DomainContext,
 	query: ReceiptListQuery,
 ): Promise<ReceiptList> => {
-	const { direction, bound: start } = cursorWindow(query, "");
-	const match = query.match;
+	const { direction, backward, bound: start } = cursorWindow(query, "");
+	const matches =
+		query.match === undefined || query.match.length === 0
+			? undefined
+			: query.match;
+	const [onlyMatch, ...otherMatches] = matches ?? [];
+	const match = otherMatches.length === 0 ? onlyMatch : undefined;
 	const reviewReason = query.reviewReason;
 	const filters: DomainWhere[] = [
 		...(match === undefined ? [] : RECEIPT_MATCH_WHERE[match]),
@@ -4687,7 +4780,7 @@ export const readReceipts = async (
 	const scans =
 		term !== undefined ||
 		reviewReason !== undefined ||
-		(match !== undefined && match !== "matched");
+		(matches !== undefined && match !== "matched");
 	const batch = scans ? SEARCH_SCAN_BATCH : query.limit + 1;
 
 	let bound = start;
@@ -4712,7 +4805,8 @@ export const readReceipts = async (
 			if (
 				(term === undefined || receiptMatchesTerm(row, term)) &&
 				(reviewReason === undefined || row.review_reason === reviewReason) &&
-				(match === undefined || receiptMatchOf(row, fundingIntentIds) === match)
+				(matches === undefined ||
+					matches.includes(receiptMatchOf(row, fundingIntentIds)))
 			) {
 				kept.push(row);
 			}
@@ -4723,7 +4817,7 @@ export const readReceipts = async (
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
-	const cut = cursorPage(kept, query.limit, direction);
+	const cut = cursorPage(kept, query.limit, backward);
 	return {
 		data: await toReceiptSummaries(ctx, cut.rows, fundingIntentIds),
 		hasMore: cut.hasMore,
@@ -5187,6 +5281,16 @@ export const LIVE_PAYMENT_METHODS: DomainWhere[] = [
 	{ field: "deleted", value: false },
 ];
 
+const PAYMENT_METHOD_STATE_HOLDS: Record<
+	PaymentMethodState,
+	(row: PaymentMethodRow) => boolean
+> = {
+	default: (row) => !row.deleted && row.is_default,
+	attached: (row) => !row.deleted && row.customer_id !== null,
+	detached: (row) => !row.deleted && row.customer_id === null,
+	deleted: (row) => row.deleted,
+};
+
 const paymentMethodStateOf = (
 	row: Pick<PaymentMethodRow, "deleted" | "customer_id" | "is_default">,
 ): PaymentMethodState => {
@@ -5263,15 +5367,24 @@ export const readPaymentMethods = async (
 	ctx: DomainContext,
 	query: PaymentMethodListQuery,
 ): Promise<PaymentMethodList> => {
-	const { direction, bound: start } = cursorWindow(
-		query,
-		PAYMENT_METHOD_ID_PREFIX,
-	);
-	const filters = [
-		...(query.state === undefined
-			? LIVE_PAYMENT_METHODS
-			: PAYMENT_METHOD_STATE_WHERE[query.state]),
-	];
+	const {
+		direction,
+		backward,
+		bound: start,
+	} = cursorWindow(query, PAYMENT_METHOD_ID_PREFIX);
+	const states =
+		query.state === undefined || query.state.length === 0
+			? undefined
+			: query.state;
+	const union: WhereUnion<PaymentMethodRow> =
+		states === undefined
+			? { where: [...LIVE_PAYMENT_METHODS], keep: null }
+			: whereAny(
+					states,
+					PAYMENT_METHOD_STATE_WHERE,
+					PAYMENT_METHOD_STATE_HOLDS,
+				);
+	const filters = union.where;
 	if (query.customer !== undefined) {
 		filters.push({
 			field: "customer_id",
@@ -5287,7 +5400,8 @@ export const readPaymentMethods = async (
 			operator: "contains",
 		});
 	}
-	const batch = key === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+	const scans = key !== undefined || union.keep !== null;
+	const batch = scans ? SEARCH_SCAN_BATCH : query.limit + 1;
 
 	let bound = start;
 	const kept: PaymentMethodRow[] = [];
@@ -5302,17 +5416,20 @@ export const readPaymentMethods = async (
 		const rows = page as PaymentMethodRow[];
 
 		for (const row of rows) {
-			if (key === undefined || includesTerm(row.payer_identifier, key)) {
+			if (
+				(key === undefined || includesTerm(row.payer_identifier, key)) &&
+				(union.keep === null || union.keep(row))
+			) {
 				kept.push(row);
 			}
 		}
 
-		if (key === undefined || kept.length > query.limit) break;
+		if (!scans || kept.length > query.limit) break;
 		if (rows.length < batch) break;
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
-	const cut = cursorPage(kept, query.limit, direction);
+	const cut = cursorPage(kept, query.limit, backward);
 	return {
 		data: await toPaymentMethodSummaries(ctx, cut.rows),
 		hasMore: cut.hasMore,
@@ -5475,6 +5592,13 @@ const BENEFIT_STATE_WHERE: Record<BenefitState, DomainWhere[]> = {
 	inactive: [...LIVE_BENEFITS, { field: "active", value: false }],
 	deleted: [{ field: "deleted", value: true }],
 };
+
+const BENEFIT_STATE_HOLDS: Record<BenefitState, (row: BenefitRow) => boolean> =
+	{
+		active: (row) => !row.deleted && row.active,
+		inactive: (row) => !row.deleted && !row.active,
+		deleted: (row) => row.deleted,
+	};
 
 const NOT_DELETED: DomainWhere[] = [{ field: "deleted", value: false }];
 
@@ -5753,15 +5877,20 @@ export const readBenefits = async (
 	ctx: DomainContext,
 	query: BenefitListQuery,
 ): Promise<BenefitList> => {
-	const { direction, bound: start } = cursorWindow(query, BENEFIT_ID_PREFIX);
-	const filters = [
-		...(query.state === undefined
-			? LIVE_BENEFITS
-			: BENEFIT_STATE_WHERE[query.state]),
-	];
-	if (query.type !== undefined) {
-		filters.push({ field: "type", value: query.type });
-	}
+	const {
+		direction,
+		backward,
+		bound: start,
+	} = cursorWindow(query, BENEFIT_ID_PREFIX);
+	const states =
+		query.state === undefined || query.state.length === 0
+			? undefined
+			: query.state;
+	const union: WhereUnion<BenefitRow> =
+		states === undefined
+			? { where: [...LIVE_BENEFITS], keep: null }
+			: whereAny(states, BENEFIT_STATE_WHERE, BENEFIT_STATE_HOLDS);
+	const filters = [...union.where, ...whereIn("type", query.type)];
 	const term = query.search?.toLowerCase();
 	const or: DomainWhere[] =
 		term === undefined
@@ -5772,7 +5901,8 @@ export const readBenefits = async (
 					operator: "contains" as const,
 					connector: "OR" as const,
 				}));
-	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+	const scans = term !== undefined || union.keep !== null;
+	const batch = scans ? SEARCH_SCAN_BATCH : query.limit + 1;
 
 	let bound = start;
 	const kept: BenefitRow[] = [];
@@ -5789,20 +5919,21 @@ export const readBenefits = async (
 
 		for (const row of rows) {
 			if (
-				term === undefined ||
-				includesTerm(row.name, term) ||
-				includesTerm(row.slug, term)
+				(term === undefined ||
+					includesTerm(row.name, term) ||
+					includesTerm(row.slug, term)) &&
+				(union.keep === null || union.keep(row))
 			) {
 				kept.push(row);
 			}
 		}
 
-		if (term === undefined || kept.length > query.limit) break;
+		if (!scans || kept.length > query.limit) break;
 		if (rows.length < batch) break;
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
-	const cut = cursorPage(kept, query.limit, direction);
+	const cut = cursorPage(kept, query.limit, backward);
 	return {
 		data: await toBenefitSummaries(ctx, cut.rows),
 		hasMore: cut.hasMore,
@@ -5903,14 +6034,12 @@ export const readBenefitGrants = async (
 	ctx: DomainContext,
 	query: BenefitGrantListQuery,
 ): Promise<BenefitGrantList> => {
-	const { direction, bound: start } = cursorWindow(
-		query,
-		BENEFIT_GRANT_ID_PREFIX,
-	);
-	const filters: DomainWhere[] = [];
-	if (query.status !== undefined) {
-		filters.push({ field: "status", value: query.status });
-	}
+	const {
+		direction,
+		backward,
+		bound: start,
+	} = cursorWindow(query, BENEFIT_GRANT_ID_PREFIX);
+	const filters: DomainWhere[] = whereIn("status", query.status);
 	if (query.benefit !== undefined) {
 		filters.push({
 			field: "benefit_id",
@@ -5923,7 +6052,10 @@ export const readBenefitGrants = async (
 			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
 		});
 	}
-	const wanted = query.fulfillment;
+	const wanted =
+		query.fulfillment === undefined || query.fulfillment.length === 0
+			? undefined
+			: query.fulfillment;
 	if (wanted !== undefined) {
 		const delivered = await readDeliveredBenefitIds(ctx);
 		if (delivered.length === 0) return { data: [], hasMore: false };
@@ -5958,9 +6090,9 @@ export const readBenefitGrants = async (
 				true,
 				worst.get(row.id) ?? null,
 			);
-			if (status === wanted) {
+			if (status !== null && wanted.includes(status)) {
 				kept.push(row);
-				fulfillments.set(row.id, wanted);
+				fulfillments.set(row.id, status);
 			}
 		}
 
@@ -5968,7 +6100,7 @@ export const readBenefitGrants = async (
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
-	const cut = cursorPage(kept, query.limit, direction);
+	const cut = cursorPage(kept, query.limit, backward);
 	return {
 		data: await toBenefitGrantSummaries(
 			ctx,
@@ -6532,6 +6664,7 @@ export const readEvents = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -6687,6 +6820,7 @@ export const readWebhookEndpoints = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	const ids = page.data.map((endpoint) => endpoint.id);
@@ -6746,9 +6880,9 @@ export const readWebhookDeliveries = async (
 	ctx: DomainContext,
 	query: DeliveryListQuery,
 ): Promise<DeliveryList> => {
-	const where: { endpoint_id?: string; status?: string } = {};
+	const where: DeliveryFilter = {};
 	if (query.endpointId !== undefined) where.endpoint_id = query.endpointId;
-	if (query.status !== undefined) where.status = query.status;
+	if (query.status !== undefined) where.status = oneOrMany(query.status);
 
 	const createdAfter =
 		query.createdAfter === undefined ? null : Date.parse(query.createdAfter);
@@ -6760,6 +6894,7 @@ export const readWebhookDeliveries = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 	if (createdAfter === null) {
 		return { data: page.data.map(toDeliverySummary), hasMore: page.has_more };
@@ -6826,6 +6961,153 @@ export const ARCHIVED_PRICE: DomainWhere = {
 	field: "archived_at",
 	value: new Date(0),
 	operator: "gt",
+};
+
+const LIVE_PRICE: DomainWhere = { field: "archived_at", value: null };
+
+const PRICE_STATUS_WHERE: Record<PriceStatus, DomainWhere[]> = {
+	active: [LIVE_PRICE, { field: "active", value: true }],
+	inactive: [LIVE_PRICE, { field: "active", value: false }],
+	archived: [ARCHIVED_PRICE],
+};
+
+const PRICE_STATUS_HOLDS: Record<PriceStatus, (row: PriceRow) => boolean> = {
+	active: (row) => row.archived_at === null && row.active,
+	inactive: (row) => row.archived_at === null && !row.active,
+	archived: (row) => row.archived_at !== null && row.archived_at.getTime() > 0,
+};
+
+type FacetCounter = {
+	model: CountableModel;
+	where: Readonly<Record<string, readonly DomainWhere[]>>;
+};
+
+const columnFacet = (
+	model: CountableModel,
+	column: string,
+	values: readonly string[],
+	base: readonly DomainWhere[] = [],
+): FacetCounter => ({
+	model,
+	where: Object.fromEntries(
+		values.map((value) => [value, [...base, { field: column, value }]]),
+	),
+});
+
+type FacetCounters = {
+	[R in FacetResource]: { [F in FacetField<R>]: FacetCounter };
+};
+
+const FACET_COUNTERS = {
+	invoices: {
+		status: columnFacet("invoices", "status", FACET_VALUES.invoices.status),
+	},
+	subscriptions: {
+		status: columnFacet(
+			"subscriptions",
+			"status",
+			FACET_VALUES.subscriptions.status,
+		),
+	},
+	payment_intents: {
+		status: columnFacet(
+			"payment_intents",
+			"status",
+			FACET_VALUES.payment_intents.status,
+		),
+	},
+	transactions: {
+		status: columnFacet(
+			"transactions",
+			"status",
+			FACET_VALUES.transactions.status,
+		),
+		type: columnFacet("transactions", "type", FACET_VALUES.transactions.type),
+	},
+	credit_notes: {
+		status: columnFacet(
+			"credit_notes",
+			"status",
+			FACET_VALUES.credit_notes.status,
+		),
+		outcome: columnFacet(
+			"credit_notes",
+			"outcome",
+			FACET_VALUES.credit_notes.outcome,
+		),
+	},
+	payouts: {
+		status: columnFacet("payouts", "status", FACET_VALUES.payouts.status),
+	},
+	payment_methods: {
+		state: { model: "payment_methods", where: PAYMENT_METHOD_STATE_WHERE },
+	},
+	benefits: {
+		type: columnFacet(
+			"benefits",
+			"type",
+			FACET_VALUES.benefits.type,
+			LIVE_BENEFITS,
+		),
+		state: { model: "benefits", where: BENEFIT_STATE_WHERE },
+	},
+	benefit_grants: {
+		status: columnFacet(
+			"benefit_grants",
+			"status",
+			FACET_VALUES.benefit_grants.status,
+		),
+	},
+	webhook_deliveries: {
+		status: columnFacet(
+			"webhook_deliveries",
+			"status",
+			FACET_VALUES.webhook_deliveries.status,
+		),
+	},
+	checkout_sessions: {
+		status: columnFacet(
+			"checkout_sessions",
+			"status",
+			FACET_VALUES.checkout_sessions.status,
+		),
+	},
+	prices: {
+		status: { model: "prices", where: PRICE_STATUS_WHERE },
+		type: columnFacet("prices", "type", FACET_VALUES.prices.type, [LIVE_PRICE]),
+		model: columnFacet("prices", "model", FACET_VALUES.prices.model, [
+			LIVE_PRICE,
+		]),
+	},
+} satisfies FacetCounters;
+
+export const readFacetCounts = async (
+	ctx: DomainContext,
+	query: FacetQuery,
+): Promise<FacetCounts> => {
+	const counters: Readonly<Record<string, FacetCounter>> =
+		FACET_COUNTERS[query.resource];
+	const counter = counters[query.field];
+	if (counter === undefined) {
+		throw new StudioDomainError(
+			"invalid_query",
+			`${query.resource} has no facet counts for "${query.field}".`,
+		);
+	}
+	const counts = await Promise.all(
+		Object.entries(counter.where).map(
+			async ([value, where]) =>
+				[
+					value,
+					await ctx.adapter.count({ model: counter.model, where: [...where] }),
+				] as const,
+		),
+	);
+	return {
+		resource: query.resource,
+		field: query.field,
+		counts: Object.fromEntries(counts),
+	};
 };
 
 export const unixFromDate = (date: Date): number =>
@@ -7048,7 +7330,11 @@ const searchProducts = async (
 	term: string,
 ): Promise<ProductList> => {
 	const lowered = term.toLowerCase();
-	const { direction, bound: start } = cursorWindow(query, PRODUCT_ID_PREFIX);
+	const {
+		direction,
+		backward,
+		bound: start,
+	} = cursorWindow(query, PRODUCT_ID_PREFIX);
 	let bound = start;
 
 	const filters: DomainWhere[] = [
@@ -7081,7 +7367,7 @@ const searchProducts = async (
 	const { rows: pageRows, hasMore } = cursorPage(
 		matched,
 		query.limit,
-		direction,
+		backward,
 	);
 	const defaultIds = pageRows.flatMap((row) =>
 		row.default_price_id === null ? [] : [row.default_price_id],
@@ -7124,6 +7410,7 @@ export const readProducts = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -7229,33 +7516,48 @@ export const readProductDetail = async (
 	};
 };
 
-const readArchivedPrices = async (
+const readStoredPrices = async (
 	ctx: DomainContext,
 	query: PriceListQuery,
+	union: WhereUnion<PriceRow>,
 ): Promise<SdkList<SdkPrice>> => {
-	const where: DomainWhere[] = [ARCHIVED_PRICE];
+	const filters: DomainWhere[] = [...union.where];
 	if (query.product !== undefined) {
-		where.push({
+		filters.push({
 			field: "product_id",
 			value: query.product.slice(PRODUCT_ID_PREFIX.length),
 		});
 	}
-	if (query.type !== undefined) {
-		where.push({ field: "type", value: query.type });
-	}
-	if (query.model !== undefined) {
-		where.push({ field: "model", value: query.model });
-	}
-	const { direction, bound } = cursorWindow(query, PRICE_ID_PREFIX);
-	if (bound !== null) where.push(pastBound(direction, bound));
+	filters.push(
+		...whereIn("type", query.type),
+		...whereIn("model", query.model),
+	);
+	const {
+		direction,
+		backward,
+		bound: start,
+	} = cursorWindow(query, PRICE_ID_PREFIX);
+	const batch = union.keep === null ? query.limit + 1 : SEARCH_SCAN_BATCH;
 
-	const found = await ctx.adapter.findMany({
-		model: "prices",
-		where,
-		limit: query.limit + 1,
-		sortBy: { field: "id", direction },
-	});
-	const page = cursorPage(found as PriceRow[], query.limit, direction);
+	let bound = start;
+	const kept: PriceRow[] = [];
+	for (;;) {
+		// SAFETY: a findMany on the prices model answers whole PriceRow rows.
+		const found = (await ctx.adapter.findMany({
+			model: "prices",
+			where:
+				bound === null ? filters : [...filters, pastBound(direction, bound)],
+			limit: batch,
+			sortBy: { field: "id", direction },
+		})) as PriceRow[];
+		for (const row of found) {
+			if (union.keep === null || union.keep(row)) kept.push(row);
+		}
+		if (union.keep === null || kept.length > query.limit) break;
+		if (found.length < batch) break;
+		bound = found[found.length - 1]?.id ?? null;
+	}
+	const page = cursorPage(kept, query.limit, backward);
 
 	return {
 		data: page.rows.map(priceFromRow),
@@ -7337,21 +7639,28 @@ export const readPrices = async (
 	ctx: DomainContext,
 	query: PriceListQuery,
 ): Promise<PriceList> => {
+	const statuses = query.status ?? [];
 	let page: SdkList<SdkPrice>;
-	if (query.status === "archived") {
-		page = await readArchivedPrices(ctx, query);
+	if (statuses.includes("archived")) {
+		page = await readStoredPrices(
+			ctx,
+			query,
+			whereAny(statuses, PRICE_STATUS_WHERE, PRICE_STATUS_HOLDS),
+		);
 	} else {
+		const live = new Set(statuses);
 		const where: PriceFilter = {};
 		if (query.product !== undefined) where.product_id = query.product;
-		if (query.status !== undefined) where.active = query.status === "active";
-		if (query.type !== undefined) where.type = query.type;
-		if (query.model !== undefined) where.pricing_model = query.model;
+		if (live.size === 1) where.active = live.has("active");
+		if (query.type !== undefined) where.type = oneOrMany(query.type);
+		if (query.model !== undefined) where.pricing_model = oneOrMany(query.model);
 
 		page = await ctx.internalAdapter.listPrices(
 			query.limit,
 			query.startingAfter,
 			query.endingBefore,
 			where,
+			query.order,
 		);
 	}
 
@@ -7643,6 +7952,7 @@ export const readMeters = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 	return {
 		data: await toMeterRows(ctx, page.data, now),
@@ -7698,6 +8008,7 @@ export const readDiscounts = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	const optionsByDiscount = await readDiscountCurrencyOptionsMap(
@@ -8470,7 +8781,9 @@ const readInvoiceByNumber = async (
 	const invoice = await ctx.internalAdapter.findInvoiceByNumber(number);
 	const matches =
 		invoice !== null &&
-		(query.status === undefined || invoice.status === query.status) &&
+		(query.status === undefined ||
+			query.status.length === 0 ||
+			query.status.some((status) => status === invoice.status)) &&
 		(query.customer === undefined ||
 			sameId(invoice.customer_id, query.customer)) &&
 		(query.subscription === undefined ||
@@ -8490,7 +8803,7 @@ export const readInvoices = async (
 	}
 
 	const where: InvoiceFilter = {};
-	if (query.status !== undefined) where.status = query.status;
+	if (query.status !== undefined) where.status = oneOrMany(query.status);
 	if (query.customer !== undefined) where.customer_id = query.customer;
 	if (query.subscription !== undefined) {
 		where.subscription_id = query.subscription;
@@ -8501,6 +8814,7 @@ export const readInvoices = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -8850,7 +9164,10 @@ export const readCreditNotes = async (
 	ctx: DomainContext,
 	query: CreditNoteListQuery,
 ): Promise<CreditNoteList> => {
-	const { direction, bound } = cursorWindow(query, CREDIT_NOTE_ID_PREFIX);
+	const { direction, backward, bound } = cursorWindow(
+		query,
+		CREDIT_NOTE_ID_PREFIX,
+	);
 	const where: DomainWhere[] = [];
 	if (query.invoice !== undefined) {
 		where.push({
@@ -8864,12 +9181,10 @@ export const readCreditNotes = async (
 			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
 		});
 	}
-	if (query.status !== undefined) {
-		where.push({ field: "status", value: query.status });
-	}
-	if (query.outcome !== undefined) {
-		where.push({ field: "outcome", value: query.outcome });
-	}
+	where.push(
+		...whereIn("status", query.status),
+		...whereIn("outcome", query.outcome),
+	);
 	if (bound !== null) where.push(pastBound(direction, bound));
 	const rows = await ctx.adapter.findMany({
 		model: "credit_notes",
@@ -8877,7 +9192,8 @@ export const readCreditNotes = async (
 		limit: query.limit + 1,
 		sortBy: { field: "id", direction },
 	});
-	const cut = cursorPage(rows as CreditNoteRow[], query.limit, direction);
+	// SAFETY: a findMany on the credit_notes model answers whole CreditNoteRow rows.
+	const cut = cursorPage(rows as CreditNoteRow[], query.limit, backward);
 	return {
 		data: await toCreditNoteListRows(ctx, cut.rows),
 		hasMore: cut.hasMore,
@@ -9132,7 +9448,7 @@ export const readPayouts = async (
 	ctx: DomainContext,
 	query: PayoutListQuery,
 ): Promise<PayoutList> => {
-	const { direction, bound } = cursorWindow(query, PAYOUT_ID_PREFIX);
+	const { direction, backward, bound } = cursorWindow(query, PAYOUT_ID_PREFIX);
 	const where: DomainWhere[] = [];
 	const or: DomainWhere[] = [];
 	if (query.search !== undefined) {
@@ -9157,9 +9473,7 @@ export const readPayouts = async (
 			where.push({ field: "customer_id", value: ids, operator: "in" });
 		}
 	}
-	if (query.status !== undefined) {
-		where.push({ field: "status", value: query.status });
-	}
+	where.push(...whereIn("status", query.status));
 	if (query.customer !== undefined) {
 		where.push({
 			field: "customer_id",
@@ -9173,7 +9487,7 @@ export const readPayouts = async (
 		limit: query.limit + 1,
 		sortBy: { field: "id", direction },
 	})) as PayoutRow[];
-	const cut = cursorPage(rows, query.limit, direction);
+	const cut = cursorPage(rows, query.limit, backward);
 	return {
 		data: await toPayoutRows(ctx, cut.rows),
 		hasMore: cut.hasMore,
@@ -9474,8 +9788,8 @@ export const readSubscriptions = async (
 	ctx: DomainContext,
 	query: SubscriptionListQuery,
 ): Promise<SubscriptionList> => {
-	const where: { customer_id?: string; status?: string } = {};
-	if (query.status !== undefined) where.status = query.status;
+	const where: CustomerStatusFilter = {};
+	if (query.status !== undefined) where.status = oneOrMany(query.status);
 	if (query.customer !== undefined) where.customer_id = query.customer;
 
 	const page = await ctx.internalAdapter.listSubscriptions(
@@ -9483,6 +9797,7 @@ export const readSubscriptions = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -10077,8 +10392,8 @@ export const readCheckoutSessions = async (
 	query: CheckoutSessionListQuery,
 	now: Date,
 ): Promise<CheckoutSessionList> => {
-	const where: { customer_id?: string; status?: string } = {};
-	if (query.status !== undefined) where.status = query.status;
+	const where: CustomerStatusFilter = {};
+	if (query.status !== undefined) where.status = oneOrMany(query.status);
 	if (query.customer !== undefined) where.customer_id = query.customer;
 
 	const page = await ctx.internalAdapter.listCheckoutSessions(
@@ -10086,6 +10401,7 @@ export const readCheckoutSessions = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 
 	return {
@@ -10363,7 +10679,10 @@ export const readPaymentLinks = async (
 	if (query.active !== undefined) {
 		where.push({ field: "active", value: query.active });
 	}
-	const { direction, bound } = cursorWindow(query, PAYMENT_LINK_ID_PREFIX);
+	const { direction, backward, bound } = cursorWindow(
+		query,
+		PAYMENT_LINK_ID_PREFIX,
+	);
 	if (bound !== null) where.push(pastBound(direction, bound));
 
 	const found = await ctx.adapter.findMany({
@@ -10372,7 +10691,7 @@ export const readPaymentLinks = async (
 		limit: query.limit + 1,
 		sortBy: { field: "id", direction },
 	});
-	const page = cursorPage(found, query.limit, direction);
+	const page = cursorPage(found, query.limit, backward);
 	const prices = await readLinePrices(
 		ctx,
 		page.rows.flatMap((row) =>
@@ -10545,6 +10864,7 @@ export const readUsageEvents = async (
 		query.startingAfter,
 		query.endingBefore,
 		where,
+		query.order,
 	);
 	return {
 		data: await toUsageEventRows(ctx, page.data),

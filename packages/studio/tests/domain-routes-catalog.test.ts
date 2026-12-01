@@ -335,8 +335,8 @@ describe("studio domain catalog price and meter routes", () => {
 					{
 						limit: 50,
 						product: PRODUCT_ID,
-						status: "archived",
-						model: "TIERED",
+						status: ["archived"],
+						model: ["TIERED"],
 					},
 				],
 			},

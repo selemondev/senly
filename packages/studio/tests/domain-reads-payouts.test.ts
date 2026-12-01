@@ -125,7 +125,7 @@ describe("readPayouts", () => {
 
 		await readPayouts(ctx, {
 			limit: 2,
-			status: "FAILED",
+			status: ["FAILED"],
 			startingAfter: `po_${uuid(3)}`,
 		});
 

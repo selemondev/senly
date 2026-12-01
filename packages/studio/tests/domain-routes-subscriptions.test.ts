@@ -183,7 +183,7 @@ describe("studio domain subscription routes", () => {
 				args: [
 					{
 						limit: 50,
-						status: "PAST_DUE",
+						status: ["PAST_DUE"],
 						customer: CUSTOMER_ID,
 						startingAfter: SUBSCRIPTION_ID,
 					},

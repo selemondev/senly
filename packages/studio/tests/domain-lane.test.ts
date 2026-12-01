@@ -1040,6 +1040,7 @@ describe("domain lane writes without an instance", () => {
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
 			`GET ${DOMAIN_LANE_BASE}/counts counts.read`,
+			`GET ${DOMAIN_LANE_BASE}/facets facets.read`,
 			`GET ${DOMAIN_LANE_BASE}/provider_report provider_report.get`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id customers.get`,

@@ -213,7 +213,7 @@ describe("studio domain phase 3 route table", () => {
 		expect(calls).toEqual([
 			{
 				method: "listReceipts",
-				args: [{ limit: 50, match: "unmatched", search: "SLK4" }],
+				args: [{ limit: 50, match: ["unmatched"], search: "SLK4" }],
 			},
 		]);
 	});
@@ -294,7 +294,7 @@ describe("studio domain payment method routes", () => {
 			{
 				method: "listPaymentMethods",
 				args: [
-					{ limit: 50, customer: CUS_ID, state: "detached", search: "0712" },
+					{ limit: 50, customer: CUS_ID, state: ["detached"], search: "0712" },
 				],
 			},
 		]);
@@ -447,7 +447,7 @@ describe("studio domain benefit routes", () => {
 			{
 				method: "listBenefits",
 				args: [
-					{ limit: 50, type: "CREDITS", state: "inactive", search: "api" },
+					{ limit: 50, type: ["CREDITS"], state: ["inactive"], search: "api" },
 				],
 			},
 			{
@@ -455,10 +455,10 @@ describe("studio domain benefit routes", () => {
 				args: [
 					{
 						limit: 50,
-						status: "GRANTED",
+						status: ["GRANTED"],
 						benefit: BEN_ID,
 						customer: CUS_ID,
-						fulfillment: "FAILED",
+						fulfillment: ["FAILED"],
 					},
 				],
 			},
