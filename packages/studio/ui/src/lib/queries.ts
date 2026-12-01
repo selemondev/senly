@@ -67,8 +67,6 @@ import type {
 	EventList,
 	EventListQueryInput,
 	GithubRepositoryList,
-	InflowReconciliation,
-	InflowReconciliationQueryInput,
 	InvoiceCreateInputDraft,
 	InvoiceDetail,
 	InvoiceLine,
@@ -102,7 +100,6 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentKeepInput,
 	X402PaymentList,
@@ -247,10 +244,6 @@ export const studioQueryKeys = {
 			"revenue-report",
 			query,
 		],
-		inflowReconciliation: (
-			clientId: string,
-			query: InflowReconciliationQueryInput,
-		): unknown[] => ["domain", clientId, "inflow-reconciliation", query],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -489,11 +482,6 @@ export const studioQueryKeys = {
 			"x402Payment",
 			id,
 		],
-		x402Facilitator: (clientId: string): unknown[] => [
-			"domain",
-			clientId,
-			"x402-facilitator",
-		],
 		payoutBalance: (clientId: string): unknown[] => [
 			"domain",
 			clientId,
@@ -709,18 +697,6 @@ export const useRevenueReport = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.revenueReport(client.id, query),
 		queryFn: ({ signal }) => client.getRevenueReport(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 10_000,
-		retry: retryTransportOnly,
-	});
-
-export const useInflowReconciliation = (
-	client: DomainClient,
-	query: InflowReconciliationQueryInput,
-): UseQueryResult<InflowReconciliation, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.inflowReconciliation(client.id, query),
-		queryFn: ({ signal }) => client.getInflowReconciliation(query, signal),
 		placeholderData: keepPreviousData,
 		staleTime: 10_000,
 		retry: retryTransportOnly,
@@ -1939,16 +1915,6 @@ export const useKeepX402Payment = (
 		(input: X402PaymentKeepInput) => client.keepX402Payment(id, input),
 		isStaleX402Keep,
 	);
-
-export const useX402Facilitator = (
-	client: DomainClient,
-): UseQueryResult<X402FacilitatorView, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.x402Facilitator(client.id),
-		queryFn: ({ signal }) => client.getX402Facilitator(signal),
-		staleTime: 30_000,
-		retry: retryTransportOnly,
-	});
 
 export const useProcessPayout = (
 	client: DomainClient,

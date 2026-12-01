@@ -14,7 +14,6 @@ import type {
 	DomainWriteCallable,
 	DomainWriteCallables,
 } from "../src/lanes/domain/write";
-import { readX402Facilitator } from "../src/lanes/domain/x402";
 import {
 	initialX402PaymentsSearch,
 	x402PaymentQueryFromSearch,
@@ -216,65 +215,5 @@ describe("x402 payments in Studio", () => {
 				headers: { "idempotency-key": "keep-x402-2" },
 			},
 		]);
-	});
-
-	it("shows the facilitator origin, whether it answers and the kinds it lists", async () => {
-		const view = await readX402Facilitator({
-			paymentRegistry: {
-				...MPESA_REGISTRY,
-				activation: {
-					mode: "test",
-					storedMode: null,
-					currencies: [],
-					providers: [],
-					x402: {
-						state: "configured",
-						origin: "https://facilitator.example.com",
-						reasons: [],
-					},
-				},
-			},
-			x402Facilitator: {
-				origin: "https://facilitator.example.com",
-				supported: async () => ({
-					ok: true,
-					value: [{ x402Version: 2, scheme: "exact", network: "eip155:8453" }],
-				}),
-			},
-			internalAdapter: {
-				listProviderNetworkHealth: async () => [
-					{
-						provider: "X402",
-						network: "eip155:8453",
-						status: "healthy",
-						code: null,
-						checked_at: new Date("2026-11-28T10:00:00.000Z"),
-					},
-					{
-						provider: "EVM",
-						network: "base",
-						status: "healthy",
-						code: null,
-						checked_at: new Date("2026-11-28T10:00:00.000Z"),
-					},
-				],
-			},
-		});
-
-		expect(view).toEqual({
-			state: "configured",
-			origin: "https://facilitator.example.com",
-			reasons: [],
-			answering: true,
-			kinds: [{ x402Version: 2, scheme: "exact", network: "eip155:8453" }],
-			networks: [
-				{
-					network: "eip155:8453",
-					status: "healthy",
-					code: null,
-					checkedAt: "2026-11-28T10:00:00.000Z",
-				},
-			],
-		});
 	});
 });
