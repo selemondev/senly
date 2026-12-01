@@ -591,7 +591,15 @@ export const JobsOverviewPage = (): ReactElement => {
 	return (
 		<div className="jobs-overview">
 			{empty ? null : <Stats stats={stats} from={from} />}
-			{data === undefined || empty ? null : <Attention groups={attention} />}
+			{data === undefined ? (
+				<Card className="jobs-attention" aria-busy="true" data-pending>
+					<div className="jobs-attention__row jobs-attention__row--only">
+						<Skeleton className="jobs-attention__skeleton" />
+					</div>
+				</Card>
+			) : empty ? null : (
+				<Attention groups={attention} />
+			)}
 			{empty ? null : <Throughput hours={hours} />}
 			<section className="jobs-overview__section" aria-labelledby="jobs-queues">
 				<SectionHead

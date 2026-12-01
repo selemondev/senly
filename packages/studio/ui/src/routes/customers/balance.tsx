@@ -293,6 +293,7 @@ export const BalanceHistoryCard = ({
 				id={BALANCE_HISTORY_ANCHOR}
 				className="domain-card"
 				aria-busy={history.error === null}
+				data-pending={history.isLoading || undefined}
 			>
 				<div className="domain-related__head">
 					<h2 className="domain-card__title">{TITLE}</h2>

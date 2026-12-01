@@ -21,6 +21,7 @@ import type {
 	JobRef,
 	RepeatableScheduler,
 } from "../../../../src/lanes/jobs/contract";
+import { CountBadge } from "../../components/count-badge";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
@@ -583,11 +584,9 @@ export const JobSchedulersPage = (): ReactElement => {
 						return (
 							<TabsTrigger key={value} value={value}>
 								{TAB_LABELS[value]}
-								{count === undefined ? null : (
-									<Badge variant="outline" className="schedulers__count">
-										{COUNT.format(count)}
-									</Badge>
-								)}
+								{schedulers.error === null ? (
+									<CountBadge count={count} variant="outline" />
+								) : null}
 							</TabsTrigger>
 						);
 					})}
