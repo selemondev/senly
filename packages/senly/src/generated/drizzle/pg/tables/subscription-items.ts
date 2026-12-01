@@ -76,6 +76,7 @@ export const subscriptionItemSchema: any = pgTable(
 		index("subscription_item_subscription_idx").on(table.subscriptionId),
 		index("subscription_item_price_idx").on(table.priceId),
 		index("subscription_item_copied_from_item_idx").on(table.copiedFromItemId),
+		index("subscription_item_meter_idx").on(table.meterId),
 		check("subscription_items_quantity_check", sql.raw('"quantity" > 0')),
 	],
 );
