@@ -13,9 +13,15 @@ import { Fragment, useMemo } from "react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import "../routes/domain.css";
+import { ColumnHeader } from "./data-table/column-header";
+import { RowActionsMenu } from "./data-table/row-actions";
+import type { RowActions } from "./data-table/row-actions";
+import type { SortState } from "./data-table/sort-menu";
 import type { DomainColumn } from "./domain-columns";
 import {
 	cellClassName,
+	columnAlign,
+	columnsParam,
 	headerClassName,
 	resolveColumns,
 	skeletonRowCount,
@@ -25,7 +31,8 @@ const ROW_LINK = ".domain-rows__link";
 
 const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 	if (
-		event.target instanceof Element &&
+		!(event.target instanceof Element) ||
+		!event.currentTarget.contains(event.target) ||
 		event.target.closest(
 			"a, button, input, select, textarea, [role='button']",
 		) !== null
@@ -77,6 +84,9 @@ export type DomainListTableProps<T extends { id: string }> = {
 	rowsRef?: RefObject<HTMLDivElement | null>;
 	empty: ReactNode;
 	expandedRow?: DomainExpandedRow<T>;
+	sort?: SortState;
+	onColumnsChange?: (columns: string | undefined) => void;
+	rowActions?: (row: T) => RowActions;
 };
 
 export const DomainListTable = <T extends { id: string }>({
@@ -90,11 +100,28 @@ export const DomainListTable = <T extends { id: string }>({
 	rowsRef,
 	empty,
 	expandedRow,
+	sort,
+	onColumnsChange,
+	rowActions,
 }: DomainListTableProps<T>): ReactElement => {
 	const columns = useMemo(
 		() => resolveColumns(allColumns, visibleColumns),
 		[allColumns, visibleColumns],
 	);
+	const hideColumn = (id: string): (() => void) | undefined => {
+		if (onColumnsChange === undefined || columns.length === 1) return undefined;
+		return () =>
+			onColumnsChange(
+				columnsParam(
+					allColumns,
+					new Set(
+						columns.flatMap((column) => (column.id === id ? [] : [column.id])),
+					),
+				),
+			);
+	};
+	const extraColumns =
+		(expandedRow === undefined ? 0 : 1) + (rowActions === undefined ? 0 : 1);
 	return (
 		<div
 			ref={rowsRef}
@@ -106,6 +133,7 @@ export const DomainListTable = <T extends { id: string }>({
 				className="domain-rows__table"
 				density="compact"
 				stickyFirstColumn
+				stickyLastColumn={rowActions !== undefined}
 				aria-label={label}
 			>
 				<TableHeader>
@@ -120,16 +148,37 @@ export const DomainListTable = <T extends { id: string }>({
 								key={column.id}
 								className={headerClassName(column.kind)}
 								data-priority={column.priority}
+								aria-sort={
+									column.sortable === true && sort !== undefined
+										? sort.value === "asc"
+											? "ascending"
+											: "descending"
+										: undefined
+								}
 							>
 								{column.hideHeader === true ? (
 									<span className="studio-visually-hidden">
 										{column.header}
 									</span>
 								) : (
-									column.header
+									<ColumnHeader
+										header={column.header}
+										align={columnAlign(column.kind)}
+										sort={column.sortable === true ? sort : undefined}
+										onHide={
+											column.required === true
+												? undefined
+												: hideColumn(column.id)
+										}
+									/>
 								)}
 							</TableHead>
 						))}
+						{rowActions === undefined ? null : (
+							<TableHead className="row-actions">
+								<span className="studio-visually-hidden">Actions</span>
+							</TableHead>
+						)}
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -152,13 +201,14 @@ export const DomainListTable = <T extends { id: string }>({
 										<Skeleton className="domain-line" data-kind={column.kind} />
 									</TableCell>
 								))}
+								{rowActions === undefined ? null : (
+									<TableCell className="row-actions" />
+								)}
 							</TableRow>
 						))
 					) : rows.length === 0 ? (
 						<TableRow className="domain-rows__row domain-rows__row--empty">
-							<TableCell
-								colSpan={columns.length + (expandedRow === undefined ? 0 : 1)}
-							>
+							<TableCell colSpan={columns.length + extraColumns}>
 								{empty}
 							</TableCell>
 						</TableRow>
@@ -193,10 +243,15 @@ export const DomainListTable = <T extends { id: string }>({
 											{column.cell(row)}
 										</TableCell>
 									))}
+									{rowActions === undefined ? null : (
+										<TableCell className="row-actions">
+											<RowActionsMenu id={row.id} actions={rowActions(row)} />
+										</TableCell>
+									)}
 								</TableRow>
 								{expandedRow?.isExpanded(row) === true ? (
 									<TableRow className="domain-rows__row domain-rows__row--expanded">
-										<TableCell colSpan={columns.length + 1}>
+										<TableCell colSpan={columns.length + extraColumns}>
 											{expandedRow.render(row)}
 										</TableCell>
 									</TableRow>

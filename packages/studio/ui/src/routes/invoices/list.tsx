@@ -5,7 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -20,8 +19,16 @@ import {
 	MoneyCell,
 	TextCell,
 } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -34,14 +41,14 @@ import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
-import {
-	ALL_STATUSES_LABEL,
-	sentenceCase,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { sentenceCase } from "../../lib/domain-labels";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useInvoiceList, useListTotal } from "../../lib/queries";
+import {
+	useFacetCounts,
+	useInvoiceList,
+	useListTotal,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -60,6 +67,11 @@ import { InvoiceCreateSheet } from "./write";
 const route = getRouteApi("/invoices/");
 
 const COUNT = new Intl.NumberFormat();
+
+const STATUS_OPTIONS = invoiceStatusSchema.options.map((status) => ({
+	value: status,
+	label: INVOICE_STATUSES[status].label,
+}));
 
 const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 	idColumn((invoice) => invoice.id),
@@ -233,6 +245,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (invoice) => (
 			<TimeCell iso={invoice.createdAt} testClock={invoice.testClock} />
 		),
@@ -273,12 +286,20 @@ export const InvoicesListPage = (): ReactElement => {
 			: { label: "Create invoice", run: () => setCreating(true) },
 	});
 
+	const statusCounts = useFacetCounts(client, "invoices", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: INVOICE_STATUSES[search.status].label,
+			value: facetValueText(
+				search.status.map((status) => INVOICE_STATUSES[status].label),
+			),
 		});
 	}
 	if (committed !== "") {
@@ -318,8 +339,10 @@ export const InvoicesListPage = (): ReactElement => {
 						Create invoice
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -353,26 +376,25 @@ export const InvoicesListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Tabs
-						value={search.status ?? "all"}
-						onValueChange={(next: unknown) => {
-							const parsed = invoiceStatusSchema.safeParse(next);
-							setSearch({
-								status: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<TabsList aria-label={STATUS_FILTER_LABEL}>
-							<TabsTrigger value="all">{ALL_STATUSES_LABEL}</TabsTrigger>
-							{invoiceStatusSchema.options.map((option) => (
-								<TabsTrigger key={option} value={option}>
-									{INVOICE_STATUSES[option].label}
-								</TabsTrigger>
-							))}
-						</TabsList>
-					</Tabs>
-					<div className="domain-list__group">
+				}
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = invoiceStatusSchema.array().safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
 						<CustomerSelect
 							name="customer"
 							label="Filter by customer"
@@ -385,16 +407,12 @@ export const InvoicesListPage = (): ReactElement => {
 								setSearch({ customer: customer ?? undefined, ...firstPage })
 							}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -404,14 +422,15 @@ export const InvoicesListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={INVOICE_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={INVOICE_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -437,6 +456,18 @@ export const InvoicesListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(invoice) => ({
+							open: (
+								<Link
+									to="/invoices/$id"
+									params={{ id: invoice.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "invoices",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -459,7 +490,6 @@ export const InvoicesListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Invoices"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

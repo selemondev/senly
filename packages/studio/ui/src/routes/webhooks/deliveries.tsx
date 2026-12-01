@@ -7,7 +7,7 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { useDebouncer, useThrottler } from "@tanstack/react-pacer";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -17,7 +17,15 @@ import {
 	deliveryStatusSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { deliveryColumns } from "../../components/delivery-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -26,25 +34,25 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	ALL_STATUSES_LABEL,
-	DELIVERY_STATUS_LABELS,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DELIVERY_STATUS_LABELS } from "../../lib/domain-labels";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
 	useDeliveryList,
 	useEventTail,
+	useFacetCounts,
 	useListTotal,
 	useWebhookEndpointList,
 } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { LiveControl } from "../live-control";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { DeliveryResponse, ResendDeliveryButton } from "./delivery-actions";
+import { canRetryDelivery } from "../webhook-deliveries/retry";
+import { DeliveryResponse, ResendDeliveryDialog } from "./delivery-actions";
 import { deliveriesQueryFromSearch, hostOf } from "./search";
 import type { WebhooksSearch } from "./search";
 
@@ -54,18 +62,16 @@ const TAIL_REFRESH_MS = 800;
 const ALL_EVENTS = {} as const;
 const ALL = "all";
 
-const COLUMNS: ReadonlyArray<DomainColumn<DeliverySummary>> = [
-	...deliveryColumns("all"),
-	{
-		id: "actions",
-		header: "Actions",
-		kind: "status",
-		priority: 1,
-		hideHeader: true,
-		required: true,
-		cell: (delivery) => <ResendDeliveryButton delivery={delivery} />,
-	},
-];
+const COLUMNS: ReadonlyArray<DomainColumn<DeliverySummary>> = deliveryColumns(
+	"all",
+).map((column) =>
+	column.id === "created" ? { ...column, sortable: true } : column,
+);
+
+const STATUS_OPTIONS = deliveryStatusSchema.options.map((status) => ({
+	value: status,
+	label: DELIVERY_STATUS_LABELS[status],
+}));
 
 export const WebhookDeliveries = ({
 	head,
@@ -75,6 +81,9 @@ export const WebhookDeliveries = ({
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
+	const [resending, setResending] = useState<DeliverySummary | null>(null);
+	const statusCounts = useFacetCounts(client, "webhook_deliveries", "status");
 	const setSearch = (patch: Partial<WebhooksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
@@ -122,7 +131,9 @@ export const WebhookDeliveries = ({
 					{
 						kind: "value" as const,
 						label: "status",
-						value: DELIVERY_STATUS_LABELS[search.status],
+						value: facetValueText(
+							search.status.map((status) => DELIVERY_STATUS_LABELS[status]),
+						),
 					},
 				]),
 		...(search.endpoint === undefined
@@ -147,6 +158,10 @@ export const WebhookDeliveries = ({
 			window: undefined,
 			...firstPage,
 		});
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const toggleExpanded = (row: DeliverySummary): void => {
 		setExpanded((current) => {
@@ -166,40 +181,42 @@ export const WebhookDeliveries = ({
 		<>
 			<div className="domain-list__head">
 				{head}
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
-						<Select
-							value={search.status ?? ALL}
-							onValueChange={(value: unknown) => {
-								const status = deliveryStatusSchema.safeParse(value);
+				<div className="domain-list__primary">
+					<LiveControl
+						live={live}
+						state={tail.state}
+						subject="deliveries"
+						onToggle={() => {
+							if (!newest) {
+								setPaused(false);
+								setSearch({ ...firstPage });
+								return;
+							}
+							setPaused((on) => !on);
+						}}
+					/>
+				</div>
+			</div>
+
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = deliveryStatusSchema.array().safeParse(values);
 								setSearch({
-									status: status.success ? status.data : undefined,
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
 									...firstPage,
 								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue>
-									{(value: unknown) => {
-										const status = deliveryStatusSchema.safeParse(value);
-										return status.success
-											? DELIVERY_STATUS_LABELS[status.data]
-											: ALL_STATUSES_LABEL;
-									}}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-								{deliveryStatusSchema.options.map((status) => (
-									<SelectItem key={status} value={status}>
-										{DELIVERY_STATUS_LABELS[status]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						/>
 						<Select
 							value={search.endpoint ?? ALL}
 							onValueChange={(value: unknown) =>
@@ -254,21 +271,12 @@ export const WebhookDeliveries = ({
 								<SelectItem value="24h">Last 24 hours</SelectItem>
 							</SelectContent>
 						</Select>
-					</div>
-					<div className="domain-list__group">
-						<LiveControl
-							live={live}
-							state={tail.state}
-							subject="deliveries"
-							onToggle={() => {
-								if (!newest) {
-									setPaused(false);
-									setSearch({ ...firstPage });
-									return;
-								}
-								setPaused((on) => !on);
-							}}
-						/>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -278,14 +286,15 @@ export const WebhookDeliveries = ({
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 			{list.error !== null ? (
 				<DomainErrorPanel error={list.error} onRetry={refetch}>
 					{filtered === null ? null : (
@@ -305,6 +314,29 @@ export const WebhookDeliveries = ({
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(delivery) => ({
+							open: (
+								<Link
+									to="/webhook-deliveries/$id"
+									params={{ id: delivery.id }}
+								/>
+							),
+							table: "webhook_deliveries",
+							items: canRetryDelivery(delivery.status)
+								? [
+										{
+											id: "resend",
+											label: "Resend",
+											disabledReason: handshake.readOnly
+												? READ_ONLY_REASON
+												: null,
+											onSelect: () => setResending(delivery),
+										},
+									]
+								: [],
+						})}
 						expandedRow={{
 							isExpanded: (row) => expanded.has(row.id),
 							onToggle: toggleExpanded,
@@ -334,14 +366,17 @@ export const WebhookDeliveries = ({
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Deliveries"
-						total={total}
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
 					/>
 				</>
 			)}
+			<ResendDeliveryDialog
+				delivery={resending}
+				onClose={() => setResending(null)}
+			/>
 		</>
 	);
 };

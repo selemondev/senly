@@ -33,8 +33,6 @@ export const PAYMENT_METHOD_STATE_FILTER_LABELS: Record<
 	deleted: "Deleted",
 };
 
-export const ALL_LIVE_LABEL = "All live";
-
 export const paymentMethodProviderLabel = (provider: string): string =>
 	providerLabel(provider);
 

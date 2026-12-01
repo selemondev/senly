@@ -9,6 +9,10 @@ import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 } from "../../../../src/lanes/domain/contract";
 import type { BenefitGrantListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const benefitGrantsSearchSchema = z
@@ -17,8 +21,9 @@ export const benefitGrantsSearchSchema = z
 		...cursorSearchFields,
 		starting_after: benefitGrantIdSchema.optional().catch(undefined),
 		ending_before: benefitGrantIdSchema.optional().catch(undefined),
-		status: benefitGrantStatusSchema.optional().catch(undefined),
-		fulfillment: benefitFulfillmentStatusSchema.optional().catch(undefined),
+		status: facetSearchField(benefitGrantStatusSchema),
+		fulfillment: facetSearchField(benefitFulfillmentStatusSchema),
+		order: orderSearchField,
 		benefit: benefitIdSchema.optional().catch(undefined),
 		customer: customerIdSchema.optional().catch(undefined),
 	})
@@ -48,5 +53,6 @@ export const benefitGrantQueryFromSearch = (
 	if (search.fulfillment !== undefined) query.fulfillment = search.fulfillment;
 	if (search.benefit !== undefined) query.benefit = search.benefit;
 	if (search.customer !== undefined) query.customer = search.customer;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

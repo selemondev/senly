@@ -111,7 +111,11 @@ const selectHandler = (item: DetailMenuItem): (() => void) | undefined => {
 	};
 };
 
-const MenuEntry = ({ item }: { item: DetailMenuItem }): ReactElement => {
+export const DetailMenuEntry = ({
+	item,
+}: {
+	item: DetailMenuItem;
+}): ReactElement => {
 	const reason = item.disabledReason ?? null;
 	return (
 		<DropdownMenuItem
@@ -200,7 +204,7 @@ export const DetailActions = ({
 									items[index - 1]?.destructive !== true ? (
 										<DropdownMenuSeparator />
 									) : null}
-									<MenuEntry item={item} />
+									<DetailMenuEntry item={item} />
 								</Fragment>
 							))}
 						</DropdownMenuContent>

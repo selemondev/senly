@@ -8,22 +8,19 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@senly/ui/combobox";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
+import {
+	priceStatusSchema,
+	priceTypeSchema,
+	pricingModelSchema,
+} from "../../../../src/lanes/domain/contract";
 import type {
 	PriceCatalogRow,
 	PriceType,
-	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import {
 	CountCell,
@@ -31,8 +28,16 @@ import {
 	LinkedRecordCell,
 	TextCell,
 } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CountBadge } from "../../components/count-badge";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -43,11 +48,11 @@ import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { moneyTitle, shortId } from "../../lib/domain-format";
-import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
 	useDomainOverview,
+	useFacetCounts,
 	useProduct,
 	usePriceList,
 	useProductList,
@@ -62,34 +67,31 @@ import { PRICING_MODEL_LABELS } from "../products/detail";
 import { intervalText, pricingText } from "../products/pricing";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { priceQueryFromSearch } from "./search";
-import type {
-	PriceModelFilter,
-	PricesSearch,
-	PriceStatusFilter,
-	PriceTypeFilter,
-} from "./search";
+import type { PricesSearch } from "./search";
 import { PRICE_STATUSES, PriceStatusBadge } from "./status";
 
 const route = getRouteApi("/prices/");
 
-const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
-	all: "Active and inactive",
-	active: PRICE_STATUSES.active.label,
-	inactive: PRICE_STATUSES.inactive.label,
-	archived: PRICE_STATUSES.archived.label,
-};
-
-const TYPE_ITEMS: Record<PriceTypeFilter, string> = {
-	all: "All billing",
+const TYPE_LABELS: Record<PriceType, string> = {
 	ONE_TIME: "One-time",
 	RECURRING: "Recurring",
 	METERED: "Usage-based",
 };
 
-const MODEL_ITEMS: Record<PriceModelFilter, string> = {
-	all: "All models",
-	...PRICING_MODEL_LABELS,
-};
+const STATUS_OPTIONS = priceStatusSchema.options.map((status) => ({
+	value: status,
+	label: PRICE_STATUSES[status].label,
+}));
+
+const TYPE_OPTIONS = priceTypeSchema.options.map((type) => ({
+	value: type,
+	label: TYPE_LABELS[type],
+}));
+
+const MODEL_OPTIONS = pricingModelSchema.options.map((model) => ({
+	value: model,
+	label: PRICING_MODEL_LABELS[model],
+}));
 
 const PICKER_LIMIT = 10;
 const SEARCH_MAX_LENGTH = 100;
@@ -293,6 +295,7 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceCatalogRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (price) => <TimeCell iso={price.createdAt} />,
 	},
 ];
@@ -326,6 +329,14 @@ export const PricesListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const statusCounts = useFacetCounts(client, "prices", "status");
+	const typeCounts = useFacetCounts(client, "prices", "type");
+	const modelCounts = useFacetCounts(client, "prices", "model");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] = [];
 	if (search.product !== undefined) {
 		filters.push({
@@ -337,34 +348,38 @@ export const PricesListPage = (): ReactElement => {
 				shortId(search.product),
 		});
 	}
-	if (search.status !== "all") {
+	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: STATUS_ITEMS[search.status],
+			value: facetValueText(
+				search.status.map((status) => PRICE_STATUSES[status].label),
+			),
 		});
 	}
-	if (search.type !== "all") {
+	if (search.type !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "billing",
-			value: TYPE_ITEMS[search.type],
+			value: facetValueText(search.type.map((type) => TYPE_LABELS[type])),
 		});
 	}
-	if (search.model !== "all") {
+	if (search.model !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "model",
-			value: MODEL_ITEMS[search.model],
+			value: facetValueText(
+				search.model.map((model) => PRICING_MODEL_LABELS[model]),
+			),
 		});
 	}
 	const filtered = emptyFilterCopy("prices", filters);
 	const clearFilters = (): void => {
 		setSearch({
 			product: undefined,
-			status: "all",
-			type: "all",
-			model: "all",
+			status: undefined,
+			type: undefined,
+			model: undefined,
 			...firstPage,
 		});
 	};
@@ -376,86 +391,70 @@ export const PricesListPage = (): ReactElement => {
 					<h1 className="domain-list__title">Prices</h1>
 					{overview.error === null ? <CountBadge count={total} /> : null}
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<ProductPicker
-						inputRef={productInput}
-						value={search.product}
-						onValueChange={(product) => setSearch({ product, ...firstPage })}
-					/>
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status}
-						onValueChange={(next: unknown) => {
-							const status = Object.keys(STATUS_ITEMS).find(
-								(key): key is PriceStatusFilter => key === next,
-							);
-							setSearch({ status: status ?? "all", ...firstPage });
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(STATUS_ITEMS).map(([status, label]) => (
-								<SelectItem key={status} value={status}>
-									{label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Select
-						items={TYPE_ITEMS}
-						value={search.type}
-						onValueChange={(next: unknown) => {
-							const type = Object.keys(TYPE_ITEMS).find(
-								(key): key is PriceType | "all" => key === next,
-							);
-							setSearch({ type: type ?? "all", ...firstPage });
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by billing"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{Object.entries(TYPE_ITEMS).map(([type, label]) => (
-								<SelectItem key={type} value={type}>
-									{label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
-						<Select
-							items={MODEL_ITEMS}
-							value={search.model}
-							onValueChange={(next: unknown) => {
-								const model = Object.keys(MODEL_ITEMS).find(
-									(key): key is PricingModel | "all" => key === next,
-								);
-								setSearch({ model: model ?? "all", ...firstPage });
+			<DataTableToolbar
+				filters={
+					<>
+						<ProductPicker
+							inputRef={productInput}
+							value={search.product}
+							onValueChange={(product) => setSearch({ product, ...firstPage })}
+						/>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = priceStatusSchema.array().safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label="Filter by model"
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								{Object.entries(MODEL_ITEMS).map(([model, label]) => (
-									<SelectItem key={model} value={model}>
-										{label}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						/>
+						<FacetFilter
+							title="Billing"
+							options={TYPE_OPTIONS}
+							counts={typeCounts}
+							selected={search.type ?? []}
+							onChange={(values) => {
+								const parsed = priceTypeSchema.array().safeParse(values);
+								setSearch({
+									type:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+						<FacetFilter
+							title="Model"
+							options={MODEL_OPTIONS}
+							counts={modelCounts}
+							selected={search.model ?? []}
+							onChange={(values) => {
+								const parsed = pricingModelSchema.array().safeParse(values);
+								setSearch({
+									model:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -465,14 +464,15 @@ export const PricesListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={PRICE_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={PRICE_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -498,6 +498,18 @@ export const PricesListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(price) => ({
+							open: (
+								<Link
+									to="/prices/$id"
+									params={{ id: price.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "prices",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -520,7 +532,6 @@ export const PricesListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Prices"
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

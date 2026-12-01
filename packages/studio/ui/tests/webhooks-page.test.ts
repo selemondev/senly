@@ -105,7 +105,7 @@ describe("deliveriesQueryFromSearch", () => {
 			now,
 		);
 		expect(query.createdAfter).toBe("2026-09-30T12:34:00.000Z");
-		expect(query.status).toBe("RETRYING");
+		expect(query.status).toEqual(["RETRYING"]);
 	});
 	it("sends no window by default", () => {
 		expect(

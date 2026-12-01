@@ -1,12 +1,5 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
@@ -18,8 +11,16 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type { CreditNoteListRow } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, LinkedRecordCell, MoneyCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -31,14 +32,14 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { REFUND_STATUS_TONES, shortId, toneOf } from "../../lib/domain-format";
-import {
-	ALL_STATUSES_LABEL,
-	sentenceCase,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { sentenceCase } from "../../lib/domain-labels";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useCreditNoteList, useListTotal } from "../../lib/queries";
+import {
+	useCreditNoteList,
+	useFacetCounts,
+	useListTotal,
+} from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -56,17 +57,15 @@ import type { CreditNotesSearch } from "./search";
 
 const route = getRouteApi("/credit-notes/");
 
-const ALL = "__all";
+const OUTCOME_OPTIONS = creditNoteOutcomeSchema.options.map((outcome) => ({
+	value: outcome,
+	label: CREDIT_NOTE_OUTCOME_LABELS[outcome],
+}));
 
-const OUTCOME_ITEMS: Record<string, string> = {
-	[ALL]: "All settlements",
-	...CREDIT_NOTE_OUTCOME_LABELS,
-};
-
-const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...CREDIT_NOTE_STATUS_LABELS,
-};
+const STATUS_OPTIONS = creditNoteStatusSchema.options.map((status) => ({
+	value: status,
+	label: CREDIT_NOTE_STATUS_LABELS[status],
+}));
 
 const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 	idColumn((note) => note.id),
@@ -185,6 +184,7 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (note) => <TimeCell iso={note.createdAt} />,
 	},
 ];
@@ -210,19 +210,29 @@ export const CreditNotesListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const statusCounts = useFacetCounts(client, "credit_notes", "status");
+	const outcomeCounts = useFacetCounts(client, "credit_notes", "outcome");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: CREDIT_NOTE_STATUS_LABELS[search.status],
+			value: facetValueText(
+				search.status.map((status) => CREDIT_NOTE_STATUS_LABELS[status]),
+			),
 		});
 	}
 	if (search.outcome !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "settled as",
-			value: CREDIT_NOTE_OUTCOME_LABELS[search.outcome],
+			value: facetValueText(
+				search.outcome.map((outcome) => CREDIT_NOTE_OUTCOME_LABELS[outcome]),
+			),
 		});
 	}
 	if (search.invoice !== undefined) {
@@ -275,67 +285,51 @@ export const CreditNotesListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Credit notes</h1>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Select
-						items={OUTCOME_ITEMS}
-						value={search.outcome ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								outcome:
-									value === ALL
-										? undefined
-										: creditNoteOutcomeSchema.parse(value),
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by settled as"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{OUTCOME_ITEMS[ALL]}</SelectItem>
-							{creditNoteOutcomeSchema.options.map((outcome) => (
-								<SelectItem key={outcome} value={outcome}>
-									{CREDIT_NOTE_OUTCOME_LABELS[outcome]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
-						<Select
-							items={STATUS_ITEMS}
-							value={search.status ?? ALL}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = creditNoteStatusSchema.array().safeParse(values);
 								setSearch({
 									status:
-										value === ALL
-											? undefined
-											: creditNoteStatusSchema.parse(value),
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
 									...firstPage,
 								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-								{creditNoteStatusSchema.options.map((status) => (
-									<SelectItem key={status} value={status}>
-										{CREDIT_NOTE_STATUS_LABELS[status]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						/>
+						<FacetFilter
+							title="Settled as"
+							options={OUTCOME_OPTIONS}
+							counts={outcomeCounts}
+							selected={search.outcome ?? []}
+							onChange={(values) => {
+								const parsed = creditNoteOutcomeSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									outcome:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -345,14 +339,15 @@ export const CreditNotesListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={CREDIT_NOTE_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={CREDIT_NOTE_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{chips.map((chip) => (
 				<div
@@ -399,6 +394,18 @@ export const CreditNotesListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(note) => ({
+							open: (
+								<Link
+									to="/credit-notes/$id"
+									params={{ id: note.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "credit_notes",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -421,7 +428,6 @@ export const CreditNotesListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Credit notes"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

@@ -10,7 +10,8 @@ import type {
 	TestClockStatus,
 } from "../../../../src/lanes/domain/contract";
 import { CountCell, EmptyCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -31,8 +32,9 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { ClockRowActions, NextEventCell } from "./list-cells";
+import { NextEventCell, useClockRowItems } from "./list-cells";
 import { offsetLabel } from "./offset";
+import type { TestClocksSearch } from "./search";
 import { TestClockCreateSheet } from "./write";
 
 const route = getRouteApi("/test-clocks/");
@@ -141,15 +143,6 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 		cell: (clock) => <TimeCell iso={clock.createdAt} />,
 	},
 	idColumn((clock) => clock.id),
-	{
-		id: "actions",
-		header: "Actions",
-		kind: "status",
-		priority: 1,
-		hideHeader: true,
-		required: true,
-		cell: (clock) => <ClockRowActions clock={clock} />,
-	},
 ];
 
 const QUERY = { limit: DOMAIN_LIST_LIMIT_MAX };
@@ -173,6 +166,13 @@ export const TestClocksListPage = (): ReactElement => {
 		: off
 			? OFF_REASON
 			: null;
+	const rowItems = useClockRowItems();
+	const setColumns = (columns: TestClocksSearch["columns"]): void => {
+		void navigate({
+			search: (prev) => ({ ...prev, columns }),
+			replace: true,
+		});
+	};
 	const rowsRef = useListHotkeys({
 		resource: "test_clocks",
 		hasRows: list.error === null && rows.length > 0,
@@ -207,10 +207,15 @@ export const TestClocksListPage = (): ReactElement => {
 						</Button>
 					</div>
 				)}
+			</div>
 
-				{off ? null : (
-					<div className="domain-list__tools">
-						<div className="domain-list__group">
+			{off ? null : (
+				<DataTableToolbar
+					filters={null}
+					filtered={false}
+					onReset={() => {}}
+					end={
+						<>
 							<Button
 								variant="ghost"
 								size="icon"
@@ -220,20 +225,15 @@ export const TestClocksListPage = (): ReactElement => {
 							>
 								<RefreshCw aria-hidden="true" />
 							</Button>
-						</div>
-						<ColumnsMenu
-							columns={COLUMNS}
-							value={search.columns}
-							onChange={(columns) => {
-								void navigate({
-									search: (prev) => ({ ...prev, columns }),
-									replace: true,
-								});
-							}}
-						/>
-					</div>
-				)}
-			</div>
+							<ViewMenu
+								columns={COLUMNS}
+								value={search.columns}
+								onChange={setColumns}
+							/>
+						</>
+					}
+				/>
+			)}
 
 			{off ? (
 				<DomainEmpty
@@ -258,6 +258,18 @@ export const TestClocksListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={QUERY.limit}
 						rowsRef={rowsRef}
+						onColumnsChange={setColumns}
+						rowActions={(clock) => ({
+							open: (
+								<Link
+									to="/test-clocks/$id"
+									params={{ id: clock.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "test_clocks",
+							items: rowItems(clock),
+						})}
 						empty={
 							<DomainEmpty
 								title="No test clocks yet"
