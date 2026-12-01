@@ -29,7 +29,6 @@ import {
 	decodeProviderCallbackListQuery,
 	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
-	decodeReportQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
 	decodeTestClockListQuery,
@@ -56,7 +55,6 @@ import {
 	receiptListQuerySchema,
 	refundAttachTransactionInputSchema,
 	refundCreateInputSchema,
-	reportQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -121,7 +119,6 @@ import type {
 	MeterListQueryInput,
 	MeterSummary,
 	MeterUsage,
-	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -161,8 +158,6 @@ import type {
 	RefundAttachTransactionInput,
 	RefundCreateInput,
 	RefundDetail,
-	ReportQueryInput,
-	RevenueReport,
 	ReceiptList,
 	ReceiptListQueryInput,
 	SubscriptionCancelResult,
@@ -288,8 +283,6 @@ import {
 	processRefund,
 	cancelPayout,
 	readAccountBalance,
-	readMrrReport,
-	readRevenueReport,
 	requestAccountBalance,
 	customerState,
 	createInvoice,
@@ -397,8 +390,6 @@ export type DomainLane = {
 		paymentId: string,
 		input: X402PaymentKeep,
 	): Promise<X402PaymentDetail>;
-	getMrrReport(query: ReportQueryInput): Promise<MrrReport>;
-	getRevenueReport(query: ReportQueryInput): Promise<RevenueReport>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -765,30 +756,6 @@ export const createDomainLane = (input: {
 				paymentId,
 				payload,
 			),
-		getMrrReport: (query) => {
-			const parsed = reportQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(
-						parsed.error,
-						"the MRR report query could not be parsed.",
-					),
-				);
-			}
-			return readMrrReport(callables(), parsed.data);
-		},
-		getRevenueReport: (query) => {
-			const parsed = reportQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(
-						parsed.error,
-						"the revenue report query could not be parsed.",
-					),
-				);
-			}
-			return readRevenueReport(callables(), parsed.data);
-		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1394,8 +1361,6 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
 const COUNTS_PATH = `${DOMAIN_LANE_BASE}/counts`;
-const REPORTS_MRR_PATH = `${DOMAIN_LANE_BASE}/reports/mrr`;
-const REPORTS_REVENUE_PATH = `${DOMAIN_LANE_BASE}/reports/revenue`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
 const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
@@ -1595,30 +1560,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "provider_report.get",
 		path: PROVIDER_REPORT_PATH,
 		handle: () => answer(() => lane.getProviderReport()),
-	},
-	{
-		method: "GET",
-		op: "reports.mrr",
-		path: REPORTS_MRR_PATH,
-		handle: (url) =>
-			listing(
-				decodeReportQuery,
-				url,
-				"the MRR report query could not be parsed.",
-				(query) => lane.getMrrReport(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "reports.revenue",
-		path: REPORTS_REVENUE_PATH,
-		handle: (url) =>
-			listing(
-				decodeReportQuery,
-				url,
-				"the revenue report query could not be parsed.",
-				(query) => lane.getRevenueReport(query),
-			),
 	},
 	{
 		method: "GET",

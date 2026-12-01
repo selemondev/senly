@@ -44,8 +44,6 @@ import {
 	refundAttachTransactionInputSchema,
 	refundCreateInputSchema,
 	refundIdSchema,
-	reportIntervalSchema,
-	reportQuerySchema,
 	subscriptionCancelChangeInputSchema,
 	subscriptionCancelInputSchema,
 	subscriptionIdSchema,
@@ -86,7 +84,6 @@ import type {
 	MeterSummary,
 	MeterUsage,
 	MeterUsageQuery,
-	MrrReport,
 	PaymentMethodDeleted,
 	PaymentMethodDetail,
 	PayoutDetail,
@@ -99,8 +96,6 @@ import type {
 	ReceiptDetail,
 	ReceiptResolveInput,
 	RefundDetail,
-	ReportQuery,
-	RevenueReport,
 	SubscriptionCancelResult,
 	SubscriptionCredit,
 	SubscriptionPauseInput,
@@ -206,10 +201,6 @@ export type DomainWriteCallables = {
 		externalReversals?: {
 			create: DomainWriteCallable;
 		};
-	};
-	reports?: {
-		mrr: DomainWriteCallable;
-		revenue: DomainWriteCallable;
 	};
 	accountBalance?: DomainWriteCallable;
 	latestAccountBalance?: DomainWriteCallable;
@@ -1336,154 +1327,6 @@ export const attachRefundTransaction = async (
 		throw toDomainError(error, "write_failed");
 	}
 	return detailOf(refundId);
-};
-
-const sdkMrrReportSchema = z.object({
-	interval: reportIntervalSchema,
-	start: z.number().int(),
-	end: z.number().int(),
-	data: z.array(
-		z.object({
-			period_start: z.number().int(),
-			period_end: z.number().int(),
-			currency: z.string(),
-			mrr: z.number().int(),
-			arr: z.number().int(),
-			starting_mrr: z.number().int(),
-			new_mrr: z.number().int(),
-			expansion_mrr: z.number().int(),
-			contraction_mrr: z.number().int(),
-			churned_mrr: z.number().int(),
-			net_new_mrr: z.number().int(),
-			active_customers: z.number().int(),
-			new_customers: z.number().int(),
-		}),
-	),
-});
-
-const sdkRevenueReportSchema = z.object({
-	interval: reportIntervalSchema,
-	start: z.number().int(),
-	end: z.number().int(),
-	data: z.array(
-		z.object({
-			period_start: z.number().int(),
-			period_end: z.number().int(),
-			currency: z.string(),
-			payments_collected: z.number().int(),
-			refunded: z.number().int(),
-			net_revenue: z.number().int(),
-			vat_collected: z.number().int(),
-			vat_due: z.number().int(),
-			vat_due_cash: z.number().int(),
-			vat_due_accrual: z.number().int(),
-			rounding_differences: z.number().int(),
-			invoiced: z.number().int(),
-			voided: z.number().int(),
-			credit_notes: z.number().int(),
-			net_invoiced: z.number().int(),
-			uncollectible: z.number().int(),
-		}),
-	),
-});
-
-export const readMrrReport = async (
-	api: DomainWriteCallables,
-	query: ReportQuery,
-): Promise<MrrReport> => {
-	const parsed = reportQuerySchema.safeParse(query);
-	if (!parsed.success) throw invalidInput(parsed.error);
-	const read = api.reports?.mrr;
-	if (read === undefined) {
-		throw new StudioDomainError(
-			"domain_unavailable",
-			"This app's @senly/core does not expose the MRR report endpoint.",
-		);
-	}
-	let raw: unknown;
-	try {
-		raw = await read({ query: parsed.data });
-	} catch (error) {
-		throw toDomainError(error, "domain_unavailable");
-	}
-	const answer = sdkMrrReportSchema.safeParse(raw);
-	if (!answer.success) {
-		throw new StudioDomainError(
-			"domain_unavailable",
-			"the instance answered an MRR report read with an unexpected shape.",
-		);
-	}
-	return {
-		interval: answer.data.interval,
-		start: isoFromUnix(answer.data.start),
-		end: isoFromUnix(answer.data.end),
-		data: answer.data.data.map((row) => ({
-			periodStart: isoFromUnix(row.period_start),
-			periodEnd: isoFromUnix(row.period_end),
-			currency: row.currency,
-			mrr: row.mrr,
-			arr: row.arr,
-			startingMrr: row.starting_mrr,
-			newMrr: row.new_mrr,
-			expansionMrr: row.expansion_mrr,
-			contractionMrr: row.contraction_mrr,
-			churnedMrr: row.churned_mrr,
-			netNewMrr: row.net_new_mrr,
-			activeCustomers: row.active_customers,
-			newCustomers: row.new_customers,
-		})),
-	};
-};
-
-export const readRevenueReport = async (
-	api: DomainWriteCallables,
-	query: ReportQuery,
-): Promise<RevenueReport> => {
-	const parsed = reportQuerySchema.safeParse(query);
-	if (!parsed.success) throw invalidInput(parsed.error);
-	const read = api.reports?.revenue;
-	if (read === undefined) {
-		throw new StudioDomainError(
-			"domain_unavailable",
-			"This app's @senly/core does not expose the revenue report endpoint.",
-		);
-	}
-	let raw: unknown;
-	try {
-		raw = await read({ query: parsed.data });
-	} catch (error) {
-		throw toDomainError(error, "domain_unavailable");
-	}
-	const answer = sdkRevenueReportSchema.safeParse(raw);
-	if (!answer.success) {
-		throw new StudioDomainError(
-			"domain_unavailable",
-			"the instance answered a revenue report read with an unexpected shape.",
-		);
-	}
-	return {
-		interval: answer.data.interval,
-		start: isoFromUnix(answer.data.start),
-		end: isoFromUnix(answer.data.end),
-		data: answer.data.data.map((row) => ({
-			periodStart: isoFromUnix(row.period_start),
-			periodEnd: isoFromUnix(row.period_end),
-			currency: row.currency,
-			paymentsCollected: row.payments_collected,
-			refunded: row.refunded,
-			netRevenue: row.net_revenue,
-			vatCollected: row.vat_collected,
-			vatDue: row.vat_due,
-			vatDueCash: row.vat_due_cash,
-			vatDueAccrual: row.vat_due_accrual,
-			roundingDifferences: row.rounding_differences,
-			invoiced: row.invoiced,
-			voided: row.voided,
-			creditNotes: row.credit_notes,
-			netInvoiced: row.net_invoiced,
-			uncollectible: row.uncollectible,
-		})),
-	};
 };
 
 export const creditReceipt = async (

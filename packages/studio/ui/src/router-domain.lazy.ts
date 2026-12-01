@@ -33,7 +33,6 @@ export { ProductsListPage } from "./routes/products/list";
 export { ReceiptDetailPage } from "./routes/receipts/detail";
 export { ReceiptsListPage } from "./routes/receipts/list";
 export { RefundDetailPage } from "./routes/refunds/detail";
-export { ReportsPage } from "./routes/reports/index";
 export { SubscriptionDetailPage } from "./routes/subscriptions/detail";
 export { SubscriptionsListPage } from "./routes/subscriptions/list";
 export { TestClockDetailPage } from "./routes/test-clocks/detail";
