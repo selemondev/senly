@@ -1,4 +1,5 @@
 import {
+	BUILT_IN_ASSETS,
 	DEFAULT_DUNNING_CONFIG,
 	dunningEpisodeEnd,
 	extractReceiptResolution,
@@ -2796,6 +2797,10 @@ export const readCustomers = async (
 	};
 };
 
+const STABLECOIN_NETWORK_IDS: ReadonlySet<string> = new Set(
+	BUILT_IN_ASSETS.map((asset) => asset.network),
+);
+
 export const readProviderReport = (ctx: DomainContext): ProvidersReportView => {
 	const activation = ctx.paymentRegistry?.activation;
 	if (activation === null || activation === undefined) {
@@ -2825,6 +2830,9 @@ export const readProviderReport = (ctx: DomainContext): ProvidersReportView => {
 				slug: network.slug,
 				name: network.name,
 				mode: network.mode,
+				rail: STABLECOIN_NETWORK_IDS.has(network.id)
+					? "stablecoin"
+					: "mobile_money",
 				assets: [...network.assets],
 				state: network.state,
 				ports: [...network.ports],
