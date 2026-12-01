@@ -11,7 +11,7 @@ export async function StudioClosing() {
 			id="open-studio"
 			data-playback-scope=""
 			aria-labelledby="open-studio-title"
-			className="relative isolate ml-[calc(50%-50vw+var(--scrollbar-width,0px)/2)] w-[calc(100vw-var(--scrollbar-width,0px))] scroll-mt-16 overflow-hidden px-5 sm:px-10"
+			className="relative isolate ml-[calc(50%-50cqw)] w-[100cqw] scroll-mt-16 overflow-hidden px-5 sm:px-10"
 		>
 			<ClosingField />
 			<div className="relative mx-auto flex max-w-3xl flex-col items-center gap-10 py-12 text-center md:py-24">

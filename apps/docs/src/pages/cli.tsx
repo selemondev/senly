@@ -4,7 +4,6 @@ import { buildCliMedia } from "@/components/cli/media/build-media";
 import { CliClosing } from "@/components/cli/sections/closing";
 import { CLI_LEDE, CliHero } from "@/components/cli/sections/hero";
 import { Band } from "@/components/landing/kit";
-import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
 import { FeatureSection } from "@/components/studio/sections/feature";
@@ -24,7 +23,6 @@ export default async function CliPage() {
 			<meta name="description" content={DESCRIPTION} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={DESCRIPTION} />
-			<ScrollbarWidth />
 			<CliHero media={media.hero} />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
