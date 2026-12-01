@@ -37,7 +37,7 @@ import {
 	DetailPage,
 	DetailSkeleton,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import {
@@ -77,13 +77,15 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 const TABLE = "webhook_deliveries";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Request headers", rows: 4 },
-	{ kind: "table", title: "Activity", rows: 3 },
-	{ kind: "json", title: "Payload" },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 8 }],
+	main: [
+		{ kind: "table", title: "Request headers", rows: 4 },
+		{ kind: "table", title: "Activity", rows: 3 },
+		{ kind: "json", title: "Payload" },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 type HeaderRow = { id: string; name: string; value: string };
 
@@ -297,167 +299,184 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	];
 
 	return (
-		<DetailPage title={title} section="Deliveries">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Webhook delivery"
-				title={title}
-				status={
-					<>
-						<DeliveryStatusBadge status={delivery.status} />
-						{delivery.statusCode === null ? null : (
-							<StatusBadge tone={responseCodeTone(delivery.statusCode)}>
-								{`HTTP ${delivery.statusCode}`}
-							</StatusBadge>
-						)}
-					</>
-				}
-				createdAt={delivery.createdAt}
-				updatedAt={delivery.updatedAt}
-				id={delivery.id}
-				idSubject="delivery ID"
-				actions={
-					<DetailActions
-						menuLabel="More delivery actions"
-						primary={
-							canRetryDelivery(delivery.status)
-								? {
-										id: "retry",
-										label: "Retry delivery",
-										icon: (
-											<RotateCw aria-hidden="true" data-icon="inline-start" />
-										),
-										disabledReason: retryBlocked,
-										pending: retry.isPending,
-										onSelect: () => setRetrying(true),
-									}
-								: undefined
-						}
-						menu={[
-							{
-								id: "curl",
-								label: "Copy as cURL",
-								disabledReason: removedNote,
-								onSelect: () =>
-									copy({
-										text: deliveryCurl({
-											url: delivery.url,
-											headers: delivery.headers,
-											payload: delivery.payload,
+		<DetailPage
+			title={title}
+			section="Deliveries"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Webhook delivery"
+					title={title}
+					status={
+						<>
+							<DeliveryStatusBadge status={delivery.status} />
+							{delivery.statusCode === null ? null : (
+								<StatusBadge tone={responseCodeTone(delivery.statusCode)}>
+									{`HTTP ${delivery.statusCode}`}
+								</StatusBadge>
+							)}
+						</>
+					}
+					createdAt={delivery.createdAt}
+					updatedAt={delivery.updatedAt}
+					id={delivery.id}
+					idSubject="delivery ID"
+					actions={
+						<DetailActions
+							menuLabel="More delivery actions"
+							primary={
+								canRetryDelivery(delivery.status)
+									? {
+											id: "retry",
+											label: "Retry delivery",
+											icon: (
+												<RotateCw aria-hidden="true" data-icon="inline-start" />
+											),
+											disabledReason: retryBlocked,
+											pending: retry.isPending,
+											onSelect: () => setRetrying(true),
+										}
+									: undefined
+							}
+							menu={[
+								{
+									id: "curl",
+									label: "Copy as cURL",
+									disabledReason: removedNote,
+									onSelect: () =>
+										copy({
+											text: deliveryCurl({
+												url: delivery.url,
+												headers: delivery.headers,
+												payload: delivery.payload,
+											}),
+											subject: "cURL command",
 										}),
-										subject: "cURL command",
-									}),
+								},
+								openInDatabaseMenuItem({ table: TABLE, id: delivery.id }),
+							]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Event",
+								mono: true,
+								title: delivery.eventId,
+								value:
+									event === null ? (
+										(delivery.eventType ?? shortId(delivery.eventId))
+									) : (
+										<Link
+											to="/events/$id"
+											params={{ id: event.id }}
+											className="domain-field__link"
+										>
+											{delivery.eventType ?? shortId(delivery.eventId)}
+										</Link>
+									),
 							},
-							openInDatabaseMenuItem({ table: TABLE, id: delivery.id }),
+							{
+								label: "Endpoint",
+								title: delivery.endpointId,
+								value:
+									endpoint === null ? (
+										host
+									) : (
+										<Link
+											to="/webhooks/$id"
+											params={{ id: endpoint.id }}
+											className="domain-field__link"
+										>
+											{host}
+										</Link>
+									),
+							},
+							{
+								label: "Triggered by",
+								value: DELIVERY_TRIGGER_LABELS[delivery.trigger],
+							},
+							{ label: "Attempts", value: COUNT.format(delivery.attempts) },
+							{
+								label: "Duration",
+								value: formatDuration(delivery.responseTimeMs),
+							},
+							{
+								label: "Next retry",
+								value: timeValue(delivery.nextRetryAt),
+								hideWhenNull: true,
+							},
+							{
+								label: "Delivered",
+								value: timeValue(delivery.deliveredAt),
+								hideWhenNull: true,
+							},
+							{ label: "URL", value: delivery.url, mono: true },
+							{
+								label: DETAIL_LABELS.error,
+								value: delivery.error,
+								hideWhenNull: true,
+							},
 						]}
 					/>
-				}
-			/>
-			{failure === null ? null : (
-				<AttentionBanner title={failure.title}>
-					{failure.reason}
-				</AttentionBanner>
-			)}
-			<KeyFacts
-				facts={[
-					{
-						label: "Event",
-						mono: true,
-						title: delivery.eventId,
-						value:
-							event === null ? (
-								(delivery.eventType ?? shortId(delivery.eventId))
-							) : (
-								<Link
-									to="/events/$id"
-									params={{ id: event.id }}
-									className="domain-field__link"
-								>
-									{delivery.eventType ?? shortId(delivery.eventId)}
-								</Link>
-							),
-					},
-					{
-						label: "Endpoint",
-						title: delivery.endpointId,
-						value:
-							endpoint === null ? (
-								host
-							) : (
-								<Link
-									to="/webhooks/$id"
-									params={{ id: endpoint.id }}
-									className="domain-field__link"
-								>
-									{host}
-								</Link>
-							),
-					},
-					{
-						label: "Triggered by",
-						value: DELIVERY_TRIGGER_LABELS[delivery.trigger],
-					},
-					{ label: "Attempts", value: COUNT.format(delivery.attempts) },
-					{
-						label: "Duration",
-						value: formatDuration(delivery.responseTimeMs),
-					},
-					{
-						label: "Next retry",
-						value: timeValue(delivery.nextRetryAt),
-						hideWhenNull: true,
-					},
-					{
-						label: "Delivered",
-						value: timeValue(delivery.deliveredAt),
-						hideWhenNull: true,
-					},
-					{ label: "URL", value: delivery.url, mono: true },
-					{
-						label: DETAIL_LABELS.error,
-						value: delivery.error,
-						hideWhenNull: true,
-					},
-				]}
-			/>
-			<RelatedCard
-				title="Request headers"
-				columns={HEADER_COLUMNS}
-				rows={headers}
-				empty="No headers recorded."
-			/>
-			<ActivityCard rows={activity} record="delivery" />
-			{removedNote === null ? (
-				<JsonCard
-					title={DETAIL_LABELS.payload}
-					sections={[
-						{ label: "Request payload", value: delivery.payload },
-						{ label: "Response body", value: delivery.responseBody },
-					]}
-				/>
-			) : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">{DETAIL_LABELS.payload}</h2>
-					<p className="domain-panel__empty">{removedNote}</p>
-				</Card>
-			)}
-			<RawDataCard
-				record={{
-					...delivery,
-					payload: undefined,
-					responseBody: undefined,
-				}}
-				table={TABLE}
-				id={delivery.id}
-			/>
-			<RetryDeliveryDialog
-				deliveryId={delivery.id}
-				retry={retry}
-				landing={heading}
-				open={retrying}
-				onOpenChange={setRetrying}
-			/>
-		</DetailPage>
+				</>
+			}
+			main={
+				<>
+					{failure === null ? null : (
+						<AttentionBanner title={failure.title}>
+							{failure.reason}
+						</AttentionBanner>
+					)}
+
+					<RelatedCard
+						title="Request headers"
+						columns={HEADER_COLUMNS}
+						rows={headers}
+						empty="No headers recorded."
+					/>
+
+					<ActivityCard rows={activity} record="delivery" />
+
+					{removedNote === null ? (
+						<JsonCard
+							title={DETAIL_LABELS.payload}
+							sections={[
+								{ label: "Request payload", value: delivery.payload },
+								{ label: "Response body", value: delivery.responseBody },
+							]}
+						/>
+					) : (
+						<Card className="domain-card">
+							<h2 className="domain-card__title">{DETAIL_LABELS.payload}</h2>
+							<p className="domain-panel__empty">{removedNote}</p>
+						</Card>
+					)}
+
+					<RawDataCard
+						record={{
+							...delivery,
+							payload: undefined,
+							responseBody: undefined,
+						}}
+						table={TABLE}
+						id={delivery.id}
+					/>
+
+					<RetryDeliveryDialog
+						deliveryId={delivery.id}
+						retry={retry}
+						landing={heading}
+						open={retrying}
+						onOpenChange={setRetrying}
+					/>
+				</>
+			}
+		/>
 	);
 };

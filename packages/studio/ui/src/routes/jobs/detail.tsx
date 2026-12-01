@@ -35,7 +35,11 @@ import type { JobDetail } from "../../../../src/lanes/jobs/contract";
 import { jobActionRefusal } from "../../../../src/lanes/jobs/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
-import { AttentionBanner, RawDataCard } from "../../components/detail-layout";
+import {
+	AttentionBanner,
+	KeyFacts,
+	RawDataCard,
+} from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailHeader,
@@ -44,7 +48,7 @@ import {
 	DetailStamp,
 	useDocumentTitle,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
 import { StatusBadge } from "../../components/status-badge";
 import { jsonText, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -97,10 +101,10 @@ const EXPORT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "json", title: "Payload" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 6 }],
+	main: [{ kind: "json", title: "Payload" }],
+};
 
 const TAB_LABELS: Record<JobDetailTab, string> = {
 	payload: "Payload",
@@ -124,6 +128,8 @@ export const jobExportFileName = (queue: string, id: string): string =>
 	`job-${queue}-${id}.json`.replace(/[^\w.-]+/g, "-");
 
 const payloadObjectSchema = z.record(z.string(), z.unknown());
+
+const progressSchema = z.number();
 
 export const cloneDraft = (
 	job: Pick<JobDetail, "queue" | "name" | "data" | "maxAttempts" | "priority">,
@@ -617,6 +623,7 @@ export const JobDetailPage = (): ReactElement => {
 		search.tab ?? (job.state === "failed" ? "error" : "payload");
 	const attempts = attemptHistory(job);
 	const delayed = job.state === "delayed";
+	const progress = progressSchema.safeParse(job.progress);
 	const queueLink = (
 		<Link
 			to="/jobs/runs"
@@ -639,318 +646,330 @@ export const JobDetailPage = (): ReactElement => {
 	})();
 
 	return (
-		<DetailPage title={job.name} section="Jobs">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Job"
-				title={job.name}
-				status={<JobStateBadge state={job.state} />}
-				meta={[
-					<DetailStamp key="queue" title={`Queue ${job.queue}`}>
-						<Link
-							to="/jobs/runs"
-							search={{ queue: job.queue }}
-							className="domain-field__link"
-						>
-							{`${queueLabel(job.queue)} queue`}
-						</Link>
-					</DetailStamp>,
-				]}
-				createdAt={job.createdAt}
-				testClock={job.testClockId === null ? null : { id: job.testClockId }}
-				id={job.id}
-				idSubject="job ID"
-				actions={
-					<DetailActions
-						menuLabel="More job actions"
-						primary={
-							retryable
-								? {
-										id: "retry",
-										label: "Retry job",
-										icon: (
-											<RotateCw aria-hidden="true" data-icon="inline-start" />
-										),
-										disabledReason: writeReason,
-										pending: retry.isPending,
-										onSelect: () => runAction("job.retry"),
-									}
-								: promotable
-									? {
-											id: "promote",
-											label: "Run now",
-											name: "Run job now",
-											icon: (
-												<Play aria-hidden="true" data-icon="inline-start" />
-											),
-											disabledReason: writeReason,
-											pending: promote.isPending,
-											onSelect: () => runAction("job.promote"),
-										}
-									: undefined
-						}
-						secondary={[
-							{
-								id: "clone",
-								label: "Clone job",
-								icon: <CopyPlus aria-hidden="true" data-icon="inline-start" />,
-								disabledReason: writeReason,
-								onSelect: () => runAction("job.clone"),
-							},
-							{
-								id: "export",
-								label: "Export JSON",
-								name: "Export job as JSON",
-								icon: <Download aria-hidden="true" data-icon="inline-start" />,
-								onSelect: () => runAction("job.export"),
-							},
-						]}
-						menu={[
-							{
-								id: "remove",
-								label: "Remove job…",
-								destructive: true,
-								disabledReason: writeReason ?? removeBlocked,
-								onSelect: () => setRemoving(true),
-							},
-						]}
-					/>
-				}
-			/>
-
-			{job.state === "failed" ? (
-				<AttentionBanner
-					title="The job failed"
-					action={
-						tab === "error" ? undefined : (
+		<DetailPage
+			title={job.name}
+			section="Jobs"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Job"
+					title={job.name}
+					status={<JobStateBadge state={job.state} />}
+					meta={[
+						<DetailStamp key="queue" title={`Queue ${job.queue}`}>
 							<Link
-								to="/jobs/runs/$queue/$id"
-								params={{ queue: job.queue, id: job.id }}
-								search={{ tab: "error" }}
+								to="/jobs/runs"
+								search={{ queue: job.queue }}
 								className="domain-field__link"
 							>
-								Show the error
+								{`${queueLabel(job.queue)} queue`}
 							</Link>
-						)
-					}
-				>
-					{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}`}
-				</AttentionBanner>
-			) : null}
-
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGroup title="Job">
-					<Field label="Queue" value={queueLink} title={job.queue} />
-					<Field label="Type" value={job.type} mono hideWhenNull />
-					<Field
-						label="Attempts"
-						value={`${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)}`}
-					/>
-					<Field
-						label="Progress"
-						value={
-							job.state === "active" && typeof job.progress === "number" ? (
-								<span className="jobs-details__progress">
-									<Progress
-										value={Math.min(Math.max(job.progress, 0), 100)}
-										aria-label="Job progress"
-									/>
-									{`${String(Math.round(job.progress))}%`}
-								</span>
-							) : null
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Priority"
-						value={
-							job.priority === null || job.priority === 0
-								? null
-								: COUNT.format(job.priority)
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Scheduler"
-						mono
-						truncate
-						title={job.repeatJobKey ?? undefined}
-						value={
-							job.repeatJobKey === null ? null : (
-								<Link to="/jobs/schedulers" className="domain-field__link">
-									{job.repeatJobKey}
-								</Link>
-							)
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Parent job"
-						mono
-						truncate
-						title={job.parent?.id}
-						value={
-							job.parent === null ? null : (
-								<Link
-									to="/jobs/runs/$queue/$id"
-									params={{ queue: job.parent.queue, id: job.parent.id }}
-									className="domain-field__link"
-								>
-									{job.parent.id}
-								</Link>
-							)
-						}
-						hideWhenNull
-					/>
-				</FieldGroup>
-				<FieldGroup title="Timing">
-					<Field label="Created" value={timeValue(job.createdAt)} />
-					<Field
-						label="Runs at"
-						value={delayed ? timeValue(job.runAt) : null}
-						hideWhenNull
-					/>
-					<Field
-						label="Started"
-						value={timeValue(job.processedAt)}
-						hideWhenNull
-					/>
-					<Field
-						label={DETAIL_LABELS.completed}
-						value={timeValue(job.finishedAt)}
-						hideWhenNull
-					/>
-					<Field
-						label="Delay"
-						value={
-							delayed && job.delayMs !== null
-								? formatDurationMs(job.delayMs)
-								: null
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Queue wait"
-						value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
-						hideWhenNull
-					/>
-					<Field
-						label="Duration"
-						value={
-							job.durationMs === null ? null : formatDurationMs(job.durationMs)
-						}
-						hideWhenNull
-					/>
-				</FieldGroup>
-			</Card>
-
-			<RelatedRecords data={job.data} />
-
-			<Tabs
-				className="jobs-detail-tabs"
-				value={tab}
-				onValueChange={(next: unknown) => {
-					const picked = JOB_DETAIL_TABS.find((entry) => entry === next);
-					if (picked === undefined || picked === tab) return;
-					void navigate({
-						search: { tab: picked },
-						replace: true,
-						resetScroll: false,
-					});
-				}}
-			>
-				<TabsList aria-label="Job sections">
-					{JOB_DETAIL_TABS.map((entry) => {
-						const count =
-							entry === "attempts"
-								? attempts.length
-								: entry === "logs"
-									? job.logCount
-									: null;
-						return (
-							<TabsTrigger key={entry} value={entry}>
-								{TAB_LABELS[entry]}
-								{count === null || count === 0 ? null : (
-									<Badge variant="outline" className="jobs-tab-count">
-										{COUNT.format(count)}
-									</Badge>
-								)}
-							</TabsTrigger>
-						);
-					})}
-				</TabsList>
-				<TabsContent value="payload">
-					{jsonText(job.data) === null ? (
-						<EmptyCard title="Payload">No payload.</EmptyCard>
-					) : (
-						<JsonCard
-							title="Payload"
-							sections={[{ label: "Payload", value: job.data }]}
+						</DetailStamp>,
+					]}
+					createdAt={job.createdAt}
+					testClock={job.testClockId === null ? null : { id: job.testClockId }}
+					id={job.id}
+					idSubject="job ID"
+					actions={
+						<DetailActions
+							menuLabel="More job actions"
+							primary={
+								retryable
+									? {
+											id: "retry",
+											label: "Retry job",
+											icon: (
+												<RotateCw aria-hidden="true" data-icon="inline-start" />
+											),
+											disabledReason: writeReason,
+											pending: retry.isPending,
+											onSelect: () => runAction("job.retry"),
+										}
+									: promotable
+										? {
+												id: "promote",
+												label: "Run now",
+												name: "Run job now",
+												icon: (
+													<Play aria-hidden="true" data-icon="inline-start" />
+												),
+												disabledReason: writeReason,
+												pending: promote.isPending,
+												onSelect: () => runAction("job.promote"),
+											}
+										: undefined
+							}
+							secondary={[
+								{
+									id: "clone",
+									label: "Clone job",
+									icon: (
+										<CopyPlus aria-hidden="true" data-icon="inline-start" />
+									),
+									disabledReason: writeReason,
+									onSelect: () => runAction("job.clone"),
+								},
+								{
+									id: "export",
+									label: "Export JSON",
+									name: "Export job as JSON",
+									icon: (
+										<Download aria-hidden="true" data-icon="inline-start" />
+									),
+									onSelect: () => runAction("job.export"),
+								},
+							]}
+							menu={[
+								{
+									id: "remove",
+									label: "Remove job…",
+									destructive: true,
+									disabledReason: writeReason ?? removeBlocked,
+									onSelect: () => setRemoving(true),
+								},
+							]}
 						/>
-					)}
-				</TabsContent>
-				<TabsContent value="output">
-					{jsonText(job.returnValue) === null ? (
-						<EmptyCard title="Output">No return value.</EmptyCard>
-					) : (
-						<JsonCard
-							title="Output"
-							sections={[{ label: "Output", value: job.returnValue }]}
-						/>
-					)}
-				</TabsContent>
-				<TabsContent value="error">
-					<ErrorPanel job={job} editor={editor} onEditor={setEditor} />
-				</TabsContent>
-				<TabsContent value="attempts">
-					<AttemptsPanel
-						job={job}
-						attempts={attempts}
-						editor={editor}
-						onEditor={setEditor}
-					/>
-				</TabsContent>
-				<TabsContent value="timeline">
-					<JobTimeline job={job} />
-				</TabsContent>
-				<TabsContent value="logs">
-					<LogsPanel job={job} enabled={!removed && !remove.isPending} />
-				</TabsContent>
-			</Tabs>
-
-			<RawDataCard record={job} id={job.id} />
-
-			<RemoveJobDialog
-				job={job}
-				open={removing}
-				pending={remove.isPending}
-				onOpenChange={setRemoving}
-				onRemove={() => {
-					const keys = [
-						jobsKeys.job(jobsClient.id, job.queue, job.id),
-						jobsKeys.logs(jobsClient.id, job.queue, job.id),
-					];
-					for (const queryKey of keys) {
-						void queryClient.cancelQueries({ queryKey });
 					}
-					remove.mutate(
-						{ queue: job.queue, id: job.id },
+				/>
+			}
+			aside={
+				<KeyFacts
+					facts={[
+						{ label: "Queue", value: queueLink, title: job.queue },
+						{ label: "Type", value: job.type, mono: true, hideWhenNull: true },
 						{
-							onSuccess: () => {
-								toast.success({ title: "Job removed", description: job.name });
-								setRemoving(false);
-								setRemoved(true);
-								void navigate({
-									to: "/jobs/runs",
-									search: initialJobRunsSearch,
-								});
-							},
+							label: "Attempts",
+							value: `${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)}`,
 						},
-					);
-				}}
-			/>
-		</DetailPage>
+						{
+							label: "Progress",
+							value:
+								job.state === "active" && progress.success ? (
+									<span className="jobs-details__progress">
+										<Progress
+											value={Math.min(Math.max(progress.data, 0), 100)}
+											aria-label="Job progress"
+										/>
+										{`${String(Math.round(progress.data))}%`}
+									</span>
+								) : null,
+							hideWhenNull: true,
+						},
+						{
+							label: "Priority",
+							value:
+								job.priority === null || job.priority === 0
+									? null
+									: COUNT.format(job.priority),
+							hideWhenNull: true,
+						},
+						{
+							label: "Scheduler",
+							mono: true,
+							truncate: true,
+							title: job.repeatJobKey ?? undefined,
+							value:
+								job.repeatJobKey === null ? null : (
+									<Link to="/jobs/schedulers" className="domain-field__link">
+										{job.repeatJobKey}
+									</Link>
+								),
+							hideWhenNull: true,
+						},
+						{
+							label: "Parent job",
+							mono: true,
+							truncate: true,
+							title: job.parent?.id,
+							value:
+								job.parent === null ? null : (
+									<Link
+										to="/jobs/runs/$queue/$id"
+										params={{ queue: job.parent.queue, id: job.parent.id }}
+										className="domain-field__link"
+									>
+										{job.parent.id}
+									</Link>
+								),
+							hideWhenNull: true,
+						},
+					]}
+				>
+					<FieldGroup title="Timing">
+						<Field label="Created" value={timeValue(job.createdAt)} />
+						<Field
+							label="Runs at"
+							value={delayed ? timeValue(job.runAt) : null}
+							hideWhenNull
+						/>
+						<Field
+							label="Started"
+							value={timeValue(job.processedAt)}
+							hideWhenNull
+						/>
+						<Field
+							label={DETAIL_LABELS.completed}
+							value={timeValue(job.finishedAt)}
+							hideWhenNull
+						/>
+						<Field
+							label="Delay"
+							value={
+								delayed && job.delayMs !== null
+									? formatDurationMs(job.delayMs)
+									: null
+							}
+							hideWhenNull
+						/>
+						<Field
+							label="Queue wait"
+							value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
+							hideWhenNull
+						/>
+						<Field
+							label="Duration"
+							value={
+								job.durationMs === null
+									? null
+									: formatDurationMs(job.durationMs)
+							}
+							hideWhenNull
+						/>
+					</FieldGroup>
+				</KeyFacts>
+			}
+			main={
+				<>
+					{job.state === "failed" ? (
+						<AttentionBanner
+							title="The job failed"
+							action={
+								tab === "error" ? undefined : (
+									<Link
+										to="/jobs/runs/$queue/$id"
+										params={{ queue: job.queue, id: job.id }}
+										search={{ tab: "error" }}
+										className="domain-field__link"
+									>
+										Show the error
+									</Link>
+								)
+							}
+						>
+							{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}`}
+						</AttentionBanner>
+					) : null}
+
+					<Tabs
+						className="jobs-detail-tabs"
+						value={tab}
+						onValueChange={(next: JobDetailTab) => {
+							if (next === tab) return;
+							void navigate({
+								search: { tab: next },
+								replace: true,
+								resetScroll: false,
+							});
+						}}
+					>
+						<TabsList aria-label="Job sections">
+							{JOB_DETAIL_TABS.map((entry) => {
+								const count =
+									entry === "attempts"
+										? attempts.length
+										: entry === "logs"
+											? job.logCount
+											: null;
+								return (
+									<TabsTrigger key={entry} value={entry}>
+										{TAB_LABELS[entry]}
+										{count === null || count === 0 ? null : (
+											<Badge variant="outline" className="jobs-tab-count">
+												{COUNT.format(count)}
+											</Badge>
+										)}
+									</TabsTrigger>
+								);
+							})}
+						</TabsList>
+						<TabsContent value="payload">
+							{jsonText(job.data) === null ? (
+								<EmptyCard title="Payload">No payload.</EmptyCard>
+							) : (
+								<JsonCard
+									title="Payload"
+									sections={[{ label: "Payload", value: job.data }]}
+								/>
+							)}
+						</TabsContent>
+						<TabsContent value="output">
+							{jsonText(job.returnValue) === null ? (
+								<EmptyCard title="Output">No return value.</EmptyCard>
+							) : (
+								<JsonCard
+									title="Output"
+									sections={[{ label: "Output", value: job.returnValue }]}
+								/>
+							)}
+						</TabsContent>
+						<TabsContent value="error">
+							<ErrorPanel job={job} editor={editor} onEditor={setEditor} />
+						</TabsContent>
+						<TabsContent value="attempts">
+							<AttemptsPanel
+								job={job}
+								attempts={attempts}
+								editor={editor}
+								onEditor={setEditor}
+							/>
+						</TabsContent>
+						<TabsContent value="timeline">
+							<JobTimeline job={job} />
+						</TabsContent>
+						<TabsContent value="logs">
+							<LogsPanel job={job} enabled={!removed && !remove.isPending} />
+						</TabsContent>
+					</Tabs>
+
+					<RelatedRecords data={job.data} />
+
+					<RawDataCard record={job} id={job.id} />
+
+					<RemoveJobDialog
+						job={job}
+						open={removing}
+						pending={remove.isPending}
+						onOpenChange={setRemoving}
+						onRemove={() => {
+							const keys = [
+								jobsKeys.job(jobsClient.id, job.queue, job.id),
+								jobsKeys.logs(jobsClient.id, job.queue, job.id),
+							];
+							for (const queryKey of keys) {
+								void queryClient.cancelQueries({ queryKey });
+							}
+							remove.mutate(
+								{ queue: job.queue, id: job.id },
+								{
+									onSuccess: () => {
+										toast.success({
+											title: "Job removed",
+											description: job.name,
+										});
+										setRemoving(false);
+										setRemoved(true);
+										void navigate({
+											to: "/jobs/runs",
+											search: initialJobRunsSearch,
+										});
+									},
+								},
+							);
+						}}
+					/>
+				</>
+			}
+		/>
 	);
 };

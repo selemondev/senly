@@ -30,7 +30,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
@@ -285,12 +285,16 @@ const redemptionColumnsFor = (
 		false,
 	);
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 5 },
-	{ kind: "table", title: "Redemptions", rows: 3 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 5 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Redemptions", rows: 3 },
+		{ kind: "table", title: "Events", rows: 3 },
+	],
+};
 
 export const DiscountDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -361,213 +365,231 @@ export const DiscountDetailPage = (): ReactElement => {
 	const toggle = discount.active ? "Deactivate" : "Activate";
 
 	return (
-		<DetailPage title={discount.code} section="Discounts">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Discount"
-				title={<span translate="no">{discount.code}</span>}
-				status={<DiscountStateBadge state={discount.state} />}
-				meta={[
-					<DetailStamp key="copy">
-						<CopyButton
-							value={discount.code}
-							subject="discount code"
-							aria-label={`Copy discount code ${discount.code}`}
-						>
-							Copy code
-						</CopyButton>
-					</DetailStamp>,
-				]}
-				createdAt={discount.createdAt}
-				updatedAt={discount.updatedAt}
-				id={discount.id}
-				idSubject="discount ID"
-				actions={
-					<DetailActions
-						menuLabel="More discount actions"
-						secondary={[
-							{
-								id: "edit",
-								label: "Edit",
-								name: "Edit discount",
-								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
-								disabledReason: readOnly,
-								onSelect: () => setEditing(true),
-							},
-							{
-								id: "active",
-								label: toggle,
-								name: `${toggle} ${discount.code}`,
-								icon: discount.active ? (
-									<PowerOff aria-hidden="true" data-icon="inline-start" />
-								) : (
-									<Power aria-hidden="true" data-icon="inline-start" />
-								),
-								disabledReason: readOnly,
-								pending: update.isPending,
-								onSelect: () =>
-									update.mutate(
-										{ active: !discount.active },
-										{
-											onSuccess: () =>
-												toast.success({
-													title: discount.active
-														? "Discount deactivated"
-														: "Discount activated",
-													description: discount.code,
-												}),
-										},
+		<DetailPage
+			title={discount.code}
+			section="Discounts"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Discount"
+					title={<span translate="no">{discount.code}</span>}
+					status={<DiscountStateBadge state={discount.state} />}
+					meta={[
+						<DetailStamp key="copy">
+							<CopyButton
+								value={discount.code}
+								subject="discount code"
+								aria-label={`Copy discount code ${discount.code}`}
+							>
+								Copy code
+							</CopyButton>
+						</DetailStamp>,
+					]}
+					createdAt={discount.createdAt}
+					updatedAt={discount.updatedAt}
+					id={discount.id}
+					idSubject="discount ID"
+					actions={
+						<DetailActions
+							menuLabel="More discount actions"
+							secondary={[
+								{
+									id: "edit",
+									label: "Edit",
+									name: "Edit discount",
+									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
+									disabledReason: readOnly,
+									onSelect: () => setEditing(true),
+								},
+								{
+									id: "active",
+									label: toggle,
+									name: `${toggle} ${discount.code}`,
+									icon: discount.active ? (
+										<PowerOff aria-hidden="true" data-icon="inline-start" />
+									) : (
+										<Power aria-hidden="true" data-icon="inline-start" />
 									),
-							},
-						]}
-						menu={[
-							openInDatabaseMenuItem({ table: TABLE, id: discount.id }),
+									disabledReason: readOnly,
+									pending: update.isPending,
+									onSelect: () =>
+										update.mutate(
+											{ active: !discount.active },
+											{
+												onSuccess: () =>
+													toast.success({
+														title: discount.active
+															? "Discount deactivated"
+															: "Discount activated",
+														description: discount.code,
+													}),
+											},
+										),
+								},
+							]}
+							menu={[
+								openInDatabaseMenuItem({ table: TABLE, id: discount.id }),
+								{
+									id: "delete",
+									label: "Delete discount…",
+									destructive: true,
+									disabledReason: readOnly,
+									onSelect: () => setRemoving(true),
+								},
+							]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
 							{
-								id: "delete",
-								label: "Delete discount…",
-								destructive: true,
-								disabledReason: readOnly,
-								onSelect: () => setRemoving(true),
+								label: "Discount",
+								value: `${discountValueLabel(discount)} off`,
 							},
+							{ label: "Duration", value: durationLabel(discount) },
+							{
+								label: "Maximum discount",
+								value: amountOr(
+									discount.maximumDiscountAmount,
+									discount.currency,
+									"No cap",
+								),
+							},
+							{
+								label: "Currency",
+								value: discount.currency,
+								hideWhenNull: true,
+							},
+							{ label: "Name", value: discount.name },
+							{ label: "Description", value: discount.description },
 						]}
-					/>
-				}
-			/>
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Discount",
-						value: `${discountValueLabel(discount)} off`,
-					},
-					{ label: "Duration", value: durationLabel(discount) },
-					{
-						label: "Maximum discount",
-						value: amountOr(
-							discount.maximumDiscountAmount,
-							discount.currency,
-							"No cap",
-						),
-					},
-					{
-						label: "Currency",
-						value: discount.currency,
-						hideWhenNull: true,
-					},
-					{ label: "Name", value: discount.name },
-					{ label: "Description", value: discount.description },
-				]}
-			>
-				{Object.keys(discount.currencyOptions ?? {}).length === 0 ? null : (
-					<FieldGroup title="Currency options">
-						{Object.entries(discount.currencyOptions ?? {}).map(
-							([code, option]) => (
-								<Field
-									key={code}
-									label={code}
-									value={
-										[
-											option.amountOff !== undefined &&
-											option.amountOff !== null
-												? `${formatMoney(option.amountOff, code)} off`
-												: null,
-											option.minimumAmount !== undefined &&
-											option.minimumAmount !== null
-												? `Min ${formatMoney(option.minimumAmount, code)}`
-												: null,
-											option.maximumDiscountAmount !== undefined &&
-											option.maximumDiscountAmount !== null
-												? `Cap ${formatMoney(option.maximumDiscountAmount, code)}`
-												: null,
-										]
-											.filter((part): part is string => part !== null)
-											.join(" · ") || "Configured"
-									}
-								/>
-							),
+					>
+						{Object.keys(discount.currencyOptions ?? {}).length === 0 ? null : (
+							<FieldGroup title="Currency options">
+								{Object.entries(discount.currencyOptions ?? {}).map(
+									([code, option]) => (
+										<Field
+											key={code}
+											label={code}
+											value={
+												[
+													option.amountOff !== undefined &&
+													option.amountOff !== null
+														? `${formatMoney(option.amountOff, code)} off`
+														: null,
+													option.minimumAmount !== undefined &&
+													option.minimumAmount !== null
+														? `Min ${formatMoney(option.minimumAmount, code)}`
+														: null,
+													option.maximumDiscountAmount !== undefined &&
+													option.maximumDiscountAmount !== null
+														? `Cap ${formatMoney(option.maximumDiscountAmount, code)}`
+														: null,
+												]
+													.filter((part): part is string => part !== null)
+													.join(" · ") || "Configured"
+											}
+										/>
+									),
+								)}
+							</FieldGroup>
 						)}
-					</FieldGroup>
-				)}
-				<FieldGroup title="Availability">
-					<Field
-						label="Starts"
-						value={
-							discount.startsAt === null
-								? "On creation"
-								: timeValue(discount.startsAt)
-						}
-					/>
-					<Field
-						label="Expires"
-						value={
-							discount.expiresAt === null
-								? "Never"
-								: timeValue(discount.expiresAt)
-						}
-					/>
-					<Field
-						label="Redemptions"
-						value={
-							discount.maxUses === null
-								? `${redemptionsLabel(discount)}, no limit`
-								: redemptionsLabel(discount)
-						}
-					/>
-					<Field
-						label="Minimum spend"
-						value={amountOr(discount.minimumAmount, discount.currency, "None")}
-					/>
-					<Field
-						label="First-time only"
-						value={discount.firstTimeCustomerOnly ? "Yes" : "No"}
-					/>
-					<Field
-						label="Per-customer limit"
-						value={COUNT.format(discount.maxUsesPerCustomer)}
-					/>
-				</FieldGroup>
-				<AppliesTo discount={discount} targets={targets} />
-			</KeyFacts>
+						<FieldGroup title="Availability">
+							<Field
+								label="Starts"
+								value={
+									discount.startsAt === null
+										? "On creation"
+										: timeValue(discount.startsAt)
+								}
+							/>
+							<Field
+								label="Expires"
+								value={
+									discount.expiresAt === null
+										? "Never"
+										: timeValue(discount.expiresAt)
+								}
+							/>
+							<Field
+								label="Redemptions"
+								value={
+									discount.maxUses === null
+										? `${redemptionsLabel(discount)}, no limit`
+										: redemptionsLabel(discount)
+								}
+							/>
+							<Field
+								label="Minimum spend"
+								value={amountOr(
+									discount.minimumAmount,
+									discount.currency,
+									"None",
+								)}
+							/>
+							<Field
+								label="First-time only"
+								value={discount.firstTimeCustomerOnly ? "Yes" : "No"}
+							/>
+							<Field
+								label="Per-customer limit"
+								value={COUNT.format(discount.maxUsesPerCustomer)}
+							/>
+						</FieldGroup>
+						<AppliesTo discount={discount} targets={targets} />
+					</KeyFacts>
 
-			<RelatedPagedTable
-				relation="discounts.redemptions"
-				parentId={discount.id}
-				title="Redemptions"
-				noun="redemptions"
-				columns={redemptionColumnsFor(discount.currency)}
-			/>
+					<MetadataCard metadata={discount.metadata} />
+				</>
+			}
+			main={
+				<>
+					<RelatedPagedTable
+						relation="discounts.redemptions"
+						parentId={discount.id}
+						title="Redemptions"
+						noun="redemptions"
+						columns={redemptionColumnsFor(discount.currency)}
+					/>
 
-			<RelatedPagedTable
-				relation="discounts.events"
-				parentId={discount.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
+					<RelatedPagedTable
+						relation="discounts.events"
+						parentId={discount.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
 
-			<MetadataCard metadata={discount.metadata} />
+					<RawDataCard
+						table={TABLE}
+						id={discount.id}
+						record={{ ...discount, targets }}
+					/>
 
-			<RawDataCard
-				table={TABLE}
-				id={discount.id}
-				record={{ ...discount, targets }}
-			/>
+					<DiscountEditSheet
+						discount={discount}
+						open={editing}
+						onOpenChange={setEditing}
+					/>
 
-			<DiscountEditSheet
-				discount={discount}
-				open={editing}
-				onOpenChange={setEditing}
-			/>
-			<DiscountDeleteDialog
-				discount={discount}
-				open={removing}
-				onOpenChange={setRemoving}
-				onDeleted={() => {
-					setDeleted(true);
-					void navigate({ to: "/discounts", search: initialDiscountsSearch });
-				}}
-			/>
-		</DetailPage>
+					<DiscountDeleteDialog
+						discount={discount}
+						open={removing}
+						onOpenChange={setRemoving}
+						onDeleted={() => {
+							setDeleted(true);
+							void navigate({
+								to: "/discounts",
+								search: initialDiscountsSearch,
+							});
+						}}
+					/>
+				</>
+			}
+		/>
 	);
 };

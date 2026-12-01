@@ -11,7 +11,7 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { KeyFacts } from "../../components/detail-layout";
+import { KeyFacts, RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -20,7 +20,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
@@ -46,9 +46,10 @@ const SECTION = "x402 payments";
 
 const TABLE = "x402_payments";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 8 }],
+	main: [{ kind: "json", title: "Raw data" }],
+};
 
 const X402RefundSheets = ({
 	payment,
@@ -188,142 +189,156 @@ export const X402PaymentDetailPage = (): ReactElement => {
 	const databaseItem = openInDatabaseMenuItem({ table: TABLE, id });
 
 	return (
-		<DetailPage title={amount} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="x402 payment"
-				title={amount}
-				kind="money"
-				status={
-					<StatusBadge tone={X402_PAYMENT_STATUS_TONES[payment.status]}>
-						{X402_PAYMENT_STATUS_LABELS[payment.status]}
-					</StatusBadge>
-				}
-				meta={[
-					<DetailStamp key="resource">
-						<span translate="no">
-							{payment.method} {payment.resourceUrl}
-						</span>
-					</DetailStamp>,
-					<DetailStamp key="payer">
-						<span translate="no">{payment.payer}</span>
-					</DetailStamp>,
-				]}
-				createdAt={payment.createdAt}
-				id={payment.id}
-				idSubject="x402 payment ID"
-				actions={
-					settleable && readOnly === null ? (
-						<RefundableActions
-							payment={payment}
-							keep={keep}
-							onRefund={() => setRefunding(true)}
-							databaseItem={databaseItem}
-						/>
-					) : (
-						<DetailActions
-							menuLabel="More x402 payment actions"
-							primary={undelivered ? keep : undefined}
-							menu={[...(undelivered ? [refund] : []), databaseItem]}
-						/>
-					)
-				}
-			/>
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Resource",
-						mono: true,
-						value: `${payment.method} ${payment.resourceUrl}`,
-					},
-					{ label: "Payer", mono: true, value: payment.payer },
-					{ label: "Network", value: payment.networkName },
-					{
-						label: "Transaction",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							payment.transaction === null ? null : payment.transactionUrl ===
-							  null ? (
-								payment.transaction
-							) : (
-								<a
-									className="domain-field__link"
-									href={payment.transactionUrl}
-									target="_blank"
-									rel="noreferrer"
-								>
-									{payment.transaction}
-								</a>
-							),
-					},
-					{
-						label: "Payment intent",
-						mono: true,
-						value: (
-							<Link
-								className="domain-field__link"
-								to="/payment-intents/$id"
-								params={{ id: payment.paymentIntentId }}
-							>
-								{payment.paymentIntentId}
-							</Link>
-						),
-					},
-					{
-						label: "Agent identity",
-						mono: true,
-						hideWhenNull: true,
-						value: payment.agentIdentityId,
-					},
-					{
-						label: "Customer",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							payment.customerId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/customers/$id"
-									params={{ id: payment.customerId }}
-								>
-									{payment.customerId}
-								</Link>
-							),
-					},
-					{
-						label: "Delivered",
-						hideWhenNull: true,
-						value:
-							payment.deliveredAt === null
-								? null
-								: formatDateTime(payment.deliveredAt),
-					},
-					{
-						label: "Kept",
-						hideWhenNull: true,
-						value:
-							payment.keptAt === null ? null : formatDateTime(payment.keptAt),
-					},
-				]}
-			/>
-
-			{settleable && readOnly === null ? (
+		<DetailPage
+			title={amount}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="x402 payment"
+					title={amount}
+					kind="money"
+					status={
+						<StatusBadge tone={X402_PAYMENT_STATUS_TONES[payment.status]}>
+							{X402_PAYMENT_STATUS_LABELS[payment.status]}
+						</StatusBadge>
+					}
+					meta={[
+						<DetailStamp key="resource">
+							<span translate="no">
+								{payment.method} {payment.resourceUrl}
+							</span>
+						</DetailStamp>,
+						<DetailStamp key="payer">
+							<span translate="no">{payment.payer}</span>
+						</DetailStamp>,
+					]}
+					createdAt={payment.createdAt}
+					id={payment.id}
+					idSubject="x402 payment ID"
+					actions={
+						settleable && readOnly === null ? (
+							<RefundableActions
+								payment={payment}
+								keep={keep}
+								onRefund={() => setRefunding(true)}
+								databaseItem={databaseItem}
+							/>
+						) : (
+							<DetailActions
+								menuLabel="More x402 payment actions"
+								primary={undelivered ? keep : undefined}
+								menu={[...(undelivered ? [refund] : []), databaseItem]}
+							/>
+						)
+					}
+				/>
+			}
+			aside={
 				<>
-					<X402KeepSheet
-						payment={payment}
-						open={keeping}
-						onOpenChange={setKeeping}
-					/>
-					<X402RefundSheets
-						payment={payment}
-						open={refunding}
-						onOpenChange={setRefunding}
+					<KeyFacts
+						facts={[
+							{
+								label: "Resource",
+								mono: true,
+								value: `${payment.method} ${payment.resourceUrl}`,
+							},
+							{ label: "Payer", mono: true, value: payment.payer },
+							{ label: "Network", value: payment.networkName },
+							{
+								label: "Transaction",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									payment.transaction ===
+									null ? null : payment.transactionUrl === null ? (
+										payment.transaction
+									) : (
+										<a
+											className="domain-field__link"
+											href={payment.transactionUrl}
+											target="_blank"
+											rel="noreferrer"
+										>
+											{payment.transaction}
+										</a>
+									),
+							},
+							{
+								label: "Payment intent",
+								mono: true,
+								value: (
+									<Link
+										className="domain-field__link"
+										to="/payment-intents/$id"
+										params={{ id: payment.paymentIntentId }}
+									>
+										{payment.paymentIntentId}
+									</Link>
+								),
+							},
+							{
+								label: "Agent identity",
+								mono: true,
+								hideWhenNull: true,
+								value: payment.agentIdentityId,
+							},
+							{
+								label: "Customer",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									payment.customerId === null ? null : (
+										<Link
+											className="domain-field__link"
+											to="/customers/$id"
+											params={{ id: payment.customerId }}
+										>
+											{payment.customerId}
+										</Link>
+									),
+							},
+							{
+								label: "Delivered",
+								hideWhenNull: true,
+								value:
+									payment.deliveredAt === null
+										? null
+										: formatDateTime(payment.deliveredAt),
+							},
+							{
+								label: "Kept",
+								hideWhenNull: true,
+								value:
+									payment.keptAt === null
+										? null
+										: formatDateTime(payment.keptAt),
+							},
+						]}
 					/>
 				</>
-			) : null}
-		</DetailPage>
+			}
+			main={
+				<>
+					<RawDataCard table={TABLE} id={payment.id} record={payment} />
+
+					{settleable && readOnly === null ? (
+						<>
+							<X402KeepSheet
+								payment={payment}
+								open={keeping}
+								onOpenChange={setKeeping}
+							/>
+							<X402RefundSheets
+								payment={payment}
+								open={refunding}
+								onOpenChange={setRefunding}
+							/>
+						</>
+					) : null}
+				</>
+			}
+		/>
 	);
 };
