@@ -1199,90 +1199,137 @@ export const buildUsageRevenueReport = async (
 ): Promise<UsageRevenueReportResponse> => {
 	const range = resolveRange(query, nowSeconds);
 	const ops = getAdapterOperations(adapter);
-	const data: UsageRevenueReportResponse["data"] = [];
-	const names = new Map<string, string>();
-	for (const period of range.periods) {
-		const invoiceWhere: Where[] = [
-			{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
-			{
-				field: "finalized_at",
-				value: new Date(period.start * 1000),
-				operator: "gte",
-			},
-			{
-				field: "finalized_at",
-				value: new Date(period.end * 1000),
-				operator: "lt",
-			},
-		];
-		if (query.currency !== undefined) {
-			invoiceWhere.push({ field: "currency", value: query.currency });
+	const first = range.periods[0];
+	const last = range.periods.at(-1);
+	if (!first || !last) {
+		return {
+			object: "usage_revenue_report",
+			interval: range.interval,
+			start: range.start,
+			end: range.end,
+			data: [],
+		};
+	}
+	const invoiceWhere: Where[] = [
+		{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
+		{
+			field: "finalized_at",
+			value: new Date(first.start * 1000),
+			operator: "gte",
+		},
+		{
+			field: "finalized_at",
+			value: new Date(last.end * 1000),
+			operator: "lt",
+		},
+	];
+	if (query.currency !== undefined) {
+		invoiceWhere.push({ field: "currency", value: query.currency });
+	}
+	const invoices = await findBulk(ops, "invoices", invoiceWhere, [
+		"id",
+		"currency",
+		"finalized_at",
+	]);
+	const periodOf = (finalizedAt: Date) => {
+		const at = finalizedAt.getTime() / 1000;
+		let low = 0;
+		let high = range.periods.length - 1;
+		while (low < high) {
+			const middle = Math.ceil((low + high) / 2);
+			if ((range.periods[middle]?.start ?? Infinity) <= at) low = middle;
+			else high = middle - 1;
 		}
-		const invoices = await ops.findAll("invoices", invoiceWhere);
-		const invoicesByCurrency = new Map<string, string[]>();
-		for (const invoice of invoices) {
-			const currency = String(invoice.currency);
-			const list = invoicesByCurrency.get(currency) ?? [];
-			list.push(invoice.id);
-			invoicesByCurrency.set(currency, list);
+		return low;
+	};
+	const groupOf = new Map<string, { period: number; currency: string }>();
+	for (const invoice of invoices) {
+		if (!invoice.finalized_at) continue;
+		groupOf.set(invoice.id, {
+			period: periodOf(invoice.finalized_at),
+			currency: String(invoice.currency),
+		});
+	}
+	const totals = new Map<
+		string,
+		{
+			period: number;
+			currency: string;
+			meterId: string;
+			units: number;
+			amount: number;
 		}
-		const periodCurrencies = [...invoicesByCurrency.keys()].sort(
-			compareCurrency,
+	>();
+	const invoiceIds = [...groupOf.keys()];
+	for (let at = 0; at < invoiceIds.length; at += LINE_BATCH) {
+		const lines = await findBulk(
+			ops,
+			"invoice_line_items",
+			[
+				{
+					field: "invoice_id",
+					value: invoiceIds.slice(at, at + LINE_BATCH),
+					operator: "in",
+				},
+				{ field: "meter_id", value: null, operator: "ne" },
+			],
+			["invoice_id", "meter_id", "quantity", "amount"],
 		);
-		for (const currency of periodCurrencies) {
-			const currencyInvoices = invoicesByCurrency.get(currency) ?? [];
-			const units = new Map<string, number>();
-			const amounts = new Map<string, number>();
-			for (let at = 0; at < currencyInvoices.length; at += LINE_BATCH) {
-				const where: Where[] = [
-					{
-						field: "invoice_id",
-						value: currencyInvoices.slice(at, at + LINE_BATCH),
-						operator: "in",
-					},
-					{ field: "meter_id", value: null, operator: "ne" },
-				];
-				for (const [field, totals] of [
-					["quantity", units],
-					["amount", amounts],
-				] as const) {
-					for (const { key, sum } of await ops.sumBy(
-						"invoice_line_items",
-						"meter_id",
-						field,
-						where,
-					)) {
-						totals.set(
-							String(key),
-							(totals.get(String(key)) ?? 0) + Number(sum),
-						);
-					}
-				}
-			}
-			const meterIds = [...units.keys()].sort();
-			const unknownMeterIds = meterIds.filter((id) => !names.has(id));
-			if (unknownMeterIds.length > 0) {
-				for (const meter of await ops.findMany(
-					"meters",
-					[{ field: "id", value: unknownMeterIds, operator: "in" }],
-					{ limit: unknownMeterIds.length },
-				)) {
-					names.set(meter.id, meter.name);
-				}
-			}
-			for (const meterId of meterIds) {
-				data.push({
-					period_start: period.start,
-					period_end: period.end,
-					currency,
-					meter_id: addPrefix("meters", meterId),
-					meter_name: names.get(meterId) ?? null,
-					billed_units: units.get(meterId) ?? 0,
-					billed_amount: amounts.get(meterId) ?? 0,
-				});
-			}
+		for (const line of lines) {
+			const group = groupOf.get(line.invoice_id);
+			if (!group || line.meter_id === null) continue;
+			const key = `${group.period}:${group.currency}:${line.meter_id}`;
+			const total = totals.get(key) ?? {
+				...group,
+				meterId: line.meter_id,
+				units: 0,
+				amount: 0,
+			};
+			total.units += Number(line.quantity);
+			total.amount += Number(line.amount);
+			totals.set(key, total);
 		}
 	}
+	const meterIds = [
+		...new Set([...totals.values()].map((total) => total.meterId)),
+	];
+	const names = new Map(
+		(meterIds.length === 0
+			? []
+			: await ops.findMany(
+					"meters",
+					[{ field: "id", value: meterIds, operator: "in" }],
+					{ limit: meterIds.length },
+				)
+		).map((meter) => [meter.id, meter.name]),
+	);
+	const data: UsageRevenueReportResponse["data"] = [...totals.values()]
+		.sort(
+			(left, right) =>
+				left.period - right.period ||
+				compareCurrency(left.currency, right.currency) ||
+				(left.meterId < right.meterId
+					? -1
+					: left.meterId > right.meterId
+						? 1
+						: 0),
+		)
+		.flatMap((total) => {
+			const period = range.periods[total.period];
+			return period
+				? [
+						{
+							period_start: period.start,
+							period_end: period.end,
+							currency: total.currency,
+							meter_id: addPrefix("meters", total.meterId),
+							meter_name: names.get(total.meterId) ?? null,
+							billed_units: total.units,
+							billed_amount: total.amount,
+						},
+					]
+				: [];
+		});
 	return {
 		object: "usage_revenue_report",
 		interval: range.interval,
