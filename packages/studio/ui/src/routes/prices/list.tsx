@@ -40,7 +40,6 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { moneyTitle, shortId } from "../../lib/domain-format";
@@ -237,11 +236,7 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceCatalogRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (price) => (
-			<StatusCell>
-				<PriceStatusBadge price={price} />
-			</StatusCell>
-		),
+		cell: (price) => <PriceStatusBadge price={price} />,
 	},
 	{
 		id: "interval",

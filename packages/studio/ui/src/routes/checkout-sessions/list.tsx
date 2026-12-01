@@ -34,7 +34,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -45,7 +45,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useCheckoutSessionList } from "../../lib/queries";
+import { useCheckoutSessionList, useListTotal } from "../../lib/queries";
 import { useNow } from "../../lib/use-now";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -117,11 +117,7 @@ const sessionColumns = (
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (session) => (
-			<StatusCell>
-				<CheckoutSessionStatusBadge status={session.status} />
-			</StatusCell>
-		),
+		cell: (session) => <CheckoutSessionStatusBadge status={session.status} />,
 	},
 	{
 		id: "customer",
@@ -316,6 +312,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("checkout sessions", filters);
+	const total = useListTotal(client, "checkout_sessions", filtered === null);
 	const clearFilters = (): void => {
 		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
@@ -459,6 +456,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Checkout sessions"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

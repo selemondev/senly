@@ -4,7 +4,7 @@ import type {
 	DiscountListRow,
 	DiscountState,
 } from "../../../../src/lanes/domain/contract";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { formatListDate, formatMoneyCompact } from "../../lib/domain-format";
 import { DISCOUNT_STATES } from "./detail";
 import { discountValueLabel, durationLabel } from "./write-form";
@@ -39,14 +39,12 @@ export const DiscountStatusCell = ({
 }: {
 	discount: DiscountListRow;
 }): ReactElement => (
-	<StatusCell>
-		<StatusBadge
-			tone={DISCOUNT_STATES[discount.state].tone}
-			title={discountStateReason(discount, discount.state)}
-		>
-			{DISCOUNT_STATES[discount.state].label}
-		</StatusBadge>
-	</StatusCell>
+	<StatusBadge
+		tone={DISCOUNT_STATES[discount.state].tone}
+		title={discountStateReason(discount, discount.state)}
+	>
+		{DISCOUNT_STATES[discount.state].label}
+	</StatusBadge>
 );
 
 export const termsText = (

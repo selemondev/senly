@@ -279,6 +279,31 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 		expect(overview.generatedAt).toBe(now.toISOString());
 	});
 
+	it("counts one list's unfiltered rows, excluding deleted rows", async () => {
+		const totalOf = async (resource: string) => {
+			const count = routeFor(
+				routes,
+				`${DOMAIN_LANE_BASE}/counts`,
+				`resource=${resource}`,
+			);
+			return count.route.handle(count.url);
+		};
+
+		expect(await totalOf("invoices")).toEqual({
+			status: 200,
+			body: { resource: "invoices", total: 3 },
+		});
+		expect(await totalOf("promotion_codes")).toEqual({
+			status: 200,
+			body: { resource: "promotion_codes", total: 2 },
+		});
+		expect(await totalOf("webhook_endpoints")).toEqual({
+			status: 200,
+			body: { resource: "webhook_endpoints", total: 1 },
+		});
+		expect((await totalOf("customers")).status).toBe(400);
+	});
+
 	it("lists customers newest first, honouring the page size", async () => {
 		const page = await lane.listCustomers(
 			customerListQuerySchema.parse({ limit: 2 }),
@@ -1014,6 +1039,7 @@ describe("domain lane writes without an instance", () => {
 				.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
+			`GET ${DOMAIN_LANE_BASE}/counts counts.read`,
 			`GET ${DOMAIN_LANE_BASE}/provider_report provider_report.get`,
 			`GET ${DOMAIN_LANE_BASE}/reports/mrr reports.mrr`,
 			`GET ${DOMAIN_LANE_BASE}/reports/revenue reports.revenue`,

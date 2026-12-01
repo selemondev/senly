@@ -16,7 +16,7 @@ import { RelatedCard } from "../../components/related-cards";
 import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import type { RelatedColumn } from "../../components/related-columns";
 import { RelatedPagedTable } from "../../components/related-table";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import type { DomainClient } from "../../lib/domain-client";
 import { shortId } from "../../lib/domain-format";
@@ -329,11 +329,7 @@ const GRANT_COLUMNS: ReadonlyArray<
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (grant) => (
-			<StatusCell>
-				<BenefitGrantStatusBadge status={grant.status} />
-			</StatusCell>
-		),
+		cell: (grant) => <BenefitGrantStatusBadge status={grant.status} />,
 	},
 	{
 		id: "delivery",
@@ -344,9 +340,7 @@ const GRANT_COLUMNS: ReadonlyArray<
 			grant.fulfillmentStatus === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell>
-					<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
-				</StatusCell>
+				<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
 			),
 	},
 	{

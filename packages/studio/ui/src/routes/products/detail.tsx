@@ -23,7 +23,7 @@ import type {
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
-import { CountCell } from "../../components/cells";
+import { CountCell, EmptyCell } from "../../components/cells";
 import {
 	DetailActions,
 	runMenuMutation,
@@ -53,7 +53,7 @@ import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import type { RelatedColumn } from "../../components/related-columns";
 import { RelatedPagedTable } from "../../components/related-table";
 import { SheetError } from "../../components/sheet-error";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { useWriteDialog } from "../../components/use-write-dialog";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -414,14 +414,19 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (price) => (
-			<StatusCell>
-				<PriceStatusBadge price={price} />
-				{price.isDefault ? (
-					<StatusBadge tone="neutral">Default</StatusBadge>
-				) : null}
-			</StatusCell>
-		),
+		cell: (price) => <PriceStatusBadge price={price} />,
+	},
+	{
+		id: "default",
+		header: "Default",
+		kind: "status",
+		priority: 2,
+		cell: (price) =>
+			price.isDefault ? (
+				<StatusBadge tone="neutral">Default</StatusBadge>
+			) : (
+				<EmptyCell />
+			),
 	},
 	{
 		id: "created",

@@ -6,7 +6,6 @@ import { EmptyCell, TextCell } from "../../components/cells";
 import type { DomainColumn } from "../../components/domain-columns";
 import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import type { RelatedColumn } from "../../components/related-columns";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { formatListDate, shortId } from "../../lib/domain-format";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
@@ -43,17 +42,19 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (row) => (
-			<StatusCell
-				note={
-					cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null
-						? `cancels ${formatListDate(row.currentPeriodEnd)}`
-						: null
-				}
-			>
-				<SubscriptionStatusBadge status={row.status} />
-			</StatusCell>
-		),
+		cell: (row) => <SubscriptionStatusBadge status={row.status} />,
+	},
+	{
+		id: "cancels",
+		header: "Cancels",
+		kind: "date",
+		priority: 3,
+		cell: (row) =>
+			cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null ? (
+				formatListDate(row.currentPeriodEnd)
+			) : (
+				<EmptyCell />
+			),
 	},
 	{
 		id: "product",

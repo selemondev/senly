@@ -20,7 +20,7 @@ import type { ReactElement } from "react";
 
 import { payoutStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
-import { IdCell, MoneyCell, TextCell } from "../../components/cells";
+import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
 import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
@@ -34,7 +34,7 @@ import {
 	FailureReasonCell,
 	PayoutCallbackCell,
 } from "../../components/payment-record-cells";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -44,7 +44,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { usePayoutList } from "../../lib/queries";
+import { useListTotal, usePayoutList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -93,14 +93,22 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (payout) => (
-			<StatusCell
-				note={payout.needsReconciliation ? "Needs reconciliation" : undefined}
-			>
-				<StatusBadge tone={PAYOUT_STATUS_TONES[payout.status]}>
-					{PAYOUT_STATUS_LABELS[payout.status]}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge tone={PAYOUT_STATUS_TONES[payout.status]}>
+				{PAYOUT_STATUS_LABELS[payout.status]}
+			</StatusBadge>
 		),
+	},
+	{
+		id: "reconciliation",
+		header: "Reconciliation",
+		kind: "status",
+		priority: 2,
+		cell: (payout) =>
+			payout.needsReconciliation ? (
+				<StatusBadge tone="warning">Needs review</StatusBadge>
+			) : (
+				<EmptyCell />
+			),
 	},
 	{
 		id: "failureReason",
@@ -236,6 +244,7 @@ export const PayoutsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payouts", filters);
+	const total = useListTotal(client, "payouts", filtered === null);
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({ status: undefined, customer: undefined, ...firstPage });
@@ -411,6 +420,7 @@ export const PayoutsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Payouts"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
