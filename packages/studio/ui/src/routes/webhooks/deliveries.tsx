@@ -36,6 +36,7 @@ import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
 	useDeliveryList,
 	useEventTail,
+	useListTotal,
 	useWebhookEndpointList,
 } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
@@ -138,6 +139,7 @@ export const WebhookDeliveries = ({
 			: [{ kind: "value" as const, label: "time", value: "last 24 hours" }]),
 	];
 	const filtered = emptyFilterCopy("deliveries", filters);
+	const total = useListTotal(client, "webhook_deliveries", filtered === null);
 	const clearFilters = (): void =>
 		setSearch({
 			status: undefined,
@@ -333,6 +335,7 @@ export const WebhookDeliveries = ({
 						pager={pager}
 						limit={search.limit}
 						noun="Deliveries"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

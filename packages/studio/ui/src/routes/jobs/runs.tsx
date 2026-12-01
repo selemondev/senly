@@ -27,6 +27,7 @@ import {
 } from "@senly/ui/table";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { RefreshCw, Search, X } from "lucide-react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
@@ -105,6 +106,8 @@ const ALL_QUEUES = "All queues";
 const ALL_STATES = "All states";
 
 const PAGE = 50;
+const ROW_HEIGHT = 36;
+const OVERSCAN = 10;
 
 type FilterChip = {
 	key: string;
@@ -144,29 +147,35 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 	},
 	{
 		id: "job",
-		header: "Job type",
+		header: "Job",
 		kind: "text",
 		priority: 1,
 		required: true,
 		cell: (run) => (
-			<div className="job-runs__job">
-				<Link
-					to="/jobs/runs/$queue/$id"
-					params={{ queue: run.queue, id: run.id }}
-					state={{ from: "list" }}
-					className="domain-rows__link"
-					title={run.name}
-					translate="no"
-				>
-					{run.name}
-				</Link>
-				{run.type === null ? null : (
-					<span className="job-runs__type" title={run.type} translate="no">
-						{run.type}
-					</span>
-				)}
-			</div>
+			<Link
+				to="/jobs/runs/$queue/$id"
+				params={{ queue: run.queue, id: run.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link job-runs__name"
+				title={run.name}
+				translate="no"
+			>
+				{run.name}
+			</Link>
 		),
+	},
+	{
+		id: "type",
+		header: "Type",
+		kind: "text",
+		priority: 2,
+		title: (run) => run.type ?? undefined,
+		cell: (run) =>
+			run.type === null ? (
+				<EmptyCell />
+			) : (
+				<span translate="no">{run.type}</span>
+			),
 	},
 	{
 		id: "state",
@@ -290,6 +299,23 @@ const RunsTable = ({
 	onToggleAll: (on: boolean) => void;
 }): ReactElement => {
 	const picked = rows.filter((run) => selected.has(runKey(run))).length;
+	const virtualizer = useVirtualizer({
+		count: pending ? 0 : rows.length,
+		getScrollElement: () =>
+			rowsRef.current?.querySelector<HTMLElement>(".senly-table__container") ??
+			null,
+		estimateSize: () => ROW_HEIGHT,
+		overscan: OVERSCAN,
+		getItemKey: (index) => {
+			const run = rows[index];
+			return run === undefined ? index : runKey(run);
+		},
+	});
+	const windowRows = virtualizer.getVirtualItems();
+	const before = windowRows[0]?.start ?? 0;
+	const after =
+		virtualizer.getTotalSize() - (windowRows[windowRows.length - 1]?.end ?? 0);
+	const span = columns.length + 1;
 	if (!pending && rows.length === 0) {
 		return (
 			<div
@@ -313,9 +339,10 @@ const RunsTable = ({
 				className="domain-rows__table job-runs__table"
 				density="compact"
 				aria-label="Job runs"
+				aria-rowcount={pending ? undefined : rows.length + 1}
 			>
 				<TableHeader>
-					<TableRow>
+					<TableRow aria-rowindex={pending ? undefined : 1}>
 						<TableHead className="job-runs__select">
 							<Checkbox
 								checked={rows.length > 0 && picked === rows.length}
@@ -365,36 +392,63 @@ const RunsTable = ({
 									))}
 								</TableRow>
 							))
-						: rows.map((run) => {
-								const on = selected.has(runKey(run));
-								return (
-									<TableRow
-										key={runKey(run)}
-										className="domain-rows__row"
-										data-selected={on}
-										onClick={followRowLink}
+						: [
+								before > 0 ? (
+									<tr
+										key="before"
+										aria-hidden="true"
+										className="job-runs__spacer"
 									>
-										<TableCell className="job-runs__select">
-											<Checkbox
-												checked={on}
-												disabled={busy}
-												aria-label={`Select ${run.name} #${run.id}`}
-												onCheckedChange={(next: boolean) => onToggle(run, next)}
-											/>
-										</TableCell>
-										{columns.map((column) => (
-											<TableCell
-												key={column.id}
-												className={cellClassName(column)}
-												data-priority={column.priority}
-												title={column.title?.(run)}
-											>
-												{column.cell(run)}
+										<td colSpan={span} style={{ height: before }} />
+									</tr>
+								) : null,
+								...windowRows.map((item) => {
+									const run = rows[item.index];
+									if (run === undefined) return null;
+									const on = selected.has(runKey(run));
+									return (
+										<TableRow
+											key={item.key}
+											ref={virtualizer.measureElement}
+											data-index={item.index}
+											aria-rowindex={item.index + 2}
+											className="domain-rows__row"
+											data-selected={on}
+											onClick={followRowLink}
+										>
+											<TableCell className="job-runs__select">
+												<Checkbox
+													checked={on}
+													disabled={busy}
+													aria-label={`Select ${run.name} #${run.id}`}
+													onCheckedChange={(next: boolean) =>
+														onToggle(run, next)
+													}
+												/>
 											</TableCell>
-										))}
-									</TableRow>
-								);
-							})}
+											{columns.map((column) => (
+												<TableCell
+													key={column.id}
+													className={cellClassName(column)}
+													data-priority={column.priority}
+													title={column.title?.(run)}
+												>
+													{column.cell(run)}
+												</TableCell>
+											))}
+										</TableRow>
+									);
+								}),
+								after > 0 ? (
+									<tr
+										key="after"
+										aria-hidden="true"
+										className="job-runs__spacer"
+									>
+										<td colSpan={span} style={{ height: after }} />
+									</tr>
+								) : null,
+							]}
 				</TableBody>
 			</Table>
 		</div>

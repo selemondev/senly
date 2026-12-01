@@ -1617,12 +1617,13 @@
 }
 
 .domain-id {
-	max-width: 100%;
+	max-width: calc(100% + 16px);
 	margin-inline: -8px;
 }
 
 @container (width < 40rem) {
 	.domain-id {
+		max-width: calc(100% + 12px);
 		margin-inline: -6px;
 	}
 }
@@ -1811,24 +1812,6 @@
 
 .domain-line[data-kind="datetime"] {
 	width: 104px;
-}
-
-.domain-status-cell {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	white-space: nowrap;
-}
-
-.domain-status-cell > .domain-note {
-	margin-left: 0;
-}
-
-@container (width < 56rem) {
-	.domain-rows .domain-status-cell {
-		flex-wrap: wrap;
-		row-gap: 2px;
-	}
 }
 
 .domain-row-link--lead {

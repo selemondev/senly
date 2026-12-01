@@ -18,17 +18,17 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatListDate, shortId } from "../../lib/domain-format";
+import { shortId } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useSubscriptionList } from "../../lib/queries";
+import { useListTotal, useSubscriptionList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -91,17 +91,19 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (row) => (
-			<StatusCell
-				note={
-					cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null
-						? `cancels ${formatListDate(row.currentPeriodEnd)}`
-						: null
-				}
-			>
-				<SubscriptionStatusBadge status={row.status} />
-			</StatusCell>
-		),
+		cell: (row) => <SubscriptionStatusBadge status={row.status} />,
+	},
+	{
+		id: "cancels",
+		header: "Cancels",
+		kind: "date",
+		priority: 3,
+		cell: (row) =>
+			cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null ? (
+				<TimeCell iso={row.currentPeriodEnd} format="date" />
+			) : (
+				<EmptyCell />
+			),
 	},
 	{
 		id: "product",
@@ -154,11 +156,16 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
 			return next === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell note={next.amount}>
-					<TimeCell iso={next.at} format="date" />
-				</StatusCell>
+				<TimeCell iso={next.at} format="date" />
 			);
 		},
+	},
+	{
+		id: "nextAmount",
+		header: "Next amount",
+		kind: "money",
+		priority: 3,
+		cell: (row) => nextBill(row)?.amount ?? <EmptyCell />,
 	},
 	{
 		id: "latestInvoice",
@@ -169,22 +176,28 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
 			row.latestInvoice === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell
-					note={
-						<LinkedRecordCell
-							link={{
-								to: "/invoices/$id",
-								params: { id: row.latestInvoice.id },
-							}}
-							id={row.latestInvoice.id}
-							label={row.latestInvoice.number ?? "Draft"}
-						/>
-					}
-				>
-					<StatusBadge tone={INVOICE_STATUSES[row.latestInvoice.status].tone}>
-						{INVOICE_STATUSES[row.latestInvoice.status].label}
-					</StatusBadge>
-				</StatusCell>
+				<StatusBadge tone={INVOICE_STATUSES[row.latestInvoice.status].tone}>
+					{INVOICE_STATUSES[row.latestInvoice.status].label}
+				</StatusBadge>
+			),
+	},
+	{
+		id: "latestInvoiceNumber",
+		header: "Invoice",
+		kind: "id",
+		priority: 3,
+		cell: (row) =>
+			row.latestInvoice === null ? (
+				<EmptyCell />
+			) : (
+				<LinkedRecordCell
+					link={{
+						to: "/invoices/$id",
+						params: { id: row.latestInvoice.id },
+					}}
+					id={row.latestInvoice.id}
+					label={row.latestInvoice.number ?? "Draft"}
+				/>
 			),
 	},
 	{
@@ -239,6 +252,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 			: [{ kind: "value" as const, label: "customer", value: customerLabel }]),
 	];
 	const filtered = emptyFilterCopy("subscriptions", filters);
+	const total = useListTotal(client, "subscriptions", filtered === null);
 	const clearFilters = (): void => {
 		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
@@ -358,6 +372,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Subscriptions"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

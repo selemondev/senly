@@ -17,6 +17,7 @@ import {
 	decodeDiscountListQuery,
 	decodeEventListQuery,
 	decodeMeterListQuery,
+	decodeListTotalQuery,
 	decodeMeterUsageQuery,
 	decodePaymentIntentListQuery,
 	decodePaymentLinkListQuery,
@@ -37,6 +38,7 @@ import {
 	deliveryListQuerySchema,
 	DOMAIN_LANE_BASE,
 	eventListQuerySchema,
+	listTotalQuerySchema,
 	meterListQuerySchema,
 	meterUsageQuerySchema,
 	paymentIntentListQuerySchema,
@@ -112,6 +114,8 @@ import type {
 	InvoiceList,
 	InvoiceListQueryInput,
 	InvoiceSummary,
+	ListTotal,
+	ListTotalQuery,
 	MeterDetail,
 	MeterList,
 	MeterListQueryInput,
@@ -202,6 +206,7 @@ import {
 	readCheckoutSessionDetail,
 	readCheckoutSessions,
 	readCheckoutSessionSummary,
+	readListTotal,
 	readCounters,
 	readCreditNoteDetail,
 	readCreditNotes,
@@ -384,6 +389,7 @@ export {
 
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
+	readListTotal(query: ListTotalQuery): Promise<ListTotal>;
 	getProviderReport(): Promise<ProvidersReportView>;
 	listX402Payments(query: X402PaymentListQueryInput): Promise<X402PaymentList>;
 	getX402Payment(paymentId: string): Promise<X402PaymentDetail>;
@@ -724,6 +730,15 @@ export const createDomainLane = (input: {
 				counters: await run((ctx) => readCounters(ctx, at)),
 				generatedAt: at.toISOString(),
 			};
+		},
+		readListTotal: (query) => {
+			const parsed = listTotalQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the count query could not be parsed."),
+				);
+			}
+			return run((ctx) => readListTotal(ctx, parsed.data.resource));
 		},
 		getProviderReport: () => run(async (ctx) => readProviderReport(ctx)),
 		listX402Payments: async (query) => {
@@ -1378,6 +1393,7 @@ const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
 const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
+const COUNTS_PATH = `${DOMAIN_LANE_BASE}/counts`;
 const REPORTS_MRR_PATH = `${DOMAIN_LANE_BASE}/reports/mrr`;
 const REPORTS_REVENUE_PATH = `${DOMAIN_LANE_BASE}/reports/revenue`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
@@ -1561,6 +1577,18 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "overview.read",
 		path: `${DOMAIN_LANE_BASE}/overview`,
 		handle: () => answer(() => lane.overview()),
+	},
+	{
+		method: "GET",
+		op: "counts.read",
+		path: COUNTS_PATH,
+		handle: (url) =>
+			listing(
+				decodeListTotalQuery,
+				url,
+				"the count query could not be parsed.",
+				(query) => lane.readListTotal(query),
+			),
 	},
 	{
 		method: "GET",
