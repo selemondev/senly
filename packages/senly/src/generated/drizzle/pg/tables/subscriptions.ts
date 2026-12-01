@@ -201,6 +201,10 @@ export const subscriptionSchema: any = pgTable(
 		),
 		index("subscriptions_resumes_at_idx").on(table.resumesAt, table.status),
 		index("subscriptions_status_idx").on(table.status),
+		index("subscriptions_discount_status_idx").on(
+			table.discountId,
+			table.status,
+		),
 		index("subscriptions_period_end_idx").on(
 			table.currentPeriodEnd,
 			table.status,
