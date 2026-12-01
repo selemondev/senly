@@ -102,7 +102,6 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentKeepInput,
 	X402PaymentList,
@@ -488,11 +487,6 @@ export const studioQueryKeys = {
 			clientId,
 			"x402Payment",
 			id,
-		],
-		x402Facilitator: (clientId: string): unknown[] => [
-			"domain",
-			clientId,
-			"x402-facilitator",
 		],
 		payoutBalance: (clientId: string): unknown[] => [
 			"domain",
@@ -1939,16 +1933,6 @@ export const useKeepX402Payment = (
 		(input: X402PaymentKeepInput) => client.keepX402Payment(id, input),
 		isStaleX402Keep,
 	);
-
-export const useX402Facilitator = (
-	client: DomainClient,
-): UseQueryResult<X402FacilitatorView, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.x402Facilitator(client.id),
-		queryFn: ({ signal }) => client.getX402Facilitator(signal),
-		staleTime: 30_000,
-		retry: retryTransportOnly,
-	});
 
 export const useProcessPayout = (
 	client: DomainClient,
