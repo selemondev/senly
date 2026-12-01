@@ -533,13 +533,10 @@ export const ReceiptDetailPage = (): ReactElement => {
 					{
 						label: "Callback",
 						hideWhenNull: true,
-						value:
-							callbackId === null ? null : (
-								<RecordLink
-									link={{ to: "/callbacks/$id", params: { id: callbackId } }}
-									id={callbackId}
-								/>
-							),
+						value: callbackId,
+						title: callbackId ?? undefined,
+						mono: true,
+						truncate: true,
 					},
 				]}
 			/>

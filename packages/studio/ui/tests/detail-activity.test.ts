@@ -108,7 +108,7 @@ describe("adapters", () => {
 		});
 	});
 
-	it("maps a delivery and a callback to linked rows", () => {
+	it("maps a delivery to a linked row and a callback to an unlinked row", () => {
 		const status = { label: "Failed", tone: "negative" as const };
 		expect(
 			deliveryActivityRow(
@@ -143,7 +143,7 @@ describe("adapters", () => {
 		).toMatchObject({
 			kind: "callback",
 			detail: "Provider code 1032",
-			link: { to: "/callbacks/$id" },
+			link: null,
 		});
 	});
 });

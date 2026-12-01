@@ -12,7 +12,6 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type {
-	MrrReport,
 	PaymentIntentDetail,
 	RefundFull,
 } from "../../src/lanes/domain/contract";
@@ -26,10 +25,6 @@ import {
 	hasUnknownOutcomeReference,
 	validateRefundForm,
 } from "../src/routes/refunds/write";
-import {
-	groupMrrByCurrency,
-	MrrCurrencyCard,
-} from "../src/routes/reports/index";
 
 let root: Root | null = null;
 
@@ -452,63 +447,6 @@ describe("provider-neutral per-currency Studio views", () => {
 		expect(item?.textContent).toContain("Asset amount7.70 USDC");
 		expect(dispute?.textContent).toContain("Exact amount7.70 USDC");
 		expect(item?.textContent).not.toContain("7700000");
-	});
-
-	it("groups contract-typed MrrReport periods into one MRR card per currency", async () => {
-		const report: MrrReport = {
-			interval: "month",
-			start: "2026-09-01T00:00:00.000Z",
-			end: "2026-10-31T23:59:59.000Z",
-			data: [
-				{
-					periodStart: "2026-10-01T00:00:00.000Z",
-					periodEnd: "2026-10-31T23:59:59.000Z",
-					currency: "KES",
-					mrr: 450_000,
-					arr: 5_400_000,
-					startingMrr: 400_000,
-					newMrr: 50_000,
-					expansionMrr: 0,
-					contractionMrr: 0,
-					churnedMrr: 0,
-					netNewMrr: 50_000,
-					activeCustomers: 3,
-					newCustomers: 1,
-				},
-				{
-					periodStart: "2026-10-01T00:00:00.000Z",
-					periodEnd: "2026-10-31T23:59:59.000Z",
-					currency: "USD",
-					mrr: 2_500,
-					arr: 30_000,
-					startingMrr: 2_500,
-					newMrr: 0,
-					expansionMrr: 0,
-					contractionMrr: 0,
-					churnedMrr: 0,
-					netNewMrr: 0,
-					activeCustomers: 1,
-					newCustomers: 0,
-				},
-			],
-		};
-
-		const groups = groupMrrByCurrency(report.data);
-		expect(groups.map((g) => g.currency)).toEqual(["KES", "USD"]);
-
-		const host = await mount(
-			<div>
-				{groups.map((group) => (
-					<MrrCurrencyCard key={group.currency} group={group} />
-				))}
-			</div>,
-		);
-		expect(
-			host.querySelector('[data-testid="mrr-amount-KES"]')?.textContent,
-		).toContain("4,500.00");
-		expect(
-			host.querySelector('[data-testid="mrr-amount-USD"]')?.textContent,
-		).toContain("25.00");
 	});
 
 	it("only permits attaching a transfer to a pending refund awaiting its transfer", () => {

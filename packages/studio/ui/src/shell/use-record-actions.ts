@@ -18,7 +18,6 @@ export const RECORD_GROUP = "Provider records";
 
 const HIT_LABELS: Record<CorrelationHitType, string> = {
 	payment_intent: "Payment intent",
-	callback: "Callback",
 	transaction: "Transaction",
 	receipt: "Receipt",
 	payout: "Payout",
@@ -74,9 +73,6 @@ export const useRecordActions = (
 			switch (hit.type) {
 				case "payment_intent":
 					void navigate({ to: "/payment-intents/$id", params: { id: hit.id } });
-					return;
-				case "callback":
-					void navigate({ to: "/callbacks/$id", params: { id: hit.id } });
 					return;
 				case "transaction":
 					void navigate({ to: "/transactions/$id", params: { id: hit.id } });
