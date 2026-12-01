@@ -292,15 +292,7 @@ export const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		kind: "id",
 		priority: 3,
 		hiddenByDefault: true,
-		cell: (receipt) => (
-			<LinkedRecordCell
-				link={{
-					to: "/callbacks/$id",
-					params: { id: receipt.callbackId ?? "" },
-				}}
-				id={receipt.callbackId}
-			/>
-		),
+		cell: (receipt) => <IdCell value={receipt.callbackId} subject="Callback" />,
 	},
 	{
 		id: "paymentLine",

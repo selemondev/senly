@@ -26,7 +26,6 @@ import {
 	decodeX402PaymentListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
-	decodeProviderCallbackListQuery,
 	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
@@ -50,7 +49,6 @@ import {
 	priceListQuerySchema,
 	priceUpdateInputSchema,
 	productListQuerySchema,
-	providerCallbackListQuerySchema,
 	correlationSearchQuerySchema,
 	receiptListQuerySchema,
 	refundAttachTransactionInputSchema,
@@ -146,9 +144,6 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
-	ProviderCallbackDetail,
-	ProviderCallbackList,
-	ProviderCallbackListQueryInput,
 	ProvidersReportView,
 	CorrelationSearch,
 	CorrelationSearchQuery,
@@ -228,9 +223,7 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
-	readProviderCallbackDetail,
 	readCorrelationSearch,
-	readProviderCallbacks,
 	readProviderReport,
 	readReceiptDetail,
 	readRefundDetail,
@@ -420,10 +413,6 @@ export type DomainLane = {
 		refundId: string,
 		input: RefundAttachTransactionInput,
 	): Promise<RefundDetail>;
-	listProviderCallbacks(
-		query: ProviderCallbackListQueryInput,
-	): Promise<ProviderCallbackList>;
-	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
 	searchCorrelation(query: CorrelationSearchQuery): Promise<CorrelationSearch>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	resolveReceipt(
@@ -867,17 +856,6 @@ export const createDomainLane = (input: {
 			attachRefundTransaction(callables(), refundId, payload, (id) =>
 				run((ctx) => readRefundDetail(ctx, id)),
 			),
-		listProviderCallbacks: (query) => {
-			const parsed = providerCallbackListQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(parsed.error, "the callback query could not be parsed."),
-				);
-			}
-			return run((ctx) => readProviderCallbacks(ctx, parsed.data));
-		},
-		getProviderCallback: (callbackId) =>
-			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
 		searchCorrelation: (query) => {
 			const parsed = correlationSearchQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1366,8 +1344,6 @@ const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
 const REFUND_CANCEL_PATH = `${REFUND_DETAIL_PATH}/cancel`;
 const REFUND_ATTACH_PATH = `${REFUND_DETAIL_PATH}/attach`;
-const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
-const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
 const SEARCH_PATH = `${DOMAIN_LANE_BASE}/search`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const RECEIPT_RESOLVE_PATH = `${RECEIPT_DETAIL_PATH}/resolve`;
@@ -1857,27 +1833,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"reassign_credit",
 			);
 		},
-	},
-	{
-		method: "GET",
-		op: "provider_callbacks.list",
-		path: CALLBACKS_PATH,
-		handle: (url) =>
-			listing(
-				decodeProviderCallbackListQuery,
-				url,
-				"the callback query could not be parsed.",
-				(query) => lane.listProviderCallbacks(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "provider_callbacks.get",
-		path: CALLBACK_DETAIL_PATH,
-		handle: (url) =>
-			byId(CALLBACKS_PATH, url, "callback", (id) =>
-				lane.getProviderCallback(id),
-			),
 	},
 	{
 		method: "GET",
