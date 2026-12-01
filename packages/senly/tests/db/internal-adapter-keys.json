@@ -57,6 +57,7 @@
   "createIdempotencyRecord",
   "createInvoice",
   "createInvoiceItem",
+  "createInvoiceItems",
   "createLicenseKey",
   "createLicenseKeyActivation",
   "createMeter",
