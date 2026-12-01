@@ -377,11 +377,16 @@ const monthlyForInvoices = async (
 	ops: AdapterOperations,
 	invoiceIds: readonly string[],
 	prices: Map<string, RecurringPrice | null>,
-): Promise<Map<string, number>> =>
-	(await ops.count("invoice_line_items")) <=
-	LINE_SCAN_FACTOR * invoiceIds.length
+): Promise<Map<string, number>> => {
+	const scanLimit = LINE_SCAN_FACTOR * invoiceIds.length;
+	const probe = await ops.findMany("invoice_line_items", [], {
+		limit: scanLimit + 1,
+		select: ["id"],
+	});
+	return probe.length <= scanLimit
 		? monthlyByLineScan(ops, new Set(invoiceIds), prices)
 		: monthlyByInvoice(ops, invoiceIds, prices);
+};
 
 type CountedInvoice = {
 	id: string;
