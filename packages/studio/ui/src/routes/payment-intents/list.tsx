@@ -15,6 +15,7 @@ import type { ReactElement } from "react";
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PaymentIntentSummary } from "../../../../src/lanes/domain/contract";
 import {
+	EmptyCell,
 	IdCell,
 	LinkedRecordCell,
 	MoneyCell,
@@ -34,7 +35,7 @@ import {
 	FailureReasonCell,
 	IntentCallbackCell,
 } from "../../components/payment-record-cells";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
@@ -44,7 +45,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { usePaymentIntentList } from "../../lib/queries";
+import { useListTotal, usePaymentIntentList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -116,21 +117,29 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (intent) => (
-			<StatusCell
-				note={intent.needsReconciliation ? "Needs reconciliation" : undefined}
+			<StatusBadge
+				tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
+				title={
+					intent.status === "FAILED"
+						? failureTitle(intent.failureCode, intent.failureMessage)
+						: undefined
+				}
 			>
-				<StatusBadge
-					tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
-					title={
-						intent.status === "FAILED"
-							? failureTitle(intent.failureCode, intent.failureMessage)
-							: undefined
-					}
-				>
-					{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
-				</StatusBadge>
-			</StatusCell>
+				{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
+			</StatusBadge>
 		),
+	},
+	{
+		id: "reconciliation",
+		header: "Reconciliation",
+		kind: "status",
+		priority: 2,
+		cell: (intent) =>
+			intent.needsReconciliation ? (
+				<StatusBadge tone="warning">Needs review</StatusBadge>
+			) : (
+				<EmptyCell />
+			),
 	},
 	{
 		id: "failureReason",
@@ -254,6 +263,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payment intents", filters);
+	const total = useListTotal(client, "payment_intents", filtered === null);
 	const clearFilters = (): void =>
 		setSearch({
 			status: undefined,
@@ -400,6 +410,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Payment intents"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

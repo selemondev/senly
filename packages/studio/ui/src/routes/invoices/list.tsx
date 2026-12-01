@@ -29,7 +29,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -41,7 +41,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useInvoiceList } from "../../lib/queries";
+import { useInvoiceList, useListTotal } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -155,46 +155,54 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 	{
 		id: "attempts",
 		header: "Payment attempts",
-		kind: "status",
+		kind: "count",
 		priority: 2,
-		cell: (invoice) => (
-			<StatusCell
-				note={
-					invoice.nextPaymentAttempt === null ? null : (
-						<TimeCell iso={invoice.nextPaymentAttempt} prefix="next" />
-					)
-				}
-			>
-				{COUNT.format(invoice.attemptCount)}
-			</StatusCell>
-		),
+		cell: (invoice) => COUNT.format(invoice.attemptCount),
+	},
+	{
+		id: "nextAttempt",
+		header: "Next attempt",
+		kind: "datetime",
+		priority: 3,
+		cell: (invoice) =>
+			invoice.nextPaymentAttempt === null ? (
+				<EmptyCell />
+			) : (
+				<TimeCell iso={invoice.nextPaymentAttempt} />
+			),
 	},
 	{
 		id: "paymentIntent",
-		header: "Payment intent",
+		header: "Payment",
 		kind: "status",
 		priority: 2,
 		cell: (invoice) =>
 			invoice.paymentIntent === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell
-					note={
-						<LinkedRecordCell
-							link={{
-								to: "/payment-intents/$id",
-								params: { id: invoice.paymentIntent.id },
-							}}
-							id={invoice.paymentIntent.id}
-						/>
-					}
+				<StatusBadge
+					tone={PAYMENT_INTENT_STATUS_TONES[invoice.paymentIntent.status]}
 				>
-					<StatusBadge
-						tone={PAYMENT_INTENT_STATUS_TONES[invoice.paymentIntent.status]}
-					>
-						{PAYMENT_INTENT_STATUS_LABELS[invoice.paymentIntent.status]}
-					</StatusBadge>
-				</StatusCell>
+					{PAYMENT_INTENT_STATUS_LABELS[invoice.paymentIntent.status]}
+				</StatusBadge>
+			),
+	},
+	{
+		id: "paymentIntentId",
+		header: "Payment intent",
+		kind: "id",
+		priority: 3,
+		cell: (invoice) =>
+			invoice.paymentIntent === null ? (
+				<EmptyCell />
+			) : (
+				<LinkedRecordCell
+					link={{
+						to: "/payment-intents/$id",
+						params: { id: invoice.paymentIntent.id },
+					}}
+					id={invoice.paymentIntent.id}
+				/>
 			),
 	},
 	{
@@ -280,6 +288,7 @@ export const InvoicesListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("invoices", filters);
+	const total = useListTotal(client, "invoices", filtered === null);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -451,6 +460,7 @@ export const InvoicesListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Invoices"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

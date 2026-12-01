@@ -33,7 +33,7 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { FailureReasonCell } from "../../components/payment-record-cells";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { TRANSACTION_STATUS_TONES } from "../../lib/domain-format";
@@ -45,7 +45,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useTransactionList } from "../../lib/queries";
+import { useListTotal, useTransactionList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -95,11 +95,9 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (txn) => (
-			<StatusCell>
-				<StatusBadge tone={TRANSACTION_STATUS_TONES[txn.status]}>
-					{TRANSACTION_STATUS_LABELS[txn.status]}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge tone={TRANSACTION_STATUS_TONES[txn.status]}>
+				{TRANSACTION_STATUS_LABELS[txn.status]}
+			</StatusBadge>
 		),
 	},
 	{
@@ -250,6 +248,7 @@ export const TransactionsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("transactions", filters);
+	const total = useListTotal(client, "transactions", filtered === null);
 	const clearFilters = (): void =>
 		setSearch({
 			type: undefined,
@@ -412,6 +411,7 @@ export const TransactionsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Transactions"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

@@ -25,7 +25,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
@@ -34,7 +34,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { usePaymentLinkList } from "../../lib/queries";
+import { useListTotal, usePaymentLinkList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { MODE_LABELS } from "../checkout-sessions/detail";
 import { CheckoutTabs } from "../checkout-sessions/tabs";
@@ -104,11 +104,9 @@ const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkListRow>> = [
 		kind: "status",
 		priority: 1,
 		cell: (link) => (
-			<StatusCell>
-				<StatusBadge tone={link.active ? "positive" : "neutral"}>
-					{link.active ? "Active" : "Inactive"}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge tone={link.active ? "positive" : "neutral"}>
+				{link.active ? "Active" : "Inactive"}
+			</StatusBadge>
 		),
 	},
 	{
@@ -201,6 +199,7 @@ export const PaymentLinksListPage = (): ReactElement => {
 					},
 				];
 	const filtered = emptyFilterCopy("payment links", filters);
+	const total = useListTotal(client, "payment_links", filtered === null);
 	const clearFilters = (): void => {
 		setSearch({ active: undefined, ...firstPage });
 	};
@@ -308,6 +307,7 @@ export const PaymentLinksListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Payment links"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

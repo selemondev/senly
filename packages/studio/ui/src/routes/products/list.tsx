@@ -22,7 +22,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -86,11 +86,9 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		kind: "status",
 		priority: 1,
 		cell: (product) => (
-			<StatusCell>
-				<StatusBadge tone={product.active ? "positive" : "neutral"}>
-					{product.active ? "Active" : "Archived"}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge tone={product.active ? "positive" : "neutral"}>
+				{product.active ? "Active" : "Archived"}
+			</StatusBadge>
 		),
 	},
 	{

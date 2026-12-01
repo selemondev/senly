@@ -28,7 +28,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -87,6 +87,7 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		header: "External ID",
 		kind: "id",
 		priority: 2,
+		hiddenByDefault: true,
 		cell: (customer) => (
 			<IdCell value={customer.externalId} subject="external ID" />
 		),
@@ -96,6 +97,7 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		header: "Phone",
 		kind: "text",
 		priority: 2,
+		hiddenByDefault: true,
 		cell: (customer) => <TextCell value={customer.phoneNumber} identifier />,
 	},
 	{
@@ -110,6 +112,18 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		header: "Subscription",
 		kind: "status",
 		priority: 1,
+		cell: (customer) =>
+			customer.subscription === null ? (
+				<EmptyCell />
+			) : (
+				<SubscriptionStatusBadge status={customer.subscription.status} />
+			),
+	},
+	{
+		id: "plan",
+		header: "Plan",
+		kind: "text",
+		priority: 2,
 		title: (customer) =>
 			customer.subscription === null
 				? undefined
@@ -119,21 +133,16 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 							: ""
 					}`,
 		cell: (customer) =>
-			customer.subscription === null ? (
+			customer.subscription === null ||
+			customer.subscription.productName === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell
-					note={
-						<>
-							{customer.subscription.productName}
-							{customer.subscriptionCount > 1
-								? ` +${customer.subscriptionCount - 1}`
-								: null}
-						</>
-					}
-				>
-					<SubscriptionStatusBadge status={customer.subscription.status} />
-				</StatusCell>
+				<span className="domain-cell__clip">
+					{customer.subscription.productName}
+					{customer.subscriptionCount > 1
+						? ` +${customer.subscriptionCount - 1}`
+						: null}
+				</span>
 			),
 	},
 	{
@@ -145,13 +154,23 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 			customer.lastPayment === null ? (
 				<EmptyCell />
 			) : (
-				<StatusCell note={<TimeCell iso={customer.lastPayment.at} />}>
-					<StatusBadge
-						tone={PAYMENT_INTENT_STATUS_TONES[customer.lastPayment.status]}
-					>
-						{PAYMENT_INTENT_STATUS_LABELS[customer.lastPayment.status]}
-					</StatusBadge>
-				</StatusCell>
+				<StatusBadge
+					tone={PAYMENT_INTENT_STATUS_TONES[customer.lastPayment.status]}
+				>
+					{PAYMENT_INTENT_STATUS_LABELS[customer.lastPayment.status]}
+				</StatusBadge>
+			),
+	},
+	{
+		id: "lastPaid",
+		header: "Last paid",
+		kind: "datetime",
+		priority: 3,
+		cell: (customer) =>
+			customer.lastPayment === null ? (
+				<EmptyCell />
+			) : (
+				<TimeCell iso={customer.lastPayment.at} />
 			),
 	},
 	{

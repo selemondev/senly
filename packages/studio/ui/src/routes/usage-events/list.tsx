@@ -22,7 +22,7 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { ALL_METERS, EventNameFilter } from "../../components/meter-picker";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -32,6 +32,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
 	useCustomer,
+	useListTotal,
 	useMeterList,
 	useUsageEventList,
 } from "../../lib/queries";
@@ -133,14 +134,12 @@ const usageColumns = (
 		kind: "status",
 		priority: 1,
 		cell: (event) => (
-			<StatusCell>
-				<StatusBadge
-					tone={STATUS_NOTES[event.status].tone}
-					title={STATUS_NOTES[event.status].note}
-				>
-					{STATUS_NOTES[event.status].label}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge
+				tone={STATUS_NOTES[event.status].tone}
+				title={STATUS_NOTES[event.status].note}
+			>
+				{STATUS_NOTES[event.status].label}
+			</StatusBadge>
 		),
 	},
 	{
@@ -430,6 +429,7 @@ export const UsageEventsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "to", value: boundLabel(search.to) });
 	}
 	const filteredEmpty = emptyFilterCopy("usage events", filters);
+	const total = useListTotal(client, "usage_events", filteredEmpty === null);
 
 	return (
 		<div className="domain-list">
@@ -583,6 +583,7 @@ export const UsageEventsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Usage events"
+						total={total}
 						pending={list.isPending}
 						onPage={setSearch}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}
