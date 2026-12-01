@@ -25,18 +25,18 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { canRetryDelivery, RETRY_WARNING } from "../webhook-deliveries/retry";
 
-export const ResendDeliveryButton = ({
+export const ResendDeliveryDialog = ({
 	delivery,
+	onClose,
 }: {
-	delivery: DeliverySummary;
-}): ReactElement | null => {
+	delivery: DeliverySummary | null;
+	onClose: () => void;
+}): ReactElement => {
 	const client = useDomainClient();
-	const { handshake } = useConnection();
 	const retry = useRetryDelivery(client);
-	const [open, setOpen] = useState(false);
-	if (!canRetryDelivery(delivery.status)) return null;
 
 	const submit = (): void => {
+		if (delivery === null) return;
 		retry.mutate(delivery.id, {
 			onSuccess: (summary) => {
 				const status = `Status ${deliveryStatusLabel(summary.status)}`;
@@ -47,10 +47,49 @@ export const ResendDeliveryButton = ({
 							? status
 							: `${status} · next retry ${formatDateTime(summary.nextRetryAt)}`,
 				});
-				setOpen(false);
+				onClose();
 			},
 		});
 	};
+
+	return (
+		<AlertDialog
+			open={delivery !== null}
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
+			<AlertDialogContent className="domain-write">
+				<AlertDialogHeader>
+					<AlertDialogTitle>Retry this delivery?</AlertDialogTitle>
+					<AlertDialogDescription>{RETRY_WARNING}</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
+						Cancel
+					</AlertDialogClose>
+					<Button
+						variant="default"
+						size="sm"
+						pending={retry.isPending}
+						onClick={submit}
+					>
+						Retry delivery
+					</Button>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
+};
+
+export const ResendDeliveryButton = ({
+	delivery,
+}: {
+	delivery: DeliverySummary;
+}): ReactElement | null => {
+	const { handshake } = useConnection();
+	const [open, setOpen] = useState(false);
+	if (!canRetryDelivery(delivery.status)) return null;
 
 	return (
 		<>
@@ -64,27 +103,10 @@ export const ResendDeliveryButton = ({
 				<RotateCw aria-hidden="true" data-icon="inline-start" />
 				Resend
 			</Button>
-			<AlertDialog open={open} onOpenChange={setOpen}>
-				<AlertDialogContent className="domain-write">
-					<AlertDialogHeader>
-						<AlertDialogTitle>Retry this delivery?</AlertDialogTitle>
-						<AlertDialogDescription>{RETRY_WARNING}</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogClose render={<Button variant="outline" size="sm" />}>
-							Cancel
-						</AlertDialogClose>
-						<Button
-							variant="default"
-							size="sm"
-							pending={retry.isPending}
-							onClick={submit}
-						>
-							Retry delivery
-						</Button>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			<ResendDeliveryDialog
+				delivery={open ? delivery : null}
+				onClose={() => setOpen(false)}
+			/>
 		</>
 	);
 };

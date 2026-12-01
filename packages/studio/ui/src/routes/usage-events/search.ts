@@ -6,6 +6,7 @@ import {
 	usageEventIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { UsageEventListQueryInput } from "../../../../src/lanes/domain/contract";
+import { orderSearchField } from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import {
 	dayEndIso,
@@ -47,6 +48,7 @@ export const usageEventsSearchSchema = z
 		event_name: eventNameSearch,
 		from: daySearch,
 		to: daySearch,
+		order: orderSearchField,
 	})
 	.transform((search) => {
 		const paged =
@@ -82,6 +84,7 @@ export const usageEventQueryFromSearch = (
 	if (search.from !== undefined) {
 		query.from = dayStartIso(search.from, timeZone);
 	}
+	if (search.order !== undefined) query.order = search.order;
 	if (search.to !== undefined) query.to = dayEndIso(search.to, timeZone);
 	return query;
 };

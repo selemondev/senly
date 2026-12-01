@@ -340,7 +340,6 @@ export const BalanceHistoryCard = ({
 					<DomainPager
 						pager={cursorPager(page, limit, history.data)}
 						limit={limit}
-						noun="Balance transactions"
 						pending={history.isPending}
 						onPage={setPage}
 						onLimit={(next) => {

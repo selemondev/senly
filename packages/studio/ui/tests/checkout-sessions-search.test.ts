@@ -40,14 +40,14 @@ describe("checkoutSessionsSearchSchema", () => {
 				limit: "100",
 				starting_after: ID,
 				page: "3",
-				status: "EXPIRED",
+				status: ["EXPIRED"],
 				customer: CUSTOMER,
 			}),
 		).toEqual({
 			limit: 100,
 			starting_after: ID,
 			page: 3,
-			status: "EXPIRED",
+			status: ["EXPIRED"],
 			customer: CUSTOMER,
 		});
 	});
@@ -84,9 +84,9 @@ describe("checkoutSessionQueryFromSearch", () => {
 		expect(
 			checkoutSessionQueryFromSearch({
 				...initialCheckoutSessionsSearch,
-				status: "EXPIRED",
+				status: ["EXPIRED"],
 				customer: CUSTOMER,
 			}),
-		).toMatchObject({ status: "EXPIRED", customer: CUSTOMER });
+		).toMatchObject({ status: ["EXPIRED"], customer: CUSTOMER });
 	});
 });

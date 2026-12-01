@@ -9,13 +9,18 @@ import type {
 	ReceiptMatch,
 	ReceiptMatchReason,
 } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import type { StatusTone } from "../../lib/domain-format";
 
 export const receiptsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	match: receiptMatchSchema.optional().catch(undefined),
+	match: facetSearchField(receiptMatchSchema),
+	order: orderSearchField,
 	review_reason: z.string().trim().min(1).max(64).optional().catch(undefined),
 	q: z.string().trim().min(1).max(100).optional().catch(undefined),
 });
@@ -40,6 +45,7 @@ export const receiptQueryFromSearch = (
 		query.reviewReason = search.review_reason;
 	}
 	if (term !== "") query.search = term;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };
 

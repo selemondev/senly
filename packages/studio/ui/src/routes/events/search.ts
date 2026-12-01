@@ -17,6 +17,7 @@ import {
 	webhookEndpointIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { EventListQueryInput } from "../../../../src/lanes/domain/contract";
+import { orderSearchField } from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const eventsSearchSchema = z.object({
@@ -25,6 +26,7 @@ export const eventsSearchSchema = z.object({
 	type: z.string().optional().catch(undefined),
 	objectType: z.string().min(1).optional().catch(undefined),
 	objectId: z.string().min(1).optional().catch(undefined),
+	order: orderSearchField,
 });
 
 export type EventsSearch = z.infer<typeof eventsSearchSchema>;
@@ -45,6 +47,7 @@ export const eventQueryFromSearch = (
 	if (type !== "") query.type = type;
 	if (search.objectType !== undefined) query.objectType = search.objectType;
 	if (search.objectId !== undefined) query.objectId = search.objectId;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };
 

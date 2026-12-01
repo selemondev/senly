@@ -14,7 +14,14 @@ import type { ReactElement } from "react";
 
 import type { EventListRow } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, LinkedRecordCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -130,6 +137,7 @@ const EVENT_COLUMNS: ReadonlyArray<DomainColumn<EventListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 1,
+		sortable: true,
 		cell: (event) => <StreamTimeCell iso={event.createdAt} />,
 	},
 	{
@@ -231,6 +239,11 @@ export const EventsListPage = (): ReactElement => {
 			: search.objectType !== undefined
 				? `any ${search.objectType}`
 				: (search.objectId ?? null);
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] = [];
 	if (committed !== "")
 		filters.push({ kind: "term", label: "type", value: committed });
@@ -284,48 +297,55 @@ export const EventsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Events</h1>
 				</div>
+				<div className="domain-list__primary">
+					<LiveControl
+						live={live}
+						state={tail.state}
+						subject="events"
+						onToggle={() => setLive((on) => !on)}
+					/>
+				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
-						<InputGroup className="domain-search">
-							<InputGroupInput
-								ref={typeInput}
-								value={box.term}
-								placeholder="Filter by event type"
-								aria-label="Filter events by type"
-								autoComplete="off"
-								spellCheck={false}
-								onChange={(event) => box.change(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key === "Enter") box.submit();
-								}}
-							/>
-							<InputGroupAddon>
-								<Search aria-hidden="true" />
-							</InputGroupAddon>
-							{box.term === "" ? null : (
-								<InputGroupAddon align="inline-end">
-									<InputGroupButton
-										size="icon-xs"
-										aria-label="Clear type filter"
-										onClick={() => {
-											box.clear();
-											typeInput.current?.focus();
-										}}
-									>
-										<X aria-hidden="true" />
-									</InputGroupButton>
-								</InputGroupAddon>
-							)}
-						</InputGroup>
-					</div>
-					<div className="domain-list__group">
-						<LiveControl
-							live={live}
-							state={tail.state}
-							subject="events"
-							onToggle={() => setLive((on) => !on)}
+			<DataTableToolbar
+				search={
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={typeInput}
+							value={box.term}
+							placeholder="Filter by event type"
+							aria-label="Filter events by type"
+							autoComplete="off"
+							spellCheck={false}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
+						{box.term === "" ? null : (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear type filter"
+									onClick={() => {
+										box.clear();
+										typeInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
+						)}
+					</InputGroup>
+				}
+				filters={null}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -335,14 +355,15 @@ export const EventsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={EVENT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={EVENT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{objectFilterLabel === null ? null : (
 				<div className="domain-chip-group domain-chip-group--filter">
@@ -405,6 +426,18 @@ export const EventsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(event) => ({
+							open: (
+								<Link
+									to="/events/$id"
+									params={{ id: event.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "events",
+						})}
 						expandedRow={{
 							isExpanded: (row) => expanded.has(row.id),
 							onToggle: toggleExpanded,
@@ -434,8 +467,7 @@ export const EventsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Events"
-						total={total}
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

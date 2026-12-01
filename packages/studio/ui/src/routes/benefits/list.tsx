@@ -5,13 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -23,7 +16,15 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type { BenefitSummary } from "../../../../src/lanes/domain/contract";
 import { CountCell, IdCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -34,10 +35,13 @@ import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useBenefitList, useListTotal } from "../../lib/queries";
+import {
+	useBenefitList,
+	useFacetCounts,
+	useListTotal,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -48,7 +52,6 @@ import { useListHotkeys } from "../use-list-hotkeys";
 import { benefitQueryFromSearch } from "./search";
 import type { BenefitsSearch } from "./search";
 import {
-	ALL_LIVE_LABEL,
 	BENEFIT_STATE_LABELS,
 	BENEFIT_TYPE_LABELS,
 	BenefitStateBadge,
@@ -61,19 +64,15 @@ import "./benefits.css";
 
 const route = getRouteApi("/benefits/");
 
-const ALL = "__all";
+const TYPE_OPTIONS = benefitTypeSchema.options.map((type) => ({
+	value: type,
+	label: BENEFIT_TYPE_LABELS[type],
+}));
 
-const ALL_TYPES_LABEL = "All types";
-
-const TYPE_ITEMS: Record<string, string> = {
-	[ALL]: ALL_TYPES_LABEL,
-	...BENEFIT_TYPE_LABELS,
-};
-
-const STATE_ITEMS: Record<string, string> = {
-	[ALL]: ALL_LIVE_LABEL,
-	...BENEFIT_STATE_LABELS,
-};
+const STATE_OPTIONS = benefitStateSchema.options.map((state) => ({
+	value: state,
+	label: BENEFIT_STATE_LABELS[state],
+}));
 
 const CREATE_LABEL = "Create benefit";
 const SEARCH_LABEL = "Search name or slug";
@@ -152,7 +151,7 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 					search={{
 						...initialBenefitGrantsSearch,
 						benefit: benefit.id,
-						status: "GRANTED",
+						status: ["GRANTED"],
 					}}
 					className="domain-row-link"
 					title="Grants held by customers"
@@ -176,7 +175,7 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 					search={{
 						...initialBenefitGrantsSearch,
 						benefit: benefit.id,
-						status: "REVOKED",
+						status: ["REVOKED"],
 					}}
 					className="domain-row-link"
 					title="Grants taken back after a cancellation or removal"
@@ -190,6 +189,7 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (benefit) => <TimeCell iso={benefit.createdAt} />,
 	},
 ];
@@ -227,6 +227,13 @@ export const BenefitsListPage = (): ReactElement => {
 			: { label: CREATE_LABEL, run: () => setCreating(true) },
 	});
 
+	const typeCounts = useFacetCounts(client, "benefits", "type");
+	const stateCounts = useFacetCounts(client, "benefits", "state");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] = [];
 	if (committed !== "") {
 		filters.push({ kind: "term", label: "name or slug", value: committed });
@@ -235,14 +242,18 @@ export const BenefitsListPage = (): ReactElement => {
 		filters.push({
 			kind: "value",
 			label: "type",
-			value: BENEFIT_TYPE_LABELS[search.type],
+			value: facetValueText(
+				search.type.map((type) => BENEFIT_TYPE_LABELS[type]),
+			),
 		});
 	}
 	if (search.state !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: BENEFIT_STATE_LABELS[search.state],
+			value: facetValueText(
+				search.state.map((state) => BENEFIT_STATE_LABELS[state]),
+			),
 		});
 	}
 	const filtered = emptyFilterCopy("benefits", filters);
@@ -276,8 +287,10 @@ export const BenefitsListPage = (): ReactElement => {
 						{CREATE_LABEL}
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search benefit-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -311,59 +324,47 @@ export const BenefitsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Select
-						items={TYPE_ITEMS}
-						value={search.type ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = benefitTypeSchema.safeParse(next);
-							setSearch({
-								type: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by type"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_TYPES_LABEL}</SelectItem>
-							{benefitTypeSchema.options.map((type) => (
-								<SelectItem key={type} value={type}>
-									{BENEFIT_TYPE_LABELS[type]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
-						<Select
-							items={STATE_ITEMS}
-							value={search.state ?? ALL}
-							onValueChange={(next: unknown) => {
-								const parsed = benefitStateSchema.safeParse(next);
+				}
+				filters={
+					<>
+						<FacetFilter
+							title="Type"
+							options={TYPE_OPTIONS}
+							counts={typeCounts}
+							selected={search.type ?? []}
+							onChange={(values) => {
+								const parsed = benefitTypeSchema.array().safeParse(values);
 								setSearch({
-									state: parsed.success ? parsed.data : undefined,
+									type:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
 									...firstPage,
 								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{ALL_LIVE_LABEL}</SelectItem>
-								{benefitStateSchema.options.map((state) => (
-									<SelectItem key={state} value={state}>
-										{BENEFIT_STATE_LABELS[state]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						/>
+						<FacetFilter
+							title="Status"
+							options={STATE_OPTIONS}
+							counts={stateCounts}
+							selected={search.state ?? []}
+							onChange={(values) => {
+								const parsed = benefitStateSchema.array().safeParse(values);
+								setSearch({
+									state:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -373,14 +374,15 @@ export const BenefitsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={BENEFIT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={BENEFIT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -406,6 +408,18 @@ export const BenefitsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(benefit) => ({
+							open: (
+								<Link
+									to="/benefits/$id"
+									params={{ id: benefit.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "benefits",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -428,7 +442,6 @@ export const BenefitsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Benefits"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

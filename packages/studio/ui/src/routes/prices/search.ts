@@ -7,48 +7,41 @@ import {
 	pricingModelSchema,
 	productIdSchema,
 } from "../../../../src/lanes/domain/contract";
-import type { PriceListQuery } from "../../../../src/lanes/domain/contract";
+import type { PriceListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const pricesSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
 	product: productIdSchema.optional().catch(undefined),
-	status: z
-		.enum([...priceStatusSchema.options, "all"])
-		.default("all")
-		.catch("all"),
-	type: z
-		.enum([...priceTypeSchema.options, "all"])
-		.default("all")
-		.catch("all"),
-	model: z
-		.enum([...pricingModelSchema.options, "all"])
-		.default("all")
-		.catch("all"),
+	status: facetSearchField(priceStatusSchema),
+	type: facetSearchField(priceTypeSchema),
+	model: facetSearchField(pricingModelSchema),
+	order: orderSearchField,
 });
 
 export type PricesSearch = z.infer<typeof pricesSearchSchema>;
-export type PriceStatusFilter = PricesSearch["status"];
-export type PriceTypeFilter = PricesSearch["type"];
-export type PriceModelFilter = PricesSearch["model"];
 
 export const initialPricesSearch: PricesSearch = {
 	limit: DOMAIN_LIST_LIMIT_DEFAULT,
-	status: "all",
-	type: "all",
-	model: "all",
 };
 
-export const priceQueryFromSearch = (search: PricesSearch): PriceListQuery => {
-	const query: PriceListQuery = {
+export const priceQueryFromSearch = (
+	search: PricesSearch,
+): PriceListQueryInput => {
+	const query: PriceListQueryInput = {
 		limit: search.limit,
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
 	if (search.product !== undefined) query.product = search.product;
-	if (search.status !== "all") query.status = search.status;
-	if (search.type !== "all") query.type = search.type;
-	if (search.model !== "all") query.model = search.model;
+	if (search.status !== undefined) query.status = search.status;
+	if (search.type !== undefined) query.type = search.type;
+	if (search.model !== undefined) query.model = search.model;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

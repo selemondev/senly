@@ -8,6 +8,7 @@ import type {
 	MeterListQueryInput,
 	MeterUsageQuery,
 } from "../../../../src/lanes/domain/contract";
+import { orderSearchField } from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import { toActive } from "../webhooks/search";
 import { nextDay, zonedDayEnd, zonedDayStart } from "./usage-series";
@@ -28,6 +29,7 @@ export const metersSearchSchema = z
 		ending_before: meterIdSchema.optional().catch(undefined),
 		active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
 		event_name: eventNameSearch,
+		order: orderSearchField,
 	})
 	.transform((search) =>
 		search.starting_after === undefined
@@ -53,6 +55,7 @@ export const meterQueryFromSearch = (
 	}
 	if (search.active !== undefined) query.active = search.active;
 	if (search.event_name !== undefined) query.eventName = search.event_name;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };
 

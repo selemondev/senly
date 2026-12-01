@@ -1,11 +1,4 @@
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
@@ -14,7 +7,15 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { WebhookEndpointListRow } from "../../../../src/lanes/domain/contract";
 import { CountCell, EmptyCell, IdCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -24,10 +25,6 @@ import {
 import { DomainPager } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useListTotal, useWebhookEndpointList } from "../../lib/queries";
@@ -41,8 +38,8 @@ import { WebhookDeliveries } from "./deliveries";
 import { EndpointStatusBadge } from "./endpoint";
 import {
 	LastDeliveryCell,
-	SendTestEventButton,
 	SigningSecretCell,
+	useSendTestEventItem,
 } from "./endpoint-cells";
 import { endpointUrlHint } from "./hints";
 import {
@@ -156,28 +153,18 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (endpoint) => <TimeCell iso={endpoint.createdAt} />,
-	},
-	{
-		id: "actions",
-		header: "Actions",
-		kind: "status",
-		priority: 1,
-		hideHeader: true,
-		required: true,
-		cell: (endpoint) => <SendTestEventButton endpoint={endpoint} />,
 	},
 ];
 
-const ALL = "all";
 const ACTIVE = "active";
 const INACTIVE = "inactive";
 
-const STATUS_ITEMS = {
-	[ALL]: ALL_STATUSES_LABEL,
-	[ACTIVE]: "Active",
-	[INACTIVE]: "Inactive",
-};
+const ACTIVE_OPTIONS = [
+	{ value: ACTIVE, label: "Active" },
+	{ value: INACTIVE, label: "Inactive" },
+];
 
 const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 	const search = route.useSearch();
@@ -196,8 +183,11 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
-	const filterValue =
-		search.active === undefined ? ALL : search.active ? ACTIVE : INACTIVE;
+	const sendTestItem = useSendTestEventItem();
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] =
 		search.active === undefined
 			? []
@@ -215,40 +205,30 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 
 	return (
 		<>
-			<div className="domain-list__head">
-				{head}
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
-						<Select
-							items={STATUS_ITEMS}
-							value={filterValue}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
-								setSearch({
-									active:
-										value === ACTIVE
-											? true
-											: value === INACTIVE
-												? false
-												: undefined,
-									...firstPage,
-								});
-							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{STATUS_ITEMS[ALL]}</SelectItem>
-								<SelectItem value={ACTIVE}>{STATUS_ITEMS[ACTIVE]}</SelectItem>
-								<SelectItem value={INACTIVE}>
-									{STATUS_ITEMS[INACTIVE]}
-								</SelectItem>
-							</SelectContent>
-						</Select>
+			<div className="domain-list__head">{head}</div>
+
+			<DataTableToolbar
+				filters={
+					<FacetFilter
+						title="Status"
+						options={ACTIVE_OPTIONS}
+						selected={
+							search.active === undefined
+								? []
+								: [search.active ? ACTIVE : INACTIVE]
+						}
+						onChange={(values) =>
+							setSearch({
+								active: values.length === 1 ? values[0] === ACTIVE : undefined,
+								...firstPage,
+							})
+						}
+					/>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -258,14 +238,15 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={ENDPOINT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={ENDPOINT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -291,6 +272,19 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(endpoint) => ({
+							open: (
+								<Link
+									to="/webhooks/$id"
+									params={{ id: endpoint.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "webhook_endpoints",
+							items: [sendTestItem(endpoint)],
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -313,8 +307,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Endpoints"
-						total={total}
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

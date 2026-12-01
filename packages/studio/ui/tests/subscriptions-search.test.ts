@@ -39,7 +39,7 @@ describe("subscriptionsSearchSchema", () => {
 			limit: 100,
 			starting_after: ID,
 			page: 3,
-			status: "PAST_DUE",
+			status: ["PAST_DUE"],
 			customer: CUSTOMER,
 		});
 	});
@@ -74,9 +74,9 @@ describe("subscriptionQueryFromSearch", () => {
 		expect(
 			subscriptionQueryFromSearch({
 				...initialSubscriptionsSearch,
-				status: "PAUSED",
+				status: ["PAUSED"],
 				customer: CUSTOMER,
 			}),
-		).toMatchObject({ status: "PAUSED", customer: CUSTOMER });
+		).toMatchObject({ status: ["PAUSED"], customer: CUSTOMER });
 	});
 });
