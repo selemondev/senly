@@ -31,14 +31,13 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useBenefitList } from "../../lib/queries";
+import { useBenefitList, useListTotal } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -119,11 +118,7 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (benefit) => (
-			<StatusCell>
-				<BenefitStateBadge state={benefit.state} />
-			</StatusCell>
-		),
+		cell: (benefit) => <BenefitStateBadge state={benefit.state} />,
 	},
 	{
 		id: "configuration",
@@ -251,6 +246,7 @@ export const BenefitsListPage = (): ReactElement => {
 		});
 	}
 	const filtered = emptyFilterCopy("benefits", filters);
+	const total = useListTotal(client, "benefits", filtered === null);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -433,6 +429,7 @@ export const BenefitsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Benefits"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

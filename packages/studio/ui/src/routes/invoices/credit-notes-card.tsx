@@ -15,7 +15,7 @@ import type { DomainColumn } from "../../components/domain-columns";
 import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import type { RelatedColumn } from "../../components/related-columns";
 import { RelatedPagedTable } from "../../components/related-table";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel } from "../../lib/detail-copy";
 import { formatMoney } from "../../lib/domain-format";
@@ -85,11 +85,9 @@ const COLUMNS: ReadonlyArray<DomainColumn<Row>> = [
 		kind: "status",
 		priority: 1,
 		cell: (note) => (
-			<StatusCell>
-				<StatusBadge tone={CREDIT_NOTE_STATUS_TONES[note.status]}>
-					{CREDIT_NOTE_STATUS_LABELS[note.status]}
-				</StatusBadge>
-			</StatusCell>
+			<StatusBadge tone={CREDIT_NOTE_STATUS_TONES[note.status]}>
+				{CREDIT_NOTE_STATUS_LABELS[note.status]}
+			</StatusBadge>
 		),
 	},
 	{

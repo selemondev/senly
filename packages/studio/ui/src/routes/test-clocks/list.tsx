@@ -9,7 +9,7 @@ import type {
 	TestClockListRow,
 	TestClockStatus,
 } from "../../../../src/lanes/domain/contract";
-import { CountCell } from "../../components/cells";
+import { CountCell, EmptyCell } from "../../components/cells";
 import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -17,7 +17,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell, TimeCell } from "../../components/time-cell";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DomainLaneError } from "../../lib/domain-client";
@@ -77,17 +77,19 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (clock) => (
-			<StatusCell
-				note={
-					clock.status === "ADVANCING" && clock.advanceTarget !== null
-						? `to ${formatDateTime(clock.advanceTarget)}`
-						: undefined
-				}
-			>
-				<TestClockStatusBadge status={clock.status} />
-			</StatusCell>
-		),
+		cell: (clock) => <TestClockStatusBadge status={clock.status} />,
+	},
+	{
+		id: "advanceTarget",
+		header: "Advancing to",
+		kind: "datetime",
+		priority: 2,
+		cell: (clock) =>
+			clock.status === "ADVANCING" && clock.advanceTarget !== null ? (
+				formatDateTime(clock.advanceTarget)
+			) : (
+				<EmptyCell />
+			),
 	},
 	{
 		id: "time",
