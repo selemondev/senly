@@ -120,7 +120,7 @@ export const Sidebar = (props: {
 				</div>
 				<div
 					ref={listRef}
-					className="min-h-0 flex-1 overflow-y-auto p-2 md:p-3"
+					className="relative min-h-0 flex-1 overflow-y-auto p-2 md:p-3"
 				>
 					{props.groups.length === 0 ? (
 						<p className="px-2 py-1 text-sm text-fd-muted-foreground">
