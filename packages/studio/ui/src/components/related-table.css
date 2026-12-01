@@ -21,9 +21,13 @@
 }
 
 .related-table__sort {
-	margin-inline: -6px;
+	margin-inline: -8px;
 	font-weight: inherit;
 	color: inherit;
+}
+
+.domain-cell--amount > .related-table__sort {
+	flex-direction: row-reverse;
 }
 
 .related-table__sort[data-sorted] {
