@@ -105,6 +105,7 @@ export const providerCallbackSchema: any = pgTable(
 			table.providerReference,
 		),
 		index("provider_callbacks_payment_intent_idx").on(table.paymentIntentId),
+		index("provider_callbacks_receipt_number_idx").on(table.receiptNumber),
 		check("provider_callbacks_body_bytes_check", sql.raw('"body_bytes" >= 0')),
 	],
 );

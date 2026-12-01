@@ -1218,6 +1218,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		payment_intent_id?: string | null;
 		checkout_session_id?: string | null;
 		raw_payload: string;
+		provider_receipt_number?: string | null;
 		payload_hash: string;
 		status: ProviderEventRecordStatus;
 		processed_at?: Date | null;
