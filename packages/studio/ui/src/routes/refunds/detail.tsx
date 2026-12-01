@@ -305,6 +305,50 @@ export const RefundDetailView = ({
 					}
 				/>
 			}
+			attention={
+				<>
+					{outcomeUnknown ? (
+						<AttentionBanner tone="warning" title="outcome_unknown">
+							The provider start outcome is unknown. Do not resend this refund;
+							reconcile the transfer with the provider first.
+						</AttentionBanner>
+					) : null}
+					{refund.transferStatus === "awaiting_approval" ? (
+						<AttentionBanner
+							tone="warning"
+							title="Waiting for a second operator"
+							action={
+								refund.approvalId === null ? undefined : (
+									<RefundApprovalLink approvalId={refund.approvalId} />
+								)
+							}
+						>
+							{refundApprovalText(refund)}
+						</AttentionBanner>
+					) : null}
+					{refund.transferStatus === "awaiting_transfer" &&
+					refund.status === "PENDING" ? (
+						<AttentionBanner tone="warning" title="Waiting for the transfer">
+							{`Send ${formatMoney(refund.amount, refund.currency)} to the destination, then attach the transaction reference.`}
+						</AttentionBanner>
+					) : null}
+					{refund.transferStatus === "checking" ? (
+						<AttentionBanner tone="warning" title="Checking the transfer">
+							{refund.transferFailsAt === null
+								? "Senly is reading the attached transfer on chain."
+								: `Senly has not found the transfer on chain yet. The refund fails at ${formatDateTime(refund.transferFailsAt)} if it is still not found.`}
+						</AttentionBanner>
+					) : null}
+					{failed ? (
+						<AttentionBanner title="Refund failed">{reason}</AttentionBanner>
+					) : null}
+					{review === null ? null : (
+						<AttentionBanner tone="warning" title="Needs review">
+							{review}
+						</AttentionBanner>
+					)}
+				</>
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -482,52 +526,6 @@ export const RefundDetailView = ({
 			}
 			main={
 				<>
-					{outcomeUnknown ? (
-						<AttentionBanner tone="warning" title="outcome_unknown">
-							The provider start outcome is unknown. Do not resend this refund;
-							reconcile the transfer with the provider first.
-						</AttentionBanner>
-					) : null}
-
-					{refund.transferStatus === "awaiting_approval" ? (
-						<AttentionBanner
-							tone="warning"
-							title="Waiting for a second operator"
-							action={
-								refund.approvalId === null ? undefined : (
-									<RefundApprovalLink approvalId={refund.approvalId} />
-								)
-							}
-						>
-							{refundApprovalText(refund)}
-						</AttentionBanner>
-					) : null}
-
-					{refund.transferStatus === "awaiting_transfer" &&
-					refund.status === "PENDING" ? (
-						<AttentionBanner tone="warning" title="Waiting for the transfer">
-							{`Send ${formatMoney(refund.amount, refund.currency)} to the destination, then attach the transaction reference.`}
-						</AttentionBanner>
-					) : null}
-
-					{refund.transferStatus === "checking" ? (
-						<AttentionBanner tone="warning" title="Checking the transfer">
-							{refund.transferFailsAt === null
-								? "Senly is reading the attached transfer on chain."
-								: `Senly has not found the transfer on chain yet. The refund fails at ${formatDateTime(refund.transferFailsAt)} if it is still not found.`}
-						</AttentionBanner>
-					) : null}
-
-					{failed ? (
-						<AttentionBanner title="Refund failed">{reason}</AttentionBanner>
-					) : null}
-
-					{review === null ? null : (
-						<AttentionBanner tone="warning" title="Needs review">
-							{review}
-						</AttentionBanner>
-					)}
-
 					{refund.error === null && providerCode === null ? null : (
 						<Card className="domain-card">
 							<h2 className="domain-card__title">Outcome</h2>
@@ -612,6 +610,7 @@ export const RefundDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_refund"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

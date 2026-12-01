@@ -37,6 +37,13 @@ export const payerMatchLabel = (
 ): string | null =>
 	payerMatchesSender === "claimed" ? PAYER_CLAIM_TEXT : null;
 
+const DELTA_UNITS = [
+	["d", 86_400],
+	["h", 3_600],
+	["m", 60],
+	["s", 1],
+] as const;
+
 export const blockTimeDeltaText = (
 	blockTime: string | null,
 	attemptCreatedAt: string,
@@ -48,8 +55,14 @@ export const blockTimeDeltaText = (
 	const diffSeconds = Math.round((blockMs - attemptMs) / 1000);
 	const abs = Math.abs(diffSeconds);
 	const sign = diffSeconds >= 0 ? "+" : "\u2212";
-	if (abs < 60) return `${sign}${abs}s vs attempt creation`;
-	const minutes = Math.floor(abs / 60);
-	const rem = abs % 60;
-	return `${sign}${minutes}m ${rem}s vs attempt creation`;
+	const lead = DELTA_UNITS.findIndex(([, size]) => abs >= size);
+	if (lead === -1) return `${sign}0s vs attempt creation`;
+	const [unit, size] = DELTA_UNITS[lead] ?? ["s", 1];
+	const next = DELTA_UNITS[lead + 1];
+	const head = `${sign}${Math.floor(abs / size)}${unit}`;
+	const tail =
+		next === undefined
+			? ""
+			: ` ${Math.floor((abs % size) / next[1])}${next[0]}`;
+	return `${head}${tail} vs attempt creation`;
 };

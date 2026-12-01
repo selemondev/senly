@@ -28,13 +28,12 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { StatusBadge } from "../../components/status-badge";
+import { StreamTimeCell, TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatAssetAmount,
-	formatDateTime,
 	formatMoney,
-	listTimeTitle,
 	shortId,
 } from "../../lib/domain-format";
 import {
@@ -50,7 +49,11 @@ import {
 } from "../payment-intents/lifecycle";
 import { receiptAssetAmount } from "./format";
 import { ReceiptMatchBadge } from "./list";
-import { ReceiptReassignCard, ReceiptResolveCard } from "./resolve";
+import {
+	ReceiptReassignCard,
+	ReceiptResolveCard,
+	RESOLVE_ANCHOR,
+} from "./resolve";
 import { initialReceiptsSearch, RECEIPT_MATCH_REASON_LABELS } from "./search";
 
 import "./receipts.css";
@@ -62,7 +65,7 @@ const SECTION = "Receipts";
 const TABLE = "payment_receipts";
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Payment details", count: 8 }],
+	aside: [{ kind: "fields", title: "Details", count: 8 }],
 	main: [
 		{ kind: "fields", title: "Match", count: 2 },
 		{ kind: "fields", title: "Payer", count: 3 },
@@ -253,12 +256,7 @@ export const CandidateAttemptRow = ({
 					value={
 						chainFacts.blockTime === null ? null : (
 							<span data-testid={`receipt-block-time-${candidate.attemptId}`}>
-								<time
-									dateTime={chainFacts.blockTime}
-									title={listTimeTitle(chainFacts.blockTime)}
-								>
-									{formatDateTime(chainFacts.blockTime)}
-								</time>
+								<StreamTimeCell iso={chainFacts.blockTime} />
 								{blockDelta === null ? null : (
 									<span className="domain-note">{` (${blockDelta})`}</span>
 								)}
@@ -279,14 +277,7 @@ export const CandidateAttemptRow = ({
 				/>
 				<Field
 					label="Attempt created"
-					value={
-						<time
-							dateTime={candidate.createdAt}
-							title={listTimeTitle(candidate.createdAt)}
-						>
-							{formatDateTime(candidate.createdAt)}
-						</time>
-					}
+					value={<StreamTimeCell iso={candidate.createdAt} />}
 				/>
 			</FieldGrid>
 		</div>
@@ -317,6 +308,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_receipt"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -396,10 +388,49 @@ export const ReceiptDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				<>
+					{unresolvedOver7Days ? (
+						<AttentionBanner
+							tone="warning"
+							title="Unresolved for more than 7 days"
+						>
+							This receipt has remained unresolved for over 7 days. Review the
+							sender, hinting attempts, and suggested matches, then resolve or
+							ignore it.
+						</AttentionBanner>
+					) : null}
+					{open ? (
+						<AttentionBanner
+							tone="warning"
+							title={
+								receipt.match === "unverified"
+									? "Waiting for provider"
+									: "No invoice matched this payment"
+							}
+							action={
+								<Link
+									className="domain-field__link"
+									to="/receipts/$id"
+									params={{ id: receipt.id }}
+									hash={RESOLVE_ANCHOR}
+								>
+									Resolve the receipt
+								</Link>
+							}
+						>
+							{receipt.reviewReason !== null
+								? receiptReviewReasonLabel(receipt.reviewReason)
+								: receipt.matchReason === null
+									? null
+									: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]}
+						</AttentionBanner>
+					) : null}
+				</>
+			}
 			aside={
 				<>
 					<KeyFacts
-						title="Payment details"
 						facts={[
 							{
 								label: DETAIL_LABELS.providerReceipt,
@@ -408,7 +439,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 								hideWhenNull: true,
 							},
 							{
-								label: "Status",
+								label: "Provider status",
 								value: sentenceCase(receipt.status),
 							},
 							{
@@ -470,14 +501,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 							},
 							{
 								label: "Received at",
-								value: (
-									<time
-										dateTime={receipt.receivedAt}
-										title={listTimeTitle(receipt.receivedAt)}
-									>
-										{formatDateTime(receipt.receivedAt)}
-									</time>
-								),
+								value: <TimeCell iso={receipt.receivedAt} />,
 							},
 							{
 								label: "Provider time",
@@ -526,34 +550,6 @@ export const ReceiptDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{unresolvedOver7Days ? (
-						<AttentionBanner
-							tone="warning"
-							title="Unresolved for more than 7 days"
-						>
-							This receipt has remained unresolved for over 7 days. Review the
-							sender, hinting attempts, and suggested matches, then resolve or
-							ignore it.
-						</AttentionBanner>
-					) : null}
-
-					{open ? (
-						<AttentionBanner
-							tone="warning"
-							title={
-								receipt.match === "unverified"
-									? "Waiting for provider"
-									: "No invoice matched this payment"
-							}
-						>
-							{receipt.reviewReason !== null
-								? receiptReviewReasonLabel(receipt.reviewReason)
-								: receipt.matchReason === null
-									? null
-									: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]}
-						</AttentionBanner>
-					) : null}
-
 					<Card className="domain-card">
 						<h2 className="domain-card__title">Match</h2>
 						<FieldGrid>
@@ -708,14 +704,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 								<Field label="Note" value={resolution.note} />
 								<Field
 									label="Resolved at"
-									value={
-										<time
-											dateTime={resolution.resolvedAt}
-											title={listTimeTitle(resolution.resolvedAt)}
-										>
-											{formatDateTime(resolution.resolvedAt)}
-										</time>
-									}
+									value={<TimeCell iso={resolution.resolvedAt} />}
 								/>
 							</FieldGrid>
 						</Card>

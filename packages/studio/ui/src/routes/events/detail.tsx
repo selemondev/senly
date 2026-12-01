@@ -211,6 +211,7 @@ export const EventDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Events"
+				notFound="unknown_event"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -257,6 +258,25 @@ export const EventDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				failedDelivery === undefined ||
+				event.lastDeliveryStatus !== "FAILED" ? null : (
+					<AttentionBanner
+						title="The last delivery failed"
+						action={
+							<Link
+								to="/webhook-deliveries/$id"
+								params={{ id: failedDelivery.id }}
+								className="domain-field__link"
+							>
+								Open the failed delivery
+							</Link>
+						}
+					>
+						{failureReason(deliveries)}
+					</AttentionBanner>
+				)
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -301,24 +321,6 @@ export const EventDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{failedDelivery === undefined ||
-					event.lastDeliveryStatus !== "FAILED" ? null : (
-						<AttentionBanner
-							title="The last delivery failed"
-							action={
-								<Link
-									to="/webhook-deliveries/$id"
-									params={{ id: failedDelivery.id }}
-									className="domain-field__link"
-								>
-									Open the failed delivery
-								</Link>
-							}
-						>
-							{failureReason(deliveries)}
-						</AttentionBanner>
-					)}
-
 					<RelatedPagedTable
 						relation="events.deliveries"
 						parentId={event.id}

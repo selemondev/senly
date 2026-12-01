@@ -108,6 +108,7 @@ export const PayoutDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_payout"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -204,6 +205,31 @@ export const PayoutDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				<>
+					{outcomeUnknown ? (
+						<AttentionBanner tone="warning" title="outcome_unknown">
+							The provider start outcome is unknown. Do not resend this payout;
+							reconcile the transfer with the provider first.
+						</AttentionBanner>
+					) : null}
+					{failed ? (
+						<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
+					) : null}
+					{payout.notices.map((notice) => (
+						<Alert key={notice.kind} variant="warning" role="note">
+							<TriangleAlert aria-hidden="true" />
+							<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
+							{notice.reason === null ? null : (
+								<AlertDescription>
+									{"Reason: "}
+									<code translate="no">{notice.reason}</code>
+								</AlertDescription>
+							)}
+						</Alert>
+					))}
+				</>
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -286,34 +312,6 @@ export const PayoutDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{outcomeUnknown ? (
-						<AttentionBanner tone="warning" title="outcome_unknown">
-							The provider start outcome is unknown. Do not resend this payout;
-							reconcile the transfer with the provider first.
-						</AttentionBanner>
-					) : null}
-
-					{failed ? (
-						<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
-					) : null}
-
-					{payout.notices.length === 0 ? null : (
-						<div className="payout-notices">
-							{payout.notices.map((notice) => (
-								<Alert key={notice.kind} variant="warning" role="note">
-									<TriangleAlert aria-hidden="true" />
-									<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
-									{notice.reason === null ? null : (
-										<AlertDescription>
-											{"Reason: "}
-											<code translate="no">{notice.reason}</code>
-										</AlertDescription>
-									)}
-								</Alert>
-							))}
-						</div>
-					)}
-
 					{(payout.error === null || payout.status === "SUCCEEDED") &&
 					providerCode === null ? null : (
 						<Card className="domain-card">
