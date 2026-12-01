@@ -236,11 +236,26 @@
 	color: var(--senly-color-muted-foreground);
 }
 
+.db-blank__suggestions {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 12px;
+}
+
+.db-blank__label {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	font-weight: 500;
+	color: var(--senly-color-muted-foreground);
+}
+
 .db-blank__links {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	margin: 4px 0 0;
+	margin: 0;
 	padding: 0;
 	list-style: none;
 }
@@ -258,6 +273,12 @@
 	color: var(--senly-color-foreground);
 	text-decoration: none;
 	outline: none;
+}
+
+.db-blank__count {
+	margin-inline-start: 6px;
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
 }
 
 .db-blank__action {

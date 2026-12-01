@@ -115,28 +115,20 @@ export const JobsLayout = (): ReactElement => {
 							</TabsList>
 						</Tabs>
 
-						{(["full", "icon"] as const).map((form) => (
-							<Button
-								key={form}
-								className={`jobs-layout__enqueue jobs-layout__enqueue--${form}`}
-								size={form === "icon" ? "icon" : "default"}
-								title={form === "icon" ? "Enqueue job" : undefined}
-								disabled={handshake.readOnly}
-								focusableWhenDisabled
-								aria-label={
-									handshake.readOnly
-										? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
-										: "Enqueue job"
-								}
-								onClick={() => openSheet()}
-							>
-								<Plus
-									aria-hidden="true"
-									data-icon={form === "icon" ? undefined : "inline-start"}
-								/>
-								{form === "icon" ? null : "Enqueue job"}
-							</Button>
-						))}
+						<Button
+							className="jobs-layout__enqueue"
+							disabled={handshake.readOnly}
+							focusableWhenDisabled
+							aria-label={
+								handshake.readOnly
+									? disabledActionLabel("Enqueue job", READ_ONLY_REASON)
+									: "Enqueue job"
+							}
+							onClick={() => openSheet()}
+						>
+							<Plus aria-hidden="true" data-icon="inline-start" />
+							Enqueue job
+						</Button>
 					</div>
 				)}
 

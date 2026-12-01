@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { capturePairing, clearPairing } from "../src/lib/pairing";
+import {
+	capturePairing,
+	clearPairing,
+	parsePairingLink,
+} from "../src/lib/pairing";
 
 const TOKEN_A = "a".repeat(43);
 const TOKEN_B = "b".repeat(43);
@@ -102,5 +106,23 @@ describe("capturePairing", () => {
 		clearPairing(storage);
 
 		expect(capture("", storage).pairing).toBeNull();
+	});
+});
+
+describe("parsePairingLink", () => {
+	it.each([
+		[`https://studio.senly.dev/#token=${TOKEN_A}&port=4984`],
+		[`  http://127.0.0.1:4983/customers#token=${TOKEN_A}&port=4984\n`],
+		[`token=${TOKEN_A}&port=4984`],
+	])("reads the token and port from %j", (link) => {
+		expect(parsePairingLink(link)).toEqual({ token: TOKEN_A, port: 4984 });
+	});
+
+	it.each([
+		["https://studio.senly.dev/"],
+		["https://studio.senly.dev/#port=4983"],
+		[`https://studio.senly.dev/#token=${TOKEN_A}&port=80`],
+	])("rejects %j", (link) => {
+		expect(parsePairingLink(link)).toBeNull();
 	});
 });
