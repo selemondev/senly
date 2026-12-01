@@ -64,6 +64,7 @@ import {
 	invoiceLineSchema,
 	invoiceListSchema,
 	invoiceSummarySchema,
+	listTotalSchema,
 	meterDetailSchema,
 	meterListSchema,
 	meterSummarySchema,
@@ -177,6 +178,8 @@ import type {
 	InvoiceListQueryInput,
 	InvoiceSummary,
 	InvoiceUpdateInput,
+	ListTotal,
+	ListTotalResource,
 	MeterCreateInput,
 	MeterDetail,
 	MeterList,
@@ -301,6 +304,10 @@ const PDF_FILENAME = /filename="([^"]+)"/;
 export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
+	getListTotal(
+		resource: ListTotalResource,
+		signal?: AbortSignal,
+	): Promise<ListTotal>;
 	getProviderReport(signal?: AbortSignal): Promise<ProvidersReportView>;
 	listX402Payments(
 		query: X402PaymentListQueryInput,
@@ -869,6 +876,12 @@ export const createDomainClient = (
 		id: client.id,
 		fetchOverview: (signal) =>
 			request(`${DOMAIN_LANE_BASE}/overview`, domainOverviewSchema, signal),
+		getListTotal: (resource, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/counts?${new URLSearchParams({ resource }).toString()}`,
+				listTotalSchema,
+				signal,
+			),
 		getProviderReport: (signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/provider_report`,
