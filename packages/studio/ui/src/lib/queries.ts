@@ -86,7 +86,6 @@ import type {
 	MeterUpdateInput,
 	MeterUsage,
 	MeterUsageQuery,
-	MrrReport,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -134,8 +133,6 @@ import type {
 	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
-	ReportQueryInput,
-	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -238,18 +235,6 @@ export const studioQueryKeys = {
 			clientId,
 			"list-total",
 			resource,
-		],
-		mrrReport: (clientId: string, query: ReportQueryInput): unknown[] => [
-			"domain",
-			clientId,
-			"mrr-report",
-			query,
-		],
-		revenueReport: (clientId: string, query: ReportQueryInput): unknown[] => [
-			"domain",
-			clientId,
-			"revenue-report",
-			query,
 		],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
@@ -697,30 +682,6 @@ export const useProviderReport = (
 		queryKey: studioQueryKeys.domain.providerReport(client.id),
 		queryFn: ({ signal }) => client.getProviderReport(signal),
 		staleTime: 30_000,
-		retry: retryTransportOnly,
-	});
-
-export const useMrrReport = (
-	client: DomainClient,
-	query: ReportQueryInput,
-): UseQueryResult<MrrReport, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.mrrReport(client.id, query),
-		queryFn: ({ signal }) => client.getMrrReport(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 10_000,
-		retry: retryTransportOnly,
-	});
-
-export const useRevenueReport = (
-	client: DomainClient,
-	query: ReportQueryInput,
-): UseQueryResult<RevenueReport, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.revenueReport(client.id, query),
-		queryFn: ({ signal }) => client.getRevenueReport(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 10_000,
 		retry: retryTransportOnly,
 	});
 

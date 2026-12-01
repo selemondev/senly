@@ -5004,102 +5004,10 @@ export const x402PaymentKeepInputSchema = z.object({
 export type X402PaymentKeepInput = z.input<typeof x402PaymentKeepInputSchema>;
 export type X402PaymentKeep = z.output<typeof x402PaymentKeepInputSchema>;
 
-export const reportIntervalSchema = z.enum(["day", "week", "month"]);
-export type ReportInterval = z.infer<typeof reportIntervalSchema>;
-
-export const reportQuerySchema = z.object({
-	start: z.number().int().nonnegative().optional(),
-	end: z.number().int().nonnegative().optional(),
-	interval: reportIntervalSchema.default("month"),
-	currency: z
-		.string()
-		.regex(/^[A-Z]{3}$/)
-		.optional(),
-});
-export type ReportQuery = z.infer<typeof reportQuerySchema>;
-export type ReportQueryInput = z.input<typeof reportQuerySchema>;
-
-export const encodeReportQuery = (query: ReportQueryInput): string => {
-	const params = new URLSearchParams();
-	if (query.start !== undefined) params.set("start", String(query.start));
-	if (query.end !== undefined) params.set("end", String(query.end));
-	if (query.interval !== undefined) params.set("interval", query.interval);
-	if (query.currency !== undefined) params.set("currency", query.currency);
-	return params.toString();
-};
-
-export const decodeReportQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<ReportQuery> => {
-	const start = params.get("start");
-	const end = params.get("end");
-	return reportQuerySchema.safeParse({
-		start: start === null ? undefined : Number(start),
-		end: end === null ? undefined : Number(end),
-		interval: params.get("interval") ?? undefined,
-		currency: params.get("currency") ?? undefined,
-	});
-};
-
-export const mrrReportPeriodSchema = z.object({
-	periodStart: z.string(),
-	periodEnd: z.string(),
-	currency: z.string(),
-	mrr: z.number().int(),
-	arr: z.number().int(),
-	startingMrr: z.number().int(),
-	newMrr: z.number().int(),
-	expansionMrr: z.number().int(),
-	contractionMrr: z.number().int(),
-	churnedMrr: z.number().int(),
-	netNewMrr: z.number().int(),
-	activeCustomers: z.number().int(),
-	newCustomers: z.number().int(),
-});
-export type MrrReportPeriod = z.infer<typeof mrrReportPeriodSchema>;
-
-export const mrrReportSchema = z.object({
-	interval: reportIntervalSchema,
-	start: z.string(),
-	end: z.string(),
-	data: z.array(mrrReportPeriodSchema),
-});
-export type MrrReport = z.infer<typeof mrrReportSchema>;
-
-export const revenueReportPeriodSchema = z.object({
-	periodStart: z.string(),
-	periodEnd: z.string(),
-	currency: z.string(),
-	paymentsCollected: z.number().int(),
-	refunded: z.number().int(),
-	netRevenue: z.number().int(),
-	vatCollected: z.number().int(),
-	vatDue: z.number().int(),
-	vatDueCash: z.number().int(),
-	vatDueAccrual: z.number().int(),
-	roundingDifferences: z.number().int(),
-	invoiced: z.number().int(),
-	voided: z.number().int(),
-	creditNotes: z.number().int(),
-	netInvoiced: z.number().int(),
-	uncollectible: z.number().int(),
-});
-export type RevenueReportPeriod = z.infer<typeof revenueReportPeriodSchema>;
-
-export const revenueReportSchema = z.object({
-	interval: reportIntervalSchema,
-	start: z.string(),
-	end: z.string(),
-	data: z.array(revenueReportPeriodSchema),
-});
-export type RevenueReport = z.infer<typeof revenueReportSchema>;
-
 export const domainOpSchema = z.enum([
 	"overview.read",
 	"counts.read",
 	"provider_report.get",
-	"reports.mrr",
-	"reports.revenue",
 	"customers.list",
 	"customers.get",
 	"customers.create",
