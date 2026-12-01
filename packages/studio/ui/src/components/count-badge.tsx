@@ -23,3 +23,12 @@ export const CountBadge = ({
 			{COUNT.format(count)}
 		</Badge>
 	);
+
+export const ListCountBadge = ({
+	count,
+	filtered,
+}: {
+	count: number | undefined;
+	filtered: boolean;
+}): ReactElement | null =>
+	filtered && count === undefined ? null : <CountBadge count={count} />;

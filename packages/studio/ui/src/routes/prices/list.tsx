@@ -9,7 +9,7 @@ import {
 	ComboboxList,
 } from "@senly/ui/combobox";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
+import { DollarSign, RefreshCw, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
@@ -28,7 +28,7 @@ import {
 	LinkedRecordCell,
 	TextCell,
 } from "../../components/cells";
-import { CountBadge } from "../../components/count-badge";
+import { ListCountBadge } from "../../components/count-badge";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
 import {
@@ -37,6 +37,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -44,7 +45,11 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import {
+	DomainPager,
+	listTotal,
+	pagerTotal,
+} from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { moneyTitle, shortId } from "../../lib/domain-format";
@@ -320,6 +325,9 @@ export const PricesListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<PricesSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("prices", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -374,6 +382,17 @@ export const PricesListPage = (): ReactElement => {
 		});
 	}
 	const filtered = emptyFilterCopy("prices", filters);
+	const filteredTotal = listTotal(total, filters.length, [
+		{ counts: statusCounts, selected: search.status },
+		{ counts: typeCounts, selected: search.type },
+		{ counts: modelCounts, selected: search.model },
+	]);
+	const headerCount =
+		filtered === null
+			? total
+			: list.isPending
+				? undefined
+				: pagerTotal(pager, filteredTotal);
 	const clearFilters = (): void => {
 		setSearch({
 			product: undefined,
@@ -389,7 +408,9 @@ export const PricesListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Prices</h1>
-					{overview.error === null ? <CountBadge count={total} /> : null}
+					{overview.error === null ? (
+						<ListCountBadge count={headerCount} filtered={filtered !== null} />
+					) : null}
 				</div>
 			</div>
 
@@ -467,8 +488,8 @@ export const PricesListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={PRICE_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -492,14 +513,14 @@ export const PricesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Prices"
 						columns={PRICE_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(price) => ({
 							open: (
 								<Link
@@ -513,6 +534,7 @@ export const PricesListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<DollarSign />}
 									title="No prices yet"
 									body="Prices appear here once a product has one. Add them from a product’s page."
 								/>
@@ -532,7 +554,7 @@ export const PricesListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						total={filtered === null ? total : undefined}
+						total={filteredTotal}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

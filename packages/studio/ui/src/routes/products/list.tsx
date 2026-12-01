@@ -6,13 +6,13 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { PackagePlus, RefreshCw, Search, X } from "lucide-react";
+import { Box, PackagePlus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { ProductListRow } from "../../../../src/lanes/domain/contract";
 import { CountCell, EmptyCell, TextCell } from "../../components/cells";
-import { CountBadge } from "../../components/count-badge";
+import { ListCountBadge } from "../../components/count-badge";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import {
 	orderParam,
@@ -20,6 +20,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -27,7 +28,11 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import {
+	DomainPager,
+	listTotal,
+	pagerTotal,
+} from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -181,6 +186,9 @@ export const ProductsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<ProductsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("products", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.q, (term) =>
 		setSearch({ q: term, ...firstPage }),
@@ -217,6 +225,13 @@ export const ProductsListPage = (): ReactElement => {
 		filters.push({ kind: "term", label: "name", value: committed });
 	}
 	const filtered = emptyFilterCopy("products", filters);
+	const filteredTotal = listTotal(total, filters.length);
+	const headerCount =
+		filtered === null
+			? total
+			: list.isPending
+				? undefined
+				: pagerTotal(pager, filteredTotal);
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({ status: "all", ...firstPage });
@@ -227,7 +242,9 @@ export const ProductsListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Products</h1>
-					{overview.error === null ? <CountBadge count={total} /> : null}
+					{overview.error === null ? (
+						<ListCountBadge count={headerCount} filtered={filtered !== null} />
+					) : null}
 				</div>
 
 				<div className="domain-list__primary">
@@ -313,8 +330,8 @@ export const ProductsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={PRODUCT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -338,14 +355,14 @@ export const ProductsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Products"
 						columns={PRODUCT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(product) => ({
 							open: (
 								<Link
@@ -359,8 +376,24 @@ export const ProductsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Box />}
 									title="No products yet"
 									body="Products appear here as soon as the app or Studio creates them."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<PackagePlus
+													aria-hidden="true"
+													data-icon="inline-start"
+												/>
+												Create product
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty
@@ -378,7 +411,7 @@ export const ProductsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						total={filtered === null ? total : undefined}
+						total={filteredTotal}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

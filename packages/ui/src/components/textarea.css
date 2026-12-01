@@ -63,3 +63,9 @@
 		transition-duration: 0.01ms;
 	}
 }
+
+@media (pointer: coarse) {
+	:where(.senly-textarea) {
+		font-size: var(--senly-text-lg, 1rem);
+	}
+}

@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { DateTimePicker } from "@senly/ui/date-time-picker";
@@ -6,9 +5,8 @@ import { Field, FieldError, FieldLabel } from "@senly/ui/field";
 import { toast } from "@senly/ui/toast";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, ReactElement } from "react";
+import type { FormEvent, ReactElement, ReactNode } from "react";
 
 import { TEST_CLOCK_ADVANCING_REASON } from "../../../../src/lanes/domain/contract";
 import type {
@@ -21,6 +19,7 @@ import {
 	FieldGrid,
 	timeValue,
 } from "../../components/detail-fields";
+import { AttentionBanner } from "../../components/detail-layout";
 import { useFieldErrors } from "../../components/use-field-errors";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatDateTime, shortId } from "../../lib/domain-format";
@@ -42,6 +41,8 @@ export type AdvanceMutation = UseMutationResult<
 >;
 
 export const ADVANCING_REASON = TEST_CLOCK_ADVANCING_REASON.toLowerCase();
+
+export const ADVANCE_ANCHOR = "advance";
 
 export const testClockBlockReason = (
 	clock: TestClockSummary,
@@ -141,7 +142,7 @@ export const AdvanceCard = ({
 	};
 
 	return (
-		<Card className="domain-card">
+		<Card id={ADVANCE_ANCHOR} className="domain-card">
 			<h2 className="domain-card__title">Advance</h2>
 			<div className="test-clock-advance" aria-busy={advancing}>
 				<div className="test-clock-advance__grid">
@@ -216,60 +217,54 @@ export const AdvanceCard = ({
 
 export const AdvanceFailureAlert = ({
 	failure,
+	action,
 }: {
 	failure: TestClockFailure;
+	action?: ReactNode;
 }): ReactElement => {
 	const { code, message, event, failedAt } = advanceFailure(failure);
 	return (
-		<Alert variant="destructive" className="domain-error test-clock-failure">
-			<TriangleAlert aria-hidden="true" />
-			<AlertTitle className="domain-error__head">
-				<h2 className="domain-error__title">The last advance stopped</h2>
-				<code className="domain-error__code" translate="no">
-					{code}
-				</code>
-			</AlertTitle>
-			<AlertDescription>
-				<p className="domain-error__body">{message}</p>
-				{event === null && failedAt === null ? null : (
-					<FieldGrid>
-						{event === null ? null : (
-							<DetailField
-								label="Failed event"
-								value={event.label ?? event.type}
-								mono={event.label === null}
-							/>
-						)}
-						{event === null ? null : (
-							<DetailField
-								label={event.record}
-								hideWhenNull
-								mono
-								truncate
-								title={event.id ?? undefined}
-								value={
-									event.route === null ? (
-										event.id
-									) : (
-										<Link
-											className="domain-field__link"
-											to={event.route.to}
-											params={{ id: event.route.id }}
-										>
-											{shortId(event.route.id)}
-										</Link>
-									)
-								}
-							/>
-						)}
+		<AttentionBanner title="The last advance stopped" action={action}>
+			<div className="test-clock-failure">
+				<p>{message}</p>
+				<FieldGrid>
+					<DetailField label="Error code" value={code} mono />
+					{event === null ? null : (
 						<DetailField
-							label="Clock time at failure"
-							hideWhenNull
-							value={timeValue(failedAt)}
+							label="Failed event"
+							value={event.label ?? event.type}
+							mono={event.label === null}
 						/>
-					</FieldGrid>
-				)}
-			</AlertDescription>
-		</Alert>
+					)}
+					{event === null ? null : (
+						<DetailField
+							label={event.record}
+							hideWhenNull
+							mono
+							truncate
+							title={event.id ?? undefined}
+							value={
+								event.route === null ? (
+									event.id
+								) : (
+									<Link
+										className="domain-field__link"
+										to={event.route.to}
+										params={{ id: event.route.id }}
+									>
+										{shortId(event.route.id)}
+									</Link>
+								)
+							}
+						/>
+					)}
+					<DetailField
+						label="Clock time at failure"
+						hideWhenNull
+						value={timeValue(failedAt)}
+					/>
+				</FieldGrid>
+			</div>
+		</AttentionBanner>
 	);
 };

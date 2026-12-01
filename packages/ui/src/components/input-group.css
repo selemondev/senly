@@ -190,6 +190,23 @@
 	white-space: nowrap;
 }
 
+@media (pointer: coarse) {
+	:where(.senly-input-group) {
+		height: 2.5rem;
+		font-size: var(--senly-text-lg, 1rem);
+	}
+
+	:where(
+		.senly-input-group:has(
+				> .senly-input-group__addon--block-start,
+				> .senly-input-group__addon--block-end
+			)
+			> input.senly-input-group__control
+	) {
+		height: 2.5rem;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:where(.senly-input-group) {
 		transition-duration: 0.01ms;

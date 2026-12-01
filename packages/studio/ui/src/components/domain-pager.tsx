@@ -31,8 +31,38 @@ export type DomainPagerProps = {
 
 const COUNT = new Intl.NumberFormat();
 
+export type FacetSelection = {
+	counts: Readonly<Record<string, number>> | undefined;
+	selected: readonly string[] | undefined;
+};
+
+export const listTotal = (
+	total: number | undefined,
+	filterCount: number,
+	facets: readonly FacetSelection[] = [],
+): number | undefined => {
+	if (filterCount === 0) return total;
+	const active = facets.filter((facet) => facet.selected !== undefined);
+	const [only] = active;
+	if (filterCount !== 1 || active.length !== 1 || only?.counts === undefined) {
+		return undefined;
+	}
+	const counts = only.counts;
+	return (only.selected ?? []).reduce(
+		(sum, value) => sum + (counts[value] ?? 0),
+		0,
+	);
+};
+
 export const pagerVisible = (pager: CursorPager, pending: boolean): boolean =>
 	!pending && (pager.shown > 0 || pager.previous !== null);
+
+export const pagerTotal = (
+	pager: CursorPager,
+	total: number | undefined,
+): number | undefined =>
+	total ??
+	(pager.next === null && pager.range !== null ? pager.range.to : undefined);
 
 export const pageLabel = (
 	page: number | undefined,
@@ -48,13 +78,14 @@ export const pageLabel = (
 export const DomainPager = ({
 	pager,
 	limit,
-	total,
+	total: knownTotal,
 	pending,
 	onPage,
 	onLimit,
 }: DomainPagerProps): ReactElement | null => {
 	const sizeLabel = useId();
 	if (!pagerVisible(pager, pending)) return null;
+	const total = pagerTotal(pager, knownTotal);
 	const range = showingLabel(pager, total);
 	const page = pageLabel(pager.page, limit, total);
 	return (

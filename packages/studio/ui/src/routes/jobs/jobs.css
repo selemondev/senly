@@ -1,12 +1,21 @@
 .jobs-layout__bar {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 12px;
+	gap: 10px 12px;
 	min-width: 0;
 }
 
 .jobs-layout__tabs {
 	min-width: 0;
+}
+
+@container domain-list (width < 32rem) {
+	.jobs-layout__tabs {
+		order: 1;
+		flex-basis: calc(100% + 12px);
+		margin-inline-end: -12px;
+	}
 }
 
 .jobs-layout__tabs > .senly-tabs__list {
@@ -54,20 +63,6 @@
 .jobs-layout__enqueue {
 	flex: none;
 	margin-inline-start: auto;
-}
-
-.jobs-layout__enqueue--icon {
-	display: none;
-}
-
-@container domain-list (width < 32rem) {
-	.jobs-layout__enqueue--full {
-		display: none;
-	}
-
-	.jobs-layout__enqueue--icon {
-		display: inline-flex;
-	}
 }
 
 .jobs-layout__page {

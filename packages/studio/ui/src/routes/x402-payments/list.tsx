@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { Bot, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -9,6 +9,7 @@ import type { X402PaymentSummary } from "../../../../src/lanes/domain/contract";
 import { IdCell, MoneyCell, TextCell } from "../../components/cells";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -153,6 +154,11 @@ export const X402PaymentsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<X402PaymentsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"x402-payments",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -214,8 +220,8 @@ export const X402PaymentsListPage = (): ReactElement => {
 						</Button>
 						<ViewMenu
 							columns={X402_PAYMENT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -239,13 +245,13 @@ export const X402PaymentsListPage = (): ReactElement => {
 					<DomainListTable
 						label="x402 payments"
 						columns={X402_PAYMENT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(payment) => ({
 							open: (
 								<Link
@@ -259,6 +265,7 @@ export const X402PaymentsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Bot />}
 									title="No x402 payments yet"
 									body="Each paid agent call lists its resource, payer, amount and transaction."
 								/>

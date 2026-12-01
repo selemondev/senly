@@ -128,6 +128,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Webhooks"
+				notFound="unknown_webhook_endpoint"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -257,6 +258,24 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				!endpoint.isActive ? (
+					<AttentionBanner title="This endpoint is disabled">
+						{disabledText[endpoint.disabledReason ?? "manual"]}
+					</AttentionBanner>
+				) : throttledUntil === null ? (
+					endpoint.failingSince === null ? null : (
+						<AttentionBanner tone="warning" title="This endpoint is failing">
+							Deliveries to {host} have failed since{" "}
+							{formatDate(endpoint.failingSince)}
+						</AttentionBanner>
+					)
+				) : (
+					<AttentionBanner tone="warning" title="This endpoint is throttled">
+						Throttled until <TimeCell iso={throttledUntil} />
+					</AttentionBanner>
+				)
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -308,23 +327,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{!endpoint.isActive ? (
-						<AttentionBanner title="This endpoint is disabled">
-							{disabledText[endpoint.disabledReason ?? "manual"]}
-						</AttentionBanner>
-					) : throttledUntil === null ? (
-						endpoint.failingSince === null ? null : (
-							<AttentionBanner tone="warning" title="This endpoint is failing">
-								Deliveries to {host} have failed since{" "}
-								{formatDate(endpoint.failingSince)}
-							</AttentionBanner>
-						)
-					) : (
-						<AttentionBanner tone="warning" title="This endpoint is throttled">
-							Throttled until <TimeCell iso={throttledUntil} />
-						</AttentionBanner>
-					)}
-
 					<RelatedPagedTable
 						relation="webhooks.deliveries"
 						parentId={endpoint.id}

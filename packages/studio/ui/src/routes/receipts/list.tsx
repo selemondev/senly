@@ -6,7 +6,7 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, Search, X } from "lucide-react";
+import { Receipt, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
@@ -31,6 +31,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -323,6 +324,9 @@ export const ReceiptsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<ReceiptsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("receipts", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term.trim() === "" ? undefined : term, ...firstPage }),
@@ -466,8 +470,8 @@ export const ReceiptsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={RECEIPT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -491,14 +495,14 @@ export const ReceiptsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Receipts"
 						columns={RECEIPT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(receipt) => ({
 							open: (
 								<Link
@@ -512,6 +516,7 @@ export const ReceiptsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Receipt />}
 									title="No receipts yet"
 									body="Incoming payments appear here when a provider confirms them."
 								/>

@@ -216,6 +216,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_payment_method"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

@@ -273,7 +273,7 @@ const benefitColumns = ({
 	},
 ];
 
-const PICK_BENEFIT = "Pick a benefit.";
+const PICK_BENEFIT = "Choose a benefit.";
 
 const ProductBenefitAttachSheet = ({
 	product,
@@ -721,6 +721,7 @@ export const ProductDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Products"
+				notFound="unknown_product"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

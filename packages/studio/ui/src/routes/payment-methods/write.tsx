@@ -71,7 +71,7 @@ import type { MetadataErrors } from "../customers/write";
 import { metadataPatch, metadataRows } from "../customers/write-form";
 import type { MetadataRow } from "../customers/write-form";
 
-const PICK_CUSTOMER = "Pick a customer.";
+const PICK_CUSTOMER = "Choose a customer";
 
 const asSentence = (message: string): string =>
 	/[.!?]$/.test(message) ? message : `${message}.`;
@@ -186,7 +186,7 @@ const IdentifierField = ({
 	disabled: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name="identifier" invalid={error !== undefined}>
+	<Field name="identifier" invalid={error !== undefined} required>
 		<FieldLabel>
 			{type === "mobile_money" ? "Phone number" : "Payer address"}
 		</FieldLabel>
@@ -207,11 +207,13 @@ const IdentifierField = ({
 				)
 			}
 		/>
-		<FieldDescription>
-			{type === "mobile_money"
-				? "International E.164 format, starting with +."
-				: "Wallet address or network account identifier."}
-		</FieldDescription>
+		{error === undefined ? (
+			<FieldDescription>
+				{type === "mobile_money"
+					? "International E.164 format, starting with +."
+					: "Wallet address or network account identifier."}
+			</FieldDescription>
+		) : null}
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
 );
@@ -227,7 +229,7 @@ const CustomerField = ({
 	disabled: boolean;
 	onChange: (id: string | null) => void;
 }): ReactElement => (
-	<Field name="customer" invalid={error !== undefined}>
+	<Field name="customer" invalid={error !== undefined} required>
 		<FieldLabel>Customer</FieldLabel>
 		<CustomerSelect
 			name="customer"
@@ -392,7 +394,11 @@ export const PaymentMethodCreateSheet = ({
 								</SelectContent>
 							</Select>
 						</Field>
-						<Field name="network" invalid={errors.network !== undefined}>
+						<Field
+							name="network"
+							invalid={errors.network !== undefined}
+							required
+						>
 							<FieldLabel>Network</FieldLabel>
 							{typedNetworks.length > 0 ? (
 								<Select
@@ -685,7 +691,12 @@ export const PaymentMethodMetadataSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save payment method
 					</Button>
 				</SheetFooter>

@@ -6,7 +6,7 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { Plus, RefreshCw, Search, Ticket, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -24,6 +24,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -31,7 +32,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -208,6 +209,9 @@ export const BenefitsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<BenefitsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("benefits", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term.trim() === "" ? undefined : term, ...firstPage }),
@@ -257,7 +261,14 @@ export const BenefitsListPage = (): ReactElement => {
 		});
 	}
 	const filtered = emptyFilterCopy("benefits", filters);
-	const total = useListTotal(client, "benefits", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "benefits", filtered === null),
+		filters.length,
+		[
+			{ counts: typeCounts, selected: search.type },
+			{ counts: stateCounts, selected: search.state },
+		],
+	);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -377,8 +388,8 @@ export const BenefitsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={BENEFIT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -402,14 +413,14 @@ export const BenefitsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Benefits"
 						columns={BENEFIT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(benefit) => ({
 							open: (
 								<Link
@@ -423,8 +434,21 @@ export const BenefitsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Ticket />}
 									title="No benefits yet"
 									body="Benefits appear here when the app creates one or Studio adds one."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												{CREATE_LABEL}
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty

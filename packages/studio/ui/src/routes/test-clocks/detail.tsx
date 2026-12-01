@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { FastForward } from "lucide-react";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { FastForward, RotateCw } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -62,6 +62,7 @@ import { customerName } from "../customers/format";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
 import {
+	ADVANCE_ANCHOR,
 	AdvanceCard,
 	AdvanceFailureAlert,
 	testClockBlockReason,
@@ -361,6 +362,7 @@ export const TestClockDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Test clocks"
+				notFound="unknown_test_clock"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -374,6 +376,10 @@ export const TestClockDetailPage = (): ReactElement => {
 		detail.data;
 	const readOnly = handshake.readOnly;
 	const blocked = testClockBlockReason(clock, readOnly, advance.isPending);
+	const failedAdvance =
+		clock.status === "FAILED"
+			? advances.find((record) => record.outcome === "failed")
+			: undefined;
 	const offset = offsetLabel(clock.frozenTime, now.getTime());
 	const activity: ActivityRow[] = [
 		...timeline.map((event) => eventActivityRow(event)),
@@ -424,6 +430,42 @@ export const TestClockDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				clock.failure === null ? null : (
+					<AdvanceFailureAlert
+						failure={clock.failure}
+						action={
+							failedAdvance === undefined ? (
+								<Link
+									className="domain-field__link"
+									to="/test-clocks/$id"
+									params={{ id: clock.id }}
+									hash={ADVANCE_ANCHOR}
+								>
+									Advance the clock again
+								</Link>
+							) : (
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={blocked !== null}
+									focusableWhenDisabled
+									pending={advance.isPending}
+									aria-label={
+										blocked === null
+											? `Retry advance to ${formatDateTime(failedAdvance.to)}`
+											: disabledActionLabel("Retry advance", blocked)
+									}
+									onClick={() => advance.mutate({ to: failedAdvance.to })}
+								>
+									<RotateCw aria-hidden="true" data-icon="inline-start" />
+									Retry advance
+								</Button>
+							)
+						}
+					/>
+				)
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -453,10 +495,6 @@ export const TestClockDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{clock.failure === null ? null : (
-						<AdvanceFailureAlert failure={clock.failure} />
-					)}
-
 					<AdvanceCard
 						advance={advance}
 						clock={clock}

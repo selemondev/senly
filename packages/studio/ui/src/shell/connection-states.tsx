@@ -1,8 +1,11 @@
 import { Button } from "@senly/ui/button";
+import { Field, FieldError, FieldLabel } from "@senly/ui/field";
+import { Input } from "@senly/ui/input";
 import { Skeleton } from "@senly/ui/skeleton";
 import { useLayoutEffect, useState } from "react";
 
 import { CommandHint } from "../components/command-hint";
+import { useFieldErrors } from "../components/use-field-errors";
 import { ConnectorError } from "../lib/connector";
 import {
 	CONNECTOR_COPY,
@@ -11,9 +14,64 @@ import {
 	UNEXPLAINED_FAILURE_COPY,
 } from "../lib/domain-errors";
 import { DEV_INSTALLERS, STUDIO_RUNNERS } from "../lib/package-manager";
+import { parsePairingLink } from "../lib/pairing";
 import { useConnectionCheck } from "./use-connection-check";
 
 export const STUDIO_ARGS = "@senly/studio ./src/billing.ts";
+
+const SETUP_GUIDE_URL = "https://senly.dev/docs#open-studio";
+
+const pairingLinkError = (link: string): string | undefined => {
+	if (link.trim() === "")
+		return "Paste the pairing link the connector printed.";
+	return parsePairingLink(link) === null
+		? "This link has no pairing token. Copy the whole link the connector printed, including the part after #."
+		: undefined;
+};
+
+const PairingLinkForm = () => {
+	const [link, setLink] = useState("");
+	const [error, setError] = useFieldErrors(link, pairingLinkError, undefined);
+	return (
+		<form
+			className="studio-pair-form"
+			noValidate
+			onSubmit={(event) => {
+				event.preventDefault();
+				const pairing = parsePairingLink(link);
+				if (pairing === null) {
+					setError(pairingLinkError(link));
+					return;
+				}
+				window.location.hash = `token=${pairing.token}&port=${pairing.port}`;
+			}}
+		>
+			<Field invalid={error !== undefined}>
+				<FieldLabel htmlFor="pairing-link">Pairing link</FieldLabel>
+				<div className="studio-pair-form__row">
+					<Input
+						id="pairing-link"
+						value={link}
+						spellCheck={false}
+						autoComplete="off"
+						placeholder="https://studio.senly.dev/#token=…&port=4983"
+						aria-invalid={error === undefined ? undefined : true}
+						aria-describedby={
+							error === undefined ? undefined : "pairing-link-error"
+						}
+						onChange={(event) => setLink(event.target.value)}
+					/>
+					<Button type="submit">Pair</Button>
+				</div>
+				{error === undefined ? null : (
+					<FieldError id="pairing-link-error" match>
+						{error}
+					</FieldError>
+				)}
+			</Field>
+		</form>
+	);
+};
 
 const RetryActions = ({
 	onRetry,
@@ -68,9 +126,14 @@ export const NotPairedState = () => {
 			<h1 className="studio-state__title">Pair with a local connector</h1>
 			<p className="studio-state__body">{RECONNECT_INSTRUCTION}</p>
 			<CommandHint args={STUDIO_ARGS} prefixes={STUDIO_RUNNERS} />
+			<PairingLinkForm />
 			<p className="studio-state__hint">
 				The pairing token never leaves this machine and changes on every
-				connector run.
+				connector run. New to Studio?{" "}
+				<a href={SETUP_GUIDE_URL} target="_blank" rel="noopener noreferrer">
+					Read the Studio setup guide
+				</a>
+				.
 			</p>
 		</div>
 	);

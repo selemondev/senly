@@ -9,11 +9,13 @@ import {
 	TableRow,
 } from "@senly/ui/table";
 import { ChevronRight } from "lucide-react";
-import { Fragment, useMemo } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef } from "react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import "../routes/domain.css";
 import { ColumnHeader } from "./data-table/column-header";
+
+import "./data-table/data-table.css";
 import { RowActionsMenu } from "./data-table/row-actions";
 import type { RowActions } from "./data-table/row-actions";
 import type { SortState } from "./data-table/sort-menu";
@@ -89,6 +91,8 @@ export type DomainListTableProps<T extends { id: string }> = {
 	rowActions?: (row: T) => RowActions;
 };
 
+const HIDDEN_FIRST = ["3", "2"] as const;
+
 export const DomainListTable = <T extends { id: string }>({
 	label,
 	columns: allColumns,
@@ -122,6 +126,32 @@ export const DomainListTable = <T extends { id: string }>({
 	};
 	const extraColumns =
 		(expandedRow === undefined ? 0 : 1) + (rowActions === undefined ? 0 : 1);
+
+	const tableRef = useRef<HTMLTableElement>(null);
+	useLayoutEffect(() => {
+		const table = tableRef.current;
+		const container = table?.parentElement;
+		if (table === null || container === null || container === undefined) {
+			return;
+		}
+		const fit = (): void => {
+			table.removeAttribute("data-fit");
+			for (const priority of HIDDEN_FIRST) {
+				if (container.scrollWidth <= container.clientWidth) return;
+				table.dataset.fit = priority;
+			}
+		};
+		fit();
+		let width = container.clientWidth;
+		const observer = new ResizeObserver(() => {
+			if (container.clientWidth === width) return;
+			width = container.clientWidth;
+			fit();
+		});
+		observer.observe(container);
+		return () => observer.disconnect();
+	}, [rows, columns, pending]);
+
 	return (
 		<div
 			ref={rowsRef}
@@ -130,6 +160,7 @@ export const DomainListTable = <T extends { id: string }>({
 			aria-busy={fetching}
 		>
 			<Table
+				ref={tableRef}
 				className="domain-rows__table"
 				density="compact"
 				stickyFirstColumn

@@ -6,7 +6,7 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, Search, X } from "lucide-react";
+import { RefreshCw, Search, ShoppingCart, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
@@ -19,6 +19,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -151,6 +152,11 @@ export const PromotionCodesListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<PromotionCodesSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"promotion-codes",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.code, (term) =>
 		setSearch({ code: term, ...firstPage }),
@@ -240,8 +246,8 @@ export const PromotionCodesListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={PROMOTION_CODE_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -265,12 +271,12 @@ export const PromotionCodesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Promotion codes"
 						columns={PROMOTION_CODE_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(discount) => ({
 							open: (
 								<Link
@@ -286,6 +292,7 @@ export const PromotionCodesListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<ShoppingCart />}
 									title="No promotion codes yet"
 									body="Discount codes appear here once the app or Studio creates a discount."
 								/>

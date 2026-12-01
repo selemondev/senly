@@ -159,6 +159,8 @@ const InvoicePicker = ({
 	);
 };
 
+export const RESOLVE_ANCHOR = "resolve-receipt";
+
 export const ReceiptResolveCard = ({
 	detail,
 	selectedAttemptId,
@@ -257,7 +259,7 @@ export const ReceiptResolveCard = ({
 			}
 		}
 		if (action === "credit_customer" && customerId === null) {
-			setFieldError("Pick a customer to credit.");
+			setFieldError("Choose a customer to credit.");
 			return;
 		}
 		setFieldError(null);
@@ -310,7 +312,11 @@ export const ReceiptResolveCard = ({
 	};
 
 	return (
-		<Card className="domain-card" data-testid="receipt-resolve-card">
+		<Card
+			id={RESOLVE_ANCHOR}
+			className="domain-card"
+			data-testid="receipt-resolve-card"
+		>
 			<h2 className="domain-card__title">Resolve receipt</h2>
 			<div className="receipt-credit">
 				<p

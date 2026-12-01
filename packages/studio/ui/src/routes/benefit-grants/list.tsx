@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
+import { RefreshCw, Ticket, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -20,6 +20,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -27,7 +28,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { shortId } from "../../lib/domain-format";
@@ -195,6 +196,11 @@ export const BenefitGrantsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<BenefitGrantsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"benefit-grants",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const customerLabel = useCustomerLabel(search.customer);
 	const benefitDetail = useBenefit(
@@ -246,7 +252,14 @@ export const BenefitGrantsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("grants", filters);
-	const total = useListTotal(client, "benefit_grants", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "benefit_grants", filtered === null),
+		filters.length,
+		[
+			{ counts: statusCounts, selected: search.status },
+			{ counts: undefined, selected: search.fulfillment },
+		],
+	);
 
 	const clearFilters = (): void => {
 		setSearch({
@@ -375,8 +388,8 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={GRANT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -400,14 +413,14 @@ export const BenefitGrantsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Grants"
 						columns={GRANT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(grant) => ({
 							open: (
 								<Link
@@ -421,6 +434,7 @@ export const BenefitGrantsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Ticket />}
 									title="No grants yet"
 									body="Grants appear here when a customer buys a product that includes a benefit."
 								/>

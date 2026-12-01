@@ -24,6 +24,7 @@ export type WriteDialogOptions<TValues, TErrors extends FieldErrorTree> = {
 export type WriteDialog<TErrors> = {
 	state: WriteDialogState;
 	pending: boolean;
+	dirty: boolean;
 	ownsWrite: boolean;
 	idempotencyKey: string;
 	errors: TErrors;
@@ -119,6 +120,7 @@ export const useWriteDialog = <TValues, TErrors extends FieldErrorTree>(
 	return {
 		state,
 		pending: PENDING[state],
+		dirty: options.dirty,
 		ownsWrite: context.writing === subject,
 		idempotencyKey: context.idempotencyKey,
 		errors,

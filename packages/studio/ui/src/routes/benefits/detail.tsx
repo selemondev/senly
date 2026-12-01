@@ -482,6 +482,7 @@ export const BenefitDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_benefit"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

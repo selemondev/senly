@@ -39,7 +39,10 @@ import {
 } from "../../components/related-cards";
 import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import type { RelatedColumn } from "../../components/related-columns";
-import { RelatedPagedTable } from "../../components/related-table";
+import {
+	RelatedGroup,
+	RelatedPagedTable,
+} from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -380,6 +383,7 @@ export const PriceDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Prices"
+				notFound="unknown_price"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -584,21 +588,23 @@ export const PriceDetailPage = (): ReactElement => {
 						<PriceWorkedExample key={price.id} price={price} tiers={tiers} />
 					) : null}
 
-					<RelatedPagedTable
-						relation="prices.subscriptions"
-						parentId={price.id}
-						title="Subscriptions"
-						noun="subscriptions"
-						columns={SUBSCRIPTION_COLUMNS}
-					/>
+					<RelatedGroup>
+						<RelatedPagedTable
+							relation="prices.subscriptions"
+							parentId={price.id}
+							title="Subscriptions"
+							noun="subscriptions"
+							columns={SUBSCRIPTION_COLUMNS}
+						/>
 
-					<RelatedPagedTable
-						relation="prices.checkout-sessions"
-						parentId={price.id}
-						title="Checkout sessions"
-						noun="checkout sessions"
-						columns={CHECKOUT_COLUMNS}
-					/>
+						<RelatedPagedTable
+							relation="prices.checkout-sessions"
+							parentId={price.id}
+							title="Checkout sessions"
+							noun="checkout sessions"
+							columns={CHECKOUT_COLUMNS}
+						/>
+					</RelatedGroup>
 
 					<RelatedPagedTable
 						relation="prices.events"
