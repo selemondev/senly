@@ -5,7 +5,10 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
 import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
-import { now, runWithClock } from "@/core/context/clock";
+import { type Clock, now, realClock, runWithClock } from "@/core/context/clock";
+import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
+import { usageEventResponse } from "@/core/db/adapters/internal/responses/usage";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { stableStringify } from "@/core/idempotency";
 import { USAGE_MAX_FUTURE_MS } from "@/core/metering/usage-time";
@@ -39,6 +42,7 @@ import type {
 	PaymentContext,
 	UsageAlertEvaluation,
 } from "@/core/types/context";
+import type { DbCustomer, DbMeter } from "@/core/types/db/schema/db";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import {
@@ -107,30 +111,116 @@ const assertSameMeterEvent = (
 	}
 };
 
+type MeterEventLookups = {
+	customers: Map<string, DbCustomer>;
+	meters: Map<string, DbMeter[]>;
+	replays: Map<string, UsageEventResponse>;
+	clocks: Map<string, Clock>;
+	thresholdChecks: Map<string, { testClockId: string | null; eventId: string }>;
+};
+
+const replayKeyOf = (
+	customerId: string,
+	eventName: string,
+	idempotencyKey: string,
+) => JSON.stringify([stripPrefix(customerId), eventName, idempotencyKey]);
+
+const loadMeterEventLookups = async (
+	context: PaymentContext,
+	bodies: readonly UsageEventCreateRequest[],
+): Promise<MeterEventLookups> => {
+	const { findAll } = getAdapterOperations(context.adapter);
+	const customerRows = await findAll("customers", [
+		{
+			field: "external_id",
+			value: [...new Set(bodies.map((body) => body.external_customer_id))],
+			operator: "in",
+		},
+		{ field: "deleted", value: false },
+	]);
+	const meterRows = await findAll("meters", [
+		{
+			field: "event_name",
+			value: [...new Set(bodies.map((body) => body.event_name))],
+			operator: "in",
+		},
+		{ field: "active", value: true },
+	]);
+	const replayRows =
+		customerRows.length === 0
+			? []
+			: await findAll("usage_events", [
+					{
+						field: "customer_id",
+						value: customerRows.map((row) => row.id),
+						operator: "in",
+					},
+					{
+						field: "idempotency_key",
+						value: [...new Set(bodies.map((body) => body.idempotency_key))],
+						operator: "in",
+					},
+				]);
+	const meters = new Map<string, DbMeter[]>();
+	for (const meter of meterRows) {
+		meters.set(meter.event_name, [
+			...(meters.get(meter.event_name) ?? []),
+			meter,
+		]);
+	}
+	const clocks = new Map<string, Clock>();
+	for (const row of customerRows) {
+		if (row.test_clock_id === null || clocks.has(row.test_clock_id)) continue;
+		clocks.set(
+			row.test_clock_id,
+			await resolveRowClock(context.internalAdapter, row.test_clock_id),
+		);
+	}
+	return {
+		customers: new Map(
+			customerRows.flatMap((row) =>
+				row.external_id === null ? [] : [[row.external_id, row]],
+			),
+		),
+		meters,
+		replays: new Map(
+			replayRows.flatMap((row) =>
+				row.customer_id === null || row.idempotency_key === null
+					? []
+					: [
+							[
+								replayKeyOf(row.customer_id, row.name, row.idempotency_key),
+								usageEventResponse(row),
+							],
+						],
+			),
+		),
+		clocks,
+		thresholdChecks: new Map(),
+	};
+};
+
 const recordMeterEvent = async (
 	ctx: MeterEventContext,
 	body: UsageEventCreateRequest,
+	lookups: MeterEventLookups,
 ): Promise<UsageEventResponse> => {
 	const { internalAdapter } = ctx.context;
-	const {
-		data: [customer],
-	} = await internalAdapter.listCustomers(1, undefined, undefined, {
-		external_id: body.external_customer_id,
-	});
-	const clock = await resolveRowClock(
-		internalAdapter,
-		customer?.test_clock_id ?? null,
-	);
+	const customerRow = lookups.customers.get(body.external_customer_id);
+	const customer = customerRow && {
+		id: addPrefix("customers", customerRow.id),
+		test_clock_id: testClockRef(customerRow.test_clock_id),
+	};
+	const clock = customerRow?.test_clock_id
+		? (lookups.clocks.get(customerRow.test_clock_id) ?? realClock)
+		: realClock;
+	const replayKey =
+		customerRow &&
+		replayKeyOf(customerRow.id, body.event_name, body.idempotency_key);
 	let measured: UsageAlertEvaluation[] | undefined;
 	const event = await runWithClock(clock, async () => {
-		if (customer) {
-			const replay = await internalAdapter.findUsageEventByIdempotencyKey(
-				customer.id,
-				body.event_name,
-				body.idempotency_key,
-			);
-			if (replay) return replay;
-		}
+		const replay = replayKey && lookups.replays.get(replayKey);
+		if (replay) return replay;
 		const current = now();
 		const timestamp = body.timestamp ?? current;
 		const offset = timestamp.getTime() - current.getTime();
@@ -157,6 +247,12 @@ const recordMeterEvent = async (
 					onUsageAlertsMeasured: (evaluations) => {
 						measured = evaluations;
 					},
+					...(customerRow && {
+						resolved: {
+							customer: customerRow,
+							meters: lookups.meters.get(body.event_name) ?? [],
+						},
+					}),
 				},
 			);
 		} catch (error) {
@@ -174,6 +270,7 @@ const recordMeterEvent = async (
 		}
 	});
 	assertSameMeterEvent(event, body);
+	if (replayKey) lookups.replays.set(replayKey, event);
 	const customerId = event.customer_id;
 	if (measured && customerId) {
 		const evaluations = measured;
@@ -186,25 +283,36 @@ const recordMeterEvent = async (
 		);
 	}
 	if (customer) {
+		lookups.thresholdChecks.set(stripPrefix(customer.id), {
+			testClockId: customer.test_clock_id,
+			eventId: event.id,
+		});
+	}
+	return event;
+};
+
+const enqueueRecordedThresholdChecks = async (
+	ctx: MeterEventContext,
+	lookups: MeterEventLookups,
+) => {
+	for (const [
+		customerId,
+		{ testClockId, eventId },
+	] of lookups.thresholdChecks) {
 		try {
-			await enqueueThresholdChecks(
-				ctx.context,
-				stripPrefix(customer.id),
-				customer.test_clock_id ?? null,
-			);
+			await enqueueThresholdChecks(ctx.context, customerId, testClockId);
 		} catch (error) {
 			ctx.context.logger.error(
 				error instanceof Error ? error : new Error(String(error)),
 				{
 					details: {
 						operation: "threshold_check_enqueue_failed",
-						usageEventId: event.id,
+						usageEventId: eventId,
 					},
 				},
 			);
 		}
 	}
-	return event;
 };
 
 const usageLimitResponse = errorResponseOpenApi(
@@ -467,7 +575,9 @@ export const createMeterEvent = (r: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const event = await recordMeterEvent(ctx, ctx.body);
+			const lookups = await loadMeterEventLookups(ctx.context, [ctx.body]);
+			const event = await recordMeterEvent(ctx, ctx.body, lookups);
+			await enqueueRecordedThresholdChecks(ctx, lookups);
 			return ctx.json(event, { status: 201 });
 		},
 	);
@@ -517,10 +627,12 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 		},
 		async (ctx) => {
 			const data: UsageEventResponse[] = [];
+			const lookups = await loadMeterEventLookups(ctx.context, ctx.body.events);
 			for (const [index, body] of ctx.body.events.entries()) {
 				try {
-					data.push(await recordMeterEvent(ctx, body));
+					data.push(await recordMeterEvent(ctx, body, lookups));
 				} catch (error) {
+					await enqueueRecordedThresholdChecks(ctx, lookups);
 					if (!(error instanceof ApiError)) throw error;
 					const field =
 						typeof error.context?.param === "string"
@@ -532,6 +644,7 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 					});
 				}
 			}
+			await enqueueRecordedThresholdChecks(ctx, lookups);
 			return ctx.json(
 				{ object: "list", data, has_more: false },
 				{ status: 201 },

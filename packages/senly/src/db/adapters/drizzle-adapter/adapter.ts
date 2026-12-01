@@ -611,7 +611,7 @@ export const drizzleAdapter = (
 					const width = sql.raw(String(Math.trunc(bucket.width)));
 					const index =
 						runtime.dialect === "postgres"
-							? sql`floor((extract(epoch from ${stamped}) - ${origin}) / ${width})::bigint`
+							? sql`floor((date_part('epoch', ${stamped}) - ${origin}) / ${width})::bigint`
 							: sql`(timestampdiff(microsecond, '1970-01-01 00:00:00', ${stamped}) - ${origin} * 1000000) div (${width} * 1000000)`;
 
 					const res = await applyWhere(

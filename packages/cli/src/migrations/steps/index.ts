@@ -49,6 +49,7 @@ import { checkoutSessionPaymentLinkIndex } from "./2026-11-30-03-checkout-sessio
 import { eventTypeCreatedIndex } from "./2026-11-30-04-event-type-created-index";
 import { paymentAttemptHintKeyIndex } from "./2026-11-30-05-payment-attempt-hint-key-index";
 import { paymentAttemptHintKeys } from "./2026-11-30-06-payment-attempt-hint-keys";
+import { reportDateIndexes } from "./2026-11-30-07-report-date-indexes";
 
 export { reverseProviderLedgerAccounts } from "./reverse-provider-ledger-accounts";
 
@@ -99,4 +100,5 @@ export const MIGRATION_STEPS: readonly MigrationStep[] = [
 	eventTypeCreatedIndex,
 	paymentAttemptHintKeyIndex,
 	paymentAttemptHintKeys,
+	reportDateIndexes,
 ];
