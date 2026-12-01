@@ -574,6 +574,8 @@ create index "subscriptions_status_idx" on "subscriptions" ("status");
 
 create index "subscriptions_discount_status_idx" on "subscriptions" ("discount_id", "status");
 
+create index "subscriptions_payment_method_idx" on "subscriptions" ("payment_method_id");
+
 create index "subscriptions_period_end_idx" on "subscriptions" ("current_period_end", "status");
 
 create index "subscriptions_trial_end_idx" on "subscriptions" ("trial_end", "status");
@@ -602,6 +604,8 @@ create index "subscription_item_subscription_idx" on "subscription_items" ("subs
 create index "subscription_item_price_idx" on "subscription_items" ("price_id");
 
 create index "subscription_item_copied_from_item_idx" on "subscription_items" ("copied_from_item_id");
+
+create index "subscription_item_meter_idx" on "subscription_items" ("meter_id");
 
 create table "usage_records" (
   "id" uuid not null primary key,
@@ -1228,6 +1232,8 @@ create index "provider_event_records_status_idx" on "provider_event_records" ("s
 
 create index "provider_event_records_stk_receipt_idx" on "provider_event_records" ("event_type", "provider_receipt_number");
 
+create index "provider_event_records_checkout_session_idx" on "provider_event_records" ("checkout_session_id");
+
 create unique index "provider_event_records_provider_event_idx" on "provider_event_records" ("provider", "provider_account_id", "event_id");
 
 create table "agent_quotes" (
@@ -1672,6 +1678,8 @@ create index "benefit_grants_benefit_idx" on "benefit_grants" ("benefit_id");
 
 create index "benefit_grants_subscription_idx" on "benefit_grants" ("subscription_id");
 
+create index "benefit_grants_payment_intent_idx" on "benefit_grants" ("payment_intent_id");
+
 create index "benefit_grants_expires_idx" on "benefit_grants" ("expires_at");
 
 create unique index "benefit_grants_subscription_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "subscription_id") where "subscription_id" is not null;
@@ -2004,6 +2012,12 @@ create index "provider_callbacks_provider_reference_idx" on "provider_callbacks"
 create index "provider_callbacks_payment_intent_idx" on "provider_callbacks" ("payment_intent_id");
 
 create index "provider_callbacks_receipt_number_idx" on "provider_callbacks" ("receipt_number");
+
+create index "provider_callbacks_payment_receipt_idx" on "provider_callbacks" ("payment_receipt_id");
+
+create index "provider_callbacks_refund_idx" on "provider_callbacks" ("refund_id");
+
+create index "provider_callbacks_event_record_idx" on "provider_callbacks" ("provider_event_record_id");
 
 create table "entitlement_overrides" (
   "id" uuid not null primary key,

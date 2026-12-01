@@ -119,6 +119,9 @@ export const subscriptionSchema = defineTable(
 		subscriptionsDiscountStatusIdxIndex: index(
 			"subscriptions_discount_status_idx",
 		).on(table.discountId, table.status),
+		subscriptionsPaymentMethodIdxIndex: index(
+			"subscriptions_payment_method_idx",
+		).on(table.paymentMethodId),
 		subscriptionsPeriodEndIdxIndex: index("subscriptions_period_end_idx").on(
 			table.currentPeriodEnd,
 			table.status,
