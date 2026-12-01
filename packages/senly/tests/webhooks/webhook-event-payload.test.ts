@@ -1,7 +1,9 @@
 import { EventsEnum } from "@senly/shared";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import type { EventResponse } from "@/core/db/adapters/internal/adapter-event-types";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import {
 	WEBHOOK_LIST_LIMIT,
 	webhookEventPayload,
@@ -13,8 +15,10 @@ const linesOf = (count: number) =>
 		description: `Line ${index + 1}`,
 	}));
 
-const snapshot = (type: string, data: Record<string, unknown>) =>
-	webhookEventPayload(
+const snapshotData = z.record(z.string(), z.record(z.string(), z.unknown()));
+
+const snapshot = (type: string, data: UnknownRecord) => {
+	const payload = webhookEventPayload(
 		{
 			id: "evt_1",
 			object: "event",
@@ -34,7 +38,9 @@ const snapshot = (type: string, data: Record<string, unknown>) =>
 			redacted_at: null,
 		} as EventResponse,
 		"snapshot" as Parameters<typeof webhookEventPayload>[1],
-	).data as Record<string, Record<string, unknown>>;
+	);
+	return snapshotData.parse("data" in payload ? payload.data : undefined);
+};
 
 describe("webhook event payload nested lists", () => {
 	it("keeps every line and flags no more lines when the invoice has exactly the limit", () => {

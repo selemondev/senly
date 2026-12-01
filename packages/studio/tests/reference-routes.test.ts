@@ -51,6 +51,7 @@ const DOCUMENT: OpenApiDocument = {
 	paths: {
 		"/customers": { get: { operationId: "listCustomers" } },
 	},
+	webhooks: {},
 	components: { schemas: {} },
 };
 

@@ -1,6 +1,6 @@
 ---
 title: Webhooks
-description: Webhook payload fields, signing secrets, secret rotation, disabled endpoints, throttling and payload retention.
+description: Webhook payload fields, event types, signing secrets, secret rotation, disabled endpoints, throttling and payload retention.
 ---
 
 Senly signs every webhook delivery, stops sending to endpoints that fail or go away, and removes stored payload data after a set number of days.
@@ -26,11 +26,39 @@ export const billing = createSenly({
 
 ## Payload
 
-A delivery body holds the event fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, plus `data` on a snapshot endpoint.
+A delivery body holds the event fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `sequence`, `api_version`, `request_id` and `created_at`, plus `data` on a snapshot endpoint.
 
 - `timestamp` is the event's creation time in ISO 8601 UTC, such as `"2026-11-08T09:14:03.000Z"`.
 - `created_at` is the same time in unix seconds.
+- `sequence` counts the events of one object in order, or is `null` for an event without an object.
 - Every retry and replay of a delivery sends the same `timestamp`.
+- A list of more than 10 items in `data` is cut to its first 10, and the object gains a `has_more_<list>` flag: `invoice.lines` and `credit_note.lines` carry `has_more_lines`, `subscription.items` carries `has_more_items`, and `checkout_session`, `payment_link`, `agent_quote` and `agent_order` carry `has_more_line_items`.
+
+## Event types
+
+`@senly/core/schemas` exports the type of every delivery body. `switch (event.type)` narrows `event.data` to that event's data.
+
+| Type                                 | Body                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `SenlyWebhookEvent<T>`               | A snapshot endpoint's body for the event types in `T`. Default: every core event type.                     |
+| `SenlyThinWebhookEvent<T>`           | A thin endpoint's body: `data` is optional.                                                                |
+| `InferWebhookEvents<typeof billing>` | Every core event plus each plugin event declared with `webhook: true`, with its schema's output as `data`. |
+| `WebhookEventData<T>`                | The `data` of one event type.                                                                              |
+
+- `InferWebhookEvents<typeof billing, T>` keeps only the event types in `T`. It is exported from `@senly/core`.
+- `webhookEventSchemaFor(type, eventDataSchemaByType[type])` returns the zod schema of one event's body.
+- The API reference document lists every event under `webhooks`, with its body schema and its headers.
+
+```ts title="src/senly-events.ts"
+import type { InferWebhookEvents } from "@senly/core";
+
+import { billing } from "./billing";
+
+export type BillingEvent = InferWebhookEvents<
+	typeof billing,
+	"customer.updated" | "loyalty.points_awarded"
+>;
+```
 
 ## Signing secrets
 
