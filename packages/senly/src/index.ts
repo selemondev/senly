@@ -10,7 +10,6 @@ export const webhooks = webhooksModule;
 
 export { SENLY_SCHEMA_VERSION } from "./db/schema";
 export {
-	computeInflowReconciliation,
 	type InflowQueryFn,
 	type InflowQueryResult,
 	type InflowReconciliationRange,

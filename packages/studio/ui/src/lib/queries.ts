@@ -67,8 +67,6 @@ import type {
 	EventList,
 	EventListQueryInput,
 	GithubRepositoryList,
-	InflowReconciliation,
-	InflowReconciliationQueryInput,
 	InvoiceCreateInputDraft,
 	InvoiceDetail,
 	InvoiceLine,
@@ -246,10 +244,6 @@ export const studioQueryKeys = {
 			"revenue-report",
 			query,
 		],
-		inflowReconciliation: (
-			clientId: string,
-			query: InflowReconciliationQueryInput,
-		): unknown[] => ["domain", clientId, "inflow-reconciliation", query],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -703,18 +697,6 @@ export const useRevenueReport = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.revenueReport(client.id, query),
 		queryFn: ({ signal }) => client.getRevenueReport(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 10_000,
-		retry: retryTransportOnly,
-	});
-
-export const useInflowReconciliation = (
-	client: DomainClient,
-	query: InflowReconciliationQueryInput,
-): UseQueryResult<InflowReconciliation, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.inflowReconciliation(client.id, query),
-		queryFn: ({ signal }) => client.getInflowReconciliation(query, signal),
 		placeholderData: keepPreviousData,
 		staleTime: 10_000,
 		retry: retryTransportOnly,
