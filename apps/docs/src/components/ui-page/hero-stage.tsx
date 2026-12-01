@@ -287,7 +287,7 @@ export function HeroStage() {
 								inert={!open}
 								aria-hidden={open ? undefined : true}
 								className={cn(
-									"col-start-1 row-start-1 flex max-h-full w-full max-w-full justify-center",
+									"col-start-1 row-start-1 flex max-h-full w-full max-w-full items-center justify-center self-stretch",
 									open ? "z-20" : "z-10",
 								)}
 								initial={false}
@@ -362,14 +362,37 @@ function Frame({
 	const width = cell ? Math.min(cell.width, MAX_WIDTH) - BEZEL * 2 : null;
 	const room = cell ? cell.height - BEZEL * 2 : 0;
 	const fits = width !== null && natural > 0 && natural <= room;
+	const cellKey = cell ? `${cell.width}:${cell.height}` : "";
+	const [anchor, setAnchor] = useState<{
+		cellKey: string;
+		open: boolean;
+		height: number;
+	} | null>(null);
+	if (fits && (anchor?.cellKey !== cellKey || (open && !anchor.open))) {
+		setAnchor({ cellKey, open, height: natural });
+	} else if (anchor?.open && !open) {
+		setAnchor({ ...anchor, open });
+	}
+	const held =
+		fits && anchor?.cellKey === cellKey
+			? Math.max(natural, anchor.height)
+			: null;
+	const top =
+		held === null || anchor === null
+			? null
+			: Math.min((room - anchor.height) / 2, room - held);
 
 	return (
 		<div
-			className="hero-stage__frame hero-stage__ring flex max-w-full rounded-[18px]"
+			className="hero-stage__frame hero-stage__ring flex max-h-full max-w-full rounded-[18px]"
 			style={{
 				padding: BEZEL,
 				width: cell ? undefined : `min(100%, ${MAX_WIDTH}px)`,
 				height: !fits && cell ? cell.height : undefined,
+				minHeight: held === null ? undefined : held + BEZEL * 2,
+				alignSelf:
+					top !== null ? "flex-start" : open && !cell ? "stretch" : undefined,
+				marginTop: top ?? undefined,
 			}}
 		>
 			<div
