@@ -350,6 +350,7 @@ export const DiscountDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Discounts"
+				notFound="unknown_discount"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

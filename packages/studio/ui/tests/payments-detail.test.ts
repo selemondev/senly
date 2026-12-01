@@ -100,6 +100,12 @@ describe("attempt timeline helpers", () => {
 				"2026-11-13T12:00:00.000Z",
 			),
 		).toBe("+1m 30s vs attempt creation");
+		expect(
+			blockTimeDeltaText(
+				"2026-11-15T08:58:00.000Z",
+				"2026-11-13T12:00:00.000Z",
+			),
+		).toBe("+1d 20h vs attempt creation");
 		expect(blockTimeDeltaText(null, "2026-11-13T12:00:00.000Z")).toBeNull();
 	});
 

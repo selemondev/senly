@@ -315,6 +315,7 @@ export const MeterDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Meters"
+				notFound="unknown_meter"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>

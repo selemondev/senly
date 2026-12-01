@@ -49,7 +49,15 @@ import {
 	TriangleAlert,
 	X,
 } from "lucide-react";
-import { useMemo, useRef } from "react";
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { RELATED } from "../../../src/lanes/domain/related/contract";
@@ -58,7 +66,7 @@ import type {
 	RelatedRow,
 } from "../../../src/lanes/domain/related/contract";
 import { explainDomainError } from "../lib/domain-errors";
-import { emptyFilterCopy } from "../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../lib/empty-filter-copy";
 import type { ListFilter } from "../lib/empty-filter-copy";
 import { useRelatedList } from "../lib/related-queries";
 import {
@@ -332,6 +340,45 @@ const activeFilters = (
 	return active;
 };
 
+type ReportEmpty = (noun: string, empty: boolean) => void;
+
+const RelatedEmptyContext = createContext<ReportEmpty | null>(null);
+
+export const RelatedGroup = ({
+	children,
+}: {
+	children: ReactNode;
+}): ReactElement => {
+	const [entries, setEntries] = useState<
+		ReadonlyArray<{ noun: string; empty: boolean }>
+	>([]);
+	const report = useCallback<ReportEmpty>((noun, empty) => {
+		setEntries((current) => {
+			const known = current.find((entry) => entry.noun === noun);
+			if (known === undefined) return [...current, { noun, empty }];
+			if (known.empty === empty) return current;
+			return current.map((entry) =>
+				entry.noun === noun ? { noun, empty } : entry,
+			);
+		});
+	}, []);
+	const empty = entries
+		.filter((entry) => entry.empty)
+		.map((entry) => entry.noun);
+	return (
+		<RelatedEmptyContext.Provider value={report}>
+			{children}
+			{empty.length === 0 ? null : (
+				<Card className="domain-card">
+					<p className="domain-related__empty">
+						{`No ${facetValueText(empty)} yet.`}
+					</p>
+				</Card>
+			)}
+		</RelatedEmptyContext.Provider>
+	);
+};
+
 export const RelatedTableView = <T extends object>({
 	id,
 	title,
@@ -351,10 +398,21 @@ export const RelatedTableView = <T extends object>({
 	onChange,
 	onRetry,
 	onRefresh,
-}: RelatedTableViewProps<T>): ReactElement => {
+}: RelatedTableViewProps<T>): ReactElement | null => {
 	const rows = page?.data ?? [];
 	const total = page?.total;
 	const filtered = hasActiveFilters(state);
+	const reportEmpty = useContext(RelatedEmptyContext);
+	const collapsed =
+		reportEmpty !== null &&
+		actions === undefined &&
+		!pending &&
+		error === null &&
+		total === 0 &&
+		!filtered;
+	useEffect(() => {
+		reportEmpty?.(noun, collapsed);
+	}, [reportEmpty, noun, collapsed]);
 
 	const byId = useMemo(
 		() => new Map(columns.map((column) => [column.id, column])),
@@ -445,6 +503,8 @@ export const RelatedTableView = <T extends object>({
 			</Card>
 		);
 	}
+
+	if (collapsed) return null;
 
 	if (!pending && total === 0 && !filtered) {
 		return (

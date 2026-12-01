@@ -121,6 +121,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_payment_intent"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -219,6 +220,34 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
+			}
+			attention={
+				intent.status === "FAILED" ? (
+					<AttentionBanner
+						title="Payment failed"
+						action={
+							intent.invoiceId !== null ? (
+								<Link
+									className="domain-field__link"
+									to="/invoices/$id"
+									params={{ id: intent.invoiceId }}
+								>
+									Open the invoice
+								</Link>
+							) : checkoutSessionId !== null ? (
+								<Link
+									className="domain-field__link"
+									to="/checkout-sessions/$id"
+									params={{ id: checkoutSessionId }}
+								>
+									Open the checkout session
+								</Link>
+							) : undefined
+						}
+					>
+						{failureReason}
+					</AttentionBanner>
+				) : null
 			}
 			aside={
 				<>
@@ -321,12 +350,6 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{intent.status === "FAILED" ? (
-						<AttentionBanner title="Payment failed">
-							{failureReason}
-						</AttentionBanner>
-					) : null}
-
 					<AttemptTimelineCard detail={detail.data} />
 
 					{intent.error === null &&
