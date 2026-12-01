@@ -3,6 +3,7 @@ import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
+import type { EventDataFor } from "../db/adapters/internal/adapter-event-types";
 import type {
 	ReportingResource,
 	ReportingValue,
@@ -10,10 +11,13 @@ import type {
 } from "../reporting/reporting-values";
 import type { SenlyRuntimeEvents } from "../runtime/events";
 import type {
+	CapWebhookLists,
 	CustomerResponse,
 	InvoiceExternalReferenceInput,
 	InvoiceResponse,
 	RefundResponse,
+	SenlyWebhookEvent,
+	SenlyWebhookEventEnvelope,
 } from "../schemas";
 import type { InternalAdapter } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
@@ -316,9 +320,9 @@ export const defineSenlyPlugin = <const T extends SenlyAnyPlugin>(
 	plugin: T,
 ): T => plugin;
 
-export const defineSenlyEvent = <const Name extends string, Payload = unknown>(
-	event: SenlyPluginEventDefinition<Name, Payload>,
-): SenlyPluginEventDefinition<Name, Payload> => event;
+export const defineSenlyEvent = <const T extends SenlyPluginEventDefinition>(
+	event: T,
+): T => event;
 
 export const defineSenlyEvents = <const T extends SenlyPluginEvents>(
 	events: T,
@@ -419,3 +423,44 @@ export type PluginNamespacesFromPlugins<Plugins> =
 	Plugins extends readonly (infer P)[]
 		? UnionToIntersection<PluginNamespaceObject<P>>
 		: {};
+
+type PluginEventPayload<Event, Name extends string> = Event extends {
+	schema: infer Schema;
+}
+	? Schema extends StandardSchemaV1
+		? StandardSchemaV1.InferOutput<Schema>
+		: Schema extends SenlyParserSchema<infer Parsed>
+			? Parsed
+			: EventDataFor<Name>
+	: EventDataFor<Name>;
+
+type PluginWebhookEvent<Event> = Event extends {
+	name: infer Name extends string;
+	webhook: true;
+}
+	? SenlyWebhookEventEnvelope<
+			Name,
+			CapWebhookLists<PluginEventPayload<Event, Name>>
+		>
+	: never;
+
+type DeclaredKeys<T> = keyof {
+	[K in keyof T as string extends K ? never : K]: T[K];
+};
+
+type PluginWebhookEvents<Plugin> = Plugin extends {
+	events?: infer Events;
+}
+	? Events extends SenlyPluginEvents
+		? PluginWebhookEvent<Events[DeclaredKeys<Events>]>
+		: never
+	: never;
+
+type AllWebhookEvents<Options extends SenlyOptions> =
+	| SenlyWebhookEvent
+	| PluginWebhookEvents<NonNullable<Options["plugins"]>[number]>;
+
+export type InferWebhookEvents<
+	Billing extends { options: SenlyOptions },
+	Only extends string = AllWebhookEvents<Billing["options"]>["type"],
+> = Extract<AllWebhookEvents<Billing["options"]>, { type: Only }>;

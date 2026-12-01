@@ -13,9 +13,13 @@ import type {
 import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix, toUnix } from "@/core/db/utils";
 import type {
+	CapWebhookLists,
 	ProviderCallbackResponse,
+	SenlyThinWebhookEventEnvelope,
+	SenlyWebhookEventEnvelope,
 	WebhookDeliveryResponse,
 } from "@/core/schemas";
+import { WEBHOOK_CAPPED_LISTS } from "@/core/schemas";
 import { publishedCallbackKindSchema } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type {
 	PluginHookDeliveryRecord,
@@ -90,30 +94,6 @@ export const eventResponse = <T extends EventType = EventType>(
 
 export const WEBHOOK_LIST_LIMIT = 10;
 
-const WEBHOOK_CAPPED_LISTS = {
-	invoice: "lines",
-	credit_note: "lines",
-	subscription: "items",
-	checkout_session: "line_items",
-	payment_link: "line_items",
-	agent_quote: "line_items",
-	agent_order: "line_items",
-} as const;
-
-type CappedLists = typeof WEBHOOK_CAPPED_LISTS;
-
-type WithCappedList<O, L extends string> = O extends {
-	[P in L]: readonly unknown[];
-}
-	? O & { [P in `has_more_${L}`]: boolean }
-	: O;
-
-export type WebhookEventData<T extends EventType> = {
-	[K in keyof EventDataFor<T>]: K extends keyof CappedLists
-		? WithCappedList<EventDataFor<T>[K], CappedLists[K]>
-		: EventDataFor<T>[K];
-};
-
 const eventDataSchema = z.record(z.string(), z.unknown());
 
 const cappedListSchemas = Object.entries(WEBHOOK_CAPPED_LISTS).map(
@@ -126,10 +106,12 @@ const cappedListSchemas = Object.entries(WEBHOOK_CAPPED_LISTS).map(
 
 const webhookEventData = <T extends EventType>(
 	data: EventDataFor<T>,
-): WebhookEventData<T> => {
+): CapWebhookLists<EventDataFor<T>> => {
 	const parsed = eventDataSchema.safeParse(data);
-	// SAFETY: data that is not an object has no nested lists, so it is sent unchanged.
-	if (!parsed.success) return data as WebhookEventData<T>;
+	if (!parsed.success) {
+		// SAFETY: data that is not an object has no nested lists, so it is sent unchanged.
+		return data as CapWebhookLists<EventDataFor<T>>;
+	}
 	const capped = { ...parsed.data };
 	for (const { object, list, schema } of cappedListSchemas) {
 		const embedded = schema.safeParse(capped[object]);
@@ -141,14 +123,16 @@ const webhookEventData = <T extends EventType>(
 			[`has_more_${list}`]: items.length > WEBHOOK_LIST_LIMIT,
 		};
 	}
-	// SAFETY: each object named in WEBHOOK_CAPPED_LISTS gained the has_more flag WebhookEventData adds.
-	return capped as WebhookEventData<T>;
+	// SAFETY: each object named in WEBHOOK_CAPPED_LISTS gained the has_more flag CapWebhookLists adds.
+	return capped as CapWebhookLists<EventDataFor<T>>;
 };
 
 export const webhookEventPayload = <T extends EventType>(
 	event: EventResponse<T>,
 	shape: WebhookEventShape,
-) => {
+):
+	| SenlyWebhookEventEnvelope<T, CapWebhookLists<EventDataFor<T>>>
+	| SenlyThinWebhookEventEnvelope<T> => {
 	const effectiveShape =
 		shape === WebhookEventShape.THIN && event.object_type && event.object_id
 			? WebhookEventShape.THIN

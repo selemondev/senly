@@ -344,6 +344,7 @@ export {
 	EventTypeValues,
 } from "./event.schema";
 export {
+	type EventDataMap,
 	eventDataResponseSchema,
 	eventDataSchemaByType,
 } from "./event-data.schema";
@@ -967,6 +968,19 @@ export {
 	webhookDeliveryRetrieveRequestSchema,
 	webhookDeliveryRetryRequestSchema,
 } from "./webHook-delivery.schema";
+export {
+	type CapWebhookLists,
+	type SenlyThinWebhookEvent,
+	type SenlyThinWebhookEventEnvelope,
+	type SenlyWebhookEvent,
+	type SenlyWebhookEventEnvelope,
+	WEBHOOK_CAPPED_LISTS,
+	type WebhookEventData,
+	type WebhookEventType,
+	webhookCappedListOf,
+	webhookEventDataSchemaFor,
+	webhookEventSchemaFor,
+} from "./webhook-event.schema";
 export {
 	PUBLISHED_PROVIDER,
 	publishedCallbackKindSchema,
