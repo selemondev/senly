@@ -1276,6 +1276,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findInvoiceBillingTimeZone(invoice_id: string): Promise<string | null>;
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
 	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
+	findInvoicePaymentTokens(
+		invoice_ids: string[],
+	): Promise<ReadonlyMap<string, string>>;
 	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
 	/** Locks the invoice row and merges one namespace's reference; call inside a transaction. */
 	setInvoiceExternalReference(
