@@ -5052,89 +5052,11 @@ export const revenueReportSchema = z.object({
 });
 export type RevenueReport = z.infer<typeof revenueReportSchema>;
 
-export const INFLOW_RECONCILIATION_DEFAULT_DAYS = 30;
-export const INFLOW_RECONCILIATION_MAX_DAYS = 90;
-
-export const inflowReconciliationQuerySchema = z.object({
-	days: z
-		.number()
-		.int()
-		.min(1)
-		.max(INFLOW_RECONCILIATION_MAX_DAYS)
-		.default(INFLOW_RECONCILIATION_DEFAULT_DAYS),
-});
-export type InflowReconciliationQuery = z.infer<
-	typeof inflowReconciliationQuerySchema
->;
-export type InflowReconciliationQueryInput = z.input<
-	typeof inflowReconciliationQuerySchema
->;
-
-export const encodeInflowReconciliationQuery = (
-	query: InflowReconciliationQueryInput,
-): string => {
-	const params = new URLSearchParams();
-	if (query.days !== undefined) params.set("days", String(query.days));
-	return params.toString();
-};
-
-export const decodeInflowReconciliationQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<InflowReconciliationQuery> => {
-	const rawDays = params.get("days");
-	return inflowReconciliationQuerySchema.safeParse({
-		days: rawDays === null ? undefined : Number(rawDays),
-	});
-};
-
-export const inflowGroupTotalSchema = z.object({
-	count: z.number().int().nonnegative(),
-	baseUnits: z.string(),
-});
-export type InflowGroupTotal = z.infer<typeof inflowGroupTotalSchema>;
-
-export const inflowSuspenseTotalSchema = inflowGroupTotalSchema.extend({
-	oldestOccurredAt: z.string().nullable(),
-});
-export type InflowSuspenseTotal = z.infer<typeof inflowSuspenseTotalSchema>;
-
-export const inflowReconciliationRowSchema = z.object({
-	provider: z.string(),
-	network: z.string(),
-	networkName: z.string().nullable(),
-	assetId: z.string(),
-	currency: z.string(),
-	day: z.string(),
-	receipts: z.object({
-		settled: inflowGroupTotalSchema,
-		ignored: inflowGroupTotalSchema,
-		dropped: inflowGroupTotalSchema,
-		suspense: inflowSuspenseTotalSchema,
-	}),
-	settled: z.number().int(),
-	clearingDebits: z.number().int(),
-	difference: z.number().int(),
-	receiptIds: z.array(z.string()),
-	entryIds: z.array(z.string()),
-});
-export type InflowReconciliationRowView = z.infer<
-	typeof inflowReconciliationRowSchema
->;
-
-export const inflowReconciliationSchema = z.object({
-	from: z.string(),
-	to: z.string(),
-	days: z.number().int(),
-	rows: z.array(inflowReconciliationRowSchema),
-});
-export type InflowReconciliation = z.infer<typeof inflowReconciliationSchema>;
-
 export const domainOpSchema = z.enum([
 	"overview.read",
 	"provider_report.get",
 	"reports.mrr",
 	"reports.revenue",
-	"reconciliation.inflows",
 	"customers.list",
 	"customers.get",
 	"customers.create",
