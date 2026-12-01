@@ -5,7 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { PackagePlus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -13,8 +12,15 @@ import type { ReactElement } from "react";
 
 import type { ProductListRow } from "../../../../src/lanes/domain/contract";
 import { CountCell, EmptyCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CountBadge } from "../../components/count-badge";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -26,36 +32,27 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useDomainOverview, useProductList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
-import { useDomainClient } from "../customers/client";
+import { ActiveFacet } from "../active-facet";
 
 import "../domain.css";
+import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { initialPricesSearch } from "../prices/search";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { pricingText, productPricingText } from "./pricing";
 import { productQueryFromSearch } from "./search";
-import type { ProductsSearch, ProductStatusFilter } from "./search";
+import type { ProductsSearch } from "./search";
 import { ProductCreateDialog } from "./write";
 
 const route = getRouteApi("/products/");
 
 const COUNT = new Intl.NumberFormat("en-US");
-
-const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
-	all: ALL_STATUSES_LABEL,
-	active: "Active",
-	archived: "Archived",
-};
 
 const SEARCH_MAX_LENGTH = 100;
 
@@ -163,6 +160,7 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (product) => <TimeCell iso={product.createdAt} />,
 	},
 ];
@@ -201,6 +199,11 @@ export const ProductsListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create product", run: () => setCreating(true) },
 	});
+
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 
 	const filters: ListFilter[] = [];
 	if (search.status !== "all") {
@@ -243,8 +246,10 @@ export const ProductsListPage = (): ReactElement => {
 						Create product
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -277,21 +282,25 @@ export const ProductsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<div className="domain-list__group">
-						<Tabs
-							value={search.status}
-							onValueChange={(next: ProductStatusFilter) =>
-								setSearch({ status: next, ...firstPage })
-							}
-						>
-							<TabsList aria-label={STATUS_FILTER_LABEL}>
-								{Object.entries(STATUS_ITEMS).map(([status, label]) => (
-									<TabsTrigger key={status} value={status}>
-										{label}
-									</TabsTrigger>
-								))}
-							</TabsList>
-						</Tabs>
+				}
+				filters={
+					<ActiveFacet
+						value={
+							search.status === "all" ? undefined : search.status === "active"
+						}
+						onChange={(active) =>
+							setSearch({
+								status:
+									active === undefined ? "all" : active ? "active" : "archived",
+								...firstPage,
+							})
+						}
+					/>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -301,14 +310,15 @@ export const ProductsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={PRODUCT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={PRODUCT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -334,6 +344,18 @@ export const ProductsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(product) => ({
+							open: (
+								<Link
+									to="/products/$id"
+									params={{ id: product.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "products",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -356,7 +378,6 @@ export const ProductsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Products"
 						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

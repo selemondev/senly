@@ -210,7 +210,7 @@ describe("studio domain invoice routes", () => {
 				args: [
 					{
 						limit: 50,
-						status: "OPEN",
+						status: ["OPEN"],
 						customer: CUSTOMER_ID,
 						number: "INV-1001",
 					},

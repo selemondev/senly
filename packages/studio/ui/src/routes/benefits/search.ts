@@ -7,6 +7,10 @@ import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 } from "../../../../src/lanes/domain/contract";
 import type { BenefitListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const benefitsSearchSchema = z
@@ -15,8 +19,9 @@ export const benefitsSearchSchema = z
 		...cursorSearchFields,
 		starting_after: benefitIdSchema.optional().catch(undefined),
 		ending_before: benefitIdSchema.optional().catch(undefined),
-		type: benefitTypeSchema.optional().catch(undefined),
-		state: benefitStateSchema.optional().catch(undefined),
+		type: facetSearchField(benefitTypeSchema),
+		state: facetSearchField(benefitStateSchema),
+		order: orderSearchField,
 		q: z.string().trim().min(1).max(100).optional().catch(undefined),
 	})
 	.transform((search) =>
@@ -43,6 +48,7 @@ export const benefitQueryFromSearch = (
 	}
 	if (search.type !== undefined) query.type = search.type;
 	if (search.state !== undefined) query.state = search.state;
+	if (search.order !== undefined) query.order = search.order;
 	const term = (search.q ?? "").trim();
 	if (term !== "") query.search = term;
 	return query;

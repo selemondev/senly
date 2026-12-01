@@ -27,7 +27,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
@@ -82,15 +82,20 @@ const SECTION = "Payment intents";
 
 const TABLE = "payment_intents";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "fields", title: "Attempt timeline", count: 3 },
-	{ kind: "table", title: "Callbacks", rows: 1 },
-	{ kind: "table", title: "Transactions", rows: 1 },
-	{ kind: "table", title: "Refunds", rows: 1 },
-	{ kind: "table", title: "Activity", rows: 2 },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "fields", title: "Attempt timeline", count: 3 },
+		{ kind: "table", title: "Callbacks", rows: 1 },
+		{ kind: "table", title: "Transactions", rows: 1 },
+		{ kind: "table", title: "Refunds", rows: 1 },
+		{ kind: "table", title: "Activity", rows: 2 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -152,278 +157,289 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 
 	return (
-		<DetailPage title={amount} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Payment intent"
-				title={amount}
-				kind="money"
-				status={
-					<StatusBadge
-						tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
-						title={failureTitle(intent.failureCode, intent.failureMessage)}
-					>
-						{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
-					</StatusBadge>
-				}
-				meta={[
-					customerId === null ? null : (
-						<DetailStamp key="customer">
-							{intent.customerName ?? (
-								<span translate="no">{shortId(customerId)}</span>
-							)}
-						</DetailStamp>
-					),
-				]}
-				createdAt={intent.createdAt}
-				updatedAt={intent.updatedAt}
-				id={intent.id}
-				idSubject="payment intent ID"
-				actions={
-					<DetailActions
-						menuLabel="More payment intent actions"
-						secondary={
-							intent.status === "SUCCEEDED"
-								? [
-										{
-											id: "refund",
-											label: "Refund",
-											icon: (
-												<RotateCcw
-													aria-hidden="true"
-													data-icon="inline-start"
-												/>
-											),
-											disabledReason:
-												readOnly ??
-												(target.mode === "none"
-													? "This network does not take refunds"
-													: target.refundable === 0
-														? "This payment is fully refunded"
-														: null),
-											onSelect: () => setCreatingRefund(true),
-										},
-									]
-								: []
-						}
-						menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
-					/>
-				}
-			/>
-
-			{intent.status === "FAILED" ? (
-				<AttentionBanner title="Payment failed">
-					{failureReason}
-				</AttentionBanner>
-			) : null}
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Customer",
-						mono: intent.customerName === null,
-						value:
-							customerId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/customers/$id"
-									params={{ id: customerId }}
-									title={
-										intent.customerName === null
-											? customerId
-											: `${intent.customerName} · ${customerId}`
-									}
-								>
-									{customerLabel}
-								</Link>
-							),
-					},
-					{
-						label: "Subscription",
-						hideWhenNull: true,
-						value:
-							intent.subscriptionId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/subscriptions/$id",
-										params: { id: intent.subscriptionId },
-									}}
-									id={intent.subscriptionId}
-								/>
-							),
-					},
-					{
-						label: "Invoice",
-						hideWhenNull: true,
-						value:
-							intent.invoiceId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/invoices/$id",
-										params: { id: intent.invoiceId },
-									}}
-									id={intent.invoiceId}
-								/>
-							),
-					},
-					{
-						label: "Checkout session",
-						hideWhenNull: true,
-						value:
-							checkoutSessionId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/checkout-sessions/$id",
-										params: { id: checkoutSessionId },
-									}}
-									id={checkoutSessionId}
-								/>
-							),
-					},
-					{ label: "Provider", value: providerLabel(intent.provider) },
-					{ label: "Description", value: intent.description },
-					{
-						label: DETAIL_LABELS.completed,
-						value:
-							intent.completedAt === null ? null : (
-								<TimeCell iso={intent.completedAt} />
-							),
-						hideWhenNull: true,
-					},
-					{
-						label: "Canceled",
-						value:
-							intent.canceledAt === null ? null : (
-								<TimeCell iso={intent.canceledAt} />
-							),
-						hideWhenNull: true,
-					},
-					{
-						label: "Idempotency key",
-						value: intent.idempotencyKey,
-						title: intent.idempotencyKey ?? undefined,
-						mono: true,
-						truncate: true,
-						hideWhenNull: true,
-					},
-				]}
-			>
-				<ProviderReferences detail={detail.data} />
-			</KeyFacts>
-
-			<AttemptTimelineCard detail={detail.data} />
-
-			{intent.error === null &&
-			providerCode === null &&
-			refs.result === null ? null : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">Outcome</h2>
-					<FieldGrid>
-						<Field
-							label={DETAIL_LABELS.providerResult}
-							hideWhenNull
-							mono
-							value={providerCode}
-						/>
-						<Field
-							label="Provider description"
-							value={refs.result}
-							hideWhenNull
-						/>
-					</FieldGrid>
-					{intent.error === null ? null : (
-						<PaymentErrorFields error={intent.error} />
-					)}
-				</Card>
-			)}
-
-			<ReconciliationCard key={intent.id} intent={intent} />
-
-			<RelatedPagedTable
-				relation="payment-intents.callbacks"
-				parentId={intent.id}
-				title="Callbacks"
-				noun="callbacks"
-				columns={CALLBACK_TABLE_COLUMNS}
-				filterLabels={CALLBACK_FILTER_LABELS}
-			/>
-
-			<RelatedPagedTable
-				relation="payment-intents.transactions"
-				parentId={intent.id}
-				title="Transactions"
-				noun="transactions"
-				columns={TRANSACTION_TABLE_COLUMNS}
-				filterLabels={TRANSACTION_FILTER_LABELS}
-			/>
-
-			<RelatedPagedTable
-				relation="payment-intents.refunds"
-				parentId={intent.id}
-				title="Refunds"
-				noun="refunds"
-				columns={REFUND_TABLE_COLUMNS}
-			/>
-
-			<ActivityCard
-				record="payment intent"
-				rows={[
-					...events.map((event) => eventActivityRow(event)),
-					...callbacks.map((callback) =>
-						callbackActivityRow(
-							callback,
-							`${callbackKindLabel(callback.kind)} callback`,
-							{
-								label: CALLBACK_OUTCOME_LABELS[callback.outcome],
-								tone: CALLBACK_OUTCOME_TONES[callback.outcome],
-							},
+		<DetailPage
+			title={amount}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Payment intent"
+					title={amount}
+					kind="money"
+					status={
+						<StatusBadge
+							tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
+							title={failureTitle(intent.failureCode, intent.failureMessage)}
+						>
+							{PAYMENT_INTENT_STATUS_LABELS[intent.status]}
+						</StatusBadge>
+					}
+					meta={[
+						customerId === null ? null : (
+							<DetailStamp key="customer">
+								{intent.customerName ?? (
+									<span translate="no">{shortId(customerId)}</span>
+								)}
+							</DetailStamp>
 						),
-					),
-				]}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "payment_intent",
-							objectId: physicalId(intent.id),
-						},
-					},
-					subject: "timeline events",
-				}}
-			/>
-
-			<MetadataCard metadata={intent.metadata} />
-
-			<RawDataCard
-				table={TABLE}
-				id={intent.id}
-				record={{
-					providerMetadata: intent.providerMetadata,
-					lastError: intent.lastError,
-				}}
-			/>
-
-			<RefundCreateSheet
-				paymentIntentId={intent.id}
-				currency={intent.currency}
-				target={target}
-				existingRefunds={refunds}
-				open={creatingRefund}
-				onOpenChange={setCreatingRefund}
-				onRecorded={setRecordedRefund}
-			/>
-			{recordedRefund === null ? null : (
-				<RefundTransferSheet
-					refund={recordedRefund}
-					step
-					open
-					onOpenChange={(open) => {
-						if (!open) setRecordedRefund(null);
-					}}
+					]}
+					createdAt={intent.createdAt}
+					updatedAt={intent.updatedAt}
+					id={intent.id}
+					idSubject="payment intent ID"
+					actions={
+						<DetailActions
+							menuLabel="More payment intent actions"
+							secondary={
+								intent.status === "SUCCEEDED"
+									? [
+											{
+												id: "refund",
+												label: "Refund",
+												icon: (
+													<RotateCcw
+														aria-hidden="true"
+														data-icon="inline-start"
+													/>
+												),
+												disabledReason:
+													readOnly ??
+													(target.mode === "none"
+														? "This network does not take refunds"
+														: target.refundable === 0
+															? "This payment is fully refunded"
+															: null),
+												onSelect: () => setCreatingRefund(true),
+											},
+										]
+									: []
+							}
+							menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
+						/>
+					}
 				/>
-			)}
-		</DetailPage>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Customer",
+								mono: intent.customerName === null,
+								value:
+									customerId === null ? null : (
+										<Link
+											className="domain-field__link"
+											to="/customers/$id"
+											params={{ id: customerId }}
+											title={
+												intent.customerName === null
+													? customerId
+													: `${intent.customerName} · ${customerId}`
+											}
+										>
+											{customerLabel}
+										</Link>
+									),
+							},
+							{
+								label: "Subscription",
+								hideWhenNull: true,
+								value:
+									intent.subscriptionId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/subscriptions/$id",
+												params: { id: intent.subscriptionId },
+											}}
+											id={intent.subscriptionId}
+										/>
+									),
+							},
+							{
+								label: "Invoice",
+								hideWhenNull: true,
+								value:
+									intent.invoiceId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/invoices/$id",
+												params: { id: intent.invoiceId },
+											}}
+											id={intent.invoiceId}
+										/>
+									),
+							},
+							{
+								label: "Checkout session",
+								hideWhenNull: true,
+								value:
+									checkoutSessionId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/checkout-sessions/$id",
+												params: { id: checkoutSessionId },
+											}}
+											id={checkoutSessionId}
+										/>
+									),
+							},
+							{ label: "Provider", value: providerLabel(intent.provider) },
+							{ label: "Description", value: intent.description },
+							{
+								label: DETAIL_LABELS.completed,
+								value:
+									intent.completedAt === null ? null : (
+										<TimeCell iso={intent.completedAt} />
+									),
+								hideWhenNull: true,
+							},
+							{
+								label: "Canceled",
+								value:
+									intent.canceledAt === null ? null : (
+										<TimeCell iso={intent.canceledAt} />
+									),
+								hideWhenNull: true,
+							},
+							{
+								label: "Idempotency key",
+								value: intent.idempotencyKey,
+								title: intent.idempotencyKey ?? undefined,
+								mono: true,
+								truncate: true,
+								hideWhenNull: true,
+							},
+						]}
+					>
+						<ProviderReferences detail={detail.data} />
+					</KeyFacts>
+
+					<MetadataCard metadata={intent.metadata} />
+				</>
+			}
+			main={
+				<>
+					{intent.status === "FAILED" ? (
+						<AttentionBanner title="Payment failed">
+							{failureReason}
+						</AttentionBanner>
+					) : null}
+
+					<AttemptTimelineCard detail={detail.data} />
+
+					{intent.error === null &&
+					providerCode === null &&
+					refs.result === null ? null : (
+						<Card className="domain-card">
+							<h2 className="domain-card__title">Outcome</h2>
+							<FieldGrid>
+								<Field
+									label={DETAIL_LABELS.providerResult}
+									hideWhenNull
+									mono
+									value={providerCode}
+								/>
+								<Field
+									label="Provider description"
+									value={refs.result}
+									hideWhenNull
+								/>
+							</FieldGrid>
+							{intent.error === null ? null : (
+								<PaymentErrorFields error={intent.error} />
+							)}
+						</Card>
+					)}
+
+					<ReconciliationCard key={intent.id} intent={intent} />
+
+					<RelatedPagedTable
+						relation="payment-intents.callbacks"
+						parentId={intent.id}
+						title="Callbacks"
+						noun="callbacks"
+						columns={CALLBACK_TABLE_COLUMNS}
+						filterLabels={CALLBACK_FILTER_LABELS}
+					/>
+
+					<RelatedPagedTable
+						relation="payment-intents.transactions"
+						parentId={intent.id}
+						title="Transactions"
+						noun="transactions"
+						columns={TRANSACTION_TABLE_COLUMNS}
+						filterLabels={TRANSACTION_FILTER_LABELS}
+					/>
+
+					<RelatedPagedTable
+						relation="payment-intents.refunds"
+						parentId={intent.id}
+						title="Refunds"
+						noun="refunds"
+						columns={REFUND_TABLE_COLUMNS}
+					/>
+
+					<ActivityCard
+						record="payment intent"
+						rows={[
+							...events.map((event) => eventActivityRow(event)),
+							...callbacks.map((callback) =>
+								callbackActivityRow(
+									callback,
+									`${callbackKindLabel(callback.kind)} callback`,
+									{
+										label: CALLBACK_OUTCOME_LABELS[callback.outcome],
+										tone: CALLBACK_OUTCOME_TONES[callback.outcome],
+									},
+								),
+							),
+						]}
+						viewAll={{
+							link: {
+								to: "/events",
+								search: {
+									...initialEventsSearch,
+									objectType: "payment_intent",
+									objectId: physicalId(intent.id),
+								},
+							},
+							subject: "timeline events",
+						}}
+					/>
+
+					<RawDataCard
+						table={TABLE}
+						id={intent.id}
+						record={{
+							providerMetadata: intent.providerMetadata,
+							lastError: intent.lastError,
+						}}
+					/>
+
+					<RefundCreateSheet
+						paymentIntentId={intent.id}
+						currency={intent.currency}
+						target={target}
+						existingRefunds={refunds}
+						open={creatingRefund}
+						onOpenChange={setCreatingRefund}
+						onRecorded={setRecordedRefund}
+					/>
+
+					{recordedRefund === null ? null : (
+						<RefundTransferSheet
+							refund={recordedRefund}
+							step
+							open
+							onOpenChange={(open) => {
+								if (!open) setRecordedRefund(null);
+							}}
+						/>
+					)}
+				</>
+			}
+		/>
 	);
 };

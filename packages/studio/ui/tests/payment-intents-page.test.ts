@@ -29,10 +29,10 @@ describe("paymentIntentQueryFromSearch", () => {
 		expect(
 			paymentIntentQueryFromSearch({
 				...initialPaymentIntentsSearch,
-				status: "FAILED",
+				status: ["FAILED"],
 				customer: CUSTOMER,
 			}),
-		).toMatchObject({ status: "FAILED", customer: CUSTOMER });
+		).toMatchObject({ status: ["FAILED"], customer: CUSTOMER });
 	});
 
 	it("omits the filters when they are absent", () => {
@@ -54,7 +54,7 @@ describe("paymentIntentsSearchSchema", () => {
 			}),
 		).toEqual({
 			limit: 50,
-			status: "SUCCEEDED",
+			status: ["SUCCEEDED"],
 			customer: CUSTOMER,
 			ending_before: CURSOR,
 			page: 3,

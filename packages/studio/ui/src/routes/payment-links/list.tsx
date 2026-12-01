@@ -1,23 +1,20 @@
 import { Button } from "@senly/ui/button";
-import { CopyButton } from "@senly/ui/copy-button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
+import { useCopy } from "@senly/ui/copy-button";
 import { getRouteApi } from "@tanstack/react-router";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
-import type {
-	PaymentLinkListRow,
-	PaymentLinkSummary,
-} from "../../../../src/lanes/domain/contract";
+import type { PaymentLinkListRow } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, MoneyCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -28,14 +25,11 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useListTotal, usePaymentLinkList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
+import { ActiveFacet } from "../active-facet";
 import { MODE_LABELS } from "../checkout-sessions/detail";
 import { CheckoutTabs } from "../checkout-sessions/tabs";
 import { useDomainClient } from "../customers/client";
@@ -44,19 +38,8 @@ import { paymentLinkQueryFromSearch } from "./search";
 import type { PaymentLinksSearch } from "./search";
 
 import "../domain.css";
-import "./payment-links.css";
 
 const route = getRouteApi("/payment-links");
-
-const ALL = "all";
-const ACTIVE = "active";
-const INACTIVE = "inactive";
-
-const STATUS_ITEMS = {
-	[ALL]: ALL_STATUSES_LABEL,
-	[ACTIVE]: "Active",
-	[INACTIVE]: "Inactive",
-};
 
 export const itemsText = (
 	lineItems: ReadonlyArray<{ productName: string; quantity: number }>,
@@ -80,23 +63,7 @@ const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkListRow>> = [
 		kind: "id",
 		priority: 1,
 		required: true,
-		cell: (link) => (
-			<span className="payment-link-url">
-				<span className="domain-cell__clip" translate="no" title={link.url}>
-					{link.url}
-				</span>
-				<CopyButton value={link.url} subject="payment link URL" />
-				<Button
-					variant="ghost"
-					size="icon-xs"
-					nativeButton={false}
-					aria-label="Open payment link"
-					render={<a href={link.url} target="_blank" rel="noreferrer" />}
-				>
-					<ExternalLink aria-hidden="true" />
-				</Button>
-			</span>
-		),
+		cell: (link) => <TextCell value={link.url} identifier clip />,
 	},
 	{
 		id: "status",
@@ -168,6 +135,7 @@ const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (link) => <TimeCell iso={link.createdAt} />,
 	},
 ];
@@ -179,6 +147,7 @@ export const PaymentLinksListPage = (): ReactElement => {
 	const query = useMemo(() => paymentLinkQueryFromSearch(search), [search]);
 	const list = usePaymentLinkList(client, query);
 	const { refresh, refreshing } = useRefresh(list.refetch);
+	const copy = useCopy();
 
 	const setSearch = (patch: Partial<PaymentLinksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -186,8 +155,10 @@ export const PaymentLinksListPage = (): ReactElement => {
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
-	const filterValue =
-		search.active === undefined ? ALL : search.active ? ACTIVE : INACTIVE;
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] =
 		search.active === undefined
 			? []
@@ -210,39 +181,20 @@ export const PaymentLinksListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<CheckoutTabs view="links" />
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
-						<Select
-							items={STATUS_ITEMS}
-							value={filterValue}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
-								setSearch({
-									active:
-										value === ACTIVE
-											? true
-											: value === INACTIVE
-												? false
-												: undefined,
-									...firstPage,
-								});
-							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{STATUS_ITEMS[ALL]}</SelectItem>
-								<SelectItem value={ACTIVE}>{STATUS_ITEMS[ACTIVE]}</SelectItem>
-								<SelectItem value={INACTIVE}>
-									{STATUS_ITEMS[INACTIVE]}
-								</SelectItem>
-							</SelectContent>
-						</Select>
+			<DataTableToolbar
+				filters={
+					<ActiveFacet
+						value={search.active}
+						inactiveLabel="Inactive"
+						onChange={(active) => setSearch({ active, ...firstPage })}
+					/>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -252,14 +204,15 @@ export const PaymentLinksListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={LINK_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={LINK_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -284,6 +237,20 @@ export const PaymentLinksListPage = (): ReactElement => {
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(link) => ({
+							open: <a href={link.url} target="_blank" rel="noreferrer" />,
+							table: "payment_links",
+							items: [
+								{
+									id: "copy-url",
+									label: "Copy link URL",
+									onSelect: () =>
+										copy({ text: link.url, subject: "payment link URL" }),
+								},
+							],
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -306,8 +273,7 @@ export const PaymentLinksListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Payment links"
-						total={total}
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

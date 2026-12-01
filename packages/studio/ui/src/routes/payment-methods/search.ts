@@ -7,6 +7,10 @@ import {
 	paymentMethodStateSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { PaymentMethodListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const paymentMethodsSearchSchema = z
@@ -15,7 +19,8 @@ export const paymentMethodsSearchSchema = z
 		...cursorSearchFields,
 		starting_after: paymentMethodIdSchema.optional().catch(undefined),
 		ending_before: paymentMethodIdSchema.optional().catch(undefined),
-		state: paymentMethodStateSchema.optional().catch(undefined),
+		state: facetSearchField(paymentMethodStateSchema),
+		order: orderSearchField,
 		customer: customerIdSchema.optional().catch(undefined),
 		q: z.string().trim().min(1).max(100).optional().catch(undefined),
 	})
@@ -45,5 +50,6 @@ export const paymentMethodQueryFromSearch = (
 	if (search.customer !== undefined) query.customer = search.customer;
 	const term = (search.q ?? "").trim();
 	if (term !== "") query.search = term;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

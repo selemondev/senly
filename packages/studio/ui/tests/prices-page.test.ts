@@ -99,9 +99,9 @@ describe("pricesSearchSchema", () => {
 			ending_before: ID,
 			page: 3,
 			product: PRODUCT_ID,
-			status: "archived",
-			type: "RECURRING",
-			model: "TIERED",
+			status: ["archived"],
+			type: ["RECURRING"],
+			model: ["TIERED"],
 		});
 	});
 
@@ -118,15 +118,15 @@ describe("priceQueryFromSearch", () => {
 			priceQueryFromSearch({
 				...initialPricesSearch,
 				product: PRODUCT_ID,
-				status: "inactive",
-				type: "METERED",
-				model: "PACKAGE",
+				status: ["inactive"],
+				type: ["METERED"],
+				model: ["PACKAGE"],
 			}),
 		).toMatchObject({
 			product: PRODUCT_ID,
-			status: "inactive",
-			type: "METERED",
-			model: "PACKAGE",
+			status: ["inactive"],
+			type: ["METERED"],
+			model: ["PACKAGE"],
 		});
 	});
 

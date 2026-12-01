@@ -81,7 +81,24 @@
 	.domain-list__head:has(> .domain-list__primary) {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
-		column-gap: 16px;
+		align-items: center;
+		gap: 10px 16px;
+	}
+
+	.domain-list__head:has(> .domain-list__primary)
+		> .domain-list__heading:has(> [data-slot="tabs"]) {
+		display: contents;
+	}
+
+	.domain-list__head:has(> .domain-list__primary)
+		> .domain-list__heading
+		> [data-slot="tabs"] {
+		grid-column: 1 / -1;
+	}
+
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__primary {
+		grid-row: 1;
+		grid-column: 2;
 	}
 
 	.domain-list__head:has(> .domain-list__primary) > * {
@@ -354,13 +371,54 @@
 }
 
 .domain-detail {
+	--domain-detail-gap: 24px;
+	container: domain-detail / inline-size;
 	display: flex;
 	flex-direction: column;
-	gap: 24px;
+	gap: var(--domain-detail-gap);
+}
+
+.domain-detail__body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: start;
+	gap: var(--domain-detail-gap);
+}
+
+.domain-detail__main,
+.domain-detail__aside {
+	display: flex;
+	flex-direction: column;
+	gap: var(--domain-detail-gap);
+	min-width: 0;
+}
+
+.domain-detail__aside {
+	top: 0;
+}
+
+@container domain-detail (width >= 64rem) {
+	.domain-detail__body {
+		grid-template-columns: minmax(0, 1fr) 20rem;
+	}
+
+	.domain-detail__main {
+		grid-area: 1 / 1;
+	}
+
+	.domain-detail__aside {
+		grid-area: 1 / 2;
+	}
+
+	.domain-detail__aside[data-sticky] {
+		position: sticky;
+	}
 }
 
 /* Trade-off: sections after a section still on its first load stay hidden, giving up their skeletons so its final height never moves them. */
-:is(.domain-detail, .domain-list, .jobs-overview) > [data-pending] ~ * {
+:is(.domain-detail__main, .domain-detail__aside, .domain-list, .jobs-overview)
+	> [data-pending]
+	~ * {
 	display: none;
 }
 
@@ -1705,37 +1763,6 @@
 	cursor: default;
 }
 
-.domain-columns {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	min-width: 13rem;
-}
-
-.domain-columns__list {
-	display: flex;
-	flex-direction: column;
-	max-height: 18rem;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-}
-
-.domain-columns__item {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 28px;
-	padding: 0 2px;
-	cursor: pointer;
-}
-
-.domain-columns__name {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 .domain-cell--time {
 	white-space: nowrap;
 	color: var(--senly-color-muted-foreground);
@@ -1832,7 +1859,7 @@
 
 @media (min-width: 40rem) {
 	.domain-detail {
-		gap: 32px;
+		--domain-detail-gap: 32px;
 	}
 }
 

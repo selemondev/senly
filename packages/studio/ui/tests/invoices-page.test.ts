@@ -112,7 +112,8 @@ describe("invoicesSearchSchema", () => {
 				limit: "50",
 				starting_after: ID,
 				page: "2",
-				status: "OPEN",
+				status: ["OPEN", "PAID"],
+				order: "asc",
 				customer: CUSTOMER,
 				number: "INV-1003",
 			}),
@@ -120,10 +121,17 @@ describe("invoicesSearchSchema", () => {
 			limit: 50,
 			starting_after: ID,
 			page: 2,
-			status: "OPEN",
+			status: ["OPEN", "PAID"],
+			order: "asc",
 			customer: CUSTOMER,
 			number: "INV-1003",
 		});
+	});
+
+	it("reads a single status from a link shared before statuses could be combined", () => {
+		expect(invoicesSearchSchema.parse({ status: "OPEN" }).status).toEqual([
+			"OPEN",
+		]);
 	});
 });
 
@@ -147,10 +155,19 @@ describe("invoiceQueryFromSearch", () => {
 		expect(
 			invoiceQueryFromSearch({
 				...initialInvoicesSearch,
-				status: "DRAFT",
+				status: ["DRAFT", "OPEN"],
 				customer: CUSTOMER,
 			}),
-		).toMatchObject({ status: "DRAFT", customer: CUSTOMER });
+		).toMatchObject({ status: ["DRAFT", "OPEN"], customer: CUSTOMER });
+	});
+
+	it("asks for the oldest invoices first only when the list is sorted that way", () => {
+		expect(invoiceQueryFromSearch(initialInvoicesSearch)).not.toHaveProperty(
+			"order",
+		);
+		expect(
+			invoiceQueryFromSearch({ ...initialInvoicesSearch, order: "asc" }),
+		).toMatchObject({ order: "asc" });
 	});
 });
 
@@ -162,7 +179,7 @@ describe("domain client invoices", () => {
 		await expect(
 			client.listInvoices({
 				limit: 25,
-				status: "DRAFT",
+				status: ["DRAFT"],
 				customer: CUSTOMER,
 				number: "INV-1004",
 			}),

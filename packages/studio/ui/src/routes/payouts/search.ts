@@ -6,12 +6,17 @@ import {
 	payoutStatusSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { PayoutListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const payoutsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	status: payoutStatusSchema.optional().catch(undefined),
+	status: facetSearchField(payoutStatusSchema),
+	order: orderSearchField,
 	q: z.string().optional().catch(undefined),
 	customer: customerIdSchema.optional().catch(undefined),
 });
@@ -34,5 +39,6 @@ export const payoutQueryFromSearch = (
 	if (search.customer !== undefined) query.customer = search.customer;
 	const term = (search.q ?? "").trim();
 	if (term !== "") query.search = term;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

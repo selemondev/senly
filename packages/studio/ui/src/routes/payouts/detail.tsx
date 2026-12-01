@@ -30,7 +30,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
@@ -72,12 +72,17 @@ const SECTION = "Payouts";
 
 const TABLE = "payouts";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Callbacks", rows: 1 },
-	{ kind: "table", title: "Activity", rows: 2 },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Callbacks", rows: 1 },
+		{ kind: "table", title: "Activity", rows: 2 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 export const PayoutDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -152,215 +157,230 @@ export const PayoutDetailPage = (): ReactElement => {
 	}));
 
 	return (
-		<DetailPage title={amount} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Payout"
-				title={amount}
-				kind="money"
-				status={
-					<StatusBadge
-						tone={
-							outcomeUnknown ? "warning" : PAYOUT_STATUS_TONES[payout.status]
-						}
-					>
-						{outcomeUnknown
-							? "outcome_unknown"
-							: PAYOUT_STATUS_LABELS[payout.status]}
-					</StatusBadge>
-				}
-				meta={[
-					<DetailStamp key="customer">
-						{payout.customerName ?? (
-							<span translate="no">{shortId(payout.customerId)}</span>
-						)}
-					</DetailStamp>,
-					<DetailStamp key="phone">
-						<span translate="no">{payout.phoneNumber}</span>
-					</DetailStamp>,
-				]}
-				createdAt={payout.createdAt}
-				updatedAt={payout.updatedAt}
-				testClock={
-					payout.testClockId === null ? null : { id: payout.testClockId }
-				}
-				id={payout.id}
-				idSubject="payout ID"
-				actions={
-					<DetailActions
-						menuLabel="More payout actions"
-						primary={process}
-						menu={[cancel, openInDatabaseMenuItem({ table: TABLE, id })]}
-					/>
-				}
-			/>
-
-			{outcomeUnknown ? (
-				<AttentionBanner tone="warning" title="outcome_unknown">
-					The provider start outcome is unknown. Do not resend this payout;
-					reconcile the transfer with the provider first.
-				</AttentionBanner>
-			) : null}
-
-			{failed ? (
-				<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
-			) : null}
-
-			{payout.notices.length === 0 ? null : (
-				<div className="payout-notices">
-					{payout.notices.map((notice) => (
-						<Alert key={notice.kind} variant="warning" role="note">
-							<TriangleAlert aria-hidden="true" />
-							<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
-							{notice.reason === null ? null : (
-								<AlertDescription>
-									{"Reason: "}
-									<code translate="no">{notice.reason}</code>
-								</AlertDescription>
+		<DetailPage
+			title={amount}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Payout"
+					title={amount}
+					kind="money"
+					status={
+						<StatusBadge
+							tone={
+								outcomeUnknown ? "warning" : PAYOUT_STATUS_TONES[payout.status]
+							}
+						>
+							{outcomeUnknown
+								? "outcome_unknown"
+								: PAYOUT_STATUS_LABELS[payout.status]}
+						</StatusBadge>
+					}
+					meta={[
+						<DetailStamp key="customer">
+							{payout.customerName ?? (
+								<span translate="no">{shortId(payout.customerId)}</span>
 							)}
-						</Alert>
-					))}
-				</div>
-			)}
-
-			{(payout.error === null || payout.status === "SUCCEEDED") &&
-			providerCode === null ? null : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">Outcome</h2>
-					<FieldGrid>
-						<Field
-							label={DETAIL_LABELS.providerResult}
-							hideWhenNull
-							mono
-							value={providerCode}
+						</DetailStamp>,
+						<DetailStamp key="phone">
+							<span translate="no">{payout.phoneNumber}</span>
+						</DetailStamp>,
+					]}
+					createdAt={payout.createdAt}
+					updatedAt={payout.updatedAt}
+					testClock={
+						payout.testClockId === null ? null : { id: payout.testClockId }
+					}
+					id={payout.id}
+					idSubject="payout ID"
+					actions={
+						<DetailActions
+							menuLabel="More payout actions"
+							primary={process}
+							menu={[cancel, openInDatabaseMenuItem({ table: TABLE, id })]}
 						/>
-					</FieldGrid>
-					{payout.error === null || payout.status === "SUCCEEDED" ? null : (
-						<PaymentErrorFields error={payout.error} />
-					)}
-				</Card>
-			)}
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Customer",
-						mono: payout.customerName === null,
-						value: (
-							<Link
-								className="domain-field__link"
-								to="/customers/$id"
-								params={{ id: payout.customerId }}
-								title={payout.customerId}
-							>
-								{customerLabel}
-							</Link>
-						),
-					},
-					{
-						label: "Account",
-						value: payout.account,
-						hideWhenNull: true,
-					},
-					{
-						label: "Send status",
-						mono: true,
-						value: payout.sendStatus,
-						hideWhenNull: true,
-					},
-					{ label: DETAIL_LABELS.phone, mono: true, value: payout.phoneNumber },
-					{
-						label: "Recipient name",
-						value: payout.receiverName,
-						hideWhenNull: true,
-					},
-					{
-						label: "Funded from",
-						value: payout.fromBalance ? "Customer balance" : null,
-						hideWhenNull: true,
-					},
-					{
-						label: DETAIL_LABELS.providerReceipt,
-						mono: true,
-						value: payout.providerReference,
-						hideWhenNull: true,
-					},
-					{
-						label: "Fee",
-						value:
-							payout.fee === null
-								? null
-								: formatMoney(payout.fee, payout.currency),
-						hideWhenNull: true,
-					},
-					{
-						label: "Description",
-						value: payout.description,
-						hideWhenNull: true,
-					},
-					{
-						label: "Request reference",
-						mono: true,
-						value: payout.originatorConversationId,
-					},
-					{
-						label: "Provider reference",
-						mono: true,
-						value: payout.conversationId,
-						hideWhenNull: true,
-					},
-				]}
-			/>
-
-			<RelatedPagedTable
-				relation="payouts.callbacks"
-				parentId={payout.id}
-				title="Callbacks"
-				noun="callbacks"
-				columns={CALLBACK_TABLE_COLUMNS}
-				filterLabels={CALLBACK_FILTER_LABELS}
-			/>
-
-			<ActivityCard
-				record="payout"
-				rows={[
-					...timelineRows,
-					...callbacks.map((callback) =>
-						callbackActivityRow(
-							callback,
-							`${callbackKindLabel(callback.kind)} callback`,
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
 							{
-								label: CALLBACK_OUTCOME_LABELS[callback.outcome],
-								tone: CALLBACK_OUTCOME_TONES[callback.outcome],
+								label: "Customer",
+								mono: payout.customerName === null,
+								value: (
+									<Link
+										className="domain-field__link"
+										to="/customers/$id"
+										params={{ id: payout.customerId }}
+										title={payout.customerId}
+									>
+										{customerLabel}
+									</Link>
+								),
 							},
-						),
-					),
-				]}
-			/>
+							{
+								label: "Account",
+								value: payout.account,
+								hideWhenNull: true,
+							},
+							{
+								label: "Send status",
+								mono: true,
+								value: payout.sendStatus,
+								hideWhenNull: true,
+							},
+							{
+								label: DETAIL_LABELS.phone,
+								mono: true,
+								value: payout.phoneNumber,
+							},
+							{
+								label: "Recipient name",
+								value: payout.receiverName,
+								hideWhenNull: true,
+							},
+							{
+								label: "Funded from",
+								value: payout.fromBalance ? "Customer balance" : null,
+								hideWhenNull: true,
+							},
+							{
+								label: DETAIL_LABELS.providerReceipt,
+								mono: true,
+								value: payout.providerReference,
+								hideWhenNull: true,
+							},
+							{
+								label: "Fee",
+								value:
+									payout.fee === null
+										? null
+										: formatMoney(payout.fee, payout.currency),
+								hideWhenNull: true,
+							},
+							{
+								label: "Description",
+								value: payout.description,
+								hideWhenNull: true,
+							},
+							{
+								label: "Request reference",
+								mono: true,
+								value: payout.originatorConversationId,
+							},
+							{
+								label: "Provider reference",
+								mono: true,
+								value: payout.conversationId,
+								hideWhenNull: true,
+							},
+						]}
+					/>
 
-			<MetadataCard metadata={payout.metadata} />
+					<MetadataCard metadata={payout.metadata} />
+				</>
+			}
+			main={
+				<>
+					{outcomeUnknown ? (
+						<AttentionBanner tone="warning" title="outcome_unknown">
+							The provider start outcome is unknown. Do not resend this payout;
+							reconcile the transfer with the provider first.
+						</AttentionBanner>
+					) : null}
 
-			<RawDataCard
-				table={TABLE}
-				id={payout.id}
-				record={{ providerMetadata: payout.providerMetadata }}
-			/>
+					{failed ? (
+						<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
+					) : null}
 
-			{processReason === null && !outcomeUnknown ? (
-				<PayoutProcessDialog
-					payout={payout}
-					open={processing}
-					onOpenChange={setProcessing}
-				/>
-			) : null}
-			{cancelReason === null ? (
-				<PayoutCancelDialog
-					payout={payout}
-					open={canceling}
-					onOpenChange={setCanceling}
-				/>
-			) : null}
-		</DetailPage>
+					{payout.notices.length === 0 ? null : (
+						<div className="payout-notices">
+							{payout.notices.map((notice) => (
+								<Alert key={notice.kind} variant="warning" role="note">
+									<TriangleAlert aria-hidden="true" />
+									<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
+									{notice.reason === null ? null : (
+										<AlertDescription>
+											{"Reason: "}
+											<code translate="no">{notice.reason}</code>
+										</AlertDescription>
+									)}
+								</Alert>
+							))}
+						</div>
+					)}
+
+					{(payout.error === null || payout.status === "SUCCEEDED") &&
+					providerCode === null ? null : (
+						<Card className="domain-card">
+							<h2 className="domain-card__title">Outcome</h2>
+							<FieldGrid>
+								<Field
+									label={DETAIL_LABELS.providerResult}
+									hideWhenNull
+									mono
+									value={providerCode}
+								/>
+							</FieldGrid>
+							{payout.error === null || payout.status === "SUCCEEDED" ? null : (
+								<PaymentErrorFields error={payout.error} />
+							)}
+						</Card>
+					)}
+
+					<RelatedPagedTable
+						relation="payouts.callbacks"
+						parentId={payout.id}
+						title="Callbacks"
+						noun="callbacks"
+						columns={CALLBACK_TABLE_COLUMNS}
+						filterLabels={CALLBACK_FILTER_LABELS}
+					/>
+
+					<ActivityCard
+						record="payout"
+						rows={[
+							...timelineRows,
+							...callbacks.map((callback) =>
+								callbackActivityRow(
+									callback,
+									`${callbackKindLabel(callback.kind)} callback`,
+									{
+										label: CALLBACK_OUTCOME_LABELS[callback.outcome],
+										tone: CALLBACK_OUTCOME_TONES[callback.outcome],
+									},
+								),
+							),
+						]}
+					/>
+
+					<RawDataCard
+						table={TABLE}
+						id={payout.id}
+						record={{ providerMetadata: payout.providerMetadata }}
+					/>
+
+					{processReason === null && !outcomeUnknown ? (
+						<PayoutProcessDialog
+							payout={payout}
+							open={processing}
+							onOpenChange={setProcessing}
+						/>
+					) : null}
+
+					{cancelReason === null ? (
+						<PayoutCancelDialog
+							payout={payout}
+							open={canceling}
+							onOpenChange={setCanceling}
+						/>
+					) : null}
+				</>
+			}
+		/>
 	);
 };

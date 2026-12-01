@@ -21,7 +21,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -55,11 +55,16 @@ const SECTION = "Transactions";
 
 const TABLE = "transactions";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Ledger entries", rows: 2 },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Ledger entries", rows: 2 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 const LedgerSource = ({ leg }: { leg: LedgerEntry }): ReactElement => {
 	const intent =
@@ -180,186 +185,198 @@ export const TransactionDetailPage = (): ReactElement => {
 	const receiptNumber = transactionReceipt(transaction.providerMetadata);
 	const customerId = transaction.customerId;
 	return (
-		<DetailPage title={amount} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Transaction"
-				title={amount}
-				kind="money"
-				status={
-					<StatusBadge tone={TRANSACTION_STATUS_TONES[transaction.status]}>
-						{TRANSACTION_STATUS_LABELS[transaction.status]}
-					</StatusBadge>
-				}
-				meta={[
-					<DetailStamp key="type">
-						{TRANSACTION_TYPE_LABELS[transaction.type]}
-					</DetailStamp>,
-				]}
-				createdAt={transaction.createdAt}
-				updatedAt={transaction.updatedAt}
-				id={transaction.id}
-				idSubject="transaction ID"
-				actions={
-					<DetailActions
-						menuLabel="More transaction actions"
-						menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
-					/>
-				}
-			/>
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Source",
-						value: (
-							<RecordLink
-								link={{
-									to: "/payment-intents/$id",
-									params: { id: transaction.paymentIntentId },
-								}}
-								id={transaction.paymentIntentId}
-							/>
-						),
-					},
-					{
-						label: "Customer",
-						mono: transaction.customerName === null,
-						value:
-							customerId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/customers/$id"
-									params={{ id: customerId }}
-									title={
-										transaction.customerName === null
-											? customerId
-											: `${transaction.customerName} · ${customerId}`
-									}
-								>
-									{transaction.customerName ?? shortId(customerId)}
-								</Link>
-							),
-					},
-					{
-						label: "Invoice",
-						hideWhenNull: true,
-						value:
-							transaction.invoiceId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/invoices/$id",
-										params: { id: transaction.invoiceId },
-									}}
-									id={transaction.invoiceId}
-									label={transaction.invoiceNumber}
-								/>
-							),
-					},
-					{
-						label: "Callback",
-						hideWhenNull: true,
-						value: transaction.callbackId,
-						title: transaction.callbackId ?? undefined,
-						mono: true,
-						truncate: true,
-					},
-					{ label: "Provider", value: providerLabel(transaction.provider) },
-					{
-						label: "Provider reference",
-						value: transaction.providerReference,
-						title: transaction.providerReference,
-						mono: true,
-						truncate: true,
-					},
-					{
-						label: DETAIL_LABELS.providerReceipt,
-						mono: true,
-						hideWhenNull: true,
-						value:
-							paybillReceiptId === null ? (
-								receiptNumber
-							) : (
-								<RecordLink
-									link={{
-										to: "/receipts/$id",
-										params: { id: paybillReceiptId },
-									}}
-									id={paybillReceiptId}
-									label={receiptNumber}
-								/>
-							),
-					},
-					{ label: "Description", value: transaction.description },
-				]}
-			/>
-
-			<Card className="domain-card">
-				<h2 className="domain-card__title">
-					Ledger entries
-					<Badge variant="secondary">{ledger.length}</Badge>
-				</h2>
-				{totals.length === 0 ? null : (
-					<FieldGrid>
-						{totals.map((total) => (
-							<Fragment key={total.currency}>
-								<Field
-									label={`Debits ${total.currency}`}
-									value={formatMoney(total.debit, total.currency)}
-								/>
-								<Field
-									label={`Credits ${total.currency}`}
-									value={formatMoney(total.credit, total.currency)}
-								/>
-								<Field
-									label={`Balance ${total.currency}`}
-									value={
-										<StatusBadge
-											tone={total.balanced ? "positive" : "negative"}
+		<DetailPage
+			title={amount}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Transaction"
+					title={amount}
+					kind="money"
+					status={
+						<StatusBadge tone={TRANSACTION_STATUS_TONES[transaction.status]}>
+							{TRANSACTION_STATUS_LABELS[transaction.status]}
+						</StatusBadge>
+					}
+					meta={[
+						<DetailStamp key="type">
+							{TRANSACTION_TYPE_LABELS[transaction.type]}
+						</DetailStamp>,
+					]}
+					createdAt={transaction.createdAt}
+					updatedAt={transaction.updatedAt}
+					id={transaction.id}
+					idSubject="transaction ID"
+					actions={
+						<DetailActions
+							menuLabel="More transaction actions"
+							menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Source",
+								value: (
+									<RecordLink
+										link={{
+											to: "/payment-intents/$id",
+											params: { id: transaction.paymentIntentId },
+										}}
+										id={transaction.paymentIntentId}
+									/>
+								),
+							},
+							{
+								label: "Customer",
+								mono: transaction.customerName === null,
+								value:
+									customerId === null ? null : (
+										<Link
+											className="domain-field__link"
+											to="/customers/$id"
+											params={{ id: customerId }}
+											title={
+												transaction.customerName === null
+													? customerId
+													: `${transaction.customerName} · ${customerId}`
+											}
 										>
-											{total.balanced ? "Balanced" : "Unbalanced"}
+											{transaction.customerName ?? shortId(customerId)}
+										</Link>
+									),
+							},
+							{
+								label: "Invoice",
+								hideWhenNull: true,
+								value:
+									transaction.invoiceId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/invoices/$id",
+												params: { id: transaction.invoiceId },
+											}}
+											id={transaction.invoiceId}
+											label={transaction.invoiceNumber}
+										/>
+									),
+							},
+							{
+								label: "Callback",
+								hideWhenNull: true,
+								value: transaction.callbackId,
+								title: transaction.callbackId ?? undefined,
+								mono: true,
+								truncate: true,
+							},
+							{ label: "Provider", value: providerLabel(transaction.provider) },
+							{
+								label: "Provider reference",
+								value: transaction.providerReference,
+								title: transaction.providerReference,
+								mono: true,
+								truncate: true,
+							},
+							{
+								label: DETAIL_LABELS.providerReceipt,
+								mono: true,
+								hideWhenNull: true,
+								value:
+									paybillReceiptId === null ? (
+										receiptNumber
+									) : (
+										<RecordLink
+											link={{
+												to: "/receipts/$id",
+												params: { id: paybillReceiptId },
+											}}
+											id={paybillReceiptId}
+											label={receiptNumber}
+										/>
+									),
+							},
+							{ label: "Description", value: transaction.description },
+						]}
+					/>
+
+					<MetadataCard metadata={transaction.metadata} />
+				</>
+			}
+			main={
+				<>
+					<Card className="domain-card">
+						<h2 className="domain-card__title">
+							Ledger entries
+							<Badge variant="secondary">{ledger.length}</Badge>
+						</h2>
+						{totals.length === 0 ? null : (
+							<FieldGrid>
+								{totals.map((total) => (
+									<Fragment key={total.currency}>
+										<Field
+											label={`Debits ${total.currency}`}
+											value={formatMoney(total.debit, total.currency)}
+										/>
+										<Field
+											label={`Credits ${total.currency}`}
+											value={formatMoney(total.credit, total.currency)}
+										/>
+										<Field
+											label={`Balance ${total.currency}`}
+											value={
+												<StatusBadge
+													tone={total.balanced ? "positive" : "negative"}
+												>
+													{total.balanced ? "Balanced" : "Unbalanced"}
+												</StatusBadge>
+											}
+										/>
+									</Fragment>
+								))}
+							</FieldGrid>
+						)}
+						{groups.length === 0 ? (
+							<p className="domain-related__empty">No ledger entries.</p>
+						) : (
+							groups.map((group) => (
+								<div key={group.entryGroupId} className="domain-ledger-group">
+									<div className="domain-ledger-group__head">
+										<span
+											className="domain-ledger-group__id"
+											translate="no"
+											title={group.entryGroupId}
+										>
+											Entry group …{group.entryGroupId.slice(-8)}
+										</span>
+										<StatusBadge
+											tone={group.balanced ? "positive" : "negative"}
+										>
+											{group.balanced ? "Balanced" : "Unbalanced"}
 										</StatusBadge>
-									}
-								/>
-							</Fragment>
-						))}
-					</FieldGrid>
-				)}
-				{groups.length === 0 ? (
-					<p className="domain-related__empty">No ledger entries.</p>
-				) : (
-					groups.map((group) => (
-						<div key={group.entryGroupId} className="domain-ledger-group">
-							<div className="domain-ledger-group__head">
-								<span
-									className="domain-ledger-group__id"
-									translate="no"
-									title={group.entryGroupId}
-								>
-									Entry group …{group.entryGroupId.slice(-8)}
-								</span>
-								<StatusBadge tone={group.balanced ? "positive" : "negative"}>
-									{group.balanced ? "Balanced" : "Unbalanced"}
-								</StatusBadge>
-							</div>
-							<RelatedTable
-								label="Ledger entries"
-								columns={LEDGER_COLUMNS}
-								rows={group.legs}
-							/>
-						</div>
-					))
-				)}
-			</Card>
+									</div>
+									<RelatedTable
+										label="Ledger entries"
+										columns={LEDGER_COLUMNS}
+										rows={group.legs}
+									/>
+								</div>
+							))
+						)}
+					</Card>
 
-			<MetadataCard metadata={transaction.metadata} />
-
-			<RawDataCard
-				table={TABLE}
-				id={transaction.id}
-				record={{ providerMetadata: transaction.providerMetadata }}
-			/>
-		</DetailPage>
+					<RawDataCard
+						table={TABLE}
+						id={transaction.id}
+						record={{ providerMetadata: transaction.providerMetadata }}
+					/>
+				</>
+			}
+		/>
 	);
 };

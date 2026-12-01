@@ -1,4 +1,3 @@
-import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -11,7 +10,12 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { timeValue } from "../../components/detail-fields";
+import {
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+} from "../../components/detail-layout";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -21,8 +25,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
-import { JsonCard } from "../../components/json-card";
+import type { SkeletonLayout } from "../../components/detail-page";
 import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
 import { RelatedPagedTable } from "../../components/related-table";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -73,13 +76,18 @@ const DETACH_FIRST = "Payment method is attached";
 
 const CHARGED_BY_ACTIVE = "An active subscription charges this payment method.";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "table", title: "Subscriptions", rows: 2 },
-	{ kind: "table", title: "Invoices", rows: 2 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 6 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Subscriptions", rows: 2 },
+		{ kind: "table", title: "Invoices", rows: 2 },
+		{ kind: "table", title: "Events", rows: 3 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 const databaseSearch = (id: string): TableSearch => ({
 	...initialTableSearch("public"),
@@ -303,141 +311,157 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 	}
 
 	return (
-		<DetailPage title={paymentMethod.phoneNumber} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				title={
-					<span className="payment-method__phone" translate="no">
-						{paymentMethod.phoneNumber}
-					</span>
-				}
-				status={
-					<>
-						<PaymentMethodStateBadge state={paymentMethod.state} />
-						{isDefault ? <DefaultBadge /> : null}
-					</>
-				}
-				meta={[
-					customerLink === null ? null : (
-						<DetailStamp key="customer">{customerLink}</DetailStamp>
-					),
-					<CreatedStamp key="created" iso={paymentMethod.createdAt} />,
-				]}
-				id={paymentMethod.id}
-				idSubject="payment method ID"
-				actions={
-					<DetailActions
-						menuLabel="More payment method actions"
-						secondary={secondary}
-						menu={menu}
+		<DetailPage
+			title={paymentMethod.phoneNumber}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					title={
+						<span className="payment-method__phone" translate="no">
+							{paymentMethod.phoneNumber}
+						</span>
+					}
+					status={
+						<>
+							<PaymentMethodStateBadge state={paymentMethod.state} />
+							{isDefault ? <DefaultBadge /> : null}
+						</>
+					}
+					meta={[
+						customerLink === null ? null : (
+							<DetailStamp key="customer">{customerLink}</DetailStamp>
+						),
+						<CreatedStamp key="created" iso={paymentMethod.createdAt} />,
+					]}
+					id={paymentMethod.id}
+					idSubject="payment method ID"
+					actions={
+						<DetailActions
+							menuLabel="More payment method actions"
+							secondary={secondary}
+							menu={menu}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Type",
+								value: sentenceCase(paymentMethod.payerType),
+							},
+							{
+								label: "Network",
+								mono: true,
+								hideWhenNull: true,
+								value: paymentMethod.network,
+							},
+							{
+								label: "Provider",
+								value: paymentMethodProviderLabel(paymentMethod.provider),
+							},
+							{
+								label: "Customer",
+								mono:
+									paymentMethod.customerId !== null &&
+									paymentMethod.customerName === null,
+								value: customerLink,
+							},
+							{ label: "Default", value: isDefault ? "Yes" : "No" },
+							{
+								label: "Last used",
+								value:
+									paymentMethod.lastUsedAt === null
+										? "Never"
+										: timeValue(paymentMethod.lastUsedAt),
+							},
+							{ label: "Created", value: timeValue(paymentMethod.createdAt) },
+							{
+								label: "Updated",
+								value: timeValue(paymentMethod.updatedAt),
+								hideWhenNull: true,
+							},
+							{
+								label: "Deleted",
+								value: timeValue(paymentMethod.deletedAt),
+								hideWhenNull: true,
+							},
+						]}
 					/>
-				}
-			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="Type" value={sentenceCase(paymentMethod.payerType)} />
-					<Field
-						label="Network"
-						mono
-						hideWhenNull
-						value={paymentMethod.network}
+					<MetadataCard metadata={paymentMethod.metadata} />
+				</>
+			}
+			main={
+				<>
+					<RelatedPagedTable
+						relation="payment-methods.subscriptions"
+						parentId={paymentMethod.id}
+						title="Subscriptions"
+						noun="subscriptions"
+						columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
+						filterLabels={SUBSCRIPTION_FILTER_LABELS}
 					/>
-					<Field
-						label="Provider"
-						value={paymentMethodProviderLabel(paymentMethod.provider)}
-					/>
-					<Field
-						label="Customer"
-						mono={
-							paymentMethod.customerId !== null &&
-							paymentMethod.customerName === null
-						}
-						value={customerLink}
-					/>
-					<Field label="Default" value={isDefault ? "Yes" : "No"} />
-					<Field
-						label="Last used"
-						value={
-							paymentMethod.lastUsedAt === null
-								? "Never"
-								: timeValue(paymentMethod.lastUsedAt)
-						}
-					/>
-					<Field label="Created" value={timeValue(paymentMethod.createdAt)} />
-					<Field
-						label="Updated"
-						value={timeValue(paymentMethod.updatedAt)}
-						hideWhenNull
-					/>
-					<Field
-						label="Deleted"
-						value={timeValue(paymentMethod.deletedAt)}
-						hideWhenNull
-					/>
-				</FieldGrid>
-			</Card>
 
-			<RelatedPagedTable
-				relation="payment-methods.subscriptions"
-				parentId={paymentMethod.id}
-				title="Subscriptions"
-				noun="subscriptions"
-				columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
-				filterLabels={SUBSCRIPTION_FILTER_LABELS}
-			/>
+					<RelatedPagedTable
+						relation="payment-methods.invoices"
+						parentId={paymentMethod.id}
+						title="Invoices"
+						noun="invoices"
+						columns={INVOICE_TABLE_COLUMNS}
+					/>
 
-			<RelatedPagedTable
-				relation="payment-methods.invoices"
-				parentId={paymentMethod.id}
-				title="Invoices"
-				noun="invoices"
-				columns={INVOICE_TABLE_COLUMNS}
-			/>
+					<RelatedPagedTable
+						relation="payment-methods.events"
+						parentId={paymentMethod.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
 
-			<RelatedPagedTable
-				relation="payment-methods.events"
-				parentId={paymentMethod.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
+					<RawDataCard
+						table={TABLE}
+						id={paymentMethod.id}
+						record={paymentMethod}
+					/>
 
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: paymentMethod.metadata }]}
-			/>
+					<PaymentMethodMetadataSheet
+						paymentMethod={paymentMethod}
+						open={editing}
+						onOpenChange={setEditing}
+					/>
 
-			<PaymentMethodMetadataSheet
-				paymentMethod={paymentMethod}
-				open={editing}
-				onOpenChange={setEditing}
-			/>
-			<PaymentMethodAttachSheet
-				paymentMethod={paymentMethod}
-				open={attaching}
-				onOpenChange={setAttaching}
-			/>
-			<PaymentMethodDetachDialog
-				paymentMethod={paymentMethod}
-				landing={heading}
-				open={detaching}
-				onOpenChange={setDetaching}
-			/>
-			<PaymentMethodDeleteDialog
-				paymentMethod={paymentMethod}
-				open={removing}
-				onOpenChange={setRemoving}
-				onDeleted={() => {
-					setDeleted(true);
-					void navigate({
-						to: "/payment-methods",
-						search: initialPaymentMethodsSearch,
-					});
-				}}
-			/>
-		</DetailPage>
+					<PaymentMethodAttachSheet
+						paymentMethod={paymentMethod}
+						open={attaching}
+						onOpenChange={setAttaching}
+					/>
+
+					<PaymentMethodDetachDialog
+						paymentMethod={paymentMethod}
+						landing={heading}
+						open={detaching}
+						onOpenChange={setDetaching}
+					/>
+
+					<PaymentMethodDeleteDialog
+						paymentMethod={paymentMethod}
+						open={removing}
+						onOpenChange={setRemoving}
+						onDeleted={() => {
+							setDeleted(true);
+							void navigate({
+								to: "/payment-methods",
+								search: initialPaymentMethodsSearch,
+							});
+						}}
+					/>
+				</>
+			}
+		/>
 	);
 };
