@@ -1273,24 +1273,8 @@ export type DomainPaymentRegistry = PaymentErrorRegistry & {
 	};
 };
 
-export type DomainX402Facilitator = {
-	readonly origin: string;
-	supported(signal?: AbortSignal): Promise<
-		| {
-				readonly ok: true;
-				readonly value: readonly {
-					readonly x402Version: number;
-					readonly scheme: string;
-					readonly network: string;
-				}[];
-		  }
-		| { readonly ok: false }
-	>;
-};
-
 export type DomainContext = {
 	paymentRegistry: DomainPaymentRegistry;
-	x402Facilitator?: DomainX402Facilitator | null;
 	adapter: {
 		count(data: {
 			model: CountableModel;

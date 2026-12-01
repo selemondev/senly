@@ -30,7 +30,6 @@ export { PricesListPage } from "./routes/prices/list";
 export { PromotionCodesListPage } from "./routes/promotion-codes/list";
 export { ProductDetailPage } from "./routes/products/detail";
 export { ProductsListPage } from "./routes/products/list";
-export { ProvidersPage } from "./routes/providers/index";
 export { ReceiptDetailPage } from "./routes/receipts/detail";
 export { ReceiptsListPage } from "./routes/receipts/list";
 export { ReconciliationPage } from "./routes/reconciliation/index";

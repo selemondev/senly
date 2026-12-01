@@ -79,7 +79,6 @@ import {
 	paymentMethodListSchema,
 	payoutDetailSchema,
 	payoutListSchema,
-	x402FacilitatorViewSchema,
 	x402PaymentDetailSchema,
 	x402PaymentListSchema,
 	priceArchivedSchema,
@@ -203,7 +202,6 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentKeepInput,
 	X402PaymentList,
@@ -308,7 +306,6 @@ export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
 	getProviderReport(signal?: AbortSignal): Promise<ProvidersReportView>;
-	getX402Facilitator(signal?: AbortSignal): Promise<X402FacilitatorView>;
 	listX402Payments(
 		query: X402PaymentListQueryInput,
 		signal?: AbortSignal,
@@ -884,12 +881,6 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/provider_report`,
 				providersReportSchema,
-				signal,
-			),
-		getX402Facilitator: (signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/x402-facilitator`,
-				x402FacilitatorViewSchema,
 				signal,
 			),
 		listX402Payments: (query, signal) => {
