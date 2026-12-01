@@ -383,9 +383,10 @@ describe("RelatedTableView", () => {
 				state: readRelatedState({ events_limit: 25 }, CONFIG),
 			}),
 		);
-		expect(container.querySelectorAll("tbody tr")).toHaveLength(18);
+		expect(container.querySelectorAll("[data-slot='skeleton']")).toHaveLength(
+			18,
+		);
 		expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
-		expect(container.querySelector("[data-slot='skeleton']")).not.toBeNull();
 	});
 
 	it("renders the rows, the total badge and the range", async () => {

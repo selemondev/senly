@@ -238,7 +238,11 @@ export const ReportsPage = (): ReactElement => {
 				</div>
 			</div>
 
-			<section aria-labelledby="reports-mrr-heading" className="domain-stack">
+			<section
+				aria-labelledby="reports-mrr-heading"
+				className="domain-stack"
+				data-pending={mrr.isPending || undefined}
+			>
 				<h2 id="reports-mrr-heading" className="domain-card__title">
 					Monthly recurring revenue
 				</h2>

@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	InputGroup,
@@ -21,6 +20,7 @@ import type { ReactElement } from "react";
 import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
 import { ColumnsMenu } from "../../components/columns-menu";
+import { CountBadge } from "../../components/count-badge";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -60,8 +60,6 @@ const BALANCE_ITEMS: Record<string, string> = {
 	[ALL]: "All customers",
 	[HELD]: "Has balance",
 };
-
-const COUNT = new Intl.NumberFormat();
 
 const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 	idColumn((customer) => customer.id),
@@ -261,9 +259,7 @@ export const CustomersListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Customers</h1>
-					{total === undefined ? null : (
-						<Badge variant="secondary">{COUNT.format(total)}</Badge>
-					)}
+					{overview.error === null ? <CountBadge count={total} /> : null}
 				</div>
 
 				<div className="domain-list__primary">
