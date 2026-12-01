@@ -42,27 +42,39 @@ const servedFromAttempt = <T extends PaymentIntentResponse>(
 	};
 };
 
-export const servePaymentIntents = async <T extends PaymentIntentResponse>(
+/** Adds `attempts` when `expand[]=attempts` is asked for; intents must already carry their latest attempt as served. */
+export const expandPaymentIntents = async <T extends PaymentIntentResponse>(
 	{ internalAdapter, paymentRegistry }: ServingContext,
 	intents: readonly T[],
 	options?: ServePaymentIntentOptions,
 ): Promise<T[]> => {
-	const latest = await internalAdapter.findLatestPaymentAttempts(
+	if (!options?.expand?.includes("attempts")) return [...intents];
+	const attempts = await internalAdapter.listPaymentAttemptsForIntents(
 		intents.map((intent) => intent.id),
 	);
-	const served = intents.map((intent) =>
-		servedFromAttempt(paymentRegistry, intent, latest.get(intent.id)),
-	);
-	if (!options?.expand?.includes("attempts")) return served;
-	const attempts = await internalAdapter.listPaymentAttemptsForIntents(
-		served.map((intent) => intent.id),
-	);
-	return served.map((intent) => ({
+	return intents.map((intent) => ({
 		...intent,
 		attempts: (attempts.get(intent.id) ?? []).map((entry) =>
 			paymentAttemptResponse(entry, paymentRegistry),
 		),
 	}));
+};
+
+export const servePaymentIntents = async <T extends PaymentIntentResponse>(
+	context: ServingContext,
+	intents: readonly T[],
+	options?: ServePaymentIntentOptions,
+): Promise<T[]> => {
+	const latest = await context.internalAdapter.findLatestPaymentAttempts(
+		intents.map((intent) => intent.id),
+	);
+	return expandPaymentIntents(
+		context,
+		intents.map((intent) =>
+			servedFromAttempt(context.paymentRegistry, intent, latest.get(intent.id)),
+		),
+		options,
+	);
 };
 
 export const servePaymentIntent = async <T extends PaymentIntentResponse>(
