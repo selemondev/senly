@@ -7,12 +7,14 @@ import {
 } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
+import { joinSql, rawSql, sqlQuery } from "@/core/db/sql-query";
+import { formatSqlTimestamp } from "@/core/ledger/ledger-reconciliation";
 import {
 	type LedgerBalanceReportResponse,
 	type LedgerBalanceRequest,
 	publishedLedgerAccount,
 } from "@/core/schemas";
-import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import type { DBAdapter } from "@/core/types/db/adapter";
 
 export interface LedgerBalance {
 	account: LedgerAccount;
@@ -21,67 +23,51 @@ export interface LedgerBalance {
 	credit: number;
 }
 
-const rangeWhere = (query: LedgerBalanceRequest): Where[] => {
-	const where: Where[] = [];
-	if (query.created_gte !== undefined) {
-		where.push({
-			field: "created_at",
-			value: new Date(query.created_gte * 1000),
-			operator: "gte",
-		});
-	}
-	if (query.created_lt !== undefined) {
-		where.push({
-			field: "created_at",
-			value: new Date(query.created_lt * 1000),
-			operator: "lt",
-		});
-	}
-	if (query.currency !== undefined) {
-		where.push({
-			field: "currency",
-			value: query.currency,
-		});
-	}
-	return where;
-};
-
 export const readLedgerBalances = async (
 	adapter: DBAdapter,
 	query: LedgerBalanceRequest = {},
 ): Promise<LedgerBalance[]> => {
-	const { countBy, sumBy } = getAdapterOperations(adapter);
-	const range = rangeWhere(query);
-	const rangeWithoutCurrency = range.filter(
-		(clause) => clause.field !== "currency",
-	);
-	const currencies = (await countBy("ledger_entries", "currency", range))
-		.map(({ key }) => String(key))
-		.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
-	const balances: LedgerBalance[] = [];
-	for (const currency of currencies) {
-		const totals = async (direction: LedgerDirection) =>
-			new Map(
-				(
-					await sumBy("ledger_entries", "account", "amount", [
-						{ field: "currency", value: currency },
-						{ field: "direction", value: direction },
-						...rangeWithoutCurrency,
-					])
-				).map(({ key: account, sum }) => [String(account), Number(sum)]),
-			);
-		const debits = await totals(LedgerDirection.DEBIT);
-		const credits = await totals(LedgerDirection.CREDIT);
-		for (const account of Object.values(LedgerAccount)) {
-			balances.push({
-				account,
-				currency,
-				debit: debits.get(account) ?? 0,
-				credit: credits.get(account) ?? 0,
-			});
-		}
+	const rows = await getAdapterOperations(adapter).selectRows((dialect) => {
+		const conditions = [
+			...(query.created_gte === undefined
+				? []
+				: [
+						sqlQuery`created_at >= ${formatSqlTimestamp(new Date(query.created_gte * 1000), dialect)}`,
+					]),
+			...(query.created_lt === undefined
+				? []
+				: [
+						sqlQuery`created_at < ${formatSqlTimestamp(new Date(query.created_lt * 1000), dialect)}`,
+					]),
+			...(query.currency === undefined
+				? []
+				: [sqlQuery`currency = ${query.currency}`]),
+		];
+		const where =
+			conditions.length === 0
+				? rawSql("")
+				: sqlQuery` WHERE ${joinSql(conditions, " AND ")}`;
+		return sqlQuery`SELECT currency, account, direction, SUM(amount) AS total FROM ledger_entries${where} GROUP BY currency, account, direction`;
+	});
+	const totals = new Map<string, number>();
+	for (const row of rows) {
+		totals.set(
+			`${String(row.currency)}:${String(row.account)}:${String(row.direction)}`,
+			Number(row.total),
+		);
 	}
-	return balances;
+	const currencies = [...new Set(rows.map((row) => String(row.currency)))].sort(
+		(left, right) => (left < right ? -1 : left > right ? 1 : 0),
+	);
+	return currencies.flatMap((currency) =>
+		Object.values(LedgerAccount).map((account) => ({
+			account,
+			currency,
+			debit: totals.get(`${currency}:${account}:${LedgerDirection.DEBIT}`) ?? 0,
+			credit:
+				totals.get(`${currency}:${account}:${LedgerDirection.CREDIT}`) ?? 0,
+		})),
+	);
 };
 
 export const buildLedgerBalances = async (
