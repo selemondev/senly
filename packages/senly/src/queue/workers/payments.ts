@@ -107,6 +107,7 @@ import {
 import {
 	findStkPromptReceipts,
 	stkAccountReference,
+	stkCallbackReceiptNumber,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
@@ -1884,6 +1885,7 @@ const captureStkPayment = async (settlement: StkCallbackSettlement) => {
 					event_type: "stk.callback",
 					payment_intent_id: data.payment_intent_id,
 					raw_payload: rawPayload,
+					provider_receipt_number: stkCallbackReceiptNumber(rawPayload),
 					payload_hash: data.provider_event_payload_hash,
 					status: ProviderEventRecordStatus.PROCESSING,
 				});
@@ -2057,6 +2059,7 @@ const failStkPayment = async (
 					event_type: "stk.callback",
 					payment_intent_id: data.payment_intent_id,
 					raw_payload: rawPayload,
+					provider_receipt_number: stkCallbackReceiptNumber(rawPayload),
 					payload_hash: data.provider_event_payload_hash,
 					status: ProviderEventRecordStatus.PROCESSING,
 				});
