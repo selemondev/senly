@@ -68,8 +68,8 @@ import {
 } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSend } from "@/core/payments/attempts/send-attempt";
 import {
+	expandPaymentIntents,
 	servePaymentIntent,
-	servePaymentIntents,
 } from "@/core/payments/attempts/served-intent";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import {
@@ -1533,7 +1533,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 				return ctx.json(
 					{
 						...result,
-						data: await servePaymentIntents(ctx.context, result.data, {
+						data: await expandPaymentIntents(ctx.context, result.data, {
 							expand: extractExpand(ctx.query),
 						}),
 					},
