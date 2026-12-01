@@ -780,6 +780,8 @@ create index "invoices_subscription_idx" on "invoices" ("subscription_id");
 
 create index "invoices_status_idx" on "invoices" ("status");
 
+create index "invoices_customer_id_idx" on "invoices" ("customer_id", "id");
+
 create index "invoices_due_date_idx" on "invoices" ("due_date", "status");
 
 create index "invoices_next_attempt_idx" on "invoices" ("next_payment_attempt", "status");
