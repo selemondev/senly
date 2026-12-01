@@ -47,11 +47,13 @@ const Stat = ({
 	label,
 	value,
 	context,
+	contextLines = 1,
 	negative = false,
 }: {
 	label: string;
 	value: string | undefined;
 	context: string | undefined;
+	contextLines?: 1 | 2;
 	negative?: boolean;
 }): ReactElement => (
 	<div className="jobs-insights__stat">
@@ -66,7 +68,7 @@ const Stat = ({
 				value
 			)}
 		</dd>
-		<dd className="jobs-insights__stat-context">
+		<dd className="jobs-insights__stat-context" data-lines={contextLines}>
 			{context === undefined ? (
 				<Skeleton className="jobs-insights__stat-context-skeleton" />
 			) : (
@@ -122,6 +124,7 @@ const Summary = ({
 						? undefined
 						: `p95 ${formatDurationMs(summary.p95DurationMs)} · average ${formatDurationMs(summary.avgDurationMs)}`
 				}
+				contextLines={2}
 			/>
 			<Stat
 				label="Average wait"

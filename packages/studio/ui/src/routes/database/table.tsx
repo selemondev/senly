@@ -211,7 +211,7 @@ export const DatabaseTablePage = (): ReactElement => {
 				limit={query.limit}
 				onLimitChange={(next) => setSearch({ limit: next, offset: 0 })}
 				rangeStart={pageRows.length === 0 ? 0 : query.offset + 1}
-				rangeEnd={query.offset + pageRows.length}
+				rangeEnd={page === undefined ? null : query.offset + pageRows.length}
 				total={exact ?? null}
 				counting={count.isFetching}
 				countError={

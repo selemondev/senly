@@ -1,0 +1,25 @@
+import { Badge } from "@senly/ui/badge";
+import { Skeleton } from "@senly/ui/skeleton";
+import type { ReactElement } from "react";
+
+import "../routes/domain.css";
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+export const CountBadge = ({
+	count,
+	variant = "secondary",
+}: {
+	count: number | undefined;
+	variant?: "secondary" | "outline";
+}): ReactElement =>
+	count === undefined ? (
+		<Skeleton
+			className="domain-count domain-count--pending"
+			aria-hidden="true"
+		/>
+	) : (
+		<Badge variant={variant} className="domain-count">
+			{COUNT.format(count)}
+		</Badge>
+	);

@@ -213,9 +213,10 @@
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 8px;
-	margin: auto;
+	width: 100%;
 	max-width: 420px;
-	padding: 32px 24px;
+	margin: 0 auto;
+	padding: 96px 24px 32px;
 }
 
 .db-blank__title {
@@ -366,6 +367,10 @@
 	letter-spacing: var(--senly-tracking-caps);
 	font-variant-numeric: tabular-nums;
 	color: var(--senly-color-muted-foreground);
+}
+
+.db-toolbar__range {
+	min-width: 7ch;
 }
 
 .db-toolbar__count-error {

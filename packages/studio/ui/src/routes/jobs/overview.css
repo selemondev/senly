@@ -101,6 +101,7 @@
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
 	text-wrap: pretty;
+	min-height: var(--senly-leading-sm);
 }
 
 .jobs-stat__value-skeleton {
@@ -222,6 +223,13 @@
 
 .jobs-attention__row--only .jobs-attention__text {
 	color: var(--senly-color-muted-foreground);
+}
+
+.jobs-attention__skeleton {
+	grid-column: 1 / -1;
+	width: 12rem;
+	max-width: 100%;
+	height: 0.75rem;
 }
 
 .jobs-attention__chips {
