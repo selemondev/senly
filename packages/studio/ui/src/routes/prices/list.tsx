@@ -32,6 +32,7 @@ import {
 	TextCell,
 } from "../../components/cells";
 import { ColumnsMenu } from "../../components/columns-menu";
+import { CountBadge } from "../../components/count-badge";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -71,8 +72,6 @@ import type {
 import { PRICE_STATUSES, PriceStatusBadge } from "./status";
 
 const route = getRouteApi("/prices/");
-
-const COUNT = new Intl.NumberFormat();
 
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
 	all: "Active and inactive",
@@ -380,9 +379,7 @@ export const PricesListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Prices</h1>
-					{total === undefined ? null : (
-						<Badge variant="secondary">{COUNT.format(total)}</Badge>
-					)}
+					{overview.error === null ? <CountBadge count={total} /> : null}
 				</div>
 
 				<div className="domain-list__tools">
