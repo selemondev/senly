@@ -1105,16 +1105,16 @@ describe("buildOpenApiDocument webhooks", () => {
 				left.localeCompare(right),
 			),
 		);
-		expect(document.tags.map((tag) => tag.name)).toContain("Webhooks");
+		expect(document.tags.map((tag) => tag.name)).toContain("Webhook Events");
 	});
 
 	test("documents invoice.paid data as the Invoice component plus has_more_lines", () => {
 		const { body, operationId, tags } = webhookPost(document, "invoice.paid");
 
 		expect(operationId).toBe("webhook_invoice_paid");
-		expect(tags).toEqual(["Webhooks"]);
+		expect(tags).toEqual(["Webhook Events"]);
 		expect(body.properties.type.const).toBe("invoice.paid");
-		expect(body.required).not.toContain("data");
+		expect(body.required).toContain("data");
 		expect(body.properties.data.properties?.invoice).toEqual({
 			allOf: [
 				{ $ref: "#/components/schemas/Invoice" },
