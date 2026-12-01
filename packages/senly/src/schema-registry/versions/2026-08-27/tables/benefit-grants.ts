@@ -45,6 +45,9 @@ export const benefitGrantSchema = defineTable(
 		benefitGrantsSubscriptionIdxIndex: index(
 			"benefit_grants_subscription_idx",
 		).on(table.subscriptionId),
+		benefitGrantsPaymentIntentIdxIndex: index(
+			"benefit_grants_payment_intent_idx",
+		).on(table.paymentIntentId),
 		benefitGrantsExpiresIdxIndex: index("benefit_grants_expires_idx").on(
 			table.expiresAt,
 		),

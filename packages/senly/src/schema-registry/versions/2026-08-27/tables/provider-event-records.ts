@@ -43,6 +43,9 @@ export const providerEventRecordSchema = defineTable(
 		providerEventRecordsStkReceiptIdxIndex: index(
 			"provider_event_records_stk_receipt_idx",
 		).on(table.eventType, table.providerReceiptNumber),
+		providerEventRecordsCheckoutSessionIdxIndex: index(
+			"provider_event_records_checkout_session_idx",
+		).on(table.checkoutSessionId),
 		providerEventRecordsProviderEventIdxUnique: unique(
 			"provider_event_records_provider_event_idx",
 		).on(table.provider, table.providerAccountId, table.eventId),
