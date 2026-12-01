@@ -4866,6 +4866,7 @@ export const networkReportSchema = z.object({
 	slug: z.string(),
 	name: z.string(),
 	mode: z.enum(["live", "test"]),
+	rail: z.enum(["mobile_money", "stablecoin"]),
 	assets: z.array(z.string()),
 	state: networkStateSchema,
 	ports: z.array(z.enum(["collect", "refund", "payout"])),

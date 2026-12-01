@@ -1,0 +1,29 @@
+.network-option {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.network-logo {
+	flex: none;
+	width: 16px;
+	height: 16px;
+}
+
+.network-logo[data-wide] {
+	width: auto;
+	max-width: 44px;
+}
+
+.network-option__blank {
+	flex: none;
+	width: 16px;
+	height: 16px;
+}
+
+.network-option__name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
