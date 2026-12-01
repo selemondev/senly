@@ -63,13 +63,12 @@ export const createMeterCreditsMethods = (
 				).map((meter) => [meter.id, meter]),
 			);
 			const balances: { meter_id: string; available: number }[] = [];
+			const live = liveMeterCredits(customerId);
 			for (const [meterId, units] of available) {
 				const meter = meters.get(meterId);
 				balances.push({
 					meter_id: addPrefix("meters", meterId),
-					available: meter
-						? await liveMeterCredits(meter, customerId, units)
-						: units,
+					available: meter ? await live(meter, units) : units,
 				});
 			}
 			return balances;

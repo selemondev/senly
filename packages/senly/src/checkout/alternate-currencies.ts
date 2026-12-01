@@ -28,7 +28,9 @@ import type {
 	DbCheckoutSessionLineItem,
 	DbDiscount,
 	DbPrice,
+	DbPriceCurrencyOption,
 	DbPriceTier,
+	DbPriceTierCurrencyOption,
 } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
 
@@ -127,32 +129,35 @@ const lineAmountInCurrency = (
 	);
 };
 
-export const computeCheckoutAlternateCurrencies = async (
-	adapter: DBAdapter | DBTransactionAdapter,
+const offersAlternateCurrencies = (
 	session: DbCheckoutSession,
 	lineItems: readonly DbCheckoutSessionLineItem[],
-): Promise<Currency[]> => {
-	if (
-		lineItems.length === 0 ||
-		session.status !== CheckoutSessionStatus.OPEN ||
-		session.expires_at.getTime() <= now().getTime()
-	) {
-		return [];
-	}
-	const { findMany, findOne } = getAdapterOperations(adapter);
-	const uniquePriceIds = [...new Set(lineItems.map((item) => item.price_id))];
-	const priceRows = await findMany(
-		"prices",
-		[{ field: "id", value: uniquePriceIds, operator: "in" }],
-		{ limit: uniquePriceIds.length },
-	);
-	const pricesById = new Map(priceRows.map((price) => [price.id, price]));
-	if (pricesById.size !== uniquePriceIds.length) return [];
+) =>
+	lineItems.length > 0 &&
+	session.status === CheckoutSessionStatus.OPEN &&
+	session.expires_at.getTime() > now().getTime();
 
-	const priceOptions = await findMany("price_currency_options", [
-		{ field: "price_id", value: uniquePriceIds, operator: "in" },
+export interface CheckoutPriceRows {
+	prices: DbPrice[];
+	options: DbPriceCurrencyOption[];
+	tiers: DbPriceTier[];
+	tierOptions: DbPriceTierCurrencyOption[];
+}
+
+const loadCheckoutPriceRows = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	priceIds: readonly string[],
+): Promise<CheckoutPriceRows> => {
+	const { findMany } = getAdapterOperations(adapter);
+	const prices = await findMany(
+		"prices",
+		[{ field: "id", value: [...priceIds], operator: "in" }],
+		{ limit: priceIds.length },
+	);
+	const options = await findMany("price_currency_options", [
+		{ field: "price_id", value: [...priceIds], operator: "in" },
 	]);
-	const tieredPriceIds = priceRows
+	const tieredPriceIds = prices
 		.filter((price) => price.model === "TIERED" || price.model === "VOLUME")
 		.map((price) => price.id);
 	const tiers =
@@ -161,7 +166,6 @@ export const computeCheckoutAlternateCurrencies = async (
 					{ field: "price_id", value: tieredPriceIds, operator: "in" },
 				])
 			: [];
-	const tierPriceById = new Map(tiers.map((tier) => [tier.id, tier.price_id]));
 	const tierOptions =
 		tiers.length > 0
 			? await findMany("price_tier_currency_options", [
@@ -172,6 +176,46 @@ export const computeCheckoutAlternateCurrencies = async (
 					},
 				])
 			: [];
+	return { prices, options, tiers, tierOptions };
+};
+
+/** Loads the price rows of every session that can offer another currency, once for the whole page. */
+export const loadCheckoutSessionsPriceRows = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	sessions: readonly {
+		session: DbCheckoutSession;
+		lineItems: readonly DbCheckoutSessionLineItem[];
+	}[],
+): Promise<CheckoutPriceRows | null> => {
+	const priceIds = [
+		...new Set(
+			sessions.flatMap(({ session, lineItems }) =>
+				offersAlternateCurrencies(session, lineItems)
+					? lineItems.map((item) => item.price_id)
+					: [],
+			),
+		),
+	];
+	return priceIds.length > 0 ? loadCheckoutPriceRows(adapter, priceIds) : null;
+};
+
+export const computeCheckoutAlternateCurrencies = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	session: DbCheckoutSession,
+	lineItems: readonly DbCheckoutSessionLineItem[],
+	loaded: CheckoutPriceRows | null = null,
+): Promise<Currency[]> => {
+	if (!offersAlternateCurrencies(session, lineItems)) return [];
+	const { findOne } = getAdapterOperations(adapter);
+	const uniquePriceIds = [...new Set(lineItems.map((item) => item.price_id))];
+	const rows = loaded ?? (await loadCheckoutPriceRows(adapter, uniquePriceIds));
+	const wanted = new Set(uniquePriceIds);
+	const priceRows = rows.prices.filter((price) => wanted.has(price.id));
+	const pricesById = new Map(priceRows.map((price) => [price.id, price]));
+	if (pricesById.size !== uniquePriceIds.length) return [];
+
+	const { options: priceOptions, tiers, tierOptions } = rows;
+	const tierPriceById = new Map(tiers.map((tier) => [tier.id, tier.price_id]));
 	const currenciesByPrice = new Map<string, Set<string>>();
 	for (const price of priceRows) {
 		currenciesByPrice.set(price.id, new Set([price.currency]));
