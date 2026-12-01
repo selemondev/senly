@@ -328,6 +328,8 @@ Each monthly total in the revenue report now reads only that month's rows instea
 
 Step `2026-11-30-08-discount-trial-indexes` adds `subscriptions_discount_status_idx` on `discount_id` and `status` of `subscriptions`, and `discount_redemptions_subscription_idx` on `subscription_id` of `discount_redemptions`. Checkout pages that apply a discount now find the trial subscriptions holding it through the first index, and switching a subscription checkout's currency finds its redemptions through the second, instead of reading the whole table. The step builds the indexes the same way as the index steps above.
 
+Step `2026-11-30-09-invoice-customer-id-index` adds `invoices_customer_id_idx` on `customer_id` and `id` of `invoices`, so listing one customer's invoices newest first reads only that page instead of sorting every invoice the customer has. It builds the index the same way as the index steps above.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.

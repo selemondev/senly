@@ -106,6 +106,10 @@ export const invoiceSchema = defineTable(
 			table.subscriptionId,
 		),
 		invoicesStatusIdxIndex: index("invoices_status_idx").on(table.status),
+		invoicesCustomerIdIdxIndex: index("invoices_customer_id_idx").on(
+			table.customerId,
+			table.id,
+		),
 		invoicesDueDateIdxIndex: index("invoices_due_date_idx").on(
 			table.dueDate,
 			table.status,
