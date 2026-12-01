@@ -1488,7 +1488,7 @@ export type InflowQueryResult = Awaited<ReturnType<QueryFn>>;
 
 export type InflowQueryFn = QueryFn;
 
-const formatSqlTimestamp = (
+export const formatSqlTimestamp = (
 	date: Date,
 	dialect: "postgres" | "mysql",
 ): string =>
