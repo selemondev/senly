@@ -2164,6 +2164,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		period_start: Date,
 		period_end: Date,
 	): Promise<MeterUsageResponse>;
+	getMeterUsages(
+		customer_id: string,
+		periods: { meter_id: string; period_start: Date; period_end: Date }[],
+	): Promise<({ meter: MeterResponse; usage: MeterUsageResponse } | null)[]>;
 	findMeterCreditBalances(
 		customer_id: string,
 		meter_ids: string[],
