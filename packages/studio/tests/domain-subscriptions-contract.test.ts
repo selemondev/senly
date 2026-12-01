@@ -36,7 +36,7 @@ describe("subscription list query", () => {
 		expect(parsed.success).toBe(true);
 		expect(parsed.data).toEqual({
 			limit: 50,
-			status: "PAST_DUE",
+			status: ["PAST_DUE"],
 			customer: CUSTOMER_ID,
 		});
 	});
@@ -74,7 +74,7 @@ describe("subscription list query", () => {
 			{
 				limit: 50,
 				startingAfter: SUBSCRIPTION_ID,
-				status: "CANCELED" as const,
+				status: ["CANCELED" as const],
 				customer: CUSTOMER_ID,
 			},
 			{ limit: 10, endingBefore: OTHER_SUBSCRIPTION_ID },

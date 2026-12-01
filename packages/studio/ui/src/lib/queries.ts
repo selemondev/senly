@@ -78,6 +78,8 @@ import type {
 	InvoiceSummary,
 	InvoiceUpdateInput,
 	ListTotalResource,
+	FacetField,
+	FacetResource,
 	MeterCreateInput,
 	MeterDetail,
 	MeterList,
@@ -233,6 +235,11 @@ export const studioQueryKeys = {
 			"list-total",
 			resource,
 		],
+		facets: (
+			clientId: string,
+			resource: FacetResource,
+			field: string,
+		): unknown[] => ["domain", clientId, "facets", resource, field],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -661,6 +668,18 @@ export const useListTotal = (
 	});
 	return enabled ? total.data?.total : undefined;
 };
+
+export const useFacetCounts = <R extends FacetResource>(
+	client: DomainClient,
+	resource: R,
+	field: FacetField<R>,
+): Record<string, number> | undefined =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.facets(client.id, resource, field),
+		queryFn: ({ signal }) => client.getFacetCounts(resource, field, signal),
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	}).data?.counts;
 
 export const useProviderReport = (
 	client: DomainClient,

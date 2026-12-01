@@ -14,6 +14,7 @@ describe("cursorPager", () => {
 	it("offers only Next on the newest page", () => {
 		const pager = cursorPager({}, 2, { data: rows("d", "c"), hasMore: true });
 		expect(pager).toEqual({
+			page: 1,
 			range: { from: 1, to: 2 },
 			shown: 2,
 			previous: null,
@@ -27,6 +28,7 @@ describe("cursorPager", () => {
 			hasMore: false,
 		});
 		expect(pager).toEqual({
+			page: 3,
 			range: { from: 5, to: 6 },
 			shown: 2,
 			previous: { ending_before: "b", starting_after: undefined, page: 2 },
@@ -101,6 +103,7 @@ describe("cursorPager", () => {
 				hasMore: true,
 			});
 			expect(unknown.range).toBeNull();
+			expect(unknown.page).toBeUndefined();
 			expect(unknown.shown).toBe(2);
 		}
 	});
