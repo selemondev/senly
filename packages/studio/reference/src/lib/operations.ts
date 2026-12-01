@@ -16,6 +16,7 @@ const HTTP_METHODS = [
 ] as const satisfies readonly HttpMethods[];
 
 export const UNTAGGED_GROUP = "Other";
+export const UNTAGGED_WEBHOOK_GROUP = "Other webhooks";
 
 const operationMetaSchema = z.object({
 	operationId: z.string().min(1).optional(),
@@ -24,8 +25,11 @@ const operationMetaSchema = z.object({
 	tags: z.array(z.string().min(1)).optional(),
 });
 
+export type ReferenceOperationKind = "endpoint" | "webhook";
+
 export type ReferenceOperation = {
 	id: string;
+	kind: ReferenceOperationKind;
 	path: string;
 	method: HttpMethods;
 	title: string;
@@ -43,6 +47,8 @@ export type ReferenceModel = {
 	operations: ReferenceOperation[];
 	groups: ReferenceTagGroup[];
 	byId: Record<string, ReferenceOperation>;
+	endpointCount: number;
+	webhookCount: number;
 };
 
 const slugify = (value: string): string =>
@@ -91,39 +97,59 @@ const titleOf = (
 		: `${spaced.charAt(0).toUpperCase()}${spaced.slice(1)}`;
 };
 
-export const buildReferenceModel = (
-	document: OpenApiDocument,
-): ReferenceModel => {
+const collectOperations = (
+	kind: ReferenceOperationKind,
+	items: OpenApiDocument["paths"],
+	taken: Record<string, true>,
+): ReferenceOperation[] => {
 	const operations: ReferenceOperation[] = [];
-	const byId: Record<string, ReferenceOperation> = {};
-	const taken: Record<string, true> = {};
-
-	for (const [path, pathItem] of Object.entries(document.paths)) {
+	for (const [path, pathItem] of Object.entries(items)) {
 		for (const method of HTTP_METHODS) {
 			const raw = pathItem[method];
 			if (raw === undefined || raw === null) continue;
 			const meta = operationMetaSchema.safeParse(raw);
 			if (!meta.success) continue;
 
-			const operation: ReferenceOperation = {
+			operations.push({
 				id: assignId(taken, meta.data.operationId, method, path),
+				kind,
 				path,
 				method,
 				title: titleOf(meta.data.summary, meta.data.operationId, method, path),
 				deprecated: meta.data.deprecated === true,
 				tags: meta.data.tags ?? [],
-			};
-			operations.push(operation);
-			byId[operation.id] = operation;
+			});
 		}
 	}
+	return operations;
+};
 
-	return { operations, groups: groupByTag(document, operations), byId };
+export const buildReferenceModel = (
+	document: OpenApiDocument,
+): ReferenceModel => {
+	const taken: Record<string, true> = {};
+	const endpoints = collectOperations("endpoint", document.paths, taken);
+	const webhooks = collectOperations("webhook", document.webhooks ?? {}, taken);
+	const operations = [...endpoints, ...webhooks];
+	const byId: Record<string, ReferenceOperation> = {};
+	for (const operation of operations) byId[operation.id] = operation;
+
+	return {
+		operations,
+		groups: [
+			...groupByTag(document, endpoints, UNTAGGED_GROUP),
+			...groupByTag(document, webhooks, UNTAGGED_WEBHOOK_GROUP),
+		],
+		byId,
+		endpointCount: endpoints.length,
+		webhookCount: webhooks.length,
+	};
 };
 
 const groupByTag = (
 	document: OpenApiDocument,
 	operations: readonly ReferenceOperation[],
+	untaggedName: string,
 ): ReferenceTagGroup[] => {
 	const groups: ReferenceTagGroup[] = [];
 	const index: Record<string, ReferenceTagGroup> = {};
@@ -140,7 +166,7 @@ const groupByTag = (
 	}
 
 	const undeclared: ReferenceTagGroup[] = [];
-	const untagged: ReferenceTagGroup = { name: UNTAGGED_GROUP, operations: [] };
+	const untagged: ReferenceTagGroup = { name: untaggedName, operations: [] };
 
 	for (const operation of operations) {
 		if (operation.tags.length === 0) {
