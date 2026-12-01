@@ -173,6 +173,7 @@ export const invoiceSchema: any = pgTable(
 		index("invoices_payment_intent_idx").on(table.paymentIntentId),
 		index("invoices_subscription_idx").on(table.subscriptionId),
 		index("invoices_status_idx").on(table.status),
+		index("invoices_customer_id_idx").on(table.customerId, table.id),
 		index("invoices_due_date_idx").on(table.dueDate, table.status),
 		index("invoices_next_attempt_idx").on(
 			table.nextPaymentAttempt,
