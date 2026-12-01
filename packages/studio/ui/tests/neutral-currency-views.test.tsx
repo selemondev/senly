@@ -14,12 +14,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
 	MrrReport,
 	PaymentIntentDetail,
-	ProviderReportEntry,
 	RefundFull,
 } from "../../src/lanes/domain/contract";
 import { CustomerBalanceLines } from "../src/routes/customers/balance";
 import { AttemptTimelineCard } from "../src/routes/payment-intents/lifecycle-card";
-import { ProviderCard } from "../src/routes/providers/index";
 import {
 	refundAllowsAttachTransaction,
 	RefundDetailView,
@@ -454,42 +452,6 @@ describe("provider-neutral per-currency Studio views", () => {
 		expect(item?.textContent).toContain("Asset amount7.70 USDC");
 		expect(dispute?.textContent).toContain("Exact amount7.70 USDC");
 		expect(item?.textContent).not.toContain("7700000");
-	});
-
-	it("renders ProviderCard with contract-typed string assets, package status, and structured reasons", async () => {
-		const entry: ProviderReportEntry = {
-			key: "evm",
-			name: "EVM",
-			adapterId: "EVM",
-			status: "active",
-			packages: [{ name: "viem", range: "^2.0.0", loaded: true }],
-			networks: [
-				{
-					id: "base",
-					slug: "base",
-					name: "Base",
-					mode: "live",
-					assets: ["USDC", "USDT"],
-					state: "active",
-					ports: ["collect", "refund"],
-					reasons: [
-						{
-							kind: "missing_variable",
-							variable: "SENLY_EVM_RPC_URL",
-						},
-					],
-					warnings: [{ kind: "receiving_account_changed" }],
-				},
-			],
-		};
-
-		const host = await mount(<ProviderCard entry={entry} />);
-
-		expect(host.textContent).toContain("USDC, USDT");
-		expect(host.textContent).toContain("viem@^2.0.0 (loaded)");
-		expect(host.textContent).toContain("Missing SENLY_EVM_RPC_URL");
-		expect(host.textContent).toContain("Receiving account changed");
-		expect(host.textContent).not.toContain("[object Object]");
 	});
 
 	it("groups contract-typed MrrReport periods into one MRR card per currency", async () => {

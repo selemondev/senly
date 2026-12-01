@@ -29,7 +29,6 @@ import {
 	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
 	decodeReportQuery,
-	decodeInflowReconciliationQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
 	decodeTestClockListQuery,
@@ -56,7 +55,6 @@ import {
 	refundAttachTransactionInputSchema,
 	refundCreateInputSchema,
 	reportQuerySchema,
-	inflowReconciliationQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
 	webhookEndpointListQuerySchema,
@@ -108,8 +106,6 @@ import type {
 	EventDetail,
 	EventList,
 	EventListQueryInput,
-	InflowReconciliation,
-	InflowReconciliationQueryInput,
 	InvoiceDetail,
 	InvoiceLine,
 	InvoiceLineDeleted,
@@ -134,7 +130,6 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentList,
 	X402PaymentListQueryInput,
@@ -212,7 +207,6 @@ import {
 	readCreditNotes,
 	readCustomerBalanceTransactions,
 	readCustomerName,
-	readInflowReconciliation,
 	readInvoiceDetail,
 	readInvoices,
 	readCustomerDetail,
@@ -346,12 +340,7 @@ import type {
 	DomainWriteCallables,
 	PaymentMethodDetailOf,
 } from "./write";
-import {
-	keepX402Payment,
-	readX402Facilitator,
-	readX402Payment,
-	readX402Payments,
-} from "./x402";
+import { keepX402Payment, readX402Payment, readX402Payments } from "./x402";
 
 export type { CountableModel, DomainContext, DomainWhere } from "./read";
 export type {
@@ -396,7 +385,6 @@ export {
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	getProviderReport(): Promise<ProvidersReportView>;
-	getX402Facilitator(): Promise<X402FacilitatorView>;
 	listX402Payments(query: X402PaymentListQueryInput): Promise<X402PaymentList>;
 	getX402Payment(paymentId: string): Promise<X402PaymentDetail>;
 	keepX402Payment(
@@ -405,9 +393,6 @@ export type DomainLane = {
 	): Promise<X402PaymentDetail>;
 	getMrrReport(query: ReportQueryInput): Promise<MrrReport>;
 	getRevenueReport(query: ReportQueryInput): Promise<RevenueReport>;
-	getInflowReconciliation(
-		query: InflowReconciliationQueryInput,
-	): Promise<InflowReconciliation>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -741,7 +726,6 @@ export const createDomainLane = (input: {
 			};
 		},
 		getProviderReport: () => run(async (ctx) => readProviderReport(ctx)),
-		getX402Facilitator: () => run((ctx) => readX402Facilitator(ctx)),
 		listX402Payments: async (query) => {
 			const parsed = x402PaymentListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -789,18 +773,6 @@ export const createDomainLane = (input: {
 				);
 			}
 			return readRevenueReport(callables(), parsed.data);
-		},
-		getInflowReconciliation: (query) => {
-			const parsed = inflowReconciliationQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(
-						parsed.error,
-						"the inflow reconciliation query could not be parsed.",
-					),
-				);
-			}
-			return run((ctx) => readInflowReconciliation(ctx, parsed.data, now()));
 		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
@@ -1408,7 +1380,6 @@ const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
 const REPORTS_MRR_PATH = `${DOMAIN_LANE_BASE}/reports/mrr`;
 const REPORTS_REVENUE_PATH = `${DOMAIN_LANE_BASE}/reports/revenue`;
-const RECONCILIATION_INFLOWS_PATH = `${DOMAIN_LANE_BASE}/reconciliation/inflows`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
 const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
@@ -1476,7 +1447,6 @@ const PAYOUT_CANCEL_PATH = `${PAYOUT_DETAIL_PATH}/cancel`;
 const X402_PAYMENTS_PATH = `${DOMAIN_LANE_BASE}/x402-payments`;
 const X402_PAYMENT_DETAIL_PATH = `${X402_PAYMENTS_PATH}/${ID_SEGMENT}`;
 const X402_PAYMENT_KEEP_PATH = `${X402_PAYMENT_DETAIL_PATH}/keep`;
-const X402_FACILITATOR_PATH = `${DOMAIN_LANE_BASE}/x402-facilitator`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
@@ -1600,12 +1570,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 	},
 	{
 		method: "GET",
-		op: "x402_facilitator.get",
-		path: X402_FACILITATOR_PATH,
-		handle: () => answer(() => lane.getX402Facilitator()),
-	},
-	{
-		method: "GET",
 		op: "reports.mrr",
 		path: REPORTS_MRR_PATH,
 		handle: (url) =>
@@ -1626,18 +1590,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				url,
 				"the revenue report query could not be parsed.",
 				(query) => lane.getRevenueReport(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "reconciliation.inflows",
-		path: RECONCILIATION_INFLOWS_PATH,
-		handle: (url) =>
-			listing(
-				decodeInflowReconciliationQuery,
-				url,
-				"the inflow reconciliation query could not be parsed.",
-				(query) => lane.getInflowReconciliation(query),
 			),
 	},
 	{

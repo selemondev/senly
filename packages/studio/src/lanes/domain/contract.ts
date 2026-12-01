@@ -4962,33 +4962,6 @@ export const x402PaymentKeepInputSchema = z.object({
 export type X402PaymentKeepInput = z.input<typeof x402PaymentKeepInputSchema>;
 export type X402PaymentKeep = z.output<typeof x402PaymentKeepInputSchema>;
 
-export const x402FacilitatorKindSchema = z.object({
-	x402Version: z.number().int(),
-	scheme: z.string(),
-	network: z.string(),
-});
-export type X402FacilitatorKind = z.infer<typeof x402FacilitatorKindSchema>;
-
-export const x402FacilitatorNetworkSchema = z.object({
-	network: z.string(),
-	status: z.string(),
-	code: z.string().nullable(),
-	checkedAt: z.string(),
-});
-export type X402FacilitatorNetwork = z.infer<
-	typeof x402FacilitatorNetworkSchema
->;
-
-export const x402FacilitatorViewSchema = z.object({
-	state: z.enum(["unset", "invalid", "configured"]),
-	origin: z.string().nullable(),
-	reasons: z.array(providerReasonSchema),
-	answering: z.boolean().nullable(),
-	kinds: z.array(x402FacilitatorKindSchema),
-	networks: z.array(x402FacilitatorNetworkSchema),
-});
-export type X402FacilitatorView = z.infer<typeof x402FacilitatorViewSchema>;
-
 export const reportIntervalSchema = z.enum(["day", "week", "month"]);
 export type ReportInterval = z.infer<typeof reportIntervalSchema>;
 
@@ -5079,90 +5052,11 @@ export const revenueReportSchema = z.object({
 });
 export type RevenueReport = z.infer<typeof revenueReportSchema>;
 
-export const INFLOW_RECONCILIATION_DEFAULT_DAYS = 30;
-export const INFLOW_RECONCILIATION_MAX_DAYS = 90;
-
-export const inflowReconciliationQuerySchema = z.object({
-	days: z
-		.number()
-		.int()
-		.min(1)
-		.max(INFLOW_RECONCILIATION_MAX_DAYS)
-		.default(INFLOW_RECONCILIATION_DEFAULT_DAYS),
-});
-export type InflowReconciliationQuery = z.infer<
-	typeof inflowReconciliationQuerySchema
->;
-export type InflowReconciliationQueryInput = z.input<
-	typeof inflowReconciliationQuerySchema
->;
-
-export const encodeInflowReconciliationQuery = (
-	query: InflowReconciliationQueryInput,
-): string => {
-	const params = new URLSearchParams();
-	if (query.days !== undefined) params.set("days", String(query.days));
-	return params.toString();
-};
-
-export const decodeInflowReconciliationQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<InflowReconciliationQuery> => {
-	const rawDays = params.get("days");
-	return inflowReconciliationQuerySchema.safeParse({
-		days: rawDays === null ? undefined : Number(rawDays),
-	});
-};
-
-export const inflowGroupTotalSchema = z.object({
-	count: z.number().int().nonnegative(),
-	baseUnits: z.string(),
-});
-export type InflowGroupTotal = z.infer<typeof inflowGroupTotalSchema>;
-
-export const inflowSuspenseTotalSchema = inflowGroupTotalSchema.extend({
-	oldestOccurredAt: z.string().nullable(),
-});
-export type InflowSuspenseTotal = z.infer<typeof inflowSuspenseTotalSchema>;
-
-export const inflowReconciliationRowSchema = z.object({
-	provider: z.string(),
-	network: z.string(),
-	networkName: z.string().nullable(),
-	assetId: z.string(),
-	currency: z.string(),
-	day: z.string(),
-	receipts: z.object({
-		settled: inflowGroupTotalSchema,
-		ignored: inflowGroupTotalSchema,
-		dropped: inflowGroupTotalSchema,
-		suspense: inflowSuspenseTotalSchema,
-	}),
-	settled: z.number().int(),
-	clearingDebits: z.number().int(),
-	difference: z.number().int(),
-	receiptIds: z.array(z.string()),
-	entryIds: z.array(z.string()),
-});
-export type InflowReconciliationRowView = z.infer<
-	typeof inflowReconciliationRowSchema
->;
-
-export const inflowReconciliationSchema = z.object({
-	from: z.string(),
-	to: z.string(),
-	days: z.number().int(),
-	rows: z.array(inflowReconciliationRowSchema),
-});
-export type InflowReconciliation = z.infer<typeof inflowReconciliationSchema>;
-
 export const domainOpSchema = z.enum([
 	"overview.read",
 	"provider_report.get",
-	"x402_facilitator.get",
 	"reports.mrr",
 	"reports.revenue",
-	"reconciliation.inflows",
 	"customers.list",
 	"customers.get",
 	"customers.create",

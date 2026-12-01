@@ -206,26 +206,12 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/reports",
 				goKey: "F",
 			},
-			{
-				id: "reconciliation",
-				label: "Reconciliation",
-				icon: ReceiptIcon,
-				to: "/reconciliation",
-				goKey: "G",
-			},
 		],
 	},
 	{
 		id: "system",
 		label: "System",
 		items: [
-			{
-				id: "providers",
-				label: "Providers",
-				icon: GaugeIcon,
-				to: "/providers",
-				goKey: "H",
-			},
 			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
 			{
 				id: "test-clocks",

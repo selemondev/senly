@@ -51,7 +51,6 @@ import {
 	encodeProductListQuery,
 	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
-	encodeInflowReconciliationQuery,
 	encodeReportQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
@@ -60,7 +59,6 @@ import {
 	githubRepositoryListSchema,
 	eventDetailSchema,
 	eventListSchema,
-	inflowReconciliationSchema,
 	invoiceDetailSchema,
 	invoiceLineDeletedSchema,
 	invoiceLineSchema,
@@ -79,7 +77,6 @@ import {
 	paymentMethodListSchema,
 	payoutDetailSchema,
 	payoutListSchema,
-	x402FacilitatorViewSchema,
 	x402PaymentDetailSchema,
 	x402PaymentListSchema,
 	priceArchivedSchema,
@@ -203,7 +200,6 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentKeepInput,
 	X402PaymentList,
@@ -238,8 +234,6 @@ import type {
 	ReceiptList,
 	ReceiptListQueryInput,
 	ReportQueryInput,
-	InflowReconciliation,
-	InflowReconciliationQueryInput,
 	RevenueReport,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
@@ -308,7 +302,6 @@ export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
 	getProviderReport(signal?: AbortSignal): Promise<ProvidersReportView>;
-	getX402Facilitator(signal?: AbortSignal): Promise<X402FacilitatorView>;
 	listX402Payments(
 		query: X402PaymentListQueryInput,
 		signal?: AbortSignal,
@@ -327,10 +320,6 @@ export type DomainClient = {
 		query: ReportQueryInput,
 		signal?: AbortSignal,
 	): Promise<RevenueReport>;
-	getInflowReconciliation(
-		query: InflowReconciliationQueryInput,
-		signal?: AbortSignal,
-	): Promise<InflowReconciliation>;
 	fetchCustomers(
 		query: CustomerListQueryInput,
 		signal?: AbortSignal,
@@ -886,12 +875,6 @@ export const createDomainClient = (
 				providersReportSchema,
 				signal,
 			),
-		getX402Facilitator: (signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/x402-facilitator`,
-				x402FacilitatorViewSchema,
-				signal,
-			),
 		listX402Payments: (query, signal) => {
 			const encoded = encodeX402PaymentListQuery(query);
 			return request(
@@ -926,14 +909,6 @@ export const createDomainClient = (
 			return request(
 				`${DOMAIN_LANE_BASE}/reports/revenue${encoded === "" ? "" : `?${encoded}`}`,
 				revenueReportSchema,
-				signal,
-			);
-		},
-		getInflowReconciliation: (query, signal) => {
-			const encoded = encodeInflowReconciliationQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/reconciliation/inflows${encoded === "" ? "" : `?${encoded}`}`,
-				inflowReconciliationSchema,
 				signal,
 			);
 		},
