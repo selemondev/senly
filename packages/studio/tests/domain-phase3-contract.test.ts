@@ -106,7 +106,7 @@ describe("phase 3 list queries", () => {
 		if (!parsed.success) throw new Error("expected the query to parse");
 		expect(parsed.data).toEqual({
 			limit: 50,
-			status: "FAILED",
+			status: ["FAILED"],
 			startingAfter: INTENT_ID,
 		});
 	});
@@ -190,7 +190,7 @@ describe("phase 3 list queries", () => {
 		expect(parsed.data).toEqual({
 			limit: 10,
 			endingBefore: RECEIPT_ID,
-			match: "claimed",
+			match: ["claimed"],
 			search: "254712",
 		});
 
@@ -218,7 +218,7 @@ describe("phase 3 list queries", () => {
 			limit: 10,
 			startingAfter: PAYMENT_METHOD_ID,
 			customer: CUSTOMER_ID,
-			state: "detached",
+			state: ["detached"],
 			search: "0712",
 		});
 
@@ -252,8 +252,8 @@ describe("phase 3 list queries", () => {
 		expect(parsed.data).toEqual({
 			limit: 10,
 			startingAfter: BENEFIT_ID,
-			type: "CREDITS",
-			state: "deleted",
+			type: ["CREDITS"],
+			state: ["deleted"],
 			search: "api-credits",
 		});
 
@@ -288,10 +288,10 @@ describe("phase 3 list queries", () => {
 		expect(parsed.data).toEqual({
 			limit: 10,
 			endingBefore: GRANT_ID,
-			status: "REVOKED",
+			status: ["REVOKED"],
 			benefit: BENEFIT_ID,
 			customer: CUSTOMER_ID,
-			fulfillment: "FAILED",
+			fulfillment: ["FAILED"],
 		});
 
 		for (const query of [

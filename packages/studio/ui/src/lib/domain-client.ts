@@ -63,6 +63,7 @@ import {
 	invoiceListSchema,
 	invoiceSummarySchema,
 	listTotalSchema,
+	facetCountsSchema,
 	meterDetailSchema,
 	meterListSchema,
 	meterSummarySchema,
@@ -174,6 +175,9 @@ import type {
 	InvoiceUpdateInput,
 	ListTotal,
 	ListTotalResource,
+	FacetCounts,
+	FacetField,
+	FacetResource,
 	MeterCreateInput,
 	MeterDetail,
 	MeterList,
@@ -296,6 +300,11 @@ export type DomainClient = {
 		resource: ListTotalResource,
 		signal?: AbortSignal,
 	): Promise<ListTotal>;
+	getFacetCounts<R extends FacetResource>(
+		resource: R,
+		field: FacetField<R>,
+		signal?: AbortSignal,
+	): Promise<FacetCounts>;
 	getProviderReport(signal?: AbortSignal): Promise<ProvidersReportView>;
 	listX402Payments(
 		query: X402PaymentListQueryInput,
@@ -852,6 +861,12 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/counts?${new URLSearchParams({ resource }).toString()}`,
 				listTotalSchema,
+				signal,
+			),
+		getFacetCounts: (resource, field, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/facets?${new URLSearchParams({ resource, field }).toString()}`,
+				facetCountsSchema,
 				signal,
 			),
 		getProviderReport: (signal) =>
