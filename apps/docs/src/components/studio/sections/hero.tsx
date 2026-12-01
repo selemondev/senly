@@ -1,4 +1,5 @@
 import { HeroBackdrop, HeroCorners } from "@/components/landing/hero-backdrop";
+import { HeroEnd } from "@/components/landing/hero-end";
 import { CommandChip } from "@/components/landing/kit";
 import { highlightRunCommands } from "@/components/landing/kit/highlight";
 import { LiveDemo } from "@/components/studio/live-demo";
@@ -20,7 +21,7 @@ export async function StudioHero() {
 		<section
 			id="hero"
 			aria-labelledby="hero-title"
-			className="relative isolate -mt-6 ml-[calc(50%-50vw+var(--scrollbar-width,0px)/2)] w-[calc(100vw-var(--scrollbar-width,0px))] overflow-hidden pb-12 sm:pb-20"
+			className="relative isolate -mt-6 ml-[calc(50%-50cqw)] w-[100cqw] overflow-hidden pb-12 sm:pb-20"
 		>
 			<HeroBackdrop />
 			<div className="relative px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
@@ -48,6 +49,7 @@ export async function StudioHero() {
 			<div className="mx-auto max-w-[82rem] px-4">
 				<LiveDemo />
 			</div>
+			<HeroEnd />
 		</section>
 	);
 }

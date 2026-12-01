@@ -1,4 +1,5 @@
 import { HeroBackdrop } from "../landing/hero-backdrop";
+import { HeroEnd } from "../landing/hero-end";
 import { CommandChip, type InstallPackage } from "../landing/kit/client";
 import {
 	FRAMEWORK_COLORS,
@@ -40,7 +41,7 @@ export async function UiHero() {
 			id="hero"
 			data-playback-scope=""
 			aria-labelledby="hero-title"
-			className="ui-hero relative isolate -mt-6 ml-[calc(50%-50vw+var(--scrollbar-width,0px)/2)] flex w-[calc(100vw-var(--scrollbar-width,0px))] flex-col gap-12 overflow-hidden pt-16 sm:gap-14 sm:pt-20"
+			className="ui-hero relative isolate -mt-6 ml-[calc(50%-50cqw)] flex w-[100cqw] flex-col gap-12 overflow-hidden pt-16 sm:gap-14 sm:pt-20"
 		>
 			<HeroBackdrop />
 			<div className="mx-auto flex max-w-3xl flex-col items-center gap-5 px-4 text-center">
@@ -62,6 +63,7 @@ export async function UiHero() {
 				/>
 			</div>
 			<HeroStage />
+			<HeroEnd />
 		</section>
 	);
 }

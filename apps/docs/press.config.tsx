@@ -1,11 +1,15 @@
 import { resolve } from "node:path";
 
+import geistMonoFont from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url";
+import geistFont from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
+import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
 import { findPath, type Root } from "fumadocs-core/page-tree";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { transformerTwoslash } from "fumadocs-twoslash";
 import * as Twoslash from "fumadocs-twoslash/ui";
+import { SearchTrigger } from "fumadocs-ui/layouts/shared/slots/search-trigger";
 import defaultMdxComponents, { createRelativeLink } from "fumadocs-ui/mdx";
 import { defineConfig } from "fumapress";
 import { fumadocsMdx } from "fumapress/adapters/mdx";
@@ -29,9 +33,11 @@ import { FRAMEWORK_CHOICE } from "./src/components/landing/kit/framework";
 import { PACKAGE_MANAGER_CHOICE } from "./src/components/landing/kit/install-command";
 import { CodeTabTrigger } from "./src/components/site/code-tab-trigger";
 import { SiteLogo } from "./src/components/site/logo";
+import { MOD_KEY } from "./src/components/site/mod-key";
 import { NAV_ITEM_CLASS, NAV_MENUS } from "./src/components/site/nav-data";
 import { NavMenu } from "./src/components/site/nav-menu";
 import { OgImage } from "./src/components/site/og-image";
+import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { GITHUB_URL } from "./src/lib/site";
 
 const SITE_NAME = "Senly";
@@ -199,6 +205,7 @@ export default defineConfig({
 			},
 		],
 		themeSwitch: { enabled: false },
+		slots: { searchTrigger: { sm: SearchTrigger, full: FullSearchTrigger } },
 	},
 	renderRoot: createRootLayout({
 		providerProps: {
@@ -257,14 +264,30 @@ export default defineConfig({
 				this.interceptRootMeta(({ next }) => (
 					<>
 						{next()}
+						{[interFont, geistFont, geistMonoFont].map((href) => (
+							<link
+								key={href}
+								rel="preload"
+								href={href}
+								as="font"
+								type="font/woff2"
+								crossOrigin=""
+							/>
+						))}
 						<style
 							dangerouslySetInnerHTML={{
-								__html: PACKAGE_MANAGER_CHOICE.css + FRAMEWORK_CHOICE.css,
+								__html:
+									PACKAGE_MANAGER_CHOICE.css +
+									FRAMEWORK_CHOICE.css +
+									MOD_KEY.css,
 							}}
 						/>
 						<script
 							dangerouslySetInnerHTML={{
-								__html: PACKAGE_MANAGER_CHOICE.script + FRAMEWORK_CHOICE.script,
+								__html:
+									PACKAGE_MANAGER_CHOICE.script +
+									FRAMEWORK_CHOICE.script +
+									MOD_KEY.script,
 							}}
 						/>
 					</>
