@@ -37,10 +37,6 @@ const base = (operationId: string, method: "GET" | "POST") => ({
 });
 
 const REPLAY_FAILED_PAGE_SIZE = 100;
-const SKIPPED_REPLAY_CODES: ReadonlySet<string> = new Set([
-	"WEBHOOK_DELIVERY_IN_PROGRESS",
-	"WEBHOOK_DELIVERY_NOT_FOUND",
-]);
 
 const queueWebhookDeliveryReplay = async (
 	context: Pick<PaymentContext, "internalAdapter" | "internalQueues">,
@@ -372,17 +368,27 @@ export const replayFailedWebhookDeliveries = (rateLimiter: RateLimiters) =>
 				}
 
 				let queued = 0;
-				for (const deliveryId of replayable) {
-					try {
-						await queueWebhookDeliveryReplay(ctx.context, deliveryId);
-						queued += 1;
-					} catch (error) {
-						if (
-							!(error instanceof ApiError) ||
-							!SKIPPED_REPLAY_CODES.has(error.errorCode)
-						)
-							throw error;
+				for (
+					let start = 0;
+					start < replayable.length;
+					start += REPLAY_FAILED_PAGE_SIZE
+				) {
+					const retried =
+						await ctx.context.internalAdapter.retryWebhookDeliveries(
+							replayable
+								.slice(start, start + REPLAY_FAILED_PAGE_SIZE)
+								.map(stripPrefix),
+						);
+					const queues = ctx.context.internalQueues;
+					if (queues) {
+						for (const delivery of retried) {
+							await replayWebhookDeliveryJob(
+								queues,
+								webhookDeliveryJobData(delivery),
+							);
+						}
 					}
+					queued += retried.length;
 					await idempotency?.renew();
 				}
 

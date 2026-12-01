@@ -3214,6 +3214,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		expected_attempts?: number,
 	): Promise<WebhookDeliveryResponse | null>;
 	retryWebhookDelivery(delivery_id: string): Promise<WebhookDeliveryResponse>;
+	/** Moves every listed delivery that is not being sent back to PENDING in one transaction and returns the ones it moved. */
+	retryWebhookDeliveries(
+		delivery_ids: string[],
+	): Promise<WebhookDeliveryResponse[]>;
 	redactWebhookDeliveryPayloads(
 		before: Date,
 		limit: number,
