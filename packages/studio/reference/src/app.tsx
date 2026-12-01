@@ -20,7 +20,10 @@ import {
 	fetchVersions,
 	type OpenApiDocument,
 } from "./lib/connector.ts";
-import { buildReferenceModel } from "./lib/operations.ts";
+import {
+	buildReferenceModel,
+	type ReferenceOperationKind,
+} from "./lib/operations.ts";
 import {
 	capturePairingFromBrowser,
 	clearPairing,
@@ -167,7 +170,7 @@ const VersionedReference = (props: {
 		<div className="flex h-full w-full flex-col bg-fd-background text-fd-foreground md:flex-row">
 			<Sidebar
 				title={document.value.info.title}
-				caption={`${model.operations.length} operations`}
+				caption={referenceCaption(model.endpointCount, model.webhookCount)}
 				groups={model.groups}
 				selectedOperationId={selected?.id ?? null}
 				version={route.version}
@@ -203,6 +206,7 @@ const VersionedReference = (props: {
 				) : (
 					<OperationView
 						document={document.value}
+						kind={selected.kind}
 						path={selected.path}
 						method={selected.method}
 						title={selected.title}
@@ -215,8 +219,19 @@ const VersionedReference = (props: {
 	);
 };
 
+const countLabel = (count: number, one: string, many: string): string =>
+	`${count} ${count === 1 ? one : many}`;
+
+const referenceCaption = (endpoints: number, webhooks: number): string => {
+	const operations = countLabel(endpoints, "operation", "operations");
+	return webhooks === 0
+		? operations
+		: `${operations} · ${countLabel(webhooks, "webhook", "webhooks")}`;
+};
+
 const OperationView = (props: {
 	document: OpenApiDocument;
+	kind: ReferenceOperationKind;
 	path: string;
 	method: HttpMethods;
 	title: string;
@@ -235,7 +250,8 @@ const OperationView = (props: {
 					{props.title}
 				</h1>
 				<p className="mt-1 font-mono text-xs [overflow-wrap:anywhere] text-fd-muted-foreground">
-					<span className="uppercase">{props.method}</span> {props.path}
+					<span className="uppercase">{props.method}</span>{" "}
+					{props.kind === "webhook" ? "webhook" : props.path}
 				</p>
 			</header>
 			<RenderErrorBoundary
@@ -246,7 +262,9 @@ const OperationView = (props: {
 				<div className="prose">
 					<OpenAPIPage
 						payload={{ bundled: props.document as unknown as Document }}
-						operations={[{ path: props.path, method: props.method }]}
+						{...(props.kind === "webhook"
+							? { webhooks: [{ name: props.path, method: props.method }] }
+							: { operations: [{ path: props.path, method: props.method }] })}
 						showTitle={false}
 						showDescription={false}
 					/>
