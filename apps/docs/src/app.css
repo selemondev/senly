@@ -206,6 +206,12 @@ html:has(#nd-nav) {
 	scroll-padding-top: 4.5rem;
 }
 
+@media (width >= 80rem) {
+	#nd-docs-layout {
+		--fd-toc-width: 268px;
+	}
+}
+
 @utility scrollbar-subtle {
 	--scrollbar-thumb: color-mix(in oklab, currentColor 28%, transparent);
 	scrollbar-width: thin;

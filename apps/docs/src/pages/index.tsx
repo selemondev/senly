@@ -9,7 +9,6 @@ import { Ecosystem } from "@/components/landing/ecosystem";
 import { Frameworks } from "@/components/landing/frameworks";
 import { Hero } from "@/components/landing/hero";
 import { Band } from "@/components/landing/kit";
-import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { Platform } from "@/components/landing/platform";
 import { Studio } from "@/components/landing/studio";
 import { HomeContainer } from "@/components/site/home-container";
@@ -27,7 +26,6 @@ export default function HomePage() {
 			<meta name="description" content={SITE_DESCRIPTION} />
 			<meta property="og:title" content={SITE_TITLE} />
 			<meta property="og:description" content={SITE_DESCRIPTION} />
-			<ScrollbarWidth />
 			<Hero />
 			<Band tone="inverse" notch="both">
 				<Billing />
