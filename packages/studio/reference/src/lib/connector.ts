@@ -37,6 +37,7 @@ export const openApiDocumentSchema = z.looseObject({
 		)
 		.optional(),
 	paths: z.record(z.string(), z.record(z.string(), z.unknown())),
+	webhooks: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 });
 
 export type OpenApiDocument = z.infer<typeof openApiDocumentSchema>;
