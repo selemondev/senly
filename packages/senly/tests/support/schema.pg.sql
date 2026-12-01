@@ -780,6 +780,12 @@ create index "invoices_due_date_idx" on "invoices" ("due_date", "status");
 
 create index "invoices_next_attempt_idx" on "invoices" ("next_payment_attempt", "status");
 
+create index "invoices_finalized_at_idx" on "invoices" ("finalized_at");
+
+create index "invoices_voided_at_idx" on "invoices" ("voided_at");
+
+create index "invoices_marked_uncollectible_at_idx" on "invoices" ("marked_uncollectible_at");
+
 create index "invoices_test_clock_idx" on "invoices" ("test_clock_id");
 
 create unique index "invoices_number_idx" on "invoices" ("number") where "number" is not null;
@@ -1544,6 +1550,8 @@ create index "ledger_entries_account_idx" on "ledger_entries" ("account", "creat
 
 create index "ledger_entries_source_idx" on "ledger_entries" ("source_type", "source_id");
 
+create index "ledger_entries_currency_created_idx" on "ledger_entries" ("currency", "created_at");
+
 create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'PROVIDER_CLEARING';
 
 create unique index "ledger_entries_source_b2c_utility_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'PROVIDER_PAYOUT_FLOAT';
@@ -2101,6 +2109,10 @@ create table "credit_notes" (
 create index "credit_notes_invoice_idx" on "credit_notes" ("invoice_id", "created_at");
 
 create index "credit_notes_customer_idx" on "credit_notes" ("customer_id", "created_at");
+
+create index "credit_notes_created_at_idx" on "credit_notes" ("created_at");
+
+create index "credit_notes_voided_at_idx" on "credit_notes" ("voided_at");
 
 create unique index "credit_notes_number_idx" on "credit_notes" ("number");
 

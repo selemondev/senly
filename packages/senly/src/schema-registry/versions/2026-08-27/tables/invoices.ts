@@ -114,6 +114,15 @@ export const invoiceSchema = defineTable(
 			table.nextPaymentAttempt,
 			table.status,
 		),
+		invoicesFinalizedAtIdxIndex: index("invoices_finalized_at_idx").on(
+			table.finalizedAt,
+		),
+		invoicesVoidedAtIdxIndex: index("invoices_voided_at_idx").on(
+			table.voidedAt,
+		),
+		invoicesMarkedUncollectibleAtIdxIndex: index(
+			"invoices_marked_uncollectible_at_idx",
+		).on(table.markedUncollectibleAt),
 		invoicesNumberIdxUnique: unique("invoices_number_idx")
 			.on(table.number)
 			.when(table.number.isNotNull()),

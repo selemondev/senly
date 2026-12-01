@@ -318,6 +318,14 @@ Step `2026-11-30-04-event-type-created-index` adds the `events_type_created_idx`
 
 Step `2026-11-30-05-payment-attempt-hint-key-index` adds a `hint_key` column to `payment_attempts` and the `payment_attempt_hint_key_idx` index on `provider`, `network` and `hint_key`. On PostgreSQL it adds the column and builds the index the same way as the steps above. On MySQL, `migrate` adds both with the rest of the schema changes. Step `2026-11-30-06-payment-attempt-hint-keys` then fills `hint_key` for attempts that already have a buyer-reported transaction ID. Opening a payment receipt now finds the attempts whose reported ID matches it through this index, instead of reading every attempt that has a reported ID.
 
+Step `2026-11-30-07-report-date-indexes` adds 6 indexes for the revenue report:
+
+- `invoices_finalized_at_idx`, `invoices_voided_at_idx` and `invoices_marked_uncollectible_at_idx`, one on each of those `invoices` columns.
+- `credit_notes_created_at_idx` and `credit_notes_voided_at_idx`, one on each of those `credit_notes` columns.
+- `ledger_entries_currency_created_idx`, on `currency` and `created_at` of `ledger_entries`.
+
+Each monthly total in the revenue report now reads only that month's rows instead of every row in the table. The step builds the indexes the same way as the index steps above.
+
 `migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
 
 - **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
