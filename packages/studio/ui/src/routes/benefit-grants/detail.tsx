@@ -294,6 +294,7 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section={SECTION}
+				notFound="unknown_benefit_grant"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -351,6 +352,17 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				grant.status === "FAILED" ? (
+					<AttentionBanner title="Grant failed">
+						<span className="benefit-grant__error">
+							{grant.error === null || grant.error === ""
+								? "No error recorded"
+								: grant.error}
+						</span>
+					</AttentionBanner>
+				) : null
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -382,16 +394,6 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{grant.status === "FAILED" ? (
-						<AttentionBanner title="Grant failed">
-							<span className="benefit-grant__error">
-								{grant.error === null || grant.error === ""
-									? "No error recorded"
-									: grant.error}
-							</span>
-						</AttentionBanner>
-					) : null}
-
 					<GrantChain chain={chain} />
 
 					<Card className="domain-card">

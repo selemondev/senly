@@ -66,7 +66,7 @@ import { useJobsAvailable } from "../lib/jobs-queries";
 import { RAIL_OPEN_KEY, usePersistedFlag } from "../lib/persisted-flag";
 import { useHandshake, useTestClocksEnabled } from "../lib/queries";
 import { useTheme } from "../lib/theme";
-import type { Theme } from "../lib/theme";
+import type { ThemePreference } from "../lib/theme";
 import {
 	ActionHotkeys,
 	isModalOpen,
@@ -115,6 +115,11 @@ const isNavActive = (pathname: string, to: string | undefined): boolean =>
 
 const DEFAULT_OPEN_SECTION = "api";
 
+const activeGroupId = (pathname: string): string | undefined =>
+	NAV_GROUPS.find((group) =>
+		group.items.some((item) => isNavActive(pathname, item.to)),
+	)?.id;
+
 const isSectionOpen = (
 	group: NavGroup,
 	toggled: Record<string, boolean>,
@@ -122,8 +127,10 @@ const isSectionOpen = (
 ): boolean => {
 	const chosen = toggled[group.id];
 	if (chosen !== undefined) return chosen;
-	if (group.id === DEFAULT_OPEN_SECTION) return true;
-	return group.items.some((item) => isNavActive(pathname, item.to));
+	const active = activeGroupId(pathname);
+	return active === undefined
+		? group.id === DEFAULT_OPEN_SECTION
+		: active === group.id;
 };
 
 const SAME_ORIGIN_REFERENCE_URL =
@@ -145,10 +152,19 @@ const NavRow = ({
 	onActivate: () => void;
 }) => {
 	const icon = useRef<NavIconHandle>(null);
+	const row = useRef<HTMLElement>(null);
 	const Icon = item.icon;
 	const to = item.to;
 	const disabled = to === undefined && externalHref === undefined;
 	const active = isNavActive(pathname, to);
+
+	useEffect(() => {
+		if (!active) return;
+		const frame = requestAnimationFrame(() => {
+			row.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [active]);
 
 	const play = () => {
 		if (!disabled) icon.current?.startAnimation();
@@ -172,8 +188,10 @@ const NavRow = ({
 	return (
 		<SidebarMenuItem>
 			<SidebarMenuButton
+				ref={row}
 				isActive={active}
 				aria-current={active ? "page" : undefined}
+				tooltip={item.label}
 				render={link}
 				disabled={disabled}
 				title={externalHref}
@@ -199,7 +217,7 @@ const NavRow = ({
 
 export const RootLayout = () => {
 	const { session, unpair } = useSession();
-	const { theme, toggleTheme, selectTheme } = useTheme();
+	const { theme, preference, toggleTheme, selectTheme } = useTheme();
 
 	return (
 		<>
@@ -216,6 +234,7 @@ export const RootLayout = () => {
 						document.getElementById("main")?.focus();
 					}}
 					theme={theme}
+					themePreference={preference}
 					onToggleTheme={toggleTheme}
 					onSelectTheme={selectTheme}
 				/>
@@ -394,7 +413,7 @@ const SettingsMenu = ({
 
 				<SettingLinkRow
 					label="Appearance"
-					description="Switch between light and dark"
+					description="Light, dark or match your system"
 					onOpen={() => {
 						setOpen(false);
 						onOpenPersonalization();
@@ -466,14 +485,16 @@ const ConnectedShell = ({
 	session,
 	onUnpair,
 	theme,
+	themePreference,
 	onToggleTheme,
 	onSelectTheme,
 }: {
 	session: StudioSession;
 	onUnpair: () => void;
 	theme: "light" | "dark";
+	themePreference: ThemePreference;
 	onToggleTheme: () => void;
-	onSelectTheme: (next: Theme) => void;
+	onSelectTheme: (next: ThemePreference) => void;
 }) => {
 	const handshakeQuery = useHandshake(session.client);
 	const { refetch } = handshakeQuery;
@@ -502,6 +523,16 @@ const ConnectedShell = ({
 	const navigate = useNavigate();
 	const router = useRouter();
 	const location = useLocation();
+	const iconRail = !compact && !railOpen;
+	const activeGroup = activeGroupId(location.pathname);
+	useEffect(() => {
+		if (activeGroup === undefined) return;
+		setSections((previous) =>
+			previous[activeGroup] === false
+				? { ...previous, [activeGroup]: true }
+				: previous,
+		);
+	}, [activeGroup, location.pathname]);
 	const mainRef = useRef<HTMLElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const gearRef = useRef<HTMLButtonElement>(null);
@@ -719,7 +750,9 @@ const ConnectedShell = ({
 					return (
 						<SidebarGroup key={group.id}>
 							<Collapsible
-								open={isSectionOpen(group, sections, location.pathname)}
+								open={
+									iconRail || isSectionOpen(group, sections, location.pathname)
+								}
 								onOpenChange={(next: boolean) => {
 									setSections((previous) => ({
 										...previous,
@@ -804,7 +837,9 @@ const ConnectedShell = ({
 						</SheetContent>
 					</Sheet>
 				) : (
-					<Sidebar className="studio-sidebar">{railParts}</Sidebar>
+					<Sidebar className="studio-sidebar" collapsible="icon">
+						{railParts}
+					</Sidebar>
 				)}
 				<SidebarInset className="studio-main">
 					<EnvironmentBanner handshake={handshake} />
@@ -841,7 +876,7 @@ const ConnectedShell = ({
 			<PersonalizationDialog
 				open={personalizationOpen}
 				onOpenChange={setPersonalizationOpen}
-				theme={theme}
+				preference={themePreference}
 				onSelectTheme={onSelectTheme}
 				finalFocus={compact ? triggerRef : gearRef}
 			/>

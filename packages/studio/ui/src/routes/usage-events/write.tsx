@@ -278,7 +278,11 @@ export const UsageEventRecordSheet = ({
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
 					<div className="customer-sheet__section">
-						<Field name="customer" invalid={errors.customer !== undefined}>
+						<Field
+							name="customer"
+							invalid={errors.customer !== undefined}
+							required
+						>
 							<FieldLabel>Customer</FieldLabel>
 							<CustomerSelect
 								name="customer"
@@ -296,7 +300,11 @@ export const UsageEventRecordSheet = ({
 								{errors.customer}
 							</FieldError>
 						</Field>
-						<Field name="eventName" invalid={errors.eventName !== undefined}>
+						<Field
+							name="eventName"
+							invalid={errors.eventName !== undefined}
+							required
+						>
 							<FieldLabel>Event name</FieldLabel>
 							<EventNamePicker
 								name="eventName"

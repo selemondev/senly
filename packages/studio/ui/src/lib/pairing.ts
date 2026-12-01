@@ -18,6 +18,12 @@ const readHashPairing = (hash: string): Pairing | null => {
 	return parsed.success ? parsed.data : null;
 };
 
+export const parsePairingLink = (link: string): Pairing | null => {
+	const text = link.trim();
+	const hash = text.indexOf("#");
+	return readHashPairing(hash === -1 ? text : text.slice(hash));
+};
+
 const readStoredPairing = (storage: Storage): Pairing | null => {
 	const raw = storage.getItem(STORAGE_KEY);
 	if (raw === null) return null;

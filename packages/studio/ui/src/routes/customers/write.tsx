@@ -156,6 +156,7 @@ const TextField = ({
 	error,
 	disabled,
 	full = false,
+	required = false,
 	onChange,
 }: {
 	field: CustomerTextField;
@@ -165,12 +166,14 @@ const TextField = ({
 	error: string | undefined;
 	disabled: boolean;
 	full?: boolean;
+	required?: boolean;
 	onChange: (field: CustomerTextField, value: string) => void;
 }): ReactElement => (
 	<Field
 		name={field}
 		className={full ? "customer-sheet__grid--full" : undefined}
 		invalid={error !== undefined}
+		required={required}
 	>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
@@ -309,9 +312,11 @@ const PhoneField = ({
 				onChange("phone_number", normalizePhoneInput(event.target.value))
 			}
 		/>
-		<FieldDescription>
-			International E.164 format, starting with +.
-		</FieldDescription>
+		{error === undefined ? (
+			<FieldDescription>
+				International E.164 format, starting with +.
+			</FieldDescription>
+		) : null}
 		<FieldError match={error !== undefined}>{error}</FieldError>
 	</Field>
 );
@@ -401,6 +406,7 @@ const CustomerSheetBody = ({
 				<TextField
 					field="first_name"
 					label="First name"
+					required
 					value={values.first_name}
 					error={errors.first_name}
 					disabled={disabled}
@@ -423,6 +429,7 @@ const CustomerSheetBody = ({
 				<TextField
 					field="email"
 					label="Email"
+					required
 					type="email"
 					value={values.email}
 					error={errors.email}
@@ -698,7 +705,12 @@ export const CustomerEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save customer
 					</Button>
 				</SheetFooter>
@@ -729,22 +741,13 @@ export const ConfirmDeleteDialog = ({
 }): ReactElement => {
 	const formId = useId();
 	const [typed, setTyped] = useState("");
-	const [attempted, setAttempted] = useState(false);
-	const clear = useCallback((): void => {
-		setTyped("");
-		setAttempted(false);
-	}, []);
+	const clear = useCallback((): void => setTyped(""), []);
 	useResetOnOpen(open, { isPending: pending, reset: clear });
 	const confirmed = confirmationMatches(typed, target);
-	const mismatch = attempted && !confirmed;
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		if (pending) return;
-		if (!confirmed) {
-			setAttempted(true);
-			return;
-		}
+		if (pending || !confirmed) return;
 		onDelete();
 	};
 
@@ -756,7 +759,7 @@ export const ConfirmDeleteDialog = ({
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<form id={formId} onSubmit={submit}>
-					<Field name="confirmation" invalid={mismatch}>
+					<Field name="confirmation">
 						<FieldLabel>{`Type ${target} to confirm`}</FieldLabel>
 						<FieldControl
 							value={typed}
@@ -768,7 +771,6 @@ export const ConfirmDeleteDialog = ({
 								setTyped(event.target.value)
 							}
 						/>
-						<FieldError match={mismatch}>{`Type ${target} exactly`}</FieldError>
 					</Field>
 				</form>
 				<AlertDialogFooter>
@@ -780,6 +782,7 @@ export const ConfirmDeleteDialog = ({
 						form={formId}
 						variant="destructive"
 						size="sm"
+						disabled={!confirmed}
 						pending={pending}
 					>
 						{action}

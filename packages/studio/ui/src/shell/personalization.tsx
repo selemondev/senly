@@ -1,7 +1,7 @@
 import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
 import type { ReactElement, RefObject } from "react";
 
-import type { Theme } from "../lib/theme";
+import type { Theme, ThemePreference } from "../lib/theme";
 
 const PALETTES: Record<
 	Theme,
@@ -23,11 +23,18 @@ const PALETTES: Record<
 	},
 };
 
-const ThemePreview = ({ theme }: { theme: Theme }): ReactElement => {
+const OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
+	{ value: "light", label: "Light" },
+	{ value: "dark", label: "Dark" },
+	{ value: "system", label: "System" },
+];
+
+const PreviewPane = ({ theme }: { theme: Theme }): ReactElement => {
 	const palette = PALETTES[theme];
 	return (
 		<span
-			className="studio-theme-card__preview"
+			className="studio-theme-card__pane"
+			data-theme={theme}
 			style={{ background: palette.bg }}
 		>
 			<span
@@ -71,14 +78,14 @@ const ThemePreview = ({ theme }: { theme: Theme }): ReactElement => {
 export const PersonalizationDialog = ({
 	open,
 	onOpenChange,
-	theme,
+	preference,
 	onSelectTheme,
 	finalFocus,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	theme: Theme;
-	onSelectTheme: (next: Theme) => void;
+	preference: ThemePreference;
+	onSelectTheme: (next: ThemePreference) => void;
 	finalFocus: RefObject<HTMLElement | null>;
 }): ReactElement => (
 	<Dialog open={open} onOpenChange={onOpenChange}>
@@ -88,21 +95,28 @@ export const PersonalizationDialog = ({
 			<section className="studio-personalization__section">
 				<h3 className="studio-personalization__heading">Themes</h3>
 				<div className="studio-theme-cards">
-					{(["light", "dark"] as const).map((option) => (
+					{OPTIONS.map((option) => (
 						<button
-							key={option}
+							key={option.value}
 							type="button"
 							className="studio-theme-card"
-							aria-pressed={theme === option}
-							data-selected={theme === option ? "true" : undefined}
+							aria-pressed={preference === option.value}
+							data-selected={preference === option.value ? "true" : undefined}
 							onClick={() => {
-								onSelectTheme(option);
+								onSelectTheme(option.value);
 							}}
 						>
-							<ThemePreview theme={option} />
-							<span className="studio-theme-card__label">
-								{option === "light" ? "Light" : "Dark"}
+							<span className="studio-theme-card__preview">
+								{option.value === "system" ? (
+									<>
+										<PreviewPane theme="light" />
+										<PreviewPane theme="dark" />
+									</>
+								) : (
+									<PreviewPane theme={option.value} />
+								)}
 							</span>
+							<span className="studio-theme-card__label">{option.label}</span>
 						</button>
 					))}
 				</div>

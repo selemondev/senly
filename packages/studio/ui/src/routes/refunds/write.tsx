@@ -435,7 +435,7 @@ export const RefundCreateSheet = ({
 							</div>
 						) : null}
 
-						<Field name="amount" invalid={errors.amount !== undefined}>
+						<Field name="amount" invalid={errors.amount !== undefined} required>
 							<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
 							<InputGroup>
 								<FieldControl
@@ -464,7 +464,11 @@ export const RefundCreateSheet = ({
 							</FieldError>
 						</Field>
 
-						<Field name="reason" invalid={errors.reason !== undefined}>
+						<Field
+							name="reason"
+							invalid={errors.reason !== undefined}
+							required={recorded}
+						>
 							<FieldLabel id={reasonId}>
 								{recorded ? "Reason" : "Reason (optional)"}
 							</FieldLabel>
@@ -521,6 +525,7 @@ export const RefundCreateSheet = ({
 							<Field
 								name="providerReference"
 								invalid={errors.providerReference !== undefined}
+								required
 							>
 								<FieldLabel htmlFor={providerReferenceId}>
 									Reversal transaction ID
@@ -556,6 +561,7 @@ export const RefundCreateSheet = ({
 							<Field
 								name="destination"
 								invalid={errors.destination !== undefined}
+								required
 							>
 								<FieldLabel htmlFor={destinationId}>
 									Destination address
@@ -654,7 +660,7 @@ export const RefundCreateSheet = ({
 
 					<div className="customer-sheet__section">
 						{values.mode === "provider" ? null : (
-							<Field name="actor" invalid={errors.actor !== undefined}>
+							<Field name="actor" invalid={errors.actor !== undefined} required>
 								<FieldLabel htmlFor={actorId}>Operator name</FieldLabel>
 								<FieldControl
 									id={actorId}
@@ -829,7 +835,7 @@ export const RefundTransferSheet = ({
 							</Alert>
 						) : (
 							<>
-								<Field name="reference" invalid={error !== undefined}>
+								<Field name="reference" invalid={error !== undefined} required>
 									<FieldLabel htmlFor={inputId}>
 										Transaction reference
 									</FieldLabel>

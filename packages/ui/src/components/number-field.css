@@ -104,8 +104,32 @@
 	outline: none;
 }
 
+:where(.senly-field .senly-number-field__group) {
+	display: flex;
+	width: 100%;
+}
+
+:where(.senly-field .senly-number-field__input) {
+	flex: 1 1 0%;
+	min-width: 0;
+}
+
 :where(.senly-number-field__input::placeholder) {
 	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+@media (pointer: coarse) {
+	:where(.senly-number-field__group) {
+		height: 2.5rem;
+	}
+
+	:where(.senly-number-field__button) {
+		width: 2.5rem;
+	}
+
+	:where(.senly-number-field__input) {
+		font-size: var(--senly-text-lg, 1rem);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

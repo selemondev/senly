@@ -77,7 +77,7 @@ const TextField = ({
 	mono?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			value={value}
@@ -90,7 +90,7 @@ const TextField = ({
 				onChange(event.target.value)
 			}
 		/>
-		{description === undefined ? null : (
+		{description === undefined || error !== undefined ? null : (
 			<FieldDescription>{description}</FieldDescription>
 		)}
 		<FieldError match={error !== undefined}>{error}</FieldError>
@@ -214,7 +214,12 @@ export const MeterRenameSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Rename meter
 					</Button>
 				</SheetFooter>

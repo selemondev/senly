@@ -274,7 +274,11 @@ export const CreditNoteSheet = ({
 							</RadioGroup>
 						</div>
 						{values.mode === "amount" ? (
-							<Field name="amount" invalid={errors.amount !== undefined}>
+							<Field
+								name="amount"
+								invalid={errors.amount !== undefined}
+								required
+							>
 								<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
 								<InputGroup>
 									<FieldControl

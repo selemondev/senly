@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { CopyButton } from "@senly/ui/copy-button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ExternalLink, Plus, RefreshCw } from "lucide-react";
+import { ExternalLink, Plus, RefreshCw, ShoppingCart } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -24,6 +24,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -31,7 +32,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -288,6 +289,11 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<CheckoutSessionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"checkout-sessions",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -318,7 +324,11 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("checkout sessions", filters);
-	const total = useListTotal(client, "checkout_sessions", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "checkout_sessions", filtered === null),
+		filters.length,
+		[{ counts: statusCounts, selected: search.status }],
+	);
 	const clearFilters = (): void => {
 		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
@@ -399,8 +409,8 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={columns}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -424,14 +434,14 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Checkout sessions"
 						columns={columns}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(session) => ({
 							open: (
 								<Link
@@ -445,8 +455,21 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<ShoppingCart />}
 									title="No checkout sessions yet"
 									body="Checkout sessions appear here as soon as the app, the API or Studio creates them."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												Create session
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty

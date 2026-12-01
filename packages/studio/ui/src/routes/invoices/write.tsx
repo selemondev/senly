@@ -8,7 +8,14 @@ import {
 	AlertDialogTitle,
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import {
+	Field,
+	FieldControl,
+	FieldDescription,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/field";
+import { NumberField } from "@senly/ui/number-field";
 import {
 	Select,
 	SelectContent,
@@ -102,13 +109,57 @@ export const focusFirstInvalid = (
 	body.current?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
 };
 
-export const NumberField = ({
+export const StepperField = ({
+	name,
+	label,
+	description,
+	value,
+	error,
+	disabled,
+	required = false,
+	min,
+	max,
+	placeholder,
+	onChange,
+}: {
+	name: string;
+	label: string;
+	description?: string;
+	value: string;
+	error: string | undefined;
+	disabled: boolean;
+	required?: boolean;
+	min?: number;
+	max?: number;
+	placeholder?: string;
+	onChange: (value: string) => void;
+}): ReactElement => (
+	<Field name={name} invalid={error !== undefined} required={required}>
+		<FieldLabel>{label}</FieldLabel>
+		<NumberField
+			value={value.trim() === "" ? null : Number(value)}
+			min={min}
+			max={max}
+			placeholder={placeholder}
+			disabled={disabled}
+			onValueChange={(next: number | null) =>
+				onChange(next === null ? "" : String(next))
+			}
+		/>
+		{description === undefined || error !== undefined ? null : (
+			<FieldDescription>{description}</FieldDescription>
+		)}
+		<FieldError match={error !== undefined}>{error}</FieldError>
+	</Field>
+);
+
+export const AmountField = ({
 	name,
 	label,
 	value,
 	error,
 	disabled,
-	inputMode,
+	required = false,
 	placeholder,
 	onChange,
 }: {
@@ -117,14 +168,14 @@ export const NumberField = ({
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
-	inputMode: "numeric" | "decimal";
+	required?: boolean;
 	placeholder?: string;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
-			inputMode={inputMode}
+			inputMode="decimal"
 			value={value}
 			placeholder={placeholder}
 			disabled={disabled}
@@ -206,10 +257,11 @@ const MethodFields = ({
 			</Select>
 		</Field>
 		{values.collectionMethod === "SEND_INVOICE" ? (
-			<NumberField
+			<StepperField
 				name="daysUntilDue"
 				label="Days until due"
-				inputMode="numeric"
+				required
+				min={1}
 				value={values.daysUntilDue}
 				error={errors.daysUntilDue}
 				disabled={disabled}
@@ -236,7 +288,7 @@ export const InvoiceCreateSheet = ({
 	const client = useDomainClient();
 	const report = useProviderReport(client);
 	const currencies = useMemo(
-		() => Object.keys(report.data?.currencies ?? {}),
+		() => report.data?.currencies ?? [],
 		[report.data],
 	);
 	const defaultCurrency = currencies[0] ?? "";
@@ -317,6 +369,7 @@ export const InvoiceCreateSheet = ({
 								name="customer"
 								invalid={errors.customer !== undefined}
 								className="customer-sheet__grid--full"
+								required
 							>
 								<FieldLabel>Customer</FieldLabel>
 								<CustomerSelect
@@ -332,7 +385,11 @@ export const InvoiceCreateSheet = ({
 									{errors.customer}
 								</FieldError>
 							</Field>
-							<Field name="currency" invalid={errors.currency !== undefined}>
+							<Field
+								name="currency"
+								invalid={errors.currency !== undefined}
+								required
+							>
 								<FieldLabel>Currency</FieldLabel>
 								{currencyOptions.length > 0 ? (
 									<Select
@@ -504,7 +561,12 @@ export const InvoiceEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save invoice
 					</Button>
 				</SheetFooter>
@@ -697,6 +759,7 @@ export const InvoiceLineSheet = ({
 								name="description"
 								invalid={errors.description !== undefined}
 								className="customer-sheet__grid--full"
+								required
 							>
 								<FieldLabel>Description</FieldLabel>
 								<FieldControl
@@ -711,19 +774,20 @@ export const InvoiceLineSheet = ({
 									{errors.description}
 								</FieldError>
 							</Field>
-							<NumberField
+							<StepperField
 								name="quantity"
 								label="Quantity"
-								inputMode="numeric"
+								required
+								min={1}
 								value={form.values.quantity}
 								error={errors.quantity}
 								disabled={pending}
 								onChange={(quantity) => change({ quantity })}
 							/>
-							<NumberField
+							<AmountField
 								name="unitAmount"
 								label={`Unit amount (${invoice.currency})`}
-								inputMode="decimal"
+								required
 								placeholder="0.00"
 								value={form.values.unitAmount}
 								error={errors.unitAmount}
@@ -740,7 +804,12 @@ export const InvoiceLineSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={line !== null && !dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						{line === null ? "Add line" : "Save line"}
 					</Button>
 				</SheetFooter>
@@ -795,7 +864,7 @@ export const InvoiceFinalActionDialog = ({
 	open,
 	onOpenChange,
 }: {
-	invoice: InvoiceFull;
+	invoice: Pick<InvoiceFull, "id" | "number">;
 	action: FinalAction;
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;

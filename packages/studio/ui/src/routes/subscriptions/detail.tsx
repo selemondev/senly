@@ -392,6 +392,7 @@ export const SubscriptionDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Subscriptions"
+				notFound="unknown_subscription"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -415,8 +416,24 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		paymentMethod,
 		usage,
 		upcomingInvoice,
+		invoices,
+		paymentIntents,
 	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const owing =
+		subscription.status === "INCOMPLETE" ||
+		subscription.status === "PAST_DUE" ||
+		subscription.status === "UNPAID";
+	const openInvoice = owing
+		? invoices.find((invoice) => invoice.status === "OPEN")
+		: undefined;
+	const stuckIntent = owing
+		? paymentIntents.find(
+				(intent) =>
+					intent.status === "REQUIRES_ACTION" ||
+					intent.status === "REQUIRES_CONFIRMATION",
+			)
+		: undefined;
 	const secondary: DetailAction[] = [];
 	const menu: DetailMenuItem[] = [];
 	for (const offer of subscriptionActionsFor(
@@ -485,6 +502,74 @@ export const SubscriptionDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
+			}
+			attention={
+				subscription.status === "PAST_DUE" && pastDue !== null ? (
+					<AttentionBanner
+						tone="warning"
+						title="Past due"
+						action={
+							<Link
+								className="domain-field__link"
+								to="/invoices/$id"
+								params={{ id: pastDue.invoiceId }}
+								title={pastDue.invoiceId}
+							>
+								{"Open invoice "}
+								<span translate="no">{pastDue.invoiceNumber}</span>
+							</Link>
+						}
+					>
+						<PastDueSummary pastDue={pastDue} />
+					</AttentionBanner>
+				) : openInvoice === undefined && stuckIntent === undefined ? null : (
+					<AttentionBanner
+						tone="warning"
+						title={
+							subscription.status === "INCOMPLETE"
+								? "The first payment is not complete"
+								: "Payment is overdue"
+						}
+						action={
+							<>
+								{openInvoice === undefined ? null : (
+									<Link
+										className="domain-field__link"
+										to="/invoices/$id"
+										params={{ id: openInvoice.id }}
+										title={openInvoice.id}
+									>
+										{"Open invoice "}
+										<span translate="no">
+											{openInvoice.number ?? shortId(openInvoice.id)}
+										</span>
+									</Link>
+								)}
+								{stuckIntent === undefined ? null : (
+									<Link
+										className="domain-field__link"
+										to="/payment-intents/$id"
+										params={{ id: stuckIntent.id }}
+										title={stuckIntent.id}
+									>
+										Open the payment intent
+									</Link>
+								)}
+							</>
+						}
+					>
+						{[
+							openInvoice === undefined
+								? null
+								: `${formatMoney(openInvoice.amountDue, openInvoice.currency)} is due on an open invoice.`,
+							stuckIntent === undefined
+								? null
+								: `A payment of ${formatMoney(stuckIntent.amount, stuckIntent.currency)} is waiting for the customer to finish it.`,
+						]
+							.filter((line) => line !== null)
+							.join(" ")}
+					</AttentionBanner>
+				)
 			}
 			aside={
 				<>
@@ -633,26 +718,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{subscription.status === "PAST_DUE" && pastDue !== null ? (
-						<AttentionBanner
-							tone="warning"
-							title="Past due"
-							action={
-								<Link
-									className="domain-field__link"
-									to="/invoices/$id"
-									params={{ id: pastDue.invoiceId }}
-									title={pastDue.invoiceId}
-								>
-									{"Open invoice "}
-									<span translate="no">{pastDue.invoiceNumber}</span>
-								</Link>
-							}
-						>
-							<PastDueSummary pastDue={pastDue} />
-						</AttentionBanner>
-					) : null}
-
 					<SubscriptionNextCard
 						subscription={subscription}
 						pastDue={pastDue}

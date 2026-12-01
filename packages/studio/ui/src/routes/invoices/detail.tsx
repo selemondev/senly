@@ -45,7 +45,10 @@ import {
 	RelatedCard,
 	TRANSACTION_TABLE_COLUMNS,
 } from "../../components/related-cards";
-import { RelatedPagedTable } from "../../components/related-table";
+import {
+	RelatedGroup,
+	RelatedPagedTable,
+} from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -420,6 +423,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 			<DetailError
 				back={back}
 				section="Invoices"
+				notFound="unknown_invoice"
 				error={detail.error}
 				onRetry={() => void detail.refetch()}
 			/>
@@ -548,6 +552,16 @@ export const InvoiceDetailPage = (): ReactElement => {
 					}
 				/>
 			}
+			attention={
+				invoice.status === "OPEN" &&
+				collection !== null &&
+				collection.lastFailureCode !== null ? (
+					<AttentionBanner tone="warning" title="Last payment prompt failed">
+						{`Error ${collection.lastFailureCode}.`}
+						{collection.promptsStopped ? " Prompts stopped." : null}
+					</AttentionBanner>
+				) : null
+			}
 			aside={
 				<>
 					<KeyFacts
@@ -669,15 +683,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 			}
 			main={
 				<>
-					{invoice.status === "OPEN" &&
-					collection !== null &&
-					collection.lastFailureCode !== null ? (
-						<AttentionBanner tone="warning" title="Last payment prompt failed">
-							{`Error ${collection.lastFailureCode}.`}
-							{collection.promptsStopped ? " Prompts stopped." : null}
-						</AttentionBanner>
-					) : null}
-
 					<RelatedCard
 						title="Lines"
 						columns={lineColumns}
@@ -767,31 +772,33 @@ export const InvoiceDetailPage = (): ReactElement => {
 						</Card>
 					)}
 
-					<RelatedPagedTable
-						relation="invoices.payment-intents"
-						parentId={invoice.id}
-						title="Payment intents"
-						noun="payment intents"
-						columns={PAYMENT_INTENT_TABLE_COLUMNS}
-						filterLabels={PAYMENT_INTENT_FILTER_LABELS}
-					/>
+					<RelatedGroup>
+						<RelatedPagedTable
+							relation="invoices.payment-intents"
+							parentId={invoice.id}
+							title="Payment intents"
+							noun="payment intents"
+							columns={PAYMENT_INTENT_TABLE_COLUMNS}
+							filterLabels={PAYMENT_INTENT_FILTER_LABELS}
+						/>
 
-					<RelatedPagedTable
-						relation="invoices.receipts"
-						parentId={invoice.id}
-						title="Receipts"
-						noun="receipts"
-						columns={RECEIPT_TABLE_COLUMNS}
-					/>
+						<RelatedPagedTable
+							relation="invoices.receipts"
+							parentId={invoice.id}
+							title="Receipts"
+							noun="receipts"
+							columns={RECEIPT_TABLE_COLUMNS}
+						/>
 
-					<RelatedPagedTable
-						relation="invoices.transactions"
-						parentId={invoice.id}
-						title="Transactions"
-						noun="transactions"
-						columns={TRANSACTION_TABLE_COLUMNS}
-						filterLabels={TRANSACTION_FILTER_LABELS}
-					/>
+						<RelatedPagedTable
+							relation="invoices.transactions"
+							parentId={invoice.id}
+							title="Transactions"
+							noun="transactions"
+							columns={TRANSACTION_TABLE_COLUMNS}
+							filterLabels={TRANSACTION_FILTER_LABELS}
+						/>
+					</RelatedGroup>
 
 					{invoice.status === "DRAFT" ? null : (
 						<InvoiceCreditNotesCard

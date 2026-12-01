@@ -6,13 +6,13 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { BadgePercent, Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { DiscountListRow } from "../../../../src/lanes/domain/contract";
 import { IdCell, TextCell } from "../../components/cells";
-import { CountBadge } from "../../components/count-badge";
+import { ListCountBadge } from "../../components/count-badge";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import {
 	orderParam,
@@ -20,6 +20,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -27,7 +28,11 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import {
+	DomainPager,
+	listTotal,
+	pagerTotal,
+} from "../../components/domain-pager";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -161,6 +166,9 @@ export const DiscountsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<DiscountsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("discounts", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.code, (term) =>
 		setSearch({ code: term, ...firstPage }),
@@ -197,6 +205,13 @@ export const DiscountsListPage = (): ReactElement => {
 		filters.push({ kind: "term", label: "code", value: committed });
 	}
 	const filtered = emptyFilterCopy("discounts", filters);
+	const filteredTotal = listTotal(total, filters.length);
+	const headerCount =
+		filtered === null
+			? total
+			: list.isPending
+				? undefined
+				: pagerTotal(pager, filteredTotal);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -208,7 +223,9 @@ export const DiscountsListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Discounts</h1>
-					{overview.error === null ? <CountBadge count={total} /> : null}
+					{overview.error === null ? (
+						<ListCountBadge count={headerCount} filtered={filtered !== null} />
+					) : null}
 				</div>
 
 				<div className="domain-list__primary">
@@ -296,8 +313,8 @@ export const DiscountsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={DISCOUNT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -321,14 +338,14 @@ export const DiscountsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Discounts"
 						columns={DISCOUNT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(discount) => ({
 							open: (
 								<Link
@@ -342,8 +359,21 @@ export const DiscountsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<BadgePercent />}
 									title="No discounts yet"
 									body="Discounts appear here once the app or Studio creates them."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												Create discount
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty
@@ -361,7 +391,7 @@ export const DiscountsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						total={filtered === null ? total : undefined}
+						total={filteredTotal}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

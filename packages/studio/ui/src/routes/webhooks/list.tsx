@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Webhook } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -15,6 +15,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -176,6 +177,11 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 	const setSearch = (patch: Partial<WebhooksSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"webhook-endpoints",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
@@ -241,8 +247,8 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={ENDPOINT_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -266,14 +272,14 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					<DomainListTable
 						label="Webhook endpoints"
 						columns={ENDPOINT_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(endpoint) => ({
 							open: (
 								<Link
@@ -288,6 +294,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Webhook />}
 									title="No webhook endpoints yet"
 									body="Endpoints appear here once the app registers them."
 								/>

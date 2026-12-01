@@ -11,10 +11,11 @@ import { createDomainClient } from "../lib/domain-client";
 import { shortId } from "../lib/domain-format";
 import { useCorrelationSearch } from "../lib/queries";
 import { SEARCH_WAIT_MS } from "../lib/search-term";
+import { recordRouteForId } from "../routes/events/search";
 import type { StudioAction } from "./action-registry";
 import { useSession } from "./session";
 
-export const RECORD_GROUP = "Provider records";
+const RECORD_GROUP = "Provider records";
 
 const HIT_LABELS: Record<CorrelationHitType, string> = {
 	payment_intent: "Payment intent",
@@ -58,9 +59,11 @@ export const useRecordActions = (
 		return () => clearTimeout(timer);
 	}, [typed]);
 
+	const direct = useMemo(() => recordRouteForId(typed), [typed]);
 	const searchable =
 		open &&
 		client !== null &&
+		direct === null &&
 		typed.length >= CORRELATION_TERM_MIN &&
 		!/\s/.test(typed);
 	const found = useCorrelationSearch(
@@ -68,7 +71,19 @@ export const useRecordActions = (
 		searchable && settled === typed ? typed : "",
 	);
 
-	const actions = useMemo(() => {
+	const actions = useMemo((): StudioAction[] => {
+		if (direct !== null) {
+			return [
+				{
+					id: `record-open-${direct.id}`,
+					label: `Open ${direct.objectType.replaceAll("_", " ")} ${shortId(direct.id)}`,
+					group: "Records",
+					run: () => {
+						void navigate({ to: direct.to, params: { id: direct.id } });
+					},
+				},
+			];
+		}
 		const go = (hit: CorrelationHit): void => {
 			switch (hit.type) {
 				case "payment_intent":
@@ -91,7 +106,7 @@ export const useRecordActions = (
 			group: RECORD_GROUP,
 			run: () => go(hit),
 		}));
-	}, [found.data, navigate]);
+	}, [direct, found.data, navigate]);
 
 	let status: RecordSearchStatus = "idle";
 	if (searchable) {

@@ -1,7 +1,7 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
+import { RefreshCw, TrendingUpDown, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -25,6 +25,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -32,7 +33,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { FailureReasonCell } from "../../components/payment-record-cells";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
@@ -218,6 +219,11 @@ export const TransactionsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<TransactionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"transactions",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -255,7 +261,14 @@ export const TransactionsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("transactions", filters);
-	const total = useListTotal(client, "transactions", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "transactions", filtered === null),
+		filters.length,
+		[
+			{ counts: typeCounts, selected: search.type },
+			{ counts: statusCounts, selected: search.status },
+		],
+	);
 	const clearFilters = (): void =>
 		setSearch({
 			type: undefined,
@@ -327,8 +340,8 @@ export const TransactionsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={TRANSACTION_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -374,12 +387,12 @@ export const TransactionsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Transactions"
 						columns={TRANSACTION_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(txn) => ({
 							open: (
 								<Link
@@ -395,6 +408,7 @@ export const TransactionsListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<TrendingUpDown />}
 									title="No transactions yet"
 									body="Transactions appear here as payment intents settle."
 								/>

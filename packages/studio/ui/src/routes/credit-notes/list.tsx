@@ -1,7 +1,7 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
+import { FileMinus, RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -20,6 +20,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -27,7 +28,7 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -202,6 +203,11 @@ export const CreditNotesListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<CreditNotesSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"credit-notes",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
@@ -246,7 +252,14 @@ export const CreditNotesListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("credit notes", filters);
-	const total = useListTotal(client, "credit_notes", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "credit_notes", filtered === null),
+		filters.length,
+		[
+			{ counts: statusCounts, selected: search.status },
+			{ counts: outcomeCounts, selected: search.outcome },
+		],
+	);
 	const clearFilters = (): void =>
 		setSearch({
 			status: undefined,
@@ -342,8 +355,8 @@ export const CreditNotesListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={CREDIT_NOTE_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -388,14 +401,14 @@ export const CreditNotesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Credit notes"
 						columns={CREDIT_NOTE_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(note) => ({
 							open: (
 								<Link
@@ -409,6 +422,7 @@ export const CreditNotesListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<FileMinus />}
 									title="No credit notes yet"
 									body="Credit notes appear here once an open or paid invoice is credited."
 								/>

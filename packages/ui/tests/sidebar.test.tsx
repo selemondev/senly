@@ -53,6 +53,22 @@ describe("Sidebar", () => {
 		expect(/\sinert[\s=>]/.test(aside)).toBe(inert);
 	});
 
+	it("keeps an icon-collapsed rail reachable and names its icon-only rows", () => {
+		const markup = renderToStaticMarkup(
+			<SidebarProvider open={false}>
+				<Sidebar collapsible="icon">
+					<SidebarMenuButton tooltip="Customers">
+						<svg aria-hidden="true" />
+						<span>Customers</span>
+					</SidebarMenuButton>
+				</Sidebar>
+			</SidebarProvider>,
+		);
+		const aside = markup.match(/<aside[^>]*>/)?.[0] ?? "";
+		expect(/\sinert[\s=>]/.test(aside)).toBe(false);
+		expect(markup).toContain('aria-label="Customers"');
+	});
+
 	it.each([
 		[undefined, false],
 		["default", false],

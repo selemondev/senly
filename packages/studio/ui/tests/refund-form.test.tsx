@@ -237,9 +237,14 @@ const type = async (input: HTMLInputElement, value: string): Promise<void> => {
 };
 
 const inputLabelled = (label: string): HTMLInputElement => {
-	const found = [...document.querySelectorAll("label")].find(
-		(candidate) => candidate.textContent?.trim() === label,
-	);
+	const found = [...document.querySelectorAll("label")].find((candidate) => {
+		const copy = candidate.cloneNode(true);
+		if (!(copy instanceof Element)) return false;
+		for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+			hidden.remove();
+		}
+		return copy.textContent?.trim() === label;
+	});
 	const id = found?.getAttribute("for");
 	const input =
 		id === null || id === undefined ? null : document.getElementById(id);

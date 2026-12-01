@@ -3,6 +3,7 @@ import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
 import { Link } from "@tanstack/react-router";
 import type { LinkProps } from "@tanstack/react-router";
 import { CircleAlert, TriangleAlert } from "lucide-react";
@@ -99,20 +100,24 @@ export const RecordLink = ({
 }): ReactElement => {
 	const named = label !== null && label !== undefined && label !== "";
 	return (
-		<Link
-			{...link}
-			className="domain-field__link"
-			title={named ? `${label} · ${id}` : id}
-		>
-			{prefix === undefined ? null : <>{prefix} </>}
-			{named ? (
-				label
-			) : (
-				<span className="domain-row-link__id" translate="no">
-					{shortId(id)}
-				</span>
-			)}
-		</Link>
+		<Tooltip>
+			<TooltipTrigger
+				render={<Link {...link} className="domain-field__link" />}
+			>
+				{prefix === undefined ? null : <>{prefix} </>}
+				{named ? (
+					label
+				) : (
+					<span className="domain-row-link__id" translate="no">
+						{shortId(id)}
+					</span>
+				)}
+			</TooltipTrigger>
+			<TooltipContent>
+				{named ? `${label} · ` : null}
+				<span translate="no">{id}</span>
+			</TooltipContent>
+		</Tooltip>
 	);
 };
 

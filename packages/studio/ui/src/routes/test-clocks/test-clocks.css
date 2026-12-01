@@ -32,9 +32,12 @@
 }
 
 .test-clock-failure {
-	max-width: none;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
 }
 
-.test-clock-failure .domain-fields {
-	margin-block-start: 12px;
+.test-clock-failure > p {
+	margin: 0;
 }

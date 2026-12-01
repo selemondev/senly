@@ -65,14 +65,13 @@ export const ViewMenu = <T,>({
 						<span className="view-menu__name">{column.header}</span>
 					</DropdownMenuCheckboxItem>
 				))}
-				{value === undefined ? null : (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem onClick={() => onChange(undefined)}>
-							Show default columns
-						</DropdownMenuItem>
-					</>
-				)}
+				<DropdownMenuSeparator />
+				<DropdownMenuItem
+					disabled={value === undefined}
+					onClick={() => onChange(undefined)}
+				>
+					Reset to default
+				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
