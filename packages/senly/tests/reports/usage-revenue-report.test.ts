@@ -82,35 +82,20 @@ const adapter = {
 		const source: Record<string, unknown>[] =
 			input.model === "invoices"
 				? invoices
-				: input.model === "meters"
-					? [
-							{ id: API, name: "API calls" },
-							{ id: SMS, name: "SMS sent" },
-						]
-					: [];
+				: input.model === "invoice_line_items"
+					? lines
+					: input.model === "meters"
+						? [
+								{ id: API, name: "API calls" },
+								{ id: SMS, name: "SMS sent" },
+							]
+						: [];
 		return source
 			.filter((row) =>
 				(input.where ?? []).every((clause) => matches(row, clause)),
 			)
 			.sort((a, b) => String(a.id).localeCompare(String(b.id)))
 			.slice(0, input.limit);
-	},
-	sumBy: async (input: {
-		model: string;
-		groupBy: string;
-		field: string;
-		where?: Clause[];
-	}) => {
-		const sums = new Map<string, number>();
-		for (const line of lines) {
-			const row = line as unknown as Record<string, unknown>;
-			if (!(input.where ?? []).every((clause) => matches(row, clause))) {
-				continue;
-			}
-			const key = String(row[input.groupBy]);
-			sums.set(key, (sums.get(key) ?? 0) + Number(row[input.field]));
-		}
-		return [...sums].map(([key, sum]) => ({ key, sum }));
 	},
 } as unknown as DBAdapter;
 
