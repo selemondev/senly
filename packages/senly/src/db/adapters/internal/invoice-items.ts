@@ -13,14 +13,21 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
 import type {
 	InvoiceItemCreateRequest,
+	InvoiceItemsResponse,
 	InvoiceItemUpdateRequest,
 } from "@/core/schemas";
 import { LINE_AMOUNT_LIMIT_MESSAGE } from "@/core/schemas/versions/2026-11-26/api/invoice-items.schema";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbInvoice } from "@/core/types/db/schema/db";
+
+type NewInvoiceItem = Omit<InvoiceItemCreateRequest, "currency"> & {
+	currency: Currency;
+};
 
 type InvoiceItemsMethodKeys =
 	| "createInvoiceItem"
+	| "createInvoiceItems"
 	| "findInvoiceItemById"
 	| "lockInvoiceItem"
 	| "updateInvoiceItem"
@@ -50,82 +57,111 @@ export const createInvoiceItemsMethods = (
 		update,
 	} = ctx;
 
-	return {
-		createInvoiceItem: async (
-			item: Omit<InvoiceItemCreateRequest, "currency"> & { currency: Currency },
-		) =>
-			runWithTransaction(
+	const insertLine = async (invoice: DbInvoice, item: NewInvoiceItem) => {
+		if (item.currency !== invoice.currency) {
+			throw new ApiError(
+				`Invoice item currency ${item.currency} does not match invoice currency ${invoice.currency}`,
+				"CURRENCY_MISMATCH",
+				400,
+				{ param: "currency" },
+			);
+		}
+		if (item.price_id) {
+			const price = await findOne("prices", [
+				{ field: "id", value: stripPrefix(item.price_id) },
+			]);
+			if (!price) {
+				throw new ApiError(
+					`Price ${addPrefix("prices", item.price_id)} not found`,
+					"PRICE_NOT_FOUND",
+					404,
+				);
+			}
+			const resolved = await findPriceAmountIn(
 				adapter,
-				async () => {
-					const invoice = await lockDraftInvoice(item.invoice_id);
-					if (item.currency !== invoice.currency) {
-						throw new ApiError(
-							`Invoice item currency ${item.currency} does not match invoice currency ${invoice.currency}`,
-							"CURRENCY_MISMATCH",
-							400,
-							{ param: "currency" },
-						);
-					}
-					if (item.price_id) {
-						const price = await findOne("prices", [
-							{ field: "id", value: stripPrefix(item.price_id) },
-						]);
-						if (!price) {
-							throw new ApiError(
-								`Price ${addPrefix("prices", item.price_id)} not found`,
-								"PRICE_NOT_FOUND",
-								404,
-							);
-						}
-						const resolved = await findPriceAmountIn(
-							adapter,
-							item.price_id,
-							invoice.currency,
-						);
-						if (!resolved) {
-							throw new ApiError(
-								`Price '${addPrefix("prices", item.price_id)}' has no amount configured for currency ${invoice.currency}`,
-								"CURRENCY_MISMATCH",
-								400,
-								{ param: "price_id", currency: invoice.currency },
-							);
-						}
-					}
-					const amount = item.quantity * item.unit_amount;
-					const discounted = item.discount_id
-						? await lineItemDiscount(item.discount_id, amount, invoice.currency)
-						: null;
-					const discountAmount = discounted?.amount ?? 0;
-					const taxed = await lineTaxAmount(
-						item.price_id,
-						amount - discountAmount,
-						invoice.customer_id,
+				item.price_id,
+				invoice.currency,
+			);
+			if (!resolved) {
+				throw new ApiError(
+					`Price '${addPrefix("prices", item.price_id)}' has no amount configured for currency ${invoice.currency}`,
+					"CURRENCY_MISMATCH",
+					400,
+					{ param: "price_id", currency: invoice.currency },
+				);
+			}
+		}
+		const amount = item.quantity * item.unit_amount;
+		const discounted = item.discount_id
+			? await lineItemDiscount(item.discount_id, amount, invoice.currency)
+			: null;
+		const discountAmount = discounted?.amount ?? 0;
+		const taxed = await lineTaxAmount(
+			item.price_id,
+			amount - discountAmount,
+			invoice.customer_id,
+		);
+		return create("invoice_line_items", {
+			invoice_id: item.invoice_id,
+			description: item.description,
+			quantity: item.quantity,
+			unit_amount: item.unit_amount,
+			amount: taxed.net !== undefined ? taxed.net + discountAmount : amount,
+			discount_id: discounted?.id ?? null,
+			discount_amount: discountAmount,
+			tax_amount: taxed.tax,
+			currency: item.currency,
+			price_id: item.price_id,
+			period_start: item.invoice_period_start,
+			period_end: item.invoice_period_end,
+			metadata: item.metadata ?? {},
+		});
+	};
+
+	const createInvoiceItems = async (
+		invoiceId: string,
+		items: readonly Omit<NewInvoiceItem, "invoice_id">[],
+	): Promise<InvoiceItemsResponse[]> =>
+		runWithTransaction(
+			adapter,
+			async () => {
+				const invoice = await lockDraftInvoice(invoiceId);
+				const rows = [];
+				for (const item of items) {
+					rows.push(
+						await insertLine(invoice, { ...item, invoice_id: invoiceId }),
 					);
-					const result = await create("invoice_line_items", {
-						invoice_id: item.invoice_id,
-						description: item.description,
-						quantity: item.quantity,
-						unit_amount: item.unit_amount,
-						amount:
-							taxed.net !== undefined ? taxed.net + discountAmount : amount,
-						discount_id: discounted?.id ?? null,
-						discount_amount: discountAmount,
-						tax_amount: taxed.tax,
-						currency: item.currency,
-						price_id: item.price_id,
-						period_start: item.invoice_period_start,
-						period_end: item.invoice_period_end,
-						metadata: item.metadata ?? {},
-					});
-					await retaxPricedLines(invoice.id);
-					await recalculateInvoiceTotals(invoice);
-					const line = await findOne("invoice_line_items", [
-						{ field: "id", value: result.id },
-					]);
-					return lineItemResponse(line ?? result);
-				},
-				{ requireTransaction: true },
-			),
+				}
+				await retaxPricedLines(invoice.id);
+				await recalculateInvoiceTotals(invoice);
+				const lines = new Map(
+					(
+						await findMany(
+							"invoice_line_items",
+							[
+								{
+									field: "id",
+									value: rows.map((row) => row.id),
+									operator: "in",
+								},
+							],
+							{ limit: rows.length },
+						)
+					).map((line) => [line.id, line]),
+				);
+				return rows.map((row) => lineItemResponse(lines.get(row.id) ?? row));
+			},
+			{ requireTransaction: true },
+		);
+
+	return {
+		createInvoiceItem: async (item) => {
+			const [created] = await createInvoiceItems(item.invoice_id, [item]);
+			if (!created) throw new Error("createInvoiceItems returned no line");
+			return created;
+		},
+
+		createInvoiceItems,
 
 		findInvoiceItemById: async (itemId: string) => {
 			if (!isStorableLineItemId(itemId)) return null;
