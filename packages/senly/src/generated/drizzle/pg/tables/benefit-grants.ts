@@ -94,6 +94,7 @@ export const benefitGrantSchema: any = pgTable(
 		),
 		index("benefit_grants_benefit_idx").on(table.benefitId),
 		index("benefit_grants_subscription_idx").on(table.subscriptionId),
+		index("benefit_grants_payment_intent_idx").on(table.paymentIntentId),
 		index("benefit_grants_expires_idx").on(table.expiresAt),
 		uniqueIndex("benefit_grants_subscription_scoped_idx")
 			.on(table.benefitId, table.customerId, table.subscriptionId)

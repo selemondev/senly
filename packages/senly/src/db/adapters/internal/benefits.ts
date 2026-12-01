@@ -18,7 +18,6 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type {
 	BenefitGrantListResponse,
 	BenefitListResponse,
-	BenefitResponse,
 	ProductBenefitResponse,
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
@@ -318,19 +317,25 @@ export const createBenefitsMethods = (
 			const links = await findMany("product_benefits", [
 				{ field: "product_id", value: productIds, operator: "in" },
 			]);
-			const seen = new Set<string>();
-			const benefits: BenefitResponse[] = [];
-			for (const link of links) {
-				if (seen.has(link.benefit_id)) continue;
-				seen.add(link.benefit_id);
-				const benefit = await findOne("benefits", [
-					{ field: "id", value: link.benefit_id },
-					{ field: "deleted", value: false },
-					{ field: "active", value: true },
-				]);
-				if (benefit) benefits.push(benefitResponse(benefit));
-			}
-			return benefits;
+			const benefitIds = [...new Set(links.map((link) => link.benefit_id))];
+			if (benefitIds.length === 0) return [];
+			const rows = new Map(
+				(
+					await findMany(
+						"benefits",
+						[
+							{ field: "id", value: benefitIds, operator: "in" },
+							{ field: "deleted", value: false },
+							{ field: "active", value: true },
+						],
+						{ limit: benefitIds.length },
+					)
+				).map((benefit) => [benefit.id, benefit]),
+			);
+			return benefitIds.flatMap((id) => {
+				const benefit = rows.get(id);
+				return benefit ? [benefitResponse(benefit)] : [];
+			});
 		},
 
 		findCarriedBenefitIds: async (subscriptionId) => {
