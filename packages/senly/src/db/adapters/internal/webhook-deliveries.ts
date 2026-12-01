@@ -2,6 +2,7 @@ import { ApiError } from "@senly/errors";
 import type { WebHookTrigger } from "@senly/shared";
 import { PluginHookDeliveryStatus, WebHookStatus } from "@senly/shared";
 
+import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
@@ -40,6 +41,7 @@ type WebhookDeliveriesMethodKeys =
 	| "listPendingPluginHookDeliveries"
 	| "updateWebhookDeliveryStatusIfCurrent"
 	| "retryWebhookDelivery"
+	| "retryWebhookDeliveries"
 	| "redactWebhookDeliveryPayloads"
 	| "redactEventData"
 	| "deleteExpiredWebhookDeliveries"
@@ -49,6 +51,7 @@ export const createWebhookDeliveriesMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, WebhookDeliveriesMethodKeys> => {
 	const {
+		adapter,
 		afterSweepCursor,
 		create,
 		cursorPage,
@@ -335,6 +338,40 @@ export const createWebhookDeliveriesMethods = (
 				"WEBHOOK_DELIVERY_IN_PROGRESS",
 				409,
 			);
+		},
+
+		retryWebhookDeliveries: async (deliveryIds) => {
+			if (deliveryIds.length === 0) return [];
+			return runWithTransaction(adapter, async () => {
+				const replayable = await findMany(
+					"webhook_deliveries",
+					[
+						{ field: "id", value: deliveryIds, operator: "in" },
+						{ field: "status", value: REPLAY_SOURCES, operator: "in" },
+					],
+					{ limit: deliveryIds.length, lock: "update" },
+				);
+				if (replayable.length === 0) return [];
+				const retried = {
+					status: WebHookStatus.PENDING,
+					attempts: 0,
+					next_retry_at: realClock.now(),
+				};
+				await updateMany(
+					"webhook_deliveries",
+					[
+						{
+							field: "id",
+							value: replayable.map((row) => row.id),
+							operator: "in",
+						},
+					],
+					retried,
+				);
+				return replayable.map((row) =>
+					webhookDeliveryResponse({ ...row, ...retried }),
+				);
+			});
 		},
 
 		redactWebhookDeliveryPayloads: async (before, limit, now) => {
