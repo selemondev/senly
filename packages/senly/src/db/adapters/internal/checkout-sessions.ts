@@ -3,7 +3,9 @@ import type { CheckoutSessionMode, Currency } from "@senly/shared";
 import { CheckoutSessionStatus } from "@senly/shared";
 
 import {
+	type CheckoutPriceRows,
 	computeCheckoutAlternateCurrencies,
+	loadCheckoutSessionsPriceRows,
 	withCheckoutDaysUntilDue,
 } from "@/core/checkout/alternate-currencies";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
@@ -90,11 +92,17 @@ export const createCheckoutSessionsMethods = (
 	const hydrateSession = async (
 		session: Parameters<typeof checkoutSessionResponse>[0],
 		lineItems: DbCheckoutSessionLineItem[],
+		priceRows: CheckoutPriceRows | null = null,
 	) =>
 		checkoutSessionResponse(
 			session,
 			lineItems,
-			await computeCheckoutAlternateCurrencies(adapter, session, lineItems),
+			await computeCheckoutAlternateCurrencies(
+				adapter,
+				session,
+				lineItems,
+				priceRows,
+			),
 		);
 
 	return {
@@ -517,9 +525,20 @@ export const createCheckoutSessionsMethods = (
 				{} as Record<string, DbCheckoutSessionLineItem[]>,
 			);
 
+			const priceRows = await loadCheckoutSessionsPriceRows(
+				adapter,
+				results.map((session) => ({
+					session,
+					lineItems: lineItemsBySession[session.id] ?? [],
+				})),
+			);
 			const data = await Promise.all(
 				results.map((session) =>
-					hydrateSession(session, lineItemsBySession[session.id] ?? []),
+					hydrateSession(
+						session,
+						lineItemsBySession[session.id] ?? [],
+						priceRows,
+					),
 				),
 			);
 
