@@ -29,7 +29,12 @@ import { shortId } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { studioQueryKeys, useEventList, useEventTail } from "../../lib/queries";
+import {
+	studioQueryKeys,
+	useEventList,
+	useEventTail,
+	useListTotal,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
@@ -232,6 +237,7 @@ export const EventsListPage = (): ReactElement => {
 	if (objectFilterLabel !== null)
 		filters.push({ kind: "value", label: "object", value: objectFilterLabel });
 	const filtered = emptyFilterCopy("events", filters);
+	const total = useListTotal(client, "events", filtered === null);
 
 	const clearObjectFilter = (): void => {
 		setSearch({
@@ -429,6 +435,7 @@ export const EventsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Events"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

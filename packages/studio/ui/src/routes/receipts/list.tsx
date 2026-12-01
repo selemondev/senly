@@ -27,6 +27,7 @@ import {
 	IdCell,
 	LinkedRecordCell,
 	MoneyCell,
+	TextCell,
 } from "../../components/cells";
 import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell } from "../../components/customer-cell";
@@ -37,7 +38,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
@@ -47,7 +48,7 @@ import {
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useReceiptList } from "../../lib/queries";
+import { useListTotal, useReceiptList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
@@ -152,18 +153,24 @@ export const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
+		cell: (receipt) => <ReceiptMatchBadge match={receipt.match} />,
+	},
+	{
+		id: "matchReason",
+		header: "Reason",
+		kind: "text",
+		priority: 2,
 		cell: (receipt) => (
-			<StatusCell
-				note={
+			<TextCell
+				value={
 					receipt.reviewReason !== null
 						? receiptReviewReasonLabel(receipt.reviewReason)
 						: receipt.matchReason === null
-							? undefined
+							? null
 							: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]
 				}
-			>
-				<ReceiptMatchBadge match={receipt.match} />
-			</StatusCell>
+				clip
+			/>
 		),
 	},
 	{
@@ -363,6 +370,7 @@ export const ReceiptsListPage = (): ReactElement => {
 		});
 	}
 	const filtered = emptyFilterCopy("receipts", filters);
+	const total = useListTotal(client, "receipts", filtered === null);
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({ match: undefined, review_reason: undefined, ...firstPage });
@@ -530,6 +538,7 @@ export const ReceiptsListPage = (): ReactElement => {
 						pager={pager}
 						limit={search.limit}
 						noun="Receipts"
+						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

@@ -114,25 +114,48 @@
 	box-sizing: border-box;
 }
 
+.job-runs__table td:not(.job-runs__select) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.job-runs__col--scheduled,
+.job-runs__col--started,
+.job-runs__col--created {
+	width: 160px;
+}
+
+.job-runs__col--job,
+.job-runs__col--reason {
+	width: 208px;
+}
+
+.job-runs__col--state,
+.job-runs__col--testClock {
+	width: 128px;
+}
+
+.job-runs__col--attempts,
+.job-runs__col--duration {
+	width: 96px;
+}
+
+.job-runs__col--related {
+	width: 224px;
+}
+
+.job-runs__col--queue,
 .job-runs__col--id {
 	width: 128px;
 }
 
-.job-runs__col--queue {
-	width: 120px;
+.job-runs__col--actions {
+	width: 112px;
 }
 
-.job-runs__col--state {
-	width: 152px;
-}
-
-.job-runs__col--created {
-	width: 136px;
-}
-
-.job-runs__col--duration,
-.job-runs__col--attempts {
-	width: 88px;
+.job-runs__col--type {
+	width: 176px;
 }
 
 .job-runs__select {
@@ -156,8 +179,16 @@
 		width: 108px;
 	}
 
+	.job-runs__col--scheduled {
+		width: 140px;
+	}
+
+	.job-runs__col--job {
+		width: 160px;
+	}
+
 	.job-runs__col--state {
-		width: 96px;
+		width: 112px;
 	}
 
 	.job-runs__state .domain-status {
@@ -166,10 +197,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		vertical-align: middle;
-	}
-
-	.job-runs__type {
-		display: none;
 	}
 
 	.job-runs__table .domain-line {
@@ -183,27 +210,13 @@
 	}
 }
 
-.job-runs__job {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.job-runs__job .domain-rows__link {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.job-runs__name {
 	font-weight: 500;
 }
 
-.job-runs__type {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-size: var(--senly-text-sm);
-	line-height: var(--senly-leading-sm);
-	color: var(--senly-color-muted-foreground);
+.job-runs__spacer > td {
+	padding: 0;
+	border: 0;
 }
 
 .job-runs__queue {

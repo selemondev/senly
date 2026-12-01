@@ -135,6 +135,8 @@ import type {
 	InvoiceStatus,
 	InvoiceSummary,
 	LedgerEntry,
+	ListTotal,
+	ListTotalResource,
 	MeterDetail,
 	MeterEvent,
 	MeterEventStatus,
@@ -261,7 +263,15 @@ export type CountableModel =
 	| "payouts"
 	| "payment_methods"
 	| "benefit_grants"
-	| "events";
+	| "events"
+	| "payment_receipts"
+	| "provider_callbacks"
+	| "benefits"
+	| "webhook_endpoints"
+	| "meters"
+	| "checkout_sessions"
+	| "payment_links"
+	| "usage_events";
 
 export type DomainWhere = {
 	field: string;
@@ -5689,6 +5699,44 @@ const BENEFIT_STATE_WHERE: Record<BenefitState, DomainWhere[]> = {
 	inactive: [...LIVE_BENEFITS, { field: "active", value: false }],
 	deleted: [{ field: "deleted", value: true }],
 };
+
+const NOT_DELETED: DomainWhere[] = [{ field: "deleted", value: false }];
+
+const LIST_TOTALS: Record<
+	ListTotalResource,
+	{ model: CountableModel; where?: DomainWhere[] }
+> = {
+	invoices: { model: "invoices" },
+	subscriptions: { model: "subscriptions" },
+	payment_intents: { model: "payment_intents" },
+	transactions: { model: "transactions" },
+	credit_notes: { model: "credit_notes" },
+	payouts: { model: "payouts" },
+	receipts: { model: "payment_receipts" },
+	callbacks: { model: "provider_callbacks" },
+	payment_methods: { model: "payment_methods", where: LIVE_PAYMENT_METHODS },
+	benefits: { model: "benefits", where: LIVE_BENEFITS },
+	benefit_grants: { model: "benefit_grants" },
+	events: { model: "events" },
+	webhook_endpoints: { model: "webhook_endpoints", where: NOT_DELETED },
+	webhook_deliveries: { model: "webhook_deliveries" },
+	meters: { model: "meters" },
+	checkout_sessions: { model: "checkout_sessions" },
+	payment_links: { model: "payment_links" },
+	usage_events: {
+		model: "usage_events",
+		where: [{ field: "canceled_at", value: null }],
+	},
+	promotion_codes: { model: "discounts", where: NOT_DELETED },
+};
+
+export const readListTotal = async (
+	ctx: DomainContext,
+	resource: ListTotalResource,
+): Promise<ListTotal> => ({
+	resource,
+	total: await ctx.adapter.count(LIST_TOTALS[resource]),
+});
 
 const benefitStateOf = (
 	row: Pick<BenefitRow, "deleted" | "active">,

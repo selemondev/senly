@@ -155,6 +155,47 @@ export const domainOverviewSchema = z.object({
 });
 export type DomainOverview = z.infer<typeof domainOverviewSchema>;
 
+export const listTotalResourceSchema = z.enum([
+	"invoices",
+	"subscriptions",
+	"payment_intents",
+	"transactions",
+	"credit_notes",
+	"payouts",
+	"receipts",
+	"callbacks",
+	"payment_methods",
+	"benefits",
+	"benefit_grants",
+	"events",
+	"webhook_endpoints",
+	"webhook_deliveries",
+	"meters",
+	"checkout_sessions",
+	"payment_links",
+	"usage_events",
+	"promotion_codes",
+]);
+export type ListTotalResource = z.infer<typeof listTotalResourceSchema>;
+
+export const listTotalQuerySchema = z.object({
+	resource: listTotalResourceSchema,
+});
+export type ListTotalQuery = z.infer<typeof listTotalQuerySchema>;
+
+export const decodeListTotalQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<ListTotalQuery> =>
+	listTotalQuerySchema.safeParse({
+		resource: params.get("resource") ?? undefined,
+	});
+
+export const listTotalSchema = z.object({
+	resource: listTotalResourceSchema,
+	total: z.number().int(),
+});
+export type ListTotal = z.infer<typeof listTotalSchema>;
+
 export const customerSummarySchema = z.object({
 	id: z.string(),
 	email: z.string().nullable(),
@@ -5054,6 +5095,7 @@ export type RevenueReport = z.infer<typeof revenueReportSchema>;
 
 export const domainOpSchema = z.enum([
 	"overview.read",
+	"counts.read",
 	"provider_report.get",
 	"reports.mrr",
 	"reports.revenue",

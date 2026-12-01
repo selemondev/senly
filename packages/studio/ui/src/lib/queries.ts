@@ -77,6 +77,7 @@ import type {
 	InvoiceListQueryInput,
 	InvoiceSummary,
 	InvoiceUpdateInput,
+	ListTotalResource,
 	MeterCreateInput,
 	MeterDetail,
 	MeterList,
@@ -231,6 +232,12 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"provider-report",
+		],
+		listTotal: (clientId: string, resource: ListTotalResource): unknown[] => [
+			"domain",
+			clientId,
+			"list-total",
+			resource,
 		],
 		mrrReport: (clientId: string, query: ReportQueryInput): unknown[] => [
 			"domain",
@@ -667,6 +674,21 @@ export const useDomainOverview = (
 		refetchInterval: 30_000,
 		retry: retryTransportOnly,
 	});
+
+export const useListTotal = (
+	client: DomainClient,
+	resource: ListTotalResource,
+	enabled: boolean,
+): number | undefined => {
+	const total = useQuery({
+		queryKey: studioQueryKeys.domain.listTotal(client.id, resource),
+		queryFn: ({ signal }) => client.getListTotal(resource, signal),
+		enabled,
+		staleTime: 30_000,
+		retry: retryTransportOnly,
+	});
+	return enabled ? total.data?.total : undefined;
+};
 
 export const useProviderReport = (
 	client: DomainClient,
