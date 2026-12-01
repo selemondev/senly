@@ -15,6 +15,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import * as z from "zod";
 
+import { toCallError } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	approveAgentOrder,
@@ -45,6 +46,7 @@ import {
 	agentQuoteResponseSchema,
 	CheckoutSessionResponseSchema,
 	customerCreateSchema,
+	MAX_CHECKOUT_SESSION_LINE_ITEMS,
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
@@ -1715,5 +1717,27 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			}),
 		);
 		expect(error.errorCode).toBe("AGENT_AUTHORIZATION_POLICY_MISMATCH");
+	});
+
+	test("rejects a quote with more line items than a checkout session holds", async () => {
+		const error = await invoke(createAgentQuote(rateLimiters), context, {
+			body: {
+				agent_identity_id: "agi_01923f3a-7c2e-7000-8000-000000000001",
+				customer_id: "cus_01923f3a-7c2e-7000-8000-000000000004",
+				authorization_policy_id: "agp_01923f3a-7c2e-7000-8000-000000000002",
+				line_items: Array.from(
+					{ length: MAX_CHECKOUT_SESSION_LINE_ITEMS + 1 },
+					() => ({
+						price_id: "price_01923f3a-7c2e-7000-8000-000000000003",
+						quantity: 1,
+					}),
+				),
+			},
+		}).then(() => null, toCallError);
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({
+			errorCode: "VALIDATION_ERROR",
+			statusCode: 400,
+		});
 	});
 });

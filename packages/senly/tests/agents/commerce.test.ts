@@ -16,6 +16,7 @@ import {
 	getInitialAgentOrderState,
 	getRejectedAgentOrderUpdate,
 } from "@/core/agents/order-state-machine";
+import { stripPrefix } from "@/core/db/utils";
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
 	agentOrderApproveRequestSchema,
@@ -38,6 +39,27 @@ const errorCode = (operation: () => unknown): string | undefined => {
 		return error instanceof ApiError ? error.errorCode : undefined;
 	}
 };
+
+type TableRow = {
+	id: string;
+	[field: string]: string | number | boolean | null;
+};
+
+const tableAdapter = (tables: Record<string, TableRow[]>) => ({
+	findMany: async ({
+		model,
+		where,
+	}: {
+		model: string;
+		where?: Array<{ field: string; value: unknown }>;
+	}) => {
+		const rows = tables[model] ?? [];
+		const ids = where?.find((clause) => clause.field === "id")?.value;
+		return Array.isArray(ids)
+			? rows.flatMap((row) => (ids.includes(row.id) ? [row] : []))
+			: rows;
+	},
+});
 
 describe("agent authorization policy", () => {
 	test("defaults the provider allowlist and quote provider to Daraja", () => {
@@ -66,12 +88,9 @@ describe("agent authorization policy", () => {
 
 	test("rejects inactive prices", async () => {
 		const context = {
-			internalAdapter: {
-				findPriceById: async () => ({
-					id: "price_01923f3a-7c2e-7000-8000-000000000003",
-					active: false,
-				}),
-			},
+			adapter: tableAdapter({
+				prices: [{ id: "01923f3a-7c2e-7000-8000-000000000003", active: false }],
+			}),
 		} as unknown as PaymentContext;
 
 		try {
@@ -92,24 +111,26 @@ describe("agent authorization policy", () => {
 	test("rejects prices of inactive products", async () => {
 		const productId = "prod_01923f3a-7c2e-7000-8000-000000000004";
 		const context = {
-			adapter: {
-				findOne: async () => ({
-					id: productId,
-					active: false,
-					type: "SERVICE",
-					tax: 0,
-				}),
-			},
-			internalAdapter: {
-				findPriceById: async () => ({
-					id: "price_01923f3a-7c2e-7000-8000-000000000005",
-					product_id: productId,
-					active: true,
-					archived_at: null,
-					unit_amount: 1_000,
-					currency: Currency.KES,
-				}),
-			},
+			adapter: tableAdapter({
+				products: [
+					{
+						id: stripPrefix(productId),
+						active: false,
+						type: "SERVICE",
+						tax: 0,
+					},
+				],
+				prices: [
+					{
+						id: "01923f3a-7c2e-7000-8000-000000000005",
+						product_id: stripPrefix(productId),
+						active: true,
+						archived_at: null,
+						unit_amount: 1_000,
+						currency: Currency.KES,
+					},
+				],
+			}),
 		} as unknown as PaymentContext;
 
 		try {
@@ -131,9 +152,10 @@ describe("agent authorization policy", () => {
 	});
 
 	describe("recurring prices", () => {
+		const productId = "01923f3a-7c2e-7000-8000-000000000009";
 		const recurringPrice = (id: string, overrides = {}) => ({
 			id,
-			product_id: "prod_01923f3a-7c2e-7000-8000-000000000009",
+			product_id: productId,
 			type: "RECURRING",
 			active: true,
 			archived_at: null,
@@ -144,21 +166,21 @@ describe("agent authorization policy", () => {
 			trial_period_days: null,
 			...overrides,
 		});
-		const contextFor = (prices: Record<string, Record<string, unknown>>) =>
+		const contextFor = (prices: Record<string, TableRow>) =>
 			({
 				options: {},
-				adapter: {
-					findOne: async () => ({
-						id: "prod_01923f3a-7c2e-7000-8000-000000000009",
-						active: true,
-						type: "SERVICE",
-						name: "Pro plan",
-						tax: 0,
-					}),
-				},
-				internalAdapter: {
-					findPriceById: async (id: string) => prices[id],
-				},
+				adapter: tableAdapter({
+					products: [
+						{
+							id: productId,
+							active: true,
+							type: "SERVICE",
+							name: "Pro plan",
+							tax: 0,
+						},
+					],
+					prices: Object.values(prices),
+				}),
 			}) as unknown as PaymentContext;
 		const refusal = async (
 			context: PaymentContext,
@@ -239,16 +261,7 @@ describe("agent authorization policy", () => {
 			const archived = recurringPrice("archived", {
 				archived_at: new Date("2030-01-10T00:00:00Z"),
 			});
-			const context = {
-				...contextFor({}),
-				internalAdapter: {
-					findPriceById: async (
-						id: string,
-						options?: { includeArchived?: boolean },
-					) =>
-						id === "archived" && options?.includeArchived ? archived : null,
-				},
-			} as unknown as PaymentContext;
+			const context = contextFor({ archived });
 			expect(
 				await refusal(context, [{ price_id: "archived", quantity: 1 }]),
 			).toBe("PRICE_NOT_ACTIVE");

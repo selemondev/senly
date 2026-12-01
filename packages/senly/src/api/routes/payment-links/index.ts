@@ -30,6 +30,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -48,7 +50,10 @@ import {
 	priceAvailability,
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
-import { findPriceAmountIn } from "@/core/prices/currency-options";
+import {
+	findPriceAmountIn,
+	findPriceAmountsIn,
+} from "@/core/prices/currency-options";
 import type {
 	PaymentLinkPublicResponse,
 	PaymentLinkVisitResponse,
@@ -823,17 +828,46 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
-			const { internalAdapter } = ctx.context;
+			const { findMany } = getAdapterOperations(ctx.context.adapter);
 			const link = await paymentLinkStore(ctx.context.adapter).findByToken(
 				token,
 			);
 			if (!link) throw linkNotFound(token);
 
+			const items = paymentLinkLineItems(link);
+			const priceIds = [
+				...new Set(items.map((item) => stripPrefix(item.price_id))),
+			];
+			const priceRows = await findMany(
+				"prices",
+				[{ field: "id", value: priceIds, operator: "in" }],
+				{ limit: priceIds.length },
+			);
+			const pricesById = new Map(priceRows.map((row) => [row.id, row]));
+			const productIds = [...new Set(priceRows.map((row) => row.product_id))];
+			const products =
+				productIds.length > 0
+					? await findMany(
+							"products",
+							[
+								{ field: "id", value: productIds, operator: "in" },
+								{ field: "deleted", value: false },
+							],
+							{ limit: productIds.length },
+						)
+					: [];
+			const productNames = new Map(
+				products.map((product) => [product.id, product.name]),
+			);
+			const resolvedAmounts = await findPriceAmountsIn(
+				ctx.context.adapter,
+				priceRows,
+				link.currency,
+			);
+
 			const lineItems: PaymentLinkPublicResponse["line_items"] = [];
-			for (const item of paymentLinkLineItems(link)) {
-				const price = await internalAdapter.findPriceById(item.price_id, {
-					includeArchived: true,
-				});
+			for (const item of items) {
+				const price = pricesById.get(stripPrefix(item.price_id));
 				if (!price) {
 					throw new Error(
 						`Payment link ${link.id} names missing price ${item.price_id}`,
@@ -846,18 +880,14 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 						400,
 					);
 				}
-				const product = await internalAdapter.findProductById(price.product_id);
-				const resolved = await findPriceAmountIn(
-					ctx.context.adapter,
-					price.id,
-					link.currency,
-				);
+				const priceId = addPrefix("prices", price.id);
+				const resolved = resolvedAmounts.get(price.id);
 				const unitAmount =
 					resolved?.kind === "unit" ? resolved.unit_amount : null;
 				lineItems.push({
-					price_id: price.id,
+					price_id: priceId,
 					quantity: item.quantity,
-					description: product?.name ?? price.id,
+					description: productNames.get(price.product_id) ?? priceId,
 					type: price.type,
 					billing_interval: price.billing_interval,
 					billing_interval_count: price.billing_interval_count,
