@@ -2,10 +2,7 @@ import type { EventsEnum } from "@senly/shared";
 import { expectTypeOf } from "vitest";
 
 import type { EventDataFor } from "@/core/db/adapters/internal/adapter-event-types";
-import type {
-	WebhookEventData,
-	webhookEventPayload,
-} from "@/core/db/adapters/internal/responses/delivery";
+import type { WebhookEventData } from "@/core/schemas";
 
 expectTypeOf<
 	WebhookEventData<EventsEnum.INVOICE_PAID>["invoice"]["has_more_lines"]
@@ -26,9 +23,3 @@ expectTypeOf<
 expectTypeOf<WebhookEventData<EventsEnum.CUSTOMER_CREATED>>().toEqualTypeOf<
 	EventDataFor<EventsEnum.CUSTOMER_CREATED>
 >();
-
-expectTypeOf<
-	NonNullable<
-		ReturnType<typeof webhookEventPayload<EventsEnum.INVOICE_PAID>>["data"]
-	>["invoice"]["has_more_lines"]
->().toEqualTypeOf<boolean>();

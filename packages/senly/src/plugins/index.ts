@@ -12,6 +12,7 @@ export type { ResolvedSenlyPlugin } from "./link";
 export { dispatchPluginLifecycleHook, resolveSenlyPlugins } from "./runtime";
 export type {
 	InferPluginEndpoints,
+	InferWebhookEvents,
 	PluginNamespaceFromId,
 	PluginNamespacesFromPlugins,
 	ReportingResource,
