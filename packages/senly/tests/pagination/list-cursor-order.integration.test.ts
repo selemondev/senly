@@ -1,3 +1,4 @@
+import { InvoiceStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -228,10 +229,10 @@ describeIntegration.each(bindings)(
 			);
 
 			const many = await internal.listInvoices(100, undefined, undefined, {
-				status: ["OPEN", "PAID"],
+				status: [InvoiceStatus.OPEN, InvoiceStatus.PAID],
 			});
 			const one = await internal.listInvoices(100, undefined, undefined, {
-				status: "PAID",
+				status: InvoiceStatus.PAID,
 			});
 
 			expect(ids(many)).toEqual(byIdDesc(wanted));
