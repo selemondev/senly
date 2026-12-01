@@ -490,7 +490,11 @@ export const BenefitsCard = ({
 
 	if (state.data === undefined) {
 		return (
-			<Card className="domain-card" aria-busy={state.error === null}>
+			<Card
+				className="domain-card"
+				aria-busy={state.error === null}
+				data-pending={state.isLoading || undefined}
+			>
 				<div className="domain-related__head">
 					<h2 className="domain-card__title">{TITLE}</h2>
 					<div className="domain-related__actions">{toggle}</div>

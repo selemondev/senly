@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig, searchForWorkspaceRoot } from "vite";
+import type { Plugin } from "vite";
 
 const workspaceRoot = searchForWorkspaceRoot(
 	fileURLToPath(new URL(".", import.meta.url)),
@@ -13,8 +14,34 @@ const connectorPort = Number.parseInt(
 );
 const connectorOrigin = `http://127.0.0.1:${connectorPort}`;
 
+const preloadInterLatin = (): Plugin => ({
+	name: "studio-preload-inter-latin",
+	apply: "build",
+	transformIndexHtml: (_html, context) => {
+		const font = Object.keys(context.bundle ?? {}).find((file) =>
+			/inter-latin-wght-normal-[\w-]+\.woff2$/.test(file),
+		);
+		if (font === undefined) {
+			throw new Error("The Inter Latin font is missing from the Studio build");
+		}
+		return [
+			{
+				tag: "link",
+				attrs: {
+					rel: "preload",
+					href: `./${font}`,
+					as: "font",
+					type: "font/woff2",
+					crossorigin: "",
+				},
+				injectTo: "head",
+			},
+		];
+	},
+});
+
 export default defineConfig(({ command }) => ({
-	plugins: [react()],
+	plugins: [react(), preloadInterLatin()],
 	base: "./",
 	resolve: {
 		alias: {

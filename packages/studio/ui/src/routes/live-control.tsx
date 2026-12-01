@@ -13,6 +13,9 @@ const STATE_LABEL = {
 	reconnecting: "Reconnecting…",
 } as const satisfies Record<StreamState, string>;
 
+const PAUSED = "Paused";
+const STATUS_LABELS = [...Object.values(STATE_LABEL), PAUSED];
+
 export const LiveControl = ({
 	live,
 	state,
@@ -47,7 +50,18 @@ export const LiveControl = ({
 			role="status"
 		>
 			<span className="domain-live__dot" aria-hidden="true" />
-			{live ? STATE_LABEL[state] : "Paused"}
+			<span className="domain-live__label">
+				{STATUS_LABELS.map((label) => (
+					<span
+						key={label}
+						aria-hidden={
+							label === (live ? STATE_LABEL[state] : PAUSED) ? undefined : true
+						}
+					>
+						{label}
+					</span>
+				))}
+			</span>
 		</span>
 	</span>
 );

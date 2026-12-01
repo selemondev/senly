@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	InputGroup,
@@ -21,6 +20,7 @@ import type { ReactElement } from "react";
 import type { DiscountListRow } from "../../../../src/lanes/domain/contract";
 import { IdCell, TextCell } from "../../components/cells";
 import { ColumnsMenu } from "../../components/columns-menu";
+import { CountBadge } from "../../components/count-badge";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -58,8 +58,6 @@ import type { DiscountActiveFilter, DiscountsSearch } from "./search";
 import { DiscountCreateSheet } from "./write";
 
 const route = getRouteApi("/discounts/");
-
-const COUNT = new Intl.NumberFormat();
 
 const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
 	idColumn((discount) => discount.id),
@@ -214,9 +212,7 @@ export const DiscountsListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Discounts</h1>
-					{total === undefined ? null : (
-						<Badge variant="secondary">{COUNT.format(total)}</Badge>
-					)}
+					{overview.error === null ? <CountBadge count={total} /> : null}
 				</div>
 
 				<div className="domain-list__primary">
