@@ -26,7 +26,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import { idColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -62,13 +62,15 @@ const SECTION = "Grants";
 
 const TABLE = "benefit_grants";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 5 },
-	{ kind: "fields", title: "Why it was granted", count: 2 },
-	{ kind: "table", title: "Deliveries", rows: 1 },
-	{ kind: "fields", title: "Properties at grant time", count: 2 },
-	{ kind: "table", title: "Events", rows: 3 },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 5 }],
+	main: [
+		{ kind: "fields", title: "Why it was granted", count: 2 },
+		{ kind: "fields", title: "Properties at grant time", count: 2 },
+		{ kind: "table", title: "Deliveries", rows: 1 },
+		{ kind: "table", title: "Events", rows: 3 },
+	],
+};
 
 const muted = <span className="domain-cell--muted">—</span>;
 
@@ -318,118 +320,125 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 		<DetailPage
 			title={`${grant.benefitName} · ${customerLabel}`}
 			section={SECTION}
-		>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Benefit grant"
-				title={grant.benefitName}
-				status={
-					<>
-						<BenefitGrantStatusBadge status={grant.status} />
-						{grant.fulfillmentStatus === null ? null : (
-							<StatusBadge
-								tone={BENEFIT_DELIVERY_TONES[grant.fulfillmentStatus]}
-							>
-								{HEADER_DELIVERY_LABELS[grant.fulfillmentStatus]}
-							</StatusBadge>
-						)}
-					</>
-				}
-				meta={[<DetailStamp key="customer">{customerLink}</DetailStamp>]}
-				createdAt={grant.createdAt}
-				updatedAt={grant.updatedAt}
-				id={grant.id}
-				idSubject="grant ID"
-				actions={
-					<DetailActions
-						menuLabel="More grant actions"
-						menu={[openInDatabaseMenuItem({ table: TABLE, id: grant.id })]}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Benefit grant"
+					title={grant.benefitName}
+					status={
+						<>
+							<BenefitGrantStatusBadge status={grant.status} />
+							{grant.fulfillmentStatus === null ? null : (
+								<StatusBadge
+									tone={BENEFIT_DELIVERY_TONES[grant.fulfillmentStatus]}
+								>
+									{HEADER_DELIVERY_LABELS[grant.fulfillmentStatus]}
+								</StatusBadge>
+							)}
+						</>
+					}
+					meta={[<DetailStamp key="customer">{customerLink}</DetailStamp>]}
+					createdAt={grant.createdAt}
+					updatedAt={grant.updatedAt}
+					id={grant.id}
+					idSubject="grant ID"
+					actions={
+						<DetailActions
+							menuLabel="More grant actions"
+							menu={[openInDatabaseMenuItem({ table: TABLE, id: grant.id })]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Benefit",
+								value: (
+									<RecordLink
+										link={{
+											to: "/benefits/$id",
+											params: { id: grant.benefitId },
+										}}
+										id={grant.benefitId}
+										label={grant.benefitName}
+									/>
+								),
+							},
+							{ label: "Type", value: benefitTypeLabel(grant.benefitType) },
+							{ label: "Customer", value: customerLink },
+							{ label: "Granted at", value: timeValue(grant.grantedAt) },
+							{
+								label: "Revoked",
+								value: timeValue(grant.revokedAt),
+								hideWhenNull: true,
+							},
+						]}
 					/>
-				}
-			/>
+				</>
+			}
+			main={
+				<>
+					{grant.status === "FAILED" ? (
+						<AttentionBanner title="Grant failed">
+							<span className="benefit-grant__error">
+								{grant.error === null || grant.error === ""
+									? "No error recorded"
+									: grant.error}
+							</span>
+						</AttentionBanner>
+					) : null}
 
-			{grant.status === "FAILED" ? (
-				<AttentionBanner title="Grant failed">
-					<span className="benefit-grant__error">
-						{grant.error === null || grant.error === ""
-							? "No error recorded"
-							: grant.error}
-					</span>
-				</AttentionBanner>
-			) : null}
+					<GrantChain chain={chain} />
 
-			<KeyFacts
-				facts={[
-					{
-						label: "Benefit",
-						value: (
-							<RecordLink
-								link={{
-									to: "/benefits/$id",
-									params: { id: grant.benefitId },
-								}}
-								id={grant.benefitId}
-								label={grant.benefitName}
-							/>
-						),
-					},
-					{ label: "Type", value: benefitTypeLabel(grant.benefitType) },
-					{ label: "Customer", value: customerLink },
-					{ label: "Granted at", value: timeValue(grant.grantedAt) },
-					{
-						label: "Revoked",
-						value: timeValue(grant.revokedAt),
-						hideWhenNull: true,
-					},
-				]}
-			/>
+					<Card className="domain-card">
+						<h2 className="domain-card__title">Properties at grant time</h2>
+						<BenefitPropertiesList
+							type={grant.benefitType}
+							properties={grant.properties}
+						/>
+					</Card>
 
-			<GrantChain chain={chain} />
+					{delivered || fulfillments.length > 0 ? (
+						<RelatedPagedTable
+							relation="benefit-grants.fulfillments"
+							parentId={grant.id}
+							title="Deliveries"
+							noun="deliveries"
+							empty="No deliveries yet."
+							filterLabels={FULFILLMENT_FILTER_LABELS}
+							columns={FULFILLMENT_COLUMNS}
+						/>
+					) : null}
 
-			{delivered || fulfillments.length > 0 ? (
-				<RelatedPagedTable
-					relation="benefit-grants.fulfillments"
-					parentId={grant.id}
-					title="Deliveries"
-					noun="deliveries"
-					empty="No deliveries yet."
-					filterLabels={FULFILLMENT_FILTER_LABELS}
-					columns={FULFILLMENT_COLUMNS}
-				/>
-			) : null}
+					{issuesKeys || licenseKeys.length > 0 ? (
+						<RelatedPagedTable
+							relation="benefit-grants.license-keys"
+							parentId={grant.id}
+							title="License keys"
+							noun="license keys"
+							columns={LICENSE_KEY_COLUMNS}
+						/>
+					) : null}
 
-			{issuesKeys || licenseKeys.length > 0 ? (
-				<RelatedPagedTable
-					relation="benefit-grants.license-keys"
-					parentId={grant.id}
-					title="License keys"
-					noun="license keys"
-					columns={LICENSE_KEY_COLUMNS}
-				/>
-			) : null}
+					<RelatedPagedTable
+						relation="benefit-grants.events"
+						parentId={grant.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Properties at grant time</h2>
-				<BenefitPropertiesList
-					type={grant.benefitType}
-					properties={grant.properties}
-				/>
-			</Card>
-
-			<RelatedPagedTable
-				relation="benefit-grants.events"
-				parentId={grant.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
-
-			<RawDataCard
-				table={TABLE}
-				id={grant.id}
-				record={{ ...grant, fulfillments, licenseKeys }}
-			/>
-		</DetailPage>
+					<RawDataCard
+						table={TABLE}
+						id={grant.id}
+						record={{ ...grant, fulfillments, licenseKeys }}
+					/>
+				</>
+			}
+		/>
 	);
 };

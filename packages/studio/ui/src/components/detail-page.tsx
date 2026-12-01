@@ -3,7 +3,7 @@ import { CopyButton } from "@senly/ui/copy-button";
 import { Skeleton } from "@senly/ui/skeleton";
 import { createLink } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { forwardRef, useEffect, useRef } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef } from "react";
 import type {
 	AnchorHTMLAttributes,
 	ReactElement,
@@ -188,17 +188,70 @@ export const DetailHeader = ({
 	);
 };
 
+const useStickyWhenFits = (): RefObject<HTMLDivElement | null> => {
+	const asideRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const aside = asideRef.current;
+		if (aside === null) return;
+		const scroller = aside.closest("main");
+		if (scroller === null) return;
+		const update = (): void => {
+			const frame = getComputedStyle(scroller);
+			const inset =
+				Number.parseFloat(getComputedStyle(aside).top) * 2 +
+				Number.parseFloat(frame.paddingTop) +
+				Number.parseFloat(frame.paddingBottom);
+			aside.toggleAttribute(
+				"data-sticky",
+				aside.offsetHeight + inset <= scroller.clientHeight,
+			);
+		};
+		const observer = new ResizeObserver(update);
+		observer.observe(aside);
+		observer.observe(scroller);
+		return () => observer.disconnect();
+	}, []);
+	return asideRef;
+};
+
+const DetailColumns = ({
+	main,
+	aside,
+}: {
+	main: ReactNode;
+	aside: ReactNode;
+}): ReactElement => {
+	const asideRef = useStickyWhenFits();
+	return (
+		<div className="domain-detail__body">
+			<div className="domain-detail__aside" ref={asideRef}>
+				{aside}
+			</div>
+			<div className="domain-detail__main">{main}</div>
+		</div>
+	);
+};
+
 export const DetailPage = ({
 	title,
 	section,
-	children,
+	header,
+	main,
+	aside,
 }: {
 	title: string;
 	section: string;
-	children: ReactNode;
+	header: ReactNode;
+	main: ReactNode;
+	aside: ReactNode;
 }): ReactElement => {
 	useDocumentTitle(title, section);
-	return <div className="domain-detail">{children}</div>;
+	return (
+		<div className="domain-detail">
+			{header}
+			<DetailColumns main={main} aside={aside} />
+		</div>
+	);
 };
 
 export type SkeletonCard =
@@ -206,25 +259,12 @@ export type SkeletonCard =
 	| { kind: "table"; title: string; rows: number }
 	| { kind: "json"; title: string };
 
-export const DetailSkeleton = ({
-	back,
+const SkeletonCards = ({
 	cards,
 }: {
-	back: ReactNode;
 	cards: ReadonlyArray<SkeletonCard>;
 }): ReactElement => (
-	<div className="domain-detail" aria-busy="true">
-		<div className="domain-detail__header">
-			{back}
-			<div className="domain-detail__heading" aria-hidden="true">
-				<div className="domain-detail__head">
-					<Skeleton className="domain-line domain-line--title" />
-				</div>
-				<div className="domain-detail__meta">
-					<Skeleton className="domain-line domain-line--id" />
-				</div>
-			</div>
-		</div>
+	<>
 		{cards.map((card) => (
 			<Card className="domain-card" key={card.title} aria-hidden="true">
 				<h2 className="domain-card__title">{card.title}</h2>
@@ -251,6 +291,37 @@ export const DetailSkeleton = ({
 				)}
 			</Card>
 		))}
+	</>
+);
+
+export type SkeletonLayout = {
+	main: ReadonlyArray<SkeletonCard>;
+	aside: ReadonlyArray<SkeletonCard>;
+};
+
+export const DetailSkeleton = ({
+	back,
+	cards,
+}: {
+	back: ReactNode;
+	cards: SkeletonLayout;
+}): ReactElement => (
+	<div className="domain-detail" aria-busy="true">
+		<div className="domain-detail__header">
+			{back}
+			<div className="domain-detail__heading" aria-hidden="true">
+				<div className="domain-detail__head">
+					<Skeleton className="domain-line domain-line--title" />
+				</div>
+				<div className="domain-detail__meta">
+					<Skeleton className="domain-line domain-line--id" />
+				</div>
+			</div>
+		</div>
+		<DetailColumns
+			main={<SkeletonCards cards={cards.main} />}
+			aside={<SkeletonCards cards={cards.aside} />}
+		/>
 	</div>
 );
 

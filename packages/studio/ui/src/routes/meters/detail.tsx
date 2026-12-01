@@ -25,7 +25,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCode } from "../../components/json-code";
 import {
@@ -232,14 +232,16 @@ const rejectedColumns = (
 	},
 ];
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 4 },
-	{ kind: "json", title: "Usage" },
-	{ kind: "table", title: "Usage per customer", rows: 3 },
-	{ kind: "table", title: "Usage events", rows: 3 },
-	{ kind: "table", title: "Rejected events", rows: 2 },
-	{ kind: "table", title: "Prices on this meter", rows: 2 },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 4 }],
+	main: [
+		{ kind: "json", title: "Usage" },
+		{ kind: "table", title: "Usage per customer", rows: 3 },
+		{ kind: "table", title: "Usage events", rows: 3 },
+		{ kind: "table", title: "Rejected events", rows: 2 },
+		{ kind: "table", title: "Prices on this meter", rows: 2 },
+	],
+};
 
 export const MeterDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -342,148 +344,160 @@ export const MeterDetailPage = (): ReactElement => {
 	const aggregation = meterAggregation(meter);
 
 	return (
-		<DetailPage title={meter.name} section="Meters">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Meter"
-				title={meter.name}
-				status={<MeterStatusBadge active={meter.active} />}
-				meta={[
-					<DetailStamp key="event" title="Event name">
-						<code translate="no">{meter.eventName}</code>
-					</DetailStamp>,
-					<DetailStamp key="aggregation" title="Aggregation">
-						{aggregation.label}
-						{aggregation.property === null ? null : (
-							<>
-								{" "}
-								<code translate="no">{aggregation.property}</code>
-							</>
-						)}
-					</DetailStamp>,
-				]}
-				createdAt={meter.createdAt}
-				updatedAt={updatedAt}
-				id={meter.id}
-				idSubject="meter ID"
-				actions={
-					<DetailActions
-						menuLabel="More meter actions"
-						secondary={[
-							{
-								id: "record",
-								label: "Record usage",
-								name: "Record usage for this meter",
-								icon: <Plus aria-hidden="true" data-icon="inline-start" />,
-								disabledReason: recordReason,
-								onSelect: () => setRecording(true),
-							},
-							{
-								id: "rename",
-								label: "Rename",
-								name: "Rename meter",
-								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
-								disabledReason: readOnly,
-								onSelect: () => setRenaming(true),
-							},
-							...(meter.active
-								? []
-								: [
-										{
-											id: "reactivate",
-											label: "Reactivate",
-											name: "Reactivate meter",
-											disabledReason: readOnly,
-											onSelect: () => setToggling(true),
-										},
-									]),
-						]}
-						menu={[
-							openInDatabaseMenuItem({ table: TABLE, id: meter.id }),
-							...(meter.active
-								? [
-										{
-											id: "retire",
-											label: "Retire meter…",
-											destructive: true,
-											disabledReason: readOnly,
-											onSelect: () => setToggling(true),
-										},
-									]
-								: []),
-						]}
-					/>
-				}
-			/>
-
-			<KeyFacts facts={meterFacts(detail.data)} />
-
-			<MeterUsagePanel
-				key={`usage-${meter.id}`}
-				meter={meter}
-				newestEvent={recentEvents[0]?.timestamp ?? null}
-				onRecord={recordReason === null ? () => setRecording(true) : null}
-				onScope={setScope}
-			/>
-
-			{live?.customer === null || live === null ? (
-				<MeterCustomerUsage
-					meter={meter}
-					events={series.data?.events}
-					complete={series.data?.complete !== false}
-					between={live?.between ?? "in the last 30 days"}
+		<DetailPage
+			title={meter.name}
+			section="Meters"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Meter"
+					title={meter.name}
+					status={<MeterStatusBadge active={meter.active} />}
+					meta={[
+						<DetailStamp key="event" title="Event name">
+							<code translate="no">{meter.eventName}</code>
+						</DetailStamp>,
+						<DetailStamp key="aggregation" title="Aggregation">
+							{aggregation.label}
+							{aggregation.property === null ? null : (
+								<>
+									{" "}
+									<code translate="no">{aggregation.property}</code>
+								</>
+							)}
+						</DetailStamp>,
+					]}
+					createdAt={meter.createdAt}
+					updatedAt={updatedAt}
+					id={meter.id}
+					idSubject="meter ID"
+					actions={
+						<DetailActions
+							menuLabel="More meter actions"
+							secondary={[
+								{
+									id: "record",
+									label: "Record usage",
+									name: "Record usage for this meter",
+									icon: <Plus aria-hidden="true" data-icon="inline-start" />,
+									disabledReason: recordReason,
+									onSelect: () => setRecording(true),
+								},
+								{
+									id: "rename",
+									label: "Rename",
+									name: "Rename meter",
+									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
+									disabledReason: readOnly,
+									onSelect: () => setRenaming(true),
+								},
+								...(meter.active
+									? []
+									: [
+											{
+												id: "reactivate",
+												label: "Reactivate",
+												name: "Reactivate meter",
+												disabledReason: readOnly,
+												onSelect: () => setToggling(true),
+											},
+										]),
+							]}
+							menu={[
+								openInDatabaseMenuItem({ table: TABLE, id: meter.id }),
+								...(meter.active
+									? [
+											{
+												id: "retire",
+												label: "Retire meter…",
+												destructive: true,
+												disabledReason: readOnly,
+												onSelect: () => setToggling(true),
+											},
+										]
+									: []),
+							]}
+						/>
+					}
 				/>
-			) : null}
+			}
+			aside={
+				<>
+					<KeyFacts facts={meterFacts(detail.data)} />
+				</>
+			}
+			main={
+				<>
+					<MeterUsagePanel
+						key={`usage-${meter.id}`}
+						meter={meter}
+						newestEvent={recentEvents[0]?.timestamp ?? null}
+						onRecord={recordReason === null ? () => setRecording(true) : null}
+						onScope={setScope}
+					/>
 
-			<MeterEventsTable meter={meter} />
+					{live?.customer === null || live === null ? (
+						<MeterCustomerUsage
+							meter={meter}
+							events={series.data?.events}
+							complete={series.data?.complete !== false}
+							between={live?.between ?? "in the last 30 days"}
+						/>
+					) : null}
 
-			<RelatedRecords
-				title="Rejected events"
-				columns={rejectedColumns(
-					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
-					meter.aggregation === "UNIQUE_COUNT",
-				)}
-				rows={rejectedEvents}
-				count={rejectedCount}
-				summary={`Checked the newest ${COUNT.format(scannedCount)} ${meter.eventName} events.`}
-				empty={`No rejected ${meter.eventName} events.`}
-			/>
+					<MeterEventsTable meter={meter} />
 
-			<RelatedPagedTable
-				relation="meters.prices"
-				parentId={meter.id}
-				title="Prices on this meter"
-				noun="prices"
-				columns={PRICE_COLUMNS}
-			/>
+					<RelatedRecords
+						title="Rejected events"
+						columns={rejectedColumns(
+							meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
+							meter.aggregation === "UNIQUE_COUNT",
+						)}
+						rows={rejectedEvents}
+						count={rejectedCount}
+						summary={`Checked the newest ${COUNT.format(scannedCount)} ${meter.eventName} events.`}
+						empty={`No rejected ${meter.eventName} events.`}
+					/>
 
-			<RawDataCard
-				table={TABLE}
-				id={meter.id}
-				record={{ ...meter, filter, updatedAt }}
-			/>
+					<RelatedPagedTable
+						relation="meters.prices"
+						parentId={meter.id}
+						title="Prices on this meter"
+						noun="prices"
+						columns={PRICE_COLUMNS}
+					/>
 
-			<UsageEventRecordSheet
-				key={`record-${meter.id}`}
-				open={recording}
-				onOpenChange={setRecording}
-				eventName={meter.eventName}
-				customerId={live?.customer?.id ?? null}
-			/>
-			<MeterRenameSheet
-				meter={meter}
-				landing={heading}
-				open={renaming}
-				onOpenChange={setRenaming}
-			/>
-			<MeterActiveDialog
-				meter={meter}
-				activePrices={activePrices}
-				landing={heading}
-				open={toggling}
-				onOpenChange={setToggling}
-			/>
-		</DetailPage>
+					<RawDataCard
+						table={TABLE}
+						id={meter.id}
+						record={{ ...meter, filter, updatedAt }}
+					/>
+
+					<UsageEventRecordSheet
+						key={`record-${meter.id}`}
+						open={recording}
+						onOpenChange={setRecording}
+						eventName={meter.eventName}
+						customerId={live?.customer?.id ?? null}
+					/>
+
+					<MeterRenameSheet
+						meter={meter}
+						landing={heading}
+						open={renaming}
+						onOpenChange={setRenaming}
+					/>
+
+					<MeterActiveDialog
+						meter={meter}
+						activePrices={activePrices}
+						landing={heading}
+						open={toggling}
+						onOpenChange={setToggling}
+					/>
+				</>
+			}
+		/>
 	);
 };

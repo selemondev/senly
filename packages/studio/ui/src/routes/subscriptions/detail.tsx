@@ -31,7 +31,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -102,18 +102,22 @@ const route = getRouteApi("/subscriptions/$id");
 
 const COUNT = new Intl.NumberFormat();
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "fields", title: "Schedule", count: 2 },
-	{ kind: "table", title: "Items", rows: 2 },
-	{ kind: "table", title: "Seats", rows: 2 },
-	{ kind: "table", title: "Invoices", rows: 3 },
-	{ kind: "table", title: "Payment intents", rows: 3 },
-	{ kind: "table", title: "Benefit grants", rows: 2 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 6 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "fields", title: "Schedule", count: 2 },
+		{ kind: "table", title: "Items", rows: 2 },
+		{ kind: "table", title: "Seats", rows: 2 },
+		{ kind: "table", title: "Invoices", rows: 3 },
+		{ kind: "table", title: "Payment intents", rows: 3 },
+		{ kind: "table", title: "Benefit grants", rows: 2 },
+		{ kind: "table", title: "Events", rows: 3 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 export const SubscriptionStatusBadge = ({
 	status,
@@ -453,310 +457,349 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	};
 
 	return (
-		<DetailPage title={title} section="Subscriptions">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Subscription"
-				title={title}
-				status={<SubscriptionStatusBadge status={subscription.status} />}
-				createdAt={subscription.createdAt}
-				updatedAt={updatedAt}
-				testClock={testClock}
-				meta={[
-					<DetailStamp key="plan" title={planAmountTitle(subscription.plan)}>
-						{formatPlanAmount(subscription.plan)}
-					</DetailStamp>,
-				]}
-				id={subscription.id}
-				idSubject="subscription ID"
-				actions={
-					<DetailActions
-						menuLabel="More subscription actions"
-						secondary={secondary}
-						menu={menu}
-					/>
-				}
-			/>
-			{subscription.status === "PAST_DUE" && pastDue !== null ? (
-				<AttentionBanner
-					tone="warning"
-					title="Past due"
-					action={
-						<Link
-							className="domain-field__link"
-							to="/invoices/$id"
-							params={{ id: pastDue.invoiceId }}
-							title={pastDue.invoiceId}
-						>
-							{"Open invoice "}
-							<span translate="no">{pastDue.invoiceNumber}</span>
-						</Link>
+		<DetailPage
+			title={title}
+			section="Subscriptions"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Subscription"
+					title={title}
+					status={<SubscriptionStatusBadge status={subscription.status} />}
+					createdAt={subscription.createdAt}
+					updatedAt={updatedAt}
+					testClock={testClock}
+					meta={[
+						<DetailStamp key="plan" title={planAmountTitle(subscription.plan)}>
+							{formatPlanAmount(subscription.plan)}
+						</DetailStamp>,
+					]}
+					id={subscription.id}
+					idSubject="subscription ID"
+					actions={
+						<DetailActions
+							menuLabel="More subscription actions"
+							secondary={secondary}
+							menu={menu}
+						/>
 					}
-				>
-					<PastDueSummary pastDue={pastDue} />
-				</AttentionBanner>
-			) : null}
-			<KeyFacts
-				facts={[
-					{
-						label: "Customer",
-						mono: subscription.customerName === null,
-						value: (
-							<RecordLink
-								link={{
-									to: "/customers/$id",
-									params: { id: subscription.customerId },
-								}}
-								id={subscription.customerId}
-								label={subscription.customerName}
-							/>
-						),
-					},
-					{
-						label: "Collection method",
-						value: COLLECTION_METHOD_LABELS[subscription.collectionMethod],
-					},
-					{
-						label: "Current period",
-						value: periodLabel(
-							subscription.currentPeriodStart,
-							subscription.currentPeriodEnd,
-							subscription.billingTimeZone,
-						),
-					},
-					{
-						label: "Billing anchor",
-						hideWhenNull: true,
-						title: subscription.billingCycleAnchor ?? undefined,
-						value:
-							subscription.billingCycleAnchor === null
-								? null
-								: formatDateTime(
-										subscription.billingCycleAnchor,
-										subscription.billingTimeZone,
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Customer",
+								mono: subscription.customerName === null,
+								value: (
+									<RecordLink
+										link={{
+											to: "/customers/$id",
+											params: { id: subscription.customerId },
+										}}
+										id={subscription.customerId}
+										label={subscription.customerName}
+									/>
+								),
+							},
+							{
+								label: "Collection method",
+								value: COLLECTION_METHOD_LABELS[subscription.collectionMethod],
+							},
+							{
+								label: "Current period",
+								value: periodLabel(
+									subscription.currentPeriodStart,
+									subscription.currentPeriodEnd,
+									subscription.billingTimeZone,
+								),
+							},
+							{
+								label: "Billing anchor",
+								hideWhenNull: true,
+								title: subscription.billingCycleAnchor ?? undefined,
+								value:
+									subscription.billingCycleAnchor === null
+										? null
+										: formatDateTime(
+												subscription.billingCycleAnchor,
+												subscription.billingTimeZone,
+											),
+							},
+							{
+								label: "Time zone",
+								mono: true,
+								value: subscription.billingTimeZone,
+							},
+							{
+								label: "Days until due",
+								hideWhenNull: true,
+								value:
+									subscription.daysUntilDue === null
+										? null
+										: COUNT.format(subscription.daysUntilDue),
+							},
+							{
+								label: "Billing threshold",
+								hideWhenNull: true,
+								value:
+									subscription.billingThresholdAmountGte === null
+										? null
+										: subscription.plan?.currency !== undefined
+											? formatMoney(
+													subscription.billingThresholdAmountGte,
+													subscription.plan.currency,
+												)
+											: items[0]?.currency !== undefined
+												? formatMoney(
+														subscription.billingThresholdAmountGte,
+														items[0].currency,
+													)
+												: COUNT.format(subscription.billingThresholdAmountGte),
+							},
+							{
+								label: "Trial",
+								hideWhenNull: true,
+								value: periodLabel(
+									subscription.trialStart,
+									subscription.trialEnd,
+									subscription.billingTimeZone,
+								),
+							},
+							{
+								label: "Cancellation requested",
+								hideWhenNull: true,
+								value: timeValue(subscription.canceledAt),
+							},
+							{
+								label: "Ends",
+								hideWhenNull: true,
+								value: cancelsAtPeriodEnd(subscription)
+									? timeValue(subscription.currentPeriodEnd)
+									: null,
+							},
+							{
+								label: "Ended",
+								hideWhenNull: true,
+								value: timeValue(subscription.endedAt),
+							},
+							{
+								label: "Payment method",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									paymentMethod === null ? null : (
+										<RecordLink
+											link={{
+												to: "/payment-methods/$id",
+												params: { id: paymentMethod.id },
+											}}
+											id={paymentMethod.id}
+											label={`${paymentMethod.phoneNumber}${paymentMethod.isDefault ? " · Default" : ""}${paymentMethod.deleted ? " · Deleted" : ""}`}
+										/>
 									),
-					},
-					{
-						label: "Time zone",
-						mono: true,
-						value: subscription.billingTimeZone,
-					},
-					{
-						label: "Days until due",
-						hideWhenNull: true,
-						value:
-							subscription.daysUntilDue === null
-								? null
-								: COUNT.format(subscription.daysUntilDue),
-					},
-					{
-						label: "Billing threshold",
-						hideWhenNull: true,
-						value:
-							subscription.billingThresholdAmountGte === null
-								? null
-								: subscription.plan?.currency !== undefined
-									? formatMoney(
-											subscription.billingThresholdAmountGte,
-											subscription.plan.currency,
-										)
-									: items[0]?.currency !== undefined
-										? formatMoney(
-												subscription.billingThresholdAmountGte,
-												items[0].currency,
-											)
-										: COUNT.format(subscription.billingThresholdAmountGte),
-					},
-					{
-						label: "Trial",
-						hideWhenNull: true,
-						value: periodLabel(
-							subscription.trialStart,
-							subscription.trialEnd,
-							subscription.billingTimeZone,
-						),
-					},
-					{
-						label: "Cancellation requested",
-						hideWhenNull: true,
-						value: timeValue(subscription.canceledAt),
-					},
-					{
-						label: "Ends",
-						hideWhenNull: true,
-						value: cancelsAtPeriodEnd(subscription)
-							? timeValue(subscription.currentPeriodEnd)
-							: null,
-					},
-					{
-						label: "Ended",
-						hideWhenNull: true,
-						value: timeValue(subscription.endedAt),
-					},
-					{
-						label: "Payment method",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							paymentMethod === null ? null : (
-								<RecordLink
-									link={{
-										to: "/payment-methods/$id",
-										params: { id: paymentMethod.id },
-									}}
-									id={paymentMethod.id}
-									label={`${paymentMethod.phoneNumber}${paymentMethod.isDefault ? " · Default" : ""}${paymentMethod.deleted ? " · Deleted" : ""}`}
-								/>
-							),
-					},
-					{
-						label: "Paused",
-						hideWhenNull: true,
-						value: timeValue(subscription.pausedAt),
-					},
-					{
-						label: "Credit moved to balance",
-						hideWhenNull: true,
-						value:
-							balanceCredit === null ? null : (
+							},
+							{
+								label: "Paused",
+								hideWhenNull: true,
+								value: timeValue(subscription.pausedAt),
+							},
+							{
+								label: "Credit moved to balance",
+								hideWhenNull: true,
+								value:
+									balanceCredit === null ? null : (
+										<Link
+											className="domain-field__link"
+											to="/customers/$id"
+											params={{ id: subscription.customerId }}
+											hash={BALANCE_HISTORY_ANCHOR}
+											title={balanceCredit.id}
+										>
+											{formatMoney(
+												balanceCredit.amount,
+												balanceCredit.currency,
+											)}
+										</Link>
+									),
+							},
+						]}
+					/>
+
+					<MetadataCard metadata={metadata} />
+				</>
+			}
+			main={
+				<>
+					{subscription.status === "PAST_DUE" && pastDue !== null ? (
+						<AttentionBanner
+							tone="warning"
+							title="Past due"
+							action={
 								<Link
 									className="domain-field__link"
-									to="/customers/$id"
-									params={{ id: subscription.customerId }}
-									hash={BALANCE_HISTORY_ANCHOR}
-									title={balanceCredit.id}
+									to="/invoices/$id"
+									params={{ id: pastDue.invoiceId }}
+									title={pastDue.invoiceId}
 								>
-									{formatMoney(balanceCredit.amount, balanceCredit.currency)}
+									{"Open invoice "}
+									<span translate="no">{pastDue.invoiceNumber}</span>
 								</Link>
-							),
-					},
-				]}
-			/>
-			<SubscriptionNextCard
-				subscription={subscription}
-				pastDue={pastDue}
-				pendingChange={pendingChange}
-				upcoming={upcomingInvoice}
-			/>
-
-			{pendingChange === null ? null : (
-				<Card className="domain-card" aria-labelledby="pending-change-title">
-					<div className="subscription-change__head">
-						<h2 id="pending-change-title" className="domain-card__title">
-							Scheduled change
-						</h2>
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={readOnly !== null}
-							title={readOnly ?? undefined}
-							onClick={() => setChangeDialogOpen(true)}
+							}
 						>
-							Cancel change
-						</Button>
-					</div>
-					<FieldGrid>
-						<Field
-							label="Change takes effect"
-							value={timeValue(pendingChange.nextPhaseAt)}
-						/>
-						{pendingChange.phases.map((phase) => (
-							<Field
-								key={phase.startsAt}
-								label={`Items from ${formatDate(phase.startsAt)}`}
-								value={phase.items
-									.map(
-										(item) =>
-											`${item.productName} × ${COUNT.format(item.quantity)}`,
-									)
-									.join(", ")}
-							/>
-						))}
-					</FieldGrid>
-				</Card>
-			)}
-			{upcomingInvoice === null ? null : (
-				<SubscriptionUpcomingCard
-					upcoming={upcomingInvoice}
-					zone={subscription.billingTimeZone}
-				/>
-			)}
-			<RelatedCard
-				title="Items"
-				columns={ITEM_COLUMNS}
-				rows={items}
-				empty="No items on this subscription yet."
-			/>
-			<RelatedPagedTable
-				relation="subscriptions.seats"
-				parentId={subscription.id}
-				title="Seats"
-				noun="seats"
-				columns={SEAT_TABLE_COLUMNS}
-			/>
-			{usage.length === 0 ? null : <SubscriptionUsageCard usage={usage} />}
-			<RelatedPagedTable
-				relation="subscriptions.invoices"
-				parentId={subscription.id}
-				title="Invoices"
-				noun="invoices"
-				columns={INVOICE_TABLE_COLUMNS}
-				filterLabels={INVOICE_FILTER_LABELS}
-			/>
-			<RelatedPagedTable
-				relation="subscriptions.payment-intents"
-				parentId={subscription.id}
-				title="Payment intents"
-				noun="payment intents"
-				columns={PAYMENT_INTENT_TABLE_COLUMNS}
-				filterLabels={PAYMENT_INTENT_FILTER_LABELS}
-			/>
-			<RelatedPagedTable
-				relation="subscriptions.benefit-grants"
-				parentId={subscription.id}
-				title="Benefit grants"
-				noun="benefit grants"
-				columns={SUBSCRIPTION_BENEFIT_GRANT_COLUMNS}
-				filterLabels={BENEFIT_GRANT_FILTER_LABELS}
-			/>
-			<SubscriptionDiscountsCard discounts={discounts} />
-			<RelatedPagedTable
-				relation="subscriptions.events"
-				parentId={subscription.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
-			<MetadataCard metadata={metadata} />
-			<RawDataCard record={raw} table="subscriptions" id={subscription.id} />
+							<PastDueSummary pastDue={pastDue} />
+						</AttentionBanner>
+					) : null}
 
-			{dialog.action === "cancel" || dialog.action === "cancel_now" ? (
-				<SubscriptionCancelDialog
-					{...dialogProps}
-					immediateOnly={dialog.action === "cancel_now"}
-				/>
-			) : null}
-			{dialog.action === "keep" ? (
-				<SubscriptionKeepDialog {...dialogProps} />
-			) : null}
-			{dialog.action === "pause" ? (
-				<SubscriptionPauseDialog {...dialogProps} />
-			) : null}
-			{dialog.action === "resume" ? (
-				<SubscriptionResumeDialog {...dialogProps} />
-			) : null}
-			{pendingChange === null ? null : (
-				<SubscriptionCancelChangeDialog
-					{...dialogProps}
-					scheduleId={pendingChange.scheduleId}
-					open={changeDialogOpen}
-					onOpenChange={setChangeDialogOpen}
-				/>
-			)}
-			{dialog.action === "threshold" ? (
-				<SubscriptionThresholdDialog {...dialogProps} />
-			) : null}
-		</DetailPage>
+					<SubscriptionNextCard
+						subscription={subscription}
+						pastDue={pastDue}
+						pendingChange={pendingChange}
+						upcoming={upcomingInvoice}
+					/>
+
+					{pendingChange === null ? null : (
+						<Card
+							className="domain-card"
+							aria-labelledby="pending-change-title"
+						>
+							<div className="subscription-change__head">
+								<h2 id="pending-change-title" className="domain-card__title">
+									Scheduled change
+								</h2>
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={readOnly !== null}
+									title={readOnly ?? undefined}
+									onClick={() => setChangeDialogOpen(true)}
+								>
+									Cancel change
+								</Button>
+							</div>
+							<FieldGrid>
+								<Field
+									label="Change takes effect"
+									value={timeValue(pendingChange.nextPhaseAt)}
+								/>
+								{pendingChange.phases.map((phase) => (
+									<Field
+										key={phase.startsAt}
+										label={`Items from ${formatDate(phase.startsAt)}`}
+										value={phase.items
+											.map(
+												(item) =>
+													`${item.productName} × ${COUNT.format(item.quantity)}`,
+											)
+											.join(", ")}
+									/>
+								))}
+							</FieldGrid>
+						</Card>
+					)}
+
+					{upcomingInvoice === null ? null : (
+						<SubscriptionUpcomingCard
+							upcoming={upcomingInvoice}
+							zone={subscription.billingTimeZone}
+						/>
+					)}
+
+					<RelatedCard
+						title="Items"
+						columns={ITEM_COLUMNS}
+						rows={items}
+						empty="No items on this subscription yet."
+					/>
+
+					{usage.length === 0 ? null : <SubscriptionUsageCard usage={usage} />}
+
+					<SubscriptionDiscountsCard discounts={discounts} />
+
+					<RelatedPagedTable
+						relation="subscriptions.seats"
+						parentId={subscription.id}
+						title="Seats"
+						noun="seats"
+						columns={SEAT_TABLE_COLUMNS}
+					/>
+
+					<RelatedPagedTable
+						relation="subscriptions.invoices"
+						parentId={subscription.id}
+						title="Invoices"
+						noun="invoices"
+						columns={INVOICE_TABLE_COLUMNS}
+						filterLabels={INVOICE_FILTER_LABELS}
+					/>
+
+					<RelatedPagedTable
+						relation="subscriptions.payment-intents"
+						parentId={subscription.id}
+						title="Payment intents"
+						noun="payment intents"
+						columns={PAYMENT_INTENT_TABLE_COLUMNS}
+						filterLabels={PAYMENT_INTENT_FILTER_LABELS}
+					/>
+
+					<RelatedPagedTable
+						relation="subscriptions.benefit-grants"
+						parentId={subscription.id}
+						title="Benefit grants"
+						noun="benefit grants"
+						columns={SUBSCRIPTION_BENEFIT_GRANT_COLUMNS}
+						filterLabels={BENEFIT_GRANT_FILTER_LABELS}
+					/>
+
+					<RelatedPagedTable
+						relation="subscriptions.events"
+						parentId={subscription.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
+
+					<RawDataCard
+						record={raw}
+						table="subscriptions"
+						id={subscription.id}
+					/>
+
+					{dialog.action === "cancel" || dialog.action === "cancel_now" ? (
+						<SubscriptionCancelDialog
+							{...dialogProps}
+							immediateOnly={dialog.action === "cancel_now"}
+						/>
+					) : null}
+
+					{dialog.action === "keep" ? (
+						<SubscriptionKeepDialog {...dialogProps} />
+					) : null}
+
+					{dialog.action === "pause" ? (
+						<SubscriptionPauseDialog {...dialogProps} />
+					) : null}
+
+					{dialog.action === "resume" ? (
+						<SubscriptionResumeDialog {...dialogProps} />
+					) : null}
+
+					{pendingChange === null ? null : (
+						<SubscriptionCancelChangeDialog
+							{...dialogProps}
+							scheduleId={pendingChange.scheduleId}
+							open={changeDialogOpen}
+							onOpenChange={setChangeDialogOpen}
+						/>
+					)}
+
+					{dialog.action === "threshold" ? (
+						<SubscriptionThresholdDialog {...dialogProps} />
+					) : null}
+				</>
+			}
+		/>
 	);
 };
