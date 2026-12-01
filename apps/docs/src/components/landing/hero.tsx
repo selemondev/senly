@@ -4,6 +4,7 @@ import { GITHUB_URL } from "@/lib/site";
 import { snippets } from "@/lib/snippets";
 
 import { HeroBackdrop, HeroCorners } from "./hero-backdrop";
+import { HeroEnd } from "./hero-end";
 import { HeroTexture } from "./hero-texture";
 import { InstallTabs } from "./install-tabs";
 
@@ -13,7 +14,7 @@ export function Hero() {
 			id="hero"
 			data-playback-scope=""
 			aria-labelledby="hero-title"
-			className="relative isolate -mt-6 ml-[calc(50%-50vw+var(--scrollbar-width,0px)/2)] w-[calc(100vw-var(--scrollbar-width,0px))] overflow-hidden pb-12 sm:pb-20"
+			className="relative isolate -mt-6 ml-[calc(50%-50cqw)] w-[100cqw] overflow-hidden pb-12 sm:pb-20"
 		>
 			<HeroBackdrop />
 			<div className="relative isolate overflow-hidden px-5 pt-16 pb-12 sm:px-10 sm:pt-24 sm:pb-16 lg:pt-28">
@@ -70,6 +71,7 @@ export function Hero() {
 					</div>
 				</div>
 			</div>
+			<HeroEnd />
 		</section>
 	);
 }

@@ -1,7 +1,6 @@
 import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Band } from "@/components/landing/kit";
-import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
 import { CheckoutDemo } from "@/components/ui-page/checkout-demo";
@@ -34,7 +33,6 @@ export default function UiPage() {
 			<meta name="description" content={UI_HERO.lede} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={UI_HERO.lede} />
-			<ScrollbarWidth />
 			<UiHero />
 			<ScreenSection copy={screen("checkout")} demo={<CheckoutDemo />} />
 			<Band tone="inverse" notch="both">

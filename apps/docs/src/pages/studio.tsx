@@ -1,7 +1,6 @@
 import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Band } from "@/components/landing/kit";
-import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { HomeContainer } from "@/components/site/home-container";
 import { OgImage } from "@/components/site/og-image";
 import { ReferenceDemo } from "@/components/studio/reference-demo";
@@ -29,7 +28,6 @@ export default function StudioPage() {
 			<meta name="description" content={DESCRIPTION} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={DESCRIPTION} />
-			<ScrollbarWidth />
 			<StudioHero />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
