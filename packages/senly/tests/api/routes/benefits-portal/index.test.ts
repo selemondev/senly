@@ -86,25 +86,23 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 						},
 					]
 				: [],
-		findBenefitById: async (id: string) => {
-			if (id === FILE_BENEFIT_ID)
-				return {
+		findBenefitsByIds: async (ids: string[]) =>
+			[
+				{
 					id: FILE_BENEFIT_ID,
 					type: "FILE_DOWNLOADS",
 					name: "Asset pack",
 					description: "Downloadable assets",
-				};
-			if (id === LICENSE_BENEFIT_ID)
-				return {
+				},
+				{
 					id: LICENSE_BENEFIT_ID,
 					type: "LICENSE_KEYS",
 					name: "Pro license",
 					description: null,
-				};
-			return null;
-		},
-		findBenefitFilesByBenefit: async (id: string) =>
-			id === FILE_BENEFIT_ID
+				},
+			].filter((benefit) => ids.includes(benefit.id)),
+		findBenefitFilesByBenefits: async (ids: string[]) =>
+			ids.includes(FILE_BENEFIT_ID)
 				? [
 						{
 							id: FILE_ID,
@@ -118,11 +116,12 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 						},
 					]
 				: [],
-		findLicenseKeysByGrant: async (grantId: string) =>
-			grantId === "bgr_0002"
+		findLicenseKeysByGrants: async (grantIds: string[]) =>
+			grantIds.includes("bgr_0002")
 				? [
 						{
 							id: "lk_0001",
+							benefit_grant_id: "bgr_0002",
 							key: "SECRET-RAW-KEY-NEVER-LEAK",
 							display_key: "PRO-XXXX-XXXX-1234",
 							status: "GRANTED",
@@ -130,6 +129,8 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 						},
 					]
 				: [],
+		findBenefitFulfillmentsByGrants: async () => [],
+		findBenefitOauthLinkProviders: async () => [],
 		findBenefitFileById: async (id: string) =>
 			id === FILE_ID
 				? {
