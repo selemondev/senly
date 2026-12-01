@@ -42,7 +42,7 @@ import {
 	DetailPage,
 	DetailSkeleton,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -161,13 +161,17 @@ export const formatPriceMoney = (price: PriceSummary): string => {
 		: formatMoney(price.unitAmount, price.currency);
 };
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Prices", rows: 3 },
-	{ kind: "table", title: "Benefits", rows: 2 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Prices", rows: 3 },
+		{ kind: "table", title: "Benefits", rows: 2 },
+		{ kind: "table", title: "Events", rows: 3 },
+	],
+};
 
 type BenefitRow = RelatedRow<"products.benefits">;
 
@@ -773,282 +777,302 @@ export const ProductDetailPage = (): ReactElement => {
 	);
 
 	return (
-		<DetailPage title={product.name} section="Products">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				title={product.name}
-				recordType="Product"
-				status={
-					<StatusBadge tone={product.active ? "positive" : "neutral"}>
-						{product.active ? "Active" : "Archived"}
-					</StatusBadge>
-				}
-				createdAt={product.createdAt}
-				updatedAt={product.updatedAt}
-				id={product.id}
-				idSubject="product ID"
-				actions={
-					<DetailActions
-						menuLabel="More product actions"
-						secondary={[
-							{
-								id: "edit",
-								label: "Edit",
-								name: "Edit product",
-								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
-								disabledReason: readOnly,
-								onSelect: () => setEditing(true),
-							},
-						]}
-						menu={[
-							...(product.active
-								? []
-								: [
-										{
-											id: "unarchive",
-											label: "Unarchive product",
-											disabledReason: readOnly,
-											mutation: restore,
-										},
-									]),
-							...(product.active
-								? [
-										{
-											id: "archive",
-											label: "Archive product…",
-											disabledReason: readOnly,
-											onSelect: () => setArchiving(true),
-										},
-									]
-								: []),
-							openInDatabaseMenuItem({ table: TABLE, id: product.id }),
-							{
-								id: "delete",
-								label: "Delete product…",
-								destructive: true,
-								disabledReason: readOnly ?? deleteBlock,
-								onSelect: () => setRemoving(true),
-							},
-						]}
-					/>
-				}
-			/>
-
-			{shownPartial === null ? null : (
-				<PartialPriceAlert
-					key={shownPartial.partial.priceId}
-					partial={shownPartial.partial}
-					makeDefault={shownPartial.makeDefault}
-					productId={product.id}
-					onResolved={() => {
-						if (partial === null) settleLanding();
-						else setPartial(null);
-					}}
-				/>
-			)}
-
-			<KeyFacts
-				facts={[
-					{ label: "Description", value: product.description },
-					{
-						label: "Type",
-						value: product.type === null ? null : good ? "Good" : "Service",
-					},
-					{
-						label: "Subscriptions",
-						value: COUNT.format(subscriptionCount),
-					},
-					{
-						label: "VAT rate",
-						value:
-							product.tax === null || product.tax === 0
-								? "None"
-								: `${product.tax}%`,
-					},
-				]}
-			>
-				<details className="product-extras" open={hasListing}>
-					<summary className="product-extras__summary">
-						{hasListing
-							? "Listing and shipping"
-							: "Listing and shipping (empty)"}
-					</summary>
-					<FieldGrid>
-						<Field
-							label="URL"
-							truncate
-							title={product.url ?? undefined}
-							value={
-								product.url === null ? null : (
-									<a
-										className="domain-field__link"
-										href={product.url}
-										target="_blank"
-										rel="noreferrer"
-									>
-										{product.url}
-									</a>
-								)
-							}
-						/>
-						{good ? (
-							<>
-								<Field
-									label="Shippable"
-									value={
-										product.shippable === null
-											? null
-											: product.shippable
-												? "Yes"
-												: "No"
-									}
-								/>
-								<Field
-									label="Package dimensions"
-									value={
-										product.packageDimensions === null
-											? null
-											: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
-									}
-								/>
-							</>
-						) : null}
-						<Field
-							label="Marketing features"
-							value={
-								product.marketingFeatures.length === 0 ? null : (
-									<ul className="domain-field__list">
-										{product.marketingFeatures.map((feature, index) => (
-											<li key={index}>{feature.name}</li>
-										))}
-									</ul>
-								)
-							}
-						/>
-						<Field
-							label="Images"
-							value={
-								product.images.length === 0 ? null : (
-									<ul className="domain-field__list">
-										{product.images.map((image) => (
-											<li key={image} className="domain-field__value--truncate">
-												<a
-													className="domain-field__link"
-													href={image}
-													title={image}
-													target="_blank"
-													rel="noreferrer"
-												>
-													{image}
-												</a>
-											</li>
-										))}
-									</ul>
-								)
-							}
-						/>
-					</FieldGrid>
-				</details>
-			</KeyFacts>
-
-			<RelatedPagedTable
-				relation="products.prices"
-				parentId={product.id}
-				title="Prices"
-				noun="prices"
-				columns={columns}
-				actions={createPriceButton}
-				stickyLastColumn
-			/>
-
-			<RelatedPagedTable
-				relation="products.benefits"
-				parentId={product.id}
-				title="Benefits"
-				noun="benefits"
-				columns={benefitTableColumns}
-				stickyLastColumn
-				actions={
-					<div ref={benefitActions}>
+		<DetailPage
+			title={product.name}
+			section="Products"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					title={product.name}
+					recordType="Product"
+					status={
+						<StatusBadge tone={product.active ? "positive" : "neutral"}>
+							{product.active ? "Active" : "Archived"}
+						</StatusBadge>
+					}
+					createdAt={product.createdAt}
+					updatedAt={product.updatedAt}
+					id={product.id}
+					idSubject="product ID"
+					actions={
 						<DetailActions
-							menuLabel="More benefit actions"
+							menuLabel="More product actions"
 							secondary={[
 								{
-									id: "attach-benefit",
-									label: "Attach benefit",
-									icon: <Plus aria-hidden="true" data-icon="inline-start" />,
+									id: "edit",
+									label: "Edit",
+									name: "Edit product",
+									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
 									disabledReason: readOnly,
-									onSelect: () => setAttachingBenefit(true),
+									onSelect: () => setEditing(true),
+								},
+							]}
+							menu={[
+								...(product.active
+									? []
+									: [
+											{
+												id: "unarchive",
+												label: "Unarchive product",
+												disabledReason: readOnly,
+												mutation: restore,
+											},
+										]),
+								...(product.active
+									? [
+											{
+												id: "archive",
+												label: "Archive product…",
+												disabledReason: readOnly,
+												onSelect: () => setArchiving(true),
+											},
+										]
+									: []),
+								openInDatabaseMenuItem({ table: TABLE, id: product.id }),
+								{
+									id: "delete",
+									label: "Delete product…",
+									destructive: true,
+									disabledReason: readOnly ?? deleteBlock,
+									onSelect: () => setRemoving(true),
 								},
 							]}
 						/>
-					</div>
-				}
-			/>
-
-			<RelatedPagedTable
-				relation="products.events"
-				parentId={product.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
-
-			<MetadataCard metadata={product.metadata} />
-
-			<RawDataCard table={TABLE} id={product.id} record={product} />
-
-			<ProductEditDialog
-				product={product}
-				defaultPriceOptions={prices
-					.filter((price) => price.active || price.isDefault)
-					.map((price) => ({
-						id: price.id,
-						label: `${formatPriceAmount(price)} · ${formatBilling(price)}`,
-					}))}
-				open={editing}
-				onOpenChange={setEditing}
-			/>
-			<ProductArchiveDialog
-				product={product}
-				priceCount={activePriceCount}
-				open={archiving}
-				onOpenChange={setArchiving}
-			/>
-			<ProductDeleteDialog
-				product={product}
-				open={removing}
-				onOpenChange={setRemoving}
-				onDeleted={() => {
-					setDeleted(true);
-					void navigate({ to: "/products", search: initialProductsSearch });
-				}}
-			/>
-			<PriceCreateSheet
-				productId={product.id}
-				prefill={prefill}
-				open={adding}
-				onOpenChange={setAdding}
-				onCreated={(result, makeDefault) => {
-					if ("partial" in result) {
-						setPartial({ partial: result.partial, makeDefault });
 					}
-				}}
-			/>
-			{archiveTarget === null ? null : (
-				<PriceArchiveDialog
-					price={archiveTarget}
-					open={archivingPrice}
-					onOpenChange={setArchivingPrice}
 				/>
-			)}
-			<ProductBenefitAttachSheet
-				product={product}
-				attached={benefits.map((benefit) => benefit.id)}
-				open={attachingBenefit}
-				onOpenChange={setAttachingBenefit}
-			/>
-		</DetailPage>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{ label: "Description", value: product.description },
+							{
+								label: "Type",
+								value: product.type === null ? null : good ? "Good" : "Service",
+							},
+							{
+								label: "Subscriptions",
+								value: COUNT.format(subscriptionCount),
+							},
+							{
+								label: "VAT rate",
+								value:
+									product.tax === null || product.tax === 0
+										? "None"
+										: `${product.tax}%`,
+							},
+						]}
+					>
+						<details className="product-extras" open={hasListing}>
+							<summary className="product-extras__summary">
+								{hasListing
+									? "Listing and shipping"
+									: "Listing and shipping (empty)"}
+							</summary>
+							<FieldGrid>
+								<Field
+									label="URL"
+									truncate
+									title={product.url ?? undefined}
+									value={
+										product.url === null ? null : (
+											<a
+												className="domain-field__link"
+												href={product.url}
+												target="_blank"
+												rel="noreferrer"
+											>
+												{product.url}
+											</a>
+										)
+									}
+								/>
+								{good ? (
+									<>
+										<Field
+											label="Shippable"
+											value={
+												product.shippable === null
+													? null
+													: product.shippable
+														? "Yes"
+														: "No"
+											}
+										/>
+										<Field
+											label="Package dimensions"
+											value={
+												product.packageDimensions === null
+													? null
+													: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
+											}
+										/>
+									</>
+								) : null}
+								<Field
+									label="Marketing features"
+									value={
+										product.marketingFeatures.length === 0 ? null : (
+											<ul className="domain-field__list">
+												{product.marketingFeatures.map((feature, index) => (
+													<li key={index}>{feature.name}</li>
+												))}
+											</ul>
+										)
+									}
+								/>
+								<Field
+									label="Images"
+									value={
+										product.images.length === 0 ? null : (
+											<ul className="domain-field__list">
+												{product.images.map((image) => (
+													<li
+														key={image}
+														className="domain-field__value--truncate"
+													>
+														<a
+															className="domain-field__link"
+															href={image}
+															title={image}
+															target="_blank"
+															rel="noreferrer"
+														>
+															{image}
+														</a>
+													</li>
+												))}
+											</ul>
+										)
+									}
+								/>
+							</FieldGrid>
+						</details>
+					</KeyFacts>
+
+					<MetadataCard metadata={product.metadata} />
+				</>
+			}
+			main={
+				<>
+					{shownPartial === null ? null : (
+						<PartialPriceAlert
+							key={shownPartial.partial.priceId}
+							partial={shownPartial.partial}
+							makeDefault={shownPartial.makeDefault}
+							productId={product.id}
+							onResolved={() => {
+								if (partial === null) settleLanding();
+								else setPartial(null);
+							}}
+						/>
+					)}
+
+					<RelatedPagedTable
+						relation="products.prices"
+						parentId={product.id}
+						title="Prices"
+						noun="prices"
+						columns={columns}
+						actions={createPriceButton}
+						stickyLastColumn
+					/>
+
+					<RelatedPagedTable
+						relation="products.benefits"
+						parentId={product.id}
+						title="Benefits"
+						noun="benefits"
+						columns={benefitTableColumns}
+						stickyLastColumn
+						actions={
+							<div ref={benefitActions}>
+								<DetailActions
+									menuLabel="More benefit actions"
+									secondary={[
+										{
+											id: "attach-benefit",
+											label: "Attach benefit",
+											icon: (
+												<Plus aria-hidden="true" data-icon="inline-start" />
+											),
+											disabledReason: readOnly,
+											onSelect: () => setAttachingBenefit(true),
+										},
+									]}
+								/>
+							</div>
+						}
+					/>
+
+					<RelatedPagedTable
+						relation="products.events"
+						parentId={product.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
+
+					<RawDataCard table={TABLE} id={product.id} record={product} />
+
+					<ProductEditDialog
+						product={product}
+						defaultPriceOptions={prices
+							.filter((price) => price.active || price.isDefault)
+							.map((price) => ({
+								id: price.id,
+								label: `${formatPriceAmount(price)} · ${formatBilling(price)}`,
+							}))}
+						open={editing}
+						onOpenChange={setEditing}
+					/>
+
+					<ProductArchiveDialog
+						product={product}
+						priceCount={activePriceCount}
+						open={archiving}
+						onOpenChange={setArchiving}
+					/>
+
+					<ProductDeleteDialog
+						product={product}
+						open={removing}
+						onOpenChange={setRemoving}
+						onDeleted={() => {
+							setDeleted(true);
+							void navigate({ to: "/products", search: initialProductsSearch });
+						}}
+					/>
+
+					<PriceCreateSheet
+						productId={product.id}
+						prefill={prefill}
+						open={adding}
+						onOpenChange={setAdding}
+						onCreated={(result, makeDefault) => {
+							if ("partial" in result) {
+								setPartial({ partial: result.partial, makeDefault });
+							}
+						}}
+					/>
+
+					{archiveTarget === null ? null : (
+						<PriceArchiveDialog
+							price={archiveTarget}
+							open={archivingPrice}
+							onOpenChange={setArchivingPrice}
+						/>
+					)}
+
+					<ProductBenefitAttachSheet
+						product={product}
+						attached={benefits.map((benefit) => benefit.id)}
+						open={attachingBenefit}
+						onOpenChange={setAttachingBenefit}
+					/>
+				</>
+			}
+		/>
 	);
 };

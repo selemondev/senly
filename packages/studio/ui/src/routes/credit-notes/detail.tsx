@@ -22,7 +22,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -57,13 +57,17 @@ const route = getRouteApi("/credit-notes/$id");
 const SECTION = "Credit notes";
 const TABLE = "credit_notes";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Lines", rows: 2 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Lines", rows: 2 },
+		{ kind: "table", title: "Events", rows: 3 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 type LineRow = CreditNoteLine & { id: string; currency: string };
 
@@ -155,177 +159,189 @@ export const CreditNoteDetailPage = (): ReactElement => {
 	}));
 
 	return (
-		<DetailPage title={creditNote.number} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Credit note"
-				title={amount}
-				kind="money"
-				status={
-					<StatusBadge tone={CREDIT_NOTE_STATUS_TONES[creditNote.status]}>
-						{CREDIT_NOTE_STATUS_LABELS[creditNote.status]}
-					</StatusBadge>
-				}
-				meta={[
-					<DetailStamp key="number">
-						<span translate="no">{creditNote.number}</span>
-					</DetailStamp>,
-					<DetailStamp key="outcome">
-						{CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome]}
-					</DetailStamp>,
-				]}
-				createdAt={creditNote.createdAt}
-				updatedAt={creditNote.updatedAt}
-				testClock={testClock}
-				id={creditNote.id}
-				idSubject="credit note ID"
-				actions={
-					<DetailActions
-						menuLabel="More credit note actions"
-						secondary={[
+		<DetailPage
+			title={creditNote.number}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Credit note"
+					title={amount}
+					kind="money"
+					status={
+						<StatusBadge tone={CREDIT_NOTE_STATUS_TONES[creditNote.status]}>
+							{CREDIT_NOTE_STATUS_LABELS[creditNote.status]}
+						</StatusBadge>
+					}
+					meta={[
+						<DetailStamp key="number">
+							<span translate="no">{creditNote.number}</span>
+						</DetailStamp>,
+						<DetailStamp key="outcome">
+							{CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome]}
+						</DetailStamp>,
+					]}
+					createdAt={creditNote.createdAt}
+					updatedAt={creditNote.updatedAt}
+					testClock={testClock}
+					id={creditNote.id}
+					idSubject="credit note ID"
+					actions={
+						<DetailActions
+							menuLabel="More credit note actions"
+							secondary={[
+								{
+									id: "download_pdf",
+									label: "Download PDF",
+									icon: (
+										<Download aria-hidden="true" data-icon="inline-start" />
+									),
+									pending: pdf.isPending,
+									onSelect: () => downloadPdf(),
+								},
+							]}
+							menu={menu}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
 							{
-								id: "download_pdf",
-								label: "Download PDF",
-								icon: <Download aria-hidden="true" data-icon="inline-start" />,
-								pending: pdf.isPending,
-								onSelect: () => downloadPdf(),
+								label: "Invoice",
+								mono: true,
+								value: (
+									<RecordLink
+										link={{
+											to: "/invoices/$id",
+											params: { id: creditNote.invoiceId },
+										}}
+										id={creditNote.invoiceId}
+										label={creditNote.invoiceNumber}
+									/>
+								),
+							},
+							{
+								label: "Customer",
+								mono: creditNote.customerName === null,
+								value: (
+									<RecordLink
+										link={{
+											to: "/customers/$id",
+											params: { id: creditNote.customerId },
+										}}
+										id={creditNote.customerId}
+										label={creditNote.customerName}
+									/>
+								),
+							},
+							{
+								label: "Credited to",
+								value: CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome],
+							},
+							{
+								label: "Reason",
+								value: CREDIT_NOTE_REASON_LABELS[creditNote.reason],
+							},
+							{
+								label: "VAT",
+								value: formatMoney(creditNote.tax, creditNote.currency),
+							},
+							{
+								label: "Refund",
+								hideWhenNull: true,
+								value:
+									refund === null ? (
+										creditNote.refundId
+									) : (
+										<span className="domain-field__inline">
+											<span translate="no" title={refund.id}>
+												{refund.id}
+											</span>
+											<StatusBadge
+												tone={toneOf(REFUND_STATUS_TONES, refund.status)}
+											>
+												{sentenceCase(refund.status)}
+											</StatusBadge>
+										</span>
+									),
+								mono: refund === null,
+							},
+							{
+								label: "Payment intent",
+								hideWhenNull: true,
+								value:
+									refund === null ? null : (
+										<RecordLink
+											link={{
+												to: "/payment-intents/$id",
+												params: { id: refund.paymentIntentId },
+											}}
+											id={refund.paymentIntentId}
+										/>
+									),
+							},
+							{
+								label: "Refund transaction",
+								hideWhenNull: true,
+								value:
+									refund === null || refund.transactionId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/transactions/$id",
+												params: { id: refund.transactionId },
+											}}
+											id={refund.transactionId}
+										/>
+									),
+							},
+							{
+								label: "Voided",
+								value: timeValue(creditNote.voidedAt),
+								hideWhenNull: true,
+							},
+							{
+								label: "Memo",
+								value: creditNote.memo,
+								hideWhenNull: true,
 							},
 						]}
-						menu={menu}
 					/>
-				}
-			/>
 
-			<KeyFacts
-				facts={[
-					{
-						label: "Invoice",
-						mono: true,
-						value: (
-							<RecordLink
-								link={{
-									to: "/invoices/$id",
-									params: { id: creditNote.invoiceId },
-								}}
-								id={creditNote.invoiceId}
-								label={creditNote.invoiceNumber}
-							/>
-						),
-					},
-					{
-						label: "Customer",
-						mono: creditNote.customerName === null,
-						value: (
-							<RecordLink
-								link={{
-									to: "/customers/$id",
-									params: { id: creditNote.customerId },
-								}}
-								id={creditNote.customerId}
-								label={creditNote.customerName}
-							/>
-						),
-					},
-					{
-						label: "Credited to",
-						value: CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome],
-					},
-					{
-						label: "Reason",
-						value: CREDIT_NOTE_REASON_LABELS[creditNote.reason],
-					},
-					{
-						label: "VAT",
-						value: formatMoney(creditNote.tax, creditNote.currency),
-					},
-					{
-						label: "Refund",
-						hideWhenNull: true,
-						value:
-							refund === null ? (
-								creditNote.refundId
-							) : (
-								<span className="domain-field__inline">
-									<span translate="no" title={refund.id}>
-										{refund.id}
-									</span>
-									<StatusBadge
-										tone={toneOf(REFUND_STATUS_TONES, refund.status)}
-									>
-										{sentenceCase(refund.status)}
-									</StatusBadge>
-								</span>
-							),
-						mono: refund === null,
-					},
-					{
-						label: "Payment intent",
-						hideWhenNull: true,
-						value:
-							refund === null ? null : (
-								<RecordLink
-									link={{
-										to: "/payment-intents/$id",
-										params: { id: refund.paymentIntentId },
-									}}
-									id={refund.paymentIntentId}
-								/>
-							),
-					},
-					{
-						label: "Refund transaction",
-						hideWhenNull: true,
-						value:
-							refund === null || refund.transactionId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/transactions/$id",
-										params: { id: refund.transactionId },
-									}}
-									id={refund.transactionId}
-								/>
-							),
-					},
-					{
-						label: "Voided",
-						value: timeValue(creditNote.voidedAt),
-						hideWhenNull: true,
-					},
-					{
-						label: "Memo",
-						value: creditNote.memo,
-						hideWhenNull: true,
-					},
-				]}
-			/>
+					<MetadataCard metadata={creditNote.metadata} />
+				</>
+			}
+			main={
+				<>
+					<RelatedRecords
+						title="Lines"
+						columns={LINE_COLUMNS}
+						rows={lineRows}
+						empty="No lines."
+					/>
 
-			<RelatedRecords
-				title="Lines"
-				columns={LINE_COLUMNS}
-				rows={lineRows}
-				empty="No lines."
-			/>
+					<RelatedPagedTable
+						relation="credit-notes.events"
+						parentId={creditNote.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
 
-			<RelatedPagedTable
-				relation="credit-notes.events"
-				parentId={creditNote.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
+					<RawDataCard table={TABLE} id={creditNote.id} record={raw} />
 
-			<MetadataCard metadata={creditNote.metadata} />
-
-			<RawDataCard table={TABLE} id={creditNote.id} record={raw} />
-
-			{canVoidCreditNote(creditNote, undefined) ? (
-				<CreditNoteVoidDialog
-					note={creditNote}
-					open={voiding}
-					onOpenChange={setVoiding}
-				/>
-			) : null}
-		</DetailPage>
+					{canVoidCreditNote(creditNote, undefined) ? (
+						<CreditNoteVoidDialog
+							note={creditNote}
+							open={voiding}
+							onOpenChange={setVoiding}
+						/>
+					) : null}
+				</>
+			}
+		/>
 	);
 };

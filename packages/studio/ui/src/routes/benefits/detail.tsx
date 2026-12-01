@@ -26,7 +26,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
 import { withIdColumn, withSortKeys } from "../../components/related-columns";
@@ -84,13 +84,17 @@ const HELD_WHILE_ACTIVE = "customers still hold this benefit";
 
 const HELD_WHILE_INACTIVE = "customers still hold this benefit";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "table", title: "Products", rows: 2 },
-	{ kind: "table", title: "Grants", rows: 3 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 6 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Products", rows: 2 },
+		{ kind: "table", title: "Grants", rows: 3 },
+		{ kind: "table", title: "Events", rows: 3 },
+	],
+};
 
 const databaseSearch = (id: string): TableSearch => ({
 	...initialTableSearch("public"),
@@ -575,122 +579,135 @@ export const BenefitDetailPage = (): ReactElement => {
 	const yet = current.state === "deleted" ? "" : " yet";
 
 	return (
-		<DetailPage title={current.name} section={SECTION}>
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				title={current.name}
-				recordType="Benefit"
-				status={
-					<>
-						<BenefitStateBadge state={current.state} />
-						<BenefitTypeBadge type={current.type} />
-					</>
-				}
-				meta={[
-					<DetailStamp key="slug" title="Slug">
-						<span className="domain-cell--mono" translate="no">
-							{current.slug}
-						</span>
-					</DetailStamp>,
-				]}
-				createdAt={current.createdAt}
-				updatedAt={current.updatedAt}
-				id={current.id}
-				idSubject="benefit ID"
-				actions={
-					<DetailActions
-						menuLabel="More benefit actions"
-						secondary={secondary}
-						menu={menu}
-					/>
-				}
-			/>
-
-			<KeyFacts
-				facts={[
-					{ label: "Type", value: benefitTypeLabel(current.type) },
-					{ label: "Slug", value: current.slug, mono: true },
-					{
-						label: "Active grants",
-						value: COUNT.format(grantCounts.GRANTED),
-					},
-					{ label: "Description", value: current.description },
-				]}
-			>
-				<h3 className="domain-card__subtitle">Properties</h3>
-				<BenefitPropertiesList
-					type={current.type}
-					properties={current.properties}
+		<DetailPage
+			title={current.name}
+			section={SECTION}
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					title={current.name}
+					recordType="Benefit"
+					status={
+						<>
+							<BenefitStateBadge state={current.state} />
+							<BenefitTypeBadge type={current.type} />
+						</>
+					}
+					meta={[
+						<DetailStamp key="slug" title="Slug">
+							<span className="domain-cell--mono" translate="no">
+								{current.slug}
+							</span>
+						</DetailStamp>,
+					]}
+					createdAt={current.createdAt}
+					updatedAt={current.updatedAt}
+					id={current.id}
+					idSubject="benefit ID"
+					actions={
+						<DetailActions
+							menuLabel="More benefit actions"
+							secondary={secondary}
+							menu={menu}
+						/>
+					}
 				/>
-			</KeyFacts>
-
-			<RelatedPagedTable
-				relation="benefits.products"
-				parentId={current.id}
-				title="Products"
-				noun="products"
-				empty={`No products${yet}.`}
-				columns={productColumns}
-			/>
-
-			<RelatedPagedTable
-				relation="benefits.grants"
-				parentId={current.id}
-				title="Grants"
-				noun="grants"
-				empty={`No grants${yet}.`}
-				filterLabels={GRANT_FILTER_LABELS}
-				columns={GRANT_COLUMNS}
-			/>
-
-			{current.type === "FILE_DOWNLOADS" ? (
-				<RelatedPagedTable
-					relation="benefits.files"
-					parentId={current.id}
-					title="Files"
-					noun="files"
-					empty={`No files uploaded${yet}.`}
-					columns={FILE_COLUMNS}
-				/>
-			) : null}
-
-			<RelatedPagedTable
-				relation="benefits.events"
-				parentId={current.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
-
-			<MetadataCard metadata={current.metadata} />
-
-			<RawDataCard table={TABLE} id={current.id} record={current} />
-
-			{live ? (
+			}
+			aside={
 				<>
-					<BenefitEditSheet
-						benefit={current}
-						open={editing}
-						onOpenChange={setEditing}
-					/>
-					<BenefitAttachProductSheet
-						benefit={current}
-						attached={products.map((product) => product.id)}
-						open={attaching}
-						onOpenChange={setAttaching}
-					/>
-					<BenefitDeleteDialog
-						benefit={current}
-						open={removing}
-						onOpenChange={setRemoving}
-						onDeleted={() => {
-							setDeleted(true);
-							void navigate({ to: "/benefits", search: initialBenefitsSearch });
-						}}
-					/>
+					<KeyFacts
+						facts={[
+							{ label: "Type", value: benefitTypeLabel(current.type) },
+							{ label: "Slug", value: current.slug, mono: true },
+							{
+								label: "Active grants",
+								value: COUNT.format(grantCounts.GRANTED),
+							},
+							{ label: "Description", value: current.description },
+						]}
+					>
+						<h3 className="domain-card__subtitle">Properties</h3>
+						<BenefitPropertiesList
+							type={current.type}
+							properties={current.properties}
+						/>
+					</KeyFacts>
+
+					<MetadataCard metadata={current.metadata} />
 				</>
-			) : null}
-		</DetailPage>
+			}
+			main={
+				<>
+					<RelatedPagedTable
+						relation="benefits.products"
+						parentId={current.id}
+						title="Products"
+						noun="products"
+						empty={`No products${yet}.`}
+						columns={productColumns}
+					/>
+
+					<RelatedPagedTable
+						relation="benefits.grants"
+						parentId={current.id}
+						title="Grants"
+						noun="grants"
+						empty={`No grants${yet}.`}
+						filterLabels={GRANT_FILTER_LABELS}
+						columns={GRANT_COLUMNS}
+					/>
+
+					{current.type === "FILE_DOWNLOADS" ? (
+						<RelatedPagedTable
+							relation="benefits.files"
+							parentId={current.id}
+							title="Files"
+							noun="files"
+							empty={`No files uploaded${yet}.`}
+							columns={FILE_COLUMNS}
+						/>
+					) : null}
+
+					<RelatedPagedTable
+						relation="benefits.events"
+						parentId={current.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
+
+					<RawDataCard table={TABLE} id={current.id} record={current} />
+
+					{live ? (
+						<>
+							<BenefitEditSheet
+								benefit={current}
+								open={editing}
+								onOpenChange={setEditing}
+							/>
+							<BenefitAttachProductSheet
+								benefit={current}
+								attached={products.map((product) => product.id)}
+								open={attaching}
+								onOpenChange={setAttaching}
+							/>
+							<BenefitDeleteDialog
+								benefit={current}
+								open={removing}
+								onOpenChange={setRemoving}
+								onDeleted={() => {
+									setDeleted(true);
+									void navigate({
+										to: "/benefits",
+										search: initialBenefitsSearch,
+									});
+								}}
+							/>
+						</>
+					) : null}
+				</>
+			}
+		/>
 	);
 };
