@@ -29,6 +29,7 @@ const document = (version: string): OpenApiDocument => ({
 	servers: [{ url: "http://127.0.0.1:3000/api/senly" }],
 	tags: [],
 	paths: {},
+	webhooks: {},
 	components: { schemas: {} },
 });
 
