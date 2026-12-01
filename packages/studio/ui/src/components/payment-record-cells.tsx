@@ -1,11 +1,9 @@
-import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 
 import type {
 	PaymentIntentCallback,
 	PayoutCallback,
 } from "../../../src/lanes/domain/contract";
-import { initialCallbacksSearch } from "../routes/callbacks/search";
 import { EmptyCell } from "./cells";
 import { StatusBadge } from "./status-badge";
 
@@ -44,24 +42,14 @@ export const PAYOUT_CALLBACK_LABELS: Record<PayoutCallback, string> = {
 
 export const IntentCallbackCell = ({
 	state,
-	paymentIntentId,
 	processing,
 }: {
 	state: PaymentIntentCallback;
-	paymentIntentId: string;
 	processing: boolean;
 }): ReactElement => {
 	if (state === "received") {
 		return (
-			<Link
-				to="/callbacks"
-				search={{ ...initialCallbacksSearch, paymentIntent: paymentIntentId }}
-				className="domain-row-link"
-			>
-				<StatusBadge tone="positive">
-					{INTENT_CALLBACK_LABELS[state]}
-				</StatusBadge>
-			</Link>
+			<StatusBadge tone="positive">{INTENT_CALLBACK_LABELS[state]}</StatusBadge>
 		);
 	}
 	if (state === "waiting") {

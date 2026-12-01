@@ -49,7 +49,6 @@ import {
 	encodeX402PaymentListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
-	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
@@ -88,8 +87,6 @@ import {
 	productListSchema,
 	productSummarySchema,
 	correlationSearchSchema,
-	providerCallbackDetailSchema,
-	providerCallbackListSchema,
 	providersReportSchema,
 	receiptDetailSchema,
 	refundDetailSchema,
@@ -219,9 +216,6 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 	CorrelationSearch,
-	ProviderCallbackDetail,
-	ProviderCallbackList,
-	ProviderCallbackListQueryInput,
 	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
@@ -369,14 +363,6 @@ export type DomainClient = {
 		input: RefundAttachTransactionInput,
 		signal?: AbortSignal,
 	): Promise<RefundDetail>;
-	listProviderCallbacks(
-		query: ProviderCallbackListQueryInput,
-		signal?: AbortSignal,
-	): Promise<ProviderCallbackList>;
-	getProviderCallback(
-		id: string,
-		signal?: AbortSignal,
-	): Promise<ProviderCallbackDetail>;
 	searchCorrelation(
 		term: string,
 		signal?: AbortSignal,
@@ -1022,20 +1008,6 @@ export const createDomainClient = (
 				refundDetailSchema,
 				signal,
 				{ method: "POST", body: input },
-			),
-		listProviderCallbacks: (query, signal) => {
-			const encoded = encodeProviderCallbackListQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/callbacks${encoded === "" ? "" : `?${encoded}`}`,
-				providerCallbackListSchema,
-				signal,
-			);
-		},
-		getProviderCallback: (id, signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/callbacks/${encodeURIComponent(id)}`,
-				providerCallbackDetailSchema,
-				signal,
 			),
 		searchCorrelation: (term, signal) =>
 			request(

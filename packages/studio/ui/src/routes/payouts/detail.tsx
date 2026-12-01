@@ -5,6 +5,10 @@ import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../../components/callback-columns";
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
@@ -34,6 +38,11 @@ import {
 import { PaymentErrorFields } from "../../components/payment-error";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
+import {
+	CALLBACK_OUTCOME_LABELS,
+	CALLBACK_OUTCOME_TONES,
+	callbackKindLabel,
+} from "../../lib/callback-labels";
 import { callbackActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -41,15 +50,6 @@ import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import { usePayout } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
-import {
-	CALLBACK_FILTER_LABELS,
-	CALLBACK_TABLE_COLUMNS,
-} from "../callbacks/related-columns";
-import {
-	CALLBACK_OUTCOME_LABELS,
-	CALLBACK_OUTCOME_TONES,
-	callbackKindLabel,
-} from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import {
 	cancelDisabledReason,

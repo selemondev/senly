@@ -4,11 +4,6 @@ import type {
 	PaymentIntentDetail,
 	ProviderCallbackSummary,
 } from "../../src/lanes/domain/contract";
-import { callbackCurl } from "../src/routes/callbacks/curl";
-import {
-	callbackHandling,
-	callbackOutcomeCodeSentence,
-} from "../src/routes/callbacks/handling";
 import {
 	attemptStatusTone,
 	blockTimeDeltaText,
@@ -125,78 +120,6 @@ describe("attempt timeline helpers", () => {
 		expect(attemptStatusTone("FAILED")).toBe("negative");
 		expect(attemptStatusTone("PROCESSING")).toBe("info");
 		expect(attemptStatusTone("REQUIRES_ACTION")).toBe("warning");
-	});
-});
-
-describe("callbackHandling", () => {
-	const base = {
-		kind: "stk",
-		outcomeCode: null,
-		httpStatus: 200,
-		durationMs: 4,
-	};
-
-	it("says nothing changed and why for an unmatched callback", () => {
-		expect(
-			callbackHandling({
-				...base,
-				outcome: "unmatched",
-				outcomeCode: "unknown_request",
-			}),
-		).toEqual({
-			headline: "Senly found no record for this callback and made no changes.",
-			reason: "No payment intent matches this provider request reference.",
-			nothingChanged: true,
-		});
-	});
-
-	it("keeps an unknown code visible as a reason code", () => {
-		expect(
-			callbackHandling({ ...base, outcome: "refused", outcomeCode: "C2B00012" })
-				.reason,
-		).toBe("Reason code: C2B00012.");
-	});
-
-	it("describes a processed callback without a reason", () => {
-		expect(callbackHandling({ ...base, outcome: "processed" })).toEqual({
-			headline: "Senly processed the callback.",
-			reason: null,
-			nothingChanged: false,
-		});
-	});
-
-	it("reads an interim result type", () => {
-		expect(callbackOutcomeCodeSentence("result_type_1")).toBe(
-			"The provider sent result type 1, which is not the final result.",
-		);
-	});
-});
-
-describe("callbackCurl", () => {
-	it("posts the stored body and headers to the route under $SENLY_URL", () => {
-		expect(
-			callbackCurl({
-				route: "payment_intents/callback",
-				headers: {
-					"content-type": "application/json",
-					host: "localhost:3000",
-					"content-length": "12",
-				},
-				body: { Body: { note: "it's" } },
-			}),
-		).toBe(
-			[
-				`curl -X POST "$SENLY_URL/payment_intents/callback"`,
-				`  -H 'content-type: application/json'`,
-				`  --data-raw '{"Body":{"note":"it'\\''s"}}'`,
-			].join(" \\\n"),
-		);
-	});
-
-	it("sends no data for a callback without a body", () => {
-		expect(
-			callbackCurl({ route: "/daraja/b2c", headers: {}, body: null }),
-		).toBe(`curl -X POST "$SENLY_URL/daraja/b2c"`);
 	});
 });
 
