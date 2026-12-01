@@ -10,6 +10,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
+import { MAX_CHECKOUT_SESSION_LINE_ITEMS } from "./checkout-session.schema";
 import { publishedCurrencySchema } from "./published-currency";
 import {
 	PUBLISHED_PROVIDER,
@@ -222,7 +223,10 @@ export const agentQuoteCreateRequestSchema = z.object({
 	authorization_policy_id: AgentAuthorizationPolicyIdSchema,
 	currency: publishedCurrencySchema.optional(),
 	provider: ProviderSchema.default(PUBLISHED_PROVIDER),
-	line_items: z.array(agentLineItemRequestSchema).min(1),
+	line_items: z
+		.array(agentLineItemRequestSchema)
+		.min(1)
+		.max(MAX_CHECKOUT_SESSION_LINE_ITEMS),
 	expires_in_minutes: PositiveIntegerSchema.max(1440).default(30).optional(),
 	metadata: MetadataSchema.optional(),
 });

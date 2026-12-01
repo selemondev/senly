@@ -17,8 +17,8 @@ import {
 	productNotActiveError,
 } from "@/core/prices/availability";
 import {
-	findPriceAmountIn,
-	priceAmountIn,
+	findPriceAmountsIn,
+	type ResolvedPriceAmount,
 } from "@/core/prices/currency-options";
 import { productTaxPercent } from "@/core/utils/basis-points";
 
@@ -39,14 +39,44 @@ export const buildAgentQuoteSnapshot = async (
 	const pricingLines: InvoicePricingLine[] = [];
 	const cadences = new Set<string>();
 	const recurringPriceIds = new Set<string>();
-	const { findOne } = getAdapterOperations(context.adapter);
-	let quoteCurrency: Currency | null = currency ?? null;
+	const { findMany } = getAdapterOperations(context.adapter);
+	const priceIds = [
+		...new Set(lineItems.map((lineItem) => stripPrefix(lineItem.price_id))),
+	];
+	const priceRows =
+		priceIds.length > 0
+			? await findMany(
+					"prices",
+					[{ field: "id", value: priceIds, operator: "in" }],
+					{ limit: priceIds.length },
+				)
+			: [];
+	const pricesById = new Map(priceRows.map((row) => [row.id, row]));
+	const productIds = [...new Set(priceRows.map((row) => row.product_id))];
+	const productRows =
+		productIds.length > 0
+			? await findMany(
+					"products",
+					[
+						{ field: "id", value: productIds, operator: "in" },
+						{ field: "deleted", value: false },
+					],
+					{ limit: productIds.length },
+				)
+			: [];
+	const productsById = new Map(productRows.map((row) => [row.id, row]));
+	const firstLine = lineItems[0];
+	const quoteCurrency =
+		currency ??
+		(firstLine
+			? pricesById.get(stripPrefix(firstLine.price_id))?.currency
+			: undefined);
+	const resolvedAmounts = quoteCurrency
+		? await findPriceAmountsIn(context.adapter, priceRows, quoteCurrency)
+		: new Map<string, ResolvedPriceAmount | null>();
 
 	for (const lineItem of lineItems) {
-		const price = await context.internalAdapter.findPriceById(
-			lineItem.price_id,
-			{ includeArchived: true },
-		);
+		const price = pricesById.get(stripPrefix(lineItem.price_id));
 		if (!price) {
 			throw new ApiError(
 				`Price ${lineItem.price_id} not found`,
@@ -62,19 +92,17 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
-		const product = await findOne("products", [
-			{ field: "id", value: stripPrefix(price.product_id) },
-			{ field: "deleted", value: false },
-		]);
+		const productId = addPrefix("products", price.product_id);
+		const product = productsById.get(price.product_id);
 		if (!product) {
 			throw new ApiError(
-				`Product ${price.product_id} not found`,
+				`Product ${productId} not found`,
 				"PRODUCT_NOT_FOUND",
 				404,
 			);
 		}
 		if (product.active !== true) {
-			throw productNotActiveError(price.product_id);
+			throw productNotActiveError(productId);
 		}
 
 		if (
@@ -90,29 +118,7 @@ export const buildAgentQuoteSnapshot = async (
 		}
 
 		const resolvedCurrency = quoteCurrency ?? price.currency;
-		quoteCurrency = resolvedCurrency;
-		const currencyOptions = price.currency_options
-			? Object.entries(price.currency_options).map(([code, opt]) => ({
-					currency: code,
-					unit_amount: opt?.unit_amount ?? null,
-					billing_threshold_amount_gte:
-						opt?.billing_thresholds?.amount_gte ?? null,
-				}))
-			: undefined;
-		const resolvedAmount =
-			price.currency === resolvedCurrency || currencyOptions !== undefined
-				? priceAmountIn(
-						{
-							model: price.model ?? "STANDARD",
-							currency: price.currency,
-							unit_amount: price.unit_amount,
-							billing_threshold_amount_gte:
-								price.billing_thresholds?.amount_gte ?? null,
-							currency_options: currencyOptions,
-						},
-						resolvedCurrency,
-					)
-				: await findPriceAmountIn(context.adapter, price.id, resolvedCurrency);
+		const resolvedAmount = resolvedAmounts.get(price.id) ?? null;
 		if (!resolvedAmount) {
 			throw new ApiError(
 				`Price ${lineItem.price_id} has no amount configured for currency ${resolvedCurrency}`,
@@ -131,7 +137,7 @@ export const buildAgentQuoteSnapshot = async (
 
 		if (!product.type) {
 			throw new ApiError(
-				`Product ${price.product_id} is missing a type`,
+				`Product ${productId} is missing a type`,
 				"PRODUCT_TYPE_REQUIRED",
 				400,
 			);

@@ -38,7 +38,10 @@ import {
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import { priceAvailability } from "@/core/prices/availability";
-import { findPriceAmountIn } from "@/core/prices/currency-options";
+import {
+	findPriceAmountsIn,
+	type ResolvedPriceAmount,
+} from "@/core/prices/currency-options";
 import type {
 	SubscriptionCreateRequest,
 	SubscriptionListResponse,
@@ -82,7 +85,6 @@ export const createSubscriptionsMethods = (
 		adjustPendingProration,
 		applyItemsProration,
 		billingThresholds,
-		count,
 		create,
 		createSubscriptionPeriodInvoice,
 		cursorPage,
@@ -99,6 +101,7 @@ export const createSubscriptionsMethods = (
 		lockModifiableSubscription,
 		lockSubscription,
 		netPaidOnInvoice,
+		pricesById,
 		prorateSubscriptionItems,
 		prorationCreditOnInvoice,
 		refuseIncompleteTierSets,
@@ -124,17 +127,28 @@ export const createSubscriptionsMethods = (
 					subscription.items.map((item) => stripPrefix(item.price_id)),
 				);
 
+				const requestedPrices = await pricesById(
+					subscription.items.map((item) => item.price_id),
+				);
+				const amountCurrency =
+					subscription.currency ??
+					requestedPrices.get(stripPrefix(subscription.items[0]!.price_id))
+						?.currency;
+				const amounts = amountCurrency
+					? await findPriceAmountsIn(
+							adapter,
+							[...requestedPrices.values()],
+							amountCurrency,
+						)
+					: new Map<string, ResolvedPriceAmount | null>();
 				const priceMap = new Map<string, DbPrice>();
-				const productMap = new Map<string, DbProduct>();
 				let billingInterval: string | null = null;
 				let billingIntervalCount: number | null = null;
 				let subscriptionCurrency: Currency | null =
 					subscription.currency ?? null;
 
 				for (const item of subscription.items) {
-					const price = await findOne("prices", [
-						{ field: "id", value: item.price_id },
-					]);
+					const price = requestedPrices.get(stripPrefix(item.price_id));
 
 					if (!price) {
 						throw new Error(`Price ${item.price_id} not found`);
@@ -178,11 +192,7 @@ export const createSubscriptionsMethods = (
 
 					const resolvedCurrency = subscriptionCurrency ?? price.currency;
 					subscriptionCurrency = resolvedCurrency;
-					const resolved = await findPriceAmountIn(
-						adapter,
-						price.id,
-						resolvedCurrency,
-					);
+					const resolved = amounts.get(price.id);
 					if (!resolved) {
 						throw new ApiError(
 							`Price '${item.price_id}' has no amount configured for currency ${resolvedCurrency}`,
@@ -193,17 +203,23 @@ export const createSubscriptionsMethods = (
 					}
 
 					priceMap.set(item.price_id, price);
-
-					if (!productMap.has(price.product_id)) {
-						const product = await findOne("products", [
-							{ field: "id", value: price.product_id },
-							{ field: "deleted", value: false },
-						]);
-						if (product) {
-							productMap.set(price.product_id, product);
-						}
-					}
 				}
+
+				const productIds = [
+					...new Set([...priceMap.values()].map((price) => price.product_id)),
+				];
+				const productMap = new Map<string, DbProduct>(
+					(
+						await findMany(
+							"products",
+							[
+								{ field: "id", value: productIds, operator: "in" },
+								{ field: "deleted", value: false },
+							],
+							{ limit: productIds.length },
+						)
+					).map((product) => [product.id, product]),
+				);
 
 				assertCollectionMethodAvailable(
 					subscription.collection_method,
@@ -709,11 +725,17 @@ export const createSubscriptionsMethods = (
 					let billingInterval: string | null = null;
 					let billingIntervalCount: number | null = null;
 					const priceMap = new Map<string, DbPrice>();
+					const requestedPrices = await pricesById(
+						data.items.map((item) => item.price_id),
+					);
+					const amounts = await findPriceAmountsIn(
+						adapter,
+						[...requestedPrices.values()],
+						current.currency,
+					);
 
 					for (const item of data.items) {
-						const price = await findOne("prices", [
-							{ field: "id", value: item.price_id },
-						]);
+						const price = requestedPrices.get(stripPrefix(item.price_id));
 
 						if (!price) {
 							throw new Error(`Price ${item.price_id} not found`);
@@ -757,11 +779,7 @@ export const createSubscriptionsMethods = (
 							);
 						}
 
-						const resolved = await findPriceAmountIn(
-							adapter,
-							price.id,
-							current.currency,
-						);
+						const resolved = amounts.get(price.id);
 						if (!resolved) {
 							throw new ApiError(
 								`Price '${item.price_id}' has no amount configured for currency ${current.currency}`,
@@ -822,14 +840,36 @@ export const createSubscriptionsMethods = (
 						await endOrRemoveSubscriptionItem(item, endedAt);
 					}
 
+					const keptIds = kept.flatMap((existing) =>
+						existing ? [existing.id] : [],
+					);
+					const assignedSeats = new Map<string, number>();
+					const seats = keptIds.length
+						? await findMany(
+								"subscription_seats",
+								[
+									{
+										field: "subscription_item_id",
+										value: keptIds,
+										operator: "in",
+									},
+									{ field: "status", value: SeatStatus.ASSIGNED },
+								],
+								{ select: ["subscription_item_id"] },
+							)
+						: [];
+					for (const seat of seats) {
+						assignedSeats.set(
+							seat.subscription_item_id,
+							(assignedSeats.get(seat.subscription_item_id) ?? 0) + 1,
+						);
+					}
+
 					const replacedItems: DbSubscriptionItem[] = [];
 					for (const [index, item] of data.items.entries()) {
 						const existing = kept[index];
 						if (existing) {
-							const assigned = await count("subscription_seats", [
-								{ field: "subscription_item_id", value: existing.id },
-								{ field: "status", value: SeatStatus.ASSIGNED },
-							]);
+							const assigned = assignedSeats.get(existing.id) ?? 0;
 							if (assigned > item.quantity) {
 								throw new ApiError(
 									`Quantity ${item.quantity} is below the ${assigned} seats assigned to this subscription item`,
