@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { subscriptionStatusSchema } from "../../../../src/lanes/domain/contract";
@@ -11,23 +11,27 @@ import { EmptyCell, LinkedRecordCell, TextCell } from "../../components/cells";
 import { useCustomerLabel } from "../../components/customer-cell";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
+import { ListSearch } from "../../components/data-table/list-search";
 import {
 	orderParam,
 	SORT_ORDER_DEFAULT,
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
+import type { DetailMenuItem } from "../../components/detail-actions";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { shortId } from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -36,7 +40,9 @@ import {
 	useListTotal,
 	useSubscriptionList,
 } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -44,7 +50,8 @@ import { DomainErrorPanel } from "../customers/errors";
 import { INVOICE_STATUSES } from "../invoices/detail";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { cancelsAtPeriodEnd } from "./actions";
+import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
+import type { SubscriptionAction } from "./actions";
 import { SubscriptionStatusBadge } from "./detail";
 import {
 	formatPlanAmount,
@@ -54,6 +61,26 @@ import {
 } from "./format";
 import { subscriptionQueryFromSearch } from "./search";
 import type { SubscriptionsSearch } from "./search";
+import {
+	SubscriptionCancelDialog,
+	SubscriptionKeepDialog,
+	SubscriptionPauseDialog,
+	SubscriptionResumeDialog,
+} from "./write";
+
+type RowDialog = {
+	row: SubscriptionListRow;
+	action: SubscriptionAction;
+	open: boolean;
+};
+
+const ROW_ACTION_LABELS: Partial<Record<SubscriptionAction, string>> = {
+	keep: "Keep subscription",
+	pause: "Pause subscription",
+	resume: "Resume subscription",
+	cancel: "Cancel subscription…",
+	cancel_now: "Cancel now…",
+};
 
 const route = getRouteApi("/subscriptions/");
 
@@ -242,13 +269,47 @@ export const SubscriptionsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<SubscriptionsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"subscriptions",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
+
+	const { handshake } = useConnection();
+	const box = useSearchTerm(search.q ?? "", (term) =>
+		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
+	const committed = (search.q ?? "").trim();
 
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
 		resource: "subscriptions",
+		search: { ref: searchInput, label: "Search subscriptions" },
 		hasRows: list.error === null && rows.length > 0,
 	});
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const [dialog, setDialog] = useState<RowDialog | null>(null);
+	const rowItems = (row: SubscriptionListRow): DetailMenuItem[] =>
+		subscriptionActionsFor(row.status, row.cancelAtPeriodEnd).flatMap(
+			(offer) => {
+				const label = ROW_ACTION_LABELS[offer.action];
+				return label === undefined
+					? []
+					: [
+							{
+								id: offer.action,
+								label,
+								destructive:
+									offer.action === "cancel" || offer.action === "cancel_now",
+								disabledReason: readOnly ?? offer.disabledReason,
+								onSelect: () =>
+									setDialog({ row, action: offer.action, open: true }),
+							},
+						];
+			},
+		);
 	const customerLabel = useCustomerLabel(search.customer);
 	const statusCounts = useFacetCounts(client, "subscriptions", "status");
 	const sort: SortState = {
@@ -256,6 +317,13 @@ export const SubscriptionsListPage = (): ReactElement => {
 		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
 	};
 	const filters: ListFilter[] = [];
+	if (committed !== "") {
+		filters.push({
+			kind: "term",
+			label: "ID, customer name, email or phone",
+			value: committed,
+		});
+	}
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
@@ -269,10 +337,25 @@ export const SubscriptionsListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("subscriptions", filters);
-	const total = useListTotal(client, "subscriptions", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "subscriptions", filtered === null),
+		filters.length,
+		[{ counts: statusCounts, selected: search.status }],
+	);
 	const clearFilters = (): void => {
+		box.clear();
 		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
+	const dialogProps =
+		dialog === null
+			? null
+			: {
+					subscription: dialog.row,
+					landing: rowsRef,
+					open: dialog.open,
+					onOpenChange: (open: boolean) =>
+						setDialog((current) => current && { ...current, open }),
+				};
 
 	return (
 		<div className="domain-list">
@@ -283,6 +366,14 @@ export const SubscriptionsListPage = (): ReactElement => {
 			</div>
 
 			<DataTableToolbar
+				search={
+					<ListSearch
+						box={box}
+						inputRef={searchInput}
+						placeholder="Search ID, customer name, email or phone"
+						label="Search subscriptions by ID, customer name, email or phone"
+					/>
+				}
 				filters={
 					<>
 						<FacetFilter
@@ -333,8 +424,8 @@ export const SubscriptionsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={SUBSCRIPTION_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -358,14 +449,14 @@ export const SubscriptionsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Subscriptions"
 						columns={SUBSCRIPTION_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(row) => ({
 							open: (
 								<Link
@@ -375,10 +466,12 @@ export const SubscriptionsListPage = (): ReactElement => {
 								/>
 							),
 							table: "subscriptions",
+							items: rowItems(row),
 						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<RefreshCw />}
 									title="No subscriptions yet"
 									body="Subscriptions appear here as soon as the app or the API creates them."
 								/>
@@ -405,6 +498,19 @@ export const SubscriptionsListPage = (): ReactElement => {
 					/>
 				</>
 			)}
+			{dialog === null || dialogProps === null ? null : dialog.action ===
+					"cancel" || dialog.action === "cancel_now" ? (
+				<SubscriptionCancelDialog
+					{...dialogProps}
+					immediateOnly={dialog.action === "cancel_now"}
+				/>
+			) : dialog.action === "keep" ? (
+				<SubscriptionKeepDialog {...dialogProps} />
+			) : dialog.action === "pause" ? (
+				<SubscriptionPauseDialog {...dialogProps} />
+			) : dialog.action === "resume" ? (
+				<SubscriptionResumeDialog {...dialogProps} />
+			) : null}
 		</div>
 	);
 };
