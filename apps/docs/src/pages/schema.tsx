@@ -1,7 +1,6 @@
 import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Band } from "@/components/landing/kit";
-import { ScrollbarWidth } from "@/components/landing/kit/scrollbar-width";
 import { buildSchemaMedia } from "@/components/schema/media/build-media";
 import { SchemaClosing } from "@/components/schema/sections/closing";
 import { SCHEMA_LEDE, SchemaHero } from "@/components/schema/sections/hero";
@@ -24,7 +23,6 @@ export default async function SchemaPage() {
 			<meta name="description" content={DESCRIPTION} />
 			<meta property="og:title" content={TITLE} />
 			<meta property="og:description" content={DESCRIPTION} />
-			<ScrollbarWidth />
 			<SchemaHero />
 			<Band tone="inverse" notch="both">
 				<FeatureSection
