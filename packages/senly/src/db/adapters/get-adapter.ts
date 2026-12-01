@@ -1,4 +1,5 @@
 import { SenlyError } from "@senly/errors";
+import { buildSchema } from "@senly/schema/engine";
 import { sql as drizzleSql } from "drizzle-orm";
 import type * as DrizzleMySql from "drizzle-orm/mysql2";
 import type * as DrizzleNodePostgres from "drizzle-orm/node-postgres";
@@ -6,7 +7,12 @@ import { type Kysely, sql as kyselySql } from "kysely";
 import type { Pool } from "pg";
 
 import type { MySqlPool, RuntimeClient } from "@/core/db/runtime";
-import { senlySchema } from "@/core/db/schema";
+import {
+	SENLY_TABLES_VERSION,
+	senlySchema,
+	senlyTables,
+} from "@/core/db/schema";
+import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import { importPeer } from "@/core/utils/optional-package";
@@ -66,6 +72,17 @@ export const openPoolReader = async (
 	return null;
 };
 
+const runtimeSchema = (options: SenlyOptions) => {
+	const plugins = pluginSchemasToSchemaPlugins(options.plugins ?? []);
+	return plugins.length === 0
+		? senlySchema
+		: buildSchema({
+				schemaVersion: SENLY_TABLES_VERSION,
+				tables: senlyTables,
+				plugins,
+			});
+};
+
 export const getAdapter = async (
 	options: SenlyOptions,
 ): Promise<OpenedDatabase> => {
@@ -100,7 +117,7 @@ export const getAdapter = async (
 		if ("connect" in db) {
 			const { createPostgresRuntime } = await import("@/core/db/runtime");
 			const runtime = await createPostgresRuntime(db as unknown as Pool, {
-				portableSchema: senlySchema,
+				portableSchema: runtimeSchema(opts),
 			});
 			reader = drizzleReader("postgres", runtime.client);
 			return drizzleAdapter(runtime)(opts);
@@ -109,7 +126,7 @@ export const getAdapter = async (
 		if ("getConnection" in db) {
 			const { createMySqlRuntime } = await import("@/core/db/runtime");
 			const runtime = await createMySqlRuntime(db as unknown as MySqlPool, {
-				portableSchema: senlySchema,
+				portableSchema: runtimeSchema(opts),
 			});
 			reader = drizzleReader("mysql", runtime.client);
 			return drizzleAdapter(runtime)(opts);
