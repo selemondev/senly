@@ -1,6 +1,13 @@
 import { SenlyError } from "@senly/errors";
+import { EventsEnum, WebHookTrigger } from "@senly/shared";
+import { SENLY_HEADERS, STANDARD_HEADERS } from "@senly/webhooks";
 import * as z from "zod";
 
+import {
+	webhookCappedListOf,
+	webhookEventDataSchemaFor,
+	webhookEventSchemaFor,
+} from "../../schemas";
 import type { PaymentContext } from "../../types/context";
 import type { SenlyOptions } from "../../types/init";
 import {
@@ -50,8 +57,25 @@ export type OpenApiDocument = {
 	servers: { url: string }[];
 	tags: OpenApiTag[];
 	paths: Record<string, unknown>;
+	webhooks: Record<string, OpenApiWebhook>;
 	components: { schemas: Record<string, unknown> };
 };
+
+interface OpenApiWebhookOperation {
+	operationId: string;
+	summary: string;
+	tags: string[];
+	parameters: OpenApiParameter[];
+	requestBody: {
+		required: true;
+		content: { "application/json": { schema: JsonRecord } };
+	};
+	responses: typeof WEBHOOK_RESPONSES;
+}
+
+export interface OpenApiWebhook {
+	post: OpenApiWebhookOperation;
+}
 
 export type BuildOpenApiDocumentInput<
 	Options extends SenlyOptions = SenlyOptions,
@@ -296,7 +320,7 @@ const patternDocs = z.object({ pattern: z.string() });
 
 type OpenApiParameter = {
 	name: string;
-	in: "path" | "query";
+	in: "path" | "query" | "header";
 	required: boolean;
 	schema: object;
 	description?: string;
@@ -524,7 +548,7 @@ const dropComputedDefaults = (node: unknown): unknown => {
 };
 
 const toJsonSchema = (
-	schema: z.ZodType,
+	schema: z.core.$ZodType,
 	io: "input" | "output",
 ): JsonRecord | null => {
 	const converted = z.toJSONSchema(schema, {
@@ -790,13 +814,287 @@ const buildResponses = (
 	return sorted;
 };
 
+const WEBHOOKS_TAG = "Webhooks";
+
+const WEBHOOK_HEADER_PARAMETERS: OpenApiParameter[] = [
+	{
+		name: STANDARD_HEADERS.ID,
+		in: "header",
+		required: true,
+		description:
+			"Delivery id (`whd_…`), the same in every attempt and replay of this delivery to this endpoint. The body's `id` is the same in every delivery of one event.",
+		schema: { type: "string" },
+	},
+	{
+		name: STANDARD_HEADERS.TIMESTAMP,
+		in: "header",
+		required: true,
+		description: "Unix time in seconds when Senly signed this attempt.",
+		schema: { type: "string", pattern: "^[0-9]+$" },
+	},
+	{
+		name: STANDARD_HEADERS.SIGNATURE,
+		in: "header",
+		required: true,
+		description:
+			"Space-separated `v1,<base64>` HMAC-SHA256 signatures of `<webhook-id>.<webhook-timestamp>.<raw body>`, one for each active signing secret.",
+		schema: { type: "string" },
+	},
+	{
+		name: SENLY_HEADERS.EVENT_TYPE,
+		in: "header",
+		required: false,
+		description: "The event type. Equal to `type` in the body.",
+		schema: { type: "string" },
+	},
+	{
+		name: SENLY_HEADERS.API_VERSION,
+		in: "header",
+		required: false,
+		description: "The API version that shaped this payload.",
+		schema: { type: "string" },
+	},
+	{
+		name: SENLY_HEADERS.TRIGGER,
+		in: "header",
+		required: false,
+		description:
+			"What started this attempt: the event itself, a manual resend, or a retry.",
+		schema: { type: "string", enum: Object.values(WebHookTrigger) },
+	},
+	{
+		name: SENLY_HEADERS.ATTEMPT,
+		in: "header",
+		required: false,
+		description: "The attempt number of this delivery.",
+		schema: { type: "string", pattern: "^[0-9]+$" },
+	},
+	{
+		name: SENLY_HEADERS.ENDPOINT_ID,
+		in: "header",
+		required: false,
+		description: "The webhook endpoint (`we_…`) that receives this delivery.",
+		schema: { type: "string" },
+	},
+];
+
+const WEBHOOK_RESPONSES = {
+	"2XX": {
+		description:
+			"Any 2XX status marks the delivery as succeeded. Other statuses and timeouts fail the attempt and Senly retries it; 410 disables the endpoint.",
+	},
+};
+
+const WEBHOOK_DATA_DESCRIPTION =
+	"The event's data. Absent when the endpoint receives thin events (`event_shape: thin`) and the event names an object in `object_type` and `object_id`.";
+
+const withoutDialect = (schema: JsonRecord | null): JsonRecord => {
+	if (!schema) {
+		return {};
+	}
+
+	const { $schema: _dialect, ...rest } = schema;
+	return rest;
+};
+
+const responseComponentRef = (field: z.core.$ZodType): string | null => {
+	const schemaName = getSchemaNameForValue(field);
+	if (!schemaName || REQUEST_SCHEMA_PATTERN.test(schemaName)) {
+		return null;
+	}
+
+	const fullName = toPascalCase(schemaName.replace(/Schema$/, ""));
+	for (const componentName of [fullName.replace(/Response$/, ""), fullName]) {
+		if (getSchemaNameForComponent(componentName) === schemaName) {
+			return `${COMPONENT_REF_PREFIX}${componentName}`;
+		}
+	}
+
+	return null;
+};
+
+const webhookComponentName = (type: string, key: string): string =>
+	`Webhook${toPascalCase(`${type}_${key}`.replace(/[^a-zA-Z0-9]/g, "_"))}`;
+
+const inlineWebhookSchema = (
+	schema: z.core.$ZodType,
+	componentName: string,
+	hoisted: JsonRecord,
+) => {
+	const converted = withoutDialect(toJsonSchema(schema, "output"));
+	const refs = new Set<string>();
+	collectRefs(converted, refs);
+	if ([...refs].every((ref) => ref.startsWith(COMPONENT_REF_PREFIX))) {
+		return converted;
+	}
+
+	Object.assign(hoisted, hoistDefs(componentName, converted));
+	return { $ref: `${COMPONENT_REF_PREFIX}${componentName}` };
+};
+
+const buildWebhookDataSchema = (
+	type: string,
+	dataSchema: z.ZodType | null,
+	hoisted: JsonRecord,
+) => {
+	if (!dataSchema) {
+		return { type: "object" };
+	}
+
+	const capped = webhookEventDataSchemaFor(dataSchema);
+	if (
+		!(dataSchema instanceof z.ZodObject) ||
+		!(capped instanceof z.ZodObject)
+	) {
+		return inlineWebhookSchema(
+			capped,
+			webhookComponentName(type, "data"),
+			hoisted,
+		);
+	}
+
+	const properties: JsonRecord = {};
+	const required: string[] = [];
+	for (const [key, field] of Object.entries(dataSchema.shape)) {
+		const ref = responseComponentRef(field);
+		const list = webhookCappedListOf(key, field);
+		if (ref && list) {
+			const flag = `has_more_${list}`;
+			properties[key] = {
+				allOf: [
+					{ $ref: ref },
+					{
+						type: "object",
+						properties: { [flag]: { type: "boolean" } },
+						required: [flag],
+					},
+				],
+			};
+		} else if (ref) {
+			properties[key] = { $ref: ref };
+		} else {
+			properties[key] = inlineWebhookSchema(
+				capped.shape[key],
+				webhookComponentName(type, key),
+				hoisted,
+			);
+		}
+
+		if (field._zod.optout !== "optional") {
+			required.push(key);
+		}
+	}
+
+	const catchall = dataSchema._zod.def.catchall;
+	return {
+		type: "object",
+		properties,
+		required,
+		additionalProperties:
+			catchall && !(catchall instanceof z.ZodNever)
+				? inlineWebhookSchema(
+						catchall,
+						webhookComponentName(type, "additional_properties"),
+						hoisted,
+					)
+				: false,
+	};
+};
+
+const buildWebhookEnvelopeSchema = (
+	type: string,
+	dataSchema: z.ZodType | null,
+	hoisted: JsonRecord,
+) => {
+	const envelope = withoutDialect(
+		toJsonSchema(
+			webhookEventSchemaFor(type, z.object({}), { thin: true }),
+			"output",
+		),
+	);
+	if (isRecord(envelope.properties)) {
+		envelope.properties.data = {
+			description: WEBHOOK_DATA_DESCRIPTION,
+			...buildWebhookDataSchema(type, dataSchema, hoisted),
+		};
+	}
+	return envelope;
+};
+
+const webhookOperationId = (type: string): string =>
+	`webhook_${type.replace(/[^a-zA-Z0-9]/g, "_")}`;
+
+const buildWebhooks = <Options extends SenlyOptions>(
+	version: ApiVersion,
+	ctx: PaymentContext<Options>,
+	operationIds: Record<string, string>,
+) => {
+	const coreEventData = readVersionedSchema(version, "eventDataResponseSchema");
+	const sources = new Map<string, z.ZodType | null>();
+	for (const type of Object.values(EventsEnum)) {
+		const dataSchema =
+			coreEventData instanceof z.ZodObject
+				? coreEventData.shape[type]
+				: undefined;
+		sources.set(type, dataSchema instanceof z.ZodType ? dataSchema : null);
+	}
+
+	for (const plugin of ctx.plugins) {
+		for (const event of Object.values(plugin.events ?? {})) {
+			if (event.webhook) {
+				sources.set(
+					event.name,
+					event.schema instanceof z.ZodType ? event.schema : null,
+				);
+			}
+		}
+	}
+
+	const webhooks: Record<string, OpenApiWebhook> = {};
+	const hoisted: JsonRecord = {};
+	for (const [type, dataSchema] of [...sources].sort(([left], [right]) =>
+		left.localeCompare(right),
+	)) {
+		const operationId = webhookOperationId(type);
+		const owner = operationIds[operationId];
+		if (owner) {
+			throw new SenlyError(
+				`Duplicate OpenAPI operationId "${operationId}": declared by both "${owner}" and the "${type}" webhook. operationIds must be unique.`,
+			);
+		}
+		operationIds[operationId] = `webhook ${type}`;
+
+		webhooks[type] = {
+			post: {
+				operationId,
+				summary: type,
+				tags: [WEBHOOKS_TAG],
+				parameters: structuredClone(WEBHOOK_HEADER_PARAMETERS),
+				requestBody: {
+					required: true,
+					content: {
+						[JSON_MEDIA_TYPE]: {
+							schema: buildWebhookEnvelopeSchema(type, dataSchema, hoisted),
+						},
+					},
+				},
+				responses: structuredClone(WEBHOOK_RESPONSES),
+			},
+		};
+	}
+
+	return { webhooks, hoisted };
+};
+
 const buildComponentSchemas = (
 	version: ApiVersion,
-	paths: Record<string, unknown>,
+	roots: unknown[],
 	requestComponents: Set<string>,
+	hoisted: JsonRecord,
 ): Record<string, unknown> => {
 	const seeds = new Set<string>();
-	collectRefs(paths, seeds);
+	collectRefs(roots, seeds);
+	collectRefs(hoisted, seeds);
 
 	const pending: string[] = [];
 	for (const ref of seeds) {
@@ -808,6 +1106,10 @@ const buildComponentSchemas = (
 
 	const resolved: Record<string, unknown> = {};
 	const visited = new Set<string>();
+	for (const [name, schema] of Object.entries(hoisted)) {
+		resolved[name] = schema;
+		visited.add(name);
+	}
 
 	while (pending.length > 0) {
 		const componentName = pending.shift();
@@ -854,6 +1156,7 @@ const buildComponentSchemas = (
 export const assertNoDanglingRefs = (document: OpenApiDocument) => {
 	const refs = new Set<string>();
 	collectRefs(document.paths, refs);
+	collectRefs(document.webhooks, refs);
 	collectRefs(document.components.schemas, refs);
 
 	const unsupported: string[] = [];
@@ -1059,6 +1362,9 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 		sortedPaths[template] = sortedItem;
 	}
 
+	const { webhooks, hoisted } = buildWebhooks(version, ctx, operationIds);
+	tagNames.add(WEBHOOKS_TAG);
+
 	const appName = ctx.options.appName || ctx.appName || "Senly";
 	const document: OpenApiDocument = {
 		openapi: "3.1.0",
@@ -1073,8 +1379,14 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 			.sort((left, right) => left.localeCompare(right))
 			.map((name) => ({ name })),
 		paths: sortedPaths,
+		webhooks,
 		components: {
-			schemas: buildComponentSchemas(version, sortedPaths, requestComponents),
+			schemas: buildComponentSchemas(
+				version,
+				[sortedPaths, webhooks],
+				requestComponents,
+				hoisted,
+			),
 		},
 	};
 

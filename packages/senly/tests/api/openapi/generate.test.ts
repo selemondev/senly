@@ -1,4 +1,5 @@
 import { SenlyError } from "@senly/errors";
+import { EventsEnum } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 import * as z from "zod";
 
@@ -12,17 +13,19 @@ import {
 } from "@/core/api/openapi/generate";
 import { apiErrorType } from "@/core/api/utils/error-type";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type { ResolvedSenlyPlugin } from "@/core/plugins";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 
 const VERSION = "2026-11-26";
 
-// SAFETY: buildOpenApiDocument and the router read only options, appName, baseURL, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
+// SAFETY: buildOpenApiDocument and the router read only options, appName, baseURL, plugins, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
 const testContext = {
 	appName: "Acme",
 	baseURL: "https://api.acme.test/api/billing",
 	tunnelURL: "",
 	version: "0.0.0-test",
+	plugins: [],
 	pluginNamespaces: {},
 	paymentRegistry: new ProviderRegistry(),
 	options: {
@@ -155,6 +158,8 @@ const routerEndpoint = (operationId: string): RouterEndpoint => {
 
 	return found;
 };
+
+const webhookTags = z.array(z.string());
 
 const document = await buildOpenApiDocument({ ctx: testContext });
 const operations = readOperations(document);
@@ -505,6 +510,11 @@ describe("buildOpenApiDocument", () => {
 				used.add(tag);
 			}
 		}
+		for (const { post } of Object.values(document.webhooks)) {
+			for (const tag of webhookTags.parse(post.tags)) {
+				used.add(tag);
+			}
+		}
 
 		const declared = document.tags.map((tag) => tag.name);
 
@@ -692,6 +702,7 @@ describe("buildOpenApiDocument", () => {
 
 		const refs = new Set<string>();
 		collectRefs(document.paths, refs);
+		collectRefs(document.webhooks, refs);
 		collectRefs(document.components.schemas, refs);
 
 		expect(refs.size).toBeGreaterThan(0);
@@ -1057,6 +1068,96 @@ describe("buildOpenApiDocument", () => {
 			);
 		},
 	);
+});
+
+const webhookOperation = z.object({
+	post: z.object({
+		operationId: z.string(),
+		tags: webhookTags,
+		requestBody: z.object({
+			required: z.literal(true),
+			content: z.object({
+				"application/json": z.object({
+					schema: z.object({
+						required: z.array(z.string()),
+						properties: z.object({
+							type: z.object({ const: z.string() }),
+							data: z.looseObject({
+								properties: z.record(z.string(), z.unknown()).optional(),
+							}),
+						}),
+					}),
+				}),
+			}),
+		}),
+	}),
+});
+
+const webhookPost = (source: OpenApiDocument, type: string) => {
+	const { post } = webhookOperation.parse(source.webhooks[type]);
+	return { ...post, body: post.requestBody.content["application/json"].schema };
+};
+
+describe("buildOpenApiDocument webhooks", () => {
+	test("documents one webhook for every core event type", () => {
+		expect(Object.keys(document.webhooks)).toEqual(
+			Object.values(EventsEnum).sort((left, right) =>
+				left.localeCompare(right),
+			),
+		);
+		expect(document.tags.map((tag) => tag.name)).toContain("Webhooks");
+	});
+
+	test("documents invoice.paid data as the Invoice component plus has_more_lines", () => {
+		const { body, operationId, tags } = webhookPost(document, "invoice.paid");
+
+		expect(operationId).toBe("webhook_invoice_paid");
+		expect(tags).toEqual(["Webhooks"]);
+		expect(body.properties.type.const).toBe("invoice.paid");
+		expect(body.required).not.toContain("data");
+		expect(body.properties.data.properties?.invoice).toEqual({
+			allOf: [
+				{ $ref: "#/components/schemas/Invoice" },
+				{
+					type: "object",
+					properties: { has_more_lines: { type: "boolean" } },
+					required: ["has_more_lines"],
+				},
+			],
+		});
+		expect(document.components.schemas).toHaveProperty("Invoice");
+	});
+
+	test("documents plugin events sent to webhooks and leaves out the rest", async () => {
+		const ledgerSync: Pick<ResolvedSenlyPlugin, "id" | "namespace" | "events"> =
+			{
+				id: "ledger-sync",
+				namespace: "ledgerSync",
+				events: {
+					synced: {
+						name: "ledger.synced",
+						schema: z.object({ batch_id: z.string() }),
+						webhook: true,
+					},
+					drafted: {
+						name: "ledger.drafted",
+						schema: z.object({ batch_id: z.string() }),
+					},
+				},
+			};
+
+		const pluginDocument = await buildOpenApiDocument({
+			// SAFETY: the generator reads only each resolved plugin's events.
+			ctx: { ...testContext, plugins: [ledgerSync as ResolvedSenlyPlugin] },
+		});
+		const { body, operationId } = webhookPost(pluginDocument, "ledger.synced");
+
+		expect(operationId).toBe("webhook_ledger_synced");
+		expect(body.properties.data.properties).toEqual({
+			batch_id: { type: "string" },
+		});
+		expect(pluginDocument.webhooks).not.toHaveProperty(["ledger.drafted"]);
+	});
 });
 
 describe("listApiVersions", () => {
