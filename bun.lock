@@ -488,6 +488,7 @@
         "@electric-sql/pglite": "^0.5.15",
         "@lezer/common": "^1.5.5",
         "@lezer/highlight": "^1.2.5",
+        "@senly/billing-core": "workspace:*",
         "@senly/redis": "workspace:*",
         "@senly/ui": "workspace:*",
         "@tanstack/react-hotkeys": "^0.26.0",
