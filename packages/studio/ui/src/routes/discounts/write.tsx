@@ -68,6 +68,7 @@ import {
 } from "../customers/write";
 import type { ForgetRowError } from "../customers/write";
 import { nextRowId } from "../customers/write-form";
+import { StepperField } from "../invoices/write";
 import {
 	createFormDirty,
 	deleteConfirmationTarget,
@@ -140,6 +141,7 @@ const TextField = ({
 	disabled,
 	inputMode,
 	placeholder,
+	required = false,
 	onChange,
 }: {
 	name: TextFieldName;
@@ -147,11 +149,12 @@ const TextField = ({
 	value: string;
 	error: string | undefined;
 	disabled: boolean;
-	inputMode?: "decimal" | "numeric";
+	inputMode?: "decimal";
 	placeholder?: string;
+	required?: boolean;
 	onChange: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			inputMode={inputMode}
@@ -185,7 +188,7 @@ const CodeField = ({
 	onChange: (value: string) => void;
 	onGenerate: () => void;
 }): ReactElement => (
-	<Field name="code" invalid={error !== undefined}>
+	<Field name="code" invalid={error !== undefined} required>
 		<FieldLabel>Code</FieldLabel>
 		<InputGroup>
 			<FieldControl
@@ -411,7 +414,11 @@ const CreateFields = ({
 							</SelectContent>
 						</Select>
 					</Field>
-					<Field name="currency" invalid={errors.currency !== undefined}>
+					<Field
+						name="currency"
+						invalid={errors.currency !== undefined}
+						required={!percentage}
+					>
 						<FieldLabel>Currency</FieldLabel>
 						{currencies.length > 0 ? (
 							<Select
@@ -455,6 +462,7 @@ const CreateFields = ({
 							percentage ? "Percentage off" : `Amount off${currencySuffix}`
 						}
 						inputMode="decimal"
+						required
 						placeholder={percentage ? "20" : "0.00"}
 						value={values.value}
 						error={errors.value}
@@ -572,20 +580,20 @@ const CreateFields = ({
 			<div className="customer-sheet__section">
 				<h3 className="customer-sheet__section-title">Limits</h3>
 				<div className="customer-sheet__grid">
-					<TextField
+					<StepperField
 						name="maxUses"
 						label="Max uses"
-						inputMode="numeric"
+						min={1}
 						placeholder="Unlimited"
 						value={values.maxUses}
 						error={errors.maxUses}
 						disabled={disabled}
 						onChange={(maxUses) => onChange({ maxUses })}
 					/>
-					<TextField
+					<StepperField
 						name="maxUsesPerCustomer"
 						label="Max uses per customer"
-						inputMode="numeric"
+						min={1}
 						value={values.maxUsesPerCustomer}
 						error={errors.maxUsesPerCustomer}
 						disabled={disabled}
@@ -633,10 +641,11 @@ const CreateFields = ({
 							</Select>
 						</Field>
 						{values.duration === "REPEATING" ? (
-							<TextField
+							<StepperField
 								name="durationInMonths"
 								label="Months"
-								inputMode="numeric"
+								required
+								min={1}
 								value={values.durationInMonths}
 								error={errors.durationInMonths}
 								disabled={disabled}
@@ -980,7 +989,12 @@ export const DiscountEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save discount
 					</Button>
 				</SheetFooter>

@@ -62,6 +62,16 @@
 	font-size: var(--senly-text-sm, 0.75rem);
 }
 
+@media (pointer: coarse) {
+	:where(.senly-input) {
+		font-size: var(--senly-text-lg, 1rem);
+	}
+
+	:where(.senly-input:not(.senly-input-group__control)) {
+		height: 2.5rem;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	:where(.senly-input) {
 		transition-duration: 0.01ms;

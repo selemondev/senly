@@ -2,6 +2,8 @@
 
 import type { KeyboardEvent } from "react";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
+import type { MonthCaptionProps } from "react-day-picker";
+import { useDayPicker } from "react-day-picker";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -9,6 +11,13 @@ import { Calendar } from "./calendar";
 import { XIcon } from "./icons";
 import { Input } from "./input";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "./select";
 
 type DateTimePickerMode = "datetime" | "date";
 
@@ -39,6 +48,10 @@ type Parts = {
 };
 
 const VALUE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/;
+
+const TYPED_DATE = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$/;
+
+const YEAR_SPAN = 50;
 
 function daysInMonth(year: number, month: number) {
 	if (month === 2) {
@@ -92,6 +105,12 @@ function bound(
 	return format(parts, mode);
 }
 
+function typedDay(text: string): Parts | undefined {
+	const match = TYPED_DATE.exec(text);
+	if (!match) return undefined;
+	return parse(`${match[1]}-${pad(Number(match[2]))}-${pad(Number(match[3]))}`);
+}
+
 function partsOf(date: Date): Parts {
 	return {
 		year: date.getFullYear(),
@@ -132,6 +151,85 @@ function CalendarGlyph() {
 		</svg>
 	);
 }
+
+function JumpCaption({
+	calendarMonth,
+	displayIndex: _displayIndex,
+	className,
+	...props
+}: MonthCaptionProps) {
+	const { goToMonth, dayPickerProps } = useDayPicker();
+	const shown = calendarMonth.date;
+	const first = dayPickerProps.startMonth ?? shown;
+	const last = dayPickerProps.endMonth ?? shown;
+	const months = useMemo(
+		() =>
+			Object.fromEntries(
+				Array.from({ length: 12 }, (_, index) => [
+					String(index),
+					new Date(2000, index, 1).toLocaleDateString(undefined, {
+						month: "long",
+					}),
+				]),
+			),
+		[],
+	);
+	const years = useMemo(() => {
+		const entries: [string, string][] = [];
+		for (let year = first.getFullYear(); year <= last.getFullYear(); year++) {
+			entries.push([String(year), String(year)]);
+		}
+		return Object.fromEntries(entries);
+	}, [first, last]);
+	const jump = (year: number, month: number) => {
+		const target = new Date(year, month, 1);
+		const lowest = new Date(first.getFullYear(), first.getMonth(), 1);
+		const highest = new Date(last.getFullYear(), last.getMonth(), 1);
+		goToMonth(target < lowest ? lowest : target > highest ? highest : target);
+	};
+	return (
+		<div className={cn(className, "senly-date-time-picker__jump")} {...props}>
+			<Select
+				items={months}
+				value={String(shown.getMonth())}
+				onValueChange={(next: string | null) => {
+					if (next !== null) jump(shown.getFullYear(), Number(next));
+				}}
+			>
+				<SelectTrigger size="sm" aria-label="Month">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{Object.entries(months).map(([value, label]) => (
+						<SelectItem key={value} value={value}>
+							{label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			<Select
+				items={years}
+				value={String(shown.getFullYear())}
+				onValueChange={(next: string | null) => {
+					if (next !== null) jump(Number(next), shown.getMonth());
+				}}
+			>
+				<SelectTrigger size="sm" aria-label="Year">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{Object.keys(years).map((year) => (
+						<SelectItem key={year} value={year}>
+							{year}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
+	);
+}
+
+const CALENDAR_COMPONENTS = { MonthCaption: JumpCaption };
 
 type TimeSegmentProps = {
 	label: string;
@@ -210,8 +308,10 @@ function DateTimePicker({
 	const [month, setMonth] = useState<Date>(() =>
 		dayOf(parts ?? minParts ?? partsOf(new Date())),
 	);
+	const [typed, setTyped] = useState<string | null>(null);
 	const timeLabelId = useId();
 	const valueId = useId();
+	const typedId = useId();
 	const popupRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -229,7 +329,29 @@ function DateTimePicker({
 
 	const onOpenChange = (next: boolean) => {
 		if (next) setMonth(dayOf(parts ?? minParts ?? partsOf(new Date())));
+		setTyped(null);
 		setOpen(next);
+	};
+
+	const thisYear = new Date().getFullYear();
+	const startMonth = minParts
+		? dayOf(minParts)
+		: new Date(Math.min(thisYear - YEAR_SPAN, parts?.year ?? thisYear), 0, 1);
+	const endMonth = maxParts
+		? dayOf(maxParts)
+		: new Date(Math.max(thisYear + YEAR_SPAN, parts?.year ?? thisYear), 11, 1);
+
+	const typeDay = (text: string) => {
+		setTyped(text);
+		const day = typedDay(text);
+		if (!day) return;
+		const next = {
+			...day,
+			hour: parts?.hour ?? 0,
+			minute: parts?.minute ?? 0,
+		};
+		setMonth(dayOf(next));
+		commit(next);
 	};
 
 	const selectDay = (day: Date | undefined) => {
@@ -321,16 +443,44 @@ function DateTimePicker({
 					}
 					className="senly-date-picker__popover senly-date-time-picker__popover"
 				>
+					<div className="senly-date-time-picker__typed">
+						<label
+							htmlFor={typedId}
+							className="senly-date-time-picker__time-label"
+						>
+							Date
+						</label>
+						<Input
+							id={typedId}
+							className="senly-date-time-picker__typed-input"
+							inputMode="numeric"
+							autoComplete="off"
+							spellCheck={false}
+							placeholder="YYYY-MM-DD"
+							value={typed ?? (parts ? format(parts, "date") : "")}
+							aria-invalid={
+								typed !== null && typed !== "" && !typedDay(typed)
+									? true
+									: undefined
+							}
+							onChange={(event) => typeDay(event.target.value)}
+							onBlur={() => setTyped(null)}
+						/>
+					</div>
 					<Calendar
 						mode="single"
 						selected={parts ? dayOf(parts) : undefined}
-						onSelect={selectDay}
+						onSelect={(day) => {
+							setTyped(null);
+							selectDay(day);
+						}}
 						month={month}
 						onMonthChange={setMonth}
-						startMonth={minParts ? dayOf(minParts) : undefined}
-						endMonth={maxParts ? dayOf(maxParts) : undefined}
+						startMonth={startMonth}
+						endMonth={endMonth}
 						disabled={disabledDays}
 						showOutsideDays={false}
+						components={CALENDAR_COMPONENTS}
 					/>
 					{mode === "datetime" ? (
 						<div className="senly-date-time-picker__time">

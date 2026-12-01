@@ -43,7 +43,7 @@ import { useDomainClient } from "../customers/client";
 import { majorText, toMinorUnits } from "../prices/price-form";
 
 type DialogProps = {
-	subscription: SubscriptionFull;
+	subscription: Pick<SubscriptionFull, "id">;
 	landing: RefObject<HTMLElement | null>;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -554,7 +554,7 @@ export const SubscriptionThresholdDialog = ({
 	landing,
 	open,
 	onOpenChange,
-}: DialogProps): ReactElement => {
+}: DialogProps & { subscription: SubscriptionFull }): ReactElement => {
 	const client = useDomainClient();
 	const save = useSetSubscriptionBillingThreshold(client, subscription.id);
 	const { moved, landed, failed } = useLanding(open, onOpenChange);

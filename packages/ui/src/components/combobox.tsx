@@ -5,6 +5,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { useFieldRequired } from "./field";
 import { CheckIcon } from "./icons";
 
 function Combobox<Value, Multiple extends boolean | undefined = false>(
@@ -17,10 +18,12 @@ const ComboboxInput = forwardRef<
 	HTMLInputElement,
 	ComponentPropsWithoutRef<typeof ComboboxPrimitive.Input>
 >(function ComboboxInput({ className, ...props }, ref) {
+	const required = useFieldRequired();
 	return (
 		<ComboboxPrimitive.Input
 			ref={ref}
 			data-slot="combobox-input"
+			aria-required={required || undefined}
 			className={cn("senly-input", className)}
 			{...props}
 		/>

@@ -182,3 +182,12 @@
 		transition-duration: 0.01ms;
 	}
 }
+
+@media (pointer: coarse) {
+	:where(.senly-sheet__close) {
+		top: calc(1.5rem + (var(--senly-leading-lg, 1.5rem) - 2.5rem) / 2);
+		right: calc(1.5rem - (2.5rem - 1rem) / 2);
+		width: 2.5rem;
+		height: 2.5rem;
+	}
+}

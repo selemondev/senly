@@ -6,6 +6,7 @@ import type { ComponentPropsWithoutRef } from "react";
 import { forwardRef } from "react";
 
 import { cn } from "../lib/utils";
+import { useFieldRequired } from "./field";
 import { CheckIcon } from "./icons";
 
 function ChevronIcon() {
@@ -61,11 +62,13 @@ const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
 		{ className, children, size = "default", ...props },
 		ref,
 	) {
+		const required = useFieldRequired();
 		return (
 			<SelectPrimitive.Trigger
 				ref={ref}
 				data-slot="select-trigger"
 				data-size={size}
+				aria-required={required || undefined}
 				className={cn(
 					"senly-select-trigger",
 					size === "sm" && "senly-select-trigger--size-sm",

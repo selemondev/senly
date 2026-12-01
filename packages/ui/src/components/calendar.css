@@ -232,3 +232,11 @@
 		transition-duration: 0.01ms;
 	}
 }
+
+@media (pointer: coarse) {
+	.senly-calendar {
+		--rdp-nav-height: 2.5rem;
+		--rdp-nav_button-height: 2.5rem;
+		--rdp-nav_button-width: 2.5rem;
+	}
+}

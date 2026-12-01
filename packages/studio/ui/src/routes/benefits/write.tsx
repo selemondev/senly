@@ -67,6 +67,7 @@ import {
 	editFormDirty,
 	emptyBenefitForm,
 	GITHUB_PERMISSION_LABELS,
+	REQUIRED,
 	validateBenefitCreate,
 	visibleFields,
 	withBenefitName,
@@ -129,6 +130,7 @@ const TextBox = ({
 	mono = false,
 	numeric = false,
 	readOnly = false,
+	required = false,
 	onChange,
 }: {
 	name: string;
@@ -141,9 +143,10 @@ const TextBox = ({
 	mono?: boolean;
 	numeric?: boolean;
 	readOnly?: boolean;
+	required?: boolean;
 	onChange?: (value: string) => void;
 }): ReactElement => (
-	<Field name={name} invalid={error !== undefined}>
+	<Field name={name} invalid={error !== undefined} required={required}>
 		<FieldLabel>{label}</FieldLabel>
 		<FieldControl
 			value={value}
@@ -158,7 +161,7 @@ const TextBox = ({
 				onChange?.(numeric ? keepNumberText(event.target) : event.target.value)
 			}
 		/>
-		{description === undefined ? null : (
+		{description === undefined || error !== undefined ? null : (
 			<FieldDescription>{description}</FieldDescription>
 		)}
 		<FieldError match={error !== undefined}>{error}</FieldError>
@@ -226,7 +229,7 @@ const CreditsMeterField = ({
 	const unlisted =
 		value !== "" && meters.data !== undefined && current === undefined;
 	return (
-		<Field name="meter" invalid={error !== undefined}>
+		<Field name="meter" invalid={error !== undefined} required>
 			<FieldLabel>Meter</FieldLabel>
 			<MeterPicker
 				name="meterSlug"
@@ -268,7 +271,7 @@ const GithubRepositoryField = ({
 		failed: repositories.error !== null,
 	});
 	return (
-		<Field name="repository" invalid={error !== undefined}>
+		<Field name="repository" invalid={error !== undefined} required>
 			<FieldLabel>{BENEFIT_FIELDS.repository.label}</FieldLabel>
 			<GithubRepositoryPicker
 				name="repository"
@@ -319,6 +322,7 @@ const PropertyFields = ({
 			value={values[field]}
 			error={errors[field]}
 			disabled={disabled}
+			required={REQUIRED[field] !== undefined}
 			{...options}
 			onChange={(text) => {
 				const patch: Partial<BenefitFormValues> = {};
@@ -560,6 +564,7 @@ export const BenefitCreateSheet = ({
 							<TextBox
 								name="name"
 								label="Name"
+								required
 								value={values.name}
 								error={errors.name}
 								disabled={pending}
@@ -574,6 +579,7 @@ export const BenefitCreateSheet = ({
 								name="slug"
 								label="Slug"
 								mono
+								required
 								description="Follows the name until edited."
 								value={values.slug}
 								error={errors.slug ?? slugRefusal}
@@ -722,6 +728,7 @@ export const BenefitEditSheet = ({
 							<TextBox
 								name="name"
 								label="Name"
+								required
 								value={values.name}
 								error={errors.name}
 								disabled={pending}
@@ -759,7 +766,12 @@ export const BenefitEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={pending} onClick={submit}>
+					<Button
+						size="sm"
+						disabled={!dialog.dirty}
+						pending={pending}
+						onClick={submit}
+					>
 						Save benefit
 					</Button>
 				</SheetFooter>
@@ -769,7 +781,7 @@ export const BenefitEditSheet = ({
 	);
 };
 
-const PICK_PRODUCT = "Pick a product.";
+const PICK_PRODUCT = "Choose a product";
 
 export const BenefitAttachProductSheet = ({
 	benefit,
@@ -838,7 +850,7 @@ export const BenefitAttachProductSheet = ({
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
 					<div className="customer-sheet__section">
-						<Field name="product" invalid={error !== undefined}>
+						<Field name="product" invalid={error !== undefined} required>
 							<FieldLabel>Product</FieldLabel>
 							<ProductPicker
 								name="product"
