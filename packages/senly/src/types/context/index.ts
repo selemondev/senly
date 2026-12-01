@@ -1276,6 +1276,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findInvoiceBillingTimeZone(invoice_id: string): Promise<string | null>;
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
 	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
+	findInvoicePaymentTokens(
+		invoice_ids: string[],
+	): Promise<ReadonlyMap<string, string>>;
 	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
 	/** Locks the invoice row and merges one namespace's reference; call inside a transaction. */
 	setInvoiceExternalReference(
@@ -2164,6 +2167,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		period_start: Date,
 		period_end: Date,
 	): Promise<MeterUsageResponse>;
+	getMeterUsages(
+		customer_id: string,
+		periods: { meter_id: string; period_start: Date; period_end: Date }[],
+	): Promise<({ meter: MeterResponse; usage: MeterUsageResponse } | null)[]>;
 	findMeterCreditBalances(
 		customer_id: string,
 		meter_ids: string[],

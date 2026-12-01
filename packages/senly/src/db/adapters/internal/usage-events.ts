@@ -7,7 +7,10 @@ import {
 	MS_PER_DAY,
 } from "@/core/db/adapters/internal/adapter-constants";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
-import { usageEventResponse } from "@/core/db/adapters/internal/responses/usage";
+import {
+	meterResponse,
+	usageEventResponse,
+} from "@/core/db/adapters/internal/responses/usage";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import {
@@ -31,6 +34,7 @@ import type {
 	UsageWriteOptions,
 } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbMeter } from "@/core/types/db/schema/db";
 
 type UsageEventsMethodKeys =
 	| "createUsageEvent"
@@ -38,7 +42,8 @@ type UsageEventsMethodKeys =
 	| "cancelUsageEvent"
 	| "findUsageEventByIdempotencyKey"
 	| "listUsageEvents"
-	| "getMeterUsage";
+	| "getMeterUsage"
+	| "getMeterUsages";
 
 export const createUsageEventsMethods = (
 	ctx: AdapterContext,
@@ -59,6 +64,66 @@ export const createUsageEventsMethods = (
 		update,
 		usageAlerts,
 	} = ctx;
+
+	const meterUsages = async (
+		customerId: string,
+		periods: { meter_id: string; period_start: Date; period_end: Date }[],
+	) => {
+		const ids = [
+			...new Set(periods.map((period) => stripPrefix(period.meter_id))),
+		];
+		if (ids.length === 0) return [];
+		const meters = new Map(
+			(
+				await findMany(
+					"meters",
+					[{ field: "id", value: ids, operator: "in" }],
+					{
+						limit: ids.length,
+					},
+				)
+			).map((meter) => [meter.id, meter]),
+		);
+		const remainders = await findLiveMeterCreditRemainders(customerId, ids);
+		const live = liveMeterCredits(customerId);
+		const usages: ({ meter: DbMeter; usage: MeterUsageResponse } | null)[] = [];
+		for (const period of periods) {
+			const meter = meters.get(stripPrefix(period.meter_id));
+			if (!meter) {
+				usages.push(null);
+				continue;
+			}
+			const measuredUsage = await measuredMeterUsage(
+				meter,
+				customerId,
+				period.period_start,
+				period.period_end,
+			);
+			const storedCredits = remainders
+				.filter(
+					(remainder) =>
+						remainder.meter_id === meter.id &&
+						meterCreditLiveAfter(remainder, period.period_end),
+				)
+				.reduce((sum, remainder) => sum + remainder.remaining, 0);
+			const creditedUsage = Math.min(measuredUsage, storedCredits);
+			usages.push({
+				meter,
+				usage: {
+					object: "meter_usage",
+					meter_id: addPrefix("meters", meter.id),
+					customer_id: addPrefix("customers", customerId),
+					period_start: Math.floor(period.period_start.getTime() / 1000),
+					period_end: Math.floor(period.period_end.getTime() / 1000),
+					measured_usage: measuredUsage,
+					available_credits: await live(meter, storedCredits),
+					credited_usage: creditedUsage,
+					billable_usage: measuredUsage - creditedUsage,
+				},
+			});
+		}
+		return usages;
+	};
 
 	return {
 		createUsageEvent: async (
@@ -325,35 +390,18 @@ export const createUsageEventsMethods = (
 			periodStart,
 			periodEnd,
 		): Promise<MeterUsageResponse> => {
-			const meter = await findOne("meters", [{ field: "id", value: meterId }]);
-			if (!meter) throw new Error(`Meter ${meterId} not found`);
-			const measuredUsage = await measuredMeterUsage(
-				meter,
-				customerId,
-				periodStart,
-				periodEnd,
-			);
-			const storedCredits = (
-				await findLiveMeterCreditRemainders(customerId, [meter.id])
-			)
-				.filter((remainder) => meterCreditLiveAfter(remainder, periodEnd))
-				.reduce((sum, remainder) => sum + remainder.remaining, 0);
-			const creditedUsage = Math.min(measuredUsage, storedCredits);
-			return {
-				object: "meter_usage",
-				meter_id: addPrefix("meters", meter.id),
-				customer_id: addPrefix("customers", customerId),
-				period_start: Math.floor(periodStart.getTime() / 1000),
-				period_end: Math.floor(periodEnd.getTime() / 1000),
-				measured_usage: measuredUsage,
-				available_credits: await liveMeterCredits(
-					meter,
-					customerId,
-					storedCredits,
-				),
-				credited_usage: creditedUsage,
-				billable_usage: measuredUsage - creditedUsage,
-			};
+			const [found] = await meterUsages(customerId, [
+				{ meter_id: meterId, period_start: periodStart, period_end: periodEnd },
+			]);
+			if (!found) throw new Error(`Meter ${meterId} not found`);
+			return found.usage;
 		},
+
+		getMeterUsages: async (customerId, periods) =>
+			(await meterUsages(customerId, periods)).map((found) =>
+				found
+					? { meter: meterResponse(found.meter), usage: found.usage }
+					: null,
+			),
 	};
 };
