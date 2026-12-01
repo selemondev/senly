@@ -120,9 +120,6 @@ import type {
 	ProductSummary,
 	ProductUpdateInput,
 	CorrelationSearch,
-	ProviderCallbackDetail,
-	ProviderCallbackList,
-	ProviderCallbackListQueryInput,
 	ProvidersReportView,
 	ReceiptCreditInput,
 	ReceiptDetail,
@@ -295,16 +292,6 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"refund",
-			id,
-		],
-		callbacks: (
-			clientId: string,
-			query: ProviderCallbackListQueryInput,
-		): unknown[] => ["domain", clientId, "callbacks", query],
-		callback: (clientId: string, id: string): unknown[] => [
-			"domain",
-			clientId,
-			"callback",
 			id,
 		],
 		correlation: (clientId: string, term: string): unknown[] => [
@@ -964,29 +951,6 @@ export const useAttachRefundTransaction = (
 			client.attachRefundTransaction(id, input),
 		isStaleRefundWrite,
 	);
-
-export const useProviderCallbackList = (
-	client: DomainClient,
-	query: ProviderCallbackListQueryInput,
-): UseQueryResult<ProviderCallbackList, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.callbacks(client.id, query),
-		queryFn: ({ signal }) => client.listProviderCallbacks(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 5_000,
-		retry: retryTransportOnly,
-	});
-
-export const useProviderCallback = (
-	client: DomainClient,
-	id: string,
-): UseQueryResult<ProviderCallbackDetail, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.callback(client.id, id),
-		queryFn: ({ signal }) => client.getProviderCallback(id, signal),
-		staleTime: 5_000,
-		retry: retryTransportOnly,
-	});
 
 export const useCorrelationSearch = (
 	client: DomainClient | null,

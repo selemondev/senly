@@ -260,16 +260,10 @@ export const TransactionDetailPage = (): ReactElement => {
 					{
 						label: "Callback",
 						hideWhenNull: true,
-						value:
-							transaction.callbackId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/callbacks/$id",
-										params: { id: transaction.callbackId },
-									}}
-									id={transaction.callbackId}
-								/>
-							),
+						value: transaction.callbackId,
+						title: transaction.callbackId ?? undefined,
+						mono: true,
+						truncate: true,
 					},
 					{ label: "Provider", value: providerLabel(transaction.provider) },
 					{

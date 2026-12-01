@@ -1063,8 +1063,6 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/receipts/:id/credit receipts.credit`,
 			`POST ${DOMAIN_LANE_BASE}/receipts/:id/resolve receipts.resolve`,
 			`POST ${DOMAIN_LANE_BASE}/receipts/:id/reassign_credit receipts.reassign_credit`,
-			`GET ${DOMAIN_LANE_BASE}/callbacks provider_callbacks.list`,
-			`GET ${DOMAIN_LANE_BASE}/callbacks/:id provider_callbacks.get`,
 			`GET ${DOMAIN_LANE_BASE}/search search.correlation`,
 			`GET ${DOMAIN_LANE_BASE}/payment-methods payment_methods.list`,
 			`GET ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.get`,

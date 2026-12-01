@@ -49,7 +49,6 @@ import {
 	payoutIdSchema,
 	priceIdSchema,
 	productIdSchema,
-	providerCallbackIdSchema,
 	receiptIdSchema,
 	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
@@ -80,7 +79,6 @@ import type {
 	CheckoutSessionStatus,
 	CheckoutSessionSummary,
 	CreditNoteDetail,
-	CorrelationField,
 	CorrelationHit,
 	CorrelationSearch,
 	CorrelationSearchQuery,
@@ -189,10 +187,7 @@ import type {
 	ProductListQuery,
 	ProductListRow,
 	ProductSummary,
-	ProviderCallbackDetail,
 	ProviderCallbackKind,
-	ProviderCallbackList,
-	ProviderCallbackListQuery,
 	ProviderCallbackListRow,
 	ProviderCallbackOutcome,
 	ProviderCallbackSummary,
@@ -4808,15 +4803,6 @@ export const readReceiptDetail = async (
 const PROVIDER_CALLBACK_ID_PREFIX = "pcb_";
 const REFUND_ID_PREFIX = "ref_";
 
-const callbackHeaders = (raw: unknown): Record<string, string> => {
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-	return Object.fromEntries(
-		Object.entries(raw).filter(
-			(entry): entry is [string, string] => typeof entry[1] === "string",
-		),
-	);
-};
-
 const toProviderCallbackSummary = (
 	row: ProviderCallbackRow,
 ): ProviderCallbackSummary => ({
@@ -4986,210 +4972,7 @@ const readPayoutsByReference = async (
 	})) as PayoutRow[];
 };
 
-const callbackMatchesTerm = (
-	row: ProviderCallbackRow,
-	term: string,
-	originators: ReadonlySet<string>,
-): boolean => {
-	const word = term.trim().toLowerCase();
-	return (
-		includesTerm(row.provider_reference, word) ||
-		includesTerm(row.receipt_number, word) ||
-		(row.provider_reference !== null && originators.has(row.provider_reference))
-	);
-};
-
-export const readProviderCallbacks = async (
-	ctx: DomainContext,
-	query: ProviderCallbackListQuery,
-): Promise<ProviderCallbackList> => {
-	const { direction, bound: start } = cursorWindow(
-		query,
-		PROVIDER_CALLBACK_ID_PREFIX,
-	);
-	const filters: DomainWhere[] = [];
-	if (query.provider !== undefined) {
-		filters.push({ field: "provider", value: query.provider });
-	}
-	if (query.outcome !== undefined) {
-		filters.push({ field: "outcome", value: query.outcome });
-	}
-	if (query.kind !== undefined) {
-		filters.push({ field: "kind", value: query.kind });
-	}
-	if (query.paymentIntent !== undefined) {
-		filters.push({
-			field: "payment_intent_id",
-			value: query.paymentIntent.slice(INTENT_ID_PREFIX.length),
-		});
-	}
-	const term = query.search;
-	const pattern = term === undefined ? null : caseFoldedPattern(term.trim());
-	const originators = new Set(
-		term === undefined
-			? []
-			: (await readPayoutsByReference(ctx, term.trim())).map(
-					(payout) => payout.originator_conversation_id,
-				),
-	);
-	const or: DomainWhere[] =
-		pattern === null
-			? []
-			: [
-					...(["provider_reference", "receipt_number"] as const).map(
-						(field) => ({
-							field,
-							value: pattern,
-							operator: "contains" as const,
-							connector: "OR" as const,
-						}),
-					),
-					...(originators.size === 0
-						? []
-						: [
-								{
-									field: "provider_reference",
-									value: [...originators],
-									operator: "in" as const,
-									connector: "OR" as const,
-								},
-							]),
-				];
-	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
-
-	let bound = start;
-	const kept: ProviderCallbackRow[] = [];
-	for (;;) {
-		const and = [...filters];
-		if (bound !== null) and.push(pastBound(direction, bound));
-
-		const page = await ctx.adapter.findMany({
-			model: "provider_callbacks",
-			where: [...and, ...or],
-			limit: batch,
-			sortBy: { field: "id", direction },
-		});
-		const rows = page as ProviderCallbackRow[];
-
-		for (const row of rows) {
-			if (term === undefined || callbackMatchesTerm(row, term, originators)) {
-				kept.push(row);
-			}
-		}
-
-		if (term === undefined || kept.length > query.limit) break;
-		if (rows.length < batch) break;
-		bound = rows[rows.length - 1]?.id ?? null;
-	}
-
-	const cut = cursorPage(kept, query.limit, direction);
-	const payoutIds = await readCallbackPayoutIds(ctx, cut.rows);
-	return {
-		data: cut.rows.map((row) =>
-			toProviderCallbackListRow(
-				row,
-				row.provider_reference === null
-					? null
-					: (payoutIds.get(row.provider_reference) ?? null),
-			),
-		),
-		hasMore: cut.hasMore,
-	};
-};
-
-export const readProviderCallbackDetail = async (
-	ctx: DomainContext,
-	callbackId: string,
-): Promise<ProviderCallbackDetail> => {
-	if (!providerCallbackIdSchema.safeParse(callbackId).success) {
-		throw new StudioDomainError(
-			"unknown_provider_callback",
-			`"${callbackId}" is not a provider callback id.`,
-		);
-	}
-
-	const [found] = await ctx.adapter.findMany({
-		model: "provider_callbacks",
-		where: [
-			{
-				field: "id",
-				value: callbackId.slice(PROVIDER_CALLBACK_ID_PREFIX.length),
-			},
-		],
-		limit: 1,
-	});
-	if (found === undefined) {
-		throw new StudioDomainError(
-			"unknown_provider_callback",
-			`no provider callback "${callbackId}" on this instance.`,
-		);
-	}
-	const row = found as ProviderCallbackRow;
-	const siblings =
-		row.provider_reference === null
-			? []
-			: ((await ctx.adapter.findMany({
-					model: "provider_callbacks",
-					where: [
-						{ field: "provider_reference", value: row.provider_reference },
-					],
-					limit: DETAIL_RELATED_LIMIT + 1,
-					sortBy: { field: "id", direction: "desc" },
-				})) as ProviderCallbackRow[]);
-
-	return {
-		callback: {
-			...toProviderCallbackListRow(
-				row,
-				row.provider_reference === null
-					? null
-					: ((await readCallbackPayoutIds(ctx, [row])).get(
-							row.provider_reference,
-						) ?? null),
-			),
-			route: row.route,
-			sourceIp: row.source_ip,
-			tokenPresent: row.token_present,
-			bodyBytes: row.body_bytes,
-			bodySha256: row.body_sha256,
-			bodyTruncated: row.body_truncated,
-			refundId:
-				row.refund_id === null ? null : `${REFUND_ID_PREFIX}${row.refund_id}`,
-			paymentReceiptId: row.payment_receipt_id,
-			processedAt:
-				row.processed_at === null
-					? null
-					: isoFromUnix(unixFromDate(row.processed_at)),
-			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
-		},
-		headers: callbackHeaders(row.headers),
-		body: row.body,
-		responseBody: row.response_body,
-		sameReference: siblings
-			.filter((sibling) => sibling.id !== row.id)
-			.slice(0, DETAIL_RELATED_LIMIT)
-			.map(toProviderCallbackSummary),
-	};
-};
-
 const CORRELATION_HIT_CAP = 10;
-
-const callbackCorrelationField = (
-	row: ProviderCallbackRow,
-	cases: readonly string[],
-): CorrelationField => {
-	if (row.receipt_number !== null && cases.includes(row.receipt_number)) {
-		return "provider_receipt";
-	}
-	if (row.payment_receipt_id !== null) return "provider_receipt";
-	if (
-		row.provider_reference !== null &&
-		CHECKOUT_REQUEST_ID.test(row.provider_reference)
-	) {
-		return "checkout_request_id";
-	}
-	return "conversation_id";
-};
 
 const CHECKOUT_REQUEST_ID = /^ws_co_/i;
 
@@ -5331,20 +5114,7 @@ export const readCorrelationSearch = async (
 					limit: CORRELATION_HIT_CAP,
 					sortBy: { field: "id", direction: "desc" },
 				})) as ProviderCallbackRow[]);
-	const directCallbackIds = new Set(callbacks.map((row) => row.id));
-	for (const row of [
-		...callbacks,
-		...linkedCallbacks.filter((linked) => !directCallbackIds.has(linked.id)),
-	]) {
-		hits.push({
-			type: "callback",
-			id: `${PROVIDER_CALLBACK_ID_PREFIX}${row.id}`,
-			matchedOn: directCallbackIds.has(row.id)
-				? callbackCorrelationField(row, cases)
-				: "linked",
-			status: row.outcome,
-			createdAt: isoFromUnix(unixFromDate(row.created_at)),
-		});
+	for (const row of [...callbacks, ...linkedCallbacks]) {
 		if (row.payment_intent_id !== null) {
 			linkedIntentIds.add(`${INTENT_ID_PREFIX}${row.payment_intent_id}`);
 		}
@@ -5719,7 +5489,6 @@ const LIST_TOTALS: Record<
 	credit_notes: { model: "credit_notes" },
 	payouts: { model: "payouts" },
 	receipts: { model: "payment_receipts" },
-	callbacks: { model: "provider_callbacks" },
 	payment_methods: { model: "payment_methods", where: LIVE_PAYMENT_METHODS },
 	benefits: { model: "benefits", where: LIVE_BENEFITS },
 	benefit_grants: { model: "benefit_grants" },

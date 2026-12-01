@@ -182,12 +182,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		kind: "id",
 		priority: 3,
 		hiddenByDefault: true,
-		cell: (txn) => (
-			<LinkedRecordCell
-				link={{ to: "/callbacks/$id", params: { id: txn.callbackId ?? "" } }}
-				id={txn.callbackId}
-			/>
-		),
+		cell: (txn) => <IdCell value={txn.callbackId} subject="Callback" />,
 	},
 	{
 		id: "providerReference",
