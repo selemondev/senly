@@ -2,8 +2,6 @@ import * as z from "zod";
 
 import { x402PaymentIdSchema, x402PaymentStatusSchema } from "./contract";
 import type {
-	ProviderReason,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentKeep,
 	X402PaymentList,
@@ -15,9 +13,6 @@ import { StudioDomainError, toX402PaymentDomainError } from "./errors";
 import { isoFromUnix } from "./read";
 import type { DomainContext, DomainPaymentRegistry } from "./read";
 import type { DomainWriteCallables } from "./write";
-
-const X402_HEALTH_PROVIDER = "X402";
-const SUPPORTED_TIMEOUT_MS = 5_000;
 
 const sdkX402PaymentSchema = z.object({
 	id: z.string(),
@@ -207,52 +202,4 @@ export const keepX402Payment = async (
 		);
 	}
 	return { payment: toX402PaymentSummary(answer.data, registry) };
-};
-
-export const readX402Facilitator = async (
-	ctx: Pick<DomainContext, "paymentRegistry" | "x402Facilitator"> & {
-		internalAdapter: Pick<
-			DomainContext["internalAdapter"],
-			"listProviderNetworkHealth"
-		>;
-	},
-): Promise<X402FacilitatorView> => {
-	const report = ctx.paymentRegistry?.activation?.x402 ?? {
-		state: "unset" as const,
-		origin: null,
-		reasons: [],
-	};
-	const health =
-		(await ctx.internalAdapter.listProviderNetworkHealth?.()) ?? [];
-	const networks = health
-		.filter((row) => row.provider === X402_HEALTH_PROVIDER)
-		.map((row) => ({
-			network: row.network,
-			status: row.status,
-			code: row.code,
-			checkedAt: row.checked_at.toISOString(),
-		}));
-	const facilitator = ctx.x402Facilitator ?? null;
-	const supported =
-		report.state === "configured" && facilitator !== null
-			? await facilitator
-					.supported(AbortSignal.timeout(SUPPORTED_TIMEOUT_MS))
-					.catch(() => ({ ok: false }) as const)
-			: null;
-	return {
-		state: report.state,
-		origin: report.origin,
-		// SAFETY: the registry's x402 reasons are VariableIssue values, a subset of the provider report reason schema.
-		reasons: report.reasons as ProviderReason[],
-		answering: supported === null ? null : supported.ok,
-		kinds:
-			supported?.ok === true
-				? supported.value.map((kind) => ({
-						x402Version: kind.x402Version,
-						scheme: kind.scheme,
-						network: kind.network,
-					}))
-				: [],
-		networks,
-	};
 };
