@@ -127,8 +127,8 @@ export const Sidebar = (props: {
 							This document declares no operations.
 						</p>
 					) : (
-						props.groups.map((group) => (
-							<section key={group.name} className="mb-5">
+						props.groups.map((group, index) => (
+							<section key={`${index}:${group.name}`} className="mb-5">
 								<h2 className="px-2 pb-1 text-xs font-semibold tracking-wide text-fd-foreground uppercase">
 									{group.name}
 								</h2>
