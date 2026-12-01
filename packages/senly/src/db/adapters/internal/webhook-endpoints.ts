@@ -14,6 +14,8 @@ import type { WebhookEndpointCreateRequest } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 
+import type { ListOrder } from "./pagination";
+
 type WebhookEndpointsMethodKeys =
 	| "createWebhookEndpoint"
 	| "findWebhookEndpointSigningState"
@@ -293,6 +295,7 @@ export const createWebhookEndpointsMethods = (
 						is_active?: boolean;
 				  }
 				| undefined,
+			order?: ListOrder,
 		) => {
 			const filters: Where[] = [{ field: "deleted", value: false }];
 			if (where?.is_active !== undefined)
@@ -304,6 +307,7 @@ export const createWebhookEndpointsMethods = (
 					limit,
 					startingAfter: starting_after,
 					endingBefore: ending_before,
+					order,
 				},
 			);
 

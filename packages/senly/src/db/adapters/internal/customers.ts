@@ -34,6 +34,8 @@ import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbCustomerInsert } from "@/core/types/db/schema/db";
 
+import type { ListOrder } from "./pagination";
+
 type CustomersMethodKeys =
 	| "createCustomer"
 	| "findCustomerById"
@@ -423,6 +425,7 @@ export const createCustomersMethods = (
 				currency?: Currency;
 				test_clock_id?: string;
 			},
+			order?: ListOrder,
 		): Promise<AdapterList<CustomerListResponse>> => {
 			const filters: Where[] = [{ field: "deleted", value: false }];
 			if (where?.email)
@@ -459,6 +462,7 @@ export const createCustomersMethods = (
 				limit,
 				startingAfter,
 				endingBefore,
+				order,
 			});
 
 			return {

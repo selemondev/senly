@@ -4,7 +4,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbTransaction } from "@/core/types/db/schema/db";
 
-import { createCursorPager } from "./pagination";
+import { createCursorPager, matchAny } from "./pagination";
 
 type TransactionMethodKeys =
 	| "createTransaction"
@@ -56,13 +56,19 @@ export const createTransactionMethods = (
 			return transactionResponse(result);
 		},
 
-		listTransactions: async (limit, starting_after, ending_before, where) => {
+		listTransactions: async (
+			limit,
+			starting_after,
+			ending_before,
+			where,
+			order,
+		) => {
 			const filters: Where[] = [];
 
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
-			if (where?.status) filters.push({ field: "status", value: where.status });
-			if (where?.type) filters.push({ field: "type", value: where.type });
+			filters.push(...matchAny("status", where?.status));
+			filters.push(...matchAny("type", where?.type));
 			const { rows: results, hasMore } = await cursorPage(
 				"transactions",
 				filters,
@@ -70,6 +76,7 @@ export const createTransactionMethods = (
 					limit,
 					startingAfter: starting_after,
 					endingBefore: ending_before,
+					order,
 				},
 			);
 

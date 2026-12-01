@@ -64,6 +64,7 @@ import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
+import type { ListOrder } from "@/core/db/adapters/internal/pagination";
 import type { PortalSessionMethods } from "@/core/db/adapters/internal/portal-sessions";
 import type { ProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
@@ -256,6 +257,8 @@ import type { StorageAdapter } from "../storage";
 export type RequestStateWeakMap = WeakMap<object, unknown>;
 
 export type AdapterList<T> = Omit<T, "url">;
+
+export type OneOrMany<T> = T | readonly T[];
 
 export type PaymentMethodRecordInput = {
 	customer_id: string;
@@ -968,6 +971,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			currency?: Currency;
 			test_clock_id?: string;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<CustomerListResponse>>;
 
 	createDiscount(discount: DiscountCreateRequest): Promise<DiscountResponse>;
@@ -983,6 +987,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		starting_after?: string,
 		ending_before?: string,
 		where?: { code?: string; active?: boolean },
+		order?: ListOrder,
 	): Promise<AdapterList<DiscountListResponse>>;
 
 	addDiscountProducts(
@@ -1104,7 +1109,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		limit?: number,
 		starting_after?: string,
 		ending_before?: string,
-		where?: { customer_id?: string; status?: CheckoutSessionStatus },
+		where?: {
+			customer_id?: string;
+			status?: OneOrMany<CheckoutSessionStatus>;
+		},
+		order?: ListOrder,
 	): Promise<AdapterList<CheckoutSessionListResponse>>;
 	findExpiredCheckoutSessions(
 		before: Date,
@@ -1154,6 +1163,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		starting_after?: string,
 		ending_before?: string,
 		where?: { type?: EventType; object_type?: string; object_id?: string },
+		order?: ListOrder,
 	): Promise<AdapterList<EventListResponse>>;
 
 	createIdempotencyRecord(record: {
@@ -1377,8 +1387,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		where?: {
 			customer_id?: string;
 			subscription_id?: string;
-			status?: InvoiceStatus;
+			status?: OneOrMany<InvoiceStatus>;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<InvoiceListResponse>>;
 	sumPayableInvoices(customer_id: string): Promise<{
 		count: number;
@@ -1492,9 +1503,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			product_id?: string;
 			active?: boolean;
 			currency?: Currency;
-			type?: PriceType;
-			pricing_model?: Model;
+			type?: OneOrMany<PriceType>;
+			pricing_model?: OneOrMany<Model>;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<PriceListResponse>>;
 	findPricesByProduct(product_id: string): Promise<PriceResponse[]>;
 	findActivePricesByProduct(product_id: string): Promise<PriceResponse[]>;
@@ -1595,9 +1607,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			status?: PaymentIntentStatus;
+			status?: OneOrMany<PaymentIntentStatus>;
 			reconciliation?: boolean;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<PaymentIntentListResponse>>;
 	findPaymentIntentsByCustomer(
 		customer_id: string,
@@ -2146,6 +2159,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		starting_after?: string,
 		ending_before?: string,
 		where?: { active?: boolean; event_name?: string },
+		order?: ListOrder,
 	): Promise<AdapterList<MeterListResponse>>;
 	createUsageEvent(
 		input: UsageEventCreate,
@@ -2170,6 +2184,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			timestamp_gte?: Date;
 			timestamp_lte?: Date;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<UsageEventListResponse>>;
 	getMeterUsage(
 		meter_id: string,
@@ -2285,6 +2300,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		starting_after?: string,
 		ending_before?: string,
 		where?: { active?: boolean },
+		order?: ListOrder,
 	): Promise<AdapterList<ProductListResponse>>;
 	findActiveProducts(): Promise<ProductResponse[]>;
 
@@ -2330,8 +2346,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			status?: SubscriptionStatus;
+			status?: OneOrMany<SubscriptionStatus>;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<SubscriptionListResponse>>;
 	findSubscriptionsByCustomer(
 		customer_id: string,
@@ -2560,9 +2577,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		ending_before?: string,
 		where?: {
 			customer_id?: string;
-			status?: TransactionStatus;
-			type?: Transaction;
+			status?: OneOrMany<TransactionStatus>;
+			type?: OneOrMany<Transaction>;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<TransactionListResponse>>;
 	findTransactionsByCustomer(
 		customer_id: string,
@@ -3095,6 +3113,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		starting_after?: string,
 		ending_before?: string,
 		where?: { is_active?: boolean },
+		order?: ListOrder,
 	): Promise<AdapterList<WebhookEndpointListResponse>>;
 	findActiveWebhookEndpoints(): Promise<WebhookEndpointResponse[]>;
 	findWebhookEndpointsForEvent(
@@ -3127,8 +3146,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		where?: {
 			endpoint_id?: string;
 			event_id?: string;
-			status?: WebHookStatus;
+			status?: OneOrMany<WebHookStatus>;
 		},
+		order?: ListOrder,
 	): Promise<AdapterList<WebhookDeliveryListResponse>>;
 	findWebhookDeliveriesByEndpoint(
 		endpoint_id: string,
