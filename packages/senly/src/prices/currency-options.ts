@@ -299,6 +299,67 @@ export const findPriceAmountIn = async (
 	);
 };
 
+export const findPriceAmountsIn = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	prices: readonly DbPrice[],
+	currency: string,
+): Promise<Map<string, ResolvedPriceAmount | null>> => {
+	const amounts = new Map<string, ResolvedPriceAmount | null>();
+	if (!CURRENCY_CODE_RE.test(currency)) return amounts;
+	const { findMany } = getAdapterOperations(adapter);
+	const foreignIds = prices.flatMap((price) =>
+		price.currency === currency ? [] : [price.id],
+	);
+	const tieredIds = prices.flatMap((price) =>
+		isTieredModel(String(price.model)) ? [price.id] : [],
+	);
+	const options =
+		foreignIds.length > 0
+			? await findMany(
+					"price_currency_options",
+					[
+						{ field: "price_id", value: foreignIds, operator: "in" },
+						{ field: "currency", value: currency },
+					],
+					{ limit: foreignIds.length },
+				)
+			: [];
+	const tiers =
+		tieredIds.length > 0
+			? await findMany("price_tiers", [
+					{ field: "price_id", value: tieredIds, operator: "in" },
+				])
+			: [];
+	const foreign = new Set(foreignIds);
+	const foreignTierIds = tiers.flatMap((tier) =>
+		foreign.has(tier.price_id) ? [tier.id] : [],
+	);
+	const tierOptions =
+		foreignTierIds.length > 0
+			? await findMany("price_tier_currency_options", [
+					{ field: "price_tier_id", operator: "in", value: foreignTierIds },
+					{ field: "currency", value: currency },
+				])
+			: [];
+	const tierPriceIds = new Map(tiers.map((tier) => [tier.id, tier.price_id]));
+	for (const price of prices) {
+		amounts.set(
+			price.id,
+			priceAmountIn(
+				priceFromRows(price, {
+					options: options.filter((option) => option.price_id === price.id),
+					tiers: tiers.filter((tier) => tier.price_id === price.id),
+					tierOptions: tierOptions.filter(
+						(option) => tierPriceIds.get(option.price_tier_id) === price.id,
+					),
+				}),
+				currency,
+			),
+		);
+	}
+	return amounts;
+};
+
 export const setPriceCurrencyOption = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	input: {
