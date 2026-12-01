@@ -20,6 +20,9 @@ export const providerEventRecordSchema = defineTable(
 		paymentIntentId: column.uuid("payment_intent_id"),
 		checkoutSessionId: column.uuid("checkout_session_id"),
 		rawPayload: column.text("raw_payload").notNull(),
+		providerReceiptNumber: column.string("provider_receipt_number", {
+			length: 64,
+		}),
 		payloadHash: column.string("payload_hash", { length: 128 }).notNull(),
 		status: column.string("status", { length: 20 }).notNull(),
 		processedAt: column.timestamptz("processed_at"),
@@ -37,6 +40,9 @@ export const providerEventRecordSchema = defineTable(
 		providerEventRecordsStatusIdxIndex: index(
 			"provider_event_records_status_idx",
 		).on(table.status),
+		providerEventRecordsStkReceiptIdxIndex: index(
+			"provider_event_records_stk_receipt_idx",
+		).on(table.eventType, table.providerReceiptNumber),
 		providerEventRecordsProviderEventIdxUnique: unique(
 			"provider_event_records_provider_event_idx",
 		).on(table.provider, table.providerAccountId, table.eventId),

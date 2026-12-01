@@ -71,6 +71,9 @@ const stkCallbackReport = (rawPayload: string): StkCallbackReport | null => {
 	};
 };
 
+export const stkCallbackReceiptNumber = (rawPayload: string): string | null =>
+	stkCallbackReport(rawPayload)?.provider_receipt_number ?? null;
+
 const stkCallbackReports = async (adapter: DBAdapter, where: Where[]) =>
 	(
 		await getAdapterOperations(adapter).findMany(

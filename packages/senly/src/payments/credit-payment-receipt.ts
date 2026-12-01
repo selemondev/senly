@@ -255,9 +255,8 @@ export const findStkPaymentIntentForReceipt = async (
 		[
 			{ field: "event_type", value: "stk.callback" },
 			{
-				field: "raw_payload",
+				field: "provider_receipt_number",
 				value: receipt.provider_transaction_id,
-				operator: "contains",
 			},
 		],
 		{ limit: 20 },
