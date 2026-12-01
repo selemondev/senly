@@ -134,7 +134,6 @@ import type {
 	PayoutDetail,
 	PayoutList,
 	PayoutListQueryInput,
-	X402FacilitatorView,
 	X402PaymentDetail,
 	X402PaymentList,
 	X402PaymentListQueryInput,
@@ -348,7 +347,6 @@ import type {
 } from "./write";
 import {
 	keepX402Payment,
-	readX402Facilitator,
 	readX402Payment,
 	readX402Payments,
 } from "./x402";
@@ -396,7 +394,6 @@ export {
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	getProviderReport(): Promise<ProvidersReportView>;
-	getX402Facilitator(): Promise<X402FacilitatorView>;
 	listX402Payments(query: X402PaymentListQueryInput): Promise<X402PaymentList>;
 	getX402Payment(paymentId: string): Promise<X402PaymentDetail>;
 	keepX402Payment(
@@ -741,7 +738,6 @@ export const createDomainLane = (input: {
 			};
 		},
 		getProviderReport: () => run(async (ctx) => readProviderReport(ctx)),
-		getX402Facilitator: () => run((ctx) => readX402Facilitator(ctx)),
 		listX402Payments: async (query) => {
 			const parsed = x402PaymentListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1476,7 +1472,6 @@ const PAYOUT_CANCEL_PATH = `${PAYOUT_DETAIL_PATH}/cancel`;
 const X402_PAYMENTS_PATH = `${DOMAIN_LANE_BASE}/x402-payments`;
 const X402_PAYMENT_DETAIL_PATH = `${X402_PAYMENTS_PATH}/${ID_SEGMENT}`;
 const X402_PAYMENT_KEEP_PATH = `${X402_PAYMENT_DETAIL_PATH}/keep`;
-const X402_FACILITATOR_PATH = `${DOMAIN_LANE_BASE}/x402-facilitator`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
@@ -1597,12 +1592,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "provider_report.get",
 		path: PROVIDER_REPORT_PATH,
 		handle: () => answer(() => lane.getProviderReport()),
-	},
-	{
-		method: "GET",
-		op: "x402_facilitator.get",
-		path: X402_FACILITATOR_PATH,
-		handle: () => answer(() => lane.getX402Facilitator()),
 	},
 	{
 		method: "GET",

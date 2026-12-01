@@ -219,13 +219,6 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "system",
 		label: "System",
 		items: [
-			{
-				id: "providers",
-				label: "Providers",
-				icon: GaugeIcon,
-				to: "/providers",
-				goKey: "H",
-			},
 			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
 			{
 				id: "test-clocks",
