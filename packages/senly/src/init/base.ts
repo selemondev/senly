@@ -123,40 +123,42 @@ const splitPathParams = (names: string[], data: unknown) => {
 	return { params, rest };
 };
 
+const toSdkCall = (endpoint: WrappedEndpoint) => {
+	const paramNames = (endpoint.path ?? "")
+		.split("/")
+		.flatMap((segment) => (segment.startsWith(":") ? [segment.slice(1)] : []));
+	// STRUCTURAL: `data` is forwarded verbatim; the resolved endpoint owns the schema that parses it.
+	return async (data?: unknown, options?: SenlyCallOptions) => {
+		const { params, rest } = splitPathParams(paramNames, data);
+		const method = endpoint.options?.method;
+		try {
+			if (method === "GET" || method === "DELETE") {
+				return await endpoint({
+					...(params && { params }),
+					query: rest ?? {},
+				});
+			}
+			return await endpoint({
+				...(params && { params }),
+				body: rest,
+				headers: options?.idempotencyKey
+					? { "idempotency-key": options.idempotencyKey }
+					: {},
+			});
+		} catch (error) {
+			throw toCallError(error);
+		}
+	};
+};
+
 const wrapEndpoints = (
 	endpoints: Record<string, EndpointLike>,
 ): WrappedEndpointTree => {
 	const wrapped: WrappedEndpointTree = {};
 	for (const [key, value] of Object.entries(endpoints)) {
 		if (typeof value === "function" || "path" in value) {
-			const endpoint = value as WrappedEndpoint;
-			const paramNames = (endpoint.path ?? "")
-				.split("/")
-				.flatMap((segment) =>
-					segment.startsWith(":") ? [segment.slice(1)] : [],
-				);
-			// STRUCTURAL: `data` is forwarded verbatim; the resolved endpoint owns the schema that parses it.
-			wrapped[key] = async (data?: unknown, options?: SenlyCallOptions) => {
-				const { params, rest } = splitPathParams(paramNames, data);
-				const method = endpoint.options?.method;
-				try {
-					if (method === "GET" || method === "DELETE") {
-						return await endpoint({
-							...(params && { params }),
-							query: rest ?? {},
-						});
-					}
-					return await endpoint({
-						...(params && { params }),
-						body: rest,
-						headers: options?.idempotencyKey
-							? { "idempotency-key": options.idempotencyKey }
-							: {},
-					});
-				} catch (error) {
-					throw toCallError(error);
-				}
-			};
+			// SAFETY: a function or an object with `path` here is an endpoint built by createPaymentEndpoint.
+			wrapped[key] = toSdkCall(value as WrappedEndpoint);
 		} else if (typeof value === "object" && value !== null) {
 			wrapped[key] = wrapEndpoints(value as Record<string, EndpointLike>);
 		} else {
@@ -203,11 +205,8 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 			);
 		}
 
-		try {
-			return await (route as SenlyWrappedEndpoint)(data);
-		} catch (error) {
-			throw toCallError(error);
-		}
+		// SAFETY: plugin rpc routes come from toPaymentEndpoints, which keeps each endpoint's path and options.
+		return toSdkCall(route as WrappedEndpoint)(data);
 	};
 
 	return new Proxy(callable, {
