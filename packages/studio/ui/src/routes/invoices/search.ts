@@ -6,7 +6,11 @@ import {
 	invoiceListQuerySchema,
 	invoiceStatusSchema,
 } from "../../../../src/lanes/domain/contract";
-import type { InvoiceListQuery } from "../../../../src/lanes/domain/contract";
+import type { InvoiceListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const NUMBER_TERM_MAX =
@@ -15,7 +19,8 @@ export const NUMBER_TERM_MAX =
 export const invoicesSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	status: invoiceStatusSchema.optional().catch(undefined),
+	status: facetSearchField(invoiceStatusSchema),
+	order: orderSearchField,
 	customer: customerIdSchema.optional().catch(undefined),
 	number: z
 		.string()
@@ -33,13 +38,14 @@ export const initialInvoicesSearch: InvoicesSearch = {
 
 export const invoiceQueryFromSearch = (
 	search: InvoicesSearch,
-): InvoiceListQuery => {
-	const query: InvoiceListQuery = {
+): InvoiceListQueryInput => {
+	const query: InvoiceListQueryInput = {
 		limit: search.limit,
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
 	if (search.status !== undefined) query.status = search.status;
+	if (search.order !== undefined) query.order = search.order;
 	if (search.customer !== undefined) query.customer = search.customer;
 	const term = search.number.trim();
 	if (term !== "") query.number = term;

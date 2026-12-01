@@ -5,6 +5,7 @@ import {
 	paymentLinkIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { PaymentLinkListQuery } from "../../../../src/lanes/domain/contract";
+import { orderSearchField } from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import { toActive } from "../webhooks/search";
 
@@ -15,6 +16,7 @@ export const paymentLinksSearchSchema = z
 		starting_after: paymentLinkIdSchema.optional().catch(undefined),
 		ending_before: paymentLinkIdSchema.optional().catch(undefined),
 		active: z.preprocess(toActive, z.boolean().optional()).catch(undefined),
+		order: orderSearchField,
 	})
 	.transform((search) =>
 		search.starting_after === undefined
@@ -39,5 +41,6 @@ export const paymentLinkQueryFromSearch = (
 		query.endingBefore = search.ending_before;
 	}
 	if (search.active !== undefined) query.active = search.active;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

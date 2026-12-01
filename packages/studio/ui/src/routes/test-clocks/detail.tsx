@@ -35,7 +35,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -325,15 +325,17 @@ const upcomingColumns = (
 	},
 ];
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "fields", title: "Advance", count: 2 },
-	{ kind: "table", title: "Coming up", rows: 2 },
-	{ kind: "table", title: "Advance history", rows: 2 },
-	{ kind: "table", title: "Customers on this clock", rows: 3 },
-	{ kind: "table", title: "Subscriptions on this clock", rows: 3 },
-	{ kind: "table", title: "Activity", rows: 3 },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 6 }],
+	main: [
+		{ kind: "fields", title: "Advance", count: 2 },
+		{ kind: "table", title: "Coming up", rows: 2 },
+		{ kind: "table", title: "Advance history", rows: 2 },
+		{ kind: "table", title: "Customers on this clock", rows: 3 },
+		{ kind: "table", title: "Subscriptions on this clock", rows: 3 },
+		{ kind: "table", title: "Activity", rows: 3 },
+	],
+};
 
 export const TestClockDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -387,124 +389,134 @@ export const TestClockDetailPage = (): ReactElement => {
 	];
 
 	return (
-		<DetailPage title={clock.name} section="Test clocks">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Test clock"
-				title={clock.name}
-				status={<TestClockStatusBadge status={clock.status} />}
-				meta={[
-					<DetailStamp key="time">
-						<TimeCell iso={clock.frozenTime} prefix="Clock time" />
-					</DetailStamp>,
-				]}
-				createdAt={clock.createdAt}
-				id={clock.id}
-				idSubject="test clock ID"
-				actions={
-					<DetailActions
-						menuLabel="More test clock actions"
-						menu={[
-							openInDatabaseMenuItem({ table: TABLE, id: clock.id }),
+		<DetailPage
+			title={clock.name}
+			section="Test clocks"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Test clock"
+					title={clock.name}
+					status={<TestClockStatusBadge status={clock.status} />}
+					meta={[
+						<DetailStamp key="time">
+							<TimeCell iso={clock.frozenTime} prefix="Clock time" />
+						</DetailStamp>,
+					]}
+					createdAt={clock.createdAt}
+					id={clock.id}
+					idSubject="test clock ID"
+					actions={
+						<DetailActions
+							menuLabel="More test clock actions"
+							menu={[
+								openInDatabaseMenuItem({ table: TABLE, id: clock.id }),
+								{
+									id: "delete",
+									label: "Delete test clock…",
+									destructive: true,
+									disabledReason: blocked,
+									onSelect: () => setRemoving(true),
+								},
+							]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
 							{
-								id: "delete",
-								label: "Delete test clock…",
-								destructive: true,
-								disabledReason: blocked,
-								onSelect: () => setRemoving(true),
+								label: "Clock time",
+								value: <TimeCell iso={clock.frozenTime} />,
 							},
+							{
+								label: "Real time",
+								value: <TimeCell iso={now.toISOString()} />,
+							},
+							{ label: "Offset", value: offset },
+							{
+								label: "Advance target",
+								value:
+									clock.advanceTarget === null ? null : (
+										<TimeCell iso={clock.advanceTarget} />
+									),
+								hideWhenNull: true,
+							},
+							{ label: "Customers", value: String(customers.length) },
+							{ label: "Subscriptions", value: String(subscriptions.length) },
 						]}
 					/>
-				}
-			/>
+				</>
+			}
+			main={
+				<>
+					{clock.failure === null ? null : (
+						<AdvanceFailureAlert failure={clock.failure} />
+					)}
 
-			{clock.failure === null ? null : (
-				<AdvanceFailureAlert failure={clock.failure} />
-			)}
+					<AdvanceCard
+						advance={advance}
+						clock={clock}
+						readOnly={readOnly}
+						timeZone={handshakeTimeZone(handshake)}
+					/>
 
-			<KeyFacts
-				facts={[
-					{
-						label: "Clock time",
-						value: <TimeCell iso={clock.frozenTime} />,
-					},
-					{
-						label: "Real time",
-						value: <TimeCell iso={now.toISOString()} />,
-					},
-					{ label: "Offset", value: offset },
-					{
-						label: "Advance target",
-						value:
-							clock.advanceTarget === null ? null : (
-								<TimeCell iso={clock.advanceTarget} />
-							),
-						hideWhenNull: true,
-					},
-					{ label: "Customers", value: String(customers.length) },
-					{ label: "Subscriptions", value: String(subscriptions.length) },
-				]}
-			/>
+					<RelatedRecords
+						title="Coming up"
+						columns={upcomingColumns(advance, blocked)}
+						rows={upcoming.map((item) => ({
+							...item,
+							id: `${item.subscriptionId}:${item.kind}`,
+						}))}
+						empty="Nothing is due."
+					/>
 
-			<AdvanceCard
-				advance={advance}
-				clock={clock}
-				readOnly={readOnly}
-				timeZone={handshakeTimeZone(handshake)}
-			/>
+					<RelatedCard
+						title="Advance history"
+						columns={ADVANCE_COLUMNS}
+						rows={advances}
+						empty="No advances yet."
+					/>
 
-			<RelatedRecords
-				title="Coming up"
-				columns={upcomingColumns(advance, blocked)}
-				rows={upcoming.map((item) => ({
-					...item,
-					id: `${item.subscriptionId}:${item.kind}`,
-				}))}
-				empty="Nothing is due."
-			/>
+					<RelatedPagedTable
+						relation="test-clocks.customers"
+						parentId={clock.id}
+						title="Customers on this clock"
+						noun="customers"
+						columns={CUSTOMER_TABLE_COLUMNS}
+					/>
 
-			<RelatedCard
-				title="Advance history"
-				columns={ADVANCE_COLUMNS}
-				rows={advances}
-				empty="No advances yet."
-			/>
+					<RelatedPagedTable
+						relation="test-clocks.subscriptions"
+						parentId={clock.id}
+						title="Subscriptions on this clock"
+						noun="subscriptions"
+						columns={SUBSCRIPTION_TABLE_COLUMNS}
+						filterLabels={SUBSCRIPTION_FILTER_LABELS}
+					/>
 
-			<RelatedPagedTable
-				relation="test-clocks.customers"
-				parentId={clock.id}
-				title="Customers on this clock"
-				noun="customers"
-				columns={CUSTOMER_TABLE_COLUMNS}
-			/>
+					<ActivityCard
+						rows={activity}
+						record="test clock"
+						limit={TEST_CLOCK_TIMELINE_LIMIT}
+					/>
 
-			<RelatedPagedTable
-				relation="test-clocks.subscriptions"
-				parentId={clock.id}
-				title="Subscriptions on this clock"
-				noun="subscriptions"
-				columns={SUBSCRIPTION_TABLE_COLUMNS}
-				filterLabels={SUBSCRIPTION_FILTER_LABELS}
-			/>
+					<RawDataCard record={clock} table={TABLE} id={clock.id} />
 
-			<ActivityCard
-				rows={activity}
-				record="test clock"
-				limit={TEST_CLOCK_TIMELINE_LIMIT}
-			/>
-
-			<RawDataCard record={clock} table={TABLE} id={clock.id} />
-
-			<TestClockDeleteDialog
-				clock={clock}
-				open={removing}
-				onOpenChange={setRemoving}
-				onDeleted={() => {
-					setDeleted(true);
-					void navigate({ to: "/test-clocks" });
-				}}
-			/>
-		</DetailPage>
+					<TestClockDeleteDialog
+						clock={clock}
+						open={removing}
+						onOpenChange={setRemoving}
+						onDeleted={() => {
+							setDeleted(true);
+							void navigate({ to: "/test-clocks" });
+						}}
+					/>
+				</>
+			}
+		/>
 	);
 };

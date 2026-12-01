@@ -1,3 +1,4 @@
+import { InvoiceStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -197,6 +198,47 @@ describeIntegration.each(bindings)(
 			await expectCursorRefused(list, UUID_TABLE_BAD_CURSORS);
 		}, 30_000);
 
+		it("pages products oldest first both ways", async () => {
+			const rowIds = seedIds();
+			await seedProducts(rowIds);
+			await expectStripePaging(
+				(limit, after, before) =>
+					internal.listProducts(limit, after, before, undefined, "asc"),
+				byIdDesc(rowIds).reverse(),
+			);
+		}, 30_000);
+
+		it("lists invoices in any of several statuses", async () => {
+			const customerId = uuidv7();
+			await database.pool.query(
+				`insert into customers (id, first_name, email, updated_at)
+				 values ($1, 'Ada', 'ada@example.com', now())`,
+				[customerId],
+			);
+			const statuses = ["DRAFT", "OPEN", "PAID", "VOID", "OPEN"];
+			const rowIds = statuses.map(() => uuidv7());
+			for (const [index, id] of rowIds.entries()) {
+				await database.pool.query(
+					`insert into invoices (currency, id, number, customer_id, status, updated_at)
+					 values ('KES', $1, $2, $3, $4, now())`,
+					[id, `INV-${index}`, customerId, statuses[index]],
+				);
+			}
+			const wanted = rowIds.filter((_, index) =>
+				["OPEN", "PAID"].includes(statuses[index] ?? ""),
+			);
+
+			const many = await internal.listInvoices(100, undefined, undefined, {
+				status: [InvoiceStatus.OPEN, InvoiceStatus.PAID],
+			});
+			const one = await internal.listInvoices(100, undefined, undefined, {
+				status: InvoiceStatus.PAID,
+			});
+
+			expect(ids(many)).toEqual(byIdDesc(wanted));
+			expect(ids(one)).toEqual([rowIds[2]]);
+		}, 30_000);
+
 		it("pages prices both ways", async () => {
 			const productId = uuidv7();
 			await seedProducts([productId]);
@@ -248,6 +290,15 @@ describeIntegration.each(bindings)(
 			await expectKeysetPaging(
 				(limit, after, before) => internal.listEvents(limit, after, before),
 				await seedEvents(),
+			);
+		}, 30_000);
+
+		it("pages events oldest first both ways on (created_at, id)", async () => {
+			const newestFirst = await seedEvents();
+			await expectKeysetPaging(
+				(limit, after, before) =>
+					internal.listEvents(limit, after, before, undefined, "asc"),
+				[...newestFirst].reverse(),
 			);
 		}, 30_000);
 

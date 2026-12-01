@@ -142,9 +142,9 @@ describe("price list query", () => {
 			limit: 10,
 			startingAfter: PRICE_ID,
 			product: PRODUCT_ID,
-			status: "archived" as const,
-			type: "RECURRING" as const,
-			model: "PACKAGE" as const,
+			status: ["archived" as const],
+			type: ["RECURRING" as const],
+			model: ["PACKAGE" as const],
 		};
 		const encoded = encodePriceListQuery(query);
 		expect(new URLSearchParams(encoded).get("product")).toBe(PRODUCT_ID);

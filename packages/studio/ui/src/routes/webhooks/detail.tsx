@@ -21,7 +21,7 @@ import {
 	DetailPage,
 	DetailSkeleton,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
@@ -57,11 +57,13 @@ const route = getRouteApi("/webhooks/$id");
 
 const TABLE = "webhook_endpoints";
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Deliveries", rows: 5 },
-	{ kind: "json", title: "Metadata" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [{ kind: "table", title: "Deliveries", rows: 5 }],
+};
 
 export const WebhookEndpointDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -188,139 +190,162 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	];
 
 	return (
-		<DetailPage title={host} section="Webhooks">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Webhook endpoint"
-				title={host}
-				titleHint={endpoint.url}
-				status={
-					<EndpointStatusBadge endpoint={endpoint} form="detail" now={now} />
-				}
-				createdAt={endpoint.createdAt}
-				updatedAt={endpoint.updatedAt}
-				id={endpoint.id}
-				idSubject="webhook endpoint ID"
-				actions={
-					<DetailActions
-						menuLabel="More endpoint actions"
-						primary={
-							endpoint.isActive
-								? undefined
-								: {
-										id: "enable",
-										label: "Enable endpoint",
-										icon: <Power aria-hidden="true" data-icon="inline-start" />,
-										disabledReason: readOnly,
-										pending: enable.isPending,
-										onSelect: enableEndpoint,
-									}
-						}
-						secondary={[
+		<DetailPage
+			title={host}
+			section="Webhooks"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Webhook endpoint"
+					title={host}
+					titleHint={endpoint.url}
+					status={
+						<EndpointStatusBadge endpoint={endpoint} form="detail" now={now} />
+					}
+					createdAt={endpoint.createdAt}
+					updatedAt={endpoint.updatedAt}
+					id={endpoint.id}
+					idSubject="webhook endpoint ID"
+					actions={
+						<DetailActions
+							menuLabel="More endpoint actions"
+							primary={
+								endpoint.isActive
+									? undefined
+									: {
+											id: "enable",
+											label: "Enable endpoint",
+											icon: (
+												<Power aria-hidden="true" data-icon="inline-start" />
+											),
+											disabledReason: readOnly,
+											pending: enable.isPending,
+											onSelect: enableEndpoint,
+										}
+							}
+							secondary={[
+								{
+									id: "secret",
+									label: "Rotate secret…",
+									icon: (
+										<KeyRound aria-hidden="true" data-icon="inline-start" />
+									),
+									disabledReason: readOnly,
+									onSelect: () => setRotating(true),
+								},
+								{
+									id: "send-test",
+									label: "Send test event",
+									icon: <Send aria-hidden="true" data-icon="inline-start" />,
+									disabledReason:
+										readOnly ??
+										(endpoint.isActive ? null : "Endpoint is disabled"),
+									pending: sendTest.isPending,
+									onSelect: () =>
+										sendTest.mutate(endpoint.id, {
+											onSuccess: (delivery) =>
+												toast.success({
+													title: "Test event sent",
+													description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
+												}),
+										}),
+								},
+							]}
+							menu={[openInDatabaseMenuItem({ table: TABLE, id: endpoint.id })]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{ label: "URL", value: endpoint.url, mono: true },
+							{ label: "Description", value: endpoint.description },
 							{
-								id: "secret",
-								label: "Rotate secret…",
-								icon: <KeyRound aria-hidden="true" data-icon="inline-start" />,
-								disabledReason: readOnly,
-								onSelect: () => setRotating(true),
+								label: "Event shape",
+								value: sentenceCase(endpoint.eventShape),
+							},
+							{ label: "API version", value: endpoint.apiVersion, mono: true },
+							{
+								label: "Signing secret",
+								value: (
+									<SigningSecretValue client={client} endpoint={endpoint} />
+								),
 							},
 							{
-								id: "send-test",
-								label: "Send test event",
-								icon: <Send aria-hidden="true" data-icon="inline-start" />,
-								disabledReason:
-									readOnly ??
-									(endpoint.isActive ? null : "Endpoint is disabled"),
-								pending: sendTest.isPending,
-								onSelect: () =>
-									sendTest.mutate(endpoint.id, {
-										onSuccess: (delivery) =>
-											toast.success({
-												title: "Test event sent",
-												description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
-											}),
-									}),
+								label: "Previous secret expires",
+								value: timeValue(previousSecretExpires),
+								hideWhenNull: true,
+							},
+							{
+								label: "Enabled events",
+								value:
+									endpoint.enabledEvents.length === 0 ? (
+										"None"
+									) : (
+										<span className="domain-chip-group">
+											{endpoint.enabledEvents.map((eventType) => (
+												<Badge
+													key={eventType}
+													variant="outline"
+													className="domain-chip"
+												>
+													<span className="domain-chip__value" translate="no">
+														{eventType}
+													</span>
+												</Badge>
+											))}
+										</span>
+									),
 							},
 						]}
-						menu={[openInDatabaseMenuItem({ table: TABLE, id: endpoint.id })]}
 					/>
-				}
-			/>
-			{!endpoint.isActive ? (
-				<AttentionBanner title="This endpoint is disabled">
-					{disabledText[endpoint.disabledReason ?? "manual"]}
-				</AttentionBanner>
-			) : throttledUntil === null ? (
-				endpoint.failingSince === null ? null : (
-					<AttentionBanner tone="warning" title="This endpoint is failing">
-						Deliveries to {host} have failed since{" "}
-						{formatDate(endpoint.failingSince)}
-					</AttentionBanner>
-				)
-			) : (
-				<AttentionBanner tone="warning" title="This endpoint is throttled">
-					Throttled until <TimeCell iso={throttledUntil} />
-				</AttentionBanner>
-			)}
-			<KeyFacts
-				facts={[
-					{ label: "URL", value: endpoint.url, mono: true },
-					{ label: "Description", value: endpoint.description },
-					{
-						label: "Event shape",
-						value: sentenceCase(endpoint.eventShape),
-					},
-					{ label: "API version", value: endpoint.apiVersion, mono: true },
-					{
-						label: "Signing secret",
-						value: <SigningSecretValue client={client} endpoint={endpoint} />,
-					},
-					{
-						label: "Previous secret expires",
-						value: timeValue(previousSecretExpires),
-						hideWhenNull: true,
-					},
-					{
-						label: "Enabled events",
-						value:
-							endpoint.enabledEvents.length === 0 ? (
-								"None"
-							) : (
-								<span className="domain-chip-group">
-									{endpoint.enabledEvents.map((eventType) => (
-										<Badge
-											key={eventType}
-											variant="outline"
-											className="domain-chip"
-										>
-											<span className="domain-chip__value" translate="no">
-												{eventType}
-											</span>
-										</Badge>
-									))}
-								</span>
-							),
-					},
-				]}
-			/>
-			<RelatedPagedTable
-				relation="webhooks.deliveries"
-				parentId={endpoint.id}
-				title="Deliveries"
-				noun="deliveries"
-				columns={ENDPOINT_DELIVERY_TABLE_COLUMNS}
-				filterLabels={DELIVERY_FILTER_LABELS}
-			/>
-			<ActivityCard rows={activity} record="endpoint" />
-			<MetadataCard metadata={endpoint.metadata} />
-			<RawDataCard record={endpoint} table={TABLE} id={endpoint.id} />
-			<RotateSecretDialog
-				client={client}
-				endpoint={endpoint}
-				open={rotating}
-				onOpenChange={setRotating}
-			/>
-		</DetailPage>
+
+					<MetadataCard metadata={endpoint.metadata} />
+				</>
+			}
+			main={
+				<>
+					{!endpoint.isActive ? (
+						<AttentionBanner title="This endpoint is disabled">
+							{disabledText[endpoint.disabledReason ?? "manual"]}
+						</AttentionBanner>
+					) : throttledUntil === null ? (
+						endpoint.failingSince === null ? null : (
+							<AttentionBanner tone="warning" title="This endpoint is failing">
+								Deliveries to {host} have failed since{" "}
+								{formatDate(endpoint.failingSince)}
+							</AttentionBanner>
+						)
+					) : (
+						<AttentionBanner tone="warning" title="This endpoint is throttled">
+							Throttled until <TimeCell iso={throttledUntil} />
+						</AttentionBanner>
+					)}
+
+					<RelatedPagedTable
+						relation="webhooks.deliveries"
+						parentId={endpoint.id}
+						title="Deliveries"
+						noun="deliveries"
+						columns={ENDPOINT_DELIVERY_TABLE_COLUMNS}
+						filterLabels={DELIVERY_FILTER_LABELS}
+					/>
+
+					<ActivityCard rows={activity} record="endpoint" />
+
+					<RawDataCard record={endpoint} table={TABLE} id={endpoint.id} />
+
+					<RotateSecretDialog
+						client={client}
+						endpoint={endpoint}
+						open={rotating}
+						onOpenChange={setRotating}
+					/>
+				</>
+			}
+		/>
 	);
 };

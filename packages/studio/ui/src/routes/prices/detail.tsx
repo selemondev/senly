@@ -27,7 +27,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -85,13 +85,17 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "table", title: "Subscriptions", rows: 2 },
-	{ kind: "table", title: "Checkout sessions", rows: 2 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 6 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Subscriptions", rows: 2 },
+		{ kind: "table", title: "Checkout sessions", rows: 2 },
+		{ kind: "table", title: "Events", rows: 3 },
+	],
+};
 
 const packageRule = (price: PriceFull): string | null => {
 	const { divideBy, round } = price.transformQuantity;
@@ -401,218 +405,245 @@ export const PriceDetailPage = (): ReactElement => {
 				)?.label ?? price.usageAggregation);
 
 	return (
-		<DetailPage title={headline} section="Prices">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Price"
-				title={headline}
-				kind="money"
-				status={
-					<>
-						<PriceStatusBadge price={price} />
-						{price.isDefault ? (
-							<StatusBadge tone="neutral">Default</StatusBadge>
-						) : null}
-					</>
-				}
-				meta={[
-					archived && price.archivedAt !== null ? (
-						<DetailStamp key="archived">
-							<TimeCell
-								iso={price.archivedAt}
-								format="date"
-								prefix="Archived"
-							/>
-						</DetailStamp>
-					) : null,
-				]}
-				createdAt={price.createdAt}
-				updatedAt={price.updatedAt}
-				id={price.id}
-				idSubject="price ID"
-				actions={
-					<DetailActions
-						menuLabel="More price actions"
-						secondary={[
-							{
-								id: "edit",
-								label: "Edit",
-								name: "Edit price",
-								icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
-								disabledReason:
-									readOnly ??
-									(archived ? "an archived price can't change" : null),
-								onSelect: () => setEditing(true),
-							},
-							{
-								id: "duplicate",
-								label: "Duplicate",
-								name: "Duplicate price",
-								icon: <CopyPlus aria-hidden="true" data-icon="inline-start" />,
-								disabledReason:
-									readOnly ??
-									(product === null ? "its product was deleted" : null),
-								onSelect: () => {
-									setPrefill(duplicatePriceForm(loaded));
-									setDuplicating(true);
-								},
-							},
-						]}
-						menu={[
-							...(archived
-								? []
-								: [
-										{
-											id: "archive",
-											label: "Archive price…",
-											destructive: true,
-											disabledReason: readOnly,
-											onSelect: () => setArchiving(true),
-										},
-									]),
-							openInDatabaseMenuItem({ table: TABLE, id: price.id }),
-						]}
-					/>
-				}
-			/>
-
-			{partial === null ? null : (
-				<PartialPriceAlert
-					key={partial.partial.priceId}
-					partial={partial.partial}
-					makeDefault={partial.makeDefault}
-					productId={price.productId}
-					onResolved={() => setPartial(null)}
-				/>
-			)}
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Product",
-						value:
-							product === null ? null : (
-								<RecordLink
-									link={{ to: "/products/$id", params: { id: product.id } }}
-									id={product.id}
-									label={product.name}
-								/>
-							),
-					},
-					{ label: "Pricing model", value: PRICING_MODEL_LABELS[price.model] },
-					{ label: "Billing interval", value: formatBilling(price) },
-					{
-						label: "Currency",
-						value: <span translate="no">{price.currency.toUpperCase()}</span>,
-					},
-					{
-						label: "VAT",
-						value:
-							TAX_BEHAVIORS.find(
-								(option) => option.taxBehavior === price.taxBehavior,
-							)?.label ?? null,
-					},
-					{
-						label: "Trial",
-						hideWhenNull: true,
-						value:
-							price.trialPeriodDays === null
-								? null
-								: `${COUNT.format(price.trialPeriodDays)} ${price.trialPeriodDays === 1 ? "day" : "days"}`,
-					},
-					{
-						label: "Package",
-						hideWhenNull: true,
-						value: price.model === "PACKAGE" ? packageRule(price) : null,
-					},
-				]}
-			>
-				{metered ? (
-					<FieldGroup title="Meter">
-						<Field
-							label="Meter"
-							mono={meter === null}
-							value={
-								meter === null ? (
-									price.meterId
-								) : (
-									<RecordLink
-										link={{ to: "/meters/$id", params: { id: meter.id } }}
-										id={meter.id}
-										label={meter.name}
-									/>
-								)
-							}
-						/>
-						<Field label="Usage aggregation" value={aggregation} />
-					</FieldGroup>
-				) : null}
-			</KeyFacts>
-
-			{tiered ? (
-				<RelatedCard
-					title="Tiers"
-					columns={TIER_COLUMNS}
-					rows={tierRows(tiers, price.currency)}
-					empty="No tiers."
-				/>
-			) : null}
-
-			{exampleSupported(price) ? (
-				<PriceWorkedExample key={price.id} price={price} tiers={tiers} />
-			) : null}
-
-			<RelatedPagedTable
-				relation="prices.subscriptions"
-				parentId={price.id}
-				title="Subscriptions"
-				noun="subscriptions"
-				columns={SUBSCRIPTION_COLUMNS}
-			/>
-
-			<RelatedPagedTable
-				relation="prices.checkout-sessions"
-				parentId={price.id}
-				title="Checkout sessions"
-				noun="checkout sessions"
-				columns={CHECKOUT_COLUMNS}
-			/>
-
-			<RelatedPagedTable
-				relation="prices.events"
-				parentId={price.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
-
-			<MetadataCard metadata={price.metadata} />
-
-			<RawDataCard table={TABLE} id={price.id} record={{ ...price, tiers }} />
-
-			<PriceEditSheet price={price} open={editing} onOpenChange={setEditing} />
-			<PriceArchiveDialog
-				price={price}
-				open={archiving}
-				onOpenChange={setArchiving}
-			/>
-			<PriceCreateSheet
-				productId={price.productId}
-				prefill={prefill}
-				open={duplicating}
-				onOpenChange={setDuplicating}
-				onCreated={(result, makeDefault) => {
-					if ("price" in result) {
-						void navigate({
-							to: "/prices/$id",
-							params: { id: result.price.id },
-						});
-						return;
+		<DetailPage
+			title={headline}
+			section="Prices"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Price"
+					title={headline}
+					kind="money"
+					status={
+						<>
+							<PriceStatusBadge price={price} />
+							{price.isDefault ? (
+								<StatusBadge tone="neutral">Default</StatusBadge>
+							) : null}
+						</>
 					}
-					setPartial({ partial: result.partial, makeDefault });
-				}}
-			/>
-		</DetailPage>
+					meta={[
+						archived && price.archivedAt !== null ? (
+							<DetailStamp key="archived">
+								<TimeCell
+									iso={price.archivedAt}
+									format="date"
+									prefix="Archived"
+								/>
+							</DetailStamp>
+						) : null,
+					]}
+					createdAt={price.createdAt}
+					updatedAt={price.updatedAt}
+					id={price.id}
+					idSubject="price ID"
+					actions={
+						<DetailActions
+							menuLabel="More price actions"
+							secondary={[
+								{
+									id: "edit",
+									label: "Edit",
+									name: "Edit price",
+									icon: <Pencil aria-hidden="true" data-icon="inline-start" />,
+									disabledReason:
+										readOnly ??
+										(archived ? "an archived price can't change" : null),
+									onSelect: () => setEditing(true),
+								},
+								{
+									id: "duplicate",
+									label: "Duplicate",
+									name: "Duplicate price",
+									icon: (
+										<CopyPlus aria-hidden="true" data-icon="inline-start" />
+									),
+									disabledReason:
+										readOnly ??
+										(product === null ? "its product was deleted" : null),
+									onSelect: () => {
+										setPrefill(duplicatePriceForm(loaded));
+										setDuplicating(true);
+									},
+								},
+							]}
+							menu={[
+								...(archived
+									? []
+									: [
+											{
+												id: "archive",
+												label: "Archive price…",
+												destructive: true,
+												disabledReason: readOnly,
+												onSelect: () => setArchiving(true),
+											},
+										]),
+								openInDatabaseMenuItem({ table: TABLE, id: price.id }),
+							]}
+						/>
+					}
+				/>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Product",
+								value:
+									product === null ? null : (
+										<RecordLink
+											link={{ to: "/products/$id", params: { id: product.id } }}
+											id={product.id}
+											label={product.name}
+										/>
+									),
+							},
+							{
+								label: "Pricing model",
+								value: PRICING_MODEL_LABELS[price.model],
+							},
+							{ label: "Billing interval", value: formatBilling(price) },
+							{
+								label: "Currency",
+								value: (
+									<span translate="no">{price.currency.toUpperCase()}</span>
+								),
+							},
+							{
+								label: "VAT",
+								value:
+									TAX_BEHAVIORS.find(
+										(option) => option.taxBehavior === price.taxBehavior,
+									)?.label ?? null,
+							},
+							{
+								label: "Trial",
+								hideWhenNull: true,
+								value:
+									price.trialPeriodDays === null
+										? null
+										: `${COUNT.format(price.trialPeriodDays)} ${price.trialPeriodDays === 1 ? "day" : "days"}`,
+							},
+							{
+								label: "Package",
+								hideWhenNull: true,
+								value: price.model === "PACKAGE" ? packageRule(price) : null,
+							},
+						]}
+					>
+						{metered ? (
+							<FieldGroup title="Meter">
+								<Field
+									label="Meter"
+									mono={meter === null}
+									value={
+										meter === null ? (
+											price.meterId
+										) : (
+											<RecordLink
+												link={{ to: "/meters/$id", params: { id: meter.id } }}
+												id={meter.id}
+												label={meter.name}
+											/>
+										)
+									}
+								/>
+								<Field label="Usage aggregation" value={aggregation} />
+							</FieldGroup>
+						) : null}
+					</KeyFacts>
+
+					<MetadataCard metadata={price.metadata} />
+				</>
+			}
+			main={
+				<>
+					{partial === null ? null : (
+						<PartialPriceAlert
+							key={partial.partial.priceId}
+							partial={partial.partial}
+							makeDefault={partial.makeDefault}
+							productId={price.productId}
+							onResolved={() => setPartial(null)}
+						/>
+					)}
+
+					{tiered ? (
+						<RelatedCard
+							title="Tiers"
+							columns={TIER_COLUMNS}
+							rows={tierRows(tiers, price.currency)}
+							empty="No tiers."
+						/>
+					) : null}
+
+					{exampleSupported(price) ? (
+						<PriceWorkedExample key={price.id} price={price} tiers={tiers} />
+					) : null}
+
+					<RelatedPagedTable
+						relation="prices.subscriptions"
+						parentId={price.id}
+						title="Subscriptions"
+						noun="subscriptions"
+						columns={SUBSCRIPTION_COLUMNS}
+					/>
+
+					<RelatedPagedTable
+						relation="prices.checkout-sessions"
+						parentId={price.id}
+						title="Checkout sessions"
+						noun="checkout sessions"
+						columns={CHECKOUT_COLUMNS}
+					/>
+
+					<RelatedPagedTable
+						relation="prices.events"
+						parentId={price.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
+
+					<RawDataCard
+						table={TABLE}
+						id={price.id}
+						record={{ ...price, tiers }}
+					/>
+
+					<PriceEditSheet
+						price={price}
+						open={editing}
+						onOpenChange={setEditing}
+					/>
+
+					<PriceArchiveDialog
+						price={price}
+						open={archiving}
+						onOpenChange={setArchiving}
+					/>
+
+					<PriceCreateSheet
+						productId={price.productId}
+						prefill={prefill}
+						open={duplicating}
+						onOpenChange={setDuplicating}
+						onCreated={(result, makeDefault) => {
+							if ("price" in result) {
+								void navigate({
+									to: "/prices/$id",
+									params: { id: result.price.id },
+								});
+								return;
+							}
+							setPartial({ partial: result.partial, makeDefault });
+						}}
+					/>
+				</>
+			}
+		/>
 	);
 };

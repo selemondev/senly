@@ -35,6 +35,7 @@ export const firstPage: CursorSearch = {
 };
 
 export type CursorPager = {
+	page: number | undefined;
 	range: { from: number; to: number } | null;
 	shown: number;
 	previous: CursorSearch | null;
@@ -63,6 +64,7 @@ export const cursorPager = (
 	const offset = index === undefined ? undefined : (index - 1) * limit;
 
 	return {
+		page: index,
 		range:
 			offset === undefined
 				? null

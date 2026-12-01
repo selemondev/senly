@@ -5,11 +5,25 @@ import type { AdapterOperations, ModelMap, ModelName } from "@/core/db/hooks";
 import { POSITIVE_INTEGER_RE, stripPrefix, UUID_RE } from "@/core/db/utils";
 import type { Where } from "@/core/types/db/adapter";
 
+export type ListOrder = "asc" | "desc";
+
 export interface CursorPageRequest {
 	limit: number | undefined;
 	startingAfter: string | number | undefined;
 	endingBefore: string | number | undefined;
+	order?: ListOrder | undefined;
 }
+
+export const matchAny = (
+	field: string,
+	value: string | readonly string[] | undefined,
+): Where[] => {
+	const values = value === undefined ? [] : [value].flat();
+	const [only, ...rest] = values;
+	if (only === undefined) return [];
+	if (rest.length === 0) return only === "" ? [] : [{ field, value: only }];
+	return [{ field, value: values, operator: "in" }];
+};
 
 export interface CursorPage<Row> {
 	rows: Row[];
@@ -72,15 +86,22 @@ export const createCursorPager =
 		);
 		const where = [...filters];
 		const backward = before !== null;
+		const ascending = page.order === "asc";
+		const [beyond, behind] = ascending
+			? (["gt", "lt"] as const)
+			: (["lt", "gt"] as const);
 		if (after) {
-			where.push({ field: "id", value: after.id, operator: "lt" });
+			where.push({ field: "id", value: after.id, operator: beyond });
 		}
 		if (before) {
-			where.push({ field: "id", value: before.id, operator: "gt" });
+			where.push({ field: "id", value: before.id, operator: behind });
 		}
 		const rows = await findMany(model, where, {
 			limit: pageSize + 1,
-			sortBy: { field: "id", direction: backward ? "asc" : "desc" },
+			sortBy: {
+				field: "id",
+				direction: ascending === backward ? "desc" : "asc",
+			},
 		});
 		const pageRows = rows.slice(0, pageSize);
 		return {

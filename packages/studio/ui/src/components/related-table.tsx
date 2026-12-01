@@ -85,7 +85,7 @@ import type {
 import { useSearchTerm } from "../lib/search-term";
 import { useRefresh } from "../lib/use-refresh";
 import { useDomainClient } from "../routes/customers/client";
-import { ColumnsMenu } from "./columns-menu";
+import { ViewMenu } from "./data-table/view-menu";
 import {
 	cellClassName,
 	headerClassName,
@@ -492,7 +492,7 @@ export const RelatedTableView = <T extends object>({
 					/>
 				))}
 				<div className="related-table__tool-end">
-					<ColumnsMenu
+					<ViewMenu
 						columns={columns}
 						value={state.columns}
 						onChange={(next) => onChange({ columns: next })}

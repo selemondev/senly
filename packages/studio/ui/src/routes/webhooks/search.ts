@@ -9,6 +9,10 @@ import type {
 	DeliveryListQueryInput,
 	WebhookEndpointListQueryInput,
 } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const toActive = (value: unknown): boolean | undefined => {
@@ -27,7 +31,8 @@ export const webhooksSearchSchema = z.object({
 			z.enum(["endpoints", "deliveries"]),
 		)
 		.catch("endpoints"),
-	status: deliveryStatusSchema.optional().catch(undefined),
+	status: facetSearchField(deliveryStatusSchema),
+	order: orderSearchField,
 	endpoint: webhookEndpointIdSchema.optional().catch(undefined),
 	window: z.enum(["24h"]).optional().catch(undefined),
 });
@@ -48,6 +53,7 @@ export const webhookEndpointQueryFromSearch = (
 		endingBefore: search.ending_before,
 	};
 	if (search.active !== undefined) query.active = search.active;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };
 
@@ -63,6 +69,7 @@ export const deliveriesQueryFromSearch = (
 		endingBefore: search.ending_before,
 	};
 	if (search.status !== undefined) query.status = search.status;
+	if (search.order !== undefined) query.order = search.order;
 	if (search.endpoint !== undefined) query.endpointId = search.endpoint;
 	if (search.window === "24h") {
 		const minute = Math.floor(now.getTime() / 60_000) * 60_000;

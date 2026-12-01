@@ -197,6 +197,7 @@ export const createMetersMethods = (
 			startingAfter,
 			endingBefore,
 			where,
+			order,
 		): Promise<AdapterList<MeterListResponse>> => {
 			const filters: Where[] = [];
 			if (where?.active !== undefined) {
@@ -209,6 +210,7 @@ export const createMetersMethods = (
 				limit,
 				startingAfter,
 				endingBefore,
+				order,
 			});
 			return {
 				object: "list",

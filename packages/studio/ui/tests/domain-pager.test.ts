@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pagerVisible } from "../src/components/domain-pager";
+import { pageLabel, pagerVisible } from "../src/components/domain-pager";
 import { cursorPager, firstPage } from "../src/lib/cursor-pager";
 
 const rows = [{ id: "cus_1" }, { id: "cus_2" }];
@@ -24,5 +24,23 @@ describe("pagerVisible", () => {
 		});
 		expect(pager.previous).toEqual(firstPage);
 		expect(pagerVisible(pager, false)).toBe(true);
+	});
+});
+
+describe("pageLabel", () => {
+	it("counts the pages when the list total is known", () => {
+		expect(pageLabel(2, 25, 90)).toBe("Page 2 of 4");
+	});
+
+	it("names only the page when the total is unknown", () => {
+		expect(pageLabel(2, 25, undefined)).toBe("Page 2");
+	});
+
+	it("never claims fewer pages than the reader has reached", () => {
+		expect(pageLabel(5, 25, 90)).toBe("Page 5 of 5");
+	});
+
+	it("shows nothing when the page index is unknown", () => {
+		expect(pageLabel(undefined, 25, 90)).toBeNull();
 	});
 });

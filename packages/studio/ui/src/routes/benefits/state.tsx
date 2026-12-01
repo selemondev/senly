@@ -21,8 +21,6 @@ export const BENEFIT_STATE_TONES: Record<BenefitState, StatusTone> = {
 	deleted: "neutral",
 };
 
-export const ALL_LIVE_LABEL = "All live";
-
 export const BENEFIT_GRANT_STATUS_LABELS: Record<BenefitGrantStatus, string> = {
 	GRANTED: "Granted",
 	PENDING: "Pending",

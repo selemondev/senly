@@ -5,12 +5,17 @@ import {
 	paymentIntentStatusSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { PaymentIntentListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const paymentIntentsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	status: paymentIntentStatusSchema.optional().catch(undefined),
+	status: facetSearchField(paymentIntentStatusSchema),
+	order: orderSearchField,
 	customer: z.string().min(1).optional().catch(undefined),
 	reconciliation: z.literal(true).optional().catch(undefined),
 });
@@ -32,5 +37,6 @@ export const paymentIntentQueryFromSearch = (
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
 	if (search.reconciliation === true) query.reconciliation = true;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

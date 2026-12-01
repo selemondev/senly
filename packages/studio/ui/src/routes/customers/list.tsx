@@ -5,13 +5,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Search, UserPlus, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -19,8 +12,16 @@ import type { ReactElement } from "react";
 
 import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CountBadge } from "../../components/count-badge";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -53,13 +54,9 @@ import { CustomerCreateDialog } from "./write";
 
 const route = getRouteApi("/customers/");
 
-const ALL = "__all";
 const HELD = "held";
 
-const BALANCE_ITEMS: Record<string, string> = {
-	[ALL]: "All customers",
-	[HELD]: "Has balance",
-};
+const BALANCE_OPTIONS = [{ value: HELD, label: "Has balance" }];
 
 const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 	idColumn((customer) => customer.id),
@@ -215,6 +212,7 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (customer) => (
 			<TimeCell iso={customer.createdAt} testClock={customer.testClock} />
 		),
@@ -255,6 +253,11 @@ export const CustomersListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create customer", run: () => setCreating(true) },
 	});
+
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 
 	const filters: ListFilter[] = [];
 	if (committed !== "") {
@@ -297,8 +300,10 @@ export const CustomersListPage = (): ReactElement => {
 						Create customer
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -330,43 +335,42 @@ export const CustomersListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Select
-						items={BALANCE_ITEMS}
-						value={search.balance ?? ALL}
-						onValueChange={(next: unknown) => {
+				}
+				filters={
+					<FacetFilter
+						title="Balance"
+						options={BALANCE_OPTIONS}
+						selected={search.balance === undefined ? [] : [search.balance]}
+						onChange={(values) =>
 							setSearch({
-								balance: next === HELD ? HELD : undefined,
+								balance: values.includes(HELD) ? HELD : undefined,
 								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter customers by balance"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{BALANCE_ITEMS[ALL]}</SelectItem>
-							<SelectItem value={HELD}>{BALANCE_ITEMS[HELD]}</SelectItem>
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label="Refresh customers"
-						pending={refreshing}
-						onClick={refresh}
-					>
-						<RefreshCw aria-hidden="true" />
-					</Button>
-					<ColumnsMenu
-						columns={CUSTOMER_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
+							})
+						}
 					/>
-				</div>
-			</div>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Refresh customers"
+							pending={refreshing}
+							onClick={refresh}
+						>
+							<RefreshCw aria-hidden="true" />
+						</Button>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={CUSTOMER_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -392,6 +396,18 @@ export const CustomersListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(customer) => ({
+							open: (
+								<Link
+									to="/customers/$id"
+									params={{ id: customer.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "customers",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -414,8 +430,7 @@ export const CustomersListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Customers"
-						total={committed === "" ? total : undefined}
+						total={filtered === null ? total : undefined}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

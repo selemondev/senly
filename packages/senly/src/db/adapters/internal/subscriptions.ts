@@ -66,6 +66,8 @@ import { productTaxPercent } from "@/core/utils/basis-points";
 import { type Metadata } from "@/core/utils/metadata";
 import { subscriptionTrialDays } from "@/core/utils/trial";
 
+import { type ListOrder, matchAny } from "./pagination";
+
 type SubscriptionsMethodKeys =
 	| "createSubscription"
 	| "lockSubscription"
@@ -1180,13 +1182,14 @@ export const createSubscriptionsMethods = (
 			ending_before?: string,
 			where?: {
 				customer_id?: string;
-				status?: string;
+				status?: string | readonly string[];
 			},
+			order?: ListOrder,
 		): Promise<AdapterList<SubscriptionListResponse>> => {
 			const filters: Where[] = [];
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
-			if (where?.status) filters.push({ field: "status", value: where.status });
+			filters.push(...matchAny("status", where?.status));
 			const { rows: data, hasMore } = await cursorPage(
 				"subscriptions",
 				filters,
@@ -1194,6 +1197,7 @@ export const createSubscriptionsMethods = (
 					limit,
 					startingAfter: starting_after,
 					endingBefore: ending_before,
+					order,
 				},
 			);
 

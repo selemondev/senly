@@ -33,7 +33,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -289,17 +289,21 @@ const SubscriptionPeriodValue = ({
 	);
 };
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "table", title: "Lines", rows: 3 },
-	{ kind: "table", title: "Payment intents", rows: 2 },
-	{ kind: "table", title: "Receipts", rows: 1 },
-	{ kind: "table", title: "Transactions", rows: 2 },
-	{ kind: "table", title: "Credit notes", rows: 1 },
-	{ kind: "table", title: "Events", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-	{ kind: "json", title: "Raw data" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 6 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Lines", rows: 3 },
+		{ kind: "table", title: "Payment intents", rows: 2 },
+		{ kind: "table", title: "Receipts", rows: 1 },
+		{ kind: "table", title: "Transactions", rows: 2 },
+		{ kind: "table", title: "Credit notes", rows: 1 },
+		{ kind: "table", title: "Events", rows: 3 },
+		{ kind: "json", title: "Raw data" },
+	],
+};
 
 type LineTarget = { open: boolean; line: InvoiceLine | null };
 
@@ -507,314 +511,343 @@ export const InvoiceDetailPage = (): ReactElement => {
 		: LINE_COLUMNS;
 
 	return (
-		<DetailPage title={invoiceNumberLabel(invoice)} section="Invoices">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Invoice"
-				title={formatMoney(invoice.total, invoice.currency)}
-				kind="money"
-				status={
-					<InvoiceStatusBadge
-						status={invoice.status}
-						dueDate={invoice.dueDate}
-					/>
-				}
-				createdAt={invoice.createdAt}
-				updatedAt={updatedAt}
-				testClock={testClock}
-				meta={[
-					<DetailStamp key="number">
-						<span translate="no">{invoiceNumberLabel(invoice)}</span>
-					</DetailStamp>,
-					<InvoiceDueStamp key="due" invoice={invoice} />,
-				]}
-				id={invoice.id}
-				idSubject="invoice ID"
-				actions={
-					<DetailActions
-						menuLabel="More invoice actions"
-						primary={primary}
-						secondary={secondary}
-						menu={menu}
-					/>
-				}
-			/>
-			{invoice.status === "OPEN" &&
-			collection !== null &&
-			collection.lastFailureCode !== null ? (
-				<AttentionBanner tone="warning" title="Last payment prompt failed">
-					{`Error ${collection.lastFailureCode}.`}
-					{collection.promptsStopped ? " Prompts stopped." : null}
-				</AttentionBanner>
-			) : null}
-
-			<KeyFacts
-				facts={[
-					{
-						label: "Customer",
-						mono: invoice.customerName === null,
-						value: (
-							<RecordLink
-								link={{
-									to: "/customers/$id",
-									params: { id: invoice.customerId },
-								}}
-								id={invoice.customerId}
-								label={invoice.customerName}
-							/>
-						),
-					},
-					{
-						label: "Subscription",
-						hideWhenNull: true,
-						value:
-							invoice.subscriptionId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/subscriptions/$id",
-										params: { id: invoice.subscriptionId },
-									}}
-									id={invoice.subscriptionId}
-								/>
-							),
-					},
-					{
-						label: "Collection method",
-						value: COLLECTION_METHOD_LABELS[invoice.collectionMethod],
-					},
-					{
-						label: "Due date",
-						value:
-							invoice.dueDate === null ? null : (
-								<TimeCell iso={invoice.dueDate} format="date" />
-							),
-					},
-					{
-						label: "Days until due",
-						hideWhenNull: true,
-						value:
-							invoice.daysUntilDue === null
-								? null
-								: COUNT.format(invoice.daysUntilDue),
-					},
-					{
-						label: "Amount paid",
-						hideWhenNull: true,
-						value:
-							invoice.amountPaid > 0
-								? formatMoney(invoice.amountPaid, invoice.currency)
-								: null,
-					},
-					{
-						label: "Amount remaining",
-						hideWhenNull: true,
-						value:
-							invoice.amountPaid > 0 && invoice.amountDue > 0
-								? formatMoney(invoice.amountDue, invoice.currency)
-								: null,
-					},
-					{
-						label: "Period",
-						value:
-							invoice.subscriptionId === null ? (
-								periodLabel(invoice.periodStart, invoice.periodEnd, undefined)
-							) : (
-								<SubscriptionPeriodValue
-									subscriptionId={invoice.subscriptionId}
-									start={invoice.periodStart}
-									end={invoice.periodEnd}
-								/>
-							),
-					},
-					{
-						label: "Billing reason",
-						hideWhenNull: true,
-						value:
-							invoice.billingReason === "THRESHOLD" ? "Usage threshold" : null,
-					},
-					{ label: "Description", value: invoice.description },
-					{
-						label: "Finalized",
-						hideWhenNull: true,
-						value: timeValue(invoice.finalizedAt),
-					},
-					{
-						label: "Paid at",
-						hideWhenNull: true,
-						value: timeValue(invoice.paidAt),
-					},
-					{
-						label: "Voided",
-						hideWhenNull: true,
-						value: timeValue(invoice.voidedAt),
-					},
-					{
-						label: "Marked uncollectible",
-						hideWhenNull: true,
-						value: timeValue(invoice.markedUncollectibleAt),
-					},
-				]}
-			/>
-			{invoice.externalReferences.length === 0 ? null : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">External references</h2>
-					<FieldGrid>
-						{invoice.externalReferences.map((reference) => (
-							<Field
-								key={reference.key}
-								label={reference.key}
-								value={
-									<span>
-										{reference.status}
-										{reference.id === null ? null : (
-											<>
-												{" · "}
-												<span translate="no">{reference.id}</span>
-											</>
-										)}
-										{reference.url === null ? null : (
-											<>
-												{" · "}
-												<a
-													href={reference.url}
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													Verify
-												</a>
-											</>
-										)}
-										{" · "}
-										{timeValue(reference.updatedAt)}
-									</span>
-								}
-							/>
-						))}
-					</FieldGrid>
-				</Card>
-			)}
-
-			<RelatedCard
-				title="Lines"
-				columns={lineColumns}
-				rows={lineRows}
-				stickyLastColumn={draft}
-				empty="No lines."
-				actions={
-					draft ? (
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={readOnly !== null}
-							focusableWhenDisabled
-							aria-label={
-								readOnly === null
-									? undefined
-									: disabledActionLabel("Add line", readOnly)
-							}
-							onClick={() => setLineSheet({ open: true, line: null })}
-						>
-							<Plus aria-hidden="true" data-icon="inline-start" />
-							Add line
-						</Button>
-					) : undefined
-				}
-				footer={
-					lines.length === 0 ? undefined : (
-						<dl className="domain-totals">
-							{invoiceTotalsRows(invoice).map((row) => (
-								<Fragment key={row.label}>
-									<dt data-emphasis={row.emphasis} data-rule={row.rule}>
-										{row.label}
-									</dt>
-									<dd data-emphasis={row.emphasis} data-rule={row.rule}>
-										{row.value}
-									</dd>
-								</Fragment>
-							))}
-						</dl>
-					)
-				}
-			/>
-			{collection === null ? null : (
-				<InvoiceCollectionCard
-					collection={collection}
-					intents={paymentIntents}
-				/>
-			)}
-			<RelatedPagedTable
-				relation="invoices.payment-intents"
-				parentId={invoice.id}
-				title="Payment intents"
-				noun="payment intents"
-				columns={PAYMENT_INTENT_TABLE_COLUMNS}
-				filterLabels={PAYMENT_INTENT_FILTER_LABELS}
-			/>
-			<RelatedPagedTable
-				relation="invoices.receipts"
-				parentId={invoice.id}
-				title="Receipts"
-				noun="receipts"
-				columns={RECEIPT_TABLE_COLUMNS}
-			/>
-			<RelatedPagedTable
-				relation="invoices.transactions"
-				parentId={invoice.id}
-				title="Transactions"
-				noun="transactions"
-				columns={TRANSACTION_TABLE_COLUMNS}
-				filterLabels={TRANSACTION_FILTER_LABELS}
-			/>
-			{invoice.status === "DRAFT" ? null : (
-				<InvoiceCreditNotesCard
-					invoice={invoice}
-					lines={lines}
-					readOnly={readOnly}
-				/>
-			)}
-			<RelatedPagedTable
-				relation="invoices.events"
-				parentId={invoice.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
-			<MetadataCard metadata={metadata} />
-			<RawDataCard record={raw} table="invoices" id={invoice.id} />
-
-			<InvoiceEditSheet
-				invoice={invoice}
-				open={editing}
-				onOpenChange={setEditing}
-			/>
-			<InvoiceLineSheet
-				invoice={invoice}
-				line={lineSheet.line}
-				open={lineSheet.open}
-				onOpenChange={(open) =>
-					setLineSheet((current) => ({ ...current, open }))
-				}
-			/>
-			{removing.line === null ? null : (
-				<InvoiceLineRemoveDialog
-					invoice={invoice}
-					line={removing.line}
-					open={removing.open}
-					onOpenChange={(open) =>
-						setRemoving((current) => ({ ...current, open }))
+		<DetailPage
+			title={invoiceNumberLabel(invoice)}
+			section="Invoices"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Invoice"
+					title={formatMoney(invoice.total, invoice.currency)}
+					kind="money"
+					status={
+						<InvoiceStatusBadge
+							status={invoice.status}
+							dueDate={invoice.dueDate}
+						/>
+					}
+					createdAt={invoice.createdAt}
+					updatedAt={updatedAt}
+					testClock={testClock}
+					meta={[
+						<DetailStamp key="number">
+							<span translate="no">{invoiceNumberLabel(invoice)}</span>
+						</DetailStamp>,
+						<InvoiceDueStamp key="due" invoice={invoice} />,
+					]}
+					id={invoice.id}
+					idSubject="invoice ID"
+					actions={
+						<DetailActions
+							menuLabel="More invoice actions"
+							primary={primary}
+							secondary={secondary}
+							menu={menu}
+						/>
 					}
 				/>
-			)}
-			<InvoiceFinalActionDialog
-				invoice={invoice}
-				action={finalAction.action}
-				landing={heading}
-				open={finalAction.open}
-				onOpenChange={(open) =>
-					setFinalAction((current) => ({ ...current, open }))
-				}
-			/>
-		</DetailPage>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Customer",
+								mono: invoice.customerName === null,
+								value: (
+									<RecordLink
+										link={{
+											to: "/customers/$id",
+											params: { id: invoice.customerId },
+										}}
+										id={invoice.customerId}
+										label={invoice.customerName}
+									/>
+								),
+							},
+							{
+								label: "Subscription",
+								hideWhenNull: true,
+								value:
+									invoice.subscriptionId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/subscriptions/$id",
+												params: { id: invoice.subscriptionId },
+											}}
+											id={invoice.subscriptionId}
+										/>
+									),
+							},
+							{
+								label: "Collection method",
+								value: COLLECTION_METHOD_LABELS[invoice.collectionMethod],
+							},
+							{
+								label: "Due date",
+								value:
+									invoice.dueDate === null ? null : (
+										<TimeCell iso={invoice.dueDate} format="date" />
+									),
+							},
+							{
+								label: "Days until due",
+								hideWhenNull: true,
+								value:
+									invoice.daysUntilDue === null
+										? null
+										: COUNT.format(invoice.daysUntilDue),
+							},
+							{
+								label: "Amount paid",
+								hideWhenNull: true,
+								value:
+									invoice.amountPaid > 0
+										? formatMoney(invoice.amountPaid, invoice.currency)
+										: null,
+							},
+							{
+								label: "Amount remaining",
+								hideWhenNull: true,
+								value:
+									invoice.amountPaid > 0 && invoice.amountDue > 0
+										? formatMoney(invoice.amountDue, invoice.currency)
+										: null,
+							},
+							{
+								label: "Period",
+								value:
+									invoice.subscriptionId === null ? (
+										periodLabel(
+											invoice.periodStart,
+											invoice.periodEnd,
+											undefined,
+										)
+									) : (
+										<SubscriptionPeriodValue
+											subscriptionId={invoice.subscriptionId}
+											start={invoice.periodStart}
+											end={invoice.periodEnd}
+										/>
+									),
+							},
+							{
+								label: "Billing reason",
+								hideWhenNull: true,
+								value:
+									invoice.billingReason === "THRESHOLD"
+										? "Usage threshold"
+										: null,
+							},
+							{ label: "Description", value: invoice.description },
+							{
+								label: "Finalized",
+								hideWhenNull: true,
+								value: timeValue(invoice.finalizedAt),
+							},
+							{
+								label: "Paid at",
+								hideWhenNull: true,
+								value: timeValue(invoice.paidAt),
+							},
+							{
+								label: "Voided",
+								hideWhenNull: true,
+								value: timeValue(invoice.voidedAt),
+							},
+							{
+								label: "Marked uncollectible",
+								hideWhenNull: true,
+								value: timeValue(invoice.markedUncollectibleAt),
+							},
+						]}
+					/>
+
+					<MetadataCard metadata={metadata} />
+				</>
+			}
+			main={
+				<>
+					{invoice.status === "OPEN" &&
+					collection !== null &&
+					collection.lastFailureCode !== null ? (
+						<AttentionBanner tone="warning" title="Last payment prompt failed">
+							{`Error ${collection.lastFailureCode}.`}
+							{collection.promptsStopped ? " Prompts stopped." : null}
+						</AttentionBanner>
+					) : null}
+
+					<RelatedCard
+						title="Lines"
+						columns={lineColumns}
+						rows={lineRows}
+						stickyLastColumn={draft}
+						empty="No lines."
+						actions={
+							draft ? (
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={readOnly !== null}
+									focusableWhenDisabled
+									aria-label={
+										readOnly === null
+											? undefined
+											: disabledActionLabel("Add line", readOnly)
+									}
+									onClick={() => setLineSheet({ open: true, line: null })}
+								>
+									<Plus aria-hidden="true" data-icon="inline-start" />
+									Add line
+								</Button>
+							) : undefined
+						}
+						footer={
+							lines.length === 0 ? undefined : (
+								<dl className="domain-totals">
+									{invoiceTotalsRows(invoice).map((row) => (
+										<Fragment key={row.label}>
+											<dt data-emphasis={row.emphasis} data-rule={row.rule}>
+												{row.label}
+											</dt>
+											<dd data-emphasis={row.emphasis} data-rule={row.rule}>
+												{row.value}
+											</dd>
+										</Fragment>
+									))}
+								</dl>
+							)
+						}
+					/>
+
+					{collection === null ? null : (
+						<InvoiceCollectionCard
+							collection={collection}
+							intents={paymentIntents}
+						/>
+					)}
+
+					{invoice.externalReferences.length === 0 ? null : (
+						<Card className="domain-card">
+							<h2 className="domain-card__title">External references</h2>
+							<FieldGrid>
+								{invoice.externalReferences.map((reference) => (
+									<Field
+										key={reference.key}
+										label={reference.key}
+										value={
+											<span>
+												{reference.status}
+												{reference.id === null ? null : (
+													<>
+														{" · "}
+														<span translate="no">{reference.id}</span>
+													</>
+												)}
+												{reference.url === null ? null : (
+													<>
+														{" · "}
+														<a
+															href={reference.url}
+															target="_blank"
+															rel="noopener noreferrer"
+														>
+															Verify
+														</a>
+													</>
+												)}
+												{" · "}
+												{timeValue(reference.updatedAt)}
+											</span>
+										}
+									/>
+								))}
+							</FieldGrid>
+						</Card>
+					)}
+
+					<RelatedPagedTable
+						relation="invoices.payment-intents"
+						parentId={invoice.id}
+						title="Payment intents"
+						noun="payment intents"
+						columns={PAYMENT_INTENT_TABLE_COLUMNS}
+						filterLabels={PAYMENT_INTENT_FILTER_LABELS}
+					/>
+
+					<RelatedPagedTable
+						relation="invoices.receipts"
+						parentId={invoice.id}
+						title="Receipts"
+						noun="receipts"
+						columns={RECEIPT_TABLE_COLUMNS}
+					/>
+
+					<RelatedPagedTable
+						relation="invoices.transactions"
+						parentId={invoice.id}
+						title="Transactions"
+						noun="transactions"
+						columns={TRANSACTION_TABLE_COLUMNS}
+						filterLabels={TRANSACTION_FILTER_LABELS}
+					/>
+
+					{invoice.status === "DRAFT" ? null : (
+						<InvoiceCreditNotesCard
+							invoice={invoice}
+							lines={lines}
+							readOnly={readOnly}
+						/>
+					)}
+
+					<RelatedPagedTable
+						relation="invoices.events"
+						parentId={invoice.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
+
+					<RawDataCard record={raw} table="invoices" id={invoice.id} />
+
+					<InvoiceEditSheet
+						invoice={invoice}
+						open={editing}
+						onOpenChange={setEditing}
+					/>
+
+					<InvoiceLineSheet
+						invoice={invoice}
+						line={lineSheet.line}
+						open={lineSheet.open}
+						onOpenChange={(open) =>
+							setLineSheet((current) => ({ ...current, open }))
+						}
+					/>
+
+					{removing.line === null ? null : (
+						<InvoiceLineRemoveDialog
+							invoice={invoice}
+							line={removing.line}
+							open={removing.open}
+							onOpenChange={(open) =>
+								setRemoving((current) => ({ ...current, open }))
+							}
+						/>
+					)}
+
+					<InvoiceFinalActionDialog
+						invoice={invoice}
+						action={finalAction.action}
+						landing={heading}
+						open={finalAction.open}
+						onOpenChange={(open) =>
+							setFinalAction((current) => ({ ...current, open }))
+						}
+					/>
+				</>
+			}
+		/>
 	);
 };

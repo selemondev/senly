@@ -8,13 +8,18 @@ import {
 	invoiceIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { CreditNoteListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const creditNotesSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	status: creditNoteStatusSchema.optional().catch(undefined),
-	outcome: creditNoteOutcomeSchema.optional().catch(undefined),
+	status: facetSearchField(creditNoteStatusSchema),
+	outcome: facetSearchField(creditNoteOutcomeSchema),
+	order: orderSearchField,
 	invoice: invoiceIdSchema.optional().catch(undefined),
 	customer: customerIdSchema.optional().catch(undefined),
 });
@@ -37,5 +42,6 @@ export const creditNoteQueryFromSearch = (
 	if (search.outcome !== undefined) query.outcome = search.outcome;
 	if (search.invoice !== undefined) query.invoice = search.invoice;
 	if (search.customer !== undefined) query.customer = search.customer;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

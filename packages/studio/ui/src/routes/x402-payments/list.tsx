@@ -1,11 +1,4 @@
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useMemo } from "react";
@@ -14,7 +7,9 @@ import type { ReactElement } from "react";
 import { x402PaymentStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { X402PaymentSummary } from "../../../../src/lanes/domain/contract";
 import { IdCell, MoneyCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -25,10 +20,6 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useX402PaymentList } from "../../lib/queries";
@@ -47,12 +38,10 @@ import "../domain.css";
 
 const route = getRouteApi("/x402-payments/");
 
-const ALL = "__all";
-
-const STATUS_ITEMS = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...X402_PAYMENT_STATUS_LABELS,
-};
+const STATUS_OPTIONS = x402PaymentStatusSchema.options.map((status) => ({
+	value: status,
+	label: X402_PAYMENT_STATUS_LABELS[status],
+}));
 
 export const X402_PAYMENT_COLUMNS: ReadonlyArray<
 	DomainColumn<X402PaymentSummary>
@@ -191,50 +180,46 @@ export const X402PaymentsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">x402 payments</h1>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = x402PaymentStatusSchema.safeParse(next);
+			<DataTableToolbar
+				filters={
+					<FacetFilter
+						title="Status"
+						options={STATUS_OPTIONS}
+						selected={search.status === undefined ? [] : [search.status]}
+						onChange={(values) => {
+							const parsed = x402PaymentStatusSchema.safeParse(
+								values.find((value) => value !== search.status) ?? values[0],
+							);
 							setSearch({
 								status: parsed.success ? parsed.data : undefined,
 								...firstPage,
 							});
 						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-							{x402PaymentStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{X402_PAYMENT_STATUS_LABELS[status]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label="Refresh x402 payments"
-						pending={refreshing}
-						onClick={refresh}
-					>
-						<RefreshCw aria-hidden="true" />
-					</Button>
-					<ColumnsMenu
-						columns={X402_PAYMENT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
 					/>
-				</div>
-			</div>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Refresh x402 payments"
+							pending={refreshing}
+							onClick={refresh}
+						>
+							<RefreshCw aria-hidden="true" />
+						</Button>
+						<ViewMenu
+							columns={X402_PAYMENT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -260,6 +245,17 @@ export const X402PaymentsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(payment) => ({
+							open: (
+								<Link
+									to="/x402-payments/$id"
+									params={{ id: payment.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "x402_payments",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -282,7 +278,6 @@ export const X402PaymentsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="x402 payments"
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

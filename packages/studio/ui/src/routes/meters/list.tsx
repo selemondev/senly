@@ -1,11 +1,4 @@
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -16,7 +9,14 @@ import type {
 	MeterSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CountCell, IdCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -28,18 +28,15 @@ import { EventNameFilter } from "../../components/meter-picker";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useListTotal, useMeterList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
-import { useDomainClient } from "../customers/client";
+import { ActiveFacet } from "../active-facet";
 
 import "../domain.css";
+import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { initialUsageEventsSearch } from "../usage-events/search";
 import { useListHotkeys } from "../use-list-hotkeys";
@@ -184,20 +181,10 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (meter) => <TimeCell iso={meter.createdAt} />,
 	},
 ];
-
-const ALL = "__all";
-const ACTIVE = "active";
-const INACTIVE = "inactive";
-
-const FILTER_LABELS = {
-	[ALL]: ALL_STATUSES_LABEL,
-	[ACTIVE]: "Active",
-	[INACTIVE]: "Inactive",
-};
-
 export const MetersListPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
@@ -226,28 +213,25 @@ export const MetersListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create meter", run: () => setCreating(true) },
 	});
-	const filterValue =
-		search.active === undefined ? ALL : search.active ? ACTIVE : INACTIVE;
-	const filters: ListFilter[] = [
-		...(filterValue === ALL
-			? []
-			: [
-					{
-						kind: "value" as const,
-						label: "status",
-						value: FILTER_LABELS[filterValue],
-					},
-				]),
-		...(search.event_name === undefined
-			? []
-			: [
-					{
-						kind: "term" as const,
-						label: "event name",
-						value: search.event_name,
-					},
-				]),
-	];
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+	const filters: ListFilter[] = [];
+	if (search.active !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: search.active ? "Active" : "Inactive",
+		});
+	}
+	if (search.event_name !== undefined) {
+		filters.push({
+			kind: "term",
+			label: "event name",
+			value: search.event_name,
+		});
+	}
 	const filteredEmpty = emptyFilterCopy("meters", filters);
 	const filtered = filteredEmpty !== null;
 	const total = useListTotal(client, "meters", !filtered);
@@ -275,44 +259,28 @@ export const MetersListPage = (): ReactElement => {
 						Create meter
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Select
-						items={FILTER_LABELS}
-						value={filterValue}
-						onValueChange={(next: string | null) => {
-							setSearch({
-								active:
-									next === ACTIVE
-										? true
-										: next === INACTIVE
-											? false
-											: undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{FILTER_LABELS[ALL]}</SelectItem>
-							<SelectItem value={ACTIVE}>{FILTER_LABELS[ACTIVE]}</SelectItem>
-							<SelectItem value={INACTIVE}>
-								{FILTER_LABELS[INACTIVE]}
-							</SelectItem>
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
+			<DataTableToolbar
+				filters={
+					<>
+						<ActiveFacet
+							value={search.active}
+							inactiveLabel="Inactive"
+							onChange={(active) => setSearch({ active, ...firstPage })}
+						/>
 						<EventNameFilter
 							value={search.event_name}
 							onValueChange={(event_name) =>
 								setSearch({ event_name, ...firstPage })
 							}
 						/>
+					</>
+				}
+				filtered={filtered}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -322,14 +290,15 @@ export const MetersListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={METER_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={METER_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -355,6 +324,18 @@ export const MetersListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(meter) => ({
+							open: (
+								<Link
+									to="/meters/$id"
+									params={{ id: meter.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "meters",
+						})}
 						empty={
 							filteredEmpty === null ? (
 								<DomainEmpty
@@ -378,7 +359,6 @@ export const MetersListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Meters"
 						total={total}
 						pending={list.isPending}
 						onPage={setSearch}

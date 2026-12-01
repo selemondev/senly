@@ -2,7 +2,7 @@ import { Button } from "@senly/ui/button";
 import { useCopy } from "@senly/ui/copy-button";
 import { toast } from "@senly/ui/toast";
 import { Link } from "@tanstack/react-router";
-import { Copy, Send } from "lucide-react";
+import { Copy } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";
 
@@ -12,8 +12,10 @@ import {
 	DeliveryStatusBadge,
 	responseCodeTone,
 } from "../../components/delivery-columns";
+import type { DetailMenuItem } from "../../components/detail-actions";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { toastDomainError } from "../../lib/domain-errors";
 import { deliveryStatusLabel } from "../../lib/domain-labels";
 import {
@@ -96,40 +98,27 @@ export const SigningSecretCell = ({
 	);
 };
 
-export const SendTestEventButton = ({
-	endpoint,
-}: {
-	endpoint: Pick<WebhookEndpointListRow, "id" | "isActive">;
-}): ReactElement => {
+export const useSendTestEventItem = (): ((
+	endpoint: Pick<WebhookEndpointListRow, "id" | "isActive">,
+) => DetailMenuItem) => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const send = useSendWebhookEndpointTest(client);
-	const blocked = handshake.readOnly || !endpoint.isActive;
-	return (
-		<Button
-			variant="ghost"
-			size="xs"
-			disabled={blocked}
-			pending={send.isPending}
-			title={
-				handshake.readOnly
-					? "Read-only connection"
-					: endpoint.isActive
-						? undefined
-						: "Enable the endpoint to send a test event"
-			}
-			onClick={() =>
-				send.mutate(endpoint.id, {
-					onSuccess: (delivery) =>
-						toast.success({
-							title: "Test event sent",
-							description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
-						}),
-				})
-			}
-		>
-			<Send aria-hidden="true" data-icon="inline-start" />
-			Send test
-		</Button>
-	);
+	return (endpoint) => ({
+		id: "send-test",
+		label: "Send test event",
+		disabledReason: handshake.readOnly
+			? READ_ONLY_REASON
+			: endpoint.isActive
+				? null
+				: "Enable the endpoint to send a test event",
+		onSelect: () =>
+			send.mutate(endpoint.id, {
+				onSuccess: (delivery) =>
+					toast.success({
+						title: "Test event sent",
+						description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
+					}),
+			}),
+	});
 };

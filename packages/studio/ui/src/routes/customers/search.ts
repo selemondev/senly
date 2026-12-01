@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import { CUSTOMERS_LIMIT_DEFAULT } from "../../../../src/lanes/domain/contract";
 import type { CustomerListQueryInput } from "../../../../src/lanes/domain/contract";
+import { orderSearchField } from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const customersSearchSchema = z.object({
@@ -9,6 +10,7 @@ export const customersSearchSchema = z.object({
 	...cursorSearchFields,
 	q: z.string().optional().catch(undefined),
 	balance: z.literal("held").optional().catch(undefined),
+	order: orderSearchField,
 });
 
 export type CustomersSearch = z.infer<typeof customersSearchSchema>;
@@ -28,5 +30,6 @@ export const customerQueryFromSearch = (
 	};
 	if (term !== "") query.search = term;
 	if (search.balance === "held") query.hasBalance = true;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

@@ -6,13 +6,6 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -21,8 +14,16 @@ import type { ReactElement } from "react";
 import { payoutStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -38,13 +39,9 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useListTotal, usePayoutList } from "../../lib/queries";
+import { useFacetCounts, useListTotal, usePayoutList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -61,12 +58,10 @@ import { PayoutSheet } from "./write";
 
 const route = getRouteApi("/payouts/");
 
-const ALL = "__all";
-
-const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...PAYOUT_STATUS_LABELS,
-};
+const STATUS_OPTIONS = payoutStatusSchema.options.map((status) => ({
+	value: status,
+	label: PAYOUT_STATUS_LABELS[status],
+}));
 
 const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 	idColumn((payout) => payout.id),
@@ -188,6 +183,7 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (payout) => <TimeCell iso={payout.createdAt} />,
 	},
 ];
@@ -225,12 +221,19 @@ export const PayoutsListPage = (): ReactElement => {
 			: { label: "Create payout", run: () => setCreating(true) },
 	});
 
+	const statusCounts = useFacetCounts(client, "payouts", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: PAYOUT_STATUS_LABELS[search.status],
+			value: facetValueText(
+				search.status.map((status) => PAYOUT_STATUS_LABELS[status]),
+			),
 		});
 	}
 	if (committed !== "") {
@@ -273,34 +276,12 @@ export const PayoutsListPage = (): ReactElement => {
 						Create payout
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? ALL}
-						onValueChange={(next: unknown) => {
-							const parsed = payoutStatusSchema.safeParse(next);
-							setSearch({
-								status: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-							{payoutStatusSchema.options.map((status) => (
-								<SelectItem key={status} value={status}>
-									{PAYOUT_STATUS_LABELS[status]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+			<PayoutBalanceStrip />
+
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -332,22 +313,47 @@ export const PayoutsListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label="Refresh payouts"
-						pending={refreshing}
-						onClick={refresh}
-					>
-						<RefreshCw aria-hidden="true" />
-					</Button>
-					<ColumnsMenu
-						columns={PAYOUT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
+				}
+				filters={
+					<FacetFilter
+						title="Status"
+						options={STATUS_OPTIONS}
+						counts={statusCounts}
+						selected={search.status ?? []}
+						onChange={(values) => {
+							const parsed = payoutStatusSchema.array().safeParse(values);
+							setSearch({
+								status:
+									parsed.success && parsed.data.length > 0
+										? parsed.data
+										: undefined,
+								...firstPage,
+							});
+						}}
 					/>
-				</div>
-			</div>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Refresh payouts"
+							pending={refreshing}
+							onClick={refresh}
+						>
+							<RefreshCw aria-hidden="true" />
+						</Button>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={PAYOUT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{search.customer !== undefined && customerLabel !== null ? (
 				<div className="domain-chip-group domain-chip-group--filter">
@@ -370,8 +376,6 @@ export const PayoutsListPage = (): ReactElement => {
 					</Button>
 				</div>
 			) : null}
-
-			<PayoutBalanceStrip />
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -397,6 +401,18 @@ export const PayoutsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(payout) => ({
+							open: (
+								<Link
+									to="/payouts/$id"
+									params={{ id: payout.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "payouts",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -419,7 +435,6 @@ export const PayoutsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Payouts"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

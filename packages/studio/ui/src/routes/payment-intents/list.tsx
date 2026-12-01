@@ -1,12 +1,5 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
@@ -21,8 +14,16 @@ import {
 	MoneyCell,
 	TextCell,
 } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -39,13 +40,13 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useListTotal, usePaymentIntentList } from "../../lib/queries";
+import {
+	useFacetCounts,
+	useListTotal,
+	usePaymentIntentList,
+} from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -58,12 +59,10 @@ import type { PaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/");
 
-const ALL = "__all";
-
-const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...PAYMENT_INTENT_STATUS_LABELS,
-};
+const STATUS_OPTIONS = paymentIntentStatusSchema.options.map((status) => ({
+	value: status,
+	label: PAYMENT_INTENT_STATUS_LABELS[status],
+}));
 
 const SourceCell = ({
 	intent,
@@ -218,6 +217,7 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (intent) => <TimeCell iso={intent.createdAt} />,
 	},
 ];
@@ -243,12 +243,19 @@ export const PaymentIntentsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const statusCounts = useFacetCounts(client, "payment_intents", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: PAYMENT_INTENT_STATUS_LABELS[search.status],
+			value: facetValueText(
+				search.status.map((status) => PAYMENT_INTENT_STATUS_LABELS[status]),
+			),
 		});
 	}
 	if (search.reconciliation === true) {
@@ -277,40 +284,32 @@ export const PaymentIntentsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Payment intents</h1>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<div className="domain-list__group">
-						<Select
-							items={STATUS_ITEMS}
-							value={search.status ?? ALL}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = paymentIntentStatusSchema
+									.array()
+									.safeParse(values);
 								setSearch({
 									status:
-										value === ALL
-											? undefined
-											: paymentIntentStatusSchema.parse(value),
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
 									...firstPage,
 								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-								{paymentIntentStatusSchema.options.map((status) => (
-									<SelectItem key={status} value={status}>
-										{PAYMENT_INTENT_STATUS_LABELS[status]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						/>
 						<Button
 							variant={search.reconciliation === true ? "secondary" : "outline"}
+							size="sm"
 							aria-pressed={search.reconciliation === true}
 							onClick={() =>
 								setSearch({
@@ -322,6 +321,12 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						>
 							Needs reconciliation
 						</Button>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -331,14 +336,15 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={INTENT_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={INTENT_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{search.customer === undefined ? null : (
 				<div className="domain-chip-group domain-chip-group--filter">
@@ -386,6 +392,18 @@ export const PaymentIntentsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(intent) => ({
+							open: (
+								<Link
+									to="/payment-intents/$id"
+									params={{ id: intent.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "payment_intents",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -408,7 +426,6 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Payment intents"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

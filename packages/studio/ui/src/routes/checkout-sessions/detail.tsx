@@ -30,7 +30,7 @@ import {
 	DetailSkeleton,
 	DetailStamp,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
@@ -172,13 +172,18 @@ const LINE_ITEM_COLUMNS: ReadonlyArray<DomainColumn<LineItemRow>> = [
 	},
 ];
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Line items", rows: 2 },
-	{ kind: "fields", title: "Totals", count: 3 },
-	{ kind: "table", title: "Payment intents", rows: 1 },
-	{ kind: "table", title: "Events", rows: 3 },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [
+		{ kind: "fields", title: "Details", count: 8 },
+		{ kind: "fields", title: "Totals", count: 3 },
+		{ kind: "fields", title: "Metadata", count: 2 },
+	],
+	main: [
+		{ kind: "table", title: "Line items", rows: 2 },
+		{ kind: "table", title: "Payment intents", rows: 1 },
+		{ kind: "table", title: "Events", rows: 3 },
+	],
+};
 
 export const CheckoutSessionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -293,223 +298,242 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 	}
 
 	return (
-		<DetailPage title={amount} section="Checkout sessions">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Checkout session"
-				title={amount}
-				kind="money"
-				status={
-					<>
-						<CheckoutSessionStatusBadge status={session.status} />
-						{session.pastExpiry ? (
-							<StatusBadge tone="warning">Past expiry</StatusBadge>
-						) : null}
-					</>
-				}
-				meta={[
-					<DetailStamp key="customer">
-						{session.customerName ?? customerEmail ?? (
-							<span translate="no">{shortId(session.customerId)}</span>
-						)}
-					</DetailStamp>,
-				]}
-				createdAt={session.createdAt}
-				testClock={testClock}
-				id={session.id}
-				idSubject="session ID"
-				actions={
-					<DetailActions
-						menuLabel="More checkout session actions"
-						primary={primary}
-						secondary={secondary}
-						menu={menu}
-					/>
-				}
-			/>
-
-			<KeyFacts
-				facts={[
-					{ label: "Mode", value: MODE_LABELS[session.mode] },
-					{
-						label: "Customer",
-						mono: session.customerName === null,
-						title: customerEmail ?? session.customerId,
-						value: (
-							<RecordLink
-								link={{
-									to: "/customers/$id",
-									params: { id: session.customerId },
-								}}
-								id={session.customerId}
-								label={session.customerName}
-							/>
-						),
-					},
-					{
-						label: "Invoice",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							invoice === null ? null : (
-								<RecordLink
-									link={{ to: "/invoices/$id", params: { id: invoice.id } }}
-									id={invoice.id}
-									label={invoice.number}
-								/>
-							),
-					},
-					{
-						label: "Subscription",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							session.subscriptionId === null ? null : (
-								<RecordLink
-									link={{
-										to: "/subscriptions/$id",
-										params: { id: session.subscriptionId },
-									}}
-									id={session.subscriptionId}
-								/>
-							),
-					},
-					{
-						label: "Promotion code",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							discount === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/discounts/$id"
-									params={{ id: discount.id }}
-									title={discount.id}
-									translate="no"
-								>
-									{discount.code ?? shortId(discount.id)}
-								</Link>
-							),
-					},
-					{
-						label: "Payment link",
-						mono: true,
-						hideWhenNull: true,
-						value:
-							detail.data.paymentLinkId === null ? null : (
-								<span translate="no" title={detail.data.paymentLinkId}>
-									{detail.data.paymentLinkId}
-								</span>
-							),
-					},
-					...(session.status === "COMPLETE"
-						? []
-						: [
-								{
-									label: session.status === "EXPIRED" ? "Expired" : "Expires",
-									value: timeValue(session.expiresAt),
-								},
-							]),
-					{
-						label: "Completed",
-						value: timeValue(session.completedAt),
-						hideWhenNull: true,
-					},
-					{ label: "Success path", mono: true, value: detail.data.successPath },
-					{
-						label: "Success URL",
-						mono: true,
-						hideWhenNull: true,
-						value: detail.data.successUrl,
-					},
-					{ label: "Cancel path", mono: true, value: detail.data.cancelPath },
-					{
-						label: "Cancel URL",
-						mono: true,
-						hideWhenNull: true,
-						value: detail.data.cancelUrl,
-					},
-					{
-						label: "Checkout link",
-						value: (
-							<CheckoutLinkValue
-								linkUrl={session.linkUrl}
-								open={session.status === "OPEN"}
-							/>
-						),
-					},
-				]}
-			/>
-
-			<RelatedRecords
-				title="Line items"
-				columns={LINE_ITEM_COLUMNS}
-				rows={lineRows}
-				empty="This session has no line items."
-			/>
-
-			{totals === null ? null : (
-				<KeyFacts
-					title="Totals"
-					facts={[
-						{
-							label: "Subtotal",
-							value: formatMoney(totals.subtotal, totals.currency),
-						},
-						{
-							label: "Discount",
-							hideWhenNull: true,
-							value:
-								totals.discount !== null && totals.discount > 0
-									? `−${formatMoney(totals.discount, totals.currency)}`
-									: !totals.fromInvoice && discount !== null
-										? `Code ${discount.code ?? shortId(discount.id)}`
-										: null,
-						},
-						{
-							label: "VAT",
-							hideWhenNull: true,
-							value:
-								totals.tax === null
-									? null
-									: formatMoney(totals.tax, totals.currency),
-						},
-						{
-							label: "Total",
-							hideWhenNull: true,
-							value:
-								totals.total === null
-									? null
-									: formatMoney(totals.total, totals.currency),
-						},
+		<DetailPage
+			title={amount}
+			section="Checkout sessions"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Checkout session"
+					title={amount}
+					kind="money"
+					status={
+						<>
+							<CheckoutSessionStatusBadge status={session.status} />
+							{session.pastExpiry ? (
+								<StatusBadge tone="warning">Past expiry</StatusBadge>
+							) : null}
+						</>
+					}
+					meta={[
+						<DetailStamp key="customer">
+							{session.customerName ?? customerEmail ?? (
+								<span translate="no">{shortId(session.customerId)}</span>
+							)}
+						</DetailStamp>,
 					]}
+					createdAt={session.createdAt}
+					testClock={testClock}
+					id={session.id}
+					idSubject="session ID"
+					actions={
+						<DetailActions
+							menuLabel="More checkout session actions"
+							primary={primary}
+							secondary={secondary}
+							menu={menu}
+						/>
+					}
 				/>
-			)}
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{ label: "Mode", value: MODE_LABELS[session.mode] },
+							{
+								label: "Customer",
+								mono: session.customerName === null,
+								title: customerEmail ?? session.customerId,
+								value: (
+									<RecordLink
+										link={{
+											to: "/customers/$id",
+											params: { id: session.customerId },
+										}}
+										id={session.customerId}
+										label={session.customerName}
+									/>
+								),
+							},
+							{
+								label: "Invoice",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									invoice === null ? null : (
+										<RecordLink
+											link={{ to: "/invoices/$id", params: { id: invoice.id } }}
+											id={invoice.id}
+											label={invoice.number}
+										/>
+									),
+							},
+							{
+								label: "Subscription",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									session.subscriptionId === null ? null : (
+										<RecordLink
+											link={{
+												to: "/subscriptions/$id",
+												params: { id: session.subscriptionId },
+											}}
+											id={session.subscriptionId}
+										/>
+									),
+							},
+							{
+								label: "Promotion code",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									discount === null ? null : (
+										<Link
+											className="domain-field__link"
+											to="/discounts/$id"
+											params={{ id: discount.id }}
+											title={discount.id}
+											translate="no"
+										>
+											{discount.code ?? shortId(discount.id)}
+										</Link>
+									),
+							},
+							{
+								label: "Payment link",
+								mono: true,
+								hideWhenNull: true,
+								value:
+									detail.data.paymentLinkId === null ? null : (
+										<span translate="no" title={detail.data.paymentLinkId}>
+											{detail.data.paymentLinkId}
+										</span>
+									),
+							},
+							...(session.status === "COMPLETE"
+								? []
+								: [
+										{
+											label:
+												session.status === "EXPIRED" ? "Expired" : "Expires",
+											value: timeValue(session.expiresAt),
+										},
+									]),
+							{
+								label: "Completed",
+								value: timeValue(session.completedAt),
+								hideWhenNull: true,
+							},
+							{
+								label: "Success path",
+								mono: true,
+								value: detail.data.successPath,
+							},
+							{
+								label: "Success URL",
+								mono: true,
+								hideWhenNull: true,
+								value: detail.data.successUrl,
+							},
+							{
+								label: "Cancel path",
+								mono: true,
+								value: detail.data.cancelPath,
+							},
+							{
+								label: "Cancel URL",
+								mono: true,
+								hideWhenNull: true,
+								value: detail.data.cancelUrl,
+							},
+							{
+								label: "Checkout link",
+								value: (
+									<CheckoutLinkValue
+										linkUrl={session.linkUrl}
+										open={session.status === "OPEN"}
+									/>
+								),
+							},
+						]}
+					/>
 
-			<PaymentIntentsCard
-				intents={paymentIntent === null ? [] : [paymentIntent]}
-				record="checkout session"
-			/>
+					{totals === null ? null : (
+						<KeyFacts
+							title="Totals"
+							facts={[
+								{
+									label: "Subtotal",
+									value: formatMoney(totals.subtotal, totals.currency),
+								},
+								{
+									label: "Discount",
+									hideWhenNull: true,
+									value:
+										totals.discount !== null && totals.discount > 0
+											? `−${formatMoney(totals.discount, totals.currency)}`
+											: !totals.fromInvoice && discount !== null
+												? `Code ${discount.code ?? shortId(discount.id)}`
+												: null,
+								},
+								{
+									label: "VAT",
+									hideWhenNull: true,
+									value:
+										totals.tax === null
+											? null
+											: formatMoney(totals.tax, totals.currency),
+								},
+								{
+									label: "Total",
+									hideWhenNull: true,
+									value:
+										totals.total === null
+											? null
+											: formatMoney(totals.total, totals.currency),
+								},
+							]}
+						/>
+					)}
 
-			<RelatedPagedTable
-				relation="checkout-sessions.events"
-				parentId={session.id}
-				title="Events"
-				noun="events"
-				columns={EVENT_TABLE_COLUMNS}
-			/>
+					<MetadataCard metadata={metadata} />
+				</>
+			}
+			main={
+				<>
+					<RelatedRecords
+						title="Line items"
+						columns={LINE_ITEM_COLUMNS}
+						rows={lineRows}
+						empty="This session has no line items."
+					/>
 
-			<MetadataCard metadata={metadata} />
+					<PaymentIntentsCard
+						intents={paymentIntent === null ? [] : [paymentIntent]}
+						record="checkout session"
+					/>
 
-			<RawDataCard table={TABLE} id={session.id} record={raw} />
+					<RelatedPagedTable
+						relation="checkout-sessions.events"
+						parentId={session.id}
+						title="Events"
+						noun="events"
+						columns={EVENT_TABLE_COLUMNS}
+					/>
 
-			<CheckoutSessionExpireDialog
-				session={session}
-				landing={heading}
-				open={expiring}
-				onOpenChange={setExpiring}
-			/>
-		</DetailPage>
+					<RawDataCard table={TABLE} id={session.id} record={raw} />
+
+					<CheckoutSessionExpireDialog
+						session={session}
+						landing={heading}
+						open={expiring}
+						onOpenChange={setExpiring}
+					/>
+				</>
+			}
+		/>
 	);
 };

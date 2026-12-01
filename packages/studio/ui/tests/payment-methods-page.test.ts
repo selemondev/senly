@@ -31,14 +31,14 @@ describe("paymentMethodQueryFromSearch", () => {
 			paymentMethodQueryFromSearch({
 				...initialPaymentMethodsSearch,
 				ending_before: BEFORE,
-				state: "detached",
+				state: ["detached"],
 				customer: CUSTOMER,
 				q: "  +254712 ",
 			}),
 		).toEqual({
 			limit: 50,
 			endingBefore: BEFORE,
-			state: "detached",
+			state: ["detached"],
 			customer: CUSTOMER,
 			search: "+254712",
 		});
@@ -64,7 +64,7 @@ describe("paymentMethodsSearchSchema", () => {
 			}),
 		).toEqual({
 			limit: 25,
-			state: "default",
+			state: ["default"],
 			customer: CUSTOMER,
 			q: "0712",
 			ending_before: BEFORE,

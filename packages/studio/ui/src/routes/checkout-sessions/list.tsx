@@ -1,22 +1,12 @@
 import { Button } from "@senly/ui/button";
 import { CopyButton } from "@senly/ui/copy-button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { ExternalLink, Plus, RefreshCw, X } from "lucide-react";
+import { ExternalLink, Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import { checkoutSessionStatusSchema } from "../../../../src/lanes/domain/contract";
-import type {
-	CheckoutSessionStatus,
-	CheckoutSessionSummary,
-} from "../../../../src/lanes/domain/contract";
+import type { CheckoutSessionSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import {
 	EmptyCell,
@@ -25,8 +15,16 @@ import {
 	MoneyCell,
 	TextCell,
 } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -39,13 +37,13 @@ import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatRelativeTime, listTimeTitle } from "../../lib/domain-format";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useCheckoutSessionList, useListTotal } from "../../lib/queries";
+import {
+	useCheckoutSessionList,
+	useFacetCounts,
+	useListTotal,
+} from "../../lib/queries";
 import { useNow } from "../../lib/use-now";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
@@ -68,10 +66,10 @@ import { CheckoutSessionCreateSheet } from "./write";
 
 const route = getRouteApi("/checkout-sessions/");
 
-const STATUS_ITEMS: Record<"all" | CheckoutSessionStatus, string> = {
-	all: ALL_STATUSES_LABEL,
-	...CHECKOUT_SESSION_STATUS_LABELS,
-};
+const STATUS_OPTIONS = checkoutSessionStatusSchema.options.map((status) => ({
+	value: status,
+	label: CHECKOUT_SESSION_STATUS_LABELS[status],
+}));
 
 export const expiresText = (
 	session: Pick<CheckoutSessionSummary, "status" | "pastExpiry" | "expiresAt">,
@@ -249,6 +247,7 @@ const sessionColumns = (
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (session) => <TimeCell iso={session.createdAt} />,
 	},
 	{
@@ -300,12 +299,19 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 			: { label: "Create checkout session", run: () => setCreating(true) },
 	});
 	const customerLabel = useCustomerLabel(search.customer);
+	const statusCounts = useFacetCounts(client, "checkout_sessions", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: CHECKOUT_SESSION_STATUS_LABELS[search.status],
+			value: facetValueText(
+				search.status.map((status) => CHECKOUT_SESSION_STATUS_LABELS[status]),
+			),
 		});
 	}
 	if (customerLabel !== null) {
@@ -340,35 +346,29 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						Create session
 					</Button>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Select
-						items={STATUS_ITEMS}
-						value={search.status ?? "all"}
-						onValueChange={(next: unknown) => {
-							const parsed = checkoutSessionStatusSchema.safeParse(next);
-							setSearch({
-								status: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
-							{checkoutSessionStatusSchema.options.map((option) => (
-								<SelectItem key={option} value={option}>
-									{CHECKOUT_SESSION_STATUS_LABELS[option]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = checkoutSessionStatusSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
 						<CustomerSelect
 							name="customer"
 							label="Filter by customer"
@@ -381,16 +381,12 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 								setSearch({ customer: customer ?? undefined, ...firstPage })
 							}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -400,14 +396,15 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={columns}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={columns}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -433,6 +430,18 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(session) => ({
+							open: (
+								<Link
+									to="/checkout-sessions/$id"
+									params={{ id: session.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "checkout_sessions",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -455,7 +464,6 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Checkout sessions"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

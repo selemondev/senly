@@ -38,7 +38,7 @@ describe("checkout session list query", () => {
 	it("defaults the limit, holds it to 1..100 and decodes both filters", () => {
 		expect(decode(`status=OPEN&customer=${CUSTOMER_ID}`).data).toEqual({
 			limit: 50,
-			status: "OPEN",
+			status: ["OPEN"],
 			customer: CUSTOMER_ID,
 		});
 		expect(decode("limit=100").data?.limit).toBe(100);
@@ -65,7 +65,7 @@ describe("checkout session list query", () => {
 			{
 				limit: 50,
 				startingAfter: SESSION_ID,
-				status: "EXPIRED" as const,
+				status: ["EXPIRED" as const],
 				customer: CUSTOMER_ID,
 			},
 			{ limit: 10, endingBefore: OTHER_SESSION_ID },
