@@ -947,7 +947,7 @@ describe.skipIf(writeSkip !== null)(
 			expect(live.data.map((row) => row.id)).toEqual([work, personal]);
 			const deleted = await readPaymentMethods(ctx, {
 				limit: 50,
-				state: "deleted",
+				state: ["deleted"],
 			});
 			expect(deleted.data.map((row) => row.id)).toEqual([spare]);
 

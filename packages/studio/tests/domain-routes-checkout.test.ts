@@ -166,7 +166,7 @@ describe("studio domain checkout session routes", () => {
 				args: [
 					{
 						limit: 50,
-						status: "EXPIRED",
+						status: ["EXPIRED"],
 						customer: CUSTOMER_ID,
 						endingBefore: SESSION_ID,
 					},

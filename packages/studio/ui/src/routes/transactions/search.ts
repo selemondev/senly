@@ -9,13 +9,18 @@ import type {
 	LedgerEntry,
 	TransactionListQueryInput,
 } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const transactionsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	type: transactionTypeSchema.optional().catch(undefined),
-	status: transactionStatusSchema.optional().catch(undefined),
+	type: facetSearchField(transactionTypeSchema),
+	status: facetSearchField(transactionStatusSchema),
+	order: orderSearchField,
 	customer: z.string().min(1).optional().catch(undefined),
 });
 
@@ -36,6 +41,7 @@ export const transactionQueryFromSearch = (
 	if (search.type !== undefined) query.type = search.type;
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };
 

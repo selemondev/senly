@@ -12,7 +12,14 @@ import type { ReactElement } from "react";
 
 import type { DiscountListRow } from "../../../../src/lanes/domain/contract";
 import { IdCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -128,6 +135,7 @@ const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (discount) => <TimeCell iso={discount.createdAt} />,
 	},
 ];
@@ -158,6 +166,11 @@ export const PromotionCodesListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+
 	const filters: ListFilter[] =
 		committed === "" ? [] : [{ kind: "term", label: "code", value: committed }];
 	const filtered = emptyFilterCopy("promotion codes", filters);
@@ -172,8 +185,10 @@ export const PromotionCodesListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<CheckoutTabs view="codes" />
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
+			<DataTableToolbar
+				search={
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -207,7 +222,12 @@ export const PromotionCodesListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<div className="domain-list__group">
+				}
+				filters={null}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -217,14 +237,15 @@ export const PromotionCodesListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={PROMOTION_CODE_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={PROMOTION_CODE_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -248,6 +269,18 @@ export const PromotionCodesListPage = (): ReactElement => {
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(discount) => ({
+							open: (
+								<Link
+									to="/discounts/$id"
+									params={{ id: discount.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "discounts",
+						})}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						empty={
@@ -272,7 +305,6 @@ export const PromotionCodesListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Promotion codes"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

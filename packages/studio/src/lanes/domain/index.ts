@@ -18,6 +18,8 @@ import {
 	decodeEventListQuery,
 	decodeMeterListQuery,
 	decodeListTotalQuery,
+	decodeFacetQuery,
+	facetQuerySchema,
 	decodeMeterUsageQuery,
 	decodePaymentIntentListQuery,
 	decodePaymentLinkListQuery,
@@ -112,6 +114,8 @@ import type {
 	InvoiceSummary,
 	ListTotal,
 	ListTotalQuery,
+	FacetCounts,
+	FacetQuery,
 	MeterDetail,
 	MeterList,
 	MeterListQueryInput,
@@ -197,6 +201,7 @@ import {
 	readCheckoutSessions,
 	readCheckoutSessionSummary,
 	readListTotal,
+	readFacetCounts,
 	readCounters,
 	readCreditNoteDetail,
 	readCreditNotes,
@@ -376,6 +381,7 @@ export {
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	readListTotal(query: ListTotalQuery): Promise<ListTotal>;
+	readFacetCounts(query: FacetQuery): Promise<FacetCounts>;
 	getProviderReport(): Promise<ProvidersReportView>;
 	listX402Payments(query: X402PaymentListQueryInput): Promise<X402PaymentList>;
 	getX402Payment(paymentId: string): Promise<X402PaymentDetail>;
@@ -719,6 +725,15 @@ export const createDomainLane = (input: {
 				);
 			}
 			return run((ctx) => readListTotal(ctx, parsed.data.resource));
+		},
+		readFacetCounts: (query) => {
+			const parsed = facetQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the facet query could not be parsed."),
+				);
+			}
+			return run((ctx) => readFacetCounts(ctx, parsed.data));
 		},
 		getProviderReport: () => run(async (ctx) => readProviderReport(ctx)),
 		listX402Payments: async (query) => {
@@ -1339,6 +1354,7 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const PROVIDER_REPORT_PATH = `${DOMAIN_LANE_BASE}/provider_report`;
 const COUNTS_PATH = `${DOMAIN_LANE_BASE}/counts`;
+const FACETS_PATH = `${DOMAIN_LANE_BASE}/facets`;
 const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
 const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const REFUND_PROCESS_PATH = `${REFUND_DETAIL_PATH}/process`;
@@ -1529,6 +1545,18 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				url,
 				"the count query could not be parsed.",
 				(query) => lane.readListTotal(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "facets.read",
+		path: FACETS_PATH,
+		handle: (url) =>
+			listing(
+				decodeFacetQuery,
+				url,
+				"the facet query could not be parsed.",
+				(query) => lane.readFacetCounts(query),
 			),
 	},
 	{

@@ -24,6 +24,7 @@ export type DomainColumn<T> = {
 	hideHeader?: boolean;
 	hiddenByDefault?: boolean;
 	required?: boolean;
+	sortable?: boolean;
 };
 
 const COLUMN_SEPARATOR = ",";

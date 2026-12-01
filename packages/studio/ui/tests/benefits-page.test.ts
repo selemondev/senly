@@ -41,15 +41,15 @@ describe("benefitQueryFromSearch", () => {
 				limit: 25,
 				page: 2,
 				ending_before: BENEFIT_BEFORE,
-				type: "CREDITS",
-				state: "deleted",
+				type: ["CREDITS"],
+				state: ["deleted"],
 				q: "  pro-seats ",
 			}),
 		).toEqual({
 			limit: 25,
 			endingBefore: BENEFIT_BEFORE,
-			type: "CREDITS",
-			state: "deleted",
+			type: ["CREDITS"],
+			state: ["deleted"],
 			search: "pro-seats",
 		});
 	});
@@ -70,8 +70,8 @@ describe("benefitsSearchSchema", () => {
 			limit: 100,
 			starting_after: BENEFIT,
 			page: 3,
-			type: "LICENSE_KEYS",
-			state: "inactive",
+			type: ["LICENSE_KEYS"],
+			state: ["inactive"],
 			q: "seats",
 		});
 	});
@@ -118,16 +118,16 @@ describe("benefitGrantQueryFromSearch", () => {
 				limit: 50,
 				page: 2,
 				starting_after: GRANT,
-				status: "FAILED",
-				fulfillment: "PENDING",
+				status: ["FAILED"],
+				fulfillment: ["PENDING"],
 				benefit: BENEFIT,
 				customer: CUSTOMER,
 			}),
 		).toEqual({
 			limit: 50,
 			startingAfter: GRANT,
-			status: "FAILED",
-			fulfillment: "PENDING",
+			status: ["FAILED"],
+			fulfillment: ["PENDING"],
 			benefit: BENEFIT,
 			customer: CUSTOMER,
 		});
@@ -147,8 +147,8 @@ describe("benefitGrantsSearchSchema", () => {
 			limit: 50,
 			benefit: BENEFIT,
 			customer: CUSTOMER,
-			status: "REVOKED",
-			fulfillment: "DELIVERED",
+			status: ["REVOKED"],
+			fulfillment: ["DELIVERED"],
 		});
 	});
 

@@ -42,7 +42,7 @@ import {
 	jobListStateSchema,
 } from "../../../../src/lanes/jobs/contract";
 import { EmptyCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	cellClassName,
@@ -877,7 +877,7 @@ export const JobRunsPage = (): ReactElement => {
 						<RefreshCw aria-hidden="true" />
 					</Button>
 				</div>
-				<ColumnsMenu
+				<ViewMenu
 					columns={RUN_COLUMNS}
 					value={search.columns}
 					onChange={(columns) => setSearch({ columns })}

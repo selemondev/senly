@@ -1,7 +1,6 @@
 import { Button } from "@senly/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
@@ -9,8 +8,16 @@ import { subscriptionStatusSchema } from "../../../../src/lanes/domain/contract"
 import type { SubscriptionListRow } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { EmptyCell, LinkedRecordCell, TextCell } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -22,13 +29,13 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { shortId } from "../../lib/domain-format";
-import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
-} from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useListTotal, useSubscriptionList } from "../../lib/queries";
+import {
+	useFacetCounts,
+	useListTotal,
+	useSubscriptionList,
+} from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -49,6 +56,11 @@ import { subscriptionQueryFromSearch } from "./search";
 import type { SubscriptionsSearch } from "./search";
 
 const route = getRouteApi("/subscriptions/");
+
+const STATUS_OPTIONS = subscriptionStatusSchema.options.map((status) => ({
+	value: status,
+	label: SUBSCRIPTION_STATUS_LABELS[status],
+}));
 
 const hasFixedAmount = (plan: SubscriptionListRow["plan"]): boolean =>
 	plan !== null &&
@@ -213,6 +225,7 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
+		sortable: true,
 		cell: (row) => <TimeCell iso={row.createdAt} testClock={row.testClock} />,
 	},
 ];
@@ -237,20 +250,24 @@ export const SubscriptionsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 	const customerLabel = useCustomerLabel(search.customer);
-	const filters: ListFilter[] = [
-		...(search.status === undefined
-			? []
-			: [
-					{
-						kind: "value" as const,
-						label: "status",
-						value: SUBSCRIPTION_STATUS_LABELS[search.status],
-					},
-				]),
-		...(customerLabel === null
-			? []
-			: [{ kind: "value" as const, label: "customer", value: customerLabel }]),
-	];
+	const statusCounts = useFacetCounts(client, "subscriptions", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
+	const filters: ListFilter[] = [];
+	if (search.status !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "status",
+			value: facetValueText(
+				search.status.map((status) => SUBSCRIPTION_STATUS_LABELS[status]),
+			),
+		});
+	}
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	}
 	const filtered = emptyFilterCopy("subscriptions", filters);
 	const total = useListTotal(client, "subscriptions", filtered === null);
 	const clearFilters = (): void => {
@@ -263,28 +280,29 @@ export const SubscriptionsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Subscriptions</h1>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Tabs
-						value={search.status ?? "all"}
-						onValueChange={(next: unknown) => {
-							const parsed = subscriptionStatusSchema.safeParse(next);
-							setSearch({
-								status: parsed.success ? parsed.data : undefined,
-								...firstPage,
-							});
-						}}
-					>
-						<TabsList aria-label={STATUS_FILTER_LABEL}>
-							<TabsTrigger value="all">{ALL_STATUSES_LABEL}</TabsTrigger>
-							{subscriptionStatusSchema.options.map((option) => (
-								<TabsTrigger key={option} value={option}>
-									{SUBSCRIPTION_STATUS_LABELS[option]}
-								</TabsTrigger>
-							))}
-						</TabsList>
-					</Tabs>
-					<div className="domain-list__group">
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = subscriptionStatusSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
 						<CustomerSelect
 							name="customer"
 							label="Filter by customer"
@@ -297,16 +315,12 @@ export const SubscriptionsListPage = (): ReactElement => {
 								setSearch({ customer: customer ?? undefined, ...firstPage })
 							}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -316,14 +330,15 @@ export const SubscriptionsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={SUBSCRIPTION_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={SUBSCRIPTION_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{list.error !== null ? (
 				<DomainErrorPanel
@@ -349,6 +364,18 @@ export const SubscriptionsListPage = (): ReactElement => {
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(row) => ({
+							open: (
+								<Link
+									to="/subscriptions/$id"
+									params={{ id: row.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "subscriptions",
+						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
@@ -371,7 +398,6 @@ export const SubscriptionsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Subscriptions"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}

@@ -24,7 +24,7 @@ import {
 	DetailPage,
 	DetailSkeleton,
 } from "../../components/detail-page";
-import type { SkeletonCard } from "../../components/detail-page";
+import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import {
@@ -92,13 +92,15 @@ const SKIPPED_COLUMNS: ReadonlyArray<DomainColumn<EventSkippedEndpoint>> = [
 	},
 ];
 
-const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "table", title: "Deliveries", rows: 2 },
-	{ kind: "table", title: "Endpoints without a delivery", rows: 1 },
-	{ kind: "table", title: "Activity", rows: 3 },
-	{ kind: "json", title: "Payload" },
-];
+const SKELETON: SkeletonLayout = {
+	aside: [{ kind: "fields", title: "Details", count: 6 }],
+	main: [
+		{ kind: "table", title: "Deliveries", rows: 2 },
+		{ kind: "table", title: "Endpoints without a delivery", rows: 1 },
+		{ kind: "table", title: "Activity", rows: 3 },
+		{ kind: "json", title: "Payload" },
+	],
+};
 
 const objectValue = (
 	objectType: string | null,
@@ -230,116 +232,133 @@ export const EventDetailPage = (): ReactElement => {
 		),
 	];
 	return (
-		<DetailPage title={event.type} section="Events">
-			<DetailHeader
-				back={back}
-				headingRef={heading}
-				recordType="Event"
-				title={event.type}
-				status={
-					event.lastDeliveryStatus === null ? null : (
-						<DeliveryStatusBadge status={event.lastDeliveryStatus} />
-					)
-				}
-				createdAt={event.createdAt}
-				id={event.id}
-				idSubject="event ID"
-				actions={
-					<DetailActions
-						menuLabel="More event actions"
-						menu={[openInDatabaseMenuItem({ table: TABLE, id: event.id })]}
-					/>
-				}
-			/>
-			{failedDelivery === undefined ||
-			event.lastDeliveryStatus !== "FAILED" ? null : (
-				<AttentionBanner
-					title="The last delivery failed"
-					action={
-						<Link
-							to="/webhook-deliveries/$id"
-							params={{ id: failedDelivery.id }}
-							className="domain-field__link"
-						>
-							Open the failed delivery
-						</Link>
+		<DetailPage
+			title={event.type}
+			section="Events"
+			header={
+				<DetailHeader
+					back={back}
+					headingRef={heading}
+					recordType="Event"
+					title={event.type}
+					status={
+						event.lastDeliveryStatus === null ? null : (
+							<DeliveryStatusBadge status={event.lastDeliveryStatus} />
+						)
 					}
-				>
-					{failureReason(deliveries)}
-				</AttentionBanner>
-			)}
-			<KeyFacts
-				facts={[
-					{
-						label: "Object",
-						value: objectValue(event.objectType, event.objectId),
-					},
-					{
-						label: "Caused by",
-						value: causedByValue(event.causedBy),
-					},
-					{
-						label: "Request ID",
-						value: event.requestId,
-						mono: true,
-					},
-					{ label: "API version", value: event.apiVersion, mono: true },
-					{
-						label: "Idempotency key",
-						value: event.idempotencyKey,
-						mono: true,
-					},
-					{
-						label: "Last delivered",
-						value:
-							event.lastDeliveredAt === null ? null : (
-								<StreamTimeCell iso={event.lastDeliveredAt} />
-							),
-					},
-					...(event.objectType === null || event.objectId === null
-						? []
-						: [
-								{
-									label: "Same object",
-									value: <AdjacentEvents event={event} />,
-								},
-							]),
-				]}
-			/>
-			<RelatedPagedTable
-				relation="events.deliveries"
-				parentId={event.id}
-				title="Deliveries"
-				noun="deliveries"
-				columns={EVENT_DELIVERY_TABLE_COLUMNS}
-				filterLabels={DELIVERY_FILTER_LABELS}
-			/>
-			<RelatedRecords
-				title="Endpoints without a delivery"
-				columns={SKIPPED_COLUMNS}
-				rows={skippedEndpoints}
-				limit={25}
-				empty="No endpoints without a delivery."
-			/>
-			<ActivityCard rows={activity} record="event" />
-			{event.redactedAt === null ? (
-				<JsonCard
-					title={DETAIL_LABELS.payload}
-					sections={[{ label: DETAIL_LABELS.payload, value: event.data }]}
+					createdAt={event.createdAt}
+					id={event.id}
+					idSubject="event ID"
+					actions={
+						<DetailActions
+							menuLabel="More event actions"
+							menu={[openInDatabaseMenuItem({ table: TABLE, id: event.id })]}
+						/>
+					}
 				/>
-			) : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">{DETAIL_LABELS.payload}</h2>
-					<p className="domain-panel__empty">
-						{`Data removed on ${formatDate(event.redactedAt)}`}
-					</p>
-				</Card>
-			)}
-			<RawDataCard
-				record={{ ...event, data: undefined }}
-				table={TABLE}
-				id={event.id}
-			/>
-		</DetailPage>
+			}
+			aside={
+				<>
+					<KeyFacts
+						facts={[
+							{
+								label: "Object",
+								value: objectValue(event.objectType, event.objectId),
+							},
+							{
+								label: "Caused by",
+								value: causedByValue(event.causedBy),
+							},
+							{
+								label: "Request ID",
+								value: event.requestId,
+								mono: true,
+							},
+							{ label: "API version", value: event.apiVersion, mono: true },
+							{
+								label: "Idempotency key",
+								value: event.idempotencyKey,
+								mono: true,
+							},
+							{
+								label: "Last delivered",
+								value:
+									event.lastDeliveredAt === null ? null : (
+										<StreamTimeCell iso={event.lastDeliveredAt} />
+									),
+							},
+							...(event.objectType === null || event.objectId === null
+								? []
+								: [
+										{
+											label: "Same object",
+											value: <AdjacentEvents event={event} />,
+										},
+									]),
+						]}
+					/>
+				</>
+			}
+			main={
+				<>
+					{failedDelivery === undefined ||
+					event.lastDeliveryStatus !== "FAILED" ? null : (
+						<AttentionBanner
+							title="The last delivery failed"
+							action={
+								<Link
+									to="/webhook-deliveries/$id"
+									params={{ id: failedDelivery.id }}
+									className="domain-field__link"
+								>
+									Open the failed delivery
+								</Link>
+							}
+						>
+							{failureReason(deliveries)}
+						</AttentionBanner>
+					)}
+
+					<RelatedPagedTable
+						relation="events.deliveries"
+						parentId={event.id}
+						title="Deliveries"
+						noun="deliveries"
+						columns={EVENT_DELIVERY_TABLE_COLUMNS}
+						filterLabels={DELIVERY_FILTER_LABELS}
+					/>
+
+					<RelatedRecords
+						title="Endpoints without a delivery"
+						columns={SKIPPED_COLUMNS}
+						rows={skippedEndpoints}
+						limit={25}
+						empty="No endpoints without a delivery."
+					/>
+
+					<ActivityCard rows={activity} record="event" />
+
+					{event.redactedAt === null ? (
+						<JsonCard
+							title={DETAIL_LABELS.payload}
+							sections={[{ label: DETAIL_LABELS.payload, value: event.data }]}
+						/>
+					) : (
+						<Card className="domain-card">
+							<h2 className="domain-card__title">{DETAIL_LABELS.payload}</h2>
+							<p className="domain-panel__empty">
+								{`Data removed on ${formatDate(event.redactedAt)}`}
+							</p>
+						</Card>
+					)}
+
+					<RawDataCard
+						record={{ ...event, data: undefined }}
+						table={TABLE}
+						id={event.id}
+					/>
+				</>
+			}
+		/>
 	);
 };

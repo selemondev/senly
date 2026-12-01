@@ -6,7 +6,11 @@ import {
 	customerIdSchema,
 	DOMAIN_LIST_LIMIT_DEFAULT,
 } from "../../../../src/lanes/domain/contract";
-import type { CheckoutSessionListQuery } from "../../../../src/lanes/domain/contract";
+import type { CheckoutSessionListQueryInput } from "../../../../src/lanes/domain/contract";
+import {
+	facetSearchField,
+	orderSearchField,
+} from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
 export const checkoutSessionsSearchSchema = z
@@ -15,7 +19,8 @@ export const checkoutSessionsSearchSchema = z
 		...cursorSearchFields,
 		starting_after: checkoutSessionIdSchema.optional().catch(undefined),
 		ending_before: checkoutSessionIdSchema.optional().catch(undefined),
-		status: checkoutSessionStatusSchema.optional().catch(undefined),
+		status: facetSearchField(checkoutSessionStatusSchema),
+		order: orderSearchField,
 		customer: customerIdSchema.optional().catch(undefined),
 	})
 	.transform((search) =>
@@ -34,8 +39,8 @@ export const initialCheckoutSessionsSearch: CheckoutSessionsSearch = {
 
 export const checkoutSessionQueryFromSearch = (
 	search: CheckoutSessionsSearch,
-): CheckoutSessionListQuery => {
-	const query: CheckoutSessionListQuery = { limit: search.limit };
+): CheckoutSessionListQueryInput => {
+	const query: CheckoutSessionListQueryInput = { limit: search.limit };
 	if (search.starting_after !== undefined) {
 		query.startingAfter = search.starting_after;
 	}
@@ -44,5 +49,6 @@ export const checkoutSessionQueryFromSearch = (
 	}
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
+	if (search.order !== undefined) query.order = search.order;
 	return query;
 };

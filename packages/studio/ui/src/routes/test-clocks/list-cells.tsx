@@ -1,13 +1,7 @@
-import { Button } from "@senly/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
 import { toast } from "@senly/ui/toast";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FastForward } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -15,12 +9,15 @@ import type {
 	TestClockNextEvent,
 } from "../../../../src/lanes/domain/contract";
 import { EmptyCell } from "../../components/cells";
+import type { DetailMenuItem } from "../../components/detail-actions";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DomainLaneError } from "../../lib/domain-client";
 import {
 	formatDate,
 	formatDateTime,
 	handshakeTimeZone,
 } from "../../lib/domain-format";
-import { useAdvanceTestClock } from "../../lib/queries";
+import { studioQueryKeys } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { ADVANCE_STEPS, advanceTarget } from "./advance";
@@ -43,75 +40,83 @@ export const NextEventCell = ({
 		</span>
 	);
 
-export const ClockRowActions = ({
-	clock,
-}: {
-	clock: TestClockListRow;
-}): ReactElement => {
+export const useClockRowItems = (): ((
+	clock: TestClockListRow,
+) => DetailMenuItem[]) => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
-	const advance = useAdvanceTestClock(client, clock.id, "toast");
-	const blocked =
-		handshake.readOnly || clock.status === "ADVANCING" || advance.isPending;
+	const queryClient = useQueryClient();
+	const shown = useRef(false);
+	useEffect(() => {
+		shown.current = true;
+		return () => {
+			shown.current = false;
+		};
+	}, []);
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: studioQueryKeys.domain.all(client.id),
+		});
+	const advance = useMutation({
+		mutationFn: ({ id, to }: { id: string; to: string }) =>
+			client.advanceTestClock(id, { to }),
+		meta: { surface: "toast", shown },
+		onSuccess: (next) => {
+			void refresh();
+			toast.success({
+				title:
+					next.status === "ADVANCING"
+						? "Test clock advancing"
+						: "Test clock advanced",
+				description: `${next.name} · ${formatDateTime(next.advanceTarget ?? next.frozenTime)}`,
+			});
+		},
+		onError: (error) => {
+			if (
+				error instanceof DomainLaneError &&
+				error.code === "test_clock_advancing"
+			) {
+				void refresh();
+			}
+		},
+	});
 	const zone = handshakeTimeZone(handshake);
-	const run = (to: string): void => {
-		advance.mutate(
-			{ to },
+	return (clock) => {
+		const blocked = handshake.readOnly
+			? READ_ONLY_REASON
+			: clock.status === "ADVANCING" || advance.isPending
+				? "the clock is advancing"
+				: null;
+		const run = (to: string): void => advance.mutate({ id: clock.id, to });
+		const steps: DetailMenuItem[] = ADVANCE_STEPS.map(({ step, label }) => ({
+			id: `advance-${step}`,
+			label: `Advance ${label}`,
+			disabledReason: blocked,
+			onSelect: () => run(advanceTarget(clock.frozenTime, step, zone)),
+		}));
+		const next = clock.nextEvent;
+		return [
+			...steps,
+			...(next === null
+				? []
+				: [
+						{
+							id: "advance-next",
+							label: `Advance to next event · ${formatDate(next.at)}`,
+							disabledReason: blocked,
+							onSelect: () => run(next.at),
+						},
+					]),
 			{
-				onSuccess: (next) =>
-					toast.success({
-						title:
-							next.status === "ADVANCING"
-								? "Test clock advancing"
-								: "Test clock advanced",
-						description: `${next.name} · ${formatDateTime(next.advanceTarget ?? next.frozenTime)}`,
-					}),
+				id: "jobs",
+				label: "Jobs that mention this clock",
+				render: (
+					<Link
+						to="/jobs/runs"
+						search={{ q: clock.id.replace(/^clock_/, "") }}
+					/>
+				),
 			},
-		);
+		];
 	};
-	const jobSearch = clock.id.replace(/^clock_/, "");
-	return (
-		<>
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							variant="ghost"
-							size="xs"
-							disabled={blocked}
-							pending={advance.isPending}
-						/>
-					}
-				>
-					<FastForward aria-hidden="true" data-icon="inline-start" />
-					Advance
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end">
-					{ADVANCE_STEPS.map(({ step, label }) => (
-						<DropdownMenuItem
-							key={step}
-							onClick={() => run(advanceTarget(clock.frozenTime, step, zone))}
-						>
-							{label}
-						</DropdownMenuItem>
-					))}
-					{clock.nextEvent === null ? null : (
-						<DropdownMenuItem
-							onClick={() => run(clock.nextEvent?.at ?? clock.frozenTime)}
-						>
-							{`To next event · ${formatDate(clock.nextEvent.at)}`}
-						</DropdownMenuItem>
-					)}
-				</DropdownMenuContent>
-			</DropdownMenu>
-			<Link
-				to="/jobs/runs"
-				search={{ q: jobSearch }}
-				className="domain-row-link"
-				title="Jobs that mention this clock"
-			>
-				Jobs
-			</Link>
-		</>
-	);
 };

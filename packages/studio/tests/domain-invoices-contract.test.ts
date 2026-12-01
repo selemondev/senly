@@ -48,7 +48,7 @@ describe("invoice list query", () => {
 		expect(parsed.success).toBe(true);
 		expect(parsed.data).toEqual({
 			limit: 50,
-			status: "OPEN",
+			status: ["OPEN"],
 			customer: CUSTOMER_ID,
 			subscription: SUBSCRIPTION_ID,
 			number: "INV-1001",
@@ -84,7 +84,7 @@ describe("invoice list query", () => {
 		const query = {
 			limit: 50,
 			startingAfter: INVOICE_ID,
-			status: "DRAFT" as const,
+			status: ["DRAFT" as const],
 			customer: CUSTOMER_ID,
 			subscription: SUBSCRIPTION_ID,
 			number: "INV-1001",

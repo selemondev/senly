@@ -1,12 +1,5 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
@@ -23,8 +16,16 @@ import {
 	MoneyCell,
 	TextCell,
 } from "../../components/cells";
-import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
+import { FacetFilter } from "../../components/data-table/facet-filter";
+import {
+	orderParam,
+	SORT_ORDER_DEFAULT,
+} from "../../components/data-table/search-fields";
+import { SortMenu } from "../../components/data-table/sort-menu";
+import type { SortState } from "../../components/data-table/sort-menu";
+import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -38,14 +39,16 @@ import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { TRANSACTION_STATUS_TONES } from "../../lib/domain-format";
 import {
-	ALL_STATUSES_LABEL,
-	STATUS_FILTER_LABEL,
 	TRANSACTION_STATUS_LABELS,
 	TRANSACTION_TYPE_LABELS,
 } from "../../lib/domain-labels";
-import { emptyFilterCopy } from "../../lib/empty-filter-copy";
+import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useListTotal, useTransactionList } from "../../lib/queries";
+import {
+	useFacetCounts,
+	useListTotal,
+	useTransactionList,
+} from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -58,17 +61,15 @@ import type { TransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/");
 
-const ALL = "__all";
+const TYPE_OPTIONS = transactionTypeSchema.options.map((type) => ({
+	value: type,
+	label: TRANSACTION_TYPE_LABELS[type],
+}));
 
-const TYPE_ITEMS: Record<string, string> = {
-	[ALL]: "All types",
-	...TRANSACTION_TYPE_LABELS,
-};
-
-const STATUS_ITEMS: Record<string, string> = {
-	[ALL]: ALL_STATUSES_LABEL,
-	...TRANSACTION_STATUS_LABELS,
-};
+const STATUS_OPTIONS = transactionStatusSchema.options.map((status) => ({
+	value: status,
+	label: TRANSACTION_STATUS_LABELS[status],
+}));
 
 const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 	idColumn((txn) => txn.id),
@@ -199,6 +200,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		header: "Created",
 		kind: "datetime",
 		priority: 2,
+		sortable: true,
 		cell: (txn) => <TimeCell iso={txn.createdAt} />,
 	},
 ];
@@ -224,19 +226,29 @@ export const TransactionsListPage = (): ReactElement => {
 		hasRows: list.error === null && rows.length > 0,
 	});
 
+	const typeCounts = useFacetCounts(client, "transactions", "type");
+	const statusCounts = useFacetCounts(client, "transactions", "status");
+	const sort: SortState = {
+		value: search.order ?? SORT_ORDER_DEFAULT,
+		onChange: (order) => setSearch({ order: orderParam(order), ...firstPage }),
+	};
 	const filters: ListFilter[] = [];
 	if (search.type !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "type",
-			value: TRANSACTION_TYPE_LABELS[search.type],
+			value: facetValueText(
+				search.type.map((type) => TRANSACTION_TYPE_LABELS[type]),
+			),
 		});
 	}
 	if (search.status !== undefined) {
 		filters.push({
 			kind: "value",
 			label: "status",
-			value: TRANSACTION_STATUS_LABELS[search.status],
+			value: facetValueText(
+				search.status.map((status) => TRANSACTION_STATUS_LABELS[status]),
+			),
 		});
 	}
 	if (customerLabel !== null) {
@@ -258,67 +270,51 @@ export const TransactionsListPage = (): ReactElement => {
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Transactions</h1>
 				</div>
+			</div>
 
-				<div className="domain-list__tools">
-					<Select
-						items={TYPE_ITEMS}
-						value={search.type ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({
-								type:
-									value === ALL
-										? undefined
-										: transactionTypeSchema.parse(value),
-								...firstPage,
-							});
-						}}
-					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label="Filter by type"
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value={ALL}>{TYPE_ITEMS[ALL]}</SelectItem>
-							{transactionTypeSchema.options.map((type) => (
-								<SelectItem key={type} value={type}>
-									{TRANSACTION_TYPE_LABELS[type]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<div className="domain-list__group">
-						<Select
-							items={STATUS_ITEMS}
-							value={search.status ?? ALL}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
+			<DataTableToolbar
+				filters={
+					<>
+						<FacetFilter
+							title="Type"
+							options={TYPE_OPTIONS}
+							counts={typeCounts}
+							selected={search.type ?? []}
+							onChange={(values) => {
+								const parsed = transactionTypeSchema.array().safeParse(values);
 								setSearch({
-									status:
-										value === ALL
-											? undefined
-											: transactionStatusSchema.parse(value),
+									type:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
 									...firstPage,
 								});
 							}}
-						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>{ALL_STATUSES_LABEL}</SelectItem>
-								{transactionStatusSchema.options.map((status) => (
-									<SelectItem key={status} value={status}>
-										{TRANSACTION_STATUS_LABELS[status]}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						/>
+						<FacetFilter
+							title="Status"
+							options={STATUS_OPTIONS}
+							counts={statusCounts}
+							selected={search.status ?? []}
+							onChange={(values) => {
+								const parsed = transactionStatusSchema
+									.array()
+									.safeParse(values);
+								setSearch({
+									status:
+										parsed.success && parsed.data.length > 0
+											? parsed.data
+											: undefined,
+									...firstPage,
+								});
+							}}
+						/>
+					</>
+				}
+				filtered={filtered !== null}
+				onReset={clearFilters}
+				end={
+					<>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -328,14 +324,15 @@ export const TransactionsListPage = (): ReactElement => {
 						>
 							<RefreshCw aria-hidden="true" />
 						</Button>
-					</div>
-					<ColumnsMenu
-						columns={TRANSACTION_COLUMNS}
-						value={search.columns}
-						onChange={(columns) => setSearch({ columns })}
-					/>
-				</div>
-			</div>
+						<SortMenu {...sort} />
+						<ViewMenu
+							columns={TRANSACTION_COLUMNS}
+							value={search.columns}
+							onChange={(columns) => setSearch({ columns })}
+						/>
+					</>
+				}
+			/>
 
 			{search.customer === undefined ? null : (
 				<div className="domain-chip-group domain-chip-group--filter">
@@ -381,6 +378,18 @@ export const TransactionsListPage = (): ReactElement => {
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
+						sort={sort}
+						onColumnsChange={(columns) => setSearch({ columns })}
+						rowActions={(txn) => ({
+							open: (
+								<Link
+									to="/transactions/$id"
+									params={{ id: txn.id }}
+									state={{ from: "list" }}
+								/>
+							),
+							table: "transactions",
+						})}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						empty={
@@ -405,7 +414,6 @@ export const TransactionsListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						noun="Transactions"
 						total={total}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
