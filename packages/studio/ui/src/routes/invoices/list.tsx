@@ -1,16 +1,9 @@
 import { Button } from "@senly/ui/button";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupButton,
-	InputGroupInput,
-} from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { FileText, Plus, RefreshCw } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { invoiceStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { InvoiceListRow } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import {
@@ -22,20 +15,23 @@ import {
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
+import { ListSearch } from "../../components/data-table/list-search";
 import {
 	orderParam,
 	SORT_ORDER_DEFAULT,
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
+import type { DetailMenuItem } from "../../components/detail-actions";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import { DomainPager, listTotal } from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -58,20 +54,47 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
 import { useListHotkeys } from "../use-list-hotkeys";
+import { invoiceActionsFor } from "./actions";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
 import { invoiceDueDate, invoiceNumberLabel, showsAmountDue } from "./format";
-import { invoiceQueryFromSearch, NUMBER_TERM_MAX } from "./search";
-import type { InvoicesSearch } from "./search";
-import { InvoiceCreateSheet } from "./write";
+import {
+	invoiceFacetSchema,
+	invoiceQueryFromSearch,
+	NUMBER_TERM_MAX,
+} from "./search";
+import type { InvoiceFacet, InvoicesSearch } from "./search";
+import { InvoiceCreateSheet, InvoiceFinalActionDialog } from "./write";
+import type { FinalAction } from "./write";
 
 const route = getRouteApi("/invoices/");
 
 const COUNT = new Intl.NumberFormat();
 
-const STATUS_OPTIONS = invoiceStatusSchema.options.map((status) => ({
-	value: status,
-	label: INVOICE_STATUSES[status].label,
+const FACET_LABELS: Record<InvoiceFacet, string> = {
+	DRAFT: INVOICE_STATUSES.DRAFT.label,
+	OPEN: INVOICE_STATUSES.OPEN.label,
+	PAST_DUE: "Past due",
+	PAID: INVOICE_STATUSES.PAID.label,
+	VOID: INVOICE_STATUSES.VOID.label,
+	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE.label,
+};
+
+const STATUS_OPTIONS = Object.entries(FACET_LABELS).map(([value, label]) => ({
+	value,
+	label,
 }));
+
+const ROW_ACTION_LABELS: Record<FinalAction, string> = {
+	finalize: "Finalize invoice…",
+	void: "Void invoice…",
+	mark_uncollectible: "Mark uncollectible…",
+};
+
+type RowDialog = {
+	invoice: InvoiceListRow;
+	action: FinalAction;
+	open: boolean;
+};
 
 const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 	idColumn((invoice) => invoice.id),
@@ -266,6 +289,9 @@ export const InvoicesListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<InvoicesSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("invoices", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.number, (term) =>
 		setSearch({ number: term, ...firstPage }),
@@ -285,6 +311,22 @@ export const InvoicesListPage = (): ReactElement => {
 			? undefined
 			: { label: "Create invoice", run: () => setCreating(true) },
 	});
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const [dialog, setDialog] = useState<RowDialog | null>(null);
+	const rowItems = (invoice: InvoiceListRow): DetailMenuItem[] =>
+		invoiceActionsFor(invoice.status, 1).flatMap(({ action, disabledReason }) =>
+			action === "edit" || action === "add_line"
+				? []
+				: [
+						{
+							id: action,
+							label: ROW_ACTION_LABELS[action],
+							destructive: action !== "finalize",
+							disabledReason: readOnly ?? disabledReason,
+							onSelect: () => setDialog({ invoice, action, open: true }),
+						},
+					],
+		);
 
 	const statusCounts = useFacetCounts(client, "invoices", "status");
 	const sort: SortState = {
@@ -298,7 +340,7 @@ export const InvoicesListPage = (): ReactElement => {
 			kind: "value",
 			label: "status",
 			value: facetValueText(
-				search.status.map((status) => INVOICE_STATUSES[status].label),
+				search.status.map((status) => FACET_LABELS[status]),
 			),
 		});
 	}
@@ -309,7 +351,11 @@ export const InvoicesListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("invoices", filters);
-	const total = useListTotal(client, "invoices", filtered === null);
+	const total = listTotal(
+		useListTotal(client, "invoices", filtered === null),
+		filters.length,
+		[{ counts: statusCounts, selected: search.status }],
+	);
 
 	const clearFilters = (): void => {
 		box.clear();
@@ -343,39 +389,14 @@ export const InvoicesListPage = (): ReactElement => {
 
 			<DataTableToolbar
 				search={
-					<InputGroup className="domain-search">
-						<InputGroupInput
-							ref={searchInput}
-							value={box.term}
-							placeholder="Exact number, e.g. INV-1001"
-							aria-label="Search invoices by exact number, e.g. INV-1001"
-							autoComplete="off"
-							spellCheck={false}
-							translate="no"
-							maxLength={NUMBER_TERM_MAX}
-							onChange={(event) => box.change(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") box.submit();
-							}}
-						/>
-						<InputGroupAddon>
-							<Search aria-hidden="true" />
-						</InputGroupAddon>
-						{box.term === "" ? null : (
-							<InputGroupAddon align="inline-end">
-								<InputGroupButton
-									size="icon-xs"
-									aria-label="Clear search"
-									onClick={() => {
-										box.clear();
-										searchInput.current?.focus();
-									}}
-								>
-									<X aria-hidden="true" />
-								</InputGroupButton>
-							</InputGroupAddon>
-						)}
-					</InputGroup>
+					<ListSearch
+						box={box}
+						inputRef={searchInput}
+						placeholder="Exact number, e.g. INV-1001"
+						label="Search invoices by exact number, e.g. INV-1001"
+						identifier
+						maxLength={NUMBER_TERM_MAX}
+					/>
 				}
 				filters={
 					<>
@@ -385,7 +406,7 @@ export const InvoicesListPage = (): ReactElement => {
 							counts={statusCounts}
 							selected={search.status ?? []}
 							onChange={(values) => {
-								const parsed = invoiceStatusSchema.array().safeParse(values);
+								const parsed = invoiceFacetSchema.array().safeParse(values);
 								setSearch({
 									status:
 										parsed.success && parsed.data.length > 0
@@ -425,8 +446,8 @@ export const InvoicesListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={INVOICE_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -450,14 +471,14 @@ export const InvoicesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Invoices"
 						columns={INVOICE_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(invoice) => ({
 							open: (
 								<Link
@@ -467,12 +488,26 @@ export const InvoicesListPage = (): ReactElement => {
 								/>
 							),
 							table: "invoices",
+							items: rowItems(invoice),
 						})}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<FileText />}
 									title="No invoices yet"
 									body="Invoices appear here as soon as the API, a subscription or Studio creates one."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												Create invoice
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty
@@ -498,6 +533,17 @@ export const InvoicesListPage = (): ReactElement => {
 				</>
 			)}
 			<InvoiceCreateSheet open={creating} onOpenChange={setCreating} />
+			{dialog === null ? null : (
+				<InvoiceFinalActionDialog
+					invoice={dialog.invoice}
+					action={dialog.action}
+					landing={rowsRef}
+					open={dialog.open}
+					onOpenChange={(open) =>
+						setDialog((current) => current && { ...current, open })
+					}
+				/>
+			)}
 		</div>
 	);
 };

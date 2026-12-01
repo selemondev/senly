@@ -1,6 +1,6 @@
 import { Button } from "@senly/ui/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw } from "lucide-react";
+import { Gauge, Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -16,6 +16,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -199,6 +200,9 @@ export const MetersListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<MetersSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("meters", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const clearFilters = (): void => {
 		setSearch({ active: undefined, event_name: undefined, ...firstPage });
@@ -293,8 +297,8 @@ export const MetersListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={METER_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -318,14 +322,14 @@ export const MetersListPage = (): ReactElement => {
 					<DomainListTable
 						label="Meters"
 						columns={METER_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(meter) => ({
 							open: (
 								<Link
@@ -339,8 +343,21 @@ export const MetersListPage = (): ReactElement => {
 						empty={
 							filteredEmpty === null ? (
 								<DomainEmpty
+									icon={<Gauge />}
 									title="No meters yet"
 									body="Create a meter to count usage events by name, like api.call."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												Create meter
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty

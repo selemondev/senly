@@ -6,13 +6,13 @@ import {
 	InputGroupInput,
 } from "@senly/ui/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, Search, UserPlus, X } from "lucide-react";
+import { RefreshCw, Search, UserPlus, Users, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
-import { CountBadge } from "../../components/count-badge";
+import { ListCountBadge } from "../../components/count-badge";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
 import {
@@ -21,6 +21,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -28,7 +29,11 @@ import {
 	DomainEmpty,
 	DomainListTable,
 } from "../../components/domain-list-table";
-import { DomainPager } from "../../components/domain-pager";
+import {
+	DomainPager,
+	listTotal,
+	pagerTotal,
+} from "../../components/domain-pager";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -235,6 +240,9 @@ export const CustomersListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<CustomersSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns("customers", search.columns, (columns) =>
+		setSearch({ columns }),
+	);
 
 	const box = useSearchTerm(search.q ?? "", (term) =>
 		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
@@ -271,6 +279,13 @@ export const CustomersListPage = (): ReactElement => {
 		filters.push({ kind: "value", label: "balance", value: "above 0" });
 	}
 	const filtered = emptyFilterCopy("customers", filters);
+	const filteredTotal = listTotal(total, filters.length);
+	const headerCount =
+		filtered === null
+			? total
+			: list.isPending
+				? undefined
+				: pagerTotal(pager, filteredTotal);
 	const clearFilters = (): void => {
 		box.clear();
 		setSearch({ balance: undefined, ...firstPage });
@@ -281,7 +296,9 @@ export const CustomersListPage = (): ReactElement => {
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
 					<h1 className="domain-list__title">Customers</h1>
-					{overview.error === null ? <CountBadge count={total} /> : null}
+					{overview.error === null ? (
+						<ListCountBadge count={headerCount} filtered={filtered !== null} />
+					) : null}
 				</div>
 
 				<div className="domain-list__primary">
@@ -365,8 +382,8 @@ export const CustomersListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={CUSTOMER_COLUMNS}
-							value={search.columns}
-							onChange={(columns) => setSearch({ columns })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -390,14 +407,14 @@ export const CustomersListPage = (): ReactElement => {
 					<DomainListTable
 						label="Customers"
 						columns={CUSTOMER_COLUMNS}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(columns) => setSearch({ columns })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={(customer) => ({
 							open: (
 								<Link
@@ -411,8 +428,21 @@ export const CustomersListPage = (): ReactElement => {
 						empty={
 							filtered === null ? (
 								<DomainEmpty
+									icon={<Users />}
 									title="No customers yet"
 									body="Customers appear here as soon as the app creates them."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setCreating(true)}
+											>
+												<UserPlus aria-hidden="true" data-icon="inline-start" />
+												Create customer
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty
@@ -430,7 +460,7 @@ export const CustomersListPage = (): ReactElement => {
 					<DomainPager
 						pager={pager}
 						limit={search.limit}
-						total={filtered === null ? total : undefined}
+						total={filteredTotal}
 						pending={list.isPending}
 						onPage={(patch) => setSearch(patch)}
 						onLimit={(limit) => setSearch({ limit, ...firstPage })}

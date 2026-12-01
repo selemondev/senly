@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { DateTimePicker } from "@senly/ui/date-time-picker";
 import { getRouteApi } from "@tanstack/react-router";
-import { Plus, RefreshCw } from "lucide-react";
+import { Gauge, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -20,6 +20,7 @@ import {
 } from "../../components/data-table/search-fields";
 import { SortMenu } from "../../components/data-table/sort-menu";
 import type { SortState } from "../../components/data-table/sort-menu";
+import { useListColumns } from "../../components/data-table/use-list-columns";
 import { ViewMenu } from "../../components/data-table/view-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -390,6 +391,11 @@ export const UsageEventsListPage = (): ReactElement => {
 	const setSearch = (patch: Partial<UsageEventsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+	const shownColumns = useListColumns(
+		"usage-events",
+		search.columns,
+		(columns) => setSearch({ columns }),
+	);
 
 	const toErrorId = useId();
 	const dates = useDateDraft({ from: search.from, to: search.to }, (bounds) =>
@@ -527,8 +533,8 @@ export const UsageEventsListPage = (): ReactElement => {
 						<SortMenu {...sort} />
 						<ViewMenu
 							columns={columns}
-							value={search.columns}
-							onChange={(next) => setSearch({ columns: next })}
+							value={shownColumns.value}
+							onChange={shownColumns.onChange}
 						/>
 					</>
 				}
@@ -563,20 +569,33 @@ export const UsageEventsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Usage events"
 						columns={columns}
-						visibleColumns={search.columns}
+						visibleColumns={shownColumns.value}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
 						sort={sort}
-						onColumnsChange={(next) => setSearch({ columns: next })}
+						onColumnsChange={shownColumns.onChange}
 						rowActions={() => ({ table: "usage_events" })}
 						empty={
 							filteredEmpty === null ? (
 								<DomainEmpty
+									icon={<Gauge />}
 									title="No usage events yet"
 									body="Recorded events list here, newest first, with their customer and properties."
+									action={
+										handshake.readOnly ? undefined : (
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => setRecording(true)}
+											>
+												<Plus aria-hidden="true" data-icon="inline-start" />
+												Record usage
+											</Button>
+										)
+									}
 								/>
 							) : (
 								<DomainEmpty

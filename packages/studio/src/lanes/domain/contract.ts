@@ -2261,6 +2261,7 @@ export const paymentIntentListQuerySchema = z
 		customer: customerIdSchema.optional(),
 		status: anyOf(paymentIntentStatusSchema),
 		reconciliation: z.boolean().optional(),
+		search: z.string().trim().min(1).max(100).optional(),
 		order: listOrderField,
 	})
 	.refine(
@@ -2290,6 +2291,9 @@ export const encodePaymentIntentListQuery = (
 	if (query.customer !== undefined) params.set("customer", query.customer);
 	appendEach(params, "status", query.status);
 	if (query.reconciliation === true) params.set("reconciliation", "true");
+	if (query.search !== undefined && query.search.trim() !== "") {
+		params.set("search", query.search);
+	}
 	setOrder(params, query.order);
 	return params.toString();
 };
@@ -2305,6 +2309,7 @@ export const decodePaymentIntentListQuery = (
 		customer: params.get("customer") ?? undefined,
 		status: getEach(params, "status"),
 		reconciliation: params.get("reconciliation") === "true" ? true : undefined,
+		search: params.get("search") ?? undefined,
 		order: getOrder(params),
 	});
 };
@@ -3286,6 +3291,9 @@ export const invoiceDetailSchema = z.object({
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
+export const invoiceDueSchema = z.enum(["past", "current"]);
+export type InvoiceDue = z.infer<typeof invoiceDueSchema>;
+
 export const invoiceListQuerySchema = z
 	.object({
 		limit: z
@@ -3300,6 +3308,7 @@ export const invoiceListQuerySchema = z
 		customer: customerIdSchema.optional(),
 		subscription: subscriptionIdSchema.optional(),
 		number: z.string().trim().toUpperCase().min(1).max(20).optional(),
+		due: invoiceDueSchema.optional(),
 		order: listOrderField,
 	})
 	.refine(
@@ -3328,6 +3337,7 @@ export const encodeInvoiceListQuery = (
 		params.set("subscription", query.subscription);
 	}
 	if (query.number !== undefined) params.set("number", query.number);
+	if (query.due !== undefined) params.set("due", query.due);
 	setOrder(params, query.order);
 	return params.toString();
 };
@@ -3344,6 +3354,7 @@ export const decodeInvoiceListQuery = (
 		customer: params.get("customer") ?? undefined,
 		subscription: params.get("subscription") ?? undefined,
 		number: params.get("number") ?? undefined,
+		due: params.get("due") ?? undefined,
 		order: getOrder(params),
 	});
 };
@@ -3956,6 +3967,7 @@ export const subscriptionListQuerySchema = z
 		endingBefore: subscriptionIdSchema.optional(),
 		status: anyOf(subscriptionStatusSchema),
 		customer: customerIdSchema.optional(),
+		search: z.string().trim().min(1).max(100).optional(),
 		order: listOrderField,
 	})
 	.refine(
@@ -3982,6 +3994,9 @@ export const encodeSubscriptionListQuery = (
 	}
 	appendEach(params, "status", query.status);
 	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.search !== undefined && query.search.trim() !== "") {
+		params.set("search", query.search);
+	}
 	setOrder(params, query.order);
 	return params.toString();
 };
@@ -3996,6 +4011,7 @@ export const decodeSubscriptionListQuery = (
 		endingBefore: params.get("ending_before") ?? undefined,
 		status: getEach(params, "status"),
 		customer: params.get("customer") ?? undefined,
+		search: params.get("search") ?? undefined,
 		order: getOrder(params),
 	});
 };

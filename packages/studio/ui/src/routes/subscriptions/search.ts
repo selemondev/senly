@@ -22,6 +22,7 @@ export const subscriptionsSearchSchema = z
 		status: facetSearchField(subscriptionStatusSchema),
 		order: orderSearchField,
 		customer: customerIdSchema.optional().catch(undefined),
+		q: z.string().optional().catch(undefined),
 	})
 	.transform((search) =>
 		search.starting_after === undefined
@@ -46,6 +47,8 @@ export const subscriptionQueryFromSearch = (
 		query.endingBefore = search.ending_before;
 	}
 	if (search.status !== undefined) query.status = search.status;
+	const term = (search.q ?? "").trim();
+	if (term !== "") query.search = term;
 	if (search.order !== undefined) query.order = search.order;
 	if (search.customer !== undefined) query.customer = search.customer;
 	return query;

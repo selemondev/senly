@@ -16,10 +16,19 @@ import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 export const NUMBER_TERM_MAX =
 	invoiceListQuerySchema.shape.number.unwrap().maxLength ?? Infinity;
 
+export const PAST_DUE = "PAST_DUE";
+
+export const invoiceFacetSchema = z.enum([
+	...invoiceStatusSchema.options,
+	PAST_DUE,
+]);
+
+export type InvoiceFacet = z.infer<typeof invoiceFacetSchema>;
+
 export const invoicesSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
-	status: facetSearchField(invoiceStatusSchema),
+	status: facetSearchField(invoiceFacetSchema),
 	order: orderSearchField,
 	customer: customerIdSchema.optional().catch(undefined),
 	number: z
@@ -44,7 +53,20 @@ export const invoiceQueryFromSearch = (
 		startingAfter: search.starting_after,
 		endingBefore: search.ending_before,
 	};
-	if (search.status !== undefined) query.status = search.status;
+	if (search.status !== undefined) {
+		const statuses = search.status.flatMap((status) =>
+			status === PAST_DUE ? [] : [status],
+		);
+		const pastDue = search.status.includes(PAST_DUE);
+		const open = statuses.includes("OPEN");
+		if (pastDue && !open) {
+			query.status = [...statuses, "OPEN"];
+			query.due = "past";
+		} else {
+			query.status = statuses;
+			if (open && !pastDue) query.due = "current";
+		}
+	}
 	if (search.order !== undefined) query.order = search.order;
 	if (search.customer !== undefined) query.customer = search.customer;
 	const term = search.number.trim();

@@ -514,6 +514,17 @@ const refundsRoute = createRoute({
 	path: "/refunds",
 });
 
+const refundsIndexRoute = createRoute({
+	getParentRoute: () => refundsRoute,
+	path: "/",
+	beforeLoad: () => {
+		throw redirect({
+			to: "/payment-intents",
+			search: paymentIntentsSearchSchema.parse({}),
+		});
+	},
+});
+
 const refundDetailRoute = createRoute({
 	getParentRoute: () => refundsRoute,
 	path: "$id",
@@ -595,6 +606,17 @@ const webhookDetailRoute = createRoute({
 const webhookDeliveriesRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/webhook-deliveries",
+});
+
+const webhookDeliveriesIndexRoute = createRoute({
+	getParentRoute: () => webhookDeliveriesRoute,
+	path: "/",
+	beforeLoad: () => {
+		throw redirect({
+			to: "/webhooks",
+			search: webhooksSearchSchema.parse({ view: "deliveries" }),
+		});
+	},
 });
 
 const webhookDeliveryDetailRoute = createRoute({
@@ -726,14 +748,17 @@ const routeTree = rootRoute.addChildren([
 		transactionDetailRoute,
 	]),
 	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
-	refundsRoute.addChildren([refundDetailRoute]),
+	refundsRoute.addChildren([refundsIndexRoute, refundDetailRoute]),
 	paymentMethodsRoute.addChildren([
 		paymentMethodsListRoute,
 		paymentMethodDetailRoute,
 	]),
 	eventsRoute.addChildren([eventsListRoute, eventDetailRoute]),
 	webhooksRoute.addChildren([webhooksListRoute, webhookDetailRoute]),
-	webhookDeliveriesRoute.addChildren([webhookDeliveryDetailRoute]),
+	webhookDeliveriesRoute.addChildren([
+		webhookDeliveriesIndexRoute,
+		webhookDeliveryDetailRoute,
+	]),
 	logsRoute,
 	testClocksRoute.addChildren([testClocksListRoute, testClockDetailRoute]),
 	jobsRoute.addChildren([
