@@ -12,7 +12,7 @@ const model = defineModel<string | number>();
 const passthrough = useNativeValue(
 	model,
 	(value): value is string | number =>
-		typeof value === "string" || typeof value === "number",
+		String(value) === value || Object.is(Number(value), value),
 );
 </script>
 
