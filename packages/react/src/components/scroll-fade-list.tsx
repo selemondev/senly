@@ -1,7 +1,7 @@
 "use client";
 
 import { attachScrollFade } from "@senly/billing-core";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import type { ComponentPropsWithoutRef } from "react";
 import { useEffect, useRef } from "react";
 

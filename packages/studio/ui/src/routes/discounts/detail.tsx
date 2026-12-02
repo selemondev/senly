@@ -1,5 +1,5 @@
-import { CopyButton } from "@senly/ui/copy-button";
-import { toast } from "@senly/ui/toast";
+import { CopyButton } from "@senly/ui/react/copy-button";
+import { toast } from "@senly/ui/react/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Power, PowerOff } from "lucide-react";

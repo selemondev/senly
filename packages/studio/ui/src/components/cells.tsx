@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { useCopy } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { useCopy } from "@senly/ui/react/copy-button";
 import { Link } from "@tanstack/react-router";
 import type { LinkProps } from "@tanstack/react-router";
 import type { ReactElement } from "react";

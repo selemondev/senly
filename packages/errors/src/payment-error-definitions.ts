@@ -611,7 +611,7 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		message:
 			"{network} reported the reversal result, but Senly failed to apply it to the refund on every attempt.",
 		action:
-			"Read the payment worker log for the refund id and fix the failure; the next refund status sweep requests the result again and settles the refund.",
+			"Read the app log for the refund id and fix the failure; the next refund status check requests the result again and settles the refund.",
 		agent: {
 			retry: "none",
 			needs_customer: false,
@@ -878,7 +878,7 @@ export const PAYMENT_ERROR_DEFINITIONS = {
 		message:
 			"{network} reported the payout result, but Senly did not apply it to the payout.",
 		action:
-			"Read the payment worker log for the payout id and fix the failure; the next payout status sweep requests the result again.",
+			"Read the app log for the payout id and fix the failure; the next payout status check requests the result again.",
 		agent: {
 			retry: "none",
 			needs_customer: false,

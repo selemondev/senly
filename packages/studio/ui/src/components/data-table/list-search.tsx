@@ -3,7 +3,7 @@ import {
 	InputGroupAddon,
 	InputGroupButton,
 	InputGroupInput,
-} from "@senly/ui/input-group";
+} from "@senly/ui/react/input-group";
 import { Search, X } from "lucide-react";
 import type { ReactElement, RefObject } from "react";
 

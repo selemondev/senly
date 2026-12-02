@@ -1,4 +1,4 @@
-import { buttonVariants } from "@senly/ui/button";
+import { buttonVariants } from "@senly/ui/react/button";
 import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 

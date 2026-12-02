@@ -21,10 +21,10 @@ import {
 	type UsageMeter,
 	withoutEmptyUsageAlertRules,
 } from "@senly/billing-core";
+import { Button } from "@senly/ui/vue/button";
 import { computed, ref, shallowRef, useId, watch } from "vue";
 
 import { useMachineActor } from "../../internal/machine-actor";
-import Button from "../../ui/Button.vue";
 import UsageAlertChip from "./UsageAlertChip.vue";
 import UsageAlertRow from "./UsageAlertRow.vue";
 

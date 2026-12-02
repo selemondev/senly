@@ -6,10 +6,10 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { Skeleton } from "@senly/ui/skeleton";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import { Skeleton } from "@senly/ui/react/skeleton";
+import { toast } from "@senly/ui/react/toast";
 import { RotateCw } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";

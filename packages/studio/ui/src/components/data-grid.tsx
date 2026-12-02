@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { useCopy } from "@senly/ui/copy-button";
+import { Badge } from "@senly/ui/react/badge";
+import { useCopy } from "@senly/ui/react/copy-button";
 import {
 	columnResizingFeature,
 	columnSizingFeature,

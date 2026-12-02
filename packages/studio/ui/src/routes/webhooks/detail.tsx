@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { toast } from "@senly/ui/toast";
+import { Badge } from "@senly/ui/react/badge";
+import { toast } from "@senly/ui/react/toast";
 import { getRouteApi } from "@tanstack/react-router";
 import { KeyRound, Power, Send } from "lucide-react";
 import { useMemo, useRef, useState } from "react";

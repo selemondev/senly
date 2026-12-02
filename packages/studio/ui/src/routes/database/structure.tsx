@@ -1,4 +1,4 @@
-import { Badge } from "@senly/ui/badge";
+import { Badge } from "@senly/ui/react/badge";
 import {
 	Table,
 	TableBody,
@@ -6,7 +6,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
+} from "@senly/ui/react/table";
 import { ArrowRight, KeyRound } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 

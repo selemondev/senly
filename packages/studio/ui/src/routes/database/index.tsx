@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Kbd } from "@senly/ui/kbd";
+import { Button } from "@senly/ui/react/button";
+import { Kbd } from "@senly/ui/react/kbd";
 import { Link } from "@tanstack/react-router";
 import { PanelLeft, Table2 } from "lucide-react";
 import { useContext } from "react";

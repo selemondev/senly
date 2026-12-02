@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
 	Combobox,
 	ComboboxContent,
@@ -7,7 +7,7 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
-} from "@senly/ui/combobox";
+} from "@senly/ui/react/combobox";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { DollarSign, RefreshCw, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";

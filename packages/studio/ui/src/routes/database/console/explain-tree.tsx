@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";

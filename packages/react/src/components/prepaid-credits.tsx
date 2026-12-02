@@ -27,14 +27,14 @@ import {
 	validateMobileMoneyPhone,
 	validatePrepaidAmount,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import type { FormEvent, ReactNode } from "react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 

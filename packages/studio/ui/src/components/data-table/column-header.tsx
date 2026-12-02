@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -7,7 +7,7 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
+} from "@senly/ui/react/dropdown-menu";
 import { ArrowDown, ArrowUp, EyeOff } from "lucide-react";
 import type { ReactElement } from "react";
 

@@ -38,11 +38,10 @@
 	} from "@senly/billing-core/chart";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
-	import ChartContainer from "../../ui/chart-container.svelte";
-	import { cn } from "../../ui/cn.js";
-	import ToggleGroup from "../../ui/toggle-group.svelte";
-	import ToggleGroupItem from "../../ui/toggle-group-item.svelte";
-	import type { ChartConfig } from "../../ui/types.js";
+	import { ChartContainer } from "@senly/ui/svelte/chart";
+	import { cn } from "@senly/ui/svelte";
+	import { ToggleGroup, ToggleGroupItem } from "@senly/ui/svelte/toggle-group";
+	import type { ChartConfig } from "@senly/ui/svelte/chart";
 	import AnimatedNumber from "../portal/AnimatedNumber.svelte";
 	import UsageChartPlot from "./UsageChartPlot.svelte";
 

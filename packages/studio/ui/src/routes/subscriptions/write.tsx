@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from "@senly/ui/alert";
+import { Alert, AlertDescription } from "@senly/ui/react/alert";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -7,18 +7,23 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { Checkbox } from "@senly/ui/checkbox";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import { Checkbox } from "@senly/ui/react/checkbox";
+import {
+	Field,
+	FieldControl,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupInput,
 	InputGroupText,
-} from "@senly/ui/input-group";
-import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/input-group";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/react/radio-group";
+import { toast } from "@senly/ui/react/toast";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";

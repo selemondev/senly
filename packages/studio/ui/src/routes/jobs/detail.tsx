@@ -1,4 +1,4 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -7,15 +7,15 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { CopyButton } from "@senly/ui/copy-button";
-import { Progress } from "@senly/ui/progress";
-import { Skeleton } from "@senly/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/alert-dialog";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { CopyButton } from "@senly/ui/react/copy-button";
+import { Progress } from "@senly/ui/react/progress";
+import { Skeleton } from "@senly/ui/react/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
+import { toast } from "@senly/ui/react/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";

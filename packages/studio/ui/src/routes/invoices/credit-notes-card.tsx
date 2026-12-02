@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import { Link } from "@tanstack/react-router";
 import { Ban, Plus } from "lucide-react";
 import { useMemo, useState } from "react";

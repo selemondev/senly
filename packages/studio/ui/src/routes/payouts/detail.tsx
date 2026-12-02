@@ -1,5 +1,5 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { Card } from "@senly/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";

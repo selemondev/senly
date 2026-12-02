@@ -1,12 +1,12 @@
-import { Button } from "@senly/ui/button";
-import { useCopy } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { useCopy } from "@senly/ui/react/copy-button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
+} from "@senly/ui/react/dropdown-menu";
 import { Ellipsis } from "lucide-react";
 import type { ReactElement } from "react";
 

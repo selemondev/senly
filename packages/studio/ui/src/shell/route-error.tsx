@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useContext, useEffect, useState } from "react";
 import type { ReactElement } from "react";

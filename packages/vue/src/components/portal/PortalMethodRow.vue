@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { CustomerPortalLabels } from "@senly/billing-core";
+import { Button } from "@senly/ui/vue/button";
 import { computed } from "vue";
 
-import Button from "../../ui/Button.vue";
 import type { CustomerPortalPaymentMethod } from "./customer-portal-types";
 import HoldToConfirm from "./HoldToConfirm.vue";
 import PortalMethodSummary from "./PortalMethodSummary.vue";

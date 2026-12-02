@@ -1,5 +1,5 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { Button } from "@senly/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { Button } from "@senly/ui/react/button";
 import { TriangleAlert } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 

@@ -1,19 +1,24 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import {
+	Field,
+	FieldControl,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import { ListFilter, X } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";

@@ -132,10 +132,10 @@
 	import { onDestroy, untrack } from "svelte";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
-	import Badge from "../../ui/badge.svelte";
-	import Button from "../../ui/button.svelte";
-	import { cn } from "../../ui/cn.js";
-	import Switch from "../../ui/switch.svelte";
+	import { Badge } from "@senly/ui/svelte/badge";
+	import { Button } from "@senly/ui/svelte/button";
+	import { cn } from "@senly/ui/svelte";
+	import { Switch } from "@senly/ui/svelte/switch";
 	import Checkout from "../checkout/Checkout.svelte";
 	import UsageChart from "../usage/UsageChart.svelte";
 	import UsageMeters from "../usage/UsageMeters.svelte";

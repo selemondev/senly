@@ -1,9 +1,9 @@
-import { Button } from "@senly/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@senly/ui/field";
-import { Input } from "@senly/ui/input";
-import { Textarea } from "@senly/ui/textarea";
-import { toast } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { Dialog, DialogContent, DialogTitle } from "@senly/ui/react/dialog";
+import { Field, FieldError, FieldLabel } from "@senly/ui/react/field";
+import { Input } from "@senly/ui/react/input";
+import { Textarea } from "@senly/ui/react/textarea";
+import { toast } from "@senly/ui/react/toast";
 import type { ReactElement, RefObject } from "react";
 import { useState } from "react";
 
