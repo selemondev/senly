@@ -42,9 +42,9 @@
 	} from "@senly/billing-core";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
-	import Badge from "../../ui/badge.svelte";
-	import Button from "../../ui/button.svelte";
-	import { cn } from "../../ui/cn.js";
+	import { Badge } from "@senly/ui/svelte/badge";
+	import { Button } from "@senly/ui/svelte/button";
+	import { cn } from "@senly/ui/svelte";
 	import AnimatedNumber from "../portal/AnimatedNumber.svelte";
 
 	let {

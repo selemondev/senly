@@ -9,10 +9,10 @@ import {
 	invoiceStatusLabel,
 	isInvoicePayable,
 } from "@senly/billing-core";
+import { Button } from "@senly/ui/vue/button";
 import { computed, useId, type VNodeChild } from "vue";
 
 import RenderNode from "../../internal/RenderNode";
-import Button from "../../ui/Button.vue";
 
 export type InvoiceDocument = CoreInvoiceDocument<VNodeChild>;
 

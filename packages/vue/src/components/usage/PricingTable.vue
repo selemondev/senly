@@ -9,11 +9,11 @@ import {
 	pricingColumns,
 	showsPricePeriod,
 } from "@senly/billing-core";
+import { Badge } from "@senly/ui/vue/badge";
+import { Button } from "@senly/ui/vue/button";
 import { computed, ref, type VNodeChild } from "vue";
 
 import RenderNode from "../../internal/RenderNode";
-import Badge from "../../ui/Badge.vue";
-import Button from "../../ui/Button.vue";
 import AnimatedNumber from "../portal/AnimatedNumber.vue";
 
 export type PricingPlan = CorePricingPlan<VNodeChild>;
