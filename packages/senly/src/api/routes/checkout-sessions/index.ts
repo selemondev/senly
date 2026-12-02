@@ -1421,7 +1421,7 @@ const checkoutSessionPayRequestBody = {
 					phone_number: {
 						type: "string",
 						description:
-							"Legacy mobile money phone number when payment_method and selection are omitted.",
+							"Mobile money phone number when payment_method and selection are omitted.",
 					},
 				},
 			},
