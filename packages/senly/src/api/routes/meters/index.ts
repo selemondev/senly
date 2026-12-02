@@ -667,10 +667,10 @@ export const rebuildMeterUsage = (r: RateLimiters) =>
 					summary: "Rebuild meter usage rollups",
 					tags: ["Meters"],
 					description:
-						"Queue a background job that recomputes a meter's hourly usage rollups from its meter events " +
+						"Start a rebuild of a meter's hourly usage rollups from its meter events " +
 						"that are not canceled, one customer per transaction: for one customer when customer_id is given " +
-						"and for every customer otherwise. The response carries the job id. Running it again gives the " +
-						"same rollups. Returns 503 SERVICE_UNAVAILABLE when background jobs are not configured.",
+						"and for every customer otherwise. The response carries the rebuild id. Running it again gives the " +
+						"same rollups. Returns 503 SERVICE_UNAVAILABLE when the rebuild cannot start.",
 					responses: {
 						...responses("Meter usage rebuild queued", "202"),
 						"404": errorResponseOpenApi(404, "Meter not found", [

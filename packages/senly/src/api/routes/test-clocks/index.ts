@@ -434,7 +434,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 					summary: "Delete a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents, PENDING refunds and PENDING payouts, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund or payout, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
+						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents, PENDING refunds and PENDING payouts, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund or payout, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance waiting to run turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
 					responses: {
 						...responses("Test clock deleted"),
 						"404": errorResponseOpenApi(
@@ -527,7 +527,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 					summary: "Advance a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Start moving the clock to `to` (unix seconds), or to its next billing event with `next_event: true`; send one of the two. An advance to the next event moves the clock to the earliest due renewal, trial end, resume, incomplete-subscription expiry, dunning retry or invoice finalization, runs it and stops; reminders and payment status checks run on the way but never end the advance. Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance to a time covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions; an advance to the next event looks for an event inside the same span. An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
+						"Start moving the clock to `to` (unix seconds), or to its next billing event with `next_event: true`; send one of the two. An advance to the next event moves the clock to the earliest due renewal, trial end, resume, incomplete-subscription expiry, dunning retry or invoice finalization, runs it and stops; reminders and payment status checks run on the way but never end the advance. Returns the clock as ADVANCING; `test_clock.ready` fires when the advance finishes. One advance to a time covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions; an advance to the next event looks for an event inside the same span. An ADVANCING clock that has not changed for 60 seconds and has no advance waiting to run turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
 					responses: {
 						...responses("Test clock advancing"),
 						"400": errorResponseOpenApi(
