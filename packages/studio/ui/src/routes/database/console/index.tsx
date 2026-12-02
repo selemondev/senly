@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { CopyButton } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { CopyButton } from "@senly/ui/react/copy-button";
 import { getRouteApi } from "@tanstack/react-router";
 import { LoaderCircle, Play } from "lucide-react";
 import {

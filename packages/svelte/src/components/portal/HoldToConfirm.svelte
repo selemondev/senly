@@ -24,7 +24,7 @@
 	import { onDestroy } from "svelte";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
-	import { cn } from "../../ui/cn.js";
+	import { cn } from "@senly/ui/svelte";
 
 	let {
 		label,

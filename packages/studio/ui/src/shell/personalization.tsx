@@ -1,4 +1,4 @@
-import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@senly/ui/react/dialog";
 import type { ReactElement, RefObject } from "react";
 
 import type { Theme, ThemePreference } from "../lib/theme";

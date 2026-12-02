@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	Combobox,
 	ComboboxContent,
@@ -6,7 +6,7 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
-} from "@senly/ui/combobox";
+} from "@senly/ui/react/combobox";
 import type { ReactElement } from "react";
 
 import type { GithubRepository } from "../../../src/lanes/domain/contract";

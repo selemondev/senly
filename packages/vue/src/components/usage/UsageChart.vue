@@ -21,6 +21,9 @@ import {
 	usageChartGradientId,
 	watchReducedMotion,
 } from "@senly/billing-core/chart";
+import type { ChartConfig } from "@senly/ui/vue/chart";
+import { ChartContainer, ChartTooltipContent } from "@senly/ui/vue/chart";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/vue/toggle-group";
 import {
 	computed,
 	nextTick,
@@ -33,11 +36,6 @@ import {
 } from "vue";
 
 import RenderNode from "../../internal/RenderNode";
-import type { ChartConfig } from "../../ui/chart";
-import ChartContainer from "../../ui/ChartContainer.vue";
-import ChartTooltipContent from "../../ui/ChartTooltipContent.vue";
-import ToggleGroup from "../../ui/ToggleGroup.vue";
-import ToggleGroupItem from "../../ui/ToggleGroupItem.vue";
 import AnimatedNumber from "../portal/AnimatedNumber.vue";
 
 export type UsageChartProps = {

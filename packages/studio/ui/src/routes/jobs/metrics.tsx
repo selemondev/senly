@@ -1,6 +1,6 @@
-import { Button, buttonVariants } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Button, buttonVariants } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";

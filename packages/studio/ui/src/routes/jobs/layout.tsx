@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
+import { Button } from "@senly/ui/react/button";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";

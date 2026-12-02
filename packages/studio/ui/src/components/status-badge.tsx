@@ -1,4 +1,4 @@
-import { Badge } from "@senly/ui/badge";
+import { Badge } from "@senly/ui/react/badge";
 import type { ReactElement, ReactNode } from "react";
 
 import type { StatusTone } from "../lib/domain-format";

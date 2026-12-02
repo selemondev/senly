@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Button, buttonVariants } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button, buttonVariants } from "@senly/ui/react/button";
 import { Link } from "@tanstack/react-router";
 import { CircleCheck, RefreshCw } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";

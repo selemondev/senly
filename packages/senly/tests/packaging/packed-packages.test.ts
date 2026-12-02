@@ -252,7 +252,7 @@ describe("a TypeScript consumer of the tarballs", () => {
 				'import { github, slack } from "@senly/core/plugins";',
 				'import { ApiError } from "@senly/errors";',
 				'import { PricingTable } from "@senly/react";',
-				'import { Button } from "@senly/ui/button";',
+				'import { Button } from "@senly/ui/react/button";',
 				"",
 				"export const handlerFor = (options: SenlyOptions) =>",
 				"\tcreateSenly({",

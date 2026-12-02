@@ -34,7 +34,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 
-	import { cn } from "../../ui/cn.js";
+	import { cn } from "@senly/ui/svelte";
 
 	let {
 		value,

@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -7,7 +7,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
+} from "@senly/ui/react/dropdown-menu";
 import { CirclePlus } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 

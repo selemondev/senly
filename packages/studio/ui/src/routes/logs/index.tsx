@@ -1,13 +1,13 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Input } from "@senly/ui/react/input";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import { getRouteApi } from "@tanstack/react-router";
 import { ArrowDown, RotateCw } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";

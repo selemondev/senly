@@ -125,7 +125,7 @@ const payLinkRequestBody = {
 					phone_number: {
 						type: "string",
 						description:
-							"Legacy mobile money phone number when payment_method is omitted.",
+							"Mobile money phone number when payment_method is omitted.",
 					},
 					amount: {
 						type: "integer",

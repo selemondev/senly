@@ -1,11 +1,11 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupButton,
 	InputGroupInput,
-} from "@senly/ui/input-group";
+} from "@senly/ui/react/input-group";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { BanknoteArrowUp, Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";

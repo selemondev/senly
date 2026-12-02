@@ -1,7 +1,11 @@
-import { Card } from "@senly/ui/card";
-import { CopyButton } from "@senly/ui/copy-button";
-import { Skeleton } from "@senly/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
+import { Card } from "@senly/ui/react/card";
+import { CopyButton } from "@senly/ui/react/copy-button";
+import { Skeleton } from "@senly/ui/react/skeleton";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@senly/ui/react/tooltip";
 import { createLink } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { forwardRef, useEffect, useLayoutEffect, useRef } from "react";

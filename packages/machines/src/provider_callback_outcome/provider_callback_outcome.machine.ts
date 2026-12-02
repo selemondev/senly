@@ -32,7 +32,7 @@ export const providerCallbackOutcomeMachine = setup({
 				DROP: {
 					target: ProviderCallbackOutcome.DROPPED,
 					description:
-						"no STK status query or C2B check ever confirms the payment, or no job queue is configured to take the callback",
+						"no STK status query or C2B check ever confirms the payment, or the app cannot store the callback for processing",
 				},
 				FAIL: {
 					target: ProviderCallbackOutcome.FAILED,

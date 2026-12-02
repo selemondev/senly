@@ -1,6 +1,6 @@
-import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Input } from "@senly/ui/input";
-import { Kbd } from "@senly/ui/kbd";
+import { Dialog, DialogContent, DialogTitle } from "@senly/ui/react/dialog";
+import { Input } from "@senly/ui/react/input";
+import { Kbd } from "@senly/ui/react/kbd";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import {
 	Fragment,

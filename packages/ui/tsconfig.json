@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "include": ["./src"],
+  "exclude": ["./src/vue", "./src/svelte"],
   "compilerOptions": {
     "jsx": "react-jsx",
     "resolvePackageJsonImports": true
