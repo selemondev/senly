@@ -1,10 +1,10 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
 	DialogTitle,
-} from "@senly/ui/dialog";
+} from "@senly/ui/react/dialog";
 import type { ReactElement } from "react";
 
 import type {

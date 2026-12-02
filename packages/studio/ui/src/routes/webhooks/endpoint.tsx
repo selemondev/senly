@@ -1,6 +1,6 @@
 import { webhookEndpointHealth } from "@senly/machines";
-import { Button } from "@senly/ui/button";
-import { useCopy } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { useCopy } from "@senly/ui/react/copy-button";
 import {
 	Dialog,
 	DialogClose,
@@ -9,16 +9,16 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from "@senly/ui/dialog";
-import { Field, FieldDescription, FieldLabel } from "@senly/ui/field";
+} from "@senly/ui/react/dialog";
+import { Field, FieldDescription, FieldLabel } from "@senly/ui/react/field";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/select";
+import { toast } from "@senly/ui/react/toast";
 import { Copy, Eye, EyeOff } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { FormEvent, ReactElement } from "react";

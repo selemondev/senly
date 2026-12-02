@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { toast } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { toast } from "@senly/ui/react/toast";
 import { Link } from "@tanstack/react-router";
 import { Play, RotateCcw } from "lucide-react";
 import type { ReactElement } from "react";

@@ -1,20 +1,25 @@
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import {
+	Field,
+	FieldControl,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupInput,
 	InputGroupText,
-} from "@senly/ui/input-group";
-import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
+} from "@senly/ui/react/input-group";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/react/radio-group";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import {
 	Sheet,
 	SheetClose,
@@ -23,10 +28,10 @@ import {
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
-} from "@senly/ui/sheet";
-import { Skeleton } from "@senly/ui/skeleton";
-import { Textarea } from "@senly/ui/textarea";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/sheet";
+import { Skeleton } from "@senly/ui/react/skeleton";
+import { Textarea } from "@senly/ui/react/textarea";
+import { toast } from "@senly/ui/react/toast";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";

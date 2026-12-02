@@ -1,5 +1,9 @@
-import { Button } from "@senly/ui/button";
-import { Field as FormField, FieldError, FieldLabel } from "@senly/ui/field";
+import { Button } from "@senly/ui/react/button";
+import {
+	Field as FormField,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	Sheet,
 	SheetClose,
@@ -8,8 +12,8 @@ import {
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
-} from "@senly/ui/sheet";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/sheet";
+import { toast } from "@senly/ui/react/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link, useLocation } from "@tanstack/react-router";

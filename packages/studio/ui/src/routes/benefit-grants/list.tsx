@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Ticket, X } from "lucide-react";
 import { useMemo } from "react";

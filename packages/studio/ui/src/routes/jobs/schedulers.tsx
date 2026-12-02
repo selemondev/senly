@@ -6,11 +6,11 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/alert-dialog";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
+import { toast } from "@senly/ui/react/toast";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { CalendarClock, ClockAlert, Play, Repeat } from "lucide-react";
 import { useMemo, useState } from "react";

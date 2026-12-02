@@ -1,5 +1,5 @@
-import { CopyButton } from "@senly/ui/copy-button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
+import { CopyButton } from "@senly/ui/react/copy-button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 
 import {
 	isPackageManager,

@@ -1,6 +1,6 @@
-import { Badge } from "@senly/ui/badge";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Badge } from "@senly/ui/react/badge";
+import { Card } from "@senly/ui/react/card";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import type { ReactElement } from "react";

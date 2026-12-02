@@ -1,6 +1,6 @@
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";

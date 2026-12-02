@@ -1,4 +1,4 @@
-import { Card } from "@senly/ui/card";
+import { Card } from "@senly/ui/react/card";
 import { getRouteApi } from "@tanstack/react-router";
 import { useRef } from "react";
 import type { ReactElement } from "react";

@@ -1,21 +1,21 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
 import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupButton,
 	InputGroupInput,
-} from "@senly/ui/input-group";
+} from "@senly/ui/react/input-group";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { Skeleton } from "@senly/ui/skeleton";
+} from "@senly/ui/react/select";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import {
 	Table,
 	TableBody,
@@ -23,7 +23,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
+} from "@senly/ui/react/table";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
 	columnVisibilityFeature,

@@ -1,12 +1,12 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
+} from "@senly/ui/react/dropdown-menu";
 import { ArrowUpDown } from "lucide-react";
 import type { ReactElement } from "react";
 

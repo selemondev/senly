@@ -1,4 +1,8 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@senly/ui/react/tooltip";
 import { Link } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
 import type { ReactElement } from "react";

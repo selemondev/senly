@@ -1,15 +1,15 @@
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Field, FieldLabel } from "@senly/ui/field";
-import { Input } from "@senly/ui/input";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { Field, FieldLabel } from "@senly/ui/react/field";
+import { Input } from "@senly/ui/react/input";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/select";
+import { toast } from "@senly/ui/react/toast";
 import { useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 

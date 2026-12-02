@@ -1,4 +1,4 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -7,23 +7,23 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { Checkbox } from "@senly/ui/checkbox";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import { Checkbox } from "@senly/ui/react/checkbox";
 import {
 	Field,
 	FieldControl,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
-} from "@senly/ui/field";
+} from "@senly/ui/react/field";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import {
 	Sheet,
 	SheetClose,
@@ -32,10 +32,10 @@ import {
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
-} from "@senly/ui/sheet";
-import { Switch } from "@senly/ui/switch";
-import { toast } from "@senly/ui/toast";
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
+} from "@senly/ui/react/sheet";
+import { Switch } from "@senly/ui/react/switch";
+import { toast } from "@senly/ui/react/toast";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
 import { Link } from "@tanstack/react-router";
 import { Plus, TriangleAlert, X } from "lucide-react";
 import {

@@ -1,7 +1,7 @@
-import { Button } from "@senly/ui/button";
-import { Field, FieldError, FieldLabel } from "@senly/ui/field";
-import { Input } from "@senly/ui/input";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Button } from "@senly/ui/react/button";
+import { Field, FieldError, FieldLabel } from "@senly/ui/react/field";
+import { Input } from "@senly/ui/react/input";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { useLayoutEffect, useState } from "react";
 
 import { CommandHint } from "../components/command-hint";

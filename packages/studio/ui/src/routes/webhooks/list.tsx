@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
+import { Button } from "@senly/ui/react/button";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Webhook } from "lucide-react";
 import { useMemo } from "react";

@@ -6,11 +6,11 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { useCopy } from "@senly/ui/copy-button";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { useCopy } from "@senly/ui/react/copy-button";
+import { toast } from "@senly/ui/react/toast";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RotateCw } from "lucide-react";

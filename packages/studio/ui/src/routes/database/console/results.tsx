@@ -1,6 +1,6 @@
-import { Badge } from "@senly/ui/badge";
-import { Skeleton } from "@senly/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
+import { Badge } from "@senly/ui/react/badge";
+import { Skeleton } from "@senly/ui/react/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 

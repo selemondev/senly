@@ -1,14 +1,18 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
-import { toast } from "@senly/ui/toast";
-import type { ToastContent } from "@senly/ui/toast";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
+} from "@senly/ui/react/dropdown-menu";
+import { toast } from "@senly/ui/react/toast";
+import type { ToastContent } from "@senly/ui/react/toast";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@senly/ui/react/tooltip";
 import { Ellipsis } from "lucide-react";
 import { Fragment } from "react";
 import type { ReactElement, ReactNode } from "react";
