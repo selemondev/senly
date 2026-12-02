@@ -26,8 +26,14 @@ import {
 	stablecoinAssetLogo,
 	validateCheckoutFields,
 } from "@senly/billing-core";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/vue/select";
 import type { AcceptableValue } from "reka-ui";
-import { SelectRoot } from "reka-ui";
 import type { VNodeChild } from "vue";
 import {
 	computed,
@@ -43,10 +49,6 @@ import {
 
 import { useMachineActor } from "../../internal/machine-actor";
 import RenderNode from "../../internal/RenderNode";
-import SelectContent from "../../ui/SelectContent.vue";
-import SelectItem from "../../ui/SelectItem.vue";
-import SelectTrigger from "../../ui/SelectTrigger.vue";
-import SelectValue from "../../ui/SelectValue.vue";
 import AnimatedNumber from "../portal/AnimatedNumber.vue";
 import CheckoutField from "./CheckoutField.vue";
 import { resyncInput, useControllable } from "./controllable";
@@ -1625,7 +1627,7 @@ const hasThumbs = computed(() =>
 													>
 														<RenderNode :node="networkLabel" />
 													</label>
-													<SelectRoot
+													<Select
 														:model-value="selectedNetwork.id"
 														:disabled="locked"
 														@update:model-value="onNetworkSelect"
@@ -1659,7 +1661,7 @@ const hasThumbs = computed(() =>
 																/>
 															</SelectItem>
 														</SelectContent>
-													</SelectRoot>
+													</Select>
 												</div>
 												<fieldset
 													v-if="paybillAvailable"

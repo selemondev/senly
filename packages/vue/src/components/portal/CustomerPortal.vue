@@ -40,6 +40,8 @@ import {
 	type PricingInterval,
 	type UsageMeter,
 } from "@senly/billing-core";
+import { Button } from "@senly/ui/vue/button";
+import { Switch } from "@senly/ui/vue/switch";
 import type { FunctionalComponent, VNodeChild } from "vue";
 import {
 	computed,
@@ -53,8 +55,6 @@ import {
 } from "vue";
 
 import RenderNode from "../../internal/RenderNode";
-import Button from "../../ui/Button.vue";
-import Switch from "../../ui/Switch.vue";
 import Checkout from "../checkout/Checkout.vue";
 import { UsageChart, UsageMeters } from "../usage";
 import AnimatedNumber from "./AnimatedNumber.vue";

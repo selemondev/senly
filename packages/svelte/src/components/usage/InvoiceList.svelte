@@ -30,7 +30,7 @@
 	} from "@senly/billing-core";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
-	import { cn } from "../../ui/cn.js";
+	import { cn } from "@senly/ui/svelte";
 	import InvoiceStatusBadge from "./InvoiceStatusBadge.svelte";
 
 	let {
