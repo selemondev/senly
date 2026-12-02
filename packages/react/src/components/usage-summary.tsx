@@ -14,7 +14,7 @@ import {
 	type UsageSummaryPeriod as CoreUsageSummaryPeriod,
 	type UsageSummaryTile,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import type { ReactNode } from "react";
 import { useId } from "react";
 

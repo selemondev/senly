@@ -1,20 +1,20 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Checkbox } from "@senly/ui/checkbox";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Checkbox } from "@senly/ui/react/checkbox";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
+} from "@senly/ui/react/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import {
 	ArrowDown,
 	ArrowUp,

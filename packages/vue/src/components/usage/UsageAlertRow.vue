@@ -11,9 +11,9 @@ import {
 	usageAlertThresholdReached,
 	usageAlertThresholdTone,
 } from "@senly/billing-core";
+import { Switch } from "@senly/ui/vue/switch";
 import { computed, ref, useId } from "vue";
 
-import Switch from "../../ui/Switch.vue";
 import UsageAlertChip from "./UsageAlertChip.vue";
 
 const props = defineProps<{

@@ -1,7 +1,7 @@
 "use client";
 
 import type { AnimatedNumberFormat } from "@senly/billing-core";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 
 import NumberFlow from "../vendor/number-flow/react";
 

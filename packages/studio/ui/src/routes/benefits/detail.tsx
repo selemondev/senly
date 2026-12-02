@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { toast } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { toast } from "@senly/ui/react/toast";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Power, PowerOff, Unlink } from "lucide-react";

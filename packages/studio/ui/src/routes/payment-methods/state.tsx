@@ -1,4 +1,4 @@
-import { Badge } from "@senly/ui/badge";
+import { Badge } from "@senly/ui/react/badge";
 import type { ReactElement } from "react";
 
 import type { PaymentMethodState } from "../../../../src/lanes/domain/contract";

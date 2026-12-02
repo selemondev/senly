@@ -3,7 +3,7 @@ import {
 	AccordionContent,
 	AccordionItem,
 	AccordionTrigger,
-} from "@senly/ui/accordion";
+} from "@senly/ui/react/accordion";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -13,7 +13,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 	AlertDialogTrigger,
-} from "@senly/ui/alert-dialog";
+} from "@senly/ui/react/alert-dialog";
 import {
 	Breadcrumb,
 	BreadcrumbEllipsis,
@@ -22,13 +22,13 @@ import {
 	BreadcrumbList,
 	BreadcrumbPage,
 	BreadcrumbSeparator,
-} from "@senly/ui/breadcrumb";
-import { Button } from "@senly/ui/button";
+} from "@senly/ui/react/breadcrumb";
+import { Button } from "@senly/ui/react/button";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
-} from "@senly/ui/collapsible";
+} from "@senly/ui/react/collapsible";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -38,7 +38,7 @@ import {
 	ContextMenuSeparator,
 	ContextMenuShortcut,
 	ContextMenuTrigger,
-} from "@senly/ui/context-menu";
+} from "@senly/ui/react/context-menu";
 import {
 	Dialog,
 	DialogClose,
@@ -48,7 +48,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 	DialogTrigger,
-} from "@senly/ui/dialog";
+} from "@senly/ui/react/dialog";
 import {
 	Drawer,
 	DrawerClose,
@@ -58,7 +58,7 @@ import {
 	DrawerHeader,
 	DrawerTitle,
 	DrawerTrigger,
-} from "@senly/ui/drawer";
+} from "@senly/ui/react/drawer";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -68,12 +68,12 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
+} from "@senly/ui/react/dropdown-menu";
 import {
 	HoverCard,
 	HoverCardContent,
 	HoverCardTrigger,
-} from "@senly/ui/hover-card";
+} from "@senly/ui/react/hover-card";
 import {
 	Menubar,
 	MenubarContent,
@@ -84,7 +84,7 @@ import {
 	MenubarSeparator,
 	MenubarShortcut,
 	MenubarTrigger,
-} from "@senly/ui/menubar";
+} from "@senly/ui/react/menubar";
 import {
 	NavigationMenu,
 	NavigationMenuContent,
@@ -92,7 +92,7 @@ import {
 	NavigationMenuLink,
 	NavigationMenuList,
 	NavigationMenuTrigger,
-} from "@senly/ui/navigation-menu";
+} from "@senly/ui/react/navigation-menu";
 import {
 	Pagination,
 	PaginationContent,
@@ -101,7 +101,7 @@ import {
 	PaginationLink,
 	PaginationNext,
 	PaginationPrevious,
-} from "@senly/ui/pagination";
+} from "@senly/ui/react/pagination";
 import {
 	Popover,
 	PopoverClose,
@@ -109,14 +109,14 @@ import {
 	PopoverDescription,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	ResizableHandle,
 	ResizablePanel,
 	ResizablePanelGroup,
-} from "@senly/ui/resizable";
-import { ScrollArea } from "@senly/ui/scroll-area";
-import type { SheetSide } from "@senly/ui/sheet";
+} from "@senly/ui/react/resizable";
+import { ScrollArea } from "@senly/ui/react/scroll-area";
+import type { SheetSide } from "@senly/ui/react/sheet";
 import {
 	Sheet,
 	SheetClose,
@@ -126,7 +126,7 @@ import {
 	SheetHeader,
 	SheetTitle,
 	SheetTrigger,
-} from "@senly/ui/sheet";
+} from "@senly/ui/react/sheet";
 import {
 	Sidebar,
 	SidebarContent,
@@ -141,16 +141,16 @@ import {
 	SidebarProvider,
 	SidebarSeparator,
 	SidebarTrigger,
-} from "@senly/ui/sidebar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/tabs";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/sidebar";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
+import { toast } from "@senly/ui/react/toast";
 import {
 	Toolbar,
 	ToolbarButton,
 	ToolbarGroup,
 	ToolbarLink,
 	ToolbarSeparator,
-} from "@senly/ui/toolbar";
+} from "@senly/ui/react/toolbar";
 import type { JSX } from "react";
 
 import { Panel, Row, Section, Stack } from "../harness";

@@ -54,14 +54,10 @@
 	} from "@senly/billing-core";
 
 	import RenderNode from "../../internal/RenderNode.svelte";
-	import Button from "../../ui/button.svelte";
-	import { cn } from "../../ui/cn.js";
-	import Input from "../../ui/input.svelte";
-	import SelectContent from "../../ui/select-content.svelte";
-	import SelectItem from "../../ui/select-item.svelte";
-	import SelectTrigger from "../../ui/select-trigger.svelte";
-	import SelectValue from "../../ui/select-value.svelte";
-	import Select from "../../ui/select.svelte";
+	import { Button } from "@senly/ui/svelte/button";
+	import { cn } from "@senly/ui/svelte";
+	import { Input } from "@senly/ui/svelte/input";
+	import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@senly/ui/svelte/select";
 	import AnimatedNumber from "../portal/AnimatedNumber.svelte";
 	import UsageEventSourceIcon from "./UsageEventSourceIcon.svelte";
 

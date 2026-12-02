@@ -100,12 +100,8 @@
 
 	import { useMachineActor } from "../../internal/machine-actor.svelte.js";
 	import RenderNode, { type RenderableNode } from "../../internal/RenderNode.svelte";
-	import { cn } from "../../ui/cn.js";
-	import Select from "../../ui/select.svelte";
-	import SelectContent from "../../ui/select-content.svelte";
-	import SelectItem from "../../ui/select-item.svelte";
-	import SelectTrigger from "../../ui/select-trigger.svelte";
-	import SelectValue from "../../ui/select-value.svelte";
+	import { cn } from "@senly/ui/svelte";
+	import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@senly/ui/svelte/select";
 	import Money from "./Money.svelte";
 	import PaybillInstructions from "./PaybillInstructions.svelte";
 	import { useClientSnapshot } from "./stablecoin/client-snapshot.svelte.js";

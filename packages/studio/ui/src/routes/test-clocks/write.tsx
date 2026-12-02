@@ -1,6 +1,11 @@
-import { Button } from "@senly/ui/button";
-import { DateTimePicker } from "@senly/ui/date-time-picker";
-import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import { Button } from "@senly/ui/react/button";
+import { DateTimePicker } from "@senly/ui/react/date-time-picker";
+import {
+	Field,
+	FieldControl,
+	FieldError,
+	FieldLabel,
+} from "@senly/ui/react/field";
 import {
 	Sheet,
 	SheetClose,
@@ -9,8 +14,8 @@ import {
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
-} from "@senly/ui/sheet";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/sheet";
+import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement } from "react";

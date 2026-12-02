@@ -1,4 +1,4 @@
-import { toast } from "@senly/ui/toast";
+import { toast } from "@senly/ui/react/toast";
 
 import { TEST_CLOCK_ADVANCING_REASON } from "../../../src/lanes/domain/contract";
 import type { DomainErrorCode } from "../../../src/lanes/domain/contract";

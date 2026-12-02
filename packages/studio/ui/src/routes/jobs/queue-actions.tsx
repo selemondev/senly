@@ -6,17 +6,17 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { Field, FieldDescription, FieldLabel } from "@senly/ui/field";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import { Field, FieldDescription, FieldLabel } from "@senly/ui/react/field";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/select";
+import { toast } from "@senly/ui/react/toast";
 import { Pause, Play } from "lucide-react";
 import { useId, useState } from "react";
 import type { FormEvent, ReactElement } from "react";

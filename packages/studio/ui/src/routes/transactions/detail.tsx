@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Card } from "@senly/ui/card";
+import { Badge } from "@senly/ui/react/badge";
+import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Fragment, useRef } from "react";
 import type { ReactElement } from "react";

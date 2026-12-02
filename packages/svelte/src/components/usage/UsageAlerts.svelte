@@ -49,8 +49,8 @@
 	import { untrack } from "svelte";
 
 	import { useMachineActor } from "../../internal/machine-actor.svelte.js";
-	import Button from "../../ui/button.svelte";
-	import { cn } from "../../ui/cn.js";
+	import { Button } from "@senly/ui/svelte/button";
+	import { cn } from "@senly/ui/svelte";
 	import Chip from "./UsageAlertsChip.svelte";
 	import AlertRow from "./UsageAlertsRow.svelte";
 

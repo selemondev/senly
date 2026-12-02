@@ -1,4 +1,4 @@
-import { CopyButton, useCopy } from "@senly/ui/copy-button";
+import { CopyButton, useCopy } from "@senly/ui/react/copy-button";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Copy, ExternalLink } from "lucide-react";
 import { useMemo, useRef, useState } from "react";

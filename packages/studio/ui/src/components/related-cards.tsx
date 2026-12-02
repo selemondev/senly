@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Card } from "@senly/ui/card";
+import { Badge } from "@senly/ui/react/badge";
+import { Card } from "@senly/ui/react/card";
 import {
 	Table,
 	TableBody,
@@ -7,7 +7,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
+} from "@senly/ui/react/table";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";

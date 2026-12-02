@@ -21,16 +21,18 @@ import {
 	validateMobileMoneyPhone,
 	validatePrepaidAmount,
 } from "@senly/billing-core";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/vue/select";
 import type { AcceptableValue } from "reka-ui";
-import { SelectRoot } from "reka-ui";
 import { computed, ref, useId, watch } from "vue";
 
 import { useMachineActor } from "../../internal/machine-actor";
 import RenderNode from "../../internal/RenderNode";
-import SelectContent from "../../ui/SelectContent.vue";
-import SelectItem from "../../ui/SelectItem.vue";
-import SelectTrigger from "../../ui/SelectTrigger.vue";
-import SelectValue from "../../ui/SelectValue.vue";
 import AnimatedNumber from "../portal/AnimatedNumber.vue";
 import { resyncInput, useControllable } from "./controllable";
 import { AlertIcon, CheckIcon, progressIcons } from "./icons";
@@ -470,7 +472,7 @@ function onReceiptFocusOut(event: FocusEvent) {
 						>
 							<RenderNode :node="labels.network" />
 						</label>
-						<SelectRoot
+						<Select
 							:model-value="selectedNetwork.id"
 							:disabled="locked"
 							@update:model-value="onNetworkSelect"
@@ -504,7 +506,7 @@ function onReceiptFocusOut(event: FocusEvent) {
 									/>
 								</SelectItem>
 							</SelectContent>
-						</SelectRoot>
+						</Select>
 					</div>
 
 					<div class="senly-prepaid-credits__field">

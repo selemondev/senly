@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import { Pause, Play } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactElement } from "react";

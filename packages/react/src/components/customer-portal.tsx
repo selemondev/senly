@@ -57,10 +57,10 @@ import {
 	revealPortalNavItem,
 	showsPricePeriod,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Switch } from "@senly/ui/switch";
+import { cn } from "@senly/ui/react";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Switch } from "@senly/ui/react/switch";
 import type {
 	ComponentPropsWithoutRef,
 	KeyboardEvent,

@@ -26,7 +26,7 @@ export default defineConfig({
 	],
 	settings: {
 		shadcn: {
-			ui: "@senly/ui",
+			ui: "@senly/ui/react",
 		},
 	},
 	rules: {

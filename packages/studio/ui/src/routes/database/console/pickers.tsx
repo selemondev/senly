@@ -1,8 +1,8 @@
-import { Button } from "@senly/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@senly/ui/dialog";
-import { Input } from "@senly/ui/input";
-import { Label } from "@senly/ui/label";
-import { toast } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { Dialog, DialogContent, DialogTitle } from "@senly/ui/react/dialog";
+import { Input } from "@senly/ui/react/input";
+import { Label } from "@senly/ui/react/label";
+import { toast } from "@senly/ui/react/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import type { UseMutationResult } from "@tanstack/react-query";

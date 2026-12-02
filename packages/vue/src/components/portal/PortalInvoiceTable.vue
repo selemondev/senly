@@ -7,9 +7,9 @@ import {
 	portalPayInvoiceLabel,
 	portalViewInvoiceLabel,
 } from "@senly/billing-core";
+import { Button } from "@senly/ui/vue/button";
 
 import RenderNode from "../../internal/RenderNode";
-import Button from "../../ui/Button.vue";
 import { ChevronRightIcon } from "./customer-portal-icons";
 import type { CustomerPortalInvoice } from "./customer-portal-types";
 import PortalStatusPill from "./PortalStatusPill.vue";
