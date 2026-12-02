@@ -2,7 +2,7 @@ import {
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
-} from "@senly/ui/chart";
+} from "@senly/ui/react/chart";
 import type { KeyboardEvent, ReactElement } from "react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, XAxis } from "recharts";

@@ -1,6 +1,6 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Checkbox } from "@senly/ui/checkbox";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Checkbox } from "@senly/ui/react/checkbox";
 import {
 	Combobox,
 	ComboboxContent,
@@ -8,8 +8,8 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
-} from "@senly/ui/combobox";
-import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
+} from "@senly/ui/react/combobox";
+import { RadioGroup, RadioGroupItem } from "@senly/ui/react/radio-group";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";

@@ -1,18 +1,18 @@
-import { Button, buttonVariants } from "@senly/ui/button";
+import { Button, buttonVariants } from "@senly/ui/react/button";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
-} from "@senly/ui/collapsible";
-import { Kbd } from "@senly/ui/kbd";
+} from "@senly/ui/react/collapsible";
+import { Kbd } from "@senly/ui/react/kbd";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
-import { Separator } from "@senly/ui/separator";
-import { Sheet, SheetContent, SheetTitle } from "@senly/ui/sheet";
+} from "@senly/ui/react/popover";
+import { Separator } from "@senly/ui/react/separator";
+import { Sheet, SheetContent, SheetTitle } from "@senly/ui/react/sheet";
 import {
 	Sidebar,
 	SidebarContent,
@@ -26,8 +26,8 @@ import {
 	SidebarMenuItem,
 	SidebarProvider,
 	SidebarTrigger,
-} from "@senly/ui/sidebar";
-import { toast, Toaster } from "@senly/ui/toast";
+} from "@senly/ui/react/sidebar";
+import { toast, Toaster } from "@senly/ui/react/toast";
 import { formatForDisplay } from "@tanstack/react-hotkeys";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import {

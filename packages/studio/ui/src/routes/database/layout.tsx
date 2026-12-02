@@ -1,21 +1,26 @@
-import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
-import { Kbd } from "@senly/ui/kbd";
+import { Button } from "@senly/ui/react/button";
+import { Input } from "@senly/ui/react/input";
+import { Kbd } from "@senly/ui/react/kbd";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
-import { Skeleton } from "@senly/ui/skeleton";
+} from "@senly/ui/react/select";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+} from "@senly/ui/react/sheet";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import {
 	Link,
 	Outlet,

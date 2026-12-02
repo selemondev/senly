@@ -1,8 +1,8 @@
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { DateTimePicker } from "@senly/ui/date-time-picker";
-import { Field, FieldError, FieldLabel } from "@senly/ui/field";
-import { toast } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { DateTimePicker } from "@senly/ui/react/date-time-picker";
+import { Field, FieldError, FieldLabel } from "@senly/ui/react/field";
+import { toast } from "@senly/ui/react/toast";
 import type { UseMutationResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";

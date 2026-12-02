@@ -1,4 +1,4 @@
-import { buttonVariants } from "@senly/ui/button";
+import { buttonVariants } from "@senly/ui/react/button";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Database } from "lucide-react";
 import { useMemo } from "react";

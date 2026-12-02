@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { DateTimePicker } from "@senly/ui/date-time-picker";
+import { Button } from "@senly/ui/react/button";
+import { DateTimePicker } from "@senly/ui/react/date-time-picker";
 import { getRouteApi } from "@tanstack/react-router";
 import { Gauge, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";

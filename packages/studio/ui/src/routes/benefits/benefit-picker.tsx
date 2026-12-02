@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	Combobox,
 	ComboboxContent,
@@ -6,7 +6,7 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
-} from "@senly/ui/combobox";
+} from "@senly/ui/react/combobox";
 import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ReactElement } from "react";

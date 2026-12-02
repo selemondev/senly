@@ -9,9 +9,9 @@ import {
 	pricingColumns,
 	showsPricePeriod,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { cn } from "@senly/ui/react";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import type { ReactNode } from "react";
 import { useState } from "react";
 

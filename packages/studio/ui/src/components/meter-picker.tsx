@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	Combobox,
 	ComboboxContent,
@@ -6,14 +6,14 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
-} from "@senly/ui/combobox";
+} from "@senly/ui/react/combobox";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import type { ReactElement } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../src/lanes/domain/contract";

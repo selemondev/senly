@@ -1,4 +1,4 @@
-import { Skeleton } from "@senly/ui/skeleton";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import type { ReactElement } from "react";
 
 import { JsonCode } from "../../components/json-code";

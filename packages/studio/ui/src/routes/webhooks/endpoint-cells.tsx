@@ -1,6 +1,6 @@
-import { Button } from "@senly/ui/button";
-import { useCopy } from "@senly/ui/copy-button";
-import { toast } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { useCopy } from "@senly/ui/react/copy-button";
+import { toast } from "@senly/ui/react/toast";
 import { Link } from "@tanstack/react-router";
 import { Copy } from "lucide-react";
 import { useState } from "react";

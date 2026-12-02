@@ -1,4 +1,4 @@
-import { Card } from "@senly/ui/card";
+import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";

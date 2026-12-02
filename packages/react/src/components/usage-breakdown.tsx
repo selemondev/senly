@@ -12,7 +12,7 @@ import {
 	usageBreakdownFormats,
 	usagePercent,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import type { ReactNode } from "react";
 import { useId, useMemo } from "react";
 

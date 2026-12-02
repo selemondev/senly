@@ -6,22 +6,22 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
 import {
 	Field,
 	FieldControl,
 	FieldDescription,
 	FieldError,
 	FieldLabel,
-} from "@senly/ui/field";
+} from "@senly/ui/react/field";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import {
 	Sheet,
 	SheetClose,
@@ -30,8 +30,8 @@ import {
 	SheetFooter,
 	SheetHeader,
 	SheetTitle,
-} from "@senly/ui/sheet";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/sheet";
+import { toast } from "@senly/ui/react/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";

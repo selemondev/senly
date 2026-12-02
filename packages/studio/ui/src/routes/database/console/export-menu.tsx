@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { useCopy } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { useCopy } from "@senly/ui/react/copy-button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -7,7 +7,7 @@ import {
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@senly/ui/dropdown-menu";
+} from "@senly/ui/react/dropdown-menu";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { Copy, Download, FileCode2 } from "lucide-react";

@@ -1,8 +1,8 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { AspectRatio } from "@senly/ui/aspect-ratio";
-import { Avatar, AvatarFallback, AvatarImage } from "@senly/ui/avatar";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { AspectRatio } from "@senly/ui/react/aspect-ratio";
+import { Avatar, AvatarFallback, AvatarImage } from "@senly/ui/react/avatar";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import {
 	Card,
 	CardAction,
@@ -11,26 +11,26 @@ import {
 	CardFooter,
 	CardHeader,
 	CardTitle,
-} from "@senly/ui/card";
+} from "@senly/ui/react/card";
 import {
 	Carousel,
 	CarouselContent,
 	CarouselItem,
 	CarouselNext,
 	CarouselPrevious,
-} from "@senly/ui/carousel";
-import type { ChartConfig } from "@senly/ui/chart";
+} from "@senly/ui/react/carousel";
+import type { ChartConfig } from "@senly/ui/react/chart";
 import {
 	ChartContainer,
 	ChartLegend,
 	ChartLegendContent,
 	ChartTooltip,
 	ChartTooltipContent,
-} from "@senly/ui/chart";
-import { Kbd } from "@senly/ui/kbd";
-import { Progress } from "@senly/ui/progress";
-import { Separator } from "@senly/ui/separator";
-import { Skeleton } from "@senly/ui/skeleton";
+} from "@senly/ui/react/chart";
+import { Kbd } from "@senly/ui/react/kbd";
+import { Progress } from "@senly/ui/react/progress";
+import { Separator } from "@senly/ui/react/separator";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import {
 	Table,
 	TableBody,
@@ -40,14 +40,14 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
-import { toast } from "@senly/ui/toast";
+} from "@senly/ui/react/table";
+import { toast } from "@senly/ui/react/toast";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipProvider,
 	TooltipTrigger,
-} from "@senly/ui/tooltip";
+} from "@senly/ui/react/tooltip";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
 
 import { Panel, Row, Section, Stack } from "../harness";

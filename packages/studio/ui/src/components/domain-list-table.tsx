@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Button } from "@senly/ui/react/button";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import {
 	Table,
 	TableBody,
@@ -7,7 +7,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-} from "@senly/ui/table";
+} from "@senly/ui/react/table";
 import { ChevronRight } from "lucide-react";
 import { Fragment, useLayoutEffect, useMemo, useRef } from "react";
 import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";

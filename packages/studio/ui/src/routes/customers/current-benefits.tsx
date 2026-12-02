@@ -1,6 +1,6 @@
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
+import { Card } from "@senly/ui/react/card";
+import { Skeleton } from "@senly/ui/react/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";

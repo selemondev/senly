@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Toaster } from "@senly/ui/toast";
+import { Button } from "@senly/ui/react/button";
+import { Toaster } from "@senly/ui/react/toast";
 import { useEffect, useState } from "react";
 
 import { Panel, Section } from "./harness";

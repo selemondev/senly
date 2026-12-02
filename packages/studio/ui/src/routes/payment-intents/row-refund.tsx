@@ -1,4 +1,4 @@
-import { toast } from "@senly/ui/toast";
+import { toast } from "@senly/ui/react/toast";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 

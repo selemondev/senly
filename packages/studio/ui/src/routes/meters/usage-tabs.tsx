@@ -1,4 +1,4 @@
-import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 

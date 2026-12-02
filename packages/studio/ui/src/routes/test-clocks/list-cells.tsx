@@ -1,4 +1,4 @@
-import { toast } from "@senly/ui/toast";
+import { toast } from "@senly/ui/react/toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";

@@ -1,7 +1,7 @@
-import { Badge } from "@senly/ui/badge";
-import { buttonVariants } from "@senly/ui/button";
-import { Card, CardContent } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Badge } from "@senly/ui/react/badge";
+import { buttonVariants } from "@senly/ui/react/button";
+import { Card, CardContent } from "@senly/ui/react/card";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowRight,

@@ -1,11 +1,11 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import { ChevronLeft, ChevronRight, ChevronsLeft } from "lucide-react";
 import { useId } from "react";
 import type { ReactElement } from "react";

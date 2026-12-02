@@ -1,4 +1,4 @@
-import { Input } from "@senly/ui/input";
+import { Input } from "@senly/ui/react/input";
 import { useId, useState } from "react";
 import type { ReactElement } from "react";
 
