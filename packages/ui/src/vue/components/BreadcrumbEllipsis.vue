@@ -1,0 +1,9 @@
+<template>
+	<span
+		role="presentation"
+		aria-hidden="true"
+		data-slot="breadcrumb-ellipsis"
+		class="senly-breadcrumb__ellipsis"
+		>…</span
+	>
+</template>
