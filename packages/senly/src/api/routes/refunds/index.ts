@@ -1167,10 +1167,10 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					tags: ["Refunds"],
 					description:
 						"Process a PENDING refund (or retry a FAILED one). Transitions the " +
-						"refund to PROCESSING and enqueues the provider reversal. A FAILED " +
+						"refund to PROCESSING and starts the provider reversal. A FAILED " +
 						"refund whose reversal request reached M-PESA is refused with 409 " +
 						"REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms " +
-						"the reversal failed; the refusal queues that status check. A FAILED " +
+						"the reversal failed; the refusal starts that status check. A FAILED " +
 						"refund with from_balance is retried with its balance debit still held. " +
 						"A recorded refund takes external_transfer (network and reference) " +
 						"of the transfer the merchant sent, and optional source_override; " +
