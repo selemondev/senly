@@ -12,7 +12,7 @@
 		usageAlertThresholdTone,
 	} from "@senly/billing-core";
 
-	import Switch from "../../ui/switch.svelte";
+	import { Switch } from "@senly/ui/svelte/switch";
 	import Chip from "./UsageAlertsChip.svelte";
 
 	type Props = {

@@ -17,7 +17,7 @@
 	} from "@senly/billing-core/chart";
 	import { untrack } from "svelte";
 
-	import ChartTooltipContent from "../../ui/chart-tooltip-content.svelte";
+	import { ChartTooltipContent } from "@senly/ui/svelte/chart";
 
 	let {
 		instanceId,

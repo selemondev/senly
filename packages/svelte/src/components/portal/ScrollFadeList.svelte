@@ -9,7 +9,7 @@
 <script lang="ts">
 	import { attachScrollFade } from "@senly/billing-core";
 
-	import { cn } from "../../ui/cn.js";
+	import { cn } from "@senly/ui/svelte";
 
 	let { maxHeight, class: className, children, ...rest }: ScrollFadeListProps = $props();
 </script>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CustomerPortalTone } from "@senly/billing-core";
-
-import Badge from "../../ui/Badge.vue";
+import { Badge } from "@senly/ui/vue/badge";
 
 defineProps<{ tone: CustomerPortalTone }>();
 </script>

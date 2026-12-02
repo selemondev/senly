@@ -15,16 +15,19 @@ import {
 	usageEventsNoMatchesLabel,
 	usageEventTimeLabel,
 } from "@senly/billing-core";
-import { type AcceptableValue, SelectRoot } from "reka-ui";
+import { Button } from "@senly/ui/vue/button";
+import { Input } from "@senly/ui/vue/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/vue/select";
+import type { AcceptableValue } from "reka-ui";
 import { computed, ref, useId, type VNodeChild, watch } from "vue";
 
 import RenderNode from "../../internal/RenderNode";
-import Button from "../../ui/Button.vue";
-import Input from "../../ui/Input.vue";
-import SelectContent from "../../ui/SelectContent.vue";
-import SelectItem from "../../ui/SelectItem.vue";
-import SelectTrigger from "../../ui/SelectTrigger.vue";
-import SelectValue from "../../ui/SelectValue.vue";
 import AnimatedNumber from "../portal/AnimatedNumber.vue";
 
 export type UsageEventsProps = {
@@ -256,7 +259,7 @@ function clearFilters() {
 					<span :id="filterLabelId" class="senly-usage-events__sr-only">{{
 						copy.filter
 					}}</span>
-					<SelectRoot
+					<Select
 						:model-value="selectValue(meter)"
 						@update:model-value="selectMeter"
 					>
@@ -277,7 +280,7 @@ function clearFilters() {
 								{{ option.label }}
 							</SelectItem>
 						</SelectContent>
-					</SelectRoot>
+					</Select>
 				</template>
 			</div>
 		</header>
