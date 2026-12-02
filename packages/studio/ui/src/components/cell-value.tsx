@@ -1,11 +1,11 @@
-import { Button } from "@senly/ui/button";
-import { CopyButton } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { CopyButton } from "@senly/ui/react/copy-button";
 import {
 	Popover,
 	PopoverClose,
 	PopoverContent,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import { X } from "lucide-react";
 import { useRef } from "react";
 import type { MouseEvent, ReactElement } from "react";

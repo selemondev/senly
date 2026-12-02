@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Button } from "@senly/ui/react/button";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";

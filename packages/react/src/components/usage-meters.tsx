@@ -8,8 +8,8 @@ import {
 	type UsageMeter,
 	USAGE_METERS_DEFAULTS,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
-import { Button } from "@senly/ui/button";
+import { cn } from "@senly/ui/react";
+import { Button } from "@senly/ui/react/button";
 import type { ReactNode } from "react";
 import { useId } from "react";
 

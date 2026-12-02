@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Skeleton } from "@senly/ui/skeleton";
+import { Badge } from "@senly/ui/react/badge";
+import { Skeleton } from "@senly/ui/react/skeleton";
 import type { ReactElement } from "react";
 
 import "../routes/domain.css";

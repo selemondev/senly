@@ -1,4 +1,4 @@
-import { Card } from "@senly/ui/card";
+import { Card } from "@senly/ui/react/card";
 import type { ReactElement } from "react";
 
 import type { JobDetail } from "../../../../src/lanes/jobs/contract";

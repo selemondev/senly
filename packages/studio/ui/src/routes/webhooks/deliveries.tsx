@@ -1,11 +1,11 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import { useDebouncer, useThrottler } from "@tanstack/react-pacer";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Webhook } from "lucide-react";

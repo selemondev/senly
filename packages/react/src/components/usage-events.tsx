@@ -16,16 +16,16 @@ import {
 	usageEventsNoMatchesLabel,
 	usageEventTimeLabel,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
-import { Button } from "@senly/ui/button";
-import { Input } from "@senly/ui/input";
+import { cn } from "@senly/ui/react";
+import { Button } from "@senly/ui/react/button";
+import { Input } from "@senly/ui/react/input";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "@senly/ui/select";
+} from "@senly/ui/react/select";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useId, useMemo, useRef } from "react";
 

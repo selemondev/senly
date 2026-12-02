@@ -1,5 +1,5 @@
-import { Button } from "@senly/ui/button";
-import { useCopy } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { useCopy } from "@senly/ui/react/copy-button";
 import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw, ShoppingCart } from "lucide-react";
 import { useMemo } from "react";

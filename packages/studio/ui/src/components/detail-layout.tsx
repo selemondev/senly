@@ -1,9 +1,13 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@senly/ui/tooltip";
+import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@senly/ui/react/tooltip";
 import { Link } from "@tanstack/react-router";
 import type { LinkProps } from "@tanstack/react-router";
 import { CircleAlert, TriangleAlert } from "lucide-react";

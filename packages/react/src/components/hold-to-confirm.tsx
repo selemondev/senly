@@ -6,7 +6,7 @@ import {
 	type HoldState,
 	type HoldToConfirmMachine,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import type {
 	ComponentPropsWithoutRef,
 	CSSProperties,

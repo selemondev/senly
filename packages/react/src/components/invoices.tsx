@@ -15,8 +15,8 @@ import {
 	invoiceViewLabel,
 	isInvoicePayable,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
-import { Button } from "@senly/ui/button";
+import { cn } from "@senly/ui/react";
+import { Button } from "@senly/ui/react/button";
 import { useId } from "react";
 import type { MouseEvent, ReactNode } from "react";
 

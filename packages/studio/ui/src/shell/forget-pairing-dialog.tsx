@@ -6,8 +6,8 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
 import type { ReactElement } from "react";
 import { useRef } from "react";
 

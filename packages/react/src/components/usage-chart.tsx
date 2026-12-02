@@ -13,14 +13,14 @@ import {
 	usageChartYAxisWidth,
 	watchReducedMotion,
 } from "@senly/billing-core/chart";
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import {
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
-} from "@senly/ui/chart";
-import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
+} from "@senly/ui/react/chart";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/react/toggle-group";
 import {
 	type ComponentPropsWithoutRef,
 	type ReactNode,

@@ -1,5 +1,5 @@
-import { Badge } from "@senly/ui/badge";
-import { Button } from "@senly/ui/button";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { CreditCard, RefreshCw, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";

@@ -1,6 +1,6 @@
-import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { CopyButton } from "@senly/ui/copy-button";
+import { Button } from "@senly/ui/react/button";
+import { Card } from "@senly/ui/react/card";
+import { CopyButton } from "@senly/ui/react/copy-button";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 

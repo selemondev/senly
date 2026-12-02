@@ -1,4 +1,4 @@
-import { Badge } from "@senly/ui/badge";
+import { Badge } from "@senly/ui/react/badge";
 import { Link } from "@tanstack/react-router";
 
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";

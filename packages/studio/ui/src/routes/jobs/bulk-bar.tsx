@@ -6,9 +6,9 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@senly/ui/alert-dialog";
-import { Button } from "@senly/ui/button";
-import { TOAST_AVOID_ATTRIBUTE, toast } from "@senly/ui/toast";
+} from "@senly/ui/react/alert-dialog";
+import { Button } from "@senly/ui/react/button";
+import { TOAST_AVOID_ATTRIBUTE, toast } from "@senly/ui/react/toast";
 import { Play, RotateCcw, Trash2, X } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";

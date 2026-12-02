@@ -31,9 +31,9 @@ import {
 	type UsageTone,
 	withoutEmptyUsageAlertRules,
 } from "@senly/billing-core";
-import { cn } from "@senly/ui";
-import { Button } from "@senly/ui/button";
-import { Switch } from "@senly/ui/switch";
+import { cn } from "@senly/ui/react";
+import { Button } from "@senly/ui/react/button";
+import { Switch } from "@senly/ui/react/switch";
 import type { ChangeEvent, ReactNode } from "react";
 import { useId, useState } from "react";
 

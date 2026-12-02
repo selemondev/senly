@@ -1,5 +1,10 @@
-import { Badge } from "@senly/ui/badge";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@senly/ui/sheet";
+import { Badge } from "@senly/ui/react/badge";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+} from "@senly/ui/react/sheet";
 import type { ReactElement } from "react";
 
 import type { CellValue } from "../../../../src/lanes/database/contract";

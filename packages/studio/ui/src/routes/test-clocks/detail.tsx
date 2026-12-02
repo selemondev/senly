@@ -1,4 +1,4 @@
-import { Button } from "@senly/ui/button";
+import { Button } from "@senly/ui/react/button";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { FastForward, RotateCw } from "lucide-react";
 import { useRef, useState } from "react";
