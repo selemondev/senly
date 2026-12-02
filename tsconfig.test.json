@@ -38,6 +38,8 @@
     "packages/studio/ui/**",
     "packages/studio/reference/**",
     "packages/svelte/**",
-    "packages/vue/**"
+    "packages/vue/**",
+    "packages/ui/tests/vue/**",
+    "packages/ui/tests/svelte/**"
   ]
 }
