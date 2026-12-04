@@ -1,12 +1,12 @@
 "use client";
 
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupButton,
 	InputGroupTextarea,
-} from "@senly/ui/input-group";
+} from "@senly/ui/react/input-group";
 import {
 	CornerDownLeftIcon,
 	Loader2Icon,
