@@ -1,13 +1,13 @@
 ---
 title: Environments
-description: Env files the CLI reads, their order, value parsing and the env file checks in senly doctor.
+description: Understand the order in which the Senly CLI loads env files, parses literal values, and reports syntax issues.
 ---
 
-The [CLI](/docs/cli) reads environment variables from the process and from env files in the project root.
+Senly loads configuration from your process environment and local `.env` files in a fixed order, with no hidden variable expansion or shell execution, so development, staging, and production match what you wrote.
 
 ## Env file order
 
-The CLI reads these files in order. A later file overrides an earlier one, and the process environment overrides every file.
+The CLI loads these files in order. Later files override earlier ones, and the process environment overrides every file.
 
 | Order | File                     |
 | ----- | ------------------------ |
@@ -16,15 +16,15 @@ The CLI reads these files in order. A later file overrides an earlier one, and t
 | 3     | `.env.development`       |
 | 4     | `.env.development.local` |
 
-`.env.example` holds variable names only. `senly init` writes it and git tracks it.
+`.env.example` lists variable names without values. `senly init` creates it so Git can track required keys safely.
 
 ## Values as written
 
-The CLI reads each value as written. It never expands `${NAME}` and never runs `$(command)`. `senly doctor` reports such values with the code `unexpanded_reference`.
+The CLI loads each value literally without expanding `${NAME}` or executing `$(command)`. `senly doctor` flags unexpanded syntax with the **`unexpanded_reference`** finding code.
 
 ## Encrypted values
 
-A value that starts with `encrypted:` is dotenvx ciphertext. [Encrypted env files](/docs/encrypted-env) lists how the CLI decrypts it.
+Values starting with `encrypted:` contain dotenvx ciphertext. See [Encrypted env files](/docs/encrypted-env) for how the CLI decrypts them.
 
 ## Related pages
 

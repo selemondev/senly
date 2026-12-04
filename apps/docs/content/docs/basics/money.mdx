@@ -1,0 +1,106 @@
+---
+title: "Money & Currencies"
+description: "Represent amounts in minor units, enforce per-currency totals, follow payment step limits, and use money helpers."
+---
+
+Every monetary amount in Senly is an integer in minor units paired with its ISO currency code. Senly never converts between currencies and never sums amounts across different currencies.
+
+## Minor units
+
+An integer amount of `150000` with currency `KES` represents `KES 1,500.00`, and `2500` with `USD` represents `USD 25.00`. Decimals and floating-point numbers are rejected.
+
+```ts title="src/prices.ts"
+await billing.prices.create({
+	product_id: product.id,
+	unit_amount: 150000,
+	currency: "KES",
+	type: "RECURRING",
+	billing_interval: "MONTH",
+	billing_interval_count: 1,
+});
+```
+
+## Supported currencies
+
+| Code  | Minor units per unit | Notes                                                               |
+| ----- | -------------------- | ------------------------------------------------------------------- |
+| `KES` | 100                  | Kenyan Shilling minor units (`100` = `KES 1.00`).                   |
+| `USD` | 100                  | US Dollar minor units (`100` = `USD 1.00`, 1:1 with USDC and USDT). |
+
+Unsupported currency codes fail validation. Payments settled in `USDC` or `USDT` are recorded in `USD` at 1:1 as an asset property, with no exchange rate applied.
+
+## One currency per total
+
+Customer balances, invoice totals, payout limits, and usage caps are tracked strictly per currency. A customer with credit in two currencies stores two separate balances:
+
+```json
+{ "balances": { "KES": 50000, "USD": 1200 } }
+```
+
+Configuration options such as `invoices.minimumPartialPayment` and `payouts.maxAmount` accept one `{ amount, currency }` object per currency. Prices can define `currency_options` with an explicit `unit_amount` per currency; Senly never derives one currency's price from another.
+
+## Amount steps
+
+Payment methods enforce fixed amount steps and per-payment limits. Amounts off the step fail with **`400`** **`INVALID_AMOUNT`**, naming the required increment in `step`.
+
+| Currency | Step            | Limits per payment                        |
+| -------- | --------------- | ----------------------------------------- |
+| `KES`    | 100 (whole KES) | At least KES 1.00, at most KES 250,000.00 |
+| `USD`    | 1 (one cent)    | At least USD 1.00, at most USD 10,000.00  |
+
+One-time prices validate steps at creation time, so a `KES` price of `150050` fails immediately. Payments exceeding a method's maximum fail with **`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**.
+
+## Money helpers
+
+`@senly/shared` exports the same `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/shared
+```
+
+```bash tab="pnpm"
+pnpm add @senly/shared
+```
+
+```bash tab="yarn"
+yarn add @senly/shared
+```
+
+```bash tab="bun"
+bun add @senly/shared
+```
+
+```ts title="src/totals.ts"
+import { addMoney, formatMoney, money, totalsByCurrency } from "@senly/shared";
+
+const subtotal = money(150000, "KES");
+const fee = money(5000, "KES");
+
+formatMoney(addMoney(subtotal, fee));
+
+const totals = totalsByCurrency([
+	money(150000, "KES"),
+	money(2500, "USD"),
+	money(50000, "KES"),
+]);
+```
+
+`formatMoney(addMoney(subtotal, fee))` returns `KES 1,550.00`. `totals` contains one entry per currency: `KES` `200000` and `USD` `2500`.
+
+| Helper                                                | Returns                                                                                              |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `money(amount, currency)`                             | A `Money` value. Throws unless the amount is a safe integer and the code is three uppercase letters. |
+| `addMoney(a, b)`, `subtractMoney(a, b)`               | Sum or difference in the same currency.                                                              |
+| `compareMoney(a, b)`                                  | `-1`, `0`, or `1`.                                                                                   |
+| `sumMoney(currency, amounts)`                         | Total of one currency's amounts; zero for an empty list.                                             |
+| `totalsByCurrency(amounts)`                           | A `Map` with one total per currency, ordered by first appearance.                                    |
+| `applyRatio(value, numerator, denominator, rounding)` | Scaled minor-unit integer rounded with `floor`, `ceil`, `half_up`, or `half_away_from_zero`.         |
+| `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` (defaults to `en-KE` locale).                                |
+| `currencyExponent(currency)`                          | Minor-unit decimal digits: `2` for `KES` and `USD`.                                                  |
+
+These helpers are also exported under `shared` from `@senly/core` (such as `shared.formatMoney(...)`).
+
+## Next steps
+
+- [Products & prices](/docs/catalog) configures price amounts and `currency_options`.
+- [Customer balance](/docs/customer-balance) manages per-currency customer credit.

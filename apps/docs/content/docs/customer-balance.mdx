@@ -1,68 +1,17 @@
 ---
-title: Customer balance
-description: Customer balance setup and usage, balance transactions, paybill receipts, external reversals, events and errors.
+title: Customer Credits & Balance
+description: Store per-currency credit balances for goodwill grants, proration credits, and overpayments applied to future invoices.
 ---
 
-A customer's balance holds credit in the currency's minor unit, and each invoice spends it before charging M-PESA. Every credit and every spend writes one balance transaction with the resulting total, and `customer` responses carry the running `balance`.
+A **Customer Balance** acts like store credit stored per currency in minor units. Whenever a new invoice finalizes, Senly spends any available balance in that currency first, lowering what the customer owes or settling the invoice immediately as **`PAID`** with no payment prompt.
 
-## What credits the balance
+Every movement writes an immutable **balance transaction** (`cbt_...`), and `customer` responses expose the running `balance`.
 
-- **Proration credit.** A move to a cheaper price with `proration_behavior: "CREATE_PRORATIONS"` credits the subscription's next invoice. When the subscription ends before an invoice absorbs that credit, the balance receives the amount, and the customer's next invoice spends it.
-- **Paybill money.** A paybill payment that an invoice cannot take in full credits the balance. See [Paybill money](#paybill-money).
-- **Grants.** A positive `amount` on `POST /customers/:id/balance_transactions` credits the balance. See [Balance transactions](#balance-transactions).
+## Quick start: grant credit or apply balance to an invoice
 
-Voiding an open invoice that the balance paid in part returns that amount to the balance.
+### Grant (or debit) customer credit
 
-## What spends the balance
-
-- **Finalized invoices.** Each invoice spends the balance up to its `amount_due` when it finalizes. An invoice the balance covers in full is `PAID` straight away, and no payment prompt is sent.
-- **Expired payments.** When an invoice's payment attempt expires, the invoice spends the balance up to its `amount_due`, as at finalization, even when it takes only full payments. `invoice.payment_failed` goes out, and a subscription turns `PAST_DUE`, only when the invoice is still unpaid after that.
-- **Manual application.** `POST /invoices/:id/apply_balance` applies the balance to one `OPEN` or `UNCOLLECTIBLE` invoice.
-- **Debits.** A negative `amount` on `POST /customers/:id/balance_transactions` spends the balance.
-- **Refunds of paybill money.** A refund of a credited paybill payment takes the money from the balance.
-
-The balance never applies to an invoice with a payment prompt waiting; the call is refused with `INVOICE_PAYMENT_IN_PROGRESS`.
-
-## Balance transactions
-
-Every movement writes one immutable balance transaction. A single transaction moves at most 2,147,483,647 minor units.
-
-| Field                | Value                                                  |
-| -------------------- | ------------------------------------------------------ |
-| `id`                 | Prefixed with `cbt_`.                                  |
-| `amount`             | Signed minor units: positive credits, negative spends. |
-| `ending_balance`     | The customer's balance after this transaction.         |
-| `type`               | One of the types below.                                |
-| `currency`           | The currency, `KES` by default.                        |
-| `description`        | Free text, or `null`.                                  |
-| `metadata`           | Arbitrary metadata, set on grants and debits.          |
-| `invoice_id`         | The invoice the transaction paid, or `null`.           |
-| `subscription_id`    | The subscription the credit came from, or `null`.      |
-| `payment_receipt_id` | The receipt the money came from, or `null`.            |
-| `payment_intent_id`  | The payment intent behind the movement, or `null`.     |
-| `refund_id`          | The refund behind the movement, or `null`.             |
-| `created_at`         | Unix seconds.                                          |
-
-| Type                    | Written when                                         |
-| ----------------------- | ---------------------------------------------------- |
-| `PRORATION_CREDIT`      | A subscription ends with credit no invoice absorbed. |
-| `PAYMENT_RECEIPT`       | Paybill money is credited.                           |
-| `INVOICE_APPLIED`       | The balance pays part or all of an invoice.          |
-| `INVOICE_VOID_RETURNED` | An open invoice the balance paid in part is voided.  |
-| `REFUND`                | A refund of balance money takes it from the balance. |
-| `REFUND_RETURNED`       | A refund from the balance is canceled.               |
-| `REFUND_RECLAIMED`      | M-PESA pays out a refund after its cancel.           |
-| `ADJUSTMENT`            | A grant or debit is made through the API.            |
-| `CREDIT_NOTE`           | A `CUSTOMER_BALANCE` credit note is issued.          |
-| `CREDIT_NOTE_VOID`      | A `CUSTOMER_BALANCE` credit note is voided.          |
-
-| Route                                      | Body or query                            | Returns                    |
-| ------------------------------------------ | ---------------------------------------- | -------------------------- |
-| `POST /customers/:id/balance_transactions` | `{ amount, description?, metadata? }`    | The balance transaction    |
-| `GET /customers/:id/balance_transactions`  | `?limit=&starting_after=&ending_before=` | A list of the transactions |
-| `GET /customer_balance_transactions/:id`   |                                          | The balance transaction    |
-
-A grant credits the balance; a debit spends it. Both are type `ADJUSTMENT`.
+Pass a positive `amount` to grant credit, or a negative `amount` to debit it (max `2,147,483,647` minor units per transaction; debits exceeding the balance return `409` **`CUSTOMER_BALANCE_INSUFFICIENT`**):
 
 ```ts title="src/balance.ts"
 const transaction = await billing.customers.balanceTransactions.create(
@@ -75,33 +24,9 @@ const transaction = await billing.customers.balanceTransactions.create(
 );
 ```
 
-```json title="Response"
-{
-	"id": "cbt_01923f3a-7c2e-7000-8000-000000000050",
-	"object": "customer_balance_transaction",
-	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-	"amount": 50000,
-	"ending_balance": 50000,
-	"type": "ADJUSTMENT",
-	"currency": "KES",
-	"description": "Goodwill credit",
-	"metadata": {},
-	"invoice_id": null,
-	"subscription_id": null,
-	"payment_receipt_id": null,
-	"payment_intent_id": null,
-	"refund_id": null,
-	"created_at": 1793395703
-}
-```
+### Apply balance manually to an open invoice
 
-- `amount` is a non-zero integer in minor units.
-- A debit larger than the balance is refused with `CUSTOMER_BALANCE_INSUFFICIENT` (409); `context.balance` holds the balance.
-- The same `Idempotency-Key` returns the same transaction without writing another.
-
-## Apply balance to an invoice
-
-`POST /invoices/:id/apply_balance` applies the balance to one `OPEN` or `UNCOLLECTIBLE` invoice, up to its `amount_due`.
+Finalized invoices spend balance automatically, and expired payment attempts also apply balance before marking an invoice failed. To apply newly added credit to an existing **`OPEN`** or **`UNCOLLECTIBLE`** invoice right away:
 
 ```ts title="src/balance.ts"
 const invoice = await billing.invoices.applyBalance({
@@ -109,106 +34,40 @@ const invoice = await billing.invoices.applyBalance({
 });
 ```
 
-```json title="Response"
-{
-	"id": "in_01923f3a-7c2e-7000-8000-000000000040",
-	"object": "invoice",
-	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-	"subscription_id": "sub_01923f3a-7c2e-7000-8000-000000000030",
-	"payment_method_id": "pm_01923f3a-7c2e-7000-8000-000000000010",
-	"payment_intent_id": null,
-	"status": "PAID",
-	"number": "INV-4A7C2E91",
-	"subtotal": 250000,
-	"tax": 0,
-	"discount": 0,
-	"total": 250000,
-	"amount_paid": 250000,
-	"amount_due": 0,
-	"balance_applied": 250000,
-	"currency": "KES",
-	"customer_name": "Amina Wanjiru",
-	"customer_email": "amina.wanjiru@example.co.ke",
-	"customer_phone": "+254712345678",
-	"lines": [
-		{
-			"id": "il_41",
-			"object": "invoice_item",
-			"price_id": "price_01923f3a-7c2e-7000-8000-000000000020",
-			"description": "Growth plan (monthly)",
-			"quantity": 1,
-			"unit_amount": 250000,
-			"amount": 250000,
-			"currency": "KES",
-			"period": {
-				"start": 1756290000,
-				"end": 1758968400
-			},
-			"metadata": {},
-			"created_at": 1756290000,
-			"updated_at": null
-		}
-	],
-	"period": {
-		"start": 1756290000,
-		"end": 1758968400
-	},
-	"due_date": null,
-	"collection_method": "CHARGE_AUTOMATICALLY",
-	"auto_advance": true,
-	"attempt_count": 0,
-	"next_payment_attempt": null,
-	"description": "August subscription invoice",
-	"test_clock_id": null,
-	"metadata": {},
-	"created_at": 1756290000,
-	"updated_at": 1756290600,
-	"finalized_at": 1756290000,
-	"paid_at": 1756290600,
-	"voided_at": null,
-	"marked_uncollectible_at": null
-}
-```
+- `amount_paid` and `balance_applied` increase, and `amount_due` drops. Settling an invoice marks it **`PAID`** and emits `invoice.paid` (returning an **`UNCOLLECTIBLE`** subscription to **`ACTIVE`**); partial applications emit `invoice.updated`.
+- Invoices with an active payment prompt refuse balance application with `409` **`INVOICE_PAYMENT_IN_PROGRESS`**. **`DRAFT`**, **`PAID`**, and **`VOID`** invoices return `400`.
 
-- `amount_paid` and `balance_applied` rise by the applied amount, and `amount_due` falls.
-- An application that settles the invoice marks it `PAID`, sets `paid_at` and sends `invoice.paid`; a partial application sends `invoice.updated`.
-- A partly paid invoice takes the balance again after a later credit. Each application writes its own `INVOICE_APPLIED` transaction.
-- An application that settles an `UNCOLLECTIBLE` invoice returns its subscription to `ACTIVE`.
-- An invoice with a payment prompt waiting is refused with `INVOICE_PAYMENT_IN_PROGRESS` (409); `context.payment_intent_id` names the payment to wait for.
-- A `DRAFT`, `PAID` or `VOID` invoice is refused with `INVOICE_NOT_FINALIZED`, `INVOICE_ALREADY_PAID` or `INVOICE_ALREADY_VOIDED` (400).
-- A call with no balance to apply returns the invoice unchanged.
+## What credits the balance
 
-## Paybill money
+- **Goodwill grants:** Positive `amount` on `POST /customers/:id/balance_transactions` (**`ADJUSTMENT`**).
+- **Unabsorbed proration credit:** Downgrade credit (`proration_behavior: "CREATE_PRORATIONS"`) left over when a subscription ends (**`PRORATION_CREDIT`**).
+- **Credit notes:** Issuing a **`CUSTOMER_BALANCE`** [credit note](/docs/credit-notes) (**`CREDIT_NOTE`**).
+- **Voided partial invoices:** Voiding an open invoice partially paid by balance returns that credit (**`INVOICE_VOID_RETURNED`**).
+- **Overpayments & unmatched payments:** Partial payments, overpayments, or payments credited with `paymentReceipts.credit` (**`PAYMENT_RECEIPT`**). See [Reference transfers](#reference-transfers).
 
-A paybill payment arrives with a receipt number, an account reference, the payer's name and a masked phone number. The account reference names the invoice to pay.
+Balance never expires, and amounts in different currencies are never combined or converted. Deleting a customer who still has a balance, an in-flight balance refund, or an in-flight payout returns `409` **`CUSTOMER_HAS_BALANCE`** with per-currency totals in `context`.
 
-- An exact payment, whose reference names an open invoice and whose amount equals that invoice's `amount_due`, pays the invoice.
-- A partial payment credits the whole amount to the customer's balance, then applies it to the invoice; the rest stays due.
-- An overpayment pays the invoice in full and keeps the surplus as balance.
-- An invoice with a payment prompt waiting takes none of it; the whole amount stays as balance.
-- A payment whose reference names no invoice stays an unmatched receipt and sends `payment_receipt.unmatched`.
-- An unmatched receipt that later turns out to be an M-PESA prompt payment is linked to that payment intent and sends `payment_receipt.linked`.
+## Balance transactions
 
-| Status         | Meaning                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------- |
-| `matched`      | The receipt paid an invoice in full.                                                                 |
-| `credited`     | The receipt's money was credited to a customer; `invoice_id` names the invoice it paid.              |
-| `unmatched`    | No invoice or customer is linked.                                                                    |
-| `unverified`   | Safaricom has not confirmed the payment.                                                             |
-| `held`         | A short stablecoin transfer is bound to a payment attempt that waits for the rest of the money.      |
-| `needs_review` | A stablecoin transfer needs an operator decision; `review_reason` says why, for example `low_value`. |
-| `ignored`      | An operator resolved the receipt with `ignore`; no invoice or customer receives the money.           |
-| `dropped`      | The network dropped the transfer before it became final.                                             |
+| Route                                      | Body or query                            | Returns                 |
+| ------------------------------------------ | ---------------------------------------- | ----------------------- |
+| `POST /customers/:id/balance_transactions` | `{ amount, description?, metadata? }`    | The balance transaction |
+| `GET /customers/:id/balance_transactions`  | `?limit=&starting_after=&ending_before=` | List of transactions    |
+| `GET /customer_balance_transactions/:id`   |                                          | One balance transaction |
 
-| Route                                        | Body or query                                                                                                                                        | Returns            |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `GET /payment_receipts`                      | `?status=&customer=&review_reason=&created_gt=&created_gte=&created_lt=&created_lte=&limit=&starting_after=&ending_before=`                          | A list of receipts |
-| `GET /payment_receipts/:id`                  |                                                                                                                                                      | The receipt        |
-| `POST /payment_receipts/:id/credit`          | `{ customer, apply_to_invoice? }`                                                                                                                    | The receipt        |
-| `POST /payment_receipts/:id/resolve`         | `{ actor, action, note, payment_attempt?, customer?, apply_to_invoice?, override_screening?, confirm_competing_hints?, transfer_predates_attempt? }` | The receipt        |
-| `POST /payment_receipts/:id/reassign_credit` | `{ actor, note, customer }`                                                                                                                          | The receipt        |
+Transaction types: **`ADJUSTMENT`**, **`PRORATION_CREDIT`**, **`PAYMENT_RECEIPT`**, **`INVOICE_APPLIED`**, **`INVOICE_VOID_RETURNED`**, **`CREDIT_NOTE`**, **`CREDIT_NOTE_VOID`**, **`REFUND`**, **`REFUND_RETURNED`**, and **`REFUND_RECLAIMED`**.
 
-The `created_*` filters bound `created_at` in unix seconds, and `status` takes the eight values above.
+## Reference transfers
+
+When a manual reference transfer arrives with a reference that names an open invoice:
+
+- **Exact amount** pays the invoice in full.
+- **Partial payment** credits the customer's balance and applies it to the invoice.
+- **Overpayment** pays the invoice in full and keeps the surplus in the customer's balance.
+- **Prompt in progress** keeps the full amount in balance until the prompt finishes.
+- **Unknown reference** emits `payment_receipt.unmatched`. A payment later tied to a prompt payment emits `payment_receipt.linked`.
+
+### Credit an unmatched payment to a customer
 
 ```ts title="src/receipts.ts"
 const receipt = await billing.paymentReceipts.credit({
@@ -217,36 +76,11 @@ const receipt = await billing.paymentReceipts.credit({
 });
 ```
 
-```json title="Response"
-{
-	"id": "rcpt_01923f3a-7c2e-7000-8000-000000000060",
-	"object": "payment_receipt",
-	"amount": 150000,
-	"receipt_number": "SQT7R2M9XY",
-	"account_reference": "INV-4A7C2E91",
-	"payer_name": "AMINA WANJIRU",
-	"payer_phone_number": "2547•••••678",
-	"status": "credited",
-	"invoice_id": null,
-	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-	"payment_intent_id": "pi_01923f3a-7c2e-7000-8000-000000000070",
-	"created_at": 1793395703
-}
-```
+Pass `apply_to_invoice` to also settle an **`OPEN`** or **`UNCOLLECTIBLE`** invoice immediately. Crediting emits `payment_receipt.credited` and `customer_balance_transaction.created` (unverified receipts return `409` **`PAYMENT_RECEIPT_UNVERIFIED`**; already-applied receipts return `409` **`PAYMENT_RECEIPT_ALREADY_APPLIED`**).
 
-- `customer` names the customer the money belongs to. With `apply_to_invoice`, the credited balance then pays that `OPEN` or `UNCOLLECTIBLE` invoice.
-- Crediting sends `payment_receipt.credited` and `customer_balance_transaction.created`.
-- The same request again returns the credited receipt and credits nothing twice.
-- A receipt that already paid an invoice or went to another customer is refused with `PAYMENT_RECEIPT_ALREADY_APPLIED` (409); `context.invoice_id` or `context.customer_id` names where the money went.
-- An unverified receipt is refused with `PAYMENT_RECEIPT_UNVERIFIED` (409). Unverified money is never credited.
+### Resolve an unmatched transfer
 
-### Review and Resolve a Stablecoin Receipt
-
-A stablecoin transfer that matches no payment attempt stays `unmatched` or `needs_review`. `GET /payment_receipts/:id` returns the facts an operator needs to decide where the money goes:
-
-- `hinting_attempts`: payment attempts whose reference or payer points at this transfer. A payer claim reads `payer_matches_sender: "claimed"`; a claim is never proof of a match.
-- `suggested_matches.late`: attempts released within the last 7 days. `suggested_matches.short`: attempts the transfer pays short by at most USD 50. Each list holds at most 5 attempts.
-- `screening`: the screening result for the sender's address.
+`GET /payment_receipts/:id` returns `hinting_attempts`, `suggested_matches` (`late` and `short`), and `screening` for a transfer Senly could not apply. Resolve it with an `Idempotency-Key`, `actor` (`3` to `64` chars, never `studio:`), and audit `note`:
 
 ```ts title="src/receipts.ts"
 const receipt = await billing.paymentReceipts.resolve(
@@ -261,22 +95,15 @@ const receipt = await billing.paymentReceipts.resolve(
 );
 ```
 
-- `action` is `apply_to_attempt`, `credit_customer` or `ignore`. `apply_to_attempt` needs `payment_attempt`, and `credit_customer` needs `customer`.
-- `actor` names the operator, 3 to 64 characters, and never starts with `studio:`; any other value is refused with `OPERATOR_ACTOR_INVALID` (400). `note` is required and is kept in the audit log.
-- The `Idempotency-Key` header is required. The same key and body return the first response with no second effect.
-- A transfer that pays an attempt in full settles it. A short transfer makes the receipt `held` and reserves the remainder on the attempt; `remainder` on the receipt names the amount still due.
-- Only an `unmatched` or `needs_review` receipt can be resolved; any other receipt, including one a concurrent request resolved first, is refused with `PAYMENT_RECEIPT_NOT_REVIEWABLE` (409). A resolution cannot be undone.
-- A receipt with two or more hinting attempts is refused with `PAYMENT_RECEIPT_COMPETING_HINTS` (409) unless `confirm_competing_hints` is `true`. A blocked screening result needs `override_screening: true`, and a transfer older than the attempt needs `transfer_predates_attempt: true`.
-- A resolution that sets any of those three flags, or whose asset amount is at or above the asset's `high_value_from`, answers `202` with a pending operator approval. The receipt does not change until another operator calls `POST /operator_approvals/:id/approve`, or the same operator approves it after 24 hours. The screening and hinting checks run before the approval is stored. Every check runs again when the approval is applied.
-- A receipt a buyer reported is held with the approval reason `buyer_claim`, at any amount. This covers `apply_to_attempt` and `credit_customer`, with or without `apply_to_invoice`, when any attempt hints at the receipt or the target attempt has a reported transaction. `ignore` is never held for this reason. Only another operator can approve a `buyer_claim` approval. The requesting operator is refused with `OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED` (409), even after 24 hours, and also when the buyer's report arrives after the request. The buyer's report never settles a payment by itself. The second operator checks the chain facts: the sender, the block time against the attempt's creation, and the exact amount.
+- `action` is `apply_to_attempt`, `credit_customer`, or `ignore` (irreversible once applied; non-reviewable receipts return `409` **`PAYMENT_RECEIPT_NOT_REVIEWABLE`**).
+- Competing hints require `confirm_competing_hints: true`, blocked screening requires `override_screening: true`, and predating transfers require `transfer_predates_attempt: true`. Setting any of these, or resolving `>= high_value_from`, returns `202` until a team member approves it through the [approvals API](/docs/api/operator-approvals). A buyer-reported transfer (`buyer_claim`) always needs a second team member (`409` **`OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED`**).
+- Reassign a mistakenly credited receipt to another customer with `POST /payment_receipts/:id/reassign_credit` (`{ actor, note, customer }`; same customer returns `400` **`PAYMENT_RECEIPT_SAME_CUSTOMER`**).
 
-`POST /payment_receipts/:id/reassign_credit` moves a balance credit from a settled receipt to another customer. It writes a correction refund for the first customer and new `payment_receipt_allocations` rows for the second, so inflow reconciliation still reports no difference for the receipt. The same customer is refused with `PAYMENT_RECEIPT_SAME_CUSTOMER` (400).
-
-A refund of a credited paybill payment takes the money from the customer's balance. When the balance has already been spent, the refund is refused with `CUSTOMER_BALANCE_INSUFFICIENT`. A failed refund keeps the money out of the balance: `POST /refunds/:id/process` retries it, and `POST /refunds/:id/cancel` returns the amount with a `REFUND_RETURNED` transaction. When the reversal request reached M-PESA, both answer `REFUND_REVERSAL_UNCONFIRMED` (409) until M-PESA confirms the failure, and each refusal queues that check. A canceled refund that M-PESA pays out later takes the returned amount back with a `REFUND_RECLAIMED` transaction, up to the balance left.
+List payment receipts with `GET /payment_receipts` and fetch one with `GET /payment_receipts/:id`.
 
 ## External reversals
 
-M-PESA has no chargeback dispute; Safaricom undoes a payment only through a reversal. `POST /payment_intents/:id/external_reversals` records a reversal made outside the app as a refund with reason `EXTERNAL_REVERSAL` and status `SUCCEEDED`.
+If a payment is reversed outside Senly (for example, directly by your payment provider), record it without making a provider call:
 
 ```ts title="src/reversals.ts"
 const refund = await billing.paymentIntents.externalReversals.create({
@@ -285,91 +112,24 @@ const refund = await billing.paymentIntents.externalReversals.create({
 });
 ```
 
-```json title="Response"
-{
-	"id": "ref_01923f3a-7c2e-7000-8000-000000000080",
-	"object": "refund",
-	"payment_intent_id": "pi_01923f3a-7c2e-7000-8000-000000000070",
-	"transaction_id": null,
-	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-	"amount": 150000,
-	"from_balance": true,
-	"currency": "KES",
-	"reason": "EXTERNAL_REVERSAL",
-	"status": "SUCCEEDED",
-	"provider": "DARAJA",
-	"provider_reference": "QKT7R2M9XY",
-	"provider_metadata": null,
-	"idempotency_key": null,
-	"last_error": null,
-	"description": "M-PESA reversal made outside Senly",
-	"test_clock_id": null,
-	"metadata": {},
-	"succeeded_at": 1793395703,
-	"failed_at": null,
-	"canceled_at": null,
-	"created_at": 1793395703,
-	"updated_at": 1793395703
-}
-```
+- Records a **`SUCCEEDED`** refund with `reason:` **`EXTERNAL_REVERSAL`**, emits `refund.created` and `refund.succeeded` (plus `transaction.reversed` when fully reversed), and debits customer balance down to `0` if the payment had been credited to balance.
+- Senly also records an external reversal it finds at the provider when no refund is in progress.
 
-| Field                | Value                                                                     |
-| -------------------- | ------------------------------------------------------------------------- |
-| `provider_reference` | Required. The M-PESA receipt number of the reversal.                      |
-| `amount`             | Minor units. Defaults to the payment's remaining refundable amount.       |
-| `reversed_at`        | Unix seconds, stored as `succeeded_at`. Defaults to the time of the call. |
+## Reference: events, Studio & error codes
 
-- The call makes no M-PESA request. It returns 201 with the new refund.
-- The same `provider_reference` and `amount` on the same payment intent returns the recorded refund with 200 and writes nothing. A different `amount`, or a `provider_reference` that another refund holds, is refused with `REFUND_PROVIDER_REFERENCE_IN_USE` (409).
-- A payment intent with nothing left to reverse and an external reversal already recorded on it is refused with `PAYMENT_INTENT_ALREADY_REVERSED` (409).
-- A `reversed_at` in the future or before the payment completed is refused with `VALIDATION_ERROR` (400).
-- An `amount` above the remaining refundable amount is refused with `REFUND_AMOUNT_EXCEEDS_PAYMENT` (409); `context.refundable_amount` gives the amount left. A payment intent that has not succeeded is refused with `REFUND_PAYMENT_INTENT_NOT_SUCCEEDED` (400).
-- Every reversal sends `refund.created` and `refund.succeeded` with reason `EXTERNAL_REVERSAL`. A partial reversal leaves the payment transaction `COMPLETED`. A reversal that brings the refunded total to the payment's full amount marks the transaction `REVERSED` and sends `transaction.reversed`.
-- The paid invoice stays `PAID`.
-- A reversal of credited paybill money takes the amount from the customer's balance, down to 0. A balance above 0 writes a `REFUND` balance transaction.
+- **Studio:** Inspect balance history and grant or debit credits on the customer page, filter receipts by `Credited` or `Unverified`, and credit unmatched receipts directly.
+- **Webhooks:** `customer_balance_transaction.created`, `payment_receipt.unmatched`, `payment_receipt.credited`, `payment_receipt.linked`, `invoice.paid`, `invoice.updated`, `transaction.reversed`.
 
-### Automatic recording
-
-A transaction status check that reports a completed payment as reversed marks the transaction `REVERSED` and sends `transaction.reversed`.
-
-- With no refund `PENDING` or `PROCESSING` on the payment, it records an external reversal of the remaining refundable amount, with the payment's receipt number as `provider_reference`.
-- With a refund in flight, nothing remains refundable, a payment intent that has not succeeded, or a receipt number that another payment's refund already holds as `provider_reference`, it records no reversal.
-- When an external reversal under the payment's receipt number already covers part of the payment, it records nothing more and logs `DARAJA_REVERSAL_NOT_RECORDED` with reason `recorded_partially` and the unrecorded amount.
-- In each of these cases `POST /payment_intents/:id/external_reversals` records the rest, with a `provider_reference` no other refund holds.
-
-## Balance events
-
-| Event                                  | Payload                        | Sent when                                                                           |
-| -------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------- |
-| `customer_balance_transaction.created` | `customer_balance_transaction` | Any balance transaction is written.                                                 |
-| `payment_receipt.unmatched`            | `payment_receipt`              | Paybill money names no invoice.                                                     |
-| `payment_receipt.credited`             | `payment_receipt`              | A receipt is credited, by hand or automatically.                                    |
-| `payment_receipt.linked`               | `payment_receipt`              | A receipt sent as unmatched is linked to an M-PESA prompt payment.                  |
-| `invoice.paid`                         | `invoice`                      | An application settles an invoice.                                                  |
-| `invoice.updated`                      | `invoice`                      | An application pays part of an invoice, at finalization or through `apply_balance`. |
-| `transaction.reversed`                 | `transaction`                  | A completed M-PESA transaction is reversed.                                         |
-
-## Studio screens
-
-The customer page shows the balance and its history, and has a Grant or debit form. An invoice's Amount paid names the part the balance paid, and a subscription that ended with unused credit shows Credit moved to balance. The receipts page filters by Credited and Unverified, and a receipt's page credits an unmatched receipt to a customer. A payment intent's refunds list a Safaricom reversal as External reversal.
-
-## Error codes
-
-| Code                                     | Status | Meaning                                                                                            | Fix                                                                                                                                               |
-| ---------------------------------------- | ------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CUSTOMER_BALANCE_INSUFFICIENT`          | 409    | The debit or refund passes the balance.                                                            | Debit at most `context.balance`.                                                                                                                  |
-| `INVOICE_PAYMENT_IN_PROGRESS`            | 409    | The invoice has a payment prompt waiting.                                                          | Apply the balance after the payment in `context.payment_intent_id` ends.                                                                          |
-| `CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND` | 404    | No balance transaction has this id.                                                                | List the customer's balance transactions to find the id.                                                                                          |
-| `CUSTOMER_HAS_BALANCE`                   | 409    | A customer with a balance, a pending balance refund or a pending payout is being deleted.          | `context.balances`, `context.in_flight_refunds` and `context.in_flight_payouts` list each amount with its currency. Settle each one, then delete. |
-| `PAYMENT_RECEIPT_NOT_FOUND`              | 404    | No payment receipt has this id.                                                                    | List receipts to find the id.                                                                                                                     |
-| `PAYMENT_RECEIPT_ALREADY_APPLIED`        | 409    | The receipt already paid an invoice or was credited.                                               | `context.invoice_id` or `context.customer_id` names where the money went.                                                                         |
-| `PAYMENT_RECEIPT_UNVERIFIED`             | 409    | Safaricom has not confirmed the receipt.                                                           | Credit the receipt once its status is no longer `unverified`.                                                                                     |
-| `PAYMENT_RECEIPT_CONFLICTING`            | 409    | Safaricom sent confirmations that disagree on account, amount or payer.                            | Check the transaction with Safaricom and record the payment by hand.                                                                              |
-| `REFUND_PROVIDER_REFERENCE_IN_USE`       | 409    | Another refund holds this `provider_reference`, or this reversal was recorded with another amount. | Check the reversal's M-PESA receipt number against the refund in `context.refund_id`; send only this reversal's receipt number and exact amount.  |
-| `PAYMENT_INTENT_ALREADY_REVERSED`        | 409    | Refunds and reversals already cover the whole payment, and an external reversal is recorded on it. | `context.refund_id` names that external reversal.                                                                                                 |
-| `PAYMENT_INTENT_AMOUNT_STALE`            | 409    | Balance was applied to the invoice after this payment intent was created.                          | Retrieve the invoice and create or confirm a payment intent for its current `amount_due`.                                                         |
-| `REFUND_REVERSAL_UNCONFIRMED`            | 409    | A refund's reversal request reached M-PESA, and M-PESA has not confirmed that the reversal failed. | Send the request again after the queued status check; `provider_metadata.reversal_failure_confirmed_at_ms` shows the confirmation.                |
-
-## Balance lifetime
-
-A balance never expires. Deleting a customer that still has a balance, a refund from the balance that has not succeeded or been canceled, or a payout from the balance that has not finished, is refused with `CUSTOMER_HAS_BALANCE` (409). The error's `context.balances`, `context.in_flight_refunds` and `context.in_flight_payouts` each list one `{ amount, currency }` per currency, for example `[{ "amount": 150000, "currency": "KES" }, { "amount": 1000, "currency": "USD" }]`. Amounts in different currencies are never added together.
+| Code                                                                           | Status | Meaning                                                                     |
+| ------------------------------------------------------------------------------ | ------ | --------------------------------------------------------------------------- |
+| **`CUSTOMER_BALANCE_INSUFFICIENT`**                                            | `409`  | Debit or balance refund exceeds `context.balance`.                          |
+| **`INVOICE_PAYMENT_IN_PROGRESS`**                                              | `409`  | Wait for the active payment intent (`context.payment_intent_id`).           |
+| **`CUSTOMER_HAS_BALANCE`**                                                     | `409`  | Customer still has balance, in-flight balance refunds, or payouts.          |
+| **`PAYMENT_RECEIPT_ALREADY_APPLIED`**                                          | `409`  | Receipt already paid an invoice or was credited to a customer.              |
+| **`PAYMENT_RECEIPT_UNVERIFIED`**                                               | `409`  | Receipt is not yet confirmed by the provider.                               |
+| **`PAYMENT_RECEIPT_CONFLICTING`**                                              | `409`  | Provider confirmations disagree on account, amount, or payer.               |
+| **`REFUND_PROVIDER_REFERENCE_IN_USE`**                                         | `409`  | Reversal reference is already used by another refund.                       |
+| **`PAYMENT_INTENT_ALREADY_REVERSED`**                                          | `409`  | Full payment already reversed.                                              |
+| **`PAYMENT_INTENT_AMOUNT_STALE`**                                              | `409`  | Balance was applied after the payment intent was created; re-fetch invoice. |
+| **`REFUND_REVERSAL_UNCONFIRMED`**                                              | `409`  | Provider has not yet confirmed the failed reversal.                         |
+| **`CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND`** / **`PAYMENT_RECEIPT_NOT_FOUND`** | `404`  | Unknown ID.                                                                 |
