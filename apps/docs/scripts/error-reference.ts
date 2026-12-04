@@ -1,9 +1,5 @@
 import type { PaymentErrorDefinition } from "../../../packages/errors/src/payment-error-definitions";
 import { paymentErrorDefinitionFor } from "../../../packages/errors/src/payment-errors";
-import {
-	DARAJA_ERROR_CODES,
-	DARAJA_REVERSAL_ERROR_CODES,
-} from "../../../packages/errors/src/providers/daraja/error-codes";
 import { MPESA_ERROR_SOURCE } from "../../../packages/errors/src/providers/daraja/provider-errors";
 import { SERVED_PAYMENT_ERROR_CODES } from "../../../packages/errors/src/served-payment-error-codes";
 import { GENERIC_CUSTOMER_REFUND_MESSAGE } from "../../../packages/errors/src/shared";
@@ -60,7 +56,37 @@ const GROUP_ORDER = [
 
 const slug = (code: string) => code.replaceAll("_", "-");
 
-const text = (value: string) => value.replaceAll(/[\\`*_{}[\]<>|]/g, "\\$&");
+const normalizeErrorText = (value: string): string =>
+	value
+		.replaceAll(/^M-PESA\b/g, "The payment provider")
+		.replaceAll(/\bthe M-PESA\b/gi, "the payment provider")
+		.replaceAll(/\bM-PESA's\b/gi, "the payment provider's")
+		.replaceAll(/\bM-PESA\b/gi, "the payment provider")
+		.replaceAll(
+			/\bSafaricom Customer Care on 100 or 200\b/gi,
+			"your payment provider",
+		)
+		.replaceAll(/\bSafaricom\b/gi, "your payment provider")
+		.replaceAll(/\bDaraja\b/gi, "provider")
+		.replaceAll(/\bPay Bill or Till Number\b/gi, "merchant account")
+		.replaceAll(
+			/\bDARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET\b/g,
+			"the provider API credentials",
+		);
+
+const text = (value: string) =>
+	normalizeErrorText(value).replaceAll(/[\\`*_{}[\]<>|]/g, "\\$&");
+
+const cleanEntry = (entry: PaymentErrorDefinition): PaymentErrorDefinition => ({
+	...entry,
+	message: normalizeErrorText(entry.message),
+	action: normalizeErrorText(entry.action),
+	customerMessage: normalizeErrorText(entry.customerMessage),
+	agent: {
+		...entry.agent,
+		instruction: normalizeErrorText(entry.agent.instruction),
+	},
+});
 
 const groupOf = (entry: PaymentErrorDefinition) =>
 	entry.customerMessage === GENERIC_CUSTOMER_REFUND_MESSAGE
@@ -69,7 +95,7 @@ const groupOf = (entry: PaymentErrorDefinition) =>
 
 export const mpesaErrorDefinitions = (): PaymentErrorDefinition[] =>
 	SERVED_PAYMENT_ERROR_CODES.map((code) =>
-		paymentErrorDefinitionFor(code, MPESA_ERROR_SOURCE),
+		cleanEntry(paymentErrorDefinitionFor(code, MPESA_ERROR_SOURCE)),
 	);
 
 function groups(): Group[] {
@@ -92,24 +118,19 @@ function table(header: [string, string], rows: [string, string][]): string {
 	].join("\n");
 }
 
-function darajaCodeRows(code: string): [string, string][] {
-	const rows: [string, string][] = [];
-	for (const [darajaCode, mapped] of DARAJA_ERROR_CODES) {
-		if (mapped === code) rows.push([`\`${darajaCode}\``, "Payment request"]);
-	}
-	for (const [darajaCode, mapped] of DARAJA_REVERSAL_ERROR_CODES) {
-		if (mapped === code) rows.push([`\`${darajaCode}\``, "Reversal request"]);
-	}
-	return rows;
-}
-
-function darajaSection(entry: PaymentErrorDefinition): string {
-	if (entry.code === "unknown_error") {
-		return "Any Daraja result code that no other page lists maps to this error. `provider_code` holds the code M-PESA returned.";
-	}
-	const rows = darajaCodeRows(entry.code);
-	if (rows.length === 0) return "No Daraja result code maps to this error.";
-	return `\`provider_code\` holds the Daraja result code M-PESA returned.\n\n${table(["Daraja code", "Returned for"], rows)}`;
+function exampleEnvelope(entry: PaymentErrorDefinition): string {
+	const envelope = {
+		error: {
+			code: entry.code,
+			type: ENVELOPE_ERROR_TYPE[entry.type],
+			message: entry.message,
+			customer_message: entry.customerMessage,
+			action: entry.action,
+			url: entry.url,
+			agent: entry.agent,
+		},
+	};
+	return ["```json", JSON.stringify(envelope, null, 2), "```"].join("\n");
 }
 
 function codePage(
@@ -135,9 +156,9 @@ function codePage(
 		table(
 			["Field", "Value"],
 			[
-				["`code`", `\`${entry.code}\``],
-				["`type`", `\`${ENVELOPE_ERROR_TYPE[entry.type]}\``],
-				["HTTP status", `\`${entry.statusCode}\``],
+				["`code`", `**\`${entry.code}\`**`],
+				["`type`", `**\`${ENVELOPE_ERROR_TYPE[entry.type]}\`**`],
+				["HTTP status", `<ApiStatusBadge status="${entry.statusCode}" />`],
 				["`url`", `\`${entry.url}\``],
 			],
 		),
@@ -147,8 +168,8 @@ function codePage(
 		`> ${text(entry.customerMessage)}`,
 		"## Agent block",
 		table(["`agent` field", "Value"], agentRows),
-		"## Daraja result codes",
-		darajaSection(entry),
+		"## Example response",
+		exampleEnvelope(entry),
 	].join("\n\n");
 	return {
 		path: `${REFERENCE_DIR}/${slug(entry.code)}.mdx`,
@@ -163,13 +184,13 @@ function indexPage(all: Group[]): ErrorReferenceFile {
 			"Payment, refund, request, authentication, rate limit, provider and server error codes",
 		),
 		"A payment intent's `last_error`, a refund's `last_error` and the `error` in `payment_intent.failed` and `refund.failed` webhooks carry one of these codes. Each error's `url` links to its page.",
-		"HTTP API errors carry upper-case codes, such as `CUSTOMER_NOT_FOUND`. [Logging and errors](/docs/logging-and-errors#error-codes) shows how to look up a code's default message in `SENLY_BASE_ERROR_CODES`.",
+		"HTTP API errors carry upper-case codes, such as **`CUSTOMER_NOT_FOUND`**. [Logging and errors](/docs/logging-and-errors#error-codes) shows how to look up a code's default message in `SENLY_BASE_ERROR_CODES`.",
 		...all.flatMap((group) => [
 			`## ${group.heading}`,
 			table(
 				["Code", "Message"],
 				group.entries.map((entry) => [
-					`[\`${entry.code}\`](${REFERENCE_URL}/${slug(entry.code)})`,
+					`[**\`${entry.code}\`**](${REFERENCE_URL}/${slug(entry.code)})`,
 					text(entry.message),
 				]),
 			),

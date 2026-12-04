@@ -82,7 +82,7 @@ describe("error reference", () => {
 		}
 	});
 
-	it("shows each code's registry text, agent block and Daraja codes", () => {
+	it("shows each code's registry text, agent block and example envelope", () => {
 		const page = unescaped(
 			fileAt("docs/errors/customer-unreachable.mdx")?.content ?? "",
 		);
@@ -93,14 +93,16 @@ describe("error reference", () => {
 			entry.action,
 			entry.customerMessage,
 			entry.agent.instruction,
-			"`payment_error`",
-			"`408`",
-			"`new_payment`",
-			"`1037`",
+			"**`payment_error`**",
+			'<ApiStatusBadge status="408" />',
+			"`new_attempt`",
+			"## Example response",
 			entry.url,
 		]) {
 			expect(page).toContain(text);
 		}
+		expect(page).not.toContain("Daraja");
+		expect(page).not.toContain("M-PESA");
 	});
 
 	it("shows wait_seconds for codes that retry after a wait", () => {
@@ -108,11 +110,6 @@ describe("error reference", () => {
 			fileAt("docs/errors/transaction-in-progress.mdx")?.content ?? "",
 		);
 		expect(page).toMatch(/`wait_seconds`\s*\|\s*`60`/);
-	});
-
-	it("lists reversal result codes on refund error pages", () => {
-		const page = fileAt("docs/errors/reversal-insufficient-balance.mdx");
-		expect(page?.content).toMatch(/`1`\s*\|\s*Reversal/);
 	});
 
 	it("groups codes on the index page in reference order", () => {
