@@ -1,4 +1,5 @@
-import { highlightCode, Section } from "@/components/landing/kit";
+import { Section } from "@/components/landing/kit";
+import { highlightCodeNode } from "@/components/landing/kit/highlight-twoslash";
 import { snippets } from "@/lib/snippets";
 
 import { BillingStage, type BillingModel } from "./stage";
@@ -48,7 +49,7 @@ export async function Billing() {
 	const models: BillingModel[] = await Promise.all(
 		MODELS.map(async ({ code, ...model }) => ({
 			...model,
-			html: await highlightCode(code, "ts"),
+			node: await highlightCodeNode(code, "ts"),
 		})),
 	);
 	return (

@@ -3,20 +3,20 @@ import { uiCheckoutSnippets } from "@/lib/snippets";
 import { ClosingField } from "../landing/closing-field";
 import { FRAMEWORK_PACKAGES, type Framework } from "../landing/kit/framework";
 import {
-	highlightCode,
 	highlightInstallCommands,
 	langFromName,
 } from "../landing/kit/highlight";
+import { highlightCodeNode } from "../landing/kit/highlight-twoslash";
 import { UI_CLOSING } from "./copy";
 import { FrameworkInstall, type FrameworkSetup } from "./framework-install";
 
 async function frameworkSetup(framework: Framework): Promise<FrameworkSetup> {
 	const { name, code } = uiCheckoutSnippets[framework];
-	const [commands, html] = await Promise.all([
+	const [commands, node] = await Promise.all([
 		highlightInstallCommands(FRAMEWORK_PACKAGES[framework]),
-		highlightCode(code, langFromName(name)),
+		highlightCodeNode(code, langFromName(name)),
 	]);
-	return { commands, file: { name, html } };
+	return { commands, file: { name, node } };
 }
 
 export async function UiClosing() {
