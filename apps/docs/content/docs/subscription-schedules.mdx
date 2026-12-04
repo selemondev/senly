@@ -1,18 +1,29 @@
 ---
-title: Subscription schedules
-description: Phases of subscription items that take effect at renewal, with seat checks, cancel and the events each change sends.
+title: Subscription Schedules
+description: Schedule future plan changes, multi-phase pricing ramps, and end-of-period downgrades at renewal.
 ---
 
-A subscription schedule holds an ordered list of phases, and each phase replaces the subscription's items at a renewal.
+A **Subscription Schedule** lets you plan future changes to a subscription's items and quantities so they apply automatically at upcoming renewals. Use schedules for end-of-period downgrades, introductory pricing phases, or multi-step enterprise ramps.
 
-## Phases
+**Prerequisites:** An active [Subscription](/docs/subscriptions) (`sub_...`).
 
-`POST /subscription_schedules` takes a `subscription_id` and up to 10 phases.
+## Quick start: schedule a future plan change
 
-- Each phase lists its `items` as `price_id` and `quantity`, with each price once per phase.
-- Every phase except the last sets `iterations`, the number of billing periods it runs.
-- The first phase starts at the subscription's `current_period_end`; each later phase starts `iterations` periods after the one before.
-- A subscription holds at most one `PENDING` schedule; a second one is refused with `SUBSCRIPTION_SCHEDULE_EXISTS`.
+### Simple one-phase downgrade at period end
+
+To change a subscription's items at the end of the current period without prorating now, pass `apply_at: "period_end"` to `billing.subscriptions.update()`. Senly creates and attaches a one-phase schedule automatically:
+
+```ts title="src/downgrade.ts"
+await billing.subscriptions.update({
+	id: "sub_01923f3a-7c2e-7000-8000-000000000010",
+	items: [{ price_id: "price_starter", quantity: 1 }],
+	apply_at: "period_end",
+});
+```
+
+### Multi-phase schedule
+
+Send `POST /subscription_schedules` with up to **10 ordered phases**:
 
 ```json title="POST /subscription_schedules"
 {
@@ -27,37 +38,30 @@ A subscription schedule holds an ordered list of phases, and each phase replaces
 }
 ```
 
-`PUT /subscriptions/:id` with `apply_at: "period_end"` and `items` creates a one-phase schedule and returns it with the subscription.
+- Each phase lists `items` (`{ price_id, quantity }`, each price once per phase).
+- Every phase except the last specifies `iterations` (number of billing periods to run).
+- Phase 1 starts at `current_period_end`; each subsequent phase starts `iterations` periods later.
+- A subscription allows at most one **`PENDING`** schedule (**`SUBSCRIPTION_SCHEDULE_EXISTS`** otherwise).
 
-## Phase changes
+## How phases apply at renewal
 
-The renewal job applies a due phase in the same transaction that starts the new period.
+When a renewal runs, Senly applies any due phase in the same database transaction:
 
-- The renewal invoice bills the new phase's prices for the new period.
-- Usage from the ending period bills on the items that recorded it.
-- The schedule records `applied_at` on the phase and moves `next_phase_at` to the next phase, or ends `COMPLETED` after the last one.
-- A replayed renewal job applies no phase twice.
+- Usage from the ending period bills on the old items; the new period's invoice bills the new phase's items.
+- The phase records `applied_at`, and `next_phase_at` advances (or the schedule ends **`COMPLETED`** after the final phase). A renewal that runs again never applies a phase twice.
+- **Seat safety:** If a phase lowers quantity below currently assigned seats (or removes an item with assigned seats), the schedule fails (`status:` **`FAILED`**, `last_error:` **`SEAT_QUANTITY_BELOW_ASSIGNED`**) and the subscription keeps its current items.
 
-## Seat checks
+## Cancel a schedule & inspect in Studio
 
-A phase fails when it sets an item's quantity below its assigned seats, or removes an item that still has assigned seats. The schedule ends `FAILED`, `last_error` carries `SEAT_QUANTITY_BELOW_ASSIGNED`, and the subscription keeps its items.
+- Cancel a **`PENDING`** schedule anytime with `POST /subscription_schedules/:id/cancel` (**`SUBSCRIPTION_SCHEDULE_NOT_PENDING`** otherwise). Immediately canceling the subscription also cancels its pending schedule.
+- In [Studio](/docs/studio), the subscription page shows upcoming phases with start dates, products, quantities, and a cancel button.
 
-## Cancel
+## Reference: statuses & webhook events
 
-`POST /subscription_schedules/:id/cancel` ends a `PENDING` schedule as `CANCELED`. A schedule in any other status is refused with `SUBSCRIPTION_SCHEDULE_NOT_PENDING`. Canceling the subscription at once also cancels its pending schedule.
-
-[Subscription schedule statuses](/docs/lifecycles/subscription-schedule) lists each status and the moves allowed from it.
-
-## Events
-
-| Event                             | Sent when                                                   |
-| --------------------------------- | ----------------------------------------------------------- |
-| `subscription_schedule.created`   | A schedule is created                                       |
-| `subscription_schedule.updated`   | A phase is applied or the schedule fails                    |
-| `subscription_schedule.completed` | The last phase is applied                                   |
-| `subscription_schedule.canceled`  | The schedule or its subscription is canceled                |
-| `subscription.updated`            | A phase changes the items, with `previous_attributes.items` |
-
-## Studio
-
-The subscription page shows the pending change with each phase's start date, products and quantities, and a button that cancels it.
+| Event                             | Sent when                                                |
+| --------------------------------- | -------------------------------------------------------- |
+| `subscription_schedule.created`   | A schedule is created.                                   |
+| `subscription_schedule.updated`   | A phase is applied or the schedule fails.                |
+| `subscription_schedule.completed` | The final phase is applied.                              |
+| `subscription_schedule.canceled`  | The schedule or its subscription is canceled.            |
+| `subscription.updated`            | A phase updates the items (`previous_attributes.items`). |

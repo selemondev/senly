@@ -1,43 +1,49 @@
 ---
-title: Customer portal
-description: Benefit portal links, the benefit portal summary, file downloads, account connections and errors.
+title: Customer Portal
+description: Give buyers a self-serve portal link to download files, view license keys, and connect Discord or GitHub accounts.
 ---
 
-A benefit portal link opens one customer's benefits: files to download, license keys, and Discord and GitHub accounts to connect.
+The **Customer Portal** gives every buyer one link (`https://<app origin>/benefits/<token>`) to access their purchased downloads, software license keys, and Discord or GitHub account connections.
 
-## Portal links
+Whenever a purchase grants a new benefit to a customer with an email address, Senly automatically emails them a **"Your benefits are ready"** link valid for **30 days**. You can also create or revoke portal links from your backend anytime.
 
-Each link is `https://<app origin>/benefits/<token>` and belongs to one benefit portal session. The "Your benefits are ready" email carries a new link, valid for 30 days, after a purchase grants a new benefit to a customer with an email address.
+**Prerequisites:** A [Customer](/docs/catalog) with at least one granted [Benefit](/docs/benefits).
 
-- A link answers `401 BENEFIT_PORTAL_SESSION_EXPIRED` after its session expires or is revoked.
-- Changing `SENLY_SECRET` stops every link.
-- Links issued before sessions existed answer `404 BENEFIT_PORTAL_NOT_FOUND`; `POST /benefits/portal/sessions` issues a replacement.
-- The app renders the page at `/benefits/:token` from the two portal routes below.
+## Quick start: create a portal link
 
-## Portal sessions
+Call `POST /benefits/portal/sessions` from your backend to generate a scoped portal session. The response returns `token` and `url` once. Redirect your signed-in user to `url` or send it by email.
 
-`POST /benefits/portal/sessions` creates a session for one customer and returns its `token` and `url` once.
+```ts title="src/routes/portal.ts"
+const response = await fetch(
+	"http://localhost:3000/api/billing/benefits/portal/sessions",
+	{
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+			expires_in: 604800, // 7 days
+		}),
+	},
+);
 
-| Field         | Description                                                            |
-| ------------- | ---------------------------------------------------------------------- |
-| `customer_id` | The customer the link opens.                                           |
-| `expires_in`  | Lifetime in seconds, from 300 to 31536000. Default: 2592000 (30 days). |
-
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/benefits/portal/sessions \
-  -H "Content-Type: application/json" \
-  -d '{ "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001", "expires_in": 604800 }'
+const { url }: { url: string } = await response.json();
+// Redirect the user to url
 ```
 
-`POST /benefits/portal/sessions/:id/revoke` ends a session before it expires. The session id is the first part of the token, for example `bps_01923f3a-7c2e-7000-8000-000000000010` in `bps_01923f3a-7c2e-7000-8000-000000000010.1796169600.q3Z…`. Revoking a revoked session returns it unchanged.
+| Field         | Description                                                                   |
+| ------------- | ----------------------------------------------------------------------------- |
+| `customer_id` | Customer the portal link opens. Required.                                     |
+| `expires_in`  | Session lifetime in seconds (`300` to `31536000`). Default: `2592000` (30 d). |
 
-## Portal summary
+To invalidate a link early, call `POST /benefits/portal/sessions/:id/revoke`. The session ID is the `bps_...` prefix before the first `.` in the token, and revoking an already-revoked session is a safe no-op.
 
-`GET /benefits/portal/:token` returns the customer and every `GRANTED` benefit.
+## Rendering the portal page
 
-```bash title="Terminal"
-curl http://localhost:3000/api/billing/benefits/portal/bps_01923f3a-7c2e-7000-8000-000000000010.1796169600.q3Zk8mWc1xT2vN5rYd0aHg
-```
+Your app renders `/benefits/:token` using two public endpoints:
+
+### 1. Load the customer's benefits
+
+`GET /benefits/portal/:token` returns the customer and every **`GRANTED`** benefit:
 
 ```json title="Response"
 {
@@ -73,28 +79,30 @@ curl http://localhost:3000/api/billing/benefits/portal/bps_01923f3a-7c2e-7000-80
 }
 ```
 
-| Field          | Content                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `files`        | `FILE_DOWNLOADS` files with `id`, `filename`, `size` and `content_type`.                                                   |
-| `license_keys` | `LICENSE_KEYS` keys with `display_key`, `status` and `expires_at`. The full key never appears.                             |
-| `fulfillment`  | The `provider` and delivery `status` of a `DISCORD`, `GITHUB_REPOSITORY` or `SLACK_CONNECT` benefit, `PENDING` at first.   |
-| `connect`      | For `DISCORD` and `GITHUB_REPOSITORY`: `linked`, and a `connect_url` that opens the account connection until it is linked. |
+| Field          | What it contains                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `files`        | `FILE_DOWNLOADS` items with `id`, `filename`, `size`, and `content_type`.                                          |
+| `license_keys` | `LICENSE_KEYS` items with `display_key`, `status`, and `expires_at` (the full secret key is never exposed).        |
+| `fulfillment`  | `provider` and delivery `status` for `DISCORD`, `GITHUB_REPOSITORY`, or `SLACK_CONNECT` (**`PENDING`** initially). |
+| `connect`      | For `DISCORD` and `GITHUB_REPOSITORY`: `linked` boolean and `connect_url` to start OAuth linking.                  |
 
-## Account connections
+### 2. Generate short-lived file downloads
 
-`connect_url` sets a 10-minute `HttpOnly`, `SameSite=Lax` cookie (`Secure` on https) and redirects to Discord or GitHub. The callback links the account only in the browser that holds the cookie, then clears the cookie. A denied consent screen redirects to the portal with `?error=discord_connect_failed` or `?error=github_connect_failed`. Any other browser, a repeated callback or a link older than 10 minutes receives `400 Invalid OAuth state`.
+`GET /benefits/portal/:token/files/:fileId` returns `{ "url": "..." }`, a signed download link valid for **5 minutes** when the customer owns the benefit for that file. See [Benefit files](/docs/benefits#benefit-files) for uploads.
 
-## File downloads
+## Account connections (Discord & GitHub)
 
-`GET /benefits/portal/:token/files/:fileId` returns `{ "url": "…" }`, a download link that works for 5 minutes. The file must belong to a benefit the customer holds. [Benefit files](/docs/benefits#benefit-files) covers uploads.
+Opening `connect.connect_url` sets a 10-minute `HttpOnly`, `SameSite=Lax` cookie (`Secure` on HTTPS) and redirects to Discord or GitHub. The callback links the account only in the same browser that stores that cookie, then clears it. Denied consent redirects back with `?error=discord_connect_failed` or `?error=github_connect_failed`; expired, replayed, or cross-browser callbacks receive `400 Invalid OAuth state`.
 
-## Errors
+## Security & error codes
 
-| Code                               | Status | Meaning                                       |
-| ---------------------------------- | ------ | --------------------------------------------- |
-| `BENEFIT_PORTAL_NOT_FOUND`         | 404    | The token is invalid or its customer is gone. |
-| `BENEFIT_PORTAL_SESSION_EXPIRED`   | 401    | The session expired or was revoked.           |
-| `BENEFIT_PORTAL_SESSION_NOT_FOUND` | 404    | No session has this ID.                       |
-| `BENEFIT_FILE_FORBIDDEN`           | 403    | The customer holds no benefit with this file. |
-| `BENEFIT_FILE_NOT_FOUND`           | 404    | No file has this ID.                          |
-| `STORAGE_NOT_CONFIGURED`           | 501    | `createSenly` has no `storage` adapter.       |
+- Rotating `SENLY_SECRET` invalidates all active portal links.
+
+| Code                                   | Status | Meaning                                       |
+| -------------------------------------- | ------ | --------------------------------------------- |
+| **`BENEFIT_PORTAL_NOT_FOUND`**         | `404`  | The token is invalid or its customer is gone. |
+| **`BENEFIT_PORTAL_SESSION_EXPIRED`**   | `401`  | The session expired or was revoked.           |
+| **`BENEFIT_PORTAL_SESSION_NOT_FOUND`** | `404`  | No session has this ID.                       |
+| **`BENEFIT_FILE_FORBIDDEN`**           | `403`  | The customer has no benefit with this file.   |
+| **`BENEFIT_FILE_NOT_FOUND`**           | `404`  | No file has this ID.                          |
+| **`STORAGE_NOT_CONFIGURED`**           | `501`  | `createSenly` has no `storage` adapter.       |
