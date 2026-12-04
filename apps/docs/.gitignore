@@ -9,5 +9,5 @@ src/pages.gen.ts
 /public/studio/app/
 /public/studio/reference/
 /public/studio/data/
+/content/docs/api/
 /content/docs/errors/
-/content/docs/lifecycles/

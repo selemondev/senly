@@ -2,16 +2,16 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildLifecycleReference } from "./lifecycle-reference";
+import { buildApiReference } from "./api-reference";
 
 const contentDir = resolve(
 	dirname(fileURLToPath(import.meta.url)),
 	"..",
 	"content",
 );
-const files = buildLifecycleReference();
+const files = await buildApiReference();
 
-await rm(join(contentDir, "docs", "lifecycles"), {
+await rm(join(contentDir, "docs", "api"), {
 	recursive: true,
 	force: true,
 });
@@ -21,6 +21,4 @@ for (const file of files) {
 	await writeFile(target, file.content);
 }
 
-console.log(
-	`Wrote ${files.length} lifecycle reference files to content/docs/lifecycles.`,
-);
+console.log(`Wrote ${files.length} API reference files to content/docs/api.`);
