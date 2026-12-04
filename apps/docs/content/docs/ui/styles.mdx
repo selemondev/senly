@@ -1,0 +1,76 @@
+---
+title: "Import the styles"
+description: "Load the Senly billing stylesheet once at your app root to apply tokens and component styles."
+---
+
+Every billing package ships a single precompiled `styles.css` entry point. Importing it once loads Senly UI design tokens along with all component stylesheets.
+
+## Add the root stylesheet
+
+Import the CSS entry point for your framework in your root client entry or layout file:
+
+<CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```ts title="src/main.tsx"
+import "@senly/react/styles.css";
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```ts title="src/main.ts"
+import "@senly/vue/styles.css";
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```ts title="src/routes/+layout.ts"
+import "@senly/svelte/styles.css";
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+In Nuxt, you can register the stylesheet globally in `nuxt.config.ts`:
+
+```ts title="nuxt.config.ts"
+export default defineNuxtConfig({
+	css: ["@senly/vue/styles.css"],
+});
+```
+
+## What the stylesheet includes
+
+Each package's `styles.css` imports two layers:
+
+1. Senly UI design tokens (**`--senly-*`** CSS custom properties and light/dark palettes, plus the `@fontsource-variable/inter` font face).
+2. Component base rules for `Checkout`, `PricingTable`, `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `PrepaidCredits`, and all usage components.
+
+## Zero-specificity overrides
+
+Senly UI and billing component stylesheets wrap base selectors in `:where(...)`. Any utility class or custom class you pass through `className` (React) or `class` (Vue and Svelte) overrides base styles directly without `!important`.
+
+## Order with your app CSS
+
+Import the package stylesheet before your own theme or override CSS file so custom **`--senly-*`** declarations win in the cascade:
+
+```css title="src/app.css"
+@import "@senly/react/styles.css";
+
+[data-senly-theme="light"] {
+	--senly-color-brand: #1d4ed8;
+	--senly-color-primary: #1d4ed8;
+}
+```
+
+## Next steps
+
+- [Theming](/docs/ui/theming): Override colors, radii, fonts, and dark mode variables.
+- [Server rendering](/docs/ui/server-rendering): Handle CSS imports safely in SSR bundlers.

@@ -1,0 +1,104 @@
+---
+title: "Installation"
+description: "Install Senly billing UI packages for React, Vue, or Svelte and any optional wallet peer dependencies."
+---
+
+Senly publishes identical billing components for React, Vue, and Svelte. All three packages share the same CSS stylesheets and state machines while matching each framework's native props and event model.
+
+## Install a framework package
+
+Install the package that matches your frontend framework:
+
+<CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/react
+```
+
+```bash tab="pnpm"
+pnpm add @senly/react
+```
+
+```bash tab="yarn"
+yarn add @senly/react
+```
+
+```bash tab="bun"
+bun add @senly/react
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/vue
+```
+
+```bash tab="pnpm"
+pnpm add @senly/vue
+```
+
+```bash tab="yarn"
+yarn add @senly/vue
+```
+
+```bash tab="bun"
+bun add @senly/vue
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/svelte
+```
+
+```bash tab="pnpm"
+pnpm add @senly/svelte
+```
+
+```bash tab="yarn"
+yarn add @senly/svelte
+```
+
+```bash tab="bun"
+bun add @senly/svelte
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## Minimum framework versions
+
+Verify your app satisfies the required peer version before installing:
+
+| Package         | Peer requirement   | Underlying primitives |
+| --------------- | ------------------ | --------------------- |
+| `@senly/react`  | `react >= 18.2.0`  | `@base-ui/react`      |
+| `@senly/vue`    | `vue >= 3.5.0`     | `reka-ui`             |
+| `@senly/svelte` | `svelte >= 5.57.0` | `bits-ui`             |
+
+Senly UI primitives ship as a direct dependency of each billing package, so you do not need to install a separate UI package unless you import primitives directly.
+
+## Optional wallet peer dependencies
+
+Wallet adapters live in separate subpath exports (`/wallets/evm`, `/wallets/solana`, `/wallets/tron`, and `/wallets/walletconnect`) so applications that do not accept browser wallet transfers pay zero bundle cost. Install peer packages only for the wallet flows you enable in `Checkout`:
+
+| Wallet entry            | Required peer packages                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallets/evm`           | `viem`                                                                                                                                      |
+| `wallets/walletconnect` | `@walletconnect/universal-provider`                                                                                                         |
+| `wallets/solana`        | `@solana/kit`, `@solana-program/token`, `@wallet-standard/app`, `@solana/wallet-standard-features`, `@solana-mobile/wallet-standard-mobile` |
+| `wallets/tron`          | None                                                                                                                                        |
+
+## Next steps
+
+- [Import the styles](/docs/ui/styles): Load the component CSS and design tokens once at your app root.
+- [Server rendering](/docs/ui/server-rendering): Configure Vite, Next.js, Nuxt, or SvelteKit for SSR.
+- [Theming](/docs/ui/theming): Customize colors, typography, and dark mode with **`--senly-*`** variables.

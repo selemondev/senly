@@ -1,73 +1,87 @@
 ---
 title: Invoices
-description: One-call invoices, sequential invoice numbers, invoice PDFs, payment receipts, seller details, till payments, paybill instructions and part payments.
+description: Create, finalize, and email numbered invoices with PDF rendering, partial payments, and custom tax hooks.
 ---
 
-Each finalized invoice takes the next number in one sequence, such as `INV-000001`, and downloads as a PDF invoice and, once paid, a PDF receipt.
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
 
-## One-call invoices
+<DocsHero
+	eyebrow="Invoicing & refunds"
+	headline="Generate numbered invoices, downloadable PDFs, and public payment receipts"
+	summary="Subscriptions create and finalize invoices automatically on every renewal. For B2B or custom quotes, create, finalize, and email a manual invoice in one atomic API call."
+	pills={[
+		"Sequential numbering",
+		"PDF invoices & receipts",
+		"Partial payments",
+		"Custom tax plugins",
+	]}
+/>
 
-`POST /invoices` with `lines`, `finalize: true` and `send: true` creates, finalizes and emails an invoice in one request. This one bills the KES 1,500 Pro plan price with the 10% discount whose code is `SAVE10`:
+## What is an invoice?
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/invoices \
-  -H "Idempotency-Key: invoice-amina-2026-11" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-    "currency": "KES",
-    "collection_method": "SEND_INVOICE",
-    "days_until_due": 7,
-    "lines": [
-      {
-        "price_id": "price_01923f3a-7c2e-7000-8000-000000000020",
-        "discount_id": "di_01923f3a-7c2e-7000-8000-000000000050"
-      }
-    ],
-    "finalize": true,
-    "send": true
-  }'
+An **Invoice** (`in_...`) is the accounting record of what a customer owes or has paid. It stores line items, discounts, taxes, a sequential invoice number (such as `INV-000001`), and downloadable PDF invoices and payment receipts.
+
+### Automatic vs. manual invoices
+
+<FeatureGrid>
+	<FeatureTile
+		icon="refresh"
+		title="Automatic subscription invoices"
+		description="Created and finalized automatically at every subscription billing cycle, plan upgrade, or usage threshold."
+		href="/docs/subscriptions"
+	/>
+	<FeatureTile
+		icon="book"
+		title="Manual (one-call) invoices"
+		description="Use for B2B billing, net-7 or net-30 terms, or custom quotes where you email a payment link directly to a customer."
+	/>
+</FeatureGrid>
+
+## Get started: create, finalize, and send a manual invoice
+
+Pass `lines`, `finalize: true`, and `send: true` to `POST /invoices` with an `Idempotency-Key` to create, number, and email an invoice in one atomic transaction:
+
+```ts title="src/routes/invoices.ts"
+import type { InvoiceResponse } from "@senly/core/schemas";
+// ---cut---
+const response = await fetch("http://localhost:3000/api/billing/invoices", {
+	method: "POST",
+	headers: {
+		"content-type": "application/json",
+		"Idempotency-Key": "invoice-amina-2026-11",
+	},
+	body: JSON.stringify({
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		currency: "KES",
+		collection_method: "SEND_INVOICE",
+		days_until_due: 7,
+		lines: [
+			{
+				price_id: "price_01923f3a-7c2e-7000-8000-000000000020",
+				discount_id: "di_01923f3a-7c2e-7000-8000-000000000050",
+			},
+		],
+		finalize: true,
+		send: true,
+	}),
+});
+
+const invoice: InvoiceResponse = await response.json();
 ```
 
-The response is the `OPEN` invoice with its number, one `Pro plan` line and a total of `135000` (KES 1,350).
+### Understanding each part of the request
 
-- Each line takes `price_id`, or `unit_amount` with `description`, plus an optional `quantity` (default `1`), `discount_id` and `metadata`.
-- `discount_id` applies the discount to that line, as `POST /invoice_line_items` does. A fixed-amount discount with no amount in the invoice currency returns 400 `CURRENCY_MISMATCH`.
-- A price line takes the price's unit amount in the invoice currency and, without a `description`, the product name. A tiered, volume, package or metered price returns 400 `PRICE_NOT_QUOTABLE`.
-- Lines take the invoice currency. A line `currency` other than the invoice currency, or a price with no amount in it, returns 400 `CURRENCY_MISMATCH`.
-- `send: true` needs `finalize: true`, an email adapter and `baseURL`. After the invoice commits, it queues the invoice email with a payment link, as `POST /invoices/:id/send` does, and sends `invoice.sent` once the email is queued. Both routes send `invoice.sent`.
-- An email that cannot be queued returns 503 `SERVICE_UNAVAILABLE` and leaves the invoice created and finalized, with no `invoice.sent`. A retry with the same `Idempotency-Key` returns the same invoice and queues the email once.
-- `finalize: true` on a `CHARGE_AUTOMATICALLY` invoice queues the automatic charge, as `POST /invoices/:id/finalize` does.
+- **`lines`**: Each line accepts either `price_id`, or `unit_amount` with `description`, plus optional `quantity` (default `1`), `discount_id`, and `metadata`. Lines must match the invoice currency (`400` **`CURRENCY_MISMATCH`**); tiered, volume, package, or metered prices cannot be quoted directly (`400` **`PRICE_NOT_QUOTABLE`**).
+- **`finalize: true`**: Moves the invoice from **`DRAFT`** to **`OPEN`** and assigns its sequential number in the same transaction. On **`CHARGE_AUTOMATICALLY`** invoices, it starts the automatic charge immediately.
+- **`send: true`**: Requires `finalize: true`, an email adapter, and `baseURL`. Sends the invoice email with a payment link and emits `invoice.sent`. If the email fails and the call returns `503` **`SERVICE_UNAVAILABLE`**, the finalized invoice stays committed and retrying with the same `Idempotency-Key` sends the email once.
+- **`Idempotency-Key`**: Required when sending `lines` or `finalize`. Retrying with the same key returns the original invoice; reusing it with a different body returns `422` **`IDEMPOTENCY_KEY_REUSE`**.
 
-A request with `lines` or `finalize` needs an `Idempotency-Key`. The invoice, its lines and the finalize run in one transaction.
+## Download invoice PDFs & public receipts
 
-- A refusal at any step, such as a line in another currency or a failed finalize, creates no invoice, line or event.
-- A retry with the same key and body returns the first invoice and creates nothing. The same key with another body returns 422 `IDEMPOTENCY_KEY_REUSE`.
-- `invoice.created`, one `invoice_item.created` per line and `invoice.finalized` are each sent once, after the transaction commits. `invoice.sent` is sent once, after the email is queued.
+### Download a finalized invoice PDF
 
-## Invoice numbers
-
-An invoice gets its number when it is finalized, in the same step that moves it from `DRAFT` to `OPEN`.
-
-- A draft has no number: its `number` field is `null`, and Studio shows `Draft` in its place.
-- A voided draft uses no number.
-- A number already held by an older invoice is skipped.
-
-The digits run to six places and grow past `999999`. A draft created before sequential numbers keeps its old number, such as `INV-4A7C2E91`, until it is finalized; finalizing replaces it with the next sequential number.
-
-[Invoice statuses](/docs/lifecycles/invoice) lists each status and the moves allowed from it.
-
-## Number prefix
-
-`invoices: { numberPrefix: "ACME-" }` in `createSenly` sets the text before the digits. The default is `INV-`.
-
-- The prefix takes 1 to 12 uppercase letters, digits or hyphens, and starts with a letter or digit.
-- An invalid prefix fails startup with an error that names it.
-- Each prefix keeps its own sequence: after a switch from `INV-` to `ACME-`, the next invoice is `ACME-000001`.
-
-## Invoice PDFs
-
-`GET /invoices/:id/pdf` returns a finalized invoice as a PDF named after its number, such as `INV-000001.pdf`.
+Finalized invoices render on demand as `INV-000001.pdf` via `billing.invoices.pdf()` (`GET /invoices/:id/pdf`):
 
 ```ts title="src/invoice-pdf.ts"
 const pdf: Response = await billing.invoices.pdf({
@@ -75,45 +89,32 @@ const pdf: Response = await billing.invoices.pdf({
 });
 ```
 
-The PDF shows:
+Each PDF includes your seller details, invoice number, status, dates, customer bill-to block, line items (credits shown as negative), subtotal, discount, tax, customer balance applied, amount due, payment receipt references, and memo. Responses return `Content-Type: application/pdf` and `Cache-Control: private, no-store`.
 
-- the seller details from `invoices.seller`
-- the invoice number, status, date of issue, due date and date paid
-- the bill-to block with the customer's name, email and phone number
-- each line with its description, quantity, unit price, amount and period; credit lines print as negative amounts
-- the subtotal, discount, tax, total, customer balance applied, amount paid and amount due
-- a payments table with the M-PESA receipt number of each payment
-- the invoice description as the memo
+| Code                        | Status | Meaning                                       |
+| --------------------------- | ------ | --------------------------------------------- |
+| **`INVOICE_NOT_FOUND`**     | `404`  | No invoice has this ID.                       |
+| **`INVOICE_NOT_FINALIZED`** | `409`  | The invoice is a draft and has no number yet. |
 
-Amounts are in KES and dates in Africa/Nairobi time. The response carries `Content-Type: application/pdf`, `Content-Disposition: inline; filename="INV-000001.pdf"` and `Cache-Control: private, no-store`.
+### Public payment receipts
 
-| Code                    | Status | Meaning                                   |
-| ----------------------- | ------ | ----------------------------------------- |
-| `INVOICE_NOT_FOUND`     | 404    | No invoice has this ID.                   |
-| `INVOICE_NOT_FINALIZED` | 409    | The invoice is a draft and has no number. |
-
-## Receipts
-
-`GET /pay/:token/receipt.pdf` returns the receipt of a paid invoice as a PDF named `INV-000001-receipt.pdf`.
+Once an invoice is paid, buyers can download `INV-000001-receipt.pdf` from the public payment-link receipt endpoint (linked automatically in the payment-received email):
 
 ```bash title="Terminal"
 curl -o INV-000001-receipt.pdf http://localhost:3000/api/billing/pay/<token>/receipt.pdf
 ```
 
-- The route is public and finds the invoice by its payment link token.
-- The buyer block shows only the customer's name and a masked phone number, such as `07••••5678`.
-- The payments table lists each M-PESA receipt number.
-- The payment received email, sent once when an invoice is paid, links to the receipt.
+The public receipt masks sensitive contact details (such as phone numbers) and lists payment receipt references.
 
-| Code                       | Status | Meaning                                                                                                   |
-| -------------------------- | ------ | --------------------------------------------------------------------------------------------------------- |
-| `PAYMENT_LINK_NOT_FOUND`   | 404    | No invoice matches the token.                                                                             |
-| `RECEIPT_NOT_AVAILABLE`    | 409    | The invoice is open or uncollectible and not paid yet. `GET /pay/:token/attempt` reports when it is paid. |
-| `PAYMENT_LINK_UNAVAILABLE` | 410    | The invoice is void or a draft. `context.reason` names which one.                                         |
+| Code                           | Status | Meaning                                                                                                               |
+| ------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| **`PAYMENT_LINK_NOT_FOUND`**   | `404`  | No invoice matches the token.                                                                                         |
+| **`RECEIPT_NOT_AVAILABLE`**    | `409`  | The invoice is **`OPEN`** or **`UNCOLLECTIBLE`** and not paid yet. `GET /pay/:token/attempt` reports when it is paid. |
+| **`PAYMENT_LINK_UNAVAILABLE`** | `410`  | The invoice is **`VOID`** or **`DRAFT`** (`context.reason` names which).                                              |
 
-## Seller details
+## Configure seller details & sequential numbering
 
-`invoices.seller` sets the business details at the top of every invoice PDF and receipt. The default is `{ name: appName }`.
+Set your business details and custom invoice number prefix in `createSenly()`:
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senly/core";
@@ -123,6 +124,7 @@ export const billing = createSenly({
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	invoices: {
+		numberPrefix: "ACME-",
 		seller: {
 			name: "Acme Ltd",
 			address: ["Kimathi Street", "Nairobi"],
@@ -134,127 +136,30 @@ export const billing = createSenly({
 });
 ```
 
-| Field     | Type       | Shown as                     |
-| --------- | ---------- | ---------------------------- |
-| `name`    | `string`   | The business name. Required. |
-| `address` | `string[]` | One line per entry.          |
-| `taxPin`  | `string`   | The KRA PIN.                 |
-| `email`   | `string`   | The billing email.           |
-| `phone`   | `string`   | The billing phone number.    |
+- **Sequential numbers:** Assigned when an invoice moves from **`DRAFT`** to **`OPEN`**. While draft, `number` is `null`; voided drafts consume no number, and existing numbers are skipped. Digits run to 6 places (`INV-000001`) and expand past `999999`.
+- **Number prefix:** Default `INV-`. Accepts 1 to 12 uppercase letters, digits, or hyphens starting with a letter or digit; each prefix keeps its own sequence (`ACME-000001`).
+- **Seller details:** Default `{ name: appName }`. Supports `name` (required), `address` (`string[]`), `taxPin`, `email`, and `phone`.
 
-## Till payments
+## Accept partial payments
 
-`DARAJA_TRANSACTION_TYPE=till` with `DARAJA_TILL_NUMBER` in the environment sends M-PESA payment prompts to a Buy Goods till. Unset, prompts go to the paybill.
+By default, **`OPEN`** invoices accept partial payments smaller than `amount_due`. Each payment lowers `amount_due`, raises `amount_paid`, allocates proportional VAT, and emits `invoice.payment_succeeded` (`partial: true`) until the final payment emits `invoice.paid`.
 
-```bash title=".env"
-DARAJA_TRANSACTION_TYPE=till
-DARAJA_TILL_NUMBER=123456
-```
+- Pass an optional `amount` in minor units to `POST /invoices/:id/pay` or `POST /pay/:token`. Amounts above `amount_due`, below the minimum, or invalid for the payment provider return `422` **`INVOICE_PAYMENT_AMOUNT_INVALID`**.
+- Reminder emails for partially paid invoices show both the amount already paid and the remaining balance.
+- **Disabling or tuning part payments:** Set `invoices: { partialPayments: "disallowed", minimumPartialPayment: 100 }` in `createSenly()`. Individual draft invoices can override this with `partial_payments: "allowed" | "disallowed" | null`.
 
-| `DARAJA_TRANSACTION_TYPE` | Prompt type | Paid to                      |
-| ------------------------- | ----------- | ---------------------------- |
-| `paybill` (default)       | Paybill     | `DARAJA_BUSINESS_SHORT_CODE` |
-| `till`                    | Buy Goods   | `DARAJA_TILL_NUMBER`         |
+## Configure line tax & custom tax plugins
 
-- `DARAJA_TILL_NUMBER` takes the 5 to 10 digit till number. Any other value leaves M-PESA inactive with the code `DARAJA_TILL_NUMBER_INVALID`.
-- `DARAJA_BUSINESS_SHORT_CODE` and `DARAJA_PASS_KEY` hold the Buy Goods store number and its passkey.
-- Refunds and payment status queries still use `DARAJA_BUSINESS_SHORT_CODE` as a paybill short code.
+A product's `tax` field sets a whole-percent VAT rate (`0` to `100`). A price's `tax_behavior` (immutable after creation) controls whether the advertised amount includes tax:
 
-## Paybill instructions
+- **`exclusive` _(default)_:** Tax is added on top of the line amount (summed per rate, rounded half-up to a whole minor unit, and split back across lines).
+- **`inclusive`:** The price already includes tax (`net = round(gross / (1 + rate))`, `tax = gross - net`).
 
-`POST /payment_intents/:id/confirm` without a phone number sends no M-PESA prompt. The payer pays from their own phone instead, with the paybill number and a reference that Senly returns.
+To replace both rules with custom logic, provide a synchronous `calculateLineTax` hook in a [plugin](/docs/plugins) (only one plugin may provide it):
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/payment_intents/pi_123/confirm \
-  -H "Idempotency-Key: confirm-pi_123" \
-  -H "Content-Type: application/json" \
-  -d '{"payment_method": {"type": "mobile_money", "network": "mpesa"}}'
-```
-
-The intent moves to `PROCESSING`, and its `next_action` holds the instructions:
-
-```json title="next_action"
-{
-	"type": "pay_with_reference",
-	"network": "mpesa",
-	"account": "600000",
-	"reference": "K7Q4M2XD",
-	"amount": 10000,
-	"currency": "KES",
-	"expires_at": 1795867200
-}
-```
-
-- `account` is the paybill number in `DARAJA_BUSINESS_SHORT_CODE`. The payer enters `reference` as the account number.
-- `amount` is in minor units: `10000` is KES 100.
-- A paybill payment with the reference and the exact amount settles the intent once, after Daraja confirms it. A repeated confirmation changes nothing.
-- A payment with the reference and a different amount settles nothing. Its receipt moves to `NEEDS_REVIEW` with `review_reason: "amount_mismatch"`, and Senly sends `payment_receipt.needs_review`.
-- `expires_at` is 15 minutes after the confirmation. A payment with the reference still settles the intent for 60 minutes after that, 75 minutes in total. The reference ignores letter case and spaces.
-- A request with `phone` in `payment_method` sends an M-PESA prompt. A request with no `payment_method` sends a prompt when it has `phone_number` or a phone number stored on the intent. A request with `payment_method` and no `phone` always gets a reference, even when a phone number is stored on the intent.
-
-### Checkout, pay links and invoice pay
-
-Checkout, `POST /pay/:token` and `POST /invoices/:id/pay` offer the same paybill instructions.
-
-- Checkout shows a **Phone prompt** and **Paybill** choice for M-PESA. Paybill shows the paybill number, the account number and the amount, each with a copy button, and a countdown to `expires_at`.
-- `POST /checkout/sessions/public/:token/pay` and `POST /pay/:token` with `{"payment_method": {"type": "mobile_money", "network": "mpesa"}}` return the instructions in `payment_attempt.pay_with_reference`. `GET .../attempt` returns them while the attempt waits.
-- `payment_options` marks each mobile money network with `pay_with_reference: true` when it takes paybill payments.
-- `POST /invoices/:id/pay` with a saved payment method that holds no phone number gives the invoice's payment intent a `pay_with_reference` `next_action`.
-- A C2B confirmation or a Pull sweep that finds the payment completes the checkout session once.
-- A payment that arrives after `watch_until` pays nothing. Its receipt stays `UNMATCHED`.
-- Subscription checkouts still need a phone number.
-
-## Part payments
-
-An open invoice accepts payments smaller than its `amount_due`. Each payment lowers `amount_due`, raises `amount_paid` and leaves the invoice `OPEN` until the last shilling is paid.
-
-- `POST /invoices/:id/pay` and the pay link route `POST /pay/:token` take an optional `amount` in minor units, in whole shillings. Without it, the prompt asks for the full `amount_due`, which must be a multiple of `100` (see [Whole-shilling amounts](#whole-shilling-amounts)).
-- An amount above `amount_due`, below the minimum or not in whole shillings returns 422 `INVOICE_PAYMENT_AMOUNT_INVALID`, with `reason`, `amount_due` and `minimum` in `error.context`.
-- Each applied payment sends `invoice.payment_succeeded` with the amount and `partial: true` while money is still due. The last one also sends `invoice.paid`.
-- The VAT in each payment and each customer balance application follows the share of the invoice already paid, so the parts add up to the invoice's tax.
-- Reminder emails for a partly paid invoice show the amount remaining and the amount paid so far.
-
-## Whole-shilling amounts
-
-M-PESA charges whole shillings. Every request that starts an M-PESA prompt refuses an amount that is not a multiple of `100` minor units with `400 INVALID_AMOUNT`, `param: "amount"` and the amount in `error.context`. The refusal comes before any payment intent, M-PESA request or ledger posting. Nothing is rounded up to the next shilling.
-
-- `POST /payment_intents` and `PUT /payment_intents/:id` refuse a request `amount` such as `1`, `99` or `150`; `100` charges KES 1.
-- `POST /payment_intents/:id/confirm` refuses an intent that holds such an amount.
-- `POST /invoices/:id/pay` and `POST /pay/:token` refuse an `amount_due` that is not a multiple of `100`, with or without an `amount` in the request. An invoice with VAT whose total is `3477` (KES 34.77) stays unpayable through these routes.
-- A part payment that leaves a remainder that is not a multiple of `100` returns `400 INVALID_AMOUNT`, with `amount`, `amount_due` and `remainder` in `error.context`. Paying `3400` on a `3477` invoice leaves `77` and is refused; paying `3000` on `10000` leaves `7000` and sends a prompt for KES 30.
-- `POST /checkout/sessions/public/{token}/pay` refuses a `PAYMENT` session whose `amount_total` is not a multiple of `100`.
-- An automatic charge of an invoice that is not a multiple of `100`, such as an invoice created through the API, records `invoice.payment_failed` with the code `invalid_amount`, sends no prompt and creates no payment intent. The code belongs to the stop class in [Dunning](/docs/dunning), so the failure is not retried.
-
-Requests that set an amount refuse it with the same `400 INVALID_AMOUNT` when no payment provider for its currency can charge it, so the merchant sees the mistake before a buyer tries to pay:
-
-- `POST /prices` and `PUT /prices/:id` refuse a `ONE_TIME` price whose `unit_amount` or `currency_options.<currency>.unit_amount` is not a multiple of `100`, such as `150050` (KES 1,500.50). `error.context.param` names the field. `RECURRING` and `METERED` prices are not checked, because subscription invoices collected automatically round down to the whole shilling, as described below.
-- `POST /checkout/sessions` refuses a `PAYMENT` session whose `amount_total` is not a multiple of `100`, with `param: "line_items"`. No session is created.
-- `POST /invoices/:id/finalize` and `POST /invoices` with `finalize: true` refuse a `SEND_INVOICE` invoice whose `amount_due` is not a multiple of `100`, with `param: "amount_due"`. The finalize route leaves the invoice a draft; `POST /invoices` creates nothing. A `CHARGE_AUTOMATICALLY` invoice is rounded instead, as described below.
-
-The step comes from the providers that charge the currency. M-PESA charges KES in whole shillings, so KES takes multiples of `100`. When a second provider charges KES in smaller units, the smaller step applies. USD is not charged by M-PESA, so `150050` (USD 1,500.50) is accepted.
-
-Invoices that a subscription creates for automatic collection round down to the whole shilling instead. The first invoice, renewals and plan-change prorations get a line named `Rounding` that carries the part shilling as a negative amount, for example `-33` on an amount of `29333`. The invoice total and the payment intent then equal the amount M-PESA is asked for, `29300`, and the prompt shows KES 293. A proration that rounds to `0` is finalized as `PAID` with no payment intent and no prompt. Invoices of subscriptions collected by `SEND_INVOICE` keep their computed total.
-
-An `amount` above `amount_due` returns 422 `INVOICE_PAYMENT_AMOUNT_INVALID`.
-
-## Part payment settings
-
-`invoices: { partialPayments: "disallowed" }` in `createSenly` makes every invoice take only full payments. `minimumPartialPayment` sets the smallest part in minor units; the default is `100`, one shilling. A remainder smaller than the minimum is accepted as the last payment when it is a multiple of `100`.
-
-An invoice's own `partial_payments` field, `allowed` or `disallowed`, wins over the instance setting. `POST /invoices` and `POST /invoices/:id` set it on a draft; `null` returns the draft to the instance setting.
-
-## Line tax
-
-A product's `tax` is a whole percent from 0 to 100, set when the product is created. Tax is charged on top of the line amount and rounded once per rate: the lines at one rate are summed, taxed at that rate, rounded half up to a whole minor unit and split back across those lines. Checkout sessions and agent quotes use the same rule, so 3 × KES 9.99 at 16% carries KES 4.80 of tax everywhere.
-
-A price's `tax_behavior` says whether its amount includes VAT. It is set when the price is created and never changes.
-
-- `exclusive`, the default, charges the tax on top of the line amount, as above.
-- `inclusive` treats the line amount after discounts as the gross the customer pays. The net is the gross divided by one plus the rate, rounded half up to a whole minor unit, and the tax is the gross minus the net. A KES 1,500 price at 16% gives KES 1,293.10 net, KES 206.90 VAT and KES 1,500.00 total on invoices, checkout sessions, payment links and agent quotes. Prorated, discounted and metered lines split the same way, so no line costs more than its share of the advertised price.
-
-A plugin with `calculateLineTax` replaces both rules. It receives the line `amount`, `taxRate`, `taxBehavior`, `productId`, `priceId`, `customerId` and `currency`, and returns the net `amount` and `taxAmount`. For an `inclusive` price, `amount` is the gross the customer pays.
-
-```ts
+```ts title="src/plugins/vat.ts"
+import { defineSenlyPlugin } from "@senly/core";
+// ---cut---
 const vatInclusive = defineSenlyPlugin({
 	id: "vat-inclusive",
 	calculateLineTax: ({ amount, taxRate }) => {
@@ -264,9 +169,55 @@ const vatInclusive = defineSenlyPlugin({
 });
 ```
 
-- The function is synchronous and makes no network or database calls.
-- Credit and proration lines pass a negative `amount`. Both returned values are integers with the sign of the input `amount`, each at most `amount` in size; any other result fails the request with `INVALID_LINE_TAX`.
-- The returned `amount` becomes the line's net amount and `taxAmount` its tax, on checkout lines, invoice items and subscription invoices. The line's unit amount stays the price's unit amount.
-- Proration lines come one per product.
-- With a plugin, changing only `price_id` on a usage, tiered or volume invoice item returns 409 `INVOICE_ITEM_AMOUNT_REQUIRED`; the request also sends `quantity` and `unit_amount`.
-- Only one plugin may provide `calculateLineTax`; two fail startup with an error that names both.
+- `calculateLineTax` must be synchronous with no I/O. Credit and proration lines pass negative `amount`, and returned integers must match its sign (**`INVALID_LINE_TAX`** otherwise).
+- With a tax plugin enabled, changing only `price_id` on a usage, tiered, or volume invoice item requires `quantity` and `unit_amount` (`409` **`INVOICE_ITEM_AMOUNT_REQUIRED`**).
+
+## Pay-with-reference instructions
+
+For payment methods that support manual reference transfers, confirming a payment intent without push-prompt details returns transfer instructions in `next_action` instead of opening a prompt:
+
+```json title="next_action"
+{
+	"type": "pay_with_reference",
+	"network": "mobile_money",
+	"account": "600000",
+	"reference": "K7Q4M2XD",
+	"amount": 10000,
+	"currency": "KES",
+	"expires_at": 1795867200
+}
+```
+
+- `account` is your configured receiving account, and the buyer enters `reference` (case- and space-insensitive) as the transfer reference.
+- `expires_at` is 15 minutes after confirmation, with a 60-minute grace window (75 minutes total). An exact-amount payment settles once, a mismatched amount emits `payment_receipt.needs_review`, and a late payment stays unmatched until resolved with [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
+- Checkout, `POST /pay/:token`, and `POST /invoices/:id/pay` all expose transfer instructions in `payment_attempt.pay_with_reference`. See [Payment Providers](/docs/providers) for setup.
+
+## Whole-unit amounts
+
+<Callout type="info">
+	This rule applies only to currencies whose active payment provider charges
+	whole units (such as `KES`). Currencies like `USD` accept fractional cents
+	(for example, `150050` for USD 1,500.50).
+</Callout>
+
+When a currency's active payment provider only accepts whole units (multiples of `100` minor units), non-multiples are refused upfront with `400` **`INVALID_AMOUNT`** before any payment intent or charge is created:
+
+- **Rejected at creation or finalization:** `ONE_TIME` prices (`POST /prices`), `PAYMENT` checkout sessions (`param: "line_items"`), and **`SEND_INVOICE`** invoices (`param: "amount_due"`).
+- **Rejected at payment:** `POST /payment_intents`, `POST /invoices/:id/pay`, `POST /pay/:token`, and part payments that leave a non-whole-unit remainder.
+- **Automatic subscription invoices round down instead:** First invoices, renewals, and plan-change prorations collected via **`CHARGE_AUTOMATICALLY`** add a negative `Rounding` line (for example, `-33` on `29333` charges `29300`). Prorations that round to `0` finalize as **`PAID`** with no prompt.
+- If an automatic charge encounters an unrounded API-created invoice, it records `invoice.payment_failed` with code **`invalid_amount`** (stop class in [Failed Payments & Dunning](/docs/dunning), not retried).
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Credit Notes"
+		description="Adjust finalized invoices with automatic VAT and sequential numbering."
+		href="/docs/credit-notes"
+	/>
+	<Card
+		title="Refunds"
+		description="Issue full or partial refunds with idempotency."
+		href="/docs/refunds"
+	/>
+</Cards>

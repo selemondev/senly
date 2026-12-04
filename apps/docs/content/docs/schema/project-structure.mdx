@@ -1,0 +1,76 @@
+---
+title: "Project structure"
+description: "Organize table definitions, plugins, compiled schemas, and migration scripts in your codebase."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Keep schema authoring (`@senly/schema`) separate from compilation and SQL generation (`@senly/schema/engine`).
+
+## Recommended layout
+
+```yaml
+src/
+  db/
+    tables/
+      customers.ts      # defineTable + InferSelect / InferInsert
+      invoices.ts
+    plugins/
+      audit.ts          # definePlugin
+    schema.ts           # buildSchema({ tables, plugins })
+scripts/
+  migrate.ts            # introspect + diffSchema + apply
+  generate-sql.ts       # generateSQL + generateTriggers
+```
+
+### Keep authoring files free of engine imports
+
+Files in `src/db/tables/` and `src/db/plugins/` only import from `@senly/schema`. Any module that needs row types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`) can import from those files without pulling the SQL compiler or migration planner into application bundles.
+
+### Compile once in a central module
+
+Call `buildSchema` once in `src/db/schema.ts` and export the resulting `SchemaIR`:
+
+```ts title="src/db/schema.ts"
+// @filename: src/db/tables/customers.ts
+import { column, defineTable } from "@senly/schema";
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+});
+// @filename: src/db/plugins/audit.ts
+import { column, definePlugin } from "@senly/schema";
+export const auditPlugin = definePlugin({
+	name: "audit",
+	tables: (schema) => ({
+		auditLogs: schema.table("audit_logs", {
+			id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		}),
+	}),
+});
+// @filename: src/db/schema.ts
+// ---cut---
+import { buildSchema } from "@senly/schema/engine";
+
+import { auditPlugin } from "./plugins/audit";
+import { customers } from "./tables/customers";
+
+export const schema = buildSchema({
+	tables: { customers },
+	plugins: [auditPlugin],
+});
+```
+
+`buildSchema` validates, clones, freezes, and registers the compiled `SchemaIR` in a weak trust cache. Passing that exact object to `generateSQL`, `generateTriggers`, or `diffSchema` skips redundant validation passes.
+
+<Callout type="warn">
+	Do not call `buildSchema` inside HTTP request handlers or per-query functions.
+	Compile once at startup or in build and migration scripts.
+</Callout>
+
+## Naming keys vs. physical table names
+
+The object passed to `tables` maps a TypeScript **schema key** (`customers` or `ledgerEntries`) to a table whose **physical SQL name** is passed to `defineTable("ledger_entries", ...)`:
+
+- Foreign key resolvers and `SchemaContextOf` use the **schema key** (`schema.ledgerEntries!.id!`).
+- Generated SQL, `introspect`, `senly_tables`, and `InferPhysicalSelect` use the **physical SQL name** (`ledger_entries`).
+- Plugin `extendTable("ledger_entries", ...)` targets the **physical SQL name**.

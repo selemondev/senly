@@ -1,13 +1,19 @@
 ---
-title: Products, prices and customers
-description: Create the products, prices and customers a checkout needs, from server code, over HTTP or in Studio, and find their ids.
+title: Products & Prices
+description: Create the products, prices, and customers every checkout and subscription requires.
 ---
 
-A checkout takes a customer id and one or more price ids. A price belongs to a product, so you create a product first, then its prices, then a customer for each buyer. Every amount is an integer in the currency's minor unit: `150000` with `KES` is KES 1,500.00.
+Before charging a buyer, create three records in Senly:
 
-## From server code
+1. A **Product** (`prod_...`): what you sell (for example, `"Pro plan"`).
+2. A **Price** (`price_...`): how much and how often you charge (for example, `1,500.00 KES / month`).
+3. A **Customer** (`cus_...`): who is paying you.
 
-Import `billing` from the file `init` wrote. Each call returns the object it created, and its `id` is what the next call and the checkout take.
+Every amount is an integer in the currency's [minor unit](/docs/concepts#3-money-and-currencies): `150000` with `KES` is KES 1,500.00, and `1500` with `USD` is $15.00.
+
+## Quick start: create all three from server code
+
+Import `billing` from the file [`init`](/docs/cli#init) created. Each call returns an object whose `id` you pass to the next step:
 
 ```ts title="scripts/catalog.ts"
 import { billing } from "../src/billing";
@@ -36,66 +42,61 @@ const customer = await billing.customers.create({
 console.log(product.id, monthly.id, customer.id);
 ```
 
-The ids look like `prod_01923f3a-…`, `price_01923f3a-…` and `cus_01923f3a-…`. Store the price ids your app sells in your own config, and store each customer id next to your user, or find the customer later by `external_id`.
+- Store your `price_...` IDs in your app config, or look them up in [Studio](/docs/studio).
+- Save each customer's `cus_...` ID on your user record, or pass your user ID as `external_id` for direct lookup.
+- **Prices are immutable:** a price's amount and currency never change after creation. To change a price, create a new one and archive the old one.
 
-## Over HTTP
+## Over HTTP or in Studio
 
-With the handler mounted at `/api/billing`, the same three objects come from `POST /products`, `POST /prices` and `POST /customers`:
+With Senly mounted at `/api/billing`, you can create the same objects via `POST /products`, `POST /prices`, and `POST /customers`:
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/products \
-  -H "content-type: application/json" \
-  -d '{ "name": "Pro plan" }'
+ -H "content-type: application/json" \
+ -d '{ "name": "Pro plan" }'
 ```
 
-Pass the `id` from each response to the next request, as in the server code above.
+Open [Studio](/docs/studio) (`NODE_ENV=development npx @senly/studio ./src/billing.ts`) to create products, prices, and customers in a visual dashboard.
 
-## Fields
+## Reference: fields
 
 ### Products
 
-| Field         | Value                                                           |
-| ------------- | --------------------------------------------------------------- |
-| `name`        | 1 to 255 characters. Two products can't share a name. Required. |
-| `description` | Text shown to buyers.                                           |
-| `type`        | `service`, the default, or `good`.                              |
-| `active`      | `false` creates the product inactive. Default `true`.           |
-| `tax`         | A VAT rate from `0` to `100`, with at most two decimals.        |
-| `metadata`    | Key-value pairs stored on the product.                          |
+| Field         | Value                                                          |
+| ------------- | -------------------------------------------------------------- |
+| `name`        | 1 to 255 characters. Must be unique among products. Required.  |
+| `description` | Description shown to buyers at checkout.                       |
+| `type`        | `service` (default) or `good`.                                 |
+| `active`      | `false` creates the product inactive. Default `true`.          |
+| `tax`         | Whole-percent VAT rate from `0` to `100` (up to two decimals). |
+| `metadata`    | Arbitrary key-value pairs stored on the product.               |
 
 ### Prices
 
-| Field                    | Value                                                                                                           |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `product_id`             | The product the price belongs to. Required.                                                                     |
-| `unit_amount`            | The amount in the currency's minor unit.                                                                        |
-| `currency`               | A currency code such as `KES` or `USD`. Required.                                                               |
-| `type`                   | `ONE_TIME`, the default, `RECURRING` or `METERED`.                                                              |
-| `billing_interval`       | `DAY`, `WEEK`, `MONTH` or `YEAR`. Required for `RECURRING` and `METERED` prices.                                |
-| `billing_interval_count` | How many intervals each period lasts, such as `3` with `MONTH` for quarterly. Required with `billing_interval`. |
-| `trial_period_days`      | Trial days for subscriptions to this price, from `0` to `730`.                                                  |
-| `meter_id`               | The meter a `METERED` price bills. Required for `METERED` prices only. See [Metering](/docs/metering).          |
-
-A price's amount and currency never change. To charge a different amount, create a new price and archive the old one.
+| Field                    | Value                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `product_id`             | The product (`prod_...`) this price belongs to. Required.                                                |
+| `unit_amount`            | Amount in minor units (integer).                                                                         |
+| `currency`               | Three-letter ISO currency code such as `KES` or `USD`. Required.                                         |
+| `type`                   | `ONE_TIME` (default), `RECURRING`, or `METERED`.                                                         |
+| `billing_interval`       | `DAY`, `WEEK`, `MONTH`, or `YEAR`. Required for `RECURRING` and `METERED` prices.                        |
+| `billing_interval_count` | Number of intervals per period (e.g., `3` with `MONTH` for quarterly). Required with `billing_interval`. |
+| `trial_period_days`      | Free trial days (`0` to `730`).                                                                          |
+| `meter_id`               | Meter (`mtr_...`) billed by a `METERED` price. See [Metering](/docs/metering).                           |
 
 ### Customers
 
-| Field           | Value                                                                                              |
-| --------------- | -------------------------------------------------------------------------------------------------- |
-| `first_name`    | 1 to 50 characters. Required.                                                                      |
-| `email`         | A valid email address. Required.                                                                   |
-| `last_name`     | 1 to 50 characters.                                                                                |
-| `phone_number`  | The M-PESA number in E.164 form, such as `+254711000001`.                                          |
-| `external_id`   | Your app's id for the user. `GET /customers/external/:external_id/state` finds the customer by it. |
-| `time_zone`     | An IANA time zone, such as `Africa/Nairobi`, for the customer's new subscriptions.                 |
-| `test_clock_id` | Puts the customer on a [test clock](/docs/test-clocks). Set only at creation.                      |
+| Field          | Value                                                                   |
+| -------------- | ----------------------------------------------------------------------- |
+| `email`        | Customer email (used for receipts, invoices, and benefit portal links). |
+| `first_name`   | Buyer's first name.                                                     |
+| `last_name`    | Buyer's last name.                                                      |
+| `phone_number` | E.164 phone number (e.g., `+254711000001`).                             |
+| `external_id`  | Your own app's user or organization ID for lookup.                      |
+| `time_zone`    | Optional IANA time zone for [billing periods](/docs/billing-periods).   |
+| `metadata`     | Arbitrary key-value pairs stored on the customer.                       |
 
-## In Studio
+## Next steps
 
-[Studio](/docs/ui) creates the same objects without code. Open it with your billing file, as in the [Quickstart](/docs#open-studio).
-
-1. On **Products**, choose **Create product**, fill in **Name**, then save.
-2. Open the product and choose **Create price**. Pick the **Currency**, set **Billing** to **One-time**, **Recurring** or **Usage-based**, fill in the amount and, for a recurring price, **Bill every** and **Period**, then save.
-3. On **Customers**, choose **Create customer**, fill in **First name** and **Email**, then save.
-
-Each detail page shows the object's id at the top with a copy button. Paste the customer and price ids into the checkout from the [Quickstart](/docs#start-a-checkout).
+- Send your customer to [Checkout](/docs/checkout) to collect a one-time payment or start a subscription.
+- Attach [Benefits](/docs/benefits) or [Entitlements](/docs/entitlements) to your product so features activate automatically on payment.

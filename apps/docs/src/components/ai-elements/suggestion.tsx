@@ -1,7 +1,7 @@
 "use client";
 
-import { cn } from "@senly/ui";
-import { Button } from "@senly/ui/button";
+import { cn } from "@senly/ui/react";
+import { Button } from "@senly/ui/react/button";
 import type { ComponentProps } from "react";
 
 export type SuggestionsProps = ComponentProps<"div">;

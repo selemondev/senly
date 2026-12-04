@@ -15,7 +15,10 @@ export function CodeTabTrigger({
 		return (
 			<CodeBlockTabsTrigger {...props}>
 				<span className="inline-flex items-center gap-1.5">
-					<PackageManagerLogo manager={manager} />
+					<PackageManagerLogo
+						manager={manager}
+						data-package-manager={manager}
+					/>
 					{children}
 				</span>
 			</CodeBlockTabsTrigger>
@@ -26,7 +29,7 @@ export function CodeTabTrigger({
 			<CodeBlockTabsTrigger {...props}>
 				<span className="inline-flex items-center gap-1.5">
 					<FrameworkLogo framework={props.value} />
-					{FRAMEWORK_LABELS[props.value]}
+					{children ?? FRAMEWORK_LABELS[props.value]}
 				</span>
 			</CodeBlockTabsTrigger>
 		);

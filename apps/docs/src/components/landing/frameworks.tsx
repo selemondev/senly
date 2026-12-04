@@ -5,7 +5,8 @@ import nitroSvg from "../../../public/logos/nitro.svg?raw";
 import { fileMark, iconifyMark, type VectorMark } from "./ecosystem-logos";
 import { FRAMEWORK_FILES } from "./frameworks-snippets";
 import { FrameworksStage, type Framework } from "./frameworks-stage";
-import { highlightCode, Section } from "./kit";
+import { Section } from "./kit";
+import { highlightCodeNode } from "./kit/highlight-twoslash";
 
 type FrameworkSource = Omit<Framework, "files" | "id"> & {
 	id: keyof typeof FRAMEWORK_FILES;
@@ -125,7 +126,7 @@ export async function Frameworks() {
 					files: await Promise.all(
 						FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
 							name,
-							html: await highlightCode(code, "ts"),
+							node: await highlightCodeNode(code, "ts"),
 						})),
 					),
 				})),

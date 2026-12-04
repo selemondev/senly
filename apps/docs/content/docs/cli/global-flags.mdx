@@ -1,0 +1,96 @@
+---
+title: "Global flags"
+description: Shared CLI flags accepted by every command, billing file discovery rules, and non-interactive terminal behavior.
+---
+
+Every Senly CLI command accepts a shared set of global flags. Pass them before or after the command name.
+
+## Available global flags
+
+| Flag                | Short | Value   | Description                                                                   |
+| ------------------- | ----- | ------- | ----------------------------------------------------------------------------- |
+| `--help`            | `-h`  | boolean | Print command help and exit without making changes.                           |
+| `--version`         | `-v`  | boolean | Print the CLI version and exit.                                               |
+| `--json`            |       | boolean | Print a single JSON document on stdout and disable interactive prompts.       |
+| `--cwd <DIR>`       |       | path    | Run inside `<DIR>` instead of the current working directory.                  |
+| `--config <FILE>`   |       | path    | Path to the billing file when stored outside the default candidate locations. |
+| `--debug`           | `-d`  | boolean | Print diagnostics and stack traces on stderr, with secrets redacted.          |
+| `--no-color`        |       | boolean | Turn off ANSI color output.                                                   |
+| `--non-interactive` |       | boolean | Disable all prompts and fail with the missing option if input is required.    |
+
+Commands that load your billing file (`migrate`, `generate`, `rehash`, `doctor`, `listen`, `trigger`, `clocks`, `dev pay`, `studio`, `paybill`, `providers accept-account`, and `agents`) also accept `--runtime <node|bun>`.
+
+## Billing file discovery
+
+When `--config` is omitted, the CLI searches relative to `--cwd` (or the current directory) in this order, checking `.ts` then `.js` for each stem:
+
+1. `src/billing`
+2. `lib/billing`
+3. `billing`
+4. `src/lib/billing`
+5. `server/utils/billing`
+6. `src/lib/server/billing`
+7. `app/lib/billing.server`
+
+These paths match the files created by [`senly init`](/docs/cli/init), so most repositories do not need `--config`. Your billing file must export your `createSenly(...)` instance as `billing`, `default`, or a named export on the module.
+
+When no billing file is found, the CLI exits with `1` and **`config_not_found`**. When the file throws while loading or exports no `createSenly(...)` instance, the CLI exits with `1` and **`invalid_config`**.
+
+## Non-interactive mode
+
+The CLI switches to non-interactive mode automatically when any of these conditions are met:
+
+- `--non-interactive` or `--json` is passed
+- **`CI`** is set to a truthy value
+- A coding agent environment variable is set (such as **`AI_AGENT`**, **`CLAUDECODE`**, **`CODEX_SANDBOX`**, **`CURSOR_AGENT`**, **`GEMINI_CLI`**, or **`COPILOT_MODEL`**)
+- `stdin` or `stderr` is not a TTY
+
+In non-interactive mode, commands never wait on prompts. Commands that write files or change data require explicit confirmation flags such as `--yes` (`-y`) or `--database <name>`, or they exit with code `2` and **`confirmation_required`**.
+
+## Color control
+
+Disable terminal colors with `--no-color` or by setting **`NO_COLOR=1`**. Force color output in non-TTY logs by setting **`FORCE_COLOR=1`**.
+
+## Examples
+
+Run `doctor` inside a monorepo package and emit JSON:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor --cwd apps/web --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli doctor --cwd apps/web --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli doctor --cwd apps/web --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli doctor --cwd apps/web --json
+```
+
+Run `migrate --dry-run` against a custom billing file:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate --config src/server/senly.ts --dry-run
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli migrate --config src/server/senly.ts --dry-run
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli migrate --config src/server/senly.ts --dry-run
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli migrate --config src/server/senly.ts --dry-run
+```
+
+Inspect resolved flags and command metadata in JSON:
+
+```bash
+npx @senly/cli migrate --help --json
+```

@@ -1,0 +1,70 @@
+---
+title: "Installation"
+description: "Install @senly/schema and configure its entry points in a TypeScript project."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+Install `@senly/schema` to define portable tables, constraints, plugins, and row types.
+
+## Install the package
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/schema
+```
+
+```bash tab="pnpm"
+pnpm add @senly/schema
+```
+
+```bash tab="yarn"
+yarn add @senly/schema
+```
+
+```bash tab="bun"
+bun add @senly/schema
+```
+
+If you only generate SQL during builds or migrations and do not import row types at runtime, you can install `@senly/schema` as a dev dependency (`-D` / `-d`).
+
+## Package entry points
+
+Senly Schema splits schema authoring from compilation and DDL generation so application code never bundles compiler internals:
+
+| Entry point            | Use in                                | Exports                                                                                                                    |
+| ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `@senly/schema`        | App tables, plugins, shared types     | `column`, `defineTable`, `definePlugin`, constraints, expressions, `InferSelect`, `InferInsert`                            |
+| `@senly/schema/engine` | Build scripts, migration runners, CLI | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL`, `SchemaError` |
+
+Both entry points emit pure ESM with `sideEffects: false` and zero Node.js built-in imports.
+
+## TypeScript and runtime requirements
+
+- **Node.js 24+** or **Bun 1.4.3+**.
+- **TypeScript 5.5+** with `"moduleResolution": "bundler"` or `"nodenext"` in `tsconfig.json`.
+- **Database driver** (`pg`, `mysql2`, or Kysely) only when you run `introspect` or execute generated migration SQL.
+
+<Callout type="info">
+	If you already use `@senly/core`, `@senly/schema` is already included as a
+	dependency and exposed through `billing.$schema`.
+</Callout>
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Quickstart"
+		description={
+			<>
+				Define a table, compile it with <code>buildSchema</code>, and emit SQL.
+			</>
+		}
+		href="/docs/schema/quickstart"
+	/>
+	<Card
+		title="Project structure"
+		description="Organize tables, plugins, and migration scripts."
+		href="/docs/schema/project-structure"
+	/>
+</Cards>
