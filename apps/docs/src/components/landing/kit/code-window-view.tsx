@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 	type KeyboardEvent,
+	type ReactNode,
 } from "react";
 
 import { cn } from "./cn";
@@ -15,7 +16,8 @@ import { useSwap } from "./use-swap";
 
 export interface HighlightedFile {
 	name: string;
-	html: string;
+	html?: string;
+	node?: ReactNode;
 }
 
 interface Shown {
@@ -176,7 +178,7 @@ export function CodeWindowView({
 			role="region"
 			aria-label={label}
 			className={cn(
-				"code-window overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] text-[#e1e4e8] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]",
+				"code-window min-w-0 max-w-full overflow-hidden rounded-2xl border border-white/10 bg-[#16161a] text-[#e1e4e8] shadow-[0_24px_64px_-32px_rgb(0_0_0/0.6)]",
 				className,
 			)}
 		>
@@ -235,32 +237,40 @@ export function CodeWindowView({
 				tabIndex={0}
 				className="code-window__panel scrollbar-subtle max-h-[min(70vh,34rem)] overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset max-sm:data-[fade=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)]"
 			>
-				<div className="grid">
+				<div className="grid grid-cols-[minmax(0,1fr)]">
 					{leavingFile ? (
 						<div
 							aria-hidden="true"
 							inert
 							className="code-leaving [grid-area:1/1] min-w-0"
-							dangerouslySetInnerHTML={{ __html: leavingFile.html }}
+							{...(leavingFile.node !== undefined
+								? { children: leavingFile.node }
+								: {
+										dangerouslySetInnerHTML: { __html: leavingFile.html ?? "" },
+									})}
 						/>
 					) : null}
 					<div
 						data-phase={phase}
 						className="code-window__code [grid-area:1/1] min-w-0"
-						dangerouslySetInnerHTML={{ __html: shownFile?.html ?? "" }}
+						{...(shownFile?.node !== undefined
+							? { children: shownFile.node }
+							: { dangerouslySetInnerHTML: { __html: shownFile?.html ?? "" } })}
 					/>
 					{steady ? (
 						<div
 							ref={sizersRef}
 							aria-hidden="true"
 							inert
-							className="invisible [grid-area:1/1] grid min-w-0 overflow-clip"
+							className="invisible [grid-area:1/1] grid grid-cols-[minmax(0,1fr)] min-w-0 overflow-clip"
 						>
 							{files.map((file) => (
 								<div
 									key={file.name}
 									className="[grid-area:1/1] min-w-0"
-									dangerouslySetInnerHTML={{ __html: file.html }}
+									{...(file.node !== undefined
+										? { children: file.node }
+										: { dangerouslySetInnerHTML: { __html: file.html ?? "" } })}
 								/>
 							))}
 						</div>

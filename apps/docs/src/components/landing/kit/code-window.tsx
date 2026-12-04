@@ -1,5 +1,6 @@
 import { CodeWindowView } from "./code-window-view";
-import { highlightCode, langFromName, type CodeLang } from "./highlight";
+import { langFromName, type CodeLang } from "./highlight";
+import { highlightCodeNode } from "./highlight-twoslash";
 
 export interface CodeWindowProps {
 	files: { name: string; code: string; lang?: CodeLang }[];
@@ -18,7 +19,7 @@ export async function CodeWindow({
 	const rendered = await Promise.all(
 		files.map(async (file) => ({
 			name: file.name,
-			html: await highlightCode(
+			node: await highlightCodeNode(
 				file.code,
 				file.lang ?? langFromName(file.name),
 				file.name === initial ? highlightLines : undefined,

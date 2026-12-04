@@ -6,7 +6,8 @@ import { Search } from "lucide-react";
 
 import { cn } from "../landing/kit/cn";
 
-const KBD_CLASS = "rounded-md border bg-fd-background px-1.5";
+const KBD_CLASS =
+	"inline-flex items-center gap-0.5 rounded-md border bg-fd-background px-1.5 font-sans text-xs";
 
 export function FullSearchTrigger({
 	hideIfDisabled,
@@ -24,19 +25,17 @@ export function FullSearchTrigger({
 			{...props}
 			onClick={() => setOpenSearch(true)}
 			className={cn(
-				"inline-flex items-center gap-2 rounded-lg border bg-fd-secondary/50 p-1.5 ps-2 text-sm text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground",
+				"inline-flex items-center gap-2 whitespace-nowrap rounded-lg border bg-fd-secondary/50 p-1.5 ps-2 text-sm text-fd-muted-foreground transition-colors hover:bg-fd-accent hover:text-fd-accent-foreground",
 				className,
 			)}
 		>
 			<Search className="size-4" />
-			Search
-			<span className="ms-auto inline-flex gap-0.5">
-				<kbd className={KBD_CLASS}>
-					<span data-mod-key-label="meta">⌘</span>
-					<span data-mod-key-label="ctrl">Ctrl</span>
-				</kbd>
-				<kbd className={KBD_CLASS}>K</kbd>
-			</span>
+			Search documentation
+			<kbd className={cn(KBD_CLASS, "ms-auto")}>
+				<span data-mod-key-label="meta">⌘</span>
+				<span data-mod-key-label="ctrl">Ctrl</span>
+				<span>K</span>
+			</kbd>
 		</button>
 	);
 }

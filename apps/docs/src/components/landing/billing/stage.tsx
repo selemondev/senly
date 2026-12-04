@@ -9,6 +9,7 @@ import {
 	type ComponentType,
 	type FocusEvent,
 	type KeyboardEvent,
+	type ReactNode,
 } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
@@ -51,7 +52,8 @@ export interface BillingModel {
 	label: string;
 	file: string;
 	summary: string;
-	html: string;
+	html?: string;
+	node?: ReactNode;
 }
 
 export function BillingStage({ models }: { models: readonly BillingModel[] }) {
@@ -222,19 +224,31 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 							onScroll={updateFade}
 							className="scrollbar-subtle max-h-[28rem] min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset lg:max-h-none"
 						>
-							<div className="grid">
+							<div className="grid grid-cols-[minmax(0,1fr)]">
 								{leaving ? (
 									<div
 										aria-hidden="true"
 										inert
 										className="code-leaving [grid-area:1/1] min-w-0"
-										dangerouslySetInnerHTML={{ __html: leaving.html }}
+										{...(leaving.node !== undefined
+											? { children: leaving.node }
+											: {
+													dangerouslySetInnerHTML: {
+														__html: leaving.html ?? "",
+													},
+												})}
 									/>
 								) : null}
 								<div
 									data-phase={phase}
 									className="code-window__code [grid-area:1/1] min-w-0"
-									dangerouslySetInnerHTML={{ __html: shown.html }}
+									{...(shown.node !== undefined
+										? { children: shown.node }
+										: {
+												dangerouslySetInnerHTML: {
+													__html: shown.html ?? "",
+												},
+											})}
 								/>
 							</div>
 						</div>
