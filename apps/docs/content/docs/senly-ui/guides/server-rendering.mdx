@@ -1,0 +1,109 @@
+---
+title: Server Rendering
+description: Use Senly UI safely in Next.js App Router, Nuxt, SvelteKit, and other SSR frameworks.
+---
+
+Senly UI components render clean HTML on the server and hydrate without layout flicker. Styles ship as plain CSS files wrapped in `:where(...)`, so there is no runtime style injection or hydration mismatch from CSS-in-JS.
+
+## Load tokens once in your root layout
+
+Import `@senly/ui/tokens.css` at the top of your root layout or entry stylesheet so server-rendered HTML already has every **`--senly-*`** custom property defined before JavaScript loads.
+
+<CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+  <CodeBlockTabsTrigger value="react">React (Next.js)</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="vue">Vue (Nuxt)</CodeBlockTabsTrigger>
+  <CodeBlockTabsTrigger value="svelte">Svelte (SvelteKit)</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx
+// app/layout.tsx
+import "@senly/ui/tokens.css";
+import type { ReactNode } from "react";
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+	return <>{children}</>;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```ts
+// nuxt.config.ts
+export default {
+	css: ["@senly/ui/tokens.css"],
+};
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte
+<!-- src/routes/+layout.svelte -->
+<script lang="ts">
+import "@senly/ui/tokens.css";
+
+let { children } = $props();
+</script>
+
+{@render children()}
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## React Server Components
+
+Interactive components (`Dialog`, `Popover`, `Select`, `Tabs`, `Toast`, `Sidebar`, and controlled form inputs) depend on React hooks and browser events. Every interactive React subpath in `@senly/ui/react/*` includes the `"use client"` directive so you can import them directly inside Server Components without adding extra wrapper files.
+
+When you compose state or event handlers around Senly UI components in Next.js App Router, place `"use client"` at the top of your own component file:
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "@senly/ui/react/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@senly/ui/react/dialog";
+
+export function RefundModal() {
+	const [open, setOpen] = useState(false);
+
+	return (
+		<Dialog open={open} onOpenChange={setOpen}>
+			<DialogTrigger>Issue refund</DialogTrigger>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Confirm refund</DialogTitle>
+					<DialogDescription>
+						Refunds return funds in the original invoice currency.
+					</DialogDescription>
+				</DialogHeader>
+				<Button variant="destructive" onClick={() => setOpen(false)}>
+					Confirm
+				</Button>
+			</DialogContent>
+		</Dialog>
+	);
+}
+```
+
+## Avoiding dark-mode flash
+
+Dark mode is activated by setting `data-theme="dark"` or the `.dark` class on `<html>`. To prevent a flash of the wrong theme during SSR:
+
+1. Store the user's preference in a cookie or read it in a tiny inline `<script>` inside `<head>` before stylesheets paint.
+2. Apply `data-theme="dark"` to `document.documentElement` immediately when the saved preference or `prefers-color-scheme: dark` matches.
+3. Keep your theme toggle component synced with that attribute after hydration.
+
+## Portals and overlays
+
+`Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `Tooltip`, and `DropdownMenu` render their floating panels into a portal on the client. They remain closed during the initial SSR pass unless you explicitly pass `defaultOpen`, which keeps server markup small and avoids portal hydration warnings.

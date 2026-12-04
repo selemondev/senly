@@ -1,0 +1,62 @@
+---
+title: "Svelte"
+description: "Install and configure @senly/svelte billing components in Svelte 5 and SvelteKit apps."
+---
+
+`@senly/svelte` exports all 17 Senly billing components using Svelte 5 runes on top of `bits-ui` and `xstate`, matching the markup and styling of React and Vue.
+
+## Install and load styles
+
+Requires **Svelte `>= 5.57.0`**:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/svelte
+```
+
+```bash tab="pnpm"
+pnpm add @senly/svelte
+```
+
+```bash tab="yarn"
+yarn add @senly/svelte
+```
+
+```bash tab="bun"
+bun add @senly/svelte
+```
+
+Import the stylesheet once in your SvelteKit root layout (`src/routes/+layout.ts` or `src/routes/+layout.svelte`):
+
+```ts title="src/routes/+layout.ts"
+import "@senly/svelte/styles.css";
+```
+
+## Checkout client lifecycle
+
+Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect` cleanup that calls `active.destroy()` whenever the token changes or the component unmounts:
+
+<include meta='title="src/lib/Checkout.svelte"'>
+	../../../snippets/ui/svelte/Checkout.svelte
+</include>
+
+## Svelte 5 conventions
+
+- **Bindable state:** Controlled props such as `interval` on `PricingTable`, `section` and `checkoutPlanId` on `CustomerPortal`, and field values on `Checkout` support `bind:` syntax (for example `bind:interval` or `bind:section`).
+- **Callback props:** Actions use `on*` callback props (`onSelect`, `onContinue`, `onPay`, `onCancelSubscription`, `onPayInvoice`). In `CustomerPortal`, controls appear only when their callback prop is provided.
+- **Class overrides:** Pass classes through the `class` prop. Base styles are wrapped in `:where(...)` so utility classes override them.
+- **Vite SSR:** Add the billing package and Senly UI to `ssr.noExternal` in `vite.config.ts` when needed so Vite processes CSS module imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+
+## Package exports
+
+`@senly/svelte` exports:
+
+- **Checkout and plans:** `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `DEFAULT_NETWORKS`, `createCheckoutClient`, `createHttpCheckoutTransport`.
+- **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
+- **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
+- **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
+- **Wallet subpaths:** `@senly/svelte/wallets/evm`, `@senly/svelte/wallets/solana`, `@senly/svelte/wallets/tron`, and `@senly/svelte/wallets/walletconnect`.
+
+## Next steps
+
+- [Checkout](/docs/ui/checkout): Connect `Checkout` to public session routes and polling.
+- [Theming](/docs/ui/theming): Customize **`--senly-*`** variables and dark mode.

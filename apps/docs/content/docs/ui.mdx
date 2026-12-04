@@ -1,16 +1,30 @@
 ---
 title: UI components
-description: Billing UI setup and usage for React, Vue and Svelte.
+description: Set up and embed Senly billing screens in React, Vue, and Svelte.
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Senly UI ships the same billing screens for React, Vue and Svelte: checkout, pricing, the customer portal, invoices and usage. The components render the data passed to them and report each action through a callback or event, so the app connects them to its own routes. Every framework renders the same markup with the same CSS: parity tests in the Vue and Svelte packages check their markup against the React package. The [UI overview](/ui) has live demos, built with the React package.
+<DocsHero
+	eyebrow="UI components"
+	headline="Drop-in billing screens for React, Vue, and Svelte"
+	summary="Checkout, pricing tables, customer portals, invoices, and usage charts with identical markup and styling across all three frameworks, wired straight to your own routes."
+	pills={[
+		"@senly/react",
+		"@senly/vue",
+		"@senly/svelte",
+		"Parity tested",
+	]}
+	ctaHref="/ui"
+	ctaLabel="Open live UI demos"
+/>
+
+Each component renders the billing data you pass to it and reports user actions through callbacks or events, keeping routing and authentication inside your app. Every framework outputs identical markup and CSS, verified by cross-framework parity tests.
 
 <Steps>
 <Step>
 
-### Install the Package
+### Install the package
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -77,14 +91,14 @@ bun add @senly/svelte
 </CodeBlockTab>
 </CodeBlockTabs>
 
-The React package needs React 18.2 or later, the Vue package Vue 3.4 or later, and the Svelte package Svelte 5.29 or later.
+React requires `18.2.0` or later, Vue requires `3.5.0` or later, and Svelte requires `5.57.0` or later. See [Installation](/docs/ui/installation) for optional wallet peer dependencies.
 
 </Step>
 <Step>
 
-### Import the Styles
+### Import the styles
 
-Import the styles once, at the app's root. They include the design tokens every component reads, and the examples below rely on this import instead of repeating it.
+Import the stylesheet once at your app root. It includes the Senly UI design tokens used by every billing component, and the examples below assume this import is in place.
 
 ```ts tab="react" tab-group="senly-fw" title="src/main.tsx"
 import "@senly/react/styles.css";
@@ -103,9 +117,9 @@ import "@senly/svelte/styles.css";
 
 ## Server rendering
 
-The React components import CSS files, which plain Node cannot load. Server rendering them needs a bundler or runtime that handles CSS imports, such as Bun or Vite.
+React billing components import CSS files directly, so plain Node cannot execute them. Server rendering requires a bundler or runtime that handles CSS imports, such as Bun or Vite.
 
-Vite SSR loads packages from `node_modules` through Node. Listing the packages keeps them in the Vite build:
+Vite SSR resolves packages from `node_modules` through Node by default. Add the billing and Senly UI packages to `ssr.noExternal` so Vite bundles them:
 
 ```ts title="vite.config.ts"
 export default defineConfig({
@@ -113,13 +127,15 @@ export default defineConfig({
 });
 ```
 
+See [Server rendering](/docs/ui/server-rendering) for Next.js, Nuxt, and SvelteKit setup.
+
 ## Checkout
 
-`Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client loads the session's available payment methods, currencies and authoritative totals from the public buyer routes, starts the payment with an idempotency key, and polls the attempt status until the receipt or failure message appears. Fulfil orders from webhooks on your server rather than `onContinue` or `success_url`.
+`Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client fetches available payment methods, currencies, and server-authoritative totals from public buyer routes, starts payments with an idempotency key, and polls attempt status until a receipt or failure appears. Fulfill orders from verified server webhooks rather than `onContinue` or `success_url`.
 
-With `client`, the `price`, `total`, `product` and `merchant` props are optional. `Checkout` shows a loading state until the server sends the totals, then shows only those totals, and ignores `price`, `total`, `items` and `summary`. Without `product`, the title is the name of the order's one line item, or "Order summary" for several. If the totals fail to load, `Checkout` says so instead of showing an amount.
+When `client` is passed, `price`, `total`, `product`, and `merchant` are optional. `Checkout` shows a loading state until totals arrive from the server, renders only those totals, and ignores `price`, `total`, `items`, and `summary`. If `product` is omitted, the heading defaults to the single line item's name or `"Order summary"` for multiple items, and if totals fail to load, `Checkout` shows an error instead of an amount.
 
-Pass `nonce` to `Checkout` or `AnimatedNumber` when serving the checkout route under `script-src 'self' 'nonce-…'` and a `style-src` without `'unsafe-inline'`. See [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route) for required CSP, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, analytics token stripping and webhook-only fulfilment rules.
+Pass `nonce` to `Checkout` or `AnimatedNumber` when serving checkout under `script-src 'self' 'nonce-…'` and a `style-src` policy without `'unsafe-inline'`. See [Content Security Policy](/docs/ui/content-security-policy) and [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route) for required headers, token stripping, and webhook rules.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>../../snippets/ui/react/checkout.tsx</include>
 
@@ -129,9 +145,9 @@ Pass `nonce` to `Checkout` or `AnimatedNumber` when serving the checkout route u
 
 ### Pay from an EVM wallet
 
-By default, a buyer pays a stablecoin invoice by sending the amount by hand. To let the buyer approve the transfer in a browser wallet, pass `wallets` to `Checkout`. The wallet entries are separate imports, so the main package never loads a chain library.
+By default, buyers send wallet-based transfers manually. Pass `wallets` to `Checkout` to add in-browser wallet buttons; wallet adapters live in separate entry points so the main package stays free of chain libraries.
 
-Install `viem`. Add `@walletconnect/universal-provider` too if buyers should reach a wallet on a phone.
+Install `viem`, and add `@walletconnect/universal-provider` if buyers need to connect from a phone wallet:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install viem @walletconnect/universal-provider
@@ -150,33 +166,35 @@ bun add viem @walletconnect/universal-provider
 ```
 
 ```tsx title="src/checkout-page.tsx"
-import { Checkout } from "@senly/react";
+import { Checkout, type CheckoutClient } from "@senly/react";
 import { evmWallets } from "@senly/react/wallets/evm";
 import { walletConnect } from "@senly/react/wallets/walletconnect";
 
 const wallets = [
-  evmWallets({
-    walletConnect: walletConnect({
-      app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
-    }),
-  }),
+	evmWallets({
+		walletConnect: walletConnect({
+			app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+		}),
+	}),
 ];
 
-export const CheckoutPage = ({ client }) => (
-  <Checkout client={client} wallets={wallets} />
+export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
+	<Checkout client={client} wallets={wallets} />
 );
 ```
 
-Vue and Svelte use the same imports from `@senly/vue/wallets/*` and `@senly/svelte/wallets/*`.
+Vue and Svelte expose the same imports under `@senly/vue/wallets/*` and `@senly/svelte/wallets/*`.
 
-- `evmWallets` finds installed wallets through EIP-6963. If no wallet answers within 400 ms, it lists `window.ethereum` as "Browser wallet".
-- If you use wagmi, pass its connected provider as `evmWallets({ provider })`.
-- The WalletConnect row shows only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID`. The WalletConnect library loads its client on the first press of that row.
-- The wallet is only asked to approve the transfer. Senly never asks it to sign a message.
+- `evmWallets` discovers installed wallets over EIP-6963 and falls back to `window.ethereum` as `"Browser wallet"` after `400` ms.
+- Pass an existing connected EIP-1193 provider (such as wagmi's) via `evmWallets({ provider })`.
+- The WalletConnect option appears only when the server sets **`SENLY_WALLETCONNECT_PROJECT_ID`**, and its library loads lazily on first click.
+- The wallet only approves the transfer. Senly never prompts the wallet to sign a message.
+
+See [Pay from an EVM wallet](/docs/ui/evm-wallet) and [Wallet buttons](/docs/ui/wallets) for full wallet adapter options.
 
 ## Pricing table
 
-`PricingTable` lists plans with monthly and yearly prices, marks one plan as recommended and labels the current plan. Choosing a plan reports its id and the selected interval.
+`PricingTable` displays plans with monthly and yearly prices, highlights a recommended plan, and marks the customer's current plan. Selecting a plan reports its ID and chosen billing interval to your handler.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/pricing-page.tsx"'>../../snippets/ui/react/pricing-table.tsx</include>
 
@@ -184,9 +202,11 @@ Vue and Svelte use the same imports from `@senly/vue/wallets/*` and `@senly/svel
 
 <include meta='tab="svelte" title="src/lib/PricingTable.svelte"'>../../snippets/ui/svelte/PricingTable.svelte</include>
 
+See [Pricing table](/docs/ui/pricing-table) for controlled intervals, custom currency formatting, and props.
+
 ## Customer portal
 
-`CustomerPortal` shows a customer's plan, payment methods, invoices and usage. Plan changes, cancellations and invoice payments are reported to the app, which calls its own billing routes.
+`CustomerPortal` renders a customer's active plan, saved payment methods, invoices, per-currency credit balances, and usage. Plan changes, cancellations, and invoice payments fire callbacks so your app executes them against your own billing routes.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/billing-page.tsx"'>../../snippets/ui/react/customer-portal.tsx</include>
 
@@ -196,7 +216,7 @@ Vue and Svelte use the same imports from `@senly/vue/wallets/*` and `@senly/svel
 
 ### Portal sessions
 
-`POST /customer_portal/sessions` returns a signed token and a portal page URL for one customer. The token lasts one hour by default, from 5 minutes to 24 hours with `expires_in`.
+`POST /customer_portal/sessions` returns a signed token and portal URL scoped to one customer. Tokens expire after one hour by default, configurable between 5 minutes and 24 hours with `expires_in`.
 
 ```ts title="src/portal.ts"
 const session = await billing.customerPortal.sessions.create({
@@ -218,70 +238,70 @@ const session = await billing.customerPortal.sessions.create({
 }
 ```
 
-The routes under `/customer_portal/:token` serve the portal page:
+The routes under `/customer_portal/:token` power the portal page:
 
-| Route                               | Result                                                                                    |
-| ----------------------------------- | ----------------------------------------------------------------------------------------- |
-| `GET /`                             | Customer, default M-PESA number, open invoice count, amount due and credit balance        |
-| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due` and a `pay_url` when money is due |
-| `POST /invoices/:id/pay`            | STK push for the amount due, under the same prompt limits as the pay link                 |
-| `GET /subscriptions`                | Subscriptions with product, price and cancellation state                                  |
-| `POST /subscriptions/:id/cancel`    | Cancellation at the end of the current period                                             |
-| `POST /subscriptions/:id/resume`    | Renewal again after a scheduled cancellation                                              |
-| `GET /payment_methods`              | Saved M-PESA numbers, masked, with the default marked                                     |
-| `POST /payment_methods`             | New M-PESA number as the default                                                          |
-| `POST /payment_methods/:id/default` | Saved M-PESA number as the default                                                        |
-| `GET /usage`                        | Measured, credited and billable usage per meter for the current period                    |
+| Route | Result |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /` | Customer, default payment method, open invoice count, amount due, and credit balances |
+| `GET /invoices` | Finalized invoices with `balance_applied`, `amount_due`, and a `pay_url` when due |
+| `POST /invoices/:id/pay` | Starts a payment prompt for the amount due under the same prompt limits as the pay link |
+| `GET /subscriptions` | Subscriptions with product, price, and cancellation state |
+| `POST /subscriptions/:id/cancel` | Schedules cancellation at the end of the current period |
+| `POST /subscriptions/:id/resume` | Re-enables renewal after a scheduled cancellation |
+| `GET /payment_methods` | Masked saved payment methods with the default marked |
+| `POST /payment_methods` | Saves a new payment method as the default |
+| `POST /payment_methods/:id/default` | Sets a saved payment method as the default |
+| `GET /usage` | Measured, credited, and billable usage per meter for the current period |
 
-A new default M-PESA number also becomes the payment method of every subscription charged automatically. `GET /customer_portal/sessions/:id` returns a session without its token, and `POST /customer_portal/sessions/:id/revoke` ends it early. An expired or revoked token answers `401 CUSTOMER_PORTAL_SESSION_EXPIRED`. Every change through a token writes an audit log entry with the session id as the actor.
+Setting a new default payment method updates every auto-charged subscription for that customer. `GET /customer_portal/sessions/:id` returns session metadata without its token, `POST /customer_portal/sessions/:id/revoke` ends it early, and an expired or revoked token returns `401` with **`CUSTOMER_PORTAL_SESSION_EXPIRED`**.
 
-Customer portal sessions (`cps_`) and benefits portal sessions (`bps_`, from `POST /benefits/portal/sessions`) are separate. A benefits link does not open the customer portal, and a customer portal link does not open the benefits page. `POST /customer_portal/sessions/revoke_all` ends only customer portal sessions, so the customer's benefits links keep working.
+Customer portal sessions (`cps_`) are separate from benefits portal sessions (`bps_` from `POST /benefits/portal/sessions`). Calling `POST /customer_portal/sessions/revoke_all` invalidates only `cps_` sessions so existing benefits links stay active.
 
 <include meta='title="src/billing-page.tsx"'>../../snippets/ui/react/customer-portal-api.tsx</include>
 
 ## Components
 
-All three packages export the same 17 components under the same names.
+All three packages export the same 17 components under matching names.
 
 **Checkout and plans**
 
-- `Checkout`: mobile money checkout with an order summary, discount codes and a receipt.
-- `PricingTable`: plans with a monthly and yearly switch, a recommended plan and the current plan.
-- `PrepaidCredits`: a credit balance with preset and custom top-up amounts and recent top-ups.
-- `MpesaLogo`: the M-Pesa mark used on the network choice.
+- `Checkout`: payment checkout with an order summary, discount codes, and a receipt.
+- `PricingTable`: plan comparison grid with a monthly and yearly toggle, recommended badge, and current plan state.
+- `PrepaidCredits`: credit balance meter with preset and custom top-up amounts plus top-up history.
+- Payment method logos exported for custom network selectors.
 
 **Customer portal and invoices**
 
-- `CustomerPortal`: plan, payment methods, invoices and usage for one customer.
-- `InvoiceList`: invoices with their status and a pay action on open and overdue ones.
-- `InvoiceDetail`: one invoice with its line items, totals and amount due.
+- `CustomerPortal`: plan management, payment methods, invoices, and usage for one customer.
+- `InvoiceList`: invoice table with status badges and pay actions for open and overdue bills.
+- `InvoiceDetail`: single invoice view with line items, totals, and amount due.
 
 **Usage**
 
-- `UsageMeters`: usage against each plan limit, with an upgrade prompt near a limit.
-- `UsageChart`: usage over time as an area or bar chart, with a range picker.
-- `UsageSummary`: spend so far, plan price and projected usage for the current period.
-- `UsageBreakdown`: usage charges per meter, priced by package and tier the same way as the renewal invoice, with the plan's base price added to the total.
-- `UsageAlerts`: alert thresholds per meter, with notification channels and a save action.
-- `UsageEvents`: a usage event log with a meter filter, search and day groups.
+- `UsageMeters`: current usage against each plan limit with upgrade prompts near limits.
+- `UsageChart`: time-series area or bar chart with selectable date ranges.
+- `UsageSummary`: period spend, plan price, and projected usage.
+- `UsageBreakdown`: usage charges per meter priced by package and tier, plus base plan price.
+- `UsageAlerts`: per-meter alert thresholds with notification channels and a save action.
+- `UsageEvents`: grouped daily usage event log with meter filtering and search.
 
 **Building blocks**
 
-- `AnimatedNumber`: a number that rolls its digits to each new value.
-- `HoldToConfirm`: a button that confirms an action after a press and hold, with an undo.
-- `ScrollFadeList`: a scrolling list that fades its edges when more items are hidden.
+- `AnimatedNumber`: digit-rolling number display with `Intl.NumberFormat` options.
+- `HoldToConfirm`: confirmation button requiring a sustained press, with undo support.
+- `ScrollFadeList`: scrollable container that fades overflowing edges.
 
 ## Theming
 
-Every component reads its colours, corner radii and font from `--senly-*` CSS variables. To match a brand, set `data-senly-theme` on an ancestor and override the variables for each theme:
+Every component uses visual values from **`--senly-*`** CSS custom properties. Set `data-senly-theme` on an ancestor element and override tokens per theme to match your brand:
 
 ```css title="src/theme.css"
 [data-senly-theme="light"] {
-  --senly-color-brand: #1d4ed8;
-  --senly-color-primary: #1d4ed8;
-  --senly-radius-control: 0.125rem;
-  --senly-font-sans: "IBM Plex Sans Variable", sans-serif;
+	--senly-color-brand: #1d4ed8;
+	--senly-color-primary: #1d4ed8;
+	--senly-radius-control: 0.125rem;
+	--senly-font-sans: "IBM Plex Sans Variable", sans-serif;
 }
 ```
 
-Add the `dark` class or `data-senly-theme="dark"` to an ancestor for dark mode. Popovers and menus take the theme of the element they mount in, so set it on that element too. The [theming section of the UI overview](/ui#theming) previews brand presets in both themes and copies their CSS.
+Add the `.dark` class or `data-senly-theme="dark"` to an ancestor for dark mode. Popovers and menus inherit the theme of the DOM element they mount into, so apply the theme attribute to that container or `<html>` as well. Visit `/ui#theming` to preview brand presets in light and dark modes and copy their CSS.
