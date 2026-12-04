@@ -1,0 +1,47 @@
+---
+title: "Table extensions"
+description: "Add columns, indexes, unique constraints, foreign keys, and checks to existing tables from a plugin."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+A plugin's `extend` callback uses `schema.extendTable(tableName, extension)` to add columns and constraints to tables declared by the application or by another plugin.
+
+## Usage
+
+```ts title="src/plugins/audit-integrity.ts"
+import { column, definePlugin, index } from "@senly/schema";
+
+export const auditIntegrityPlugin = definePlugin({
+	name: "audit_integrity",
+	dependsOn: ["audit"],
+	extend: (schema) => ({
+		audit_events: schema.extendTable("audit_events", {
+			columns: {
+				signature: column.string("signature", { length: 128 }),
+				keyId: column.string("key_id", { length: 64 }),
+			},
+			extras: (table) => [index("audit_events_key_id_idx").on(table.keyId)],
+		}),
+	}),
+});
+```
+
+## Keying by physical table name
+
+The outer record key in `extend` and the first argument to `schema.extendTable(...)` must match the target table's **physical SQL name** (for example `"audit_events"`, not `"auditEvents"`). Extending a table that is not registered by the app or any plugin fails with **`plugin_extends_unknown_table`**.
+
+## What extensions can and cannot modify
+
+| Operation                                               | Allowed                | Error code when violated                                                          |
+| ------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
+| Add new columns (`columns`)                             | Yes                    | **`unsafe_column_property`** (for `__proto__`, `constructor`, `prototype`)        |
+| Override or redefine an existing column                 | No                     | **`unsafe_column_override`** or **`conflicting_column_definition`**               |
+| Add `index`, `unique`, `foreignKey`, `check` (`extras`) | Yes, with unique names | **`ownership_conflict`** if another owner already uses that constraint/index name |
+| Add `immutable`, `undeletable`, `freezeWhen` (`extras`) | No                     | **`plugin_mutation_guard_unsupported`**                                           |
+
+<Callout type="info">
+	`extras` receives a `table` ref containing both the target table's existing
+	columns and the new columns added in the same `extendTable` call, so new
+	indexes and checks can reference either.
+</Callout>

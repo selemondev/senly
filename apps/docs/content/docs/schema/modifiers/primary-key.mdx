@@ -1,0 +1,52 @@
+---
+title: "primaryKey"
+description: "Mark one or more columns as a table's primary key with portable key-width checks."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`.primaryKey()` marks a column as part of the table's primary key and forces `nullable: false`.
+
+## Single-column primary key
+
+When one column has `.primaryKey()`, `generateSQL` emits `primary key` inline on that column definition:
+
+```ts title="src/schema.ts"
+import { column, defineTable } from "@senly/schema";
+
+export const workspaces = defineTable("workspaces", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	name: column.string("name", { length: 160 }).notNull(),
+});
+```
+
+`column.id()` sets `.primaryKey()` and `.autoIncrement()` automatically, so you do not need to chain `.primaryKey()` onto `column.id()`.
+
+## Composite primary key
+
+Mark two or more columns with `.primaryKey()` to create a composite primary key. `generateSQL` emits a table-level `primary key ("col_a", "col_b")` clause in column declaration order:
+
+```ts title="src/schema.ts"
+import { column, defineTable } from "@senly/schema";
+
+export const projectMembers = defineTable("project_members", {
+	projectId: column.uuid("project_id").primaryKey(),
+	memberId: column.uuid("member_id").primaryKey(),
+	role: column.string("role", { length: 32 }).notNull(),
+});
+```
+
+## Portability limits
+
+`buildSchema` validates primary keys against MySQL InnoDB limits so DDL succeeds on both PostgreSQL and MySQL:
+
+- **No unbounded types:** `text` and `json` columns cannot be primary-key members (**`unportable_primary_key_width`**).
+- **Key width ceiling:** Total estimated MySQL key bytes must fit within the 2,600-byte shared B-tree ceiling (**`unportable_btree_index_width`**) and InnoDB's 3,072-byte limit (**`unportable_primary_key_width`**).
+- **Never nullable:** Calling `.nullable()` alongside `.primaryKey()` fails with **`nullable_primary_key`**.
+
+<Callout type="info">
+	If a natural key uses long strings or exceeds the shared key budget, use
+	`column.id()` or `column.uuid("id").runtimeDefaultUuidV7().primaryKey()` as
+	the primary key and move uniqueness checks to a narrowed
+	[`unique`](/docs/schema/tables/unique) constraint.
+</Callout>
