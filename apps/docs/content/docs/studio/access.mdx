@@ -1,0 +1,69 @@
+---
+title: "Access tokens"
+description: "Understand how Studio pairing tokens, origin allowlists, read-only mode, and local audit logs protect your billing instance."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Every Studio launch generates a fresh pairing token so only your browser session can talk to the local connector. No credentials or billing records are synced to any cloud service.
+
+## How pairing works
+
+When the connector boots, it generates a random 32-byte URL-safe token (`base64url`) and prints pairing links containing the token and port in the URL fragment:
+
+```txt title="Terminal output"
+Senly Studio running at http://127.0.0.1:4983/#token=<token>&port=4983
+Hosted UI pairing: https://studio.senly.dev/#token=<token>&port=4983
+```
+
+The `#token=...&port=...` pair sits in the URL hash fragment, so browsers never send the token in HTTP `Referer` headers or server access logs when loading the UI.
+
+- **Local UI (`http://127.0.0.1:<port>/...`):** Served straight from your local connector with zero external network requests.
+- **Hosted UI (`https://studio.senly.dev/...`):** Runs in your browser and sends requests directly to `127.0.0.1:<port>`.
+- **Dev UI (`http://localhost:4400/...`):** Printed when `--dev-ui` is passed during Studio UI development.
+
+## Request authorization
+
+Every API call from the browser to the connector must pass two checks:
+
+1. **Pairing token (`x-studio-token`):** The browser sends the token in the `x-studio-token` request header. The connector checks it using constant-time comparison and returns `401` if the header is missing or does not match the current run.
+2. **Origin allowlist (`Origin`):** Browser requests carrying an `Origin` header must match one of the allowed origins: `https://studio.senly.dev`, `http://127.0.0.1:<port>`, `http://localhost:<port>`, or the connector's bound host URL. Other origins are rejected with `403`.
+
+<Callout type="info">
+	Pairing tokens rotate on every connector restart. If you restart Senly Studio,
+	open the new pairing URL printed in the terminal or paste it into the pairing
+	form.
+</Callout>
+
+## Re-pairing and forgetting a pairing
+
+If your browser session loses its connection or shows an expired pairing screen:
+
+- Open the **Pair with a local connector** view and paste the full pairing link (including the `#token=...&port=...` fragment) into the **Pairing link** field, then click **Pair**.
+- Click **Forget pairing** in the connection banner or confirmation dialog to clear the active pairing state from your browser before connecting to a different connector.
+
+## Read-only mode
+
+Start Studio with `--read-only` when you want to inspect production-like snapshots locally without risking accidental edits:
+
+```bash title="Terminal"
+NODE_ENV=development npx @senly/studio ./src/billing.ts --read-only
+```
+
+In read-only mode:
+
+- Every mutating domain request (`POST`, `PUT`, `DELETE`) returns `403` (**`read_only`**).
+- Job queue mutations (enqueue, retry, promote, remove, or trigger scheduler) return `403` (**`read_only`**).
+- Write queries in the SQL console return `403` (**`read_only_connector`**).
+- Edit, create, refund, cancel, and advance controls in the UI show as disabled.
+
+## Network binding and RPC audit log
+
+Keep `--host` on the default `127.0.0.1` loopback address whenever possible. If you bind a non-loopback host (such as `0.0.0.0`), the pairing token is the only access control protecting the connector, so never expose that port outside a trusted local network.
+
+Studio also records every connector RPC call (timestamp, lane, operation, actor, HTTP status, SQL write count, and stream event counts) to a local JSONL file at `.senly/studio/rpc-audit.jsonl` in your project root, rotating to `.senly/studio/rpc-audit.jsonl.1` once it reaches 8 MB.
+
+## Related
+
+- [Launch Studio](/docs/studio/launch): All connector flags and startup options.
+- [Troubleshooting](/docs/studio/troubleshooting): Resolve `401`, `403`, and browser local-network access errors.
