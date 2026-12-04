@@ -1,0 +1,62 @@
+---
+title: "React"
+description: "Install and configure @senly/react billing components in React 18.2+ and React 19 apps."
+---
+
+`@senly/react` exports all 17 Senly billing components built on `@base-ui/react`, `recharts`, and `xstate`. Every interactive component includes the `"use client"` directive so it works in React Server Component frameworks such as Next.js and Waku.
+
+## Install and load styles
+
+Requires **React `>= 18.2.0`**:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/react
+```
+
+```bash tab="pnpm"
+pnpm add @senly/react
+```
+
+```bash tab="yarn"
+yarn add @senly/react
+```
+
+```bash tab="bun"
+bun add @senly/react
+```
+
+Import the stylesheet once in your root entry file (`src/main.tsx` in Vite or `app/layout.tsx` in Next.js):
+
+```tsx title="src/main.tsx"
+import "@senly/react/styles.css";
+```
+
+## Checkout client lifecycle
+
+Initialize `createCheckoutClient` in a `useEffect` hook and call `destroy()` during cleanup so active requests and polling timers cancel on unmount or token changes:
+
+<include meta='title="src/checkout-page.tsx"'>
+	../../../snippets/ui/react/checkout.tsx
+</include>
+
+## React conventions
+
+- **Controlled props:** Controlled inputs and tabs follow standard React pairs such as `interval` + `onIntervalChange` on `PricingTable`, `section` + `onSectionChange` on `CustomerPortal`, and `email` + `onEmailChange` on `Checkout`.
+- **Action visibility:** In `CustomerPortal`, action buttons such as cancel, resume, and pay invoice render only when their corresponding `on*` callback prop is passed.
+- **Class overrides:** Pass custom or Tailwind utility classes via `className`. Base rules live inside `:where(...)` so overrides apply without `!important`.
+- **Vite SSR:** Add the billing package and Senly UI to `ssr.noExternal` in `vite.config.ts` so Vite bundles CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+
+## Package exports
+
+`@senly/react` exports:
+
+- **Checkout and plans:** `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `createCheckoutClient`, `createHttpCheckoutTransport`.
+- **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
+- **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
+- **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
+- **Wallet subpaths:** `@senly/react/wallets/evm`, `@senly/react/wallets/solana`, `@senly/react/wallets/tron`, and `@senly/react/wallets/walletconnect`.
+
+## Next steps
+
+- [Checkout](/docs/ui/checkout): Connect `Checkout` to server-authoritative totals and polling.
+- [Theming](/docs/ui/theming): Override **`--senly-*`** design tokens and dark mode.

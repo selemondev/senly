@@ -1,0 +1,67 @@
+---
+title: "Portal sessions"
+description: "Create scoped customer portal sessions and wire CustomerPortal to /customer_portal/:token routes."
+---
+
+A customer portal session (`cps_...`) gives a single customer temporary access to view invoices, pay open bills, manage payment methods, check usage, and cancel or resume subscriptions without exposing admin API keys.
+
+## Create a session on your server
+
+Call `billing.customerPortal.sessions.create()` (or `POST /customer_portal/sessions`) for an authenticated customer and redirect them to `session.url`:
+
+```ts title="src/portal.ts"
+const session = await billing.customerPortal.sessions.create({
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+	portal: { base_url: "https://shop.example.co.ke" },
+	expires_in: 3600, // 1 hour (300 to 86400 seconds)
+});
+```
+
+```json title="Response"
+{
+	"id": "cps_01923f3a-7c2e-7000-8000-0000000000c1",
+	"object": "customer_portal_session",
+	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"expires_at": 1762617600,
+	"revoked_at": null,
+	"created_at": 1762614000,
+	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n…",
+	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_…"
+}
+```
+
+Sessions last one hour by default and accept `expires_in` values from 5 minutes (`300`) to 24 hours (`86400`).
+
+## Public portal routes
+
+Your portal page calls the endpoints under `/customer_portal/:token`:
+
+| Route                               | Result                                                                                  |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /`                             | Customer profile, default payment method, open invoice count, amount due, and balances  |
+| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due`, and `pay_url` when due         |
+| `POST /invoices/:id/pay`            | Starts a payment prompt for the amount due under the same prompt limits as the pay link |
+| `GET /subscriptions`                | Subscriptions with product, price, and cancellation state                               |
+| `POST /subscriptions/:id/cancel`    | Schedules cancellation at the end of the current period                                 |
+| `POST /subscriptions/:id/resume`    | Re-enables renewal after a scheduled cancellation                                       |
+| `GET /payment_methods`              | Masked saved payment methods with the default marked                                    |
+| `POST /payment_methods`             | Saves a new payment method as the default                                               |
+| `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                              |
+| `GET /usage`                        | Measured, credited, and billable usage per meter for the current period                 |
+
+Setting a new default payment method updates every auto-charged subscription for that customer.
+
+## Connect `CustomerPortal` to the API
+
+Fetch the customer summary, invoices, subscriptions, and payment methods from `/api/billing/customer_portal/${token}` and wire the action callbacks to refresh state after mutations:
+
+<include meta='title="src/billing-page.tsx"'>
+	../../../snippets/ui/react/customer-portal-api.tsx
+</include>
+
+## Session management and security
+
+- **Inspect a session:** `GET /customer_portal/sessions/:id` returns session metadata without the `token` secret.
+- **Revoke one session:** `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and **`CUSTOMER_PORTAL_SESSION_EXPIRED`**.
+- **Revoke all billing sessions:** `POST /customer_portal/sessions/revoke_all` ends every `cps_` customer portal session for a customer without affecting `bps_` [benefits portal](/docs/customer-portal) sessions.
+- **Audit trail:** Every mutation performed with a portal token writes an audit log entry recording the session ID as the actor.

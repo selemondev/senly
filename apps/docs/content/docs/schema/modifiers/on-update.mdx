@@ -1,0 +1,38 @@
+---
+title: "runtimeOnUpdateNow"
+description: "Mark a timestamp or timestamptz column to be updated to the current timestamp by your runtime adapter on row updates."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`.runtimeOnUpdateNow()` marks a `timestamp` or `timestamptz` column with `onUpdate: { kind: "runtime_now" }` so application adapters refresh the timestamp on updates.
+
+## Usage
+
+```ts title="src/schema.ts"
+import { column, defineTable } from "@senly/schema";
+
+export const subscriptions = defineTable("subscriptions", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	updatedAt: column
+		.timestamptz("updated_at")
+		.notNull()
+		.defaultNow()
+		.runtimeOnUpdateNow(),
+});
+```
+
+You can also pass `{ onUpdate: { kind: "runtime_now" } }` in the options argument of `column.timestamp` or `column.timestamptz`.
+
+## Why runtime instead of SQL `ON UPDATE`
+
+MySQL supports `ON UPDATE CURRENT_TIMESTAMP`, while PostgreSQL requires a separate trigger to achieve the same behavior. To keep generated DDL clean and identical in semantics across both targets:
+
+- **No SQL `ON UPDATE` clause:** `generateSQL` does not emit `ON UPDATE CURRENT_TIMESTAMP` on MySQL or a trigger on PostgreSQL.
+- **Adapter responsibility:** Your query adapter or data-access layer inspects `column.onUpdate?.kind === "runtime_now"` and sets the field to the current timestamp whenever a row is updated.
+
+<Callout type="info">
+	If you run raw `UPDATE` statements outside an adapter that checks `onUpdate`,
+	set `updated_at` explicitly in your query.
+</Callout>

@@ -10,10 +10,12 @@
 
 :where(.senly-carousel__track) {
 	display: flex;
+	margin-left: -1rem;
 }
 
 :where(.senly-carousel__track--vertical) {
 	flex-direction: column;
+	margin-left: 0;
 }
 
 :where(.senly-carousel__item) {

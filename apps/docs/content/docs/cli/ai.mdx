@@ -1,0 +1,95 @@
+---
+title: "ai"
+description: Hand a billing task to an installed coding agent with Senly context and verify the result automatically.
+---
+
+Use `senly agents run` to pass a plain-language billing task to an installed coding agent CLI, along with your billing configuration summary, Senly rules, and Senly skill. Once the agent finishes editing files, the CLI shows the diff and runs `doctor` plus your project's type check.
+
+## Usage
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
+```
+
+`agents run` accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+
+## Flags
+
+| Flag             | Value | Description                                                                                    |
+| ---------------- | ----- | ---------------------------------------------------------------------------------------------- |
+| `--agent <NAME>` | id    | Agent CLI to run (`claude`, `codex`, `cursor`, `gemini`, `copilot`). Defaults to `senly.json`. |
+
+## Supported agent CLIs
+
+| Agent          | ID        | Command invoked                                    |
+| -------------- | --------- | -------------------------------------------------- |
+| Claude Code    | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
+| Codex          | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
+| Cursor         | `cursor`  | `cursor-agent -p --force <prompt>`                 |
+| Gemini CLI     | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
+| GitHub Copilot | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
+
+Windsurf runs only inside its editor and has no terminal binary, so selecting `windsurf` stops with exit `1` (**`agent_no_cli`**). If the chosen agent binary is missing from **`PATH`**, `agents run` prints its install command and exits with code `1` (**`agent_not_installed`**).
+
+## Prompt context and verification
+
+Before invoking the agent, `agents run` assembles a prompt containing:
+
+1. Your `<task>` string.
+2. A summary of your billing file (path, `basePath`, `baseURL`, active plugin IDs, and schema table count).
+3. Your project's Senly rules and skill documentation.
+
+After the agent process exits `0`, `agents run`:
+
+1. Prints `git diff --stat` and `git diff` when run inside a Git repository.
+2. Runs [`senly doctor`](/docs/cli/doctor) checks.
+3. Runs your project's type-check script (`check-types`, `typecheck`, or `type-check` in `package.json`), or falls back to `tsc --noEmit` when `tsconfig.json` exists.
+
+## JSON output
+
+With `--json`, agent stdout goes to `task.output` alongside `changes`, `checks`, and `typeCheck`, with `outcome` set to **`completed`**:
+
+```json
+{
+	"task": {
+		"agent": "claude",
+		"exitCode": 0,
+		"changes": " src/billing.ts | 12 ++++++++++++\n 1 file changed, 12 insertions(+)",
+		"checks": [
+			{
+				"id": "runtime",
+				"status": "pass",
+				"message": "Node 24.0.0 (default)"
+			}
+		],
+		"typeCheck": true,
+		"output": "Added the Pro plan to src/billing.ts."
+	},
+	"outcome": "completed"
+}
+```
+
+## Common errors
+
+| Code                         | Exit | Cause                                                                      |
+| ---------------------------- | ---- | -------------------------------------------------------------------------- |
+| **`missing_task`**           | `2`  | Task argument is empty.                                                    |
+| **`unknown_agent`**          | `2`  | `--agent` is not a recognized agent ID.                                    |
+| **`missing_agent`**          | `2`  | Non-interactive run without `--agent` and no saved agents in `senly.json`. |
+| **`agent_no_cli`**           | `1`  | Selected `windsurf`, which runs inside the editor only.                    |
+| **`agent_not_installed`**    | `1`  | Agent binary was not found on **`PATH`**.                                  |
+| **`agent_shim_unsupported`** | `1`  | Windows `.cmd` or `.bat` shim cannot receive stdin for `cursor`.           |
+| **`agent_failed`**           | `1`  | Agent CLI exited with a non-zero status code.                              |
+| **`checks_failed`**          | `1`  | `doctor` reported a **`fail`** check or the project type check failed.     |

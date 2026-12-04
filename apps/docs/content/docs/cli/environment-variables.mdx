@@ -1,0 +1,86 @@
+---
+title: "Environment variables"
+description: Environment variables loaded by the Senly CLI for connections, secrets, tunnels, local chains, and runtime behavior.
+---
+
+The Senly CLI loads process environment variables first, then `.env`, `.env.local`, `.env.development`, and `.env.development.local` in order. Later files override earlier ones, and existing process environment values always win. Values load literally without shell or `${NAME}` expansion; `encrypted:` values decrypt via dotenvx. See [Environments](/docs/environments) and [Encrypted env files](/docs/encrypted-env).
+
+## Core configuration
+
+| Variable                       | Used by                                                      | Purpose                                                                             |
+| ------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| **`SENLY_SECRET`**             | `doctor`, `rehash`, `listen`, `trigger`, `clocks`, `dev pay` | 24-to-64-byte instance secret used to derive keys, verify streams, and hash payers. |
+| **`SENLY_URL`**                | `doctor`, `listen`, `trigger`, `clocks`, `dev pay`           | Running app URL fallback when `baseURL` and `--url` are omitted.                    |
+| **`NEXT_PUBLIC_SENLY_URL`**    | `listen`, `trigger`, `clocks`, `dev pay`                     | Framework-prefixed app URL fallback checked after **`SENLY_URL`**.                  |
+| **`PUBLIC_SENLY_URL`**         | `listen`, `trigger`, `clocks`, `dev pay`                     | Framework-prefixed app URL fallback checked after **`SENLY_URL`**.                  |
+| **`NUXT_PUBLIC_SENLY_URL`**    | `listen`, `trigger`, `clocks`, `dev pay`                     | Framework-prefixed app URL fallback checked after **`SENLY_URL`**.                  |
+| **`DATABASE_URL`**             | `init`, `migrate`, `generate`, `doctor`                      | Database connection string for PostgreSQL or MySQL.                                 |
+| **`REDIS_URL`**                | `init`, `doctor`                                             | TCP Redis URL required for both `ioredis` and `upstash`.                            |
+| **`UPSTASH_REDIS_REST_URL`**   | `init`, `doctor`                                             | Upstash REST endpoint URL when using the `upstash` Redis client.                    |
+| **`UPSTASH_REDIS_REST_TOKEN`** | `init`, `doctor`                                             | Upstash REST authentication token when using `upstash`.                             |
+| **`SENLY_QUEUE_PREFIX`**       | `doctor`                                                     | Custom BullMQ queue key prefix when probing Redis.                                  |
+
+## CLI runtime and behavior
+
+| Variable               | Values                       | Purpose                                                                                |
+| ---------------------- | ---------------------------- | -------------------------------------------------------------------------------------- |
+| **`SENLY_RUNTIME`**    | `node` \| `bun`              | Overrides `senly.json` and lockfile detection for commands that load the billing file. |
+| **`SENLY_TELEMETRY`**  | `0` \| `1`                   | Disables or enables anonymous CLI usage telemetry.                                     |
+| **`DO_NOT_TRACK`**     | `1`                          | Standard opt-out respected alongside **`SENLY_TELEMETRY`**.                            |
+| **`SENLY_INTAKE`**     | `1`                          | Enables zero-downtime callback intake mode on the app server during migrations.        |
+| **`SENLY_INTROSPECT`** | `1`                          | Set internally by the CLI while importing your billing file to inspect its schema.     |
+| **`NODE_ENV`**         | `development`, `dev`, `test` | Required to be non-production for `trigger`, `clocks`, and `listen`.                   |
+| **`CI`**               | `1` \| `true`                | Switches the CLI to non-interactive mode and requires `--timeout` on `listen`.         |
+| **`NO_COLOR`**         | `1`                          | Disables ANSI colors in terminal output.                                               |
+| **`FORCE_COLOR`**      | `1`                          | Forces ANSI colors even when stdout or stderr is not a TTY.                            |
+
+## Dev tunnel and local test chains
+
+| Variable                                 | Used by                       | Purpose                                                         |
+| ---------------------------------------- | ----------------------------- | --------------------------------------------------------------- |
+| **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`** | `doctor`, `listen`, `trigger` | Cloudflare account ID for the dev tunnel.                       |
+| **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**      | `doctor`, `listen`, `trigger` | Cloudflare API token for managing the dev tunnel.               |
+| **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`**   | `doctor`, `listen`, `trigger` | Public hostname routed to your local dev server.                |
+| **`SENLY_TUNNEL_CLOUDFLARED_PATH`**      | `listen`                      | Custom path to an existing `cloudflared` binary.                |
+| **`SENLY_EVM_LOCAL_ADDRESS`**            | `init`, `dev`                 | Receiving address for `evm_local` (`anvil`).                    |
+| **`SENLY_EVM_LOCAL_RPC_URLS`**           | `dev`, `doctor`               | Local EVM RPC URL (defaults to `http://127.0.0.1:8545`).        |
+| **`SENLY_SOLANA_LOCAL_ADDRESS`**         | `init`, `dev`                 | Receiving address for `solana_local` (`solana-test-validator`). |
+| **`SENLY_SOLANA_LOCAL_RPC_URLS`**        | `dev`, `doctor`               | Local Solana RPC URL (defaults to `http://127.0.0.1:8899`).     |
+
+## Diagnostic checks
+
+| Variable                             | Used by  | Purpose                                                                |
+| ------------------------------------ | -------- | ---------------------------------------------------------------------- |
+| **`SENLY_WALLETCONNECT_PROJECT_ID`** | `doctor` | Checked when `walletConnectProjectId` is not set in `createSenly`.     |
+| **`SENLY_X402_FACILITATOR_URL`**     | `doctor` | Base URL probed for HTTPS (outside dev/test) and `/supported` support. |
+| **`SENLY_X402_FACILITATOR_TOKEN`**   | `doctor` | Optional bearer token checked for printable characters without spaces. |
+
+## Inspect loaded env files
+
+Run [`doctor`](/docs/cli/doctor) with `--json` to inspect which `.env` files loaded and how encrypted values were decrypted, without printing variable values:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli doctor --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli doctor --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli doctor --json
+```
+
+```json
+{
+	"context": {
+		"envFiles": [".env", ".env.local"],
+		"decryption": "dotenvx (project)"
+	},
+	"outcome": "passed"
+}
+```

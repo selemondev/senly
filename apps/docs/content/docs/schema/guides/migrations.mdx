@@ -1,0 +1,119 @@
+---
+title: "Plan and apply a migration"
+description: "Introspect a live database, review refusals, handle table renames, and apply ordered migration statements."
+---
+
+Senly Schema separates migration planning from execution. You call `introspect()` to load the current database state, pass that snapshot to `diffSchema()`, inspect any refusals, and execute `plan.session` followed by `plan.statements` on a single connection.
+
+## 1. Compile and introspect
+
+```ts title="scripts/migrate.ts"
+import { column, defineTable } from "@senly/schema";
+import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
+import { Pool } from "pg";
+
+export const customers = defineTable("customers", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	email: column.string("email", { length: 320 }).notNull().unique(),
+	currency: column.string("currency", { length: 3 }).notNull().default("USD"),
+});
+
+export const schema = buildSchema({ tables: { customers } });
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const client = await pool.connect();
+
+try {
+	const live = await introspect({
+		dialect: "postgres",
+		query: (sql, params) => client.query(sql, params),
+	});
+
+	const plan = diffSchema({
+		dialect: "postgres",
+		schema,
+		live,
+		acceptDataLoss: false,
+	});
+
+	if (plan.refusals.length > 0) {
+		for (const refusal of plan.refusals) {
+			console.error(refusal.table, refusal.column ?? "", refusal.reason);
+		}
+		process.exit(1);
+	}
+
+	if (!plan.upToDate) {
+		await client.query("begin");
+		for (const setting of plan.session) await client.query(setting);
+		for (const statement of plan.statements) await client.query(statement.sql);
+		await client.query("commit");
+	}
+} catch (error) {
+	await client.query("rollback");
+	throw error;
+} finally {
+	client.release();
+}
+```
+
+Always execute `plan.session` and `plan.statements` on the same connection. On MySQL, DDL statements commit implicitly, so re-running `introspect()` and `diffSchema()` after a partial failure plans only the remaining statements.
+
+## 2. Handle refusals
+
+When `plan.refusals` is non-empty, inspect whether each refusal is a data-loss check or a structural rule:
+
+- **Data-loss refusals:** Dropping an undeclared column, narrowing a column type, adding `NOT NULL` to a nullable column, changing an unmatched default, or tightening a unique index. Pass `acceptDataLoss: true` only after verifying backups or backfills.
+- **Structural refusals (never lifted by `acceptDataLoss`):** Adding a `NOT NULL` column without a default, removing or reordering PostgreSQL enum labels, colliding with an existing object name, or renaming a table without declaring it in `renames`.
+
+## 3. Rename tables explicitly
+
+When you rename a table in your schema, `diffSchema()` refuses to create a new empty table if an undeclared table in the database has the same owner or columns. Pass `renames` to emit `ALTER TABLE ... RENAME TO` (PostgreSQL) or `RENAME TABLE ... TO` (MySQL) before other statements:
+
+```ts
+// @filename: context.ts
+import type { LiveSchema, SchemaInput } from "@senly/schema/engine";
+export declare const schema: SchemaInput;
+export declare const live: LiveSchema;
+// @filename: migrate.ts
+// ---cut---
+import { diffSchema } from "@senly/schema/engine";
+import { live, schema } from "./context";
+
+const plan = diffSchema({
+	dialect: "postgres",
+	schema,
+	live,
+	renames: [{ from: "accounts", to: "customers" }],
+});
+```
+
+## 4. Multi-step column drops
+
+During zero-downtime deploys where old application instances still query a column you removed from the schema, pass `retiringColumns` so `diffSchema()` leaves that column in place until the next deploy:
+
+```ts
+// @filename: context.ts
+import type { LiveSchema, SchemaInput } from "@senly/schema/engine";
+export declare const schema: SchemaInput;
+export declare const live: LiveSchema;
+// @filename: migrate.ts
+// ---cut---
+import { diffSchema } from "@senly/schema/engine";
+import { live, schema } from "./context";
+
+const plan = diffSchema({
+	dialect: "postgres",
+	schema,
+	live,
+	retiringColumns: [{ table: "customers", column: "legacy_code" }],
+});
+```
+
+Once old instances have drained, remove the entry from `retiringColumns` and run `diffSchema()` with `acceptDataLoss: true` to drop the column.
+
+## Next steps
+
+- [`diffSchema`](/docs/schema/engine/diff-schema) documents every `MigrationPlan` and `DiffSchemaInput` field.
+- [`introspect`](/docs/schema/engine/introspect) documents `LiveSchema`.
+- [Database migrations](/docs/database/migrations) documents `senly migrate` for Senly's built-in tables.

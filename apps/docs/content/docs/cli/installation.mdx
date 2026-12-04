@@ -1,0 +1,157 @@
+---
+title: "Installation"
+description: Run the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, and enable shell completions.
+---
+
+The Senly CLI runs on Node.js 24 or later and on Bun. Invoke it on demand with your package manager runner, add it to a repository as a dev dependency, or install it globally.
+
+## Run without installing
+
+Running the CLI through your package manager runner uses the latest release without changing `package.json`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli --version
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli --version
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli --version
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli --version
+```
+
+Generated fix commands and coding agent instructions match the package manager detected in your project or the runner used to start the CLI.
+
+## Install in a project
+
+Install `@senly/cli` as a dev dependency to pin the CLI version across your team and CI pipelines:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install -D @senly/cli
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add -D @senly/cli
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add -D @senly/cli
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add -D @senly/cli
+```
+
+Run local commands with `npx senly <command>` or `bunx senly <command>`, or add scripts to `package.json`:
+
+```json title="package.json"
+{
+	"scripts": {
+		"billing:migrate": "senly migrate",
+		"billing:doctor": "senly doctor"
+	}
+}
+```
+
+## Install globally
+
+Install `@senly/cli` globally if you run `senly` across multiple repositories:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install -g @senly/cli
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add -g @senly/cli
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn global add @senly/cli
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add -g @senly/cli
+```
+
+Verify the binary after installing:
+
+```bash
+senly --version
+```
+
+## Runtime selection
+
+Commands that load your billing file run in the same JavaScript runtime as your app (`node` or `bun`). The CLI resolves the target runtime in this order:
+
+| Priority | Source                          | Behavior                                              |
+| -------- | ------------------------------- | ----------------------------------------------------- |
+| `1`      | `--runtime <node\|bun>`         | Overrides all other runtime settings for one command. |
+| `2`      | **`SENLY_RUNTIME`**             | Sets `node` or `bun` from the environment.            |
+| `3`      | `runtime` field in `senly.json` | Uses the saved project runtime setting.               |
+| `4`      | `bun.lock` or `bun.lockb`       | Selects `bun` when a Bun lockfile exists in `--cwd`.  |
+| `5`      | Default                         | Falls back to `node`.                                 |
+
+When the resolved runtime differs from the process that started the command, the CLI re-executes itself in the target runtime before importing your billing file.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor --runtime bun
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli doctor --runtime bun
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli doctor --runtime bun
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli doctor --runtime bun
+```
+
+## Shell completions
+
+Generate completion scripts for Bash, Zsh, or Fish with `completion`:
+
+```bash tab="bash"
+npx @senly/cli completion bash >> ~/.bashrc
+```
+
+```bash tab="zsh"
+npx @senly/cli completion zsh >> ~/.zshrc
+```
+
+```bash tab="fish"
+npx @senly/cli completion fish > ~/.config/fish/completions/senly.fish
+```
+
+Completions register for the `senly` binary when `@senly/cli` is installed locally or globally.
+
+## Telemetry
+
+The CLI sends anonymous command usage events by default, recording the command name, flags, framework, database, Redis client, package manager, runtime, exit outcome, and duration. Customer and payment records are never collected.
+
+Check status or disable telemetry with the `telemetry` command, or set **`SENLY_TELEMETRY=0`** or **`DO_NOT_TRACK=1`**:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli telemetry disable
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli telemetry disable
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli telemetry disable
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli telemetry disable
+```
+
+See [Telemetry](/docs/telemetry) for full details.

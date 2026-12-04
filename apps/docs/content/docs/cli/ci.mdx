@@ -1,0 +1,139 @@
+---
+title: "Run the CLI in CI"
+description: "Run database migrations, setup diagnostics, encrypted env commands, and bounded event listeners in unattended CI/CD pipelines."
+---
+
+When **`CI`** is set to a truthy value, or when `--non-interactive` or `--json` is passed, the Senly CLI never prompts on stdin. Commands that modify files or drop data require explicit confirmation flags or exit with code `2` (**`confirmation_required`**).
+
+## Preview and apply migrations
+
+Run `migrate --dry-run --json` in pull request checks to inspect planned SQL statements and capture `effectsDigest`:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate --dry-run --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli migrate --dry-run --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli migrate --dry-run --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli migrate --dry-run --json
+```
+
+Sample `--dry-run --json` output:
+
+```json
+{
+	"migration": {
+		"upToDate": false,
+		"dryRun": true,
+		"applied": 0,
+		"statements": ["ALTER TABLE invoices DROP COLUMN legacy_note"],
+		"damage": [
+			{
+				"table": "invoices",
+				"column": "legacy_note",
+				"kind": "drop_column",
+				"rows": 42
+			}
+		],
+		"effectsDigest": "1a2b3c4d5e6f7a8b",
+		"steps": []
+	},
+	"outcome": "planned"
+}
+```
+
+In your deployment job, choose the command that matches the change type:
+
+- **Additive changes**: Run `migrate --json` with no extra confirmation flags.
+- **Changes that drop or rewrite data**: Pass `--database <name>`, `--yes`, and `--effects-digest <digest>` so the run aborts with **`effects_changed`** (exit `1`) if the live database diff changed after review:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli migrate --database prod_billing --yes --effects-digest 1a2b3c4d5e6f7a8b --json
+```
+
+If a release drops columns while live payment provider callbacks can still arrive, enable [intake mode](/docs/cli/migrate#migrate-while-provider-callbacks-arrive) (**`SENLY_INTAKE=1`**) on the old build before migrating. Unsafe operations such as unconfirmed table renames stop with **`migration_blocked`** (exit `1`), and concurrent runs stop with **`migration_running`** (exit `1`).
+
+## Run setup checks
+
+Run `doctor --json` before deploying or as a post-deploy verification step:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli doctor --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli doctor --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli doctor --json
+```
+
+`doctor` exits with `0` when all checks report **`pass`** or **`warn`** (for example, a local route check when the server is stopped during a build step), and exits with `1` (**`checks_failed`**) when any check reports **`fail`**.
+
+## Use encrypted `.env` files
+
+When your pipeline uses dotenvx-encrypted `.env` files, invoke the CLI through `dotenvx run --` with the matching **`DOTENV_PRIVATE_KEY*`** variable in the environment, or install `@dotenvx/dotenvx` so the CLI can decrypt values directly. If encrypted values remain unresolved, the CLI exits with `1` and **`env_not_decrypted`**. See [Encrypted env files](/docs/encrypted-env).
+
+## Bounded `listen` in integration tests
+
+In CI, `listen` requires `--timeout <DURATION>` so test jobs cannot hang indefinitely. Omitting `--timeout` when **`CI`** is set exits with `2` and **`timeout_required`**:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli listen --forward-to http://127.0.0.1:3000/webhooks --timeout 30s --json
+```
+
+When the timeout expires, `listen --json` emits `{"event":"stopped","reason":"timeout","timeoutMs":30000}` and exits `0`.
+
+## CI environment variables
+
+| Variable                  | Purpose                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| **`CI`**                  | Switches commands to non-interactive mode and requires `--timeout` on `listen`. |
+| **`SENLY_TELEMETRY=0`**   | Disables anonymous CLI usage telemetry and first-run notices.                   |
+| **`DO_NOT_TRACK=1`**      | Opts out of CLI usage telemetry alongside **`SENLY_TELEMETRY`**.                |
+| **`SENLY_INTAKE=1`**      | Queues incoming provider callbacks safely during breaking schema migrations.    |
+| **`DOTENV_PRIVATE_KEY*`** | Decrypts dotenvx ciphertext in `.env*` files.                                   |
+
+## Related pages
+
+- [migrate](/docs/cli/migrate)
+- [doctor](/docs/cli/doctor)
+- [Exit codes](/docs/cli/exit-codes)
+- [JSON output](/docs/cli/json-output)
+- [Encrypted env files](/docs/encrypted-env)

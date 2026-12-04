@@ -1,0 +1,67 @@
+---
+title: "MailerSend"
+description: "Send Senly billing, invoice, dunning, and benefit emails through MailerSend."
+---
+
+Use `@senly/email/mailersend-adapter` to send customer billing emails through [MailerSend](https://www.mailersend.com).
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/email mailersend
+```
+
+```bash tab="pnpm"
+pnpm add @senly/email mailersend
+```
+
+```bash tab="yarn"
+yarn add @senly/email mailersend
+```
+
+```bash tab="bun"
+bun add @senly/email mailersend
+```
+
+## Configure
+
+Set **`MAILERSEND_API_KEY`** in your environment:
+
+```bash title=".env"
+MAILERSEND_API_KEY=mlsn...
+```
+
+Pass `mailerSendAdapter()` to `createSenly()`:
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+import { mailerSendAdapter } from "@senly/email/mailersend-adapter";
+
+export const billing = createSenly({
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	email: mailerSendAdapter({
+		apiKey: process.env.MAILERSEND_API_KEY!,
+		from: "Acme Billing <billing@acme.example>",
+		brand: {
+			name: "Acme",
+			logoUrl: "https://acme.example/logo.png",
+			supportEmail: "support@acme.example",
+		},
+	}),
+});
+```
+
+## Options
+
+| Option    | Required | Meaning                                                                  |
+| --------- | -------- | ------------------------------------------------------------------------ |
+| `apiKey`  | Yes      | MailerSend API token.                                                    |
+| `from`    | Yes      | Verified sender address.                                                 |
+| `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.             |
+| `brand`   | No       | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails. |
+
+## Next steps
+
+- [Email overview](/docs/services/email): Review automated email triggers, `emailWriters`, and custom adapters.
+- [Failed payments & dunning](/docs/dunning): Configure failed-payment notification emails.

@@ -1,12 +1,12 @@
 "use client";
 
-import { cn } from "@senly/ui";
+import { cn } from "@senly/ui/react";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTitle,
 	PopoverTrigger,
-} from "@senly/ui/popover";
+} from "@senly/ui/react/popover";
 import type { ComponentProps, ReactNode } from "react";
 
 // A popover replaces the registry's cmdk dialog (@senly/ui has no command primitive), and logos are passed in rather than fetched from models.dev.

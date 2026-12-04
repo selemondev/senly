@@ -1,0 +1,131 @@
+---
+title: "Pay from an EVM wallet"
+description: "Let buyers approve ERC-20 stablecoin transfers directly from EVM browser or mobile wallets inside Checkout."
+---
+
+By default, buyers pay EVM stablecoin invoices by sending tokens manually. Passing `evmWallets` to `Checkout` lets buyers connect an EVM browser extension or mobile wallet via WalletConnect and approve the ERC-20 transfer in one flow.
+
+## Install peer dependencies
+
+Install `viem` for EVM provider interactions, and add `@walletconnect/universal-provider` if buyers should also connect from a mobile wallet:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install viem @walletconnect/universal-provider
+```
+
+```bash tab="pnpm"
+pnpm add viem @walletconnect/universal-provider
+```
+
+```bash tab="yarn"
+yarn add viem @walletconnect/universal-provider
+```
+
+```bash tab="bun"
+bun add viem @walletconnect/universal-provider
+```
+
+## Configure `evmWallets`
+
+Import `evmWallets` and `walletConnect` from your framework's `/wallets/*` subpaths and pass the result to `Checkout`:
+
+<CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="react">React</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="vue">Vue</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="svelte">Svelte</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="react">
+
+```tsx title="src/checkout-page.tsx"
+import { Checkout, type CheckoutClient } from "@senly/react";
+import { evmWallets } from "@senly/react/wallets/evm";
+import { walletConnect } from "@senly/react/wallets/walletconnect";
+
+const wallets = [
+	evmWallets({
+		walletConnect: walletConnect({
+			app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+		}),
+	}),
+];
+
+export function CheckoutPage({ client }: { client: CheckoutClient }) {
+	return <Checkout client={client} wallets={wallets} />;
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="vue">
+
+```vue title="src/components/CheckoutPage.vue"
+<script setup lang="ts">
+import { Checkout, type CheckoutClient } from "@senly/vue";
+import { evmWallets } from "@senly/vue/wallets/evm";
+import { walletConnect } from "@senly/vue/wallets/walletconnect";
+
+defineProps<{ client: CheckoutClient }>();
+
+const wallets = [
+	evmWallets({
+		walletConnect: walletConnect({
+			app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+		}),
+	}),
+];
+</script>
+
+<template>
+	<Checkout :client="client" :wallets="wallets" />
+</template>
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="svelte">
+
+```svelte title="src/lib/CheckoutPage.svelte"
+<script lang="ts">
+	import { Checkout, type CheckoutClient } from "@senly/svelte";
+	import { evmWallets } from "@senly/svelte/wallets/evm";
+	import { walletConnect } from "@senly/svelte/wallets/walletconnect";
+
+	let { client }: { client: CheckoutClient } = $props();
+
+	const wallets = [
+		evmWallets({
+			walletConnect: walletConnect({
+				app: { name: "Acme", description: "Pay for Acme Pro", icon: null },
+			}),
+		}),
+	];
+</script>
+
+<Checkout {client} {wallets} />
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
+
+## How wallet discovery works
+
+- **EIP-6963 extensions:** `evmWallets` listens for `eip6963:announceProvider` events during a `400` ms discovery window.
+- **Legacy fallback:** If no EIP-6963 wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.
+- **Existing provider (wagmi):** Pass `evmWallets({ provider })` with a connected EIP-1193 provider to skip discovery and use that provider directly.
+- **WalletConnect:** Displayed only when the server sets **`SENLY_WALLETCONNECT_PROJECT_ID`** (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project matching your checkout origin. `@walletconnect/universal-provider` initializes lazily on first click.
+
+## Chain switching and transfer behavior
+
+1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and checks the active chain.
+2. If the wallet is on another chain, `evmWallets` calls `wallet_switchEthereumChain` (and `wallet_addEthereumChain` fallback behavior if unsupported, surfacing **`network_switch_unavailable`** when the wallet cannot switch).
+3. `evmWallets` encodes the ERC-20 `transfer(address,uint256)` call for the attempt's exact recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
+4. Senly only requests transfer approval and never asks the wallet to sign a personal or typed-data message.
+
+## Error handling
+
+Wallet rejections and balance errors map to normalized `WalletConnectorErrorCode` values:
+
+- **`user_rejected`**: Buyer dismissed connection or transaction confirmation (`4001` / `5000`).
+- **`network_switch_unavailable`**: Wallet refused or failed to switch to the required EVM chain.
+- **`insufficient_funds`**: Token balance is lower than the invoice amount.
+- **`insufficient_fee_funds`**: Native gas balance is too low to pay transaction fees.
+- **`outcome_unknown`**: Submission status could not be confirmed; `Checkout` keeps polling the server for settlement.
