@@ -3,11 +3,15 @@
 	display: grid;
 	gap: 0.75rem;
 	width: max-content;
+	max-width: 100%;
 	border: 1px solid var(--senly-color-border, rgb(19 19 22 / 8%));
-	border-radius: var(--senly-radius-surface, 0.75rem);
-	background-color: var(--senly-color-muted, #f0f0f2);
+	border-radius: 1rem;
+	background-color: var(--senly-color-card, #ffffff);
 	padding: 0.75rem;
 	color: var(--senly-color-foreground, #131316);
+	box-shadow:
+		0 1px 3px rgb(0 0 0 / 5%),
+		0 8px 24px -12px rgb(0 0 0 / 6%);
 	font-family: var(--senly-font-sans, "Inter Variable", Inter, sans-serif);
 	font-feature-settings: var(--senly-font-features, "cv01", "ss03", "cv11");
 	font-size: var(--senly-text-base, 0.8125rem);
