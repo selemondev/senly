@@ -1,0 +1,30 @@
+---
+title: "Webhook deliveries"
+description: "Inspect webhook endpoints, reveal or rotate signing secrets, send test events, and replay failed webhook deliveries in Studio."
+---
+
+The **Webhooks** section (`G` then `W`) combines endpoint health and delivery debugging in two views: **Endpoints** (`/webhooks`) and **Deliveries** (`/webhook-deliveries`).
+
+## Inspect webhook endpoints
+
+In the **Endpoints** tab, each row shows the endpoint host, status, last delivery result, 24-hour failure ratio (`failed / total`), and pending retry count. Open an endpoint (`/webhooks/$id`) to see:
+
+- **Status & disable reason:** Shows whether the endpoint is enabled, throttled, failing, or disabled (`410 Gone`, repeated delivery failures, or manual disable). Click **Enable** to re-enable a disabled endpoint.
+- **Signing secret:** Reveal or copy the endpoint's `whsec_...` secret, or click **Rotate secret** to issue a new secret while keeping the previous secret valid until its grace window expires.
+- **Subscribed events & deliveries:** Review which event types the endpoint listens to and filter its recent delivery attempts.
+- **Send test event:** Trigger a test delivery directly to the endpoint URL to verify connectivity and signature checks.
+
+## Debug and replay deliveries
+
+Switch to **Deliveries** (or click any delivery ID `whd_...`) to inspect a single delivery attempt (`/webhook-deliveries/$id`):
+
+- **Request & response:** View the HTTP status code, response duration, failure details, and all sent headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
+- **Payload & raw data:** Inspect the exact JSON body delivered to the receiver.
+- **Copy as cURL:** Copy an equivalent `curl` command to reproduce the request locally from your terminal.
+- **Retry delivery:** Resend the delivery immediately when debugging a fixed webhook handler (disabled when Studio runs with `--read-only`).
+
+## Related
+
+- [Webhooks](/docs/webhooks): Verify Standard Webhooks signatures and handle retries in code.
+- [Events](/docs/studio/events): Trace which endpoints received or skipped each event.
+- [CLI listen](/docs/cli/listen): Forward webhook events to a local route from the terminal.

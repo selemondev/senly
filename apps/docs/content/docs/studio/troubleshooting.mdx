@@ -1,0 +1,61 @@
+---
+title: "Troubleshooting"
+description: "Resolve common Studio startup, pairing token, CORS origin, read-only, database console, and lane errors."
+---
+
+Use this reference to diagnose startup refusals, browser pairing failures, and runtime errors in Studio.
+
+## Startup and instance errors
+
+### Non-development environment refusal
+
+Studio refuses to boot unless **`NODE_ENV`** is `development` or `dev`. Start the connector with:
+
+```bash title="Terminal"
+NODE_ENV=development npx @senly/studio ./src/billing.ts
+```
+
+### Billing module not found or invalid export
+
+If Studio reports `Instance module not found`, pass the explicit file path (`npx @senly/studio ./path/to/billing.ts` or `--instance ./path/to/billing.ts`). If the file exists, verify it exports an instance created by `createSenly` (an object with both `handler` and `options.database`).
+
+### Missing `$context`
+
+If a page fails with **`domain_unavailable`** (`501`) or **`no_context`**, the exported Senly instance did not expose `$context` or failed while booting. Run `npx @senly/cli doctor` to verify database connectivity, **`SENLY_SECRET`**, and migrations.
+
+### No free port in `4983`–`4993`
+
+Studio binds a port in the `4983`–`4993` range. If all eleven ports are occupied by earlier Studio runs or other services, stop unused connector processes or pass an unused port inside `4983`–`4993` with `--port`. Passing a port outside `4983`–`4993` fails at startup.
+
+## Pairing and browser connection errors
+
+| Error or status            | Cause                                                                              | Fix                                                                                                                                                                |
+| -------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **`401`** (`unauthorized`) | Missing or expired `x-studio-token`.                                               | Tokens change on every connector restart. Open the new pairing URL printed in your terminal, or click **Forget pairing** and paste the latest link.                |
+| **`403`** (`forbidden`)    | Browser `Origin` is not in the connector allowlist.                                | Open Studio from the exact local (`http://127.0.0.1:<port>`) or hosted (`https://studio.senly.dev`) URL printed at startup.                                        |
+| `No connector at ...`      | The connector stopped, or the browser blocked local network access.                | Confirm Senly Studio is still running in your terminal. In Chrome or Chromium browsers, allow local network access when prompted, then click **Retry connection**. |
+| `protocol` mismatch        | Studio UI and the local Senly Studio connector are on different protocol versions. | Update `@senly/studio@latest` in your project, restart the connector, and open the new pairing URL.                                                                |
+
+## Read-only and SQL console errors
+
+| Code                                        | Status | Cause and fix                                                                                                                                                   |
+| ------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`read_only`** / **`read_only_connector`** | `403`  | Studio was launched with `--read-only`. Restart without `--read-only` to create, edit, advance clocks, or run SQL writes.                                       |
+| **`confirmation_required`**                 | `409`  | A mutating SQL statement needs explicit approval in the SQL console confirmation dialog.                                                                        |
+| **`confirmation_expired`**                  | `409`  | SQL write confirmations expire after five minutes. Re-run the query and confirm again.                                                                          |
+| **`write_statement`**                       | `403`  | A write statement was sent to a read-only database lane.                                                                                                        |
+| **`timeout`**                               | `504`  | The database cancelled a slow query (**`57014`** in PostgreSQL or **`ER_QUERY_TIMEOUT`** / **`ER_QUERY_INTERRUPTED`** in MySQL). Add filters or reduce `LIMIT`. |
+
+## Lane and feature errors
+
+- **`no_sql_access`** (`501`): The connector started without a readable database adapter. Check `options.database` in your billing file.
+- **`jobs_unavailable`** (`501`): Redis queues are not configured or Redis is unreachable. Verify your Redis connection in `createSenly` and check that Redis is running.
+- **`test_clocks_disabled`** (`404`): Set `testClocks: true` in `createSenly` and keep `NODE_ENV=development`.
+- **`github_not_configured`** (`404`): Add the GitHub plugin to `createSenly` before creating **`GITHUB_REPOSITORY`** benefits or browsing repositories.
+- **`customer_state_unavailable`** (`404`): Upgrade `@senly/core` so the customer state endpoint is exposed to Studio.
+
+## Related
+
+- [Launch Studio](/docs/studio/launch): Flags, port range, and instance discovery.
+- [Access tokens](/docs/studio/access): Pairing tokens, origin checks, and read-only mode.
+- [CLI doctor](/docs/cli/doctor): Diagnose database, Redis, secret, and route configuration from the CLI.
