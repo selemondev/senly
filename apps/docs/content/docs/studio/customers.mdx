@@ -1,0 +1,54 @@
+---
+title: "Customers"
+description: "Search, create, edit, and delete customers, manage per-currency credit balances, and inspect entitlements and billing history in Studio."
+---
+
+The **Customers** view (`G` then `C`) lets you search buyers, manage customer profiles and credit balances, and trace every subscription, invoice, payment, and benefit grant tied to a customer.
+
+## Browse and create customers
+
+In the customer list, search by name, email, phone number, or `external_id`, sort results, and customize visible columns.
+
+Click **Create customer** to open the creation sheet with these fields:
+
+- **First name** (required) and **Last name**
+- **Email** (required, stored in lowercase)
+- **Phone** (optional, international E.164 format starting with `+`)
+- **External ID** (optional, maps the customer to your app's user ID)
+- **Time zone** (optional IANA name such as `Africa/Nairobi` or `UTC`; defaults to the instance's `billingTimeZone`)
+- **Metadata** (optional string key-value pairs)
+
+Click **Edit** (`E`) on any customer detail page to update fields or metadata. Studio sends only the fields you changed.
+
+## Per-currency credit balances
+
+Senly records money in integer minor units paired with its ISO currency code and never converts or sums across currencies. On a customer's detail page, the **Balance** card lists each currency balance separately and tracks every balance adjustment in a paged history table.
+
+Click **Grant or debit** to record a customer balance transaction:
+
+- Pick whether to grant (credit) or debit the customer's balance.
+- Select the ISO currency and enter the adjustment amount and optional description.
+- Debiting more than the available balance in that currency fails with **`customer_balance_insufficient`**.
+
+## Entitlements, usage, and payment methods
+
+Each customer detail page brings together live access state and payment records:
+
+- **Benefits:** Lists currently granted benefits, delivery status, and properties.
+- **Usage limits:** Shows active usage alerts and metered counters for the current billing period.
+- **Payment methods:** Lists saved payment methods and provides **Add payment method** to attach a new method directly.
+- **Related records:** Paged tables for **Subscriptions**, **Invoices**, **Credit notes**, **Payment intents**, **Transactions**, **Payouts**, and **Events**, plus a **View all checkout sessions** menu action and **Raw data** JSON inspector.
+
+If the customer belongs to a [test clock](/docs/studio/test-clocks), the header displays a badge with the clock's name and current `frozenTime`.
+
+## Delete a customer
+
+Open the action menu on the customer detail page and choose **Delete customer**. Studio asks you to type the customer's confirmation target before deleting.
+
+Deletion is refused if the customer still has a non-zero balance in any currency (**`customer_has_balance`**) or an open balance refund (**`customer_has_balance_refund`**). Debit every currency balance to zero and settle any open refunds first.
+
+## Related
+
+- [Customers concepts](/docs/basics/customers): API fields, `external_id` lookups, export, and anonymization.
+- [Customer balance](/docs/customer-balance): How prepaid credits apply to invoices.
+- [Benefits](/docs/studio/benefits): Inspect and manage customer entitlements in Studio.
