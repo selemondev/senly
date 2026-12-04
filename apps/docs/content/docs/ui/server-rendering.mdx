@@ -1,0 +1,72 @@
+---
+title: "Server rendering"
+description: "Configure Vite, Next.js, Nuxt, and SvelteKit to server-render Senly billing components."
+---
+
+Billing components render HTML on the server and hydrate without layout shift. The billing components and Senly UI import `.css` files from JavaScript modules, so your SSR runtime must process CSS imports instead of passing them to plain Node.
+
+## Vite-based frameworks
+
+Vite SSR externalizes `node_modules` to Node by default, which causes Node to fail on `.css` module imports. List the billing package and Senly UI in `ssr.noExternal` so Vite processes their imports during SSR builds:
+
+```ts title="vite.config.ts"
+import { defineConfig } from "vite";
+
+export default defineConfig({
+	ssr: {
+		noExternal: ["@senly/react", "@senly/ui"],
+	},
+});
+```
+
+Replace `@senly/react` with `@senly/vue` or `@senly/svelte` to match your project. `senly init` adds this entry automatically for React Vite frameworks.
+
+## Framework-specific notes
+
+### Next.js App Router
+
+All interactive React components in `@senly/react` and Senly UI include the `"use client"` directive. Import `@senly/react/styles.css` in your root `app/layout.tsx`, and add `"use client"` at the top of any page or wrapper component that initializes `createCheckoutClient` or passes event handlers:
+
+```tsx title="app/checkout/[token]/page.tsx"
+"use client";
+
+import { Checkout, createCheckoutClient } from "@senly/react";
+import { useEffect, useState } from "react";
+
+export default function CheckoutRoute({
+	params,
+}: {
+	params: { token: string };
+}) {
+	const [client, setClient] = useState(() =>
+		createCheckoutClient({ apiURL: "/api/billing", token: params.token }),
+	);
+
+	useEffect(() => {
+		const next = createCheckoutClient({
+			apiURL: "/api/billing",
+			token: params.token,
+		});
+		setClient(next);
+		return () => next.destroy();
+	}, [params.token]);
+
+	return <Checkout client={client} merchant={{ name: "Acme" }} />;
+}
+```
+
+### Nuxt
+
+Register `@senly/vue/styles.css` in `nuxt.config.ts` and initialize `createCheckoutClient` inside `<script setup>` using `shallowRef` and `onBeforeUnmount`. Avoid creating browser wallet adapters during SSR; wrap wallet construction in `import.meta.client` or `onMounted` when needed.
+
+### SvelteKit
+
+Import `@senly/svelte/styles.css` in `src/routes/+layout.ts` (or `src/routes/+layout.svelte`). Use `$derived` and `$effect` in Svelte 5 components so `client.destroy()` runs on route transitions and unmount.
+
+## Strict CSP and SSR style tags
+
+`Checkout` and `AnimatedNumber` render inline `<style>` tags during SSR to keep digit-rolling layouts flicker-free. Pass your per-request CSP `nonce` prop to both components so those tags pass strict `style-src 'self' 'nonce-…'` policies without `'unsafe-inline'`. See [Content Security Policy](/docs/ui/content-security-policy).
+
+## Avoiding dark-mode flash
+
+Dark mode activates when `.dark` or `data-senly-theme="dark"` is present on `<html>` or a parent element. Set the class or attribute on the server response or via a small blocking `<head>` script before first paint so dark pages do not flash light styles during hydration.
