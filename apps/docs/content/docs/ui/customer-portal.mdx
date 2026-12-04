@@ -1,0 +1,98 @@
+---
+title: "Customer portal"
+description: "Render customer subscriptions, saved payment methods, invoices, credit balances, and usage in one view."
+---
+
+`CustomerPortal` combines five billing views (**`overview`**, **`plans`**, **`payment-methods`**, **`invoices`**, and **`usage`**) inside one navigable layout. It renders the billing state you pass in and reports actions such as plan changes, cancellations, default payment method updates, and invoice payments to your callbacks.
+
+## Quick start
+
+Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and callbacks for the actions you want enabled:
+
+<include meta='tab="react" tab-group="senly-fw" title="src/billing-page.tsx"'>
+	../../../snippets/ui/react/customer-portal.tsx
+</include>
+
+<include meta='tab="vue" title="src/components/CustomerPortal.vue"'>
+	../../../snippets/ui/vue/CustomerPortal.vue
+</include>
+
+<include meta='tab="svelte" title="src/lib/CustomerPortal.svelte"'>
+	../../../snippets/ui/svelte/CustomerPortal.svelte
+</include>
+
+Action controls such as **Cancel plan**, **Resume plan**, **Pay now**, **Remove**, and **Set default** render only when their matching callback prop is provided.
+
+## Subscription and invoice statuses
+
+`CustomerPortal` styles status pills using fixed status enums:
+
+- **Subscription `status`:** **`active`**, **`trialing`**, **`past_due`**, **`canceled`**.
+- **Invoice `status`:** **`paid`**, **`open`**, **`overdue`**, **`void`**.
+
+Destructive cancellations use `HoldToConfirm` when `onCancelSubscription` is passed, requiring a sustained press and offering an undo window before committing.
+
+## Per-currency credit balances
+
+Pass `balances` to display customer credit balances on the overview card. In accordance with Senly's currency rule, `balances` accepts integer minor units per ISO currency and renders one formatted line per currency without summing or converting across currencies:
+
+```tsx title="src/billing-page.tsx"
+<CustomerPortal
+	customer={{ name: "Amani Otieno", email: "amani@acme.co.ke" }}
+	balances={{ KES: 150_000, USD: 2_500 }}
+/>
+```
+
+You can also pass an array of `{ currency, amount }` objects (`CustomerPortalBalance[]`).
+
+## Paying open invoices inline
+
+Pass `invoiceCheckout` when you want clicking **Pay now** on an **`open`** or **`overdue`** invoice to open `Checkout` inside a portal drawer rather than navigating away:
+
+```tsx title="src/billing-page.tsx"
+import { CustomerPortal, createCheckoutClient } from "@senly/react";
+
+export function PortalWithInlinePay({ token }: { token: string }) {
+	return (
+		<CustomerPortal
+			customer={{ name: "Amani Otieno", email: "amani@acme.co.ke" }}
+			invoices={[
+				{
+					id: "in_open_1",
+					number: "INV-0047",
+					date: "Oct 1",
+					amount: 2500,
+					status: "open",
+				},
+			]}
+			invoiceCheckout={async (invoiceId) => {
+				const res = await fetch(
+					`/api/billing/customer_portal/${token}/invoices/${invoiceId}/pay`,
+					{
+						method: "POST",
+					},
+				);
+				const { pay_token } = await res.json();
+				return createCheckoutClient({
+					apiURL: "/api/billing",
+					token: pay_token,
+					kind: "pay",
+				});
+			}}
+		/>
+	);
+}
+```
+
+When both `invoiceCheckout` and `onPayInvoice` are omitted, the pay button stays hidden.
+
+## Navigating sections and plan checkout
+
+- Control the active tab with `section` + `onSectionChange` (React/Svelte), `v-model:section` (Vue), or `bind:section` (Svelte), or let `defaultSection` manage it locally.
+- Control the inline plan upgrade drawer with `checkoutPlanId` (`string | null`) and `onCheckoutPlanIdChange` (or `v-model:checkout-plan-id` / `bind:checkoutPlanId`).
+- Customize all copy and button text by passing a partial `labels` object (`Partial<CustomerPortalLabels>`).
+
+## Next steps
+
+- [Portal sessions](/docs/ui/portal-sessions): Wire `CustomerPortal` to `POST /customer_portal/sessions` and `/customer_portal/:token`.
+- [Customer Portal (Benefits)](/docs/customer-portal): Share file downloads, license keys, and OAuth account links through `/benefits/:token`.
