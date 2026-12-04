@@ -1,8 +1,8 @@
 "use client";
 
-import { cn } from "@senly/ui";
-import { Alert, AlertDescription } from "@senly/ui/alert";
-import { Button } from "@senly/ui/button";
+import { cn } from "@senly/ui/react";
+import { Alert, AlertDescription } from "@senly/ui/react/alert";
+import { Button } from "@senly/ui/react/button";
 import {
 	type ComponentProps,
 	createContext,

@@ -1,13 +1,13 @@
 "use client";
 
-import { cn } from "@senly/ui";
-import { Button } from "@senly/ui/button";
+import { cn } from "@senly/ui/react";
+import { Button } from "@senly/ui/react/button";
 import {
 	HoverCard,
 	HoverCardContent,
 	HoverCardTrigger,
-} from "@senly/ui/hover-card";
-import { Progress } from "@senly/ui/progress";
+} from "@senly/ui/react/hover-card";
+import { Progress } from "@senly/ui/react/progress";
 import {
 	type ComponentProps,
 	createContext,
