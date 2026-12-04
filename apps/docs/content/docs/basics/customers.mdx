@@ -1,0 +1,112 @@
+---
+title: "Customers"
+description: "Create, look up, update, export, and anonymize customer records and query live customer state."
+---
+
+A customer represents the person or organization that pays you. Each customer maps to a user in your app via `external_id`, stores balance credit per currency, and owns subscriptions, invoices, and benefits.
+
+## Create a customer
+
+```ts title="src/customers.ts"
+const customer = await billing.customers.create({
+	first_name: "Amina",
+	last_name: "Wanjiru",
+	email: "amina.wanjiru@example.co.ke",
+	phone_number: "+254712345678",
+	external_id: "user_42",
+	time_zone: "Africa/Nairobi",
+	metadata: { plan_tier: "growth" },
+});
+```
+
+The response includes a generated ID (such as `cus_01923f3a-7c2e-7000-8000-000000000001`), an `account_reference` for manual reference payments, and per-currency `balances` in minor units.
+
+| Field           | Rules                                                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `first_name`    | Required, 1 to 50 characters.                                                                                   |
+| `email`         | Required. Stored in lower case.                                                                                 |
+| `last_name`     | 1 to 50 characters.                                                                                             |
+| `phone_number`  | Kenyan number in E.164 format, such as `+254712345678`. Unique across customers.                                |
+| `external_id`   | Your application user ID, 1 to 255 characters. Unique across customers.                                         |
+| `time_zone`     | IANA name used for the customer's new subscriptions. Unknown names fail with **`400`** **`INVALID_TIME_ZONE`**. |
+| `metadata`      | String key-value pairs.                                                                                         |
+| `id`            | Optional UUIDv7 to use instead of a generated ID.                                                               |
+| `test_clock_id` | Assigns the customer to a [test clock](/docs/test-clocks). Immutable after creation.                            |
+
+Creating a customer with a duplicate `id`, `phone_number`, or `external_id` fails with **`409`** **`CUSTOMER_ALREADY_EXISTS`**.
+
+## Find a customer
+
+Use `external_id` to look up a customer without storing Senly's ID in your database:
+
+```ts title="src/customers.ts"
+const { data } = await billing.customers.list({ external_id: "user_42" });
+const customer = data[0];
+```
+
+`customers.list` also filters by exact `email`, `phone_number`, and `test_clock_id`. Pass `balance_gt` with a `currency` to list customers with credit above an amount, or `balance_gt: 0` to list everyone with positive credit; see [Lists & pagination](/docs/basics/pagination) for paging.
+
+## Update a customer
+
+```ts title="src/customers.ts"
+await billing.customers.update({
+	id: customer.id,
+	email: "amina@example.co.ke",
+	external_id: null,
+});
+```
+
+`customers.update` requires at least one field. Pass `null` to clear `external_id`, or pass `null` for `time_zone` to fall back to the instance default.
+
+## Customer state
+
+`customers.state` returns what a customer can access right now: active benefit grants, enforced limits with current counts, and metered usage limits for the active period.
+
+```ts title="src/access.ts"
+import { checkFlag } from "@senly/core";
+
+const state = await billing.customers.stateByExternalId({
+	external_id: "user_42",
+});
+
+if (!checkFlag(state, "priority-support").allowed) {
+	throw new Error("Priority support is not on this plan.");
+}
+```
+
+Pass `{ id }` to `customers.state` when looking up by Senly ID. Both methods fail with **`404`** **`CUSTOMER_NOT_FOUND`** for unknown customers. Each state includes a `version` integer so your app can ignore stale updates on `customer.state_changed` or `benefit.updated` events; see [Entitlements](/docs/entitlements) for `check`, `checkFlag`, `limit`, and `checkUsage`.
+
+## Export and anonymize
+
+`customers.export` returns all data stored for a customer (customer record, payment methods, attempts, receipts, transactions, refunds, payouts, meter credits, and limit counters) and writes an entry to the audit log.
+
+```ts title="src/privacy.ts"
+const exported = await billing.customers.export({ id: customer.id });
+
+const result = await billing.customers.anonymize({ id: customer.id });
+```
+
+`customers.anonymize` scrubs personal data and stored payer addresses across customer records, payment attempts, payment receipts, refund parties, payment methods, events, and webhook deliveries in one step, returning updated row counts under `removed`. If a payment attempt is active or a receipt, refund, or payout remains open, it fails with **`409`** **`CUSTOMER_HAS_OPEN_PAYMENTS`**.
+
+## Delete a customer
+
+```ts title="src/customers.ts"
+await billing.customers.delete({ id: customer.id });
+```
+
+Customers with active subscriptions fail deletion with **`409`** **`CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS`**, and customers with remaining balances fail with **`409`** **`CUSTOMER_HAS_BALANCE`**. Cancel subscriptions and clear balances before deleting; deleted customers are excluded from `customers.list`.
+
+## Events
+
+| Event                    | Sent when                                                |
+| ------------------------ | -------------------------------------------------------- |
+| `customer.created`       | A customer is created.                                   |
+| `customer.updated`       | A customer's fields change.                              |
+| `customer.deleted`       | A customer is deleted.                                   |
+| `customer.state_changed` | The customer's benefits, limits, or usage limits change. |
+
+## Next steps
+
+- [Entitlements](/docs/entitlements) checks feature access from customer state.
+- [Customer balance](/docs/customer-balance) adds and spends per-currency credit.
+- [Customers API](/docs/api/customers) lists every route and field.

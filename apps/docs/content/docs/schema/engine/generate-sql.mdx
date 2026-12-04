@@ -1,0 +1,71 @@
+---
+title: "generateSQL"
+description: "Emit ordered PostgreSQL or MySQL DDL statements from a compiled schema with generateSQL()."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`generateSQL()` compiles or accepts a `SchemaIR` and returns ordered SQL statements for `"postgres"` or `"mysql"`. It does not connect to a database.
+
+## Signature
+
+```ts
+import type { PrintResult, SchemaInput } from "@senly/schema/engine";
+// ---cut---
+declare function generateSQL(input: {
+	dialect: "postgres" | "mysql";
+	schema: SchemaInput;
+}): PrintResult;
+```
+
+| Parameter | Type                                                  | Description                                                               |
+| --------- | ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| `dialect` | `"postgres" \| "mysql"`                               | Target SQL dialect. Any other value throws **`invalid_dialect`**.         |
+| `schema`  | `SchemaIR \| Record<string, TableBuilder \| TableIR>` | A compiled `SchemaIR` (such as `billing.$schema`) or plain map of tables. |
+
+## Statement order
+
+`generateSQL()` emits statements in strict dependency order so executing `sql` top to bottom on one connection succeeds:
+
+1. **Required session settings:** Locks UTC timezone, strict SQL modes on MySQL, and standard conforming strings on PostgreSQL.
+2. **Enum types (PostgreSQL only):** Emits `CREATE TYPE ... AS ENUM` before any table referencing them.
+3. **Tables, generated columns, and indexes:** Emits `CREATE TABLE` (including inline `CHECK` constraints), followed by MySQL generated emulation columns (such as partial-unique predicate columns), followed by `CREATE [UNIQUE] INDEX`.
+4. **Foreign keys:** Emits `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` after every table exists.
+5. **Emulation triggers (MySQL only):** Emits `BEFORE DELETE` and `BEFORE UPDATE` triggers on parent tables for `cascade` and `set_null` foreign-key actions.
+6. **Table registry:** Emits `CREATE TABLE IF NOT EXISTS senly_tables` and upserts table ownership rows.
+
+## Usage
+
+```ts title="scripts/emit-sql.ts"
+import { column, defineTable } from "@senly/schema";
+import { buildSchema, generateSQL } from "@senly/schema/engine";
+
+const projects = defineTable("projects", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	name: column.string("name", { length: 160 }).notNull(),
+});
+
+const schema = buildSchema({ tables: { projects } });
+
+const postgres = generateSQL({ dialect: "postgres", schema });
+const mysql = generateSQL({ dialect: "mysql", schema });
+
+console.log(postgres.sql.join("\n\n"));
+console.log(mysql.sql.join("\n\n"));
+```
+
+<Callout type="info">
+	Run every statement returned by `generateSQL()` before running the guard
+	statements returned by
+	[`generateTriggers()`](/docs/schema/engine/generate-triggers).
+</Callout>
+
+## Helper exports
+
+`@senly/schema/engine` also exports `renderExpression(dialect, expression)` for rendering structured expressions, `planMysqlTable(table)` for inspecting generated MySQL emulation columns and index key parts, and `mysqlEnumDomainChecks(table)` for inspecting MySQL enum `CHECK` definitions.
+
+## Next steps
+
+- [`generateTriggers`](/docs/schema/engine/generate-triggers) emits mutation-guard triggers.
+- [`senly_tables` reference](/docs/schema/reference/senly-tables) documents the table ownership registry.
+- [Dialect differences](/docs/schema/guides/dialects) explains MySQL emulation details.

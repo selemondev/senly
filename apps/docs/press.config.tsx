@@ -1,20 +1,23 @@
-import { resolve } from "node:path";
-
 import geistMonoFont from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url";
 import geistFont from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
-import { findPath, type Root } from "fumadocs-core/page-tree";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { transformerTwoslash } from "fumadocs-twoslash";
 import * as Twoslash from "fumadocs-twoslash/ui";
+import {
+	CodeBlockTab,
+	CodeBlockTabs,
+	CodeBlockTabsList,
+} from "fumadocs-ui/components/codeblock";
+import type { LinkItemType } from "fumadocs-ui/layouts/shared";
 import { SearchTrigger } from "fumadocs-ui/layouts/shared/slots/search-trigger";
 import defaultMdxComponents, { createRelativeLink } from "fumadocs-ui/mdx";
 import { defineConfig } from "fumapress";
 import { fumadocsMdx } from "fumapress/adapters/mdx";
 import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
-import { createDocsLayoutPage } from "fumapress/layouts/docs";
+import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
 import { flexsearchPlugin } from "fumapress/plugins/flexsearch";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
@@ -23,12 +26,45 @@ import takumiWasm from "fumapress/plugins/takumi.wasm";
 import {
 	Children,
 	type ComponentProps,
+	cloneElement,
 	Fragment,
 	isValidElement,
 	type ReactNode,
 } from "react";
 import { siGithub } from "simple-icons";
 
+import {
+	ArchitectureFlow,
+	DocsHero,
+	FeatureGrid,
+	FeatureTile,
+	RailCard,
+	RailCardGrid,
+	StepItem,
+	StepRail,
+} from "./src/components/docs";
+import {
+	ApiEndpoint,
+	ApiMethodBadge,
+	ApiStatusBadge,
+} from "./src/components/docs/api-reference-ui";
+import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
+import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
+import {
+	ComponentPlayground,
+	ComponentPreview,
+	PreviewGrid,
+	PreviewTile,
+} from "./src/components/docs/component-preview";
+import { FrameworkPicker } from "./src/components/docs/framework-picker";
+import { SectionNav } from "./src/components/docs/section-nav";
+import {
+	docsSections,
+	groupNameOf,
+	placementOf,
+	withDocsTabs,
+} from "./src/components/docs/sidebar-icons";
+import { VersionMenu } from "./src/components/docs/version-menu";
 import { FRAMEWORK_CHOICE } from "./src/components/landing/kit/framework";
 import { PACKAGE_MANAGER_CHOICE } from "./src/components/landing/kit/install-command";
 import { CodeTabTrigger } from "./src/components/site/code-tab-trigger";
@@ -36,16 +72,74 @@ import { SiteLogo } from "./src/components/site/logo";
 import { MOD_KEY } from "./src/components/site/mod-key";
 import { NAV_ITEM_CLASS, NAV_MENUS } from "./src/components/site/nav-data";
 import { NavMenu } from "./src/components/site/nav-menu";
+import { SenlyNotFound } from "./src/components/site/not-found";
 import { OgImage } from "./src/components/site/og-image";
+import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { GITHUB_URL } from "./src/lib/site";
+import { createTwoslashTransformer } from "./src/lib/twoslash";
 
 const SITE_NAME = "Senly";
 const DOCS_FOLDER = "docs";
 
-const SNIPPETS_DIR = resolve("snippets").replaceAll("\\", "/");
-const snippetModule = (name: string) =>
-	`export * from "${SNIPPETS_DIR}/${name}";`;
+const CHANGELOG_NAV_ITEM = (
+	<li className="list-none">
+		<a
+			href={`${GITHUB_URL}/releases`}
+			target="_blank"
+			rel="noreferrer"
+			className={NAV_ITEM_CLASS}
+		>
+			Changelog
+			<span className="sr-only"> (opens in a new tab)</span>
+		</a>
+	</li>
+);
+
+const MENU_LINKS: LinkItemType[] = [
+	...NAV_MENUS.map((menu) => ({
+		type: "menu" as const,
+		on: "menu" as const,
+		text: menu.text,
+		items: menu.links.map(({ text, description, url }) => ({
+			text,
+			description,
+			url,
+		})),
+	})),
+	{
+		text: "Changelog",
+		url: `${GITHUB_URL}/releases`,
+		external: true,
+		on: "menu",
+	},
+];
+
+// Not `githubUrl`: its built-in icon is an unnamed role="img" svg inside the labelled link.
+const GITHUB_LINK: LinkItemType = {
+	type: "icon",
+	url: GITHUB_URL,
+	text: "GitHub",
+	label: "GitHub",
+	external: true,
+	icon: (
+		<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+			<path d={siGithub.path} />
+		</svg>
+	),
+};
+
+const DOCS_LINKS: LinkItemType[] = [
+	{ type: "custom", on: "nav", children: <VersionMenu /> },
+	{
+		text: "Changelog",
+		url: `${GITHUB_URL}/releases`,
+		external: true,
+		on: "nav",
+	},
+	...MENU_LINKS,
+	GITHUB_LINK,
+];
 
 function withSiteName(node: ReactNode): ReactNode {
 	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
@@ -56,6 +150,52 @@ function withSiteName(node: ReactNode): ReactNode {
 		return <>{Children.map(node.props.children, withSiteName)}</>;
 	}
 	return node;
+}
+
+const DESCRIPTION_CODE = new RegExp(
+	[
+		String.raw`(?<![\w./@-])(`,
+		String.raw`[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\(\)`,
+		String.raw`|[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[a-z][a-z0-9_]*)*`,
+		String.raw`|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`,
+		String.raw`|(?!(?:camelCase|macOS|iOS|cURL)(?![\w-]))[a-z]+[A-Z][A-Za-z0-9]*`,
+		String.raw`|\.env(?:\.[a-z]+)*`,
+		String.raw`|(?:IS )?NOT NULL|IS NULL|PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK|DEFAULT|AUTO_INCREMENT`,
+		String.raw`)(?![\w-])`,
+	].join(""),
+);
+
+function withCodeBadges(text: string): ReactNode {
+	const parts = text.split(DESCRIPTION_CODE);
+	if (parts.length === 1) return text;
+	return parts.map((part, index) =>
+		index % 2 === 0 ? (
+			part
+		) : (
+			<code key={part + index} className="docs-description-code">
+				{part}
+			</code>
+		),
+	);
+}
+
+function withDescriptionCode(
+	node: ReactNode,
+	description: string | undefined,
+): ReactNode {
+	if (description === undefined) return node;
+	if (!isValidElement<{ children?: ReactNode }>(node)) return node;
+	if (node.type !== Fragment) return node;
+	return (
+		<>
+			{Children.map(node.props.children, (child) =>
+				isValidElement<{ children?: ReactNode }>(child) &&
+				child.props.children === description
+					? cloneElement(child, undefined, withCodeBadges(description))
+					: child,
+			)}
+		</>
+	);
 }
 
 interface MdastNode {
@@ -73,24 +213,6 @@ function remarkDropIncludePath() {
 	};
 }
 
-function searchBreadcrumbs(tree: Root, url: string): string[] {
-	const path = findPath(
-		tree.children,
-		(node) => node.type === "page" && node.url === url,
-	);
-	if (!path) return [];
-	path.pop();
-	const names = [tree.name];
-	for (const node of path) {
-		if (node.type === "folder" && node.$ref?.folder !== DOCS_FOLDER) {
-			names.push(node.name);
-		}
-	}
-	return names.filter(
-		(name): name is string => typeof name === "string" && name.length > 0,
-	);
-}
-
 const docs = defineDocs({
 	dir: "content",
 	docs: {
@@ -104,21 +226,16 @@ const docs = defineDocs({
 			remarkPlugins: [remarkDropIncludePath],
 			rehypeCodeOptions: {
 				...rehypeCodeDefaultOptions,
+				icon: {
+					extend: COLORED_CODE_ICONS,
+				},
+				themes: {
+					light: SENLY_CODE_THEME,
+					dark: SENLY_CODE_THEME,
+				},
 				transformers: [
 					...(rehypeCodeDefaultOptions.transformers ?? []),
-					transformerTwoslash({
-						twoslashOptions: {
-							compilerOptions: {
-								types: ["node"],
-								paths: { "@/*": [`${SNIPPETS_DIR}/*`] },
-							},
-							extraFiles: {
-								"db.ts": snippetModule("db"),
-								"auth.ts": snippetModule("auth"),
-								"billing.ts": snippetModule("billing"),
-							},
-						},
-					}),
+					createTwoslashTransformer(),
 				],
 			},
 		}),
@@ -157,52 +274,9 @@ export default defineConfig({
 				on: "nav" as const,
 				children: <NavMenu id={menu.id} />,
 			})),
-			...NAV_MENUS.map((menu) => ({
-				type: "menu" as const,
-				on: "menu" as const,
-				text: menu.text,
-				items: menu.links.map(({ text, description, url }) => ({
-					text,
-					description,
-					url,
-				})),
-			})),
-			{
-				type: "custom",
-				on: "nav",
-				children: (
-					<li className="list-none">
-						<a
-							href={`${GITHUB_URL}/releases`}
-							target="_blank"
-							rel="noreferrer"
-							className={NAV_ITEM_CLASS}
-						>
-							Changelog
-							<span className="sr-only"> (opens in a new tab)</span>
-						</a>
-					</li>
-				),
-			},
-			{
-				text: "Changelog",
-				url: `${GITHUB_URL}/releases`,
-				external: true,
-				on: "menu",
-			},
-			// Not `githubUrl`: its built-in icon is an unnamed role="img" svg inside the labelled link.
-			{
-				type: "icon",
-				url: GITHUB_URL,
-				text: "GitHub",
-				label: "GitHub",
-				external: true,
-				icon: (
-					<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-						<path d={siGithub.path} />
-					</svg>
-				),
-			},
+			{ type: "custom", on: "nav", children: CHANGELOG_NAV_ITEM },
+			...MENU_LINKS,
+			GITHUB_LINK,
 		],
 		themeSwitch: { enabled: false },
 		slots: { searchTrigger: { sm: SearchTrigger, full: FullSearchTrigger } },
@@ -210,18 +284,88 @@ export default defineConfig({
 	renderRoot: createRootLayout({
 		providerProps: {
 			theme: { defaultTheme: "light", forcedTheme: "light", hotKey: false },
+			search: { SearchDialog: SenlySearchDialog },
 		},
 	}),
-	renderPage: createDocsLayoutPage({ treeRoot: DOCS_FOLDER }),
+	renderNotFound: () => <SenlyNotFound />,
+	renderPage: createNotebookLayoutPage({
+		treeRoot: DOCS_FOLDER,
+		async render(page) {
+			return {
+				body: (await this.getPageBody(page))?.node,
+				pageProps: {
+					breadcrumb: { includeSeparator: true, includePage: true },
+					tableOfContent: { single: true, style: "clerk" },
+					tableOfContentPopover: { style: "clerk" },
+				},
+			};
+		},
+		renderPage: ({ page, props, next }) =>
+			next({
+				...props,
+				children: withDescriptionCode(props.children, page.data.description),
+			}),
+		renderLayout: ({ props, next }) => {
+			const tree = withDocsTabs(props.tree);
+			return next({
+				...props,
+				tree,
+				tabs: false,
+				links: DOCS_LINKS,
+				nav: {
+					...props.nav,
+					mode: "auto",
+					children: (
+						<span data-version-compact="">
+							<VersionMenu />
+						</span>
+					),
+				},
+				sidebar: {
+					...props.sidebar,
+					banner: <SectionNav sections={docsSections(tree)} />,
+				},
+			});
+		},
+	}),
 })
 	.adapters(
 		fumadocsMdx({
 			async getMdxComponents(page) {
+				const loader = await this.getLoader();
+				const repeated = new Set([
+					page.data.title,
+					groupNameOf(loader.getPageTree(page.locale), page.url),
+				]);
 				return {
 					...defaultMdxComponents,
 					...Twoslash,
+					ApiEndpoint,
+					ApiMethodBadge,
+					ApiStatusBadge,
+					ArchitectureFlow,
+					ComponentPlayground,
+					ComponentPreview,
+					PreviewGrid,
+					PreviewTile,
+					DocsHero: (props: ComponentProps<typeof DocsHero>) => (
+						<DocsHero
+							{...props}
+							eyebrow={repeated.has(props.eyebrow) ? undefined : props.eyebrow}
+						/>
+					),
+					FeatureGrid,
+					FeatureTile,
+					FrameworkPicker,
+					RailCard,
+					RailCardGrid,
+					StepItem,
+					StepRail,
+					CodeBlockTab,
+					CodeBlockTabs,
+					CodeBlockTabsList,
 					CodeBlockTabsTrigger: CodeTabTrigger,
-					a: createRelativeLink(await this.getLoader(), page),
+					a: createRelativeLink(loader, page),
 					// Same thin bar as the code blocks; the stock wrapper shows the browser's full-size one.
 					table: (props: ComponentProps<"table">) => (
 						<div className="fd-scroll-container relative my-6 overflow-auto prose-no-margin">
@@ -242,15 +386,18 @@ export default defineConfig({
 						"core:get-structured-data"
 					]?.call(this, page);
 					if (structuredData === undefined) continue;
+					const placement = placementOf(
+						loader.getPageTree(page.locale),
+						page.url,
+					);
 					return {
 						id: page.url,
 						title: page.data.title ?? page.path,
 						description: page.data.description,
 						url: page.url,
 						structuredData,
-						breadcrumbs: searchBreadcrumbs(
-							loader.getPageTree(page.locale),
-							page.url,
+						breadcrumbs: [placement?.group || placement?.section].filter(
+							(name): name is string => Boolean(name),
 						),
 					};
 				}

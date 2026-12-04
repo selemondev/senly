@@ -1,0 +1,110 @@
+---
+title: Glossary
+description: Reference every Senly object ID prefix and core billing term.
+---
+
+<DocsHero
+	eyebrow="Reference"
+	headline="Billing and Senly terminology"
+	summary="Exact definitions and object ID prefixes used across Senly's API, SDK, webhooks, and Studio."
+	pills={["Object prefixes", "Billing terms"]}
+/>
+
+## Object ID prefixes
+
+Every Senly record uses a typed prefix so IDs stay self-describing in logs, URLs, and database queries:
+
+| Prefix   | Object                       | Guide                                                |
+| -------- | ---------------------------- | ---------------------------------------------------- |
+| `prod_`  | Product                      | [Products & Prices](/docs/catalog)                   |
+| `price_` | Price                        | [Products & Prices](/docs/catalog)                   |
+| `cus_`   | Customer                     | [Products & Prices](/docs/catalog)                   |
+| `pm_`    | Payment Method               | [Subscriptions](/docs/subscriptions)                 |
+| `cs_`    | Checkout Session             | [Checkout Sessions](/docs/checkout)                  |
+| `plink_` | Payment Link                 | [Payment Links](/docs/payment-links)                 |
+| `pi_`    | Payment Intent               | [Core Concepts](/docs/concepts)                      |
+| `rcpt_`  | Payment Receipt              | [Customer Credits & Balance](/docs/customer-balance) |
+| `in_`    | Invoice                      | [Invoices](/docs/invoices)                           |
+| `sub_`   | Subscription                 | [Subscriptions](/docs/subscriptions)                 |
+| `cn_`    | Credit Note                  | [Credit Notes](/docs/credit-notes)                   |
+| `ref_`   | Refund                       | [Refunds](/docs/refunds)                             |
+| `cbt_`   | Customer Balance Transaction | [Customer Credits & Balance](/docs/customer-balance) |
+| `ben_`   | Benefit                      | [Benefits & Fulfillment](/docs/benefits)             |
+| `bgr_`   | Benefit Grant                | [Benefits & Fulfillment](/docs/benefits)             |
+| `eov_`   | Entitlement Override         | [Entitlements & Seats](/docs/entitlements)           |
+| `mtr_`   | Meter                        | [Usage-Based Billing](/docs/metering)                |
+| `ua_`    | Usage Alert                  | [Usage Alerts & Caps](/docs/usage-limits)            |
+| `we_`    | Webhook Endpoint             | [Webhooks](/docs/webhooks)                           |
+| `whd_`   | Webhook Delivery             | [Webhooks](/docs/webhooks)                           |
+| `evt_`   | Webhook Event                | [Webhooks](/docs/webhooks)                           |
+| `clock_` | Test Clock                   | [Test Clocks](/docs/test-clocks)                     |
+
+## Billing & architecture terms
+
+### Benefit
+
+A digital asset or capability attached to a [product](/docs/catalog), such as a feature flag, numeric limit, prepaid usage credits, license key, downloadable file, or Discord/GitHub/Slack invite. Senly grants benefits on payment and revokes them on cancellation or full refund. See [Benefits & Fulfillment](/docs/benefits).
+
+### Billing cycle anchor
+
+The reference timestamp (`billing_cycle_anchor`) and IANA time zone (`billing_time_zone`) that determine a subscription's renewal dates. Short months clamp to their last day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/billing-periods).
+
+### Checkout session
+
+A short-lived payment flow (`cs_...`) created on your server with line items, mode (**`PAYMENT`** or **`SUBSCRIPTION`**), and redirect URLs. Redirect buyers to `session.url` to collect payment. See [Checkout Sessions](/docs/checkout).
+
+### Credit note
+
+An immutable accounting document (`cn_...`, numbered `CN-000001`) that adjusts a finalized invoice by reducing `amount_due`, crediting the customer's balance, or creating a refund with proportional VAT. See [Credit Notes](/docs/credit-notes).
+
+### Customer balance
+
+Per-currency store credit (`cbt_...`) applied automatically to future finalized invoices before collecting payment. Funded by goodwill grants, credit notes, unabsorbed proration credits, or overpayments. See [Customer Credits & Balance](/docs/customer-balance).
+
+### Dunning
+
+Automated recovery for failed automatic subscription charges. Retries failed invoices on a configurable schedule (`[1, 3, 5, 7]` days by default), respects local quiet hours, emails payment links, and moves the subscription to **`UNPAID`** when retries exhaust. See [Failed Payments & Dunning](/docs/dunning).
+
+### Entitlement
+
+The active access rights a customer has right now, computed from live benefit grants and per-subscription overrides. Query via `billing.customers.state()` and check with `checkFlag()`, `limit()`, or `checkUsage()`. See [Entitlements & Seats](/docs/entitlements).
+
+### Finalization grace
+
+A configurable delay (`finalizationGraceMinutes`, default `60`) after a metered subscription's period ends before finalizing its renewal invoice, allowing late-arriving usage events to bill in the correct period. See [Usage-Based Billing](/docs/metering#late-usage).
+
+### Idempotency key
+
+A client-generated unique string (`idempotencyKey` / `Idempotency-Key` header) ensuring a retried write request returns the original response instead of creating a duplicate charge, invoice, or refund. Reusing a key with a different request body returns **`422`** **`IDEMPOTENCY_KEY_REUSE`**. See [Idempotency](/docs/basics/idempotency).
+
+### Invoice
+
+The formal record (`in_...`, numbered `INV-000001`) of line items, taxes, discounts, and payments owed or settled by a customer. Renders on demand as a PDF invoice and public payment receipt. See [Invoices](/docs/invoices).
+
+### Meter
+
+A usage aggregator (`mtr_...`) that matches incoming customer events by `event_name` and optional filters and totals them per billing cycle using **`COUNT`**, **`SUM`**, **`MAX`**, **`MIN`**, **`AVG`**, **`UNIQUE_COUNT`**, **`LAST_DURING_PERIOD`**, or **`LAST_EVER`**. See [Usage-Based Billing](/docs/metering).
+
+### Minor unit
+
+The smallest integer denomination of a currency (`150000` in `KES` represents `1,500.00 KES`; `2500` in `USD` represents `$25.00`). Senly never uses floating-point numbers for money and never converts between currencies in core. See [Core Concepts](/docs/concepts).
+
+### Payment intent
+
+One attempt (`pi_...`) to collect a specific amount in one currency from a payment method. Tracks confirmation, asynchronous callbacks, retries, and settlement.
+
+### Proration
+
+The proportional charge or credit calculated when a customer upgrades, downgrades, or immediately cancels a subscription mid-cycle, based on the unused portion of the current billing period. See [Subscriptions](/docs/subscriptions).
+
+### Subscription schedule
+
+An ordered list of up to 10 phases that replace a subscription's items and quantities at future renewals. See [Subscription Schedules](/docs/subscription-schedules).
+
+### Test clock
+
+A simulated clock (`clock_...`, available only in `development` mode) that advances time by days or months in seconds to test renewals, trials, dunning, and daylight saving boundaries. See [Test Clocks](/docs/test-clocks).
+
+### Webhook
+
+A signed HTTP `POST` delivery sent by Senly to your server when billing state changes (`invoice.paid`, `checkout_session.completed`, `subscription.canceled`). Verified using Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). See [Webhooks](/docs/webhooks).

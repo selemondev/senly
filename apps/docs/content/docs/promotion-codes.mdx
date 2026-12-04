@@ -1,13 +1,15 @@
 ---
-title: Promotion codes
-description: Discount codes entered at checkout, their limits, redemptions and errors.
+title: Discounts & Promo Codes
+description: Let buyers enter discount codes at checkout with redemption limits, eligibility checks, and rate limiting.
 ---
 
-A promotion code is a discount's `code`, entered by the buyer on the checkout page of a session that allows codes.
+**Promotion codes** let buyers enter a discount code (such as `KARIBU10`) on the checkout page to lower their total before paying.
 
-## Code entry
+**Prerequisites:** A discount with a `code` created in Senly, and a [Checkout Session](/docs/checkout) or [Payment Link](/docs/payment-links) created with `allow_promotion_codes: true`.
 
-`allow_promotion_codes: true` on a [checkout session](/docs/checkout) or a [payment link](/docs/payment-links) turns on code entry. The checkout page sends the code to `POST /checkout/sessions/public/{token}/discount`.
+## Quick start: apply a code at checkout
+
+When `allow_promotion_codes: true` is enabled, Senly's checkout UI renders a promo code input and submits it to `POST /checkout/sessions/public/{token}/discount`:
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE/discount \
@@ -15,7 +17,7 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9
   -d '{ "code": "KARIBU10" }'
 ```
 
-The response is the public session with the code applied:
+The response returns the updated public session with `amount_discount`, `amount_total`, and `discount`:
 
 ```json title="Response"
 {
@@ -34,53 +36,31 @@ The response is the public session with the code applied:
 }
 ```
 
-- The session must be `OPEN`.
-- A new code replaces the code applied before it.
-- `POST /checkout/sessions/public/{token}/pay` checks the code again and charges the reduced `amount_total`.
+- The session must be **`OPEN`**. Entering a new code replaces any previously applied code.
+- When the buyer submits payment (`POST /checkout/sessions/public/{token}/pay`), Senly re-validates the code and charges the discounted `amount_total`.
+- **Redemptions:** A discount redemption is recorded only when the session completes. Expired, canceled, or abandoned sessions never burn a redemption. Preset discounts (`discounts: [{ discount_id }]`) follow the same rule.
 
-## Code limits
+## Eligibility & limits checked automatically
 
-A code applies only when its discount passes every check:
+| Discount rule             | Checked condition                                       |
+| ------------------------- | ------------------------------------------------------- |
+| `active`                  | Discount is currently active.                           |
+| `starts_at`, `expires_at` | Current time falls within the valid window.             |
+| `max_uses`                | Total redemptions remain below the global cap.          |
+| `max_uses_per_customer`   | Customer's redemptions remain below their personal cap. |
+| Minimum amount            | Session subtotal meets the discount's minimum.          |
+| Customer restrictions     | Session's customer is on the allowed list.              |
+| Product restrictions      | Session's prices belong to allowed products.            |
 
-| Discount field            | Check                                                        |
-| ------------------------- | ------------------------------------------------------------ |
-| `active`                  | The discount is active.                                      |
-| `starts_at`, `expires_at` | The current time falls between the two.                      |
-| `max_uses`                | The discount's redemptions stay below the limit.             |
-| `max_uses_per_customer`   | The customer's redemptions stay below the limit.             |
-| Minimum amount            | The session subtotal reaches the discount's minimum.         |
-| Customer restrictions     | The session's customer is one the discount allows.           |
-| Product restrictions      | The session's prices belong to products the discount allows. |
+## Rate limiting & security
 
-## Redemptions
+To stop callers from guessing valid promo codes, unknown codes and ineligible codes return the exact same `422` **`DISCOUNT_NOT_APPLICABLE`** response. Three rolling 10-minute limits also apply automatically:
 
-- A session records one redemption of its discount when it completes.
-- An `OPEN`, expired or canceled session records none.
-- A preset discount, set with `discounts: [{ "discount_id": "di_…" }]` at creation, is redeemed the same way.
+- **10 attempts** per checkout session (successful or failed).
+- **15 failed attempts** per client IP address across all sessions.
+- **50 failed attempts** per payment link across all sessions opened from it.
 
-## Public session fields
-
-| Field             | Value                                                             |
-| ----------------- | ----------------------------------------------------------------- |
-| `amount_discount` | The reduction in minor units. `0` with no discount.               |
-| `discount`        | `{ code, name, type, value }` of the applied discount, or `null`. |
-
-## Code errors
-
-| Code                          | Status | Returned when                                                                                  |
-| ----------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `PROMOTION_CODES_NOT_ALLOWED` | `409`  | The session has `allow_promotion_codes` set to `false`.                                        |
-| `PAYMENT_IN_PROGRESS`         | `409`  | A payment prompt for the session is still open.                                                |
-| `DISCOUNT_NOT_APPLICABLE`     | `422`  | No discount has the code, or the discount fails a [code limit](#code-limits) for the session.  |
-| `RATE_LIMIT_EXCEEDED`         | `429`  | A code attempt limit below is used up; `Retry-After` gives the seconds until the next attempt. |
-
-An unknown code and a code that fails a limit return the same `422` response, so the response never confirms that a code exists. Three limits apply to code attempts in any 10 minutes:
-
-- 10 attempts per session, successful or not.
-- 15 failed attempts per client IP address, across all sessions.
-- 50 failed attempts per payment link, across all sessions opened from the link.
-
-`rateLimit.promotionCodeFailures` changes the per-IP and per-payment-link limits:
+Tune the per-IP and per-link limits in `createSenly()`:
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
@@ -89,3 +69,12 @@ export const billing = createSenly({
 	},
 });
 ```
+
+## Reference: error codes
+
+| Code                              | Status | Returned when                                                                 |
+| --------------------------------- | ------ | ----------------------------------------------------------------------------- |
+| **`PROMOTION_CODES_NOT_ALLOWED`** | `409`  | Session was created with `allow_promotion_codes: false`.                      |
+| **`PAYMENT_IN_PROGRESS`**         | `409`  | A payment attempt for the session is currently active.                        |
+| **`DISCOUNT_NOT_APPLICABLE`**     | `422`  | Code does not exist or fails an eligibility check.                            |
+| **`RATE_LIMIT_EXCEEDED`**         | `429`  | Rate limit exceeded (`Retry-After` gives seconds until next allowed attempt). |

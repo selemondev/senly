@@ -143,6 +143,7 @@ export function NavMenu({ id }: { id: MenuId }) {
 	return (
 		<li
 			ref={rootRef}
+			data-nav-menu={id}
 			className="relative list-none"
 			onKeyDown={onKeyDown}
 			onBlur={onBlur}
