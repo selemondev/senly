@@ -1,0 +1,129 @@
+---
+title: "Forward events to your app"
+description: "Forward signed webhook events from your local dev server to a local endpoint without configuring a public URL or tunnel."
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+Use `listen --forward-to` with `trigger` to test your webhook route locally end-to-end. Forwarding polls your running app's `/events` API and signs each request locally, so no public URL or dev tunnel is needed.
+
+<Steps>
+<Step>
+
+### Start your dev server
+
+Run your application with **`NODE_ENV`** set to `development` and **`SENLY_SECRET`** set in `.env`.
+
+</Step>
+<Step>
+
+### Start webhook forwarding
+
+In Terminal 1, point `listen --forward-to` at your local webhook route:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli listen --forward-to http://localhost:3000/webhooks
+```
+
+When `--secret` is omitted, `listen` derives a `whsec_` signing secret from **`SENLY_SECRET`** (never **`SENLY_SECRET`** itself) and prints it:
+
+```txt
+Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
+Signing secret: whsec_…
+```
+
+If your webhook handler verifies against a stored endpoint secret from your database, pass `--secret whsec_...` instead.
+
+</Step>
+<Step>
+
+### Verify the signature in your route
+
+Pass the incoming `Request` and signing secret to `webhooks.verifyWebhookFromRequest` from `@senly/core`. See [Webhooks](/docs/webhooks) for a full handler example.
+
+</Step>
+<Step>
+
+### Trigger a test event
+
+In Terminal 2, generate a billing event through your running dev server:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli trigger invoice.paid
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli trigger invoice.paid
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli trigger invoice.paid
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli trigger invoice.paid
+```
+
+Terminal 1 prints each delivered event, its HTTP status code, and latency:
+
+```txt
+09:15:02  customer.created          evt_…4c21  200  12ms
+09:15:09  invoice.paid              evt_…9a07  200  18ms
+```
+
+</Step>
+</Steps>
+
+## Flags
+
+| Flag                   | Value    | Description                                                                          |
+| ---------------------- | -------- | ------------------------------------------------------------------------------------ |
+| `--forward-to <URL>`   | URL      | Target HTTP or HTTPS URL that receives signed event deliveries.                      |
+| `--secret <VALUE>`     | `whsec_` | Signing secret used instead of the CLI secret derived from **`SENLY_SECRET`**.       |
+| `--url <URL>`          | URL      | Running app URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**).   |
+| `--timeout <DURATION>` | duration | Stop forwarding after this window (`30s`, `2m`) and exit `0`. Required in **`CI`**.  |
+| `--json`               | boolean  | Stream newline-delimited JSON objects to stdout instead of formatted terminal lines. |
+
+## JSON streaming output
+
+With `--json`, `listen --forward-to` emits one JSON object per line on stdout (omitting `secret` when `--secret` was supplied):
+
+```json
+{"event":"listening","forwardTo":"http://localhost:3000/webhooks","secret":"whsec_..."}
+{"event":"forwarded","id":"evt_0192a7c45e1b7c3a9f203b8d1e6a4c21","type":"invoice.paid","status":200,"latencyMs":18}
+{"event":"forward_failed","id":"evt_0192a7c49a0711223344556677889900","type":"customer.created","error":"ECONNREFUSED"}
+```
+
+When `--timeout` expires, it prints `{"event":"stopped","reason":"timeout","timeoutMs":...}` and exits `0`. Pressing `Ctrl+C` exits with `130`.
+
+## Differences from production deliveries
+
+Forwarded requests pass `webhooks.verifyWebhookFromRequest` and carry `webhook-id`, `webhook-timestamp`, `webhook-signature`, and `senly-event-type` headers, with two differences from production deliveries:
+
+- `webhook-id` contains the event ID (`evt_…`) rather than a delivery attempt ID (`whd_…`).
+- `senly-endpoint-id` is set to `listen`.
+
+## Failures and reconnection
+
+- **Target route errors**: If your local webhook route refuses the connection or times out after 10 seconds, `listen` logs **`forward_failed`** and keeps forwarding subsequent events.
+- **App restarts**: If the dev server restarts, `listen` retries with exponential backoff up to 30 seconds and exits with code `1` (**`stream_closed`**) after 5 minutes disconnected.
+- **Secret and URL errors**: Missing secrets fail with **`missing_secret`** (exit `2`), invalid `whsec_` values or secrets matching **`SENLY_SECRET`** fail with **`invalid_secret`** (exit `2`), non-HTTP(S) URLs fail with **`invalid_url`** (exit `2`), and `/events` API failures exit with `1` (**`events_failed`**).
+
+## Related pages
+
+- [Webhooks](/docs/webhooks)
+- [listen](/docs/cli/listen)
+- [trigger](/docs/cli/trigger)
+- [JSON output](/docs/cli/json-output)

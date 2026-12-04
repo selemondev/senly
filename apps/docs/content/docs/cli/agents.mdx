@@ -1,0 +1,132 @@
+---
+title: "agents"
+description: Add, list, update, and remove Senly billing rules and skills for coding agents.
+---
+
+The `agents` command configures AI coding agents with Senly's billing conventions: calling the SDK from server code, avoiding direct database writes to Senly tables, running `migrate` after billing schema edits, and verifying changes with `doctor`.
+
+## Subcommands
+
+| Subcommand      | Alias | Description                                                   |
+| --------------- | ----- | ------------------------------------------------------------- |
+| `agents add`    |       | Write Senly rules and skill files for selected coding agents. |
+| `agents list`   | `ls`  | List supported agents and whether rules are installed.        |
+| `agents remove` | `rm`  | Remove Senly marker blocks and skill files from the project.  |
+| `agents run`    |       | Hand a billing task directly to a coding agent.               |
+
+See [AI task runner](/docs/cli/ai) for `agents run`, and [Coding agents](/docs/coding-agents) for env file guardrails written by `senly init`. All subcommands accept [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+
+## Supported agents
+
+| Agent          | ID         | Files written                                |
+| -------------- | ---------- | -------------------------------------------- |
+| Claude Code    | `claude`   | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
+| Codex          | `codex`    | `AGENTS.md`                                  |
+| Cursor         | `cursor`   | `.cursor/rules/senly.mdc`                    |
+| Gemini CLI     | `gemini`   | `GEMINI.md`                                  |
+| GitHub Copilot | `copilot`  | `.github/copilot-instructions.md`            |
+| Windsurf       | `windsurf` | `.windsurf/rules/senly.md`                   |
+
+## Add or update rules (`agents add`)
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli agents add --agent claude,codex
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli agents add --agent claude,codex
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli agents add --agent claude,codex
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli agents add --agent claude,codex
+```
+
+| Flag              | Value   | Description                                                                               |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `--agent <AGENT>` | id list | Comma-separated agent IDs (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `windsurf`). |
+| `--yes`, `-y`     | boolean | Write rule and skill files without prompting.                                             |
+
+When `--agent` is omitted, `agents add` uses the selection saved in `senly.json` or detects existing agent files in the repository. Selected agent IDs are saved to `senly.json`, and command examples inside the generated rules match your project's package manager (for example, `bunx @senly/cli migrate` in a Bun project).
+
+In shared instruction files such as `CLAUDE.md` and `AGENTS.md`, Senly writes rules inside `<!-- senly:start -->` and `<!-- senly:end -->` markers. Re-running `agents add` updates only that block and preserves your existing instructions.
+
+With `--json`, `agents add` prints the affected files and outcome (**`created`**, **`updated`**, or **`unchanged`**):
+
+```json
+{
+	"agents": ["claude", "codex"],
+	"files": [
+		"CLAUDE.md",
+		".claude/skills/senly/SKILL.md",
+		"AGENTS.md",
+		"senly.json"
+	],
+	"outcome": "created"
+}
+```
+
+## List configured agents (`agents list`)
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli agents list
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli agents list
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli agents list
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli agents list
+```
+
+Prints a table with each agent's ID, name, status (**`added`** or **`not added`**), and rule file paths:
+
+```txt
+id        name            status     files
+claude    Claude Code     added      CLAUDE.md,.claude/skills/senly/SKILL.md
+codex     Codex           added      AGENTS.md
+cursor    Cursor          not added
+```
+
+## Remove rules (`agents remove`)
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli agents remove --agent codex --yes
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli agents remove --agent codex --yes
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli agents remove --agent codex --yes
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli agents remove --agent codex --yes
+```
+
+| Flag              | Value   | Description                                                                     |
+| ----------------- | ------- | ------------------------------------------------------------------------------- |
+| `--agent <AGENT>` | id list | Comma-separated agent IDs to remove (defaults to every agent with Senly rules). |
+| `--yes`, `-y`     | boolean | Remove rules without prompting. Required in non-interactive mode.               |
+
+`agents remove` strips only the text between `<!-- senly:start -->` and `<!-- senly:end -->` (deleting the file if nothing else remains), removes `.claude/skills/senly/SKILL.md` for Claude Code, and updates `senly.json`. JSON output sets `outcome` to **`removed`** or **`unchanged`**.
+
+## Common errors
+
+| Code                        | Exit | Cause                                                                                |
+| --------------------------- | ---- | ------------------------------------------------------------------------------------ |
+| **`unknown_agent`**         | `2`  | `--agent` contains an unrecognized agent ID.                                         |
+| **`missing_agent`**         | `2`  | Non-interactive `agents add` without `--agent` when no agents are saved or detected. |
+| **`confirmation_required`** | `2`  | Non-interactive `agents remove` without `--yes`.                                     |
+| **`broken_markers`**        | `1`  | An instruction file contains `<!-- senly:start -->` without `<!-- senly:end -->`.    |
+| **`invalid_config`**        | `1`  | `senly.json` is not a valid JSON object.                                             |
