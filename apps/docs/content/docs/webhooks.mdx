@@ -1,11 +1,168 @@
 ---
 title: Webhooks
-description: Webhook payload fields, event types, signing secrets, secret rotation, disabled endpoints, throttling and payload retention.
+description: Register webhook endpoints, verify Standard Webhooks signatures, narrow TypeScript payloads, and manage retries.
 ---
 
-Senly signs every webhook delivery, stops sending to endpoints that fail or go away, and removes stored payload data after a set number of days.
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
 
-The `webhooks` and `retention` options set when an endpoint is disabled and how long stored delivery data is kept. Both values shown are the defaults.
+<DocsHero
+	eyebrow="Webhooks"
+	headline="React to payments, renewals, and cancellations in real time"
+	summary="Senly sends signed HTTP POST deliveries whenever billing state changes. Verify each delivery with one helper, narrow event payloads with TypeScript, and rely on built-in retries and secret rotation."
+	pills={[
+		"Standard Webhooks",
+		"Per-endpoint secrets",
+		"72h retry schedule",
+		"Typed event union",
+	]}
+/>
+
+## What are webhooks?
+
+**Webhooks** are HTTP `POST` requests Senly sends to your server whenever an event occurs, such as an invoice being paid, a checkout completing, a subscription canceling, or a customer's entitlements changing.
+
+Payments settle asynchronously, so verified webhooks are the authoritative signal for fulfilling orders, provisioning accounts, and syncing external services.
+
+## Get started: register, verify, and handle events
+
+### Step 1: Register a webhook endpoint
+
+Call `billing.webhooks.create()` to register your receiver URL and choose which events to subscribe to. Senly generates a unique `whsec_...` signing secret and returns it once in the response; store it in your environment variables.
+
+```ts title="src/register-webhook.ts"
+const endpoint = await billing.webhooks.create({
+	url: "https://hooks.acme.co.ke/senly",
+	enabled_events: ["invoice.paid", "checkout_session.completed"],
+	api_version: "2026-08-27",
+	secret: "generate",
+});
+```
+
+### Step 2: Verify incoming deliveries in your route handler
+
+Every delivery carries the three [Standard Webhooks](https://www.standardwebhooks.com/) headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). Pass the incoming `Request` to `webhooks.verifyWebhookFromRequest()` from `@senly/core`:
+
+<include meta='twoslash title="src/webhooks.ts"'>
+	../../snippets/verify-webhook.ts
+</include>
+
+### Understanding verification behavior
+
+- **Timestamp tolerance:** Deliveries older or newer than `300` seconds fail verification (override with `tolerance` in seconds).
+- **Return shape:** Passing returns `{ ok: true, event, body, id, timestamp, signature }`. Failing returns `{ ok: false, error }` where `error` is a `WebhookVerificationError` (**`MISSING_HEADERS`**, **`INVALID_TIMESTAMP`**, **`TIMESTAMP_TOO_OLD`**, **`TIMESTAMP_TOO_NEW`**, **`SIGNATURE_MISMATCH`**, or **`INVALID_SECRET`**).
+- **Raw string helper:** If your framework passes a raw body string and headers object separately, call `webhooks.verify(body, headers, secret, tolerance?)`, which throws the same error on failure.
+
+<Callout type="info">
+	Testing locally? Run `npx @senly/cli listen` to stream webhook events to your
+	terminal, or `npx @senly/cli trigger invoice.paid` to fire a real test
+	delivery. See [CLI](/docs/cli#listen).
+</Callout>
+
+## Narrow event payloads with TypeScript
+
+`@senly/core/schemas` and `@senly/core` export discriminated event unions so `switch (event.type)` narrows `event.data`, including any custom [plugin](/docs/plugins) events declared with `webhook: true`:
+
+```ts title="src/senly-events.ts"
+import type { InferWebhookEvents } from "@senly/core";
+
+import { billing } from "./billing";
+
+export type BillingEvent = InferWebhookEvents<
+	typeof billing,
+	"customer.updated" | "loyalty.points_awarded"
+>;
+```
+
+| Type                                 | What it represents                                                                                       |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `InferWebhookEvents<typeof billing>` | Every core event plus each plugin event declared with `webhook: true`, with its schema output as `data`. |
+| `SenlyWebhookEvent<T>`               | A snapshot endpoint's body for the event types in `T` (defaults to all core events).                     |
+| `SenlyThinWebhookEvent<T>`           | A thin endpoint's body (`data` is optional).                                                             |
+| `WebhookEventData<T>`                | The `data` payload of a single event type.                                                               |
+
+- `InferWebhookEvents<typeof billing, T>` filters to just the event types in `T`.
+- `webhookEventSchemaFor(type, eventDataSchemaByType[type])` returns the Zod schema for one event's body.
+
+## Handle duplicates and out-of-order events
+
+Network retries or manual replays can deliver the same event more than once or out of order. Keep your webhook handler **idempotent**:
+
+- **Deduplicate on `event.id` (`evt_...`):** Every retry or replay of an event keeps the same `id`. Store processed `evt_...` IDs and return `2xx` immediately if you have already handled one.
+- **Order with `created_at`:** Events carry `created_at` (Unix seconds) and `sequence` (per-object counter, or `null` for object-less events). If an older retry arrives after a newer event, fetch the object's latest state via `GET` on `object_type` and `object_id`.
+- **Delivery ID:** `webhook-id` (`whd_...`) stays constant across every attempt and replay of one delivery to one endpoint.
+
+## Signing secrets & rotation
+
+Every endpoint signs deliveries with its own `whsec_...` secret, never with `SENLY_SECRET`. (`SENLY_SECRET` must be base64 or base64url of 24 to 64 bytes; an invalid value stops startup with `500` **`INVALID_INSTANCE_SECRET`**.)
+
+- **Generate or import:** Omit `secret` (or pass `secret: "generate"`) to generate 32 random bytes as `whsec_...`, or pass an existing `whsec_...` secret (24 to 64 base64 bytes; invalid values return `400` **`INVALID_WEBHOOK_SECRET`**).
+- **Fetch current secret:** `GET /webhook-endpoints/:id/secret` returns the endpoint's current secret.
+- **Unreadable secret:** A secret sealed under an older `SENLY_SECRET` returns `409` **`WEBHOOK_ENDPOINT_SECRET_UNREADABLE`**; its deliveries retry normally without counting toward auto-disable.
+
+```json title="GET /webhook-endpoints/:id/secret"
+{
+	"object": "webhook_endpoint_secret",
+	"endpoint_id": "we_01923f3a-7c2e-7000-8000-000000000001",
+	"secret": "whsec_…",
+	"previous_secret_expires_at": null
+}
+```
+
+### Secret rotation
+
+Rotate an endpoint's secret with zero downtime using `billing.webhooks.rotateSecret()` (`POST /webhook-endpoints/:id/rotate_secret`). During the overlap window, every delivery carries both the new and previous signatures space-separated in `webhook-signature`, so receivers accepting either secret keep working without interruption.
+
+```ts title="src/webhooks.ts"
+const rotated = await billing.webhooks.rotateSecret(
+	{ id: "we_01923f3a-7c2e-7000-8000-000000000001", expires_in_hours: 24 },
+	{ idempotencyKey: "rotate-2026-11" },
+);
+```
+
+| Body field         | Value                                                                    |
+| ------------------ | ------------------------------------------------------------------------ |
+| `expires_in_hours` | Hours the previous secret stays valid (`0` to `168`). Default `24`.      |
+| `secret`           | Custom `whsec_...` secret to rotate to. Default: newly generated secret. |
+
+- `expires_in_hours: 0` (or a previous secret sealed under an older `SENLY_SECRET`) invalidates the old secret immediately.
+- Rotating a second time inside an active window keeps only the newest previous secret. Unknown body fields return `400` **`VALIDATION_ERROR`**.
+
+## Retries, throttling & auto-disable
+
+### Retry schedule
+
+Any `2xx` response within **10 seconds** completes a delivery. Timeouts, connection errors, `3xx` redirects (not followed), and non-`2xx` responses retry up to **9 attempts over ~72 hours**:
+
+| Attempt | Wait after previous attempt |
+| ------- | --------------------------- |
+| 1       | Immediate                   |
+| 2       | 5 minutes                   |
+| 3       | 30 minutes                  |
+| 4       | 2 hours                     |
+| 5       | 5 hours                     |
+| 6       | 10 hours                    |
+| 7 to 9  | 18 hours each               |
+
+- Each wait jitters by ±25%. A `Retry-After` header on `429` or `5xx` extends the wait up to 24 hours.
+- After attempt 9 fails, the delivery becomes **`FAILED`**. Replay it anytime with `POST /webhook-deliveries/:id/replay`.
+
+### Throttling (`429`, `502`, `503`, `504`)
+
+A `429`, `502`, `503`, or `504` response pauses all deliveries to that endpoint for the `Retry-After` duration (up to 24 hours, or 60 seconds without the header). Deliveries created more than 96 hours ago send anyway. Throttled attempts do not count toward auto-disable; `throttled_until` appears on the endpoint object.
+
+### Auto-disable & `410 Gone`
+
+Senly stops sending to dead endpoints automatically, so deliveries to a failing receiver do not pile up:
+
+- **`410 Gone`:** Disables the endpoint immediately (`disabled_reason: "gone"`).
+- **Sustained failure:** Failing continuously for `afterHours` (default `120`) with at least `minFailures` (default `10`) disables the endpoint (`disabled_reason: "failing"`).
+- **Manual disable:** `PUT /webhook-endpoints/:id` with `is_active: false` sets `disabled_reason: "manual"`.
+- Disabling fails pending deliveries immediately, emits `webhook_endpoint.disabled`, and logs `webhook.endpoint_disabled`. Re-enable with `is_active: true` (missed deliveries are not re-sent; replaying on a disabled endpoint returns `409` **`WEBHOOK_ENDPOINT_DISABLED`**, or `404` **`WEBHOOK_ENDPOINT_NOT_FOUND`** if deleted).
+
+## Production configuration & payload retention
+
+Configure auto-disable thresholds and data retention in `createSenly()` (defaults shown below):
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senly/core";
@@ -24,204 +181,29 @@ export const billing = createSenly({
 });
 ```
 
-## Payload
+| Option                            | Default                                | What it controls                                                                                                                                                      |
+| --------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhooks.autoDisable`            | `{ afterHours: 120, minFailures: 10 }` | Continuous failure window before disabling, or `false` to disable the rule.                                                                                           |
+| `retention.webhookPayloadDays`    | `30`                                   | Days before payload `data` and `response_body` are redacted (`payload_redacted_at` / `redacted_at`). Replaying returns `409` **`WEBHOOK_DELIVERY_PAYLOAD_REDACTED`**. |
+| `retention.webhookDeliveryDays`   | `90`                                   | Days before finished delivery rows are purged (checked hourly).                                                                                                       |
+| `retention.callbackLogDays`       | `90`                                   | Days a provider callback log row is kept.                                                                                                                             |
+| `retention.pluginHookFailureDays` | `90`                                   | Days a failed [plugin hook](/docs/plugins#invoice-and-refund-hooks) row is kept.                                                                                      |
 
-A delivery body holds the event fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `sequence`, `api_version`, `request_id` and `created_at`, plus `data` on a snapshot endpoint.
+## Reference: payload & headers
 
-- `timestamp` is the event's creation time in ISO 8601 UTC, such as `"2026-11-08T09:14:03.000Z"`.
-- `created_at` is the same time in unix seconds.
-- `sequence` counts the events of one object in order, or is `null` for an event without an object.
-- Every retry and replay of a delivery sends the same `timestamp`.
-- A list of more than 10 items in `data` is cut to its first 10, and the object gains a `has_more_<list>` flag: `invoice.lines` and `credit_note.lines` carry `has_more_lines`, `subscription.items` carries `has_more_items`, and `checkout_session`, `payment_link`, `agent_quote` and `agent_order` carry `has_more_line_items`.
+### Delivery headers
 
-## Event types
+| Header              | Value                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `webhook-id`        | Delivery ID (`whd_...`), constant across retries and replays.                                                            |
+| `webhook-timestamp` | Unix seconds when the attempt was signed.                                                                                |
+| `webhook-signature` | `v1,<base64-hmac-sha256>` of `<webhook-id>.<webhook-timestamp>.<body>` (two space-separated signatures during rotation). |
+| `senly-event-type`  | Event type (for example, `invoice.paid`).                                                                                |
+| `senly-version`     | API version.                                                                                                             |
+| `senly-trigger`     | What triggered the delivery.                                                                                             |
+| `senly-attempt`     | Attempt number (`1` to `9`).                                                                                             |
+| `senly-endpoint-id` | Target endpoint ID (`we_...`).                                                                                           |
 
-`@senly/core/schemas` exports the type of every delivery body. `switch (event.type)` narrows `event.data` to that event's data.
+### Payload envelope
 
-| Type                                 | Body                                                                                                       |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `SenlyWebhookEvent<T>`               | A snapshot endpoint's body for the event types in `T`. Default: every core event type.                     |
-| `SenlyThinWebhookEvent<T>`           | A thin endpoint's body: `data` is optional.                                                                |
-| `InferWebhookEvents<typeof billing>` | Every core event plus each plugin event declared with `webhook: true`, with its schema's output as `data`. |
-| `WebhookEventData<T>`                | The `data` of one event type.                                                                              |
-
-- `InferWebhookEvents<typeof billing, T>` keeps only the event types in `T`. It is exported from `@senly/core`.
-- `webhookEventSchemaFor(type, eventDataSchemaByType[type])` returns the zod schema of one event's body.
-- The API reference document lists every event under `webhooks`, with its body schema and its headers.
-
-```ts title="src/senly-events.ts"
-import type { InferWebhookEvents } from "@senly/core";
-
-import { billing } from "./billing";
-
-export type BillingEvent = InferWebhookEvents<
-	typeof billing,
-	"customer.updated" | "loyalty.points_awarded"
->;
-```
-
-## Signing secrets
-
-Every endpoint signs its deliveries with a secret of its own, and a receiver verifies deliveries with that secret. No delivery is signed with `SENLY_SECRET`, and no endpoint can move to it.
-
-`SENLY_SECRET` is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix. Any other value stops the server at startup with `500 INVALID_INSTANCE_SECRET`.
-
-An endpoint created before per-endpoint secrets gets a new secret from [`migrate`](/docs/cli#migrate) step `2026-11-28-15-endpoint-secrets`, with no overlap window. After the step, `GET /webhook-endpoints/:id/secret` returns each endpoint's new secret, and its receiver verifies with that secret.
-
-The secret of an endpoint comes from one of three sources:
-
-- No `secret` field, or `secret: "generate"`, has Senly generate the secret: 32 random bytes as `whsec_` plus base64.
-- A `"whsec_…"` value imports an existing secret. It must be `whsec_` plus base64 of 24 to 64 bytes; any other value returns `400 INVALID_WEBHOOK_SECRET`.
-- The create response includes `secret` once.
-- `GET /webhook-endpoints/:id/secret` returns the endpoint's current secret.
-- An endpoint secret sealed under an earlier `SENLY_SECRET` answers `409 WEBHOOK_ENDPOINT_SECRET_UNREADABLE`. Its deliveries retry on the normal schedule and do not count toward the disable rule.
-
-```ts title="src/webhooks.ts"
-const endpoint = await billing.webhooks.create({
-	url: "https://hooks.acme.co.ke/senly",
-	enabled_events: ["invoice.paid"],
-	api_version: "2026-08-27",
-	secret: "generate",
-});
-```
-
-`GET /webhook-endpoints/:id/secret` and the rotate response return the same object:
-
-```json title="Response"
-{
-	"object": "webhook_endpoint_secret",
-	"endpoint_id": "we_01923f3a-7c2e-7000-8000-000000000001",
-	"secret": "whsec_…",
-	"previous_secret_expires_at": null
-}
-```
-
-## Secret rotation
-
-`POST /webhook-endpoints/:id/rotate_secret` moves an endpoint to a new secret and keeps the previous secret valid for an overlap window.
-
-| Body field         | Value                                                                    |
-| ------------------ | ------------------------------------------------------------------------ |
-| `expires_in_hours` | Hours the previous secret stays valid, from `0` to `168`. Default `24`.  |
-| `secret`           | A `whsec_` plus base64 secret to rotate to. Default: a generated secret. |
-
-- During the window every delivery carries two signatures, and a receiver that verifies either one accepts the delivery.
-- `expires_in_hours: 0` ends the previous secret at once.
-- A previous secret sealed under an earlier `SENLY_SECRET` ends at once, regardless of `expires_in_hours`.
-- A second rotation inside the window keeps only the newest previous secret.
-- The call accepts an `Idempotency-Key` header and returns the secret object with `previous_secret_expires_at` set to the end of the window.
-- Any other body field answers `400 VALIDATION_ERROR`.
-
-```ts title="src/webhooks.ts"
-const rotated = await billing.webhooks.rotateSecret(
-	{ id: "we_01923f3a-7c2e-7000-8000-000000000001", expires_in_hours: 24 },
-	{ idempotencyKey: "rotate-2026-11" },
-);
-```
-
-## Delivery verification
-
-Every delivery is a `POST` with a JSON event body and the three [Standard Webhooks](https://www.standardwebhooks.com/) headers.
-
-| Header              | Value                                                                                                                                                                                                       |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `webhook-id`        | The delivery id, prefixed `whd_`. One delivery keeps its id through every attempt and replay.                                                                                                               |
-| `webhook-timestamp` | Unix seconds at which the attempt was signed.                                                                                                                                                               |
-| `webhook-signature` | `v1,` plus the base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, keyed with the base64-decoded part of the secret after `whsec_`. Two signatures, space-separated, during a rotation window. |
-
-Each delivery also carries `senly-event-type`, `senly-version`, `senly-trigger`, `senly-attempt` (`1` to `9`) and `senly-endpoint-id`.
-
-`webhooks.verifyWebhookFromRequest` from `@senly/core` checks the three headers and the body against one secret:
-
-<include meta='twoslash title="src/webhooks.ts"'>
-	../../snippets/verify-webhook.ts
-</include>
-
-- `secret` is the endpoint's own secret.
-- A `webhook-timestamp` more than 300 seconds before or after the receiver's clock fails the check. The `tolerance` option sets another limit, in seconds.
-- A passed check returns `ok: true` with the parsed `event`, the raw `body`, and the `id`, `timestamp` and `signature` header values.
-- A failed check returns `ok: false` with a `WebhookVerificationError` whose `code` is `MISSING_HEADERS`, `INVALID_TIMESTAMP`, `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW`, `SIGNATURE_MISMATCH` or `INVALID_SECRET`.
-- `webhooks.verify(body, headers, secret, tolerance?)` runs the same check on a raw body string and a header object, and throws the same error.
-
-## Duplicates and ordering
-
-A receiver can get one event more than once, and events in a different order than they happened.
-
-- A retry after a lost response, a replay, and a second endpoint at the same receiver each send an event again.
-- The body's `id`, prefixed `evt_`, is the same in every delivery of one event. A receiver stores each processed `id` and answers a repeat with `2xx` without processing it again.
-- `webhook-id` is the same in every attempt and replay of one delivery to one endpoint.
-- A retry of an earlier event can arrive after a later event.
-- The body's `created_at`, in Unix seconds, orders events. Events created in the same second share a value.
-- `GET` on the body's `object_type` and `object_id` returns the object's current state.
-
-## Retry schedule
-
-A `2xx` response within 10 seconds completes a delivery. Any other response, a timeout or a connection error schedules the next attempt, up to 9 attempts over about 72 hours:
-
-| Attempt | Sent after the previous attempt |
-| ------- | ------------------------------- |
-| 1       | At once                         |
-| 2       | 5 minutes                       |
-| 3       | 30 minutes                      |
-| 4       | 2 hours                         |
-| 5       | 5 hours                         |
-| 6       | 10 hours                        |
-| 7       | 18 hours                        |
-| 8       | 18 hours                        |
-| 9       | 18 hours                        |
-
-- Each wait varies by up to 25% either way around its listed length; the listed waits add up to 71 hours 35 minutes.
-- A `Retry-After` header on a `429` or `5xx` response lengthens the wait to its value, at most 24 hours.
-- A `3xx` response counts as a failed attempt; redirects are not followed.
-- A `410` response fails the delivery at once and disables the endpoint.
-- The ninth failed attempt leaves the delivery `FAILED`. `POST /webhook-deliveries/:id/replay` sends it again, starting at attempt 1.
-
-[Webhook delivery statuses](/docs/lifecycles/webhook-delivery) lists each status and the moves allowed from it.
-
-## Disabled endpoints
-
-A disabled endpoint receives no deliveries. The endpoint response carries `disabled_reason`, `disabled_at` and `failing_since`.
-
-- The first `410 Gone` response disables the endpoint at once, with `disabled_reason: "gone"`.
-- Failure for 120 hours in a row with at least 10 failed attempts disables the endpoint, with `disabled_reason: "failing"`.
-- `PUT /webhook-endpoints/:id` with `is_active: false` disables it, with `disabled_reason: "manual"`.
-- Queued deliveries turn `FAILED` the moment the endpoint is disabled.
-- A `410` response or the failure rule sends a `webhook_endpoint.disabled` event whose `data` holds `webhook_endpoint`, `reason`, `failing_since` and `last_status_code`, and writes the `webhook.endpoint_disabled` error log.
-- `PUT /webhook-endpoints/:id` with `is_active: true` enables the endpoint again and clears `disabled_reason`, `disabled_at`, `failing_since` and `throttled_until`.
-- Deliveries missed while the endpoint was disabled are never sent later.
-- A replay request for a delivery whose endpoint is disabled returns `409 WEBHOOK_ENDPOINT_DISABLED`.
-- A replay request for a delivery whose endpoint was deleted returns `404 WEBHOOK_ENDPOINT_NOT_FOUND`.
-
-| Option                 | Value                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `webhooks.autoDisable` | `{ afterHours, minFailures }`, or `false` to turn the failure rule off. Default `{ afterHours: 120, minFailures: 10 }`. |
-| `afterHours`           | Hours of failure in a row before the endpoint can be disabled. Default `120`.                                           |
-| `minFailures`          | Failed attempts needed before the endpoint can be disabled. Default `10`.                                               |
-
-## Throttling
-
-A `429`, `502`, `503` or `504` response throttles every delivery to the endpoint until a fixed time.
-
-- A `Retry-After` header sets the length: seconds or an HTTP date, at most 24 hours.
-- Without the header, the throttle lasts 60 seconds.
-- Every delivery to the endpoint, queued or new, waits until the throttle ends. A delivery queued more than 96 hours earlier sends anyway.
-- A throttled response counts as one failed attempt for the delivery and does not count toward the failure rule.
-- The endpoint response carries `throttled_until`, and the delivery's `error` reads, for example, `HTTP 429: throttled until 14:05 UTC (Retry-After 300 s)`.
-
-## Payload retention
-
-Senly removes stored payload and delivery data after a set number of days.
-
-- After `webhookPayloadDays`, the delivery's `payload` keeps only the envelope fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, and `response_body` is removed.
-- Event `data` becomes `{}` on the same window, and the event response carries `redacted_at` with the removal time.
-- The delivery response carries `payload_redacted_at` with the removal time.
-- After `webhookDeliveryDays`, the delivery row is deleted.
-- Each window counts from its record's `created_at`, the delivery's or the event's, and the purge runs once an hour.
-- A replay of a delivery whose payload was removed returns `409 WEBHOOK_DELIVERY_PAYLOAD_REDACTED`.
-
-| Option                            | Value                                                                                          |
-| --------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `retention.webhookPayloadDays`    | Days a finished delivery keeps its payload, response body and event data. Default `30`.        |
-| `retention.webhookDeliveryDays`   | Days a finished delivery row is kept. Default `90`.                                            |
-| `retention.callbackLogDays`       | Days an [M-PESA callback](/docs/mpesa-callbacks#retention) log row is kept. Default `90`.      |
-| `retention.pluginHookFailureDays` | Days a failed [plugin hook](/docs/plugins#invoice-and-refund-hooks) row is kept. Default `90`. |
+Every delivery body includes `id`, `object`, `type`, `timestamp` (ISO 8601 UTC, preserved across retries and replays), `object_type`, `object_id`, `sequence`, `api_version`, `request_id`, and `created_at` (Unix seconds), plus `data` on snapshot endpoints. Lists in `data` with more than 10 items are capped at 10 with a `has_more_<list>` flag (`has_more_lines`, `has_more_items`, `has_more_line_items`).

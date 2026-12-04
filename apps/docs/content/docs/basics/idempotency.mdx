@@ -1,0 +1,78 @@
+---
+title: "Idempotency"
+description: "Prevent duplicate writes using idempotency keys, replay behavior, conflict errors, and body-level keys."
+---
+
+Idempotency keys make retried write requests safe. The first call executes normally; subsequent calls with the same key and identical input return the original response instead of executing twice.
+
+## Send a key
+
+From server code, pass `idempotencyKey` as the second argument on a write call:
+
+```ts title="src/refunds.ts"
+const refund = await billing.refunds.create(
+	{
+		payment_intent_id: paymentIntentId,
+		amount: 50000,
+		reason: "REQUESTED_BY_CUSTOMER",
+	},
+	{ idempotencyKey: `refund-${ticket.id}` },
+);
+```
+
+HTTP routes load the key from the `Idempotency-Key` header. Browser-facing pay routes (`POST /checkout/sessions/public/:token/pay` and `POST /pay/:token`) accept this header as well.
+
+Derive keys from a stable record in your application, such as an order or ticket ID. Generating a fresh random key on each retry defeats deduplication.
+
+## Rules
+
+- **Maximum length:** Keys are at most 255 characters; longer keys fail with **`400`** **`IDEMPOTENCY_KEY_TOO_LONG`**. Surrounding double quotes in the header are stripped.
+- **Scoped per operation and target:** Using the same key for a refund on a different payment intent creates a separate idempotency record.
+- **24-hour window:** Keys expire 24 hours after first use. Reusing an expired key fails with **`409`** **`IDEMPOTENCY_RECORD_EXPIRED`**; generate a new key after expiration.
+- **Canonical comparison:** Request bodies are compared after sorting object keys and dropping `undefined` fields, so property order does not matter.
+
+## Replays and conflicts
+
+| Second call with the same key        | Result                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| Same input, first call finished      | Returns the original response and status unchanged.                                  |
+| Same input, first call failed        | Returns the original error response unchanged.                                       |
+| Same input, first call still running | Fails with **`409`** **`IDEMPOTENCY_IN_PROGRESS`**. Retry briefly with the same key. |
+| Different input                      | Fails with **`422`** **`IDEMPOTENCY_KEY_REUSE`**. No operation runs.                 |
+
+Calls that fail with a **`409`** conflict, or with an error marked safe to retry, do not lock the key; the next retry runs the operation again.
+
+## Operations that require a key
+
+These calls fail with **`400`** **`IDEMPOTENCY_KEY_REQUIRED`** when no key is provided:
+
+| Area          | Calls                                                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Checkout      | `checkout.sessions.create`, `paymentLinks.create`                                                                 |
+| Subscriptions | `subscriptions.create`, `subscriptionItems.create`, `subscriptionItems.seats.assign`                              |
+| Invoices      | `invoices.pay`, `invoices.send`, `invoices.vatBadDebtRelief`, `creditNotes.create`                                |
+| Payments      | `paymentIntents.create`, `paymentIntents.confirm`, `paymentIntents.externalReversals.create`, `x402Payments.keep` |
+| Money out     | `refunds.create`, `payouts.create`                                                                                |
+| Balances      | `customers.balanceTransactions.create`, `paymentReceipts.resolve`, `paymentReceipts.reassignCredit`               |
+
+`invoices.create` and `agents` creation calls accept an `idempotencyKey` optionally.
+
+## Keys in the request body
+
+Certain event and usage endpoints accept an `idempotency_key` field inside the payload instead of the header:
+
+| Call                          | Field                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `meterEvents.create`          | `idempotency_key`, 1 to 255 characters. Required.                                                      |
+| `usageRecords.create`         | `idempotency_key`, UUIDv7. Required. Modified retries fail with **`422`** **`IDEMPOTENCY_KEY_REUSE`**. |
+| `customers.limitUsage.change` | `idempotency_key`, 1 to 255 characters.                                                                |
+
+## Webhooks
+
+Senly delivers each webhook event at least once. Store each processed event `id` and return a `2xx` status immediately when an event `id` has already been handled; see [Webhooks](/docs/webhooks).
+
+## Next steps
+
+- [Events](/docs/basics/events) records an `idempotency_key` on each event.
+- [Refunds](/docs/refunds) creates idempotent refunds.
+- [Errors](/docs/errors) lists every error code.

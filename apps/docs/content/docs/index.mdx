@@ -1,97 +1,125 @@
 ---
 title: Quickstart
-description: Set up billing, start your app and pay a test invoice through simulated M-PESA, with no payment provider account.
+description: Install Senly, mount billing routes in your framework, run a simulated payment locally, and inspect records in Studio.
 ---
 
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-By the end of this page your app has paid an invoice through simulated M-PESA, checks its own setup, and shows every row in Studio. You need a PostgreSQL or MySQL database and a Redis server, local or Upstash. You don't need a Safaricom account, a tunnel or a phone. To wire each file yourself, or to add Better Auth sign-in, follow [Manual setup](/docs/manual-setup).
+<DocsHero
+	eyebrow="Quickstart"
+	headline="Self-hosted billing running locally in minutes"
+	summary="Scaffold your billing config and database tables with the CLI, mount /api/billing in your framework, simulate a full checkout and invoice cycle, and inspect every record in Studio. No payment provider account required locally."
+	ctaHref="/docs/manual-setup"
+	ctaLabel="Manual setup"
+	secondaryHref="/docs/basic-usage"
+	secondaryLabel="Basic usage"
+/>
+
+## Requirements
+
+Before you start, make sure you have:
+
+- **Runtime:** Node.js 24+ or Bun
+- **Database:** PostgreSQL or MySQL
+- **Redis:** Local Redis or Upstash
+
+## Pick your framework
+
+Senly mounts on 15 TypeScript frameworks and runtimes. Select your stack to inspect the exact `billing.ts`, route handler, and checkout code:
+
+<FrameworkPicker />
+
+## Run your first local payment
 
 <Steps>
 <Step>
 
-### Set up billing
+### Scaffold Senly in your project
 
-Run this in your app's root folder, or in an empty folder to start a new app.
+Run `init` from your project root (or an empty folder):
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senly/cli init
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @senly/cli init
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bunx @senly/cli init
 ```
 
-`init` lists what it found in your project, such as your framework, package manager, database and Redis client, and asks only for what's missing, such as your database URL, your payment provider sandbox keys and which coding agents to set up. Then it shows every change before it writes anything:
+`init` detects your framework, package manager, database, and Redis client, previews every file before writing, and sets up:
 
-- a billing file that creates your Senly instance, with [test clocks](/docs/test-clocks) turned on only when `NODE_ENV` is `development`
-- a route that mounts every billing endpoint at `/api/billing`
-- the keys your app needs in `.env`, with a freshly generated `SENLY_SECRET` and `SENLY_URL` set to your framework's dev server address
-- the Senly packages, installed with your package manager
+- `src/billing.ts` with [Test Clocks](/docs/test-clocks) enabled only in development
+- Your framework route mounting `/api/billing`
+- `.env` with a generated **`SENLY_SECRET`** and **`SENLY_URL`**
+- Database tables via [`migrate`](/docs/cli#migrate)
 
-Leave the provider prompts empty: the simulated M-PESA needs no keys. `init` lists any key still empty when it finishes. Every question has a flag, listed in [`init`](/docs/cli#init).
-
-When your database URL is set, `init` asks **Run the database migration now?** Say yes and your tables are ready. To skip it, or if you filled in the URL later, run [`migrate`](/docs/cli#migrate).
-
-In production `NODE_ENV` is `production`, so the same billing file starts with test clocks off.
+<Callout type="info">
+	Leave payment provider prompts blank during local setup. Senly's built-in
+	simulator runs checkout, payment confirmation, invoicing, and webhooks without
+	live provider credentials.
+</Callout>
 
 </Step>
 <Step>
 
-### Start your app
+### Start your dev server
 
-Start your dev server. Next.js, Nuxt, SvelteKit, Astro and other Vite-based dev servers set `NODE_ENV=development` for you. A plain Node, Bun, Hono, Express or Elysia server needs it set:
+Vite-based frameworks (Next.js, Nuxt, SvelteKit, Astro) set `NODE_ENV=development` automatically. For Node, Bun, Hono, Express, or Elysia, pass it explicitly:
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npm run dev
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 NODE_ENV=development pnpm dev
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 NODE_ENV=development yarn dev
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 NODE_ENV=development bun run dev
 ```
-
-The CLI finds your app through `SENLY_URL` in `.env`. If your dev server prints a different address, change it there.
 
 </Step>
 <Step>
 
-### Pay a test invoice
+### Trigger a simulated payment
 
-In a second terminal, run:
+In a second terminal, run a full subscription and renewal cycle through the local simulator:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/cli trigger invoice.paid --phone 0712345678
+NODE_ENV=development npx @senly/cli trigger invoice.paid
 ```
 
-```bash tab="pnpm"
-NODE_ENV=development pnpm dlx @senly/cli trigger invoice.paid --phone 0712345678
+```bash tab="pnpm" tab-group="senly-pm"
+NODE_ENV=development pnpm dlx @senly/cli trigger invoice.paid
 ```
 
-```bash tab="yarn"
-NODE_ENV=development yarn dlx @senly/cli trigger invoice.paid --phone 0712345678
+```bash tab="yarn" tab-group="senly-pm"
+NODE_ENV=development yarn dlx @senly/cli trigger invoice.paid
 ```
 
-```bash tab="bun"
-NODE_ENV=development bunx @senly/cli trigger invoice.paid --phone 0712345678
+```bash tab="bun" tab-group="senly-pm"
+NODE_ENV=development bunx @senly/cli trigger invoice.paid
 ```
 
-`trigger` creates a test clock, a customer, a product, a daily price and a subscription through your app. It pays the first invoice through simulated M-PESA, moves the clock past the first renewal and waits for the `invoice.paid` event. The simulated M-PESA sends real callbacks to your app, so the queue, the worker, the ledger and your webhooks run as they do in production. The phone number only fills the payment method; no prompt reaches a phone.
+`trigger` creates a test clock, customer, product, price, and subscription, pays the first invoice, advances past renewal, and emits `invoice.paid` through your billing routes and webhooks.
+
+<Accordions>
+<Accordion title="Sample trigger output">
 
 ```txt
 ◇  Created test clock clock_01a22507-50d1-7c1a-9a11-0c4a9f7e1b20
@@ -103,79 +131,19 @@ NODE_ENV=development bunx @senly/cli trigger invoice.paid --phone 0712345678
 ◇  Paying the first invoice
 ◇  Payment succeeded
 ◇  Ran the first renewal
-◇  The app recorded invoice.paid evt_01a22507-56a8-7d18-9807-45b112eb4256
+◇  The app recorded invoice.paid evt_01a22507-56a8-7d18-9807-45b112eb256
 ◇  Triggered       invoice.paid
 ```
 
-Run `trigger --help` to list every event it can produce, such as `invoice.payment_failed` or `refund.succeeded`.
-
-</Step>
-</Steps>
-
-## Next steps
-
-<Steps>
-<Step>
-
-### Check your setup
-
-Doctor finds your running app the same way as `trigger`, through `baseURL` in the billing file or `SENLY_URL`. With your dev server running, run:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli doctor
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli doctor
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli doctor
-```
-
-```bash tab="bun"
-bunx @senly/cli doctor
-```
-
-Each check prints a pass, a warning or a failure. Anything that fails comes with the exact command or edit that fixes it.
-
-```txt
-┌  Senly doctor
-│
-◇  Checking the setup…
-│
-◆  Runtime: Node 26.8.1
-◆  Env files: Read .env
-◆  Config: Loaded src/billing.ts
-◆  Instance secret: SENLY_SECRET is set
-◆  WalletConnect project id: not set
-◆  Packages: 2 official Senly packages
-◆  Database: Connected (postgres)
-◆  Decimals: A 38-digit decimal reads back unchanged
-◆  Redis: ioredis answered a PING
-◆  Schema: Schema is up to date
-◆  Migration: The database is at 2026-11-28-15-endpoint-secrets
-◆  Endpoint secrets: No webhook endpoint to check
-◆  Instance mode: The database is in test mode
-◆  Providers: No provider is active
-◆  Paybill URLs: M-PESA isn't active
-◆  Local chains: No local chains configured
-◆  x402 facilitator: SENLY_X402_FACILITATOR_URL isn't set
-◆  Receipts: No receipt inflow differences in the last 7 closed days
-◆  Go live: No live networks active
-◆  VAT basis: Defaults to 'accrual' on a fresh database
-◆  Tunnel: Tunnel plugin isn't enabled
-◆  Routes: Mounted at http://localhost:3000/api/billing
-│
-└  All checks passed
-```
+</Accordion>
+</Accordions>
 
 </Step>
 <Step>
 
-### Start a checkout
+### Create a checkout session
 
-Import `billing` from the file `init` wrote and call it from your server code. Redirect the user to the URL it returns. To get the customer and price ids it takes, follow [Products, prices and customers](/docs/catalog).
+Call `billing.checkout.sessions.create()` from your server code and redirect the customer to `session.url`. See [Products & Prices](/docs/catalog) to configure your own product and price IDs.
 
 <include meta='twoslash title="src/checkout.ts"'>
 	../../snippets/checkout.ts
@@ -184,40 +152,86 @@ Import `billing` from the file `init` wrote and call it from your server code. R
 </Step>
 <Step>
 
-### Open Studio
+### Check health and open Studio
 
-Pass the path of your billing file. Studio runs only when `NODE_ENV` is `development` or `dev`.
+Run `doctor` to verify your database, Redis, secrets, schema, and routes, then launch [Studio](/docs/studio) to inspect customers, subscriptions, and invoices visually:
 
 ```bash tab="npm" tab-group="senly-pm"
-NODE_ENV=development npx @senly/studio ./src/billing.ts
+npx @senly/cli doctor && NODE_ENV=development npx @senly/studio ./src/billing.ts
 ```
 
-```bash tab="pnpm"
-NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli doctor && NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
 ```
 
-```bash tab="yarn"
-NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli doctor && NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
 ```
 
-```bash tab="bun"
-NODE_ENV=development bunx @senly/studio ./src/billing.ts
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli doctor && NODE_ENV=development bunx @senly/studio ./src/billing.ts
 ```
 
-Studio opens in your browser with your customers, subscriptions, and checkouts, read straight from your database.
+<Accordions>
+<Accordion title="Sample doctor output">
 
-</Step>
-<Step>
+```txt
+┌  Senly doctor
+│
+◆  Runtime: Node 26.8.1
+◆  Config: Loaded src/billing.ts
+◆  Instance secret: SENLY_SECRET is set
+◆  Database: Connected (postgres)
+◆  Redis: ioredis answered a PING
+◆  Schema: Schema is up to date
+◆  Instance mode: The database is in test mode
+◆  Routes: Mounted at http://localhost:3000/api/billing
+│
+└  All checks passed
+```
 
-### Take a real M-PESA payment
-
-When the simulated payment works, connect the Safaricom Daraja sandbox so a real prompt reaches your phone:
-
-1. Create an app on the [Daraja portal](https://developer.safaricom.co.ke) and copy its keys into the `DARAJA_*` lines `init` wrote as comments in `.env`. [M-PESA variables](/docs/manual-setup#m-pesa-variables) lists each one.
-2. Run `init --tunnel` to add the Cloudflare dev tunnel, which gives Daraja's callbacks a public address on your machine. Set `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN` and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`.
-3. Restart your dev server, start [`listen`](/docs/cli#listen) in a second terminal, then run `trigger payment.succeeded --phone` with your own number and approve the prompt.
+</Accordion>
+</Accordions>
 
 </Step>
 </Steps>
 
-Teach your coding agents about Senly with [`agents`](/docs/cli#agents), or watch every event your app sends with [`listen`](/docs/cli#listen).
+## Next steps
+
+<Cards>
+	<Card
+		title="Basic Usage"
+		description="The core TypeScript billing calls paired with React, Vue, and Svelte client snippets."
+		href="/docs/basic-usage"
+	/>
+	<Card
+		title="Payment Providers"
+		description={
+			<>
+				Connect live payment providers in <code>.env</code> when you are ready
+				for production traffic.
+			</>
+		}
+		href="/docs/providers"
+	/>
+	<Card
+		title="Webhooks"
+		description="Verify Standard Webhooks signatures and react to billing lifecycle events."
+		href="/docs/webhooks"
+	/>
+	<Card
+		title="Senly UI"
+		description="Accessible React, Vue, and Svelte UI primitives styled with CSS custom properties."
+		href="/docs/senly-ui"
+	/>
+	<Card
+		title="API Reference"
+		description="All HTTP endpoints with parameters, request payloads, responses, and status codes."
+		href="/docs/api"
+	/>
+	<Card
+		title="Go-Live Checklist"
+		description="Secrets, CSP headers, proxy trust, and production readiness checks."
+		href="/docs/go-live"
+	/>
+</Cards>
