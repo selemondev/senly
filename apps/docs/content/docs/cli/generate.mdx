@@ -1,0 +1,98 @@
+---
+title: "generate"
+description: "Write pending Senly database schema changes to a SQL migration file instead of applying them directly."
+---
+
+The `generate` command plans the exact SQL statements `migrate` would run and writes them to a timestamped `.sql` file. Use `generate` when your team applies database migrations through an external tool or SQL review workflow.
+
+## Usage
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli generate
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli generate
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli generate
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli generate
+```
+
+Pass `--name` to label the generated file, or `--output` to write to a specific folder or `.sql` path:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli generate --name add_invoices
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli generate --name add_invoices
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli generate --name add_invoices
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli generate --name add_invoices
+```
+
+`generate` also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+
+## Flags
+
+| Flag               | Short | Value   | Description                                                              |
+| ------------------ | ----- | ------- | ------------------------------------------------------------------------ |
+| `--output <PATH>`  | `-o`  | path    | Target directory or `.sql` file path (defaults to `senly/migrations`).   |
+| `--name <NAME>`    |       | string  | Suffix for the generated migration file, such as `add_invoices`.         |
+| `--yes`, `-y`      | `-y`  | boolean | Overwrite an existing `.sql` file without prompting.                     |
+| `--rename <VALUE>` |       | string  | Declare table renames (`old=new,old2=new2`) instead of blocking on them. |
+
+## Output files and naming
+
+When `--output` is a directory, `generate` writes a UTC-timestamped file so migrations sort chronologically:
+
+```txt
+senly/migrations/20261006091500_add_invoices.sql
+```
+
+When `--name` is omitted, `generate` derives the name from the planned changes (`create_<table>`, `update_<table>`, `create_tables`, or `update_schema`). Run the generated SQL file from top to bottom on a single database connection so the session settings at the top apply to every statement below them.
+
+If `--output` points to a specific `.sql` file that already exists, `generate` shows a diff and prompts before replacing it. In non-interactive mode without `--yes`, it exits with code `2` (**`confirmation_required`**).
+
+## Duplicate detection, warnings, and refusals
+
+Before creating a new timestamped file in a directory, `generate` checks whether an existing `.sql` file in that folder already contains the exact same SQL. If one matches, `generate` skips writing a duplicate and prints the existing file path with outcome **`unchanged`**.
+
+`generate` enforces the same refusal rules as [`migrate`](/docs/cli/migrate) for manual changes (**`migration_blocked`**, exit `1`), name collisions, unconfirmed table renames, invalid or unmatched `--rename` pairs (**`invalid_rename`** or **`rename_not_matched`**, exit `2`), and unreachable databases (**`database_unreachable`**, exit `1`). Changes that drop or rewrite data are still written to the SQL file, accompanied by a warning listing each affected table, column, and row count.
+
+If pending data migration steps exist that must run before diffing or cannot be expressed in static SQL, `generate` leaves them out of the SQL file, returns their IDs in `migration.steps`, and prints the `migrate` command in `next`. When Better Auth is configured, `generate` also prints Better Auth's schema generation command.
+
+## Sample output and JSON
+
+```txt
+✓ Created  senly/migrations/20261006091500_add_invoices.sql
+```
+
+With `--json`, `generate` outputs `migration` (`path`, `statements`, `steps`) and `outcome` (**`created`**, **`unchanged`**, or **`pending`**):
+
+```json
+{
+	"migration": {
+		"path": "senly/migrations/20261006091500_add_invoices.sql",
+		"statements": [
+			{
+				"kind": "create",
+				"table": "invoices",
+				"sql": "CREATE TABLE invoices (...);"
+			}
+		],
+		"steps": []
+	},
+	"outcome": "created"
+}
+```

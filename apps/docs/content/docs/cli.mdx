@@ -1,1106 +1,182 @@
 ---
 title: CLI
-description: Set up, migrate and debug Senly billing from your terminal.
+description: Scaffold billing, run migrations, diagnose configuration issues, stream webhooks, and simulate payments from your terminal.
 ---
 
-The Senly CLI adds billing to your app, keeps your database in step with your billing file, checks your setup, and runs test payments against your dev server.
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+import { Step, Steps } from "fumadocs-ui/components/steps";
 
-## Run it
+<DocsHero
+	eyebrow="CLI"
+	headline="Scaffold, migrate, and test Senly from your terminal"
+	summary="The Senly CLI adds billing to any TypeScript app, keeps your database schema synced with your billing config, checks environment health, and drives local test payments and webhooks."
+	ctaHref="/docs/cli/installation"
+	ctaLabel="Installation"
+	secondaryHref="/docs/cli/init"
+	secondaryLabel="Start with init"
+/>
 
-There's nothing to install. Run any command through your package manager:
+## Quick run
+
+Run any command directly through your package manager without a global install:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli <command>
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senly/cli <command>
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @senly/cli <command>
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bunx @senly/cli <command>
 ```
 
-The CLI runs on Node 24 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. `init` and `agents` print and write commands with your project's package manager, such as `bunx @senly/cli migrate` in a Bun project. Other fix lines use the runner you started the CLI with, so under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
+The CLI runs on Node.js 24+ and Bun. Pass `--help` to any command to inspect its flags, or run `npx @senly/cli --version` to print the installed version. See [Installation](/docs/cli/installation) for global installation and shell setup.
 
-| Command                 | What it does                                                    |
-| ----------------------- | --------------------------------------------------------------- |
-| [`init`](#init)         | Adds billing to your app: billing file, route, env and packages |
-| [`migrate`](#migrate)   | Updates your database to match your billing file                |
-| [`generate`](#generate) | Writes the same changes to a SQL migration file instead         |
-| [`rehash`](#rehash)     | Rewrites payer hashes after `SENLY_SECRET` changes              |
-| [`doctor`](#doctor)     | Checks your setup and says how to fix what's wrong              |
-| [`listen`](#listen)     | Streams your dev server's payment events as they happen         |
-| [`trigger`](#trigger)   | Runs a test payment through your dev server                     |
-| [`clock`](#clock)       | Moves billing time forward for test customers                   |
-| [`dev`](#dev)           | Runs local EVM and Solana chains and pays local attempts        |
-| [`agents`](#agents)     | Teaches your coding agents how to use Senly in this project     |
-| [`ai`](#ai)             | Hands a billing task to your coding agent, with Senly context   |
+## Typical workflow
 
-## Global flags
+<Steps>
+<Step>
 
-Every command accepts these flags.
-
-| Flag              | Description                                                                 |
-| ----------------- | --------------------------------------------------------------------------- |
-| `--json`          | Print machine-readable JSON instead of text. Never prompts.                 |
-| `--yes`, `-y`     | Accept the defaults and apply changes without asking.                       |
-| `--cwd <dir>`     | Run in this directory instead of the current one.                           |
-| `--config <path>` | Path to your billing file, when it isn't in one of the places listed below. |
-
-Without `--config`, the CLI looks for the billing file in this order, as `.ts` then `.js`: `src/billing`, `lib/billing`, `billing`, `src/lib/billing`, `server/utils/billing`, `src/lib/server/billing`, `app/lib/billing.server`. These are the paths `init` writes to, so most apps never need the flag.
-
-Commands that write files or change your database show you the change and ask first. With no terminal to ask in, such as CI or a script, pass `--yes`, or the command stops and changes nothing.
-
-### JSON output
-
-With `--json`, a command prints one JSON document on stdout. A successful run looks like this:
-
-```json
-{
-	"ok": true,
-	"data": {
-		"upToDate": true,
-		"dryRun": false,
-		"applied": 0,
-		"statements": [],
-		"next": []
-	}
-}
-```
-
-A failure carries a stable `code` you can match on, plus the same message, reason and fix a person would see:
-
-```json
-{
-	"ok": false,
-	"error": {
-		"code": "CONFIRM_REQUIRED",
-		"message": "Not changing anything without confirmation",
-		"why": "There's no terminal to ask in and --yes wasn't passed.",
-		"fix": "npx @senly/cli migrate --yes",
-		"agent": {
-			"retry": "none",
-			"needs_customer": false,
-			"instruction": "Run the same command again with --yes."
-		}
-	}
-}
-```
-
-`agent` has the same shape as the [agent block](/docs/logging-and-errors#action-and-agent-block) on API errors. When the app answers with an error that carries an agent block, the CLI passes that block through unchanged.
-
-`listen` is the one exception: it streams, so it prints one document per line. See [`listen`](#listen).
-
-## Exit codes
-
-| Code | Meaning                                                                                                              |
-| ---- | -------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success.                                                                                                             |
-| `1`  | The command failed: the database is unreachable, a check failed, a request to your app errored.                      |
-| `2`  | Usage error: an unknown command or flag, a bad flag value, framework, event or agent, or a missing argument.         |
-| `3`  | Refused: the change needs confirmation (`--yes`), could lose data (`--accept-data-loss`), or isn't safe to run here. |
-
-Every error prints what failed, why, and the exact command or edit that fixes it:
-
-```txt
-■  The migration would delete or rewrite existing data
-│  This change can lose data: invoices.memo. Nothing was changed.
-│  fix: npx @senly/cli migrate --accept-data-loss
-```
-
-## init
-
-Adds Senly billing to your app. `init` reads your project to find your framework, package manager, language, database, Redis client and coding agent files, then plans every change and shows it as a diff before it writes anything.
+### Scaffold billing into your project
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senly/cli init
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @senly/cli init
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bunx @senly/cli init
 ```
 
-| Flag               | Description                                                                                        |
-| ------------------ | -------------------------------------------------------------------------------------------------- |
-| `--framework <id>` | Framework to set up, when `init` can't tell or picks the wrong one. See the ids below.             |
-| `--dialect <id>`   | Database to use: `postgres` or `mysql`.                                                            |
-| `--redis <id>`     | Redis client to use: `ioredis` or `upstash`.                                                       |
-| `--tunnel`         | Add the dev tunnel, which gives payment callbacks a public URL to your machine.                    |
-| `--agent <ids>`    | Coding agents to set up, comma-separated, such as `claude,codex`. Same ids as [`agents`](#agents). |
-| `--name <name>`    | Name of the new app, when you run `init` in a folder with no `package.json`. Default `my-app`.     |
-| `--no-install`     | Write the files but skip installing packages. `init` prints the install command instead.           |
-| `--no-migrate`     | Skip the database migration. `init` prints the `migrate` command to run later.                     |
-| `--dry-run`        | Print the plan and the file changes without writing anything.                                      |
+Detects your framework, database, and Redis client, previews file changes, writes your billing config and route handler, and applies initial tables.
 
-`init` writes:
+</Step>
+<Step>
 
-- **A billing file** that creates your Senly instance with the database and Redis client you picked, reading `DATABASE_URL` and your Redis keys.
-- **A route** that mounts every billing endpoint at `/api/billing`. For server frameworks, `init` adds the mount to your existing app entry when it can.
-- **A checkout page** at `/checkout/<token>`, the route a checkout session's `url` points to, for Next.js, React Router, Remix, TanStack Start, Waku, Nuxt and SvelteKit. The page loads the session by its token with `createCheckoutClient` and renders [`Checkout`](/docs/ui#checkout) with the server's totals. For Vite-based React frameworks, `init` also adds `@senly/react` and `@senly/ui` to `ssr.noExternal` in `vite.config`. In Nuxt, it swaps `<NuxtWelcome />` in `app.vue` for `<NuxtPage />`.
-- **`.env` keys** for the database, Redis, a freshly generated webhook secret and `SENLY_URL`, the address of the framework's dev server (for example `http://localhost:5173` for SvelteKit). Each payment provider gets a commented-out block of its keys, with sandbox defaults where they exist. Keys already set are never touched. The preview shows each value as `•••`.
-- **`.env.example`** with the same key names and no values.
-- **`.gitignore` lines** `.env*`, `!.env.example` and `.env.keys*`, plus `.senly/`.
-- **A `## Secrets (Senly)` section in `AGENTS.md`** that tells coding agents to leave env files and secret values alone.
-- **Agent rules** for the coding agents picked, the same files [`agents`](#agents) writes. The choice is saved to `senly.json`. With `claude`, `init` adds deny rules for env files to `.claude/settings.json`. With `cursor`, it adds `.env*` and `!.env.example` to `.cursorignore`.
-- **Packages**: `@senly/core`, `@senly/schema` and whatever the billing file imports, installed with your package manager.
-
-The Redis keys depend on the client:
-
-| Redis client | `.env` keys                                                       |
-| ------------ | ----------------------------------------------------------------- |
-| ioredis      | `REDIS_URL`, set to `redis://localhost:6379` by default           |
-| Upstash      | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_URL` |
-
-With Upstash, set `REDIS_URL` to your Upstash database's TCP URL as well: the job queue connects over TCP, not REST.
-
-Each framework's id and where its billing file goes:
-
-| Framework      | `--framework`    | Billing file                |
-| -------------- | ---------------- | --------------------------- |
-| Next.js        | `next`           | `lib/billing.ts`            |
-| Nuxt           | `nuxt`           | `server/utils/billing.ts`   |
-| SvelteKit      | `sveltekit`      | `src/lib/server/billing.ts` |
-| Astro          | `astro`          | `src/lib/billing.ts`        |
-| React Router   | `react-router`   | `app/lib/billing.server.ts` |
-| Remix          | `remix`          | `app/lib/billing.server.ts` |
-| SolidStart     | `solid-start`    | `src/lib/billing.ts`        |
-| TanStack Start | `tanstack-start` | `src/lib/billing.ts`        |
-| Waku           | `waku`           | `src/lib/billing.ts`        |
-| Express        | `express`        | `billing.ts`                |
-| Hono           | `hono`           | `billing.ts`                |
-| Elysia         | `elysia`         | `billing.ts`                |
-| Nitro          | `nitro`          | `server/utils/billing.ts`   |
-| Node.js        | `node`           | `billing.ts`                |
-| Bun            | `bun`            | `billing.ts`                |
-
-For Next.js and the server frameworks, a project with a `src/` folder gets the billing file inside it, for example `src/billing.ts`. JavaScript projects get `.js` files.
-
-### Start a new app
-
-Run `init` in an empty folder, one with no `package.json`, and it creates the app first:
-
-1. **Framework**: which one to use. Or pass `--framework`.
-2. **Project name**: the new app's folder, `my-app` by default. Or pass `--name`.
-3. `init` runs the framework's official create command with your package manager, such as `create-next-app` for Next.js. The create tool asks its own questions as usual.
-4. `init` carries on in the new folder and sets up billing as described below.
-
-Express, Node.js and Bun have no official create command, so `init` writes a minimal starter for them instead.
-
-### What init asks
-
-In a terminal, `init` starts by listing what it detected: framework, package manager, TypeScript or JavaScript, database, Redis client and agent files. It then asks only what it couldn't detect, in this order:
-
-1. **Framework**, when your `package.json` doesn't name one. Or pass `--framework`.
-2. **Database**: PostgreSQL or MySQL. Detected from the database driver you have installed or the scheme of `DATABASE_URL`. Or pass `--dialect postgres` or `--dialect mysql`.
-3. **`DATABASE_URL`**, when it isn't set. What you type is hidden.
-4. **Redis client**: ioredis or Upstash. Detected from the Redis package you have installed. Or pass `--redis ioredis` or `--redis upstash`.
-5. **Dev tunnel**: yes or no. Or pass `--tunnel`.
-6. **Coding agents** to set up: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot and Windsurf. Agents whose files are already in your project start ticked. Or pass `--agent claude,codex`.
-
-Then `init` shows the preview and asks **Apply these changes?** Once the files are written, it installs the packages, unless you pass `--no-install`. When `DATABASE_URL` is set, it shows a one-line summary of the migration, such as `4 changes across 3 tables`, then asks **Run the database migration now?** and runs the same migration as [`migrate`](#migrate), with the same refusals for data loss. To see the full SQL first, run `migrate --dry-run`. Pass `--no-migrate` to skip it. With `--no-install`, when the packages aren't installed yet, `init` skips the migration question and prints the `migrate` command instead. The same happens if the billing file can't load for another reason.
-
-Leave a prompt empty to fill it in later; `init` lists any key still empty when it finishes. If a file it would write already exists with other content, `init` leaves it alone and prints the code to add by hand. Running `init` again only changes what's missing.
-
-With `--yes`, `init` asks nothing. It takes what it detected and uses the defaults for the rest: PostgreSQL, ioredis, no agents beyond the ones already in your project, and the migration runs when `DATABASE_URL` is set.
-
-### Run init from a script
-
-To set up a project from a script, pass a flag for each answer and skip the prompts:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
-```
-
-```bash tab="bun"
-bunx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes
-```
-
-With `--json`, `data` also reports the `database` and `redis` it set up, `agents` with the agent files it wrote, `changes` with every planned file and its status (`create`, `update`, `unchanged` or `manual`), and `migrate`: `{ ran, statements, upToDate }` when it ran the migration, or `null` when it didn't. With `--dry-run`, `outcome` is `planned`.
-
-Without `--yes` and with no terminal to ask in, `init` refuses with exit code `2` and writes nothing. If it can't tell your framework and can't ask, it also exits with `2` and suggests `--framework`. A second run reports every file as unchanged.
-
-## migrate
-
-Updates your database to match the schema in your billing file. `migrate` reads the tables you have, works out the statements needed, prints one line per changed table with its number of changes, and asks before it applies them. Add `--verbose` to print every SQL statement, grouped by table. `--json` always returns every statement in `migration.statements`.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli migrate
-```
-
-```bash tab="bun"
-bunx @senly/cli migrate
-```
-
-| Flag                 | Description                                              |
-| -------------------- | -------------------------------------------------------- |
-| `--dry-run`          | Show the changes without making them.                    |
-| `--verbose`          | Print every SQL statement instead of one line per table. |
-| `--accept-data-loss` | Allow changes that delete or rewrite existing data.      |
-
-To preview the changes without applying them:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate --dry-run
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli migrate --dry-run
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli migrate --dry-run
-```
-
-```bash tab="bun"
-bunx @senly/cli migrate --dry-run
-```
-
-```txt
-┌  Migrate the database
-│
-◆  Read the database
-│
-◇  3 changes across 1 table
-│  customers: 2 changes
-│  Record Senly's tables in senly_tables
-│
-└  Dry run: nothing was changed.
-```
-
-On PostgreSQL, new enum values are committed first and everything else runs in one transaction, so a failed run leaves your tables as they were. On MySQL each statement commits on its own. Either way, `migrate` plans from your live database every time, so running it again picks up where a failed run stopped. A database that already matches prints `Already up to date`.
-
-Every migration ends by recording the tables your billing file declares, and who declares them, in a `senly_tables` table, shown as one change: `Record Senly's tables in senly_tables`. A database migrated before Senly kept that record gets it on its next `migrate`.
-
-Some upgrades also move existing rows. `migrate` runs these migration steps after the table changes and records each one by id in a `senly_migrations` table, with the time it ran. It prints how many steps ran, such as `Ran 3 migration steps`; `--verbose` prints the id of each one. A recorded step never runs again. A step stopped part-way keeps the rows it wrote, and the next `migrate` finishes it. `migrate --dry-run` lists the steps still to run under `Pending steps`. With `--json`, `migration.steps` holds the ids of the steps that ran, or of the pending steps on a dry run.
-
-One step stores a payer hash on each payment method saved before payment methods had one. The hash is keyed by `SENLY_SECRET`, so `migrate` reads the same secret as your app. Without it, that step stops with `missing_secret` and changes nothing.
-
-Step `2026-11-28-15-endpoint-secrets` gives each webhook endpoint that still signs with the instance secret a new `whsec_` secret of its own, sealed with `SENLY_SECRET`, 500 endpoints at a time. The new secret replaces the instance secret at once, with no overlap window, and an overlap window left from the instance secret ends. The step then makes `secret_sealed` required, so `migrate` asks for no data-loss confirmation. Without `SENLY_SECRET`, the step stops with `missing_secret` and changes nothing. After it, read each endpoint's new secret with `GET /webhook-endpoints/:id/secret` and set it on that endpoint's receiver.
-
-Step `2026-11-28-16-payment-intent-window-indexes` adds the `payment_intent_status_updated_idx` and `payment_intent_status_completed_idx` indexes to `payment_intents`. On PostgreSQL it builds them with `create index concurrently` and leaves payment writes running; on MySQL it adds them with `algorithm=inplace, lock=none`. A PostgreSQL build stopped part-way leaves an invalid index, and the next `migrate` drops and rebuilds it.
-
-Step `2026-11-30-01-usage-event-customer-name-index` adds the `usage_events_customer_id_name_timestamp_idx` index on `customer_id`, `name` and `timestamp` to `usage_events`, so meter usage totals stop reading a customer's whole event history. It builds the index the same way: `create index concurrently` on PostgreSQL, `algorithm=inplace, lock=none` on MySQL, and the next `migrate` rebuilds an index a stopped PostgreSQL build left invalid.
-
-Step `2026-11-30-02-payment-attempt-payer-index` adds the `payment_attempt_payer_created_idx` index on `payer_identifier`, `payer_type` and `created_at` to `payment_attempts`, so finding a phone number's in-flight and recent M-PESA prompts stops reading every payment attempt. It builds the index the same way as the step above.
-
-Step `2026-11-30-03-checkout-session-payment-link-index` adds the `checkout_session_payment_link_idx` index on `payment_link_id`, `status` and `expires_at` to `checkout_sessions`, so checking a payment link's purchase limit counts only that link's sessions instead of every checkout session. It builds the index the same way as the steps above.
-
-Step `2026-11-30-04-event-type-created-index` adds the `events_type_created_idx` index on `type`, `created_at` and `id` to `events`, so listing events of one type newest first reads only that page instead of sorting every event of the type. It builds the index the same way as the steps above.
-
-Step `2026-11-30-05-payment-attempt-hint-key-index` adds a `hint_key` column to `payment_attempts` and the `payment_attempt_hint_key_idx` index on `provider`, `network` and `hint_key`. On PostgreSQL it adds the column and builds the index the same way as the steps above. On MySQL, `migrate` adds both with the rest of the schema changes. Step `2026-11-30-06-payment-attempt-hint-keys` then fills `hint_key` for attempts that already have a buyer-reported transaction ID. Opening a payment receipt now finds the attempts whose reported ID matches it through this index, instead of reading every attempt that has a reported ID.
-
-Step `2026-11-30-07-report-date-indexes` adds 6 indexes for the revenue report:
-
-- `invoices_finalized_at_idx`, `invoices_voided_at_idx` and `invoices_marked_uncollectible_at_idx`, one on each of those `invoices` columns.
-- `credit_notes_created_at_idx` and `credit_notes_voided_at_idx`, one on each of those `credit_notes` columns.
-- `ledger_entries_currency_created_idx`, on `currency` and `created_at` of `ledger_entries`.
-
-Each monthly total in the revenue report now reads only that month's rows instead of every row in the table. The step builds the indexes the same way as the index steps above.
-
-Step `2026-11-30-08-discount-trial-indexes` adds `subscriptions_discount_status_idx` on `discount_id` and `status` of `subscriptions`, and `discount_redemptions_subscription_idx` on `subscription_id` of `discount_redemptions`. Checkout pages that apply a discount now find the trial subscriptions holding it through the first index, and switching a subscription checkout's currency finds its redemptions through the second, instead of reading the whole table. The step builds the indexes the same way as the index steps above.
-
-Step `2026-11-30-09-invoice-customer-id-index` adds `invoices_customer_id_idx` on `customer_id` and `id` of `invoices`, so listing one customer's invoices newest first reads only that page instead of sorting every invoice the customer has. It builds the index the same way as the index steps above.
-
-Step `2026-11-30-10-callback-receipt-lookup-indexes` adds a `provider_receipt_number` column to `provider_event_records`, the `provider_event_records_stk_receipt_idx` index on `event_type` and `provider_receipt_number`, and the `provider_callbacks_receipt_number_idx` index on `receipt_number` of `provider_callbacks`. On PostgreSQL it adds the column and builds the indexes the same way as the steps above. On MySQL, `migrate` adds them with the rest of the schema changes. Step `2026-11-30-11-callback-receipt-numbers` then fills `provider_receipt_number` for STK callbacks already recorded. Crediting an M-Pesa receipt to an STK payment now finds the callbacks that reported that receipt through these indexes, instead of searching the text of every recorded provider event.
-
-Step `2026-11-30-12-foreign-key-lookup-indexes` adds 7 indexes on columns that point at other rows:
-
-- `benefit_grants_payment_intent_idx` on `payment_intent_id` of `benefit_grants`. A refund finds the benefits its payment granted.
-- `provider_callbacks_payment_receipt_idx`, `provider_callbacks_refund_idx` and `provider_callbacks_event_record_idx` on `payment_receipt_id`, `refund_id` and `provider_event_record_id` of `provider_callbacks`, and `provider_event_records_checkout_session_idx` on `checkout_session_id` of `provider_event_records`. Anonymizing a customer finds their provider logs.
-- `subscription_item_meter_idx` on `meter_id` of `subscription_items`. Changing a meter checks whether a subscription uses it.
-- `subscriptions_payment_method_idx` on `payment_method_id` of `subscriptions`. Deleting a payment method finds the subscriptions that pay with it.
-
-Each of these now reads only the matching rows instead of the whole table. The step builds the indexes the same way as the index steps above.
-
-Step `2026-11-30-13-unscoped-events-index` adds `events_unscoped_idx` on `id` of `events`, covering only the events that belong to no object (`object_id` is empty). Anonymizing a customer now reads only those events instead of every event. PostgreSQL builds it the same way as the index steps above. MySQL can't index part of a table, so on MySQL the step changes nothing.
-
-`migrate` refuses, with exit code `3`, when a change would lose data or can't be made safely:
-
-- **Data loss.** Dropping a column your billing file no longer has, converting a column to a type that can lose values, or making an optional column required. `migrate` names the columns; rerun with `--accept-data-loss` once you're sure.
-- **A change made by hand.** Adding a required column with no default, or removing or reordering enum values, can't be planned safely. `migrate` explains the change to make in the database or in your billing file, then you run it again.
-- **A name another table holds.** PostgreSQL keeps table and index names unique across a schema, and MySQL keeps foreign key, check constraint and trigger names unique across a database, so `migrate` refuses to create a table, index, constraint or trigger under a name another table already uses. It names the table that holds it and says what to rename: the name in your billing file, or the existing one in the database.
-- **A renamed table.** When a table Senly recorded in `senly_tables` is gone from your billing file and the migration would create a new table for the same app or plugin, `migrate` treats it as a rename and refuses instead of creating the new table empty beside the old rows, even when the columns changed too. A table Senly hasn't recorded counts as renamed only when it has the same columns and types as the new table. `migrate` prints the statement to run by hand, `ALTER TABLE … RENAME TO …` on PostgreSQL or `RENAME TABLE … TO …` on MySQL; if nothing uses the old table, drop it by hand instead, then run `migrate` again. A plugin you removed doesn't count: its tables stay as they are.
-
-`--accept-data-loss` doesn't override a change made by hand, a name another table holds or a renamed table.
-
-If your billing file uses the Better Auth plugin, Better Auth keeps its own tables. `migrate` prints the command that creates them, such as `npx auth@latest migrate`, and returns it in `next` with `--json`.
-
-The CLI reads the database from your billing file: a `pg` pool, a `mysql2` pool, or Kysely passed as `{ db, type }` or `{ dialect, type }`.
-
-To migrate in CI:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate --yes --json
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli migrate --yes --json
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli migrate --yes --json
-```
-
-```bash tab="bun"
-bunx @senly/cli migrate --yes --json
-```
-
-### Migrate while M-PESA callbacks arrive
-
-A release whose `migrate` runs migration steps or drops a column ships in three steps. M-PESA callbacks that arrive during the migration are stored and then applied by the new build.
-
-1. Restart every process of the app on the running build with `SENLY_INTAKE=1`.
-2. Run `migrate`.
-3. Start the new build without `SENLY_INTAKE`.
-
-Restart on the running build with `SENLY_INTAKE=1`, using the app's own start script:
-
-```bash tab="npm" tab-group="senly-pm"
-SENLY_INTAKE=1 npm run start
-```
-
-```bash tab="pnpm"
-SENLY_INTAKE=1 pnpm run start
-```
-
-```bash tab="yarn"
-SENLY_INTAKE=1 yarn run start
-```
-
-```bash tab="bun"
-SENLY_INTAKE=1 bun run start
-```
-
-A process in intake mode starts no worker and no scheduler and reads no table. Jobs already waiting stay in Redis for the new build. The process answers these requests:
-
-| Request                                                                                 | Answer                                                                |
-| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `POST /payment_intents/callback` or `/providers/daraja/c2b/confirmation` from Safaricom | `200` with the body each route sends for an accepted callback; stored |
-| `POST /providers/daraja/c2b/validation` from Safaricom                                  | `200` with `ResultCode` `"0"` for every payment; stored               |
-| `POST /providers/daraja/c2b/validation` naming another `BusinessShortCode`              | `200` with `ResultCode` `"C2B00015"`; not stored                      |
-| A callback from an address outside Safaricom's list and `DARAJA_CALLBACK_SOURCE_IPS`    | `403` `CALLBACK_SOURCE_IP_FORBIDDEN`; not stored                      |
-| A callback while 50,000 callbacks are waiting                                           | `503` `SERVICE_UNAVAILABLE` with `Retry-After`; not stored            |
-| A callback with a body over 65,536 bytes                                                | `413` `REQUEST_BODY_TOO_LARGE`; not stored                            |
-| `GET /ready`                                                                            | `200` with `{ "status": "intake" }`                                   |
-| Every other route                                                                       | `503` `SERVICE_UNAVAILABLE` with `Retry-After`                        |
-
-Each stored callback is a `callback-intake` job in Redis that holds one sealed envelope and the body size. The envelope holds the method, the path with its `t` parameter, the `content-type`, `content-length` and `user-agent` headers, the body, the source IP and the arrival time, sealed with a key derived from the instance secret. Nothing else is stored in clear.
-
-Redis needs memory for the waiting jobs. A typical callback of about 1.5 KB takes about 3 KB, so 50,000 jobs take about 150 MB. At the limits, 50,000 jobs with 65,536-byte bodies take up to about 5 GB.
-
-Then run `migrate`:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli migrate
-```
-
-```bash tab="bun"
-bunx @senly/cli migrate
-```
-
-Then start the new build without `SENLY_INTAKE`:
-
-```bash tab="npm" tab-group="senly-pm"
-npm run start
-```
-
-```bash tab="pnpm"
-pnpm run start
-```
-
-```bash tab="yarn"
-yarn run start
-```
-
-```bash tab="bun"
-bun run start
-```
-
-The new build replays each `callback-intake` job through its callback routes with the source IP and arrival time from the envelope, and its other workers start their normal work at the same time. It runs with the same `SENLY_SECRET` as the intake process; a job stored under another secret, or changed in Redis, fails at once and stays in the failed jobs. A replay answered with a `4xx` fails at once. A replay answered with a `5xx` runs up to 5 times. C2B validation jobs complete without a replay, since intake already answered them. A C2B payment that matches no invoice or customer becomes an unmatched receipt. A callback lost with Redis is recovered by the M-PESA status query.
-
-Releases that only add tables and columns need no intake step.
-
-### Duplicate ledger postings
-
-The unique index `ledger_entries_source_clearing_idx` allows one ledger posting per payment and per refund. A database that already holds a second posting for one payment or refund fails to build that index, and `migrate` stops. This query lists every payment and refund posted more than once, one row per entry group, oldest first:
-
-```sql
-select source_type, source_id, entry_group_id, created_at
-from ledger_entries
-where account = 'PROVIDER_CLEARING'
-  and (source_type, source_id) in (
-    select source_type, source_id
-    from ledger_entries
-    where account = 'PROVIDER_CLEARING'
-    group by source_type, source_id
-    having count(*) > 1
-  )
-order by source_type, source_id, created_at;
-```
-
-The first row for each `source_id` is the original posting. Every later `entry_group_id` for that `source_id` is a duplicate, removed in three steps:
-
-1. Drop the trigger `senly_guard_ledger_entries_delete`, which refuses deletes on `ledger_entries`.
-2. Delete every row of each duplicate entry group.
-3. Run `migrate` again. It reinstalls the trigger and builds the index.
-
-```sql tab="PostgreSQL"
-drop trigger "senly_guard_ledger_entries_delete" on "ledger_entries";
-delete from "ledger_entries" where "entry_group_id" = '<duplicate entry_group_id>';
-```
-
-```sql tab="MySQL"
-drop trigger `senly_guard_ledger_entries_delete`;
-delete from `ledger_entries` where `entry_group_id` = '<duplicate entry_group_id>';
-```
-
-### Usage record prices
-
-Each usage record stores the price it bills at in `usage_records.price_id`, a required column with no default. On a database whose `usage_records` table has no `price_id` column, `migrate` and `generate` stop with `usage_records.price_id: Adds a required column without a default`. These statements add the column, fill each record with the price of its subscription item, and make the column required:
-
-```sql tab="PostgreSQL"
-alter table "usage_records" add column "price_id" uuid;
-update "usage_records" set "price_id" = "subscription_items"."price_id"
-from "subscription_items"
-where "subscription_items"."id" = "usage_records"."subscription_item_id";
-alter table "usage_records" alter column "price_id" set not null;
-```
-
-```sql tab="MySQL"
-alter table `usage_records` add column `price_id` varchar(36) character set ascii collate ascii_bin;
-update `usage_records`
-join `subscription_items` on `subscription_items`.`id` = `usage_records`.`subscription_item_id`
-set `usage_records`.`price_id` = `subscription_items`.`price_id`;
-alter table `usage_records` modify column `price_id` varchar(36) character set ascii collate ascii_bin not null;
-```
-
-Run `migrate` again afterwards. It adds the foreign key `usage_records_price_id_prices_id_fk_2`.
-
-### Subscription schedule phases
-
-Each subscription schedule stores its changes as a list of phases in `subscription_schedules.phases`. Tables created before phases hold one change per row in `scheduled_at`, `new_price_id`, `new_quantity`, `new_payment_method_id` and `cancel_at_scheduled_time`, and `migrate` stops on those columns with `The column exists in the database but not in the schema`. These statements add the phase columns, cancel the `PENDING` schedules that cannot become a phase, cancel each `PENDING` schedule that follows an earlier one on the same subscription, turn each remaining `PENDING` schedule into one phase, and drop the old columns with the foreign keys, checks, trigger and index that use them:
-
-```sql tab="PostgreSQL"
-alter table "subscription_schedules"
-  add column "phases" jsonb not null default '[]'::jsonb,
-  add column "applied_phases" integer not null default 0,
-  add column "next_phase_at" timestamp(6) with time zone,
-  add column "completed_at" timestamp(6) with time zone,
-  add column "canceled_at" timestamp(6) with time zone,
-  add column "last_error" jsonb;
-update "subscription_schedules" set "completed_at" = "executed_at" where "status" = 'COMPLETED';
-update "subscription_schedules" s
-set "status" = 'CANCELED', "canceled_at" = statement_timestamp(),
-  "last_error" = '{"code":"SCHEDULE_NOT_MIGRATED","message":"The change has no item phase; schedule it again"}'::jsonb
-where s."status" = 'PENDING' and not (
-  not s."cancel_at_scheduled_time"
-  and (s."new_price_id" is not null or s."new_quantity" is not null)
-  and (select count(*) from "subscription_items" c
-       where c."subscription_id" = s."subscription_id" and c."ended_at" is null) = 1);
-update "subscription_schedules" s
-set "status" = 'CANCELED', "canceled_at" = statement_timestamp(),
-  "last_error" = '{"code":"SCHEDULE_NOT_MIGRATED","message":"An earlier pending schedule on this subscription is kept"}'::jsonb
-where s."status" = 'PENDING' and exists (
-  select 1 from "subscription_schedules" o
-  where o."subscription_id" = s."subscription_id" and o."status" = 'PENDING'
-    and (o."scheduled_at", o."id") < (s."scheduled_at", s."id"));
-update "subscription_schedules" s
-set "phases" = jsonb_build_array(jsonb_build_object(
-    'start_at', floor(extract(epoch from s."scheduled_at"))::bigint,
-    'iterations', null,
-    'items', jsonb_build_array(jsonb_build_object(
-      'price_id', coalesce(s."new_price_id", i."price_id"),
-      'quantity', coalesce(s."new_quantity", i."quantity", 1))),
-    'applied_at', null)),
-  "next_phase_at" = s."scheduled_at"
-from "subscription_items" i
-where s."status" = 'PENDING'
-  and i."subscription_id" = s."subscription_id" and i."ended_at" is null;
-alter table "subscription_schedules"
-  drop column "scheduled_at", drop column "new_price_id", drop column "new_quantity",
-  drop column "new_payment_method_id", drop column "cancel_at_scheduled_time",
-  drop column "executed_at", drop column "error";
-```
-
-```sql tab="MySQL"
-alter table `subscription_schedules`
-  add column `phases` json not null default ('[]'),
-  add column `applied_phases` integer not null default 0,
-  add column `next_phase_at` datetime(6),
-  add column `completed_at` datetime(6),
-  add column `canceled_at` datetime(6),
-  add column `last_error` json;
-update `subscription_schedules` set `completed_at` = `executed_at` where `status` = 'COMPLETED';
-update `subscription_schedules` s
-set s.`status` = 'CANCELED', s.`canceled_at` = current_timestamp(6),
-  s.`last_error` = json_object('code', 'SCHEDULE_NOT_MIGRATED', 'message', 'The change has no item phase; schedule it again')
-where s.`status` = 'PENDING' and not (
-  not s.`cancel_at_scheduled_time`
-  and (s.`new_price_id` is not null or s.`new_quantity` is not null)
-  and (select count(*) from `subscription_items` c
-       where c.`subscription_id` = s.`subscription_id` and c.`ended_at` is null) = 1);
-update `subscription_schedules` s
-join (
-  select s2.`id` from `subscription_schedules` s2
-  join `subscription_schedules` o on o.`subscription_id` = s2.`subscription_id` and o.`status` = 'PENDING'
-    and (o.`scheduled_at`, o.`id`) < (s2.`scheduled_at`, s2.`id`)
-  where s2.`status` = 'PENDING'
-) later on later.`id` = s.`id`
-set s.`status` = 'CANCELED', s.`canceled_at` = current_timestamp(6),
-  s.`last_error` = json_object('code', 'SCHEDULE_NOT_MIGRATED', 'message', 'An earlier pending schedule on this subscription is kept');
-update `subscription_schedules` s
-join `subscription_items` i on i.`subscription_id` = s.`subscription_id` and i.`ended_at` is null
-set s.`phases` = json_array(json_object(
-    'start_at', floor(unix_timestamp(s.`scheduled_at`)),
-    'iterations', null,
-    'items', json_array(json_object(
-      'price_id', coalesce(s.`new_price_id`, i.`price_id`),
-      'quantity', coalesce(s.`new_quantity`, i.`quantity`, 1))),
-    'applied_at', null)),
-  s.`next_phase_at` = s.`scheduled_at`
-where s.`status` = 'PENDING';
-drop trigger `senly_fk_subscription_schedules_subscription_schedules__6a06fae`;
-alter table `subscription_schedules`
-  drop foreign key `subscription_schedules_new_price_id_prices_id_fk_2`,
-  drop foreign key `subscription_schedules_new_payment_method_fk`,
-  drop check `subscription_schedule_has_change`,
-  drop check `subscription_schedule_quantity_positive`,
-  drop index `subscription_schedule_status_scheduled_idx`;
-alter table `subscription_schedules`
-  drop column `scheduled_at`, drop column `new_price_id`, drop column `new_quantity`,
-  drop column `new_payment_method_id`, drop column `cancel_at_scheduled_time`,
-  drop column `executed_at`, drop column `error`;
-```
-
-A `PENDING` schedule becomes a phase when it sets `new_price_id` or `new_quantity`, leaves `cancel_at_scheduled_time` false and sits on a subscription with one live item. The phase holds the price and the quantity only, so `new_payment_method_id` is not kept. Every canceled schedule carries `last_error` with the code `SCHEDULE_NOT_MIGRATED`.
-
-Run `migrate` again afterwards. It adds the index `subscription_schedule_status_next_phase_idx`, the partial unique index `subscription_schedule_pending_idx` and the check `subscription_schedule_applied_phases_non_negative`. A schedule with an empty phase list applies nothing at renewal.
-
-### Usage line meters
-
-Renewal and closing invoices record the meter each usage line billed in `invoice_line_items.meter_id`. `migrate` adds the column empty, so usage lines written before the upgrade carry no meter. Events those lines billed can bill a second time on another subscription of the same customer on the same meter.
-
-Renewal and closing usage lines have the description `<meter name>: <n> measured units; <n> credited; <n> billable` and bill an elapsed period of a subscription. These statements set `meter_id` on those lines from their price's meter:
-
-```sql tab="PostgreSQL"
-update "invoice_line_items" l
-set "meter_id" = p."meter_id"
-from "invoices" i, "prices" p
-where i."id" = l."invoice_id"
-  and p."id" = l."price_id"
-  and p."type" = 'METERED'
-  and i."subscription_id" is not null
-  and l."meter_id" is null
-  and l."description" like '%: % measured units; % credited; % billable'
-  and (i."period_start" is null or l."period_end" <= i."period_start");
-```
-
-```sql tab="MySQL"
-update `invoice_line_items` l
-join `invoices` i on i.`id` = l.`invoice_id`
-join `prices` p on p.`id` = l.`price_id`
-set l.`meter_id` = p.`meter_id`
-where p.`type` = 'METERED'
-  and i.`subscription_id` is not null
-  and l.`meter_id` is null
-  and l.`description` like '%: % measured units; % credited; % billable'
-  and (i.`period_start` is null or l.`period_end` <= i.`period_start`);
-```
-
-No column tells those lines apart from invoice items added through the API. An invoice item added through the API on a metered price, with a description in the same format and a period that ended before its invoice's period, is also marked.
-
-### Meter usage rollups
-
-`migrate` adds the `meter_usage_rollups` table empty and `meters.rollups_ready_at` as null. Meter usage and renewal invoices read every event of a meter until its rollups are rebuilt, and totals stay the same across the upgrade. After `migrate`, with the worker running, `billing.meters.rebuildUsage({ id })` from server code for each meter rebuilds its rollups and sets `rollups_ready_at`; from then on that meter reads whole hours from the rollups.
-
-## generate
-
-Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli generate --name add_invoices
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli generate --name add_invoices
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli generate --name add_invoices
-```
-
-```bash tab="bun"
-bunx @senly/cli generate --name add_invoices
-```
-
-| Flag                 | Description                                                                      |
-| -------------------- | -------------------------------------------------------------------------------- |
-| `--out <path>`       | Folder for the migration, or a `.sql` file path. Defaults to `senly/migrations`. |
-| `--name <name>`      | Name for the file, such as `add_invoices`.                                       |
-| `--accept-data-loss` | Include changes that delete or rewrite existing data.                            |
-
-The file lands in `senly/migrations/<timestamp>_<name>.sql`, with a UTC timestamp so files sort in the order you generated them:
-
-```txt
-senly/migrations/20261006091500_add_invoices.sql
-```
-
-Without `--name`, the name comes from what changes: `create_<table>` or `update_<table>` for one table, `create_tables` or `update_schema` for several. Run the file top to bottom on one connection.
-
-Until you apply it, running `generate` again would produce the same SQL. Instead of writing a duplicate, it reports the file you already have: `Already generated: senly/migrations/20261006091500_add_invoices.sql`, with `"existing": true` in `--json`. `generate` shows the file before writing it, refuses data loss and hand-made changes the same way `migrate` does, and prints Better Auth's own command, such as `npx auth@latest generate`, when you use that plugin.
-
-Generated SQL leaves out migration steps. `generate` lists each pending step id as a warning, with the ids in `migration.steps` in `--json`. When a pending step must change the tables before the rest can be planned, `generate` writes no file and reports the outcome `pending` with the step ids. `migrate` runs them:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli migrate
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli migrate
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli migrate
-```
-
-```bash tab="bun"
-bunx @senly/cli migrate
-```
-
-## rehash
-
-Each payment method stores a hash of its payer, the phone number or wallet address, keyed by `SENLY_SECRET`. After you change that secret, the stored hashes no longer match. Once every server runs with the new secret, run `rehash` to rewrite them with it:
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli rehash
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli rehash
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli rehash
-```
-
-```bash tab="bun"
-bunx @senly/cli rehash
-```
-
-`rehash` reads the payment methods 1,000 at a time and rewrites only the hashes that differ. You can stop it and run it again: the second run continues where the first stopped. It ends with `Rewrote the payer hash of 12 payment methods.`; with `--json` the count is in `rehash.rehashed`. It takes the same lock as `migrate`, so it refuses to start while a migration runs. Without `SENLY_SECRET` it stops with `missing_secret` and exit code `2`.
-
-## doctor
-
-Checks your setup and prints the fix for anything that's wrong. `doctor` takes only the global flags.
+### Verify your environment
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli doctor
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senly/cli doctor
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @senly/cli doctor
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bunx @senly/cli doctor
 ```
 
-| Check                    | What it looks at                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime                  | Node 24 or later, or Bun.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Env files                | Every `.env*` file in the project root, by name only: plaintext secrets in git, `.env.keys` exposure, encrypted values without a key source, and coding agents without deny rules. See [Env file checks](/docs/env-checks).                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Config                   | Your billing file is found and loads.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Instance secret          | `SENLY_SECRET` is set and decodes to 24 to 64 bytes, and createSenly has no `secret` option.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| WalletConnect project id | Whether a WalletConnect project id is set, through `walletConnectProjectId` in createSenly or `SENLY_WALLETCONNECT_PROJECT_ID`. Reports `set` or `not set` and never fails.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Packages                 | Every installed or declared package named like Senly, such as `@senly/*`, `senly-*` or `@sennly/*`, is on the [official package list](/docs/manual-setup#install). Any other name is a warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Database                 | The database in your billing file answers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Decimals                 | A 38-digit decimal reads back unchanged. It fails when a custom pg `NUMERIC` parser or the mysql2 `decimalNumbers` option would round money values.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Redis                    | The keys your Redis client needs are in `.env`: `REDIS_URL` for ioredis, or `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` and `REDIS_URL` for Upstash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Schema                   | Your tables match the billing file. If not, run `migrate`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Migration                | Every migration step has run. It names the pending steps, a migration still in progress, or a step that names a table the billing file doesn't declare.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Endpoint secrets         | Every stored endpoint secret opens with `SENLY_SECRET`. A current secret that doesn't is a failure: run `rotate_secret` on the endpoint. A previous secret that doesn't is a warning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Instance mode            | The mode stored in the database matches the mode the environment selects. A database used in test mode never takes live payments.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Providers                | Each payment provider is active or names its missing variables, and each active network answers its check. A network that gives no answer is reported as inconclusive, apart from passes and failures. On EVM networks, doctor also runs two checks that the payment worker's health checks skip, so they never change whether checkout offers a network. A log query over the 2,000-block range the scanner reads must answer, or doctor reports the network as inconclusive. An address set on two EVM networks, such as one receiving address, must hold the same contract code on both, or doctor warns with `STABLECOIN_CONTRACT_CODE_MISMATCH`. |
-| Paybill URLs             | When M-PESA is active, `paybill register-urls` ran for the current short code with the app's current address. It warns when the command never ran or when `baseURL` or `SENLY_URL` changed after it ran.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Local chains             | When a local chain is set up, such as Anvil or a local Solana validator, its watch cursor isn't ahead of the chain's head block. A restarted chain warns.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| x402 facilitator         | When `SENLY_X402_FACILITATOR_URL` is set: the URL is https outside development and test, `GET /supported` answers, and it lists an `exact` kind for every active network that has [x402 payments](/docs/x402). The output names the facilitator's origin only.                                                                                                                                                                                                                                                                                                                                                                                        |
-| Receipts                 | Settled payment receipts match the clearing debits in the ledger for each day of the last 7 closed days. Any difference is a failure.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Go live                  | Every active live network has at least one settled receipt on its pinned account. A live network without one warns.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| VAT basis                | Every finalized invoice has a VAT basis of `cash` or `accrual`. It warns when `tax.vatBasis` is unset while finalized invoices exist, or when open invoices use both bases.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Tunnel                   | The tunnel keys are set, when the tunnel is enabled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Routes                   | Your running app answers at `/api/billing`. Needs `baseURL` in the billing file or `SENLY_URL`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+Checks runtime version, **`SENLY_SECRET`**, database connectivity, Redis ping, schema drift, and mounted `/api/billing` routes.
 
-```txt
-■  Schema: Schema is behind: 3 changes pending
-│  fix: npx @senly/cli migrate
-│
-▲  Routes: The app isn't answering at http://localhost:3000
-│  fix: start the dev server, then rerun npx @senly/cli doctor
-│
-└  1 failed, 1 warning
-```
+</Step>
+<Step>
 
-`doctor` exits with `1` when any check fails. Warnings, such as a dev server that isn't running, still exit with `0`. A check that can't run because an earlier one failed has the status `skip`. When an env value is still encrypted, every check after `Env files` is skipped. With `--json`, stdout holds `{ context, checks, outcome }`: `context` names the env files read and the decryption source, each check is `{ id, status, message, findings }`, and `outcome` is `passed`, `warnings` or `failed`. A finding has `code`, `status`, `file`, `line`, `variables`, `message`, `next`, `docs` and `userActionRequired`. No output holds a variable's value.
-
-## listen
-
-Streams payment events from your dev server as they happen, so you can watch a payment move from prompt to callback to result.
+### Simulate payments and stream events locally
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen
+NODE_ENV=development npx @senly/cli trigger invoice.paid
 ```
 
-```bash tab="pnpm"
-pnpm dlx @senly/cli listen
+```bash tab="pnpm" tab-group="senly-pm"
+NODE_ENV=development pnpm dlx @senly/cli trigger invoice.paid
 ```
 
-```bash tab="yarn"
-yarn dlx @senly/cli listen
+```bash tab="yarn" tab-group="senly-pm"
+NODE_ENV=development yarn dlx @senly/cli trigger invoice.paid
 ```
 
-```bash tab="bun"
-bunx @senly/cli listen
+```bash tab="bun" tab-group="senly-pm"
+NODE_ENV=development bunx @senly/cli trigger invoice.paid
 ```
 
-| Flag                 | Description                                                                                               |
-| -------------------- | --------------------------------------------------------------------------------------------------------- |
-| `--url <url>`        | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`.                      |
-| `--forward-to <url>` | Sends each new event to this URL, signed like a webhook delivery. Needs no tunnel.                        |
-| `--secret <whsec_…>` | Signs forwarded events with this secret. Defaults to the CLI signing secret, derived from `SENLY_SECRET`. |
-
-`listen` needs:
-
-- your dev server running in development (`NODE_ENV=development`)
-- the dev tunnel enabled and connected. Add it with `npx @senly/cli init --tunnel`, then set `SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`, `SENLY_TUNNEL_CLOUDFLARE_TOKEN` and `SENLY_TUNNEL_CLOUDFLARE_HOSTNAME` in `.env`.
-- `SENLY_SECRET` set to the same secret your app runs with
-
-It prints the callback URL your payment provider calls, then one line per event with the time, event, amount, reference and how long it took. Press `Ctrl+C` to stop.
-
-```txt
-◇  Callback URL ──────────────────────────────────────────────╮
-│                                                             │
-│  https://dev.acme.com/api/billing/payment_intents/callback  │
-│                                                             │
-├─────────────────────────────────────────────────────────────╯
-│  Listening for payments. Press Ctrl+C to stop.
-│  09:15:02  payment.callback_received                                1.2s
-```
-
-The events are `tunnel.connected`, `payment.callback_received`, `payment.succeeded`, `payment.failed` and `payment.cancelled`.
-
-With `--json`, `listen` prints newline-delimited JSON: a `listening` document with the callback URL first, then one document per event.
-
-```json
-{"ok":true,"data":{"event":"listening","callbackUrl":"https://dev.acme.com/api/billing/payment_intents/callback"}}
-{"ok":true,"data":{"event":"payment.callback_received","id":"0192a7c4-5e1b-7c3a-9f20-3b8d1e6a4c21","at":"2026-10-06T09:15:02.418Z","latencyMs":1184}}
-```
-
-Payment events also carry `amount` (in the currency's minor unit), `currency`, `reference` and, when the payment came from a checkout, `checkoutSessionId`. If the dev server stops or restarts, `listen` exits with `1`; run it again once the server is back.
-
-The tunnel URL serves only the payment callback routes: `payment_intents/callback`, `providers/daraja/c2b/confirmation` and `providers/daraja/c2b/validation` under the app's base path. Every other path, including the test-clock routes, answers `404` there. `listen` and `trigger` reach the app through its local URL.
-
-The tunnel runs `cloudflared` 2026.11.0. A `cloudflared` on `PATH`, or the one `SENLY_TUNNEL_CLOUDFLARED_PATH` points to, is used as is. Otherwise the first start downloads that release into `~/.cache/senly/bin` and refuses a file whose SHA-256 differs from the pinned value.
-
-### Forward events to a local route
-
-`listen --forward-to` sends every event the app records after it starts to a route in the app, such as a webhook handler, and prints one line per event with its type, id, the route's status code and the time it took.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen --forward-to http://localhost:3000/webhooks
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
-```
-
-```bash tab="bun"
-bunx @senly/cli listen --forward-to http://localhost:3000/webhooks
-```
-
-```txt
-│  Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
-│  Signing secret: whsec_…
-│  09:15:02  customer.created          evt_…4c21  200  12ms
-│  09:15:09  invoice.paid              evt_…9a07  500  31ms
-```
-
-Each request carries the event body with `webhook-id`, `webhook-timestamp`, `webhook-signature` and `senly-event-type` headers, signed like a real delivery, and `verifyWebhookFromRequest` accepts it. Two headers differ from a real delivery: `webhook-id` is the event id (`evt_…`), not a delivery id, and `senly-endpoint-id` is `listen`. A route that is down prints `failed:` with the connection error, and `listen` moves on to the next event. With `--json`, the documents are `listening` with `forwardTo` and, without `--secret`, `secret`, then `forwarded` with `id`, `type`, `status` and `latencyMs`, or `forward_failed` with `id`, `type` and `error`.
-
-Without `--secret`, forwarded events are signed with the CLI signing secret: a `whsec_` secret derived from `SENLY_SECRET`, never `SENLY_SECRET` itself. `listen` prints it as `Signing secret` when forwarding starts, and the local route verifies with it. A handler that verifies with a webhook endpoint's own secret needs that secret in `--secret`.
-
-## trigger
-
-Produces a billing event in the dev server by calling its API, then waits until the app records the event and prints its id. Start [`listen --forward-to`](#forward-events-to-a-local-route) in another terminal first to send the events to a webhook route.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli trigger invoice.paid
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli trigger invoice.paid
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli trigger invoice.paid
-```
-
-```bash tab="bun"
-bunx @senly/cli trigger invoice.paid
-```
-
-| Event                                                                            | What `trigger` does                                                                                |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `customer.created`, `customer.updated`, `customer.deleted`                       | Creates a test customer, then updates or deletes it.                                               |
-| `product.created`, `price.created`                                               | Creates a product, and a one-time price of one unit of the currency.                               |
-| `payment_method.created`                                                         | Creates a customer and a payment method.                                                           |
-| `payment_intent.created`, `payment_intent.canceled`                              | Creates a payment for a test customer, and cancels it.                                             |
-| `payment_intent.succeeded`, `payment_intent.failed`                              | Confirms a payment on a new test clock with the test phone `+254708000001` or `+254708000002`.     |
-| `subscription.created`, `subscription.updated`, `subscription.canceled`          | Creates a daily subscription on a new test clock, then updates its metadata or cancels it at once. |
-| `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed` | Creates a daily subscription on a new test clock and advances the clock past its first renewal.    |
-| `refund.created`, `refund.succeeded`                                             | Confirms a payment on a new test clock, waits for it to succeed, and refunds it.                   |
-
-Events that need a test clock need `testClocks: true` in `createSenly`; the clock is named `trigger <event>` and stays after the run, so [`clock delete`](#clock) removes it. `trigger` waits 60 seconds for the event and exits with `1` and `EVENT_TIMEOUT` when it doesn't arrive. With `--json`, `data` is `{ event, eventId, objectType, objectId, testClockId }`.
-
-`trigger` writes test records only to an app on the same machine. For any event, it refuses with exit code `3` and `APP_NOT_LOCAL` when the app's URL isn't `localhost`, a `*.localhost` name or a loopback address. `--allow-remote` lifts the check for an app on another host.
-
-`trigger` needs the app's secret, read from `SENLY_SECRET`, and an app running with `NODE_ENV=development`. Without the secret, it refuses with exit code `3` and `APP_SECRET_MISSING` before it calls the app.
-
-### Test payments on a real phone
-
-`payment.succeeded`, `payment.failed` and `payment.cancelled` run a test payment through the dev tunnel instead. Start [`listen`](#listen) in another terminal first to watch the payment events arrive.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli trigger payment.succeeded --phone 0712345678
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli trigger payment.succeeded --phone 0712345678
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli trigger payment.succeeded --phone 0712345678
-```
-
-```bash tab="bun"
-bunx @senly/cli trigger payment.succeeded --phone 0712345678
-```
-
-| Argument or flag  | Description                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `<event>`         | The outcome to produce: `payment.succeeded`, `payment.failed` or `payment.cancelled`.                                          |
-| `--phone <phone>` | The phone that gets the payment prompt, in local or international form. Required for `payment.succeeded` and `payment.failed`. |
-| `--url <url>`     | Your running app's URL. Defaults to `baseURL` in the billing file, then `SENLY_URL`.                                           |
-
-Each run creates a payment of one unit of your currency for a test customer, which `trigger` reuses across runs.
-
-- **`payment.succeeded`** sends the payment prompt to your phone. Enter your PIN to approve it.
-- **`payment.failed`** sends the prompt too. Tap Cancel on it.
-- **`payment.cancelled`** creates the payment and cancels it straight away. It needs no phone and sends no prompt.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli trigger payment.cancelled
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli trigger payment.cancelled
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli trigger payment.cancelled
-```
-
-```bash tab="bun"
-bunx @senly/cli trigger payment.cancelled
-```
-
-`trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is not `development`, `dev` or `test` (an unset `NODE_ENV` is refused), the app isn't on the same machine and `--allow-remote` is absent, or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
-
-## clock
-
-Creates and moves [test clocks](/docs/test-clocks) on a running dev server, so renewals, trials, dunning and other billing that falls due later run now, with M-PESA payments simulated. The app needs `testClocks: true` in `createSenly` and `NODE_ENV=development`.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
-```
-
-```bash tab="bun"
-bunx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
-```
-
-| Subcommand                                                      | What it does                                                                                                         |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `create [--name <name>] [--time <date>]`                        | Creates a clock. `--time` is an ISO date; the default is now.                                                        |
-| `list [--limit <n>]`                                            | Lists clocks with their time and status. `--limit` is 1 to 100, default 20.                                          |
-| `advance <id> --to <date> [--wait] [--timeout <seconds>]`       | Moves the clock to an ISO date, or by `12h`, `30d`, `2w` or `1m` from its current time. `--wait` waits for `READY`.  |
-| `outcomes <id> <outcomes> [--kind payment\|refund]`             | Queues the results of the next simulated payments or refunds, comma-separated, such as `insufficient_funds,success`. |
-| `paybill <id> --account <account> --amount <n> --phone <phone>` | Simulates a paybill payment. `--amount` is in the currency's minor unit; the account is usually an invoice number.   |
-| `delete <id>`                                                   | Deletes the clock and the customers on it.                                                                           |
-
-Each subcommand also takes `--url <url>`, the running app's URL, which defaults to `baseURL` in the billing file, then `SENLY_URL`. The outcomes are `success`, `insufficient_funds`, `no_response`, `cancelled` and `wrong_pin`. A month (`1m`) counts on the calendar of the billing file's `billingTimeZone` (`Africa/Nairobi` when unset) and keeps the day of the month, so January 31 moves to the last day of February. Studio's "+1 month" button counts the same way.
-
-`clock` refuses with exit code `3` when `NODE_ENV` is not `development` or `dev` (an unset `NODE_ENV` is refused) or the app runs without `testClocks: true`. An advance past the limit exits with `2`, and its fix advances to the latest allowed time. When `--wait` sees the clock fail, `clock` exits with `1`, names the event that failed, and prints the command that resumes the advance. `--wait` gives up after `--timeout` seconds, 120 by default, and exits with `1`; a clock that stays `ADVANCING` usually means no worker is processing the `test-clock-advance` queue. With `--json`, `data` is the clock, the list, the deletion or the paybill result, and errors carry the same `code` as the API.
-
-## dev
-
-Runs two local chains in the foreground for testing stablecoin payments:
-
-- a local EVM chain (`anvil` from [Foundry](https://book.getfoundry.sh/getting-started/installation)) for `evm_local` (`eip155:31337`);
-- a local Solana chain (`solana-test-validator` from the [Agave CLI](https://docs.anza.xyz/cli/install)) for `solana_local` (`solana:localnet`).
-
-`dev` never downloads binaries, never uses Docker, and never edits `.env`. If one binary is not on `PATH`, `dev` prints its install page and starts the other chain. If neither is on `PATH`, it prints both install pages and exits non-zero. Install the Agave CLI with `sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"`.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli dev
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli dev
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli dev
-```
-
-```bash tab="bun"
-bunx @senly/cli dev
-```
-
-| Subcommand or flag                                              | What it does                                                                                                                                                                                                                                                                                        |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev [--reset] [--host <host>] [--port <port>]`                 | Starts `anvil` on chain `31337` with state in `.senly/dev`, installs the 6-decimal open-`mint` test USDC contract, mints `1,000` test USDC to each deterministic buyer account, and prints the `.env` lines to uncomment.                                                                           |
-| `dev [--solana-port <port>]`                                    | Starts `solana-test-validator` on port `8899` with its ledger in `.senly/dev/solana-ledger`, loads the 6-decimal test USDC mint at its pinned address, mints `1,000` test USDC to each deterministic buyer account, and prints the receiving address, the buyers and the `.env` lines to uncomment. |
-| `dev --only <evm\|solana>`                                      | Starts only that chain.                                                                                                                                                                                                                                                                             |
-| `dev --reset`                                                   | Wipes the saved state of each chain it starts before starting it.                                                                                                                                                                                                                                   |
-| `dev fund <address> [--amount <usdc>]`                          | Mints test USDC (`1,000` by default) to `<address>` on the running local chain. A `0x` address is funded on `evm_local`; a Solana address on `solana_local`.                                                                                                                                        |
-| `dev pay <attempt> [--amount-base-units <units>] [--url <url>]` | Reads the `pat_…` attempt from the running local app and sends the test USDC transfer on its chain (`evm_local` or `solana_local`) so Senly observes and settles the invoice. On `solana_local` the transfer carries the attempt's reference.                                                       |
-
-The Solana test USDC mint and its mint authority are published development keys. Never use them outside your machine. `solana_local` is a test network, so it stays inactive on a live instance.
-
-If you wipe `.senly/dev` with `--reset` while your database still holds a higher `provider_watch_cursors` position for a local chain, [`doctor`](#doctor) reports a `localChains` warning naming the cursor and the current local chain head. When a local chain's RPC refuses the connection, `doctor` reports it under `localChains` and tells you to start `dev`.
-
-## agents
-
-Teaches your coding agents how to use Senly in this project: call the SDK from server code, never write to Senly tables directly, run `migrate` after changing the billing file, and check the work with `doctor`.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli agents --agent claude,codex
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli agents --agent claude,codex
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli agents --agent claude,codex
-```
-
-```bash tab="bun"
-bunx @senly/cli agents --agent claude,codex
-```
-
-| Flag            | Description                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------ |
-| `--agent <ids>` | Agents to set up, comma-separated: `claude`, `codex`, `cursor`, `gemini`, `copilot`, `windsurf`. |
-
-| Agent          | Id         | Files                                        |
-| -------------- | ---------- | -------------------------------------------- |
-| Claude Code    | `claude`   | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
-| Codex          | `codex`    | `AGENTS.md`                                  |
-| Cursor         | `cursor`   | `.cursor/rules/senly.mdc`                    |
-| Gemini CLI     | `gemini`   | `GEMINI.md`                                  |
-| GitHub Copilot | `copilot`  | `.github/copilot-instructions.md`            |
-| Windsurf       | `windsurf` | `.windsurf/rules/senly.md`                   |
-
-Without `--agent`, `agents` offers the agents it finds in your project, or the ones you picked last time. Your choice is saved to `senly.json`. In files you share with other instructions, such as `CLAUDE.md`, the Senly rules sit between `<!-- senly:start -->` and `<!-- senly:end -->`. Running `agents` again updates that section and leaves the rest of the file alone. Commands in the rules use your package manager's runner, such as `bunx @senly/cli migrate` in a Bun project.
-
-## ai
-
-Hands a billing task to your coding agent, together with your billing setup and the Senly rules, then checks the result.
-
-```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
-```
-
-```bash tab="pnpm"
-pnpm dlx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
-```
-
-```bash tab="yarn"
-yarn dlx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
-```
-
-```bash tab="bun"
-bunx @senly/cli ai "add a Pro plan at 2,500 a month with a 14-day trial"
-```
-
-| Argument or flag | Description                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `<task>`         | What the agent should do, in plain words.                                                              |
-| `--agent <id>`   | Agent to run: `claude`, `codex`, `cursor`, `gemini` or `copilot`. Defaults to the one in `senly.json`. |
-
-The agent runs on its own and may edit files in your project:
-
-| Agent          | Runs                                               |
-| -------------- | -------------------------------------------------- |
-| Claude Code    | `claude -p <prompt> --permission-mode acceptEdits` |
-| Codex          | `codex exec --sandbox workspace-write <prompt>`    |
-| Cursor         | `cursor-agent -p --force <prompt>`                 |
-| Gemini CLI     | `gemini -p <prompt> --approval-mode auto_edit`     |
-| GitHub Copilot | `copilot -p <prompt> --allow-tool=write`           |
-
-When the agent finishes, `ai` shows what changed with `git diff`, runs the [`doctor`](#doctor) checks, and runs your type check: the `check-types`, `typecheck` or `type-check` script in `package.json`, or `tsc --noEmit`. It exits with `1` if the agent fails or a check fails, and names the command to look at.
-
-If the agent isn't installed, `ai` prints its install command. Windsurf runs only inside its editor, so `ai` can't hand it a task; pick another agent with `--agent`. With `--json`, the agent's output is captured and returned in `data.output` instead of streaming to your terminal.
+Creates a test customer, subscription, and invoice, settles the payment locally, and emits `invoice.paid` through your routes and webhooks.
+
+</Step>
+</Steps>
+
+## Command reference
+
+| Command                          | Purpose                                                          |
+| -------------------------------- | ---------------------------------------------------------------- |
+| [`init`](/docs/cli/init)         | Scaffold `billing.ts`, route handler, env keys, and packages     |
+| [`migrate`](/docs/cli/migrate)   | Diff your live database against your schema and apply changes    |
+| [`generate`](/docs/cli/generate) | Write pending schema changes to a timestamped SQL file           |
+| [`rehash`](/docs/cli/rehash)     | Recompute payer hashes after rotating **`SENLY_SECRET`**         |
+| [`doctor`](/docs/cli/doctor)     | Diagnose config, database, Redis, schema, and route health       |
+| [`listen`](/docs/cli/listen)     | Stream live billing events or forward webhooks to a local route  |
+| [`trigger`](/docs/cli/trigger)   | Trigger test billing events and simulated payment flows          |
+| [`clock`](/docs/cli/clock)       | Create and advance test clocks for renewals, trials, and dunning |
+| [`dev`](/docs/cli/dev)           | Run local payment simulators and settle test payment attempts    |
+| [`agents`](/docs/cli/agents)     | Write Senly rules and skills for coding agents                   |
+| [`ai`](/docs/cli/ai)             | Delegate a billing task to a coding agent and verify the result  |
+
+## Global flags
+
+Every command accepts these flags before or after the command name:
+
+| Flag                | Description                                                     |
+| ------------------- | --------------------------------------------------------------- |
+| `--help`, `-h`      | Print help text and exit without running the command.           |
+| `--version`, `-v`   | Print the CLI version.                                          |
+| `--json`            | Emit structured JSON on stdout and disable interactive prompts. |
+| `--cwd <DIR>`       | Run in `<DIR>` instead of the current working directory.        |
+| `--config <FILE>`   | Load your billing file from a custom path.                      |
+| `--debug`, `-d`     | Print redacted diagnostics and stack traces on stderr.          |
+| `--no-color`        | Disable ANSI colors.                                            |
+| `--non-interactive` | Disable prompts and fail when required input is missing.        |
+
+Commands that load your billing file also accept `--runtime <node|bun>`. See [Global flags](/docs/cli/global-flags) for config discovery rules.
+
+## Machine-readable output and exit codes
+
+Pass `--json` in scripts and CI pipelines to receive a single JSON document on stdout (and structured failure envelopes on stderr with **`status`**, `reason`, `next` commands, and an `agent` block). See [JSON output](/docs/cli/json-output) and [Exit codes](/docs/cli/exit-codes).
+
+<Callout type="info">
+	Destructive operations (such as migrations that drop or rewrite columns)
+	require explicit confirmation in interactive terminals, or `--database <name>
+	--yes --effects-digest <digest>` in CI.
+</Callout>
+
+## Explore the CLI docs
+
+<Cards>
+	<Card
+		title="Installation"
+		description="Run with npx/bunx, install globally, and select Node.js or Bun."
+		href="/docs/cli/installation"
+	/>
+	<Card
+		title="Running in CI"
+		description="Non-interactive migrations, effects digests, and JSON output in pipelines."
+		href="/docs/cli/ci"
+	/>
+	<Card
+		title="Local webhooks"
+		description="Stream events and forward signed webhook deliveries to localhost."
+		href="/docs/cli/local-webhooks"
+	/>
+	<Card
+		title="Troubleshooting"
+		description="Resolve common config, database, Redis, and route errors."
+		href="/docs/cli/troubleshooting"
+	/>
+</Cards>
