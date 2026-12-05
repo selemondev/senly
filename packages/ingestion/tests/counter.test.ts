@@ -305,4 +305,38 @@ describe("CounterStrategy", () => {
 		expect(fake.total("bytes")).toBe(50);
 		expect(errors).toEqual([]);
 	});
+
+	test("saves the first reading at close after its save failed, so a restart bills from it", async () => {
+		const values = memoryStore();
+		let storeUp = false;
+		const store = {
+			get: values.get,
+			set: async (key: string, value: string) => {
+				if (!storeUp) throw new Error("store down");
+				return values.set(key, value);
+			},
+		};
+		const fake = fakeBilling();
+		const run = (value: number, at: number) => {
+			const ingestion = Ingestion({
+				billing: fake.billing,
+				store,
+				onError: () => {},
+			});
+			const solar = ingestion
+				.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-7" });
+			return { ingestion, recorded: solar.record(value, { at }) };
+		};
+		const first = run(100, minutes(0));
+		await first.recorded;
+		storeUp = true;
+		await first.ingestion.close();
+		const second = run(150, minutes(1));
+		await second.recorded;
+		await second.ingestion.close();
+
+		expect(fake.total("wh")).toBe(50);
+	});
 });
