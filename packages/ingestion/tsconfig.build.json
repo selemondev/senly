@@ -4,7 +4,7 @@
     "src/index.ts",
     "src/mqtt.ts",
     "src/strategies/s3.ts",
-    "src/strategies/llm.ts",
+    "src/strategies/llm/index.ts",
     "src/opentelemetry.ts"
   ],
   "compilerOptions": {

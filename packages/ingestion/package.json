@@ -64,12 +64,12 @@
     },
     "./llm": {
       "dev-source": {
-        "types": "./src/strategies/llm.ts",
-        "default": "./dist/strategies/llm.js"
+        "types": "./src/strategies/llm/index.ts",
+        "default": "./dist/strategies/llm/index.js"
       },
-      "types": "./dist/strategies/llm.d.ts",
-      "import": "./dist/strategies/llm.js",
-      "default": "./dist/strategies/llm.js"
+      "types": "./dist/strategies/llm/index.d.ts",
+      "import": "./dist/strategies/llm/index.js",
+      "default": "./dist/strategies/llm/index.js"
     },
     "./opentelemetry": {
       "dev-source": {
@@ -88,7 +88,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/mqtt.ts ./src/strategies/s3.ts ./src/strategies/llm.ts ./src/opentelemetry.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/mqtt.ts ./src/strategies/s3.ts ./src/strategies/llm/index.ts ./src/opentelemetry.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -100,13 +100,16 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@aws-sdk/client-s3": "^3.1162.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/sdk-trace-base": "^2.12.0",
+    "@tanstack/ai": "^1.11.0",
     "@types/bun": "^1.4.4",
     "aedes": "^1.2.0",
     "ai": "^7.0.163",
     "mqtt": "^5.17.0",
+    "openai": "^7.69.0",
     "typescript": "7.0.2"
   },
   "peerDependencies": {
