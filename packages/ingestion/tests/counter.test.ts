@@ -276,4 +276,90 @@ describe("CounterStrategy", () => {
 
 		expect(fake.total("wh")).toBe(100);
 	});
+
+	test("refuses a reading at or above the register size instead of billing it", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 100,
+		});
+		await solar.record(50, { at: minutes(0) });
+		await solar.record(105, { at: minutes(1) });
+		await solar.record(70, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(20);
+		expect(errors.map((error) => error.code)).toEqual(["INVALID_READING"]);
+	});
+
+	test("bills a drop of exactly half the register as a rollover", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 100,
+		});
+		await solar.record(60, { at: minutes(0) });
+		await solar.record(10, { at: minutes(1) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(50);
+		expect(errors).toEqual([]);
+	});
+
+	test("saves the first reading at close after its save failed, so a restart bills from it", async () => {
+		const values = memoryStore();
+		let storeUp = false;
+		const store = {
+			get: values.get,
+			set: async (key: string, value: string) => {
+				if (!storeUp) throw new Error("store down");
+				return values.set(key, value);
+			},
+		};
+		const fake = fakeBilling();
+		const run = (value: number, at: number) => {
+			const ingestion = Ingestion({
+				billing: fake.billing,
+				store,
+				onError: () => {},
+			});
+			const solar = ingestion
+				.strategy(new CounterStrategy({ property: "wh", interval: 0 }))
+				.ingest("solar.energy")
+				.client({ externalCustomerId: "site_42", device: "inverter-7" });
+			return { ingestion, recorded: solar.record(value, { at }) };
+		};
+		const first = run(100, minutes(0));
+		await first.recorded;
+		storeUp = true;
+		await first.ingestion.close();
+		const second = run(150, minutes(1));
+		await second.recorded;
+		await second.ingestion.close();
+
+		expect(fake.total("wh")).toBe(50);
+	});
+
+	test("pays back a rounded-up unit instead of billing it again", async () => {
+		const { fake, ingestion, solar } = setup({ property: "wh", interval: 0 });
+		for (let index = 0; index <= 1000; index += 1) {
+			await solar.record(index * 0.9999991, { at: minutes(index) });
+		}
+		await ingestion.close();
+
+		expect(fake.total("wh")).toBe(999);
+	});
+
+	test.each([
+		["scale 0", { scale: 0 }],
+		["scale -1", { scale: -1 }],
+		["scale NaN", { scale: Number.NaN }],
+		["interval -1", { interval: -1 }],
+		["interval Infinity", { interval: Number.POSITIVE_INFINITY }],
+		["wrap 0", { wrap: 0 }],
+	])("refuses %s when the strategy is made", (_name, options) => {
+		expect(() => new CounterStrategy({ property: "wh", ...options })).toThrow(
+			RangeError,
+		);
+	});
 });
