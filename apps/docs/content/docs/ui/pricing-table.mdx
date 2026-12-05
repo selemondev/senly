@@ -3,11 +3,17 @@ title: "Pricing table"
 description: "Display monthly and yearly plans with recommended badges, current-plan state, and selection callbacks."
 ---
 
-`PricingTable` renders a responsive grid of plans (1 to 4 columns) with an animated monthly/yearly toggle, optional savings badge, recommended plan highlight, and current-plan indicator.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Pricing UI"
+	headline="Compare monthly and yearly plans in a responsive grid"
+	summary="`PricingTable` renders 1 to 4 plan columns with a monthly/yearly toggle, optional savings badge, recommended plan highlight, and current-plan state."
+/>
 
 ## Quick start
 
-Pass an array of `PricingPlan` objects and handle plan selection via `onSelect` (React and Svelte) or `@select` (Vue):
+Pass an array of `PricingPlan` objects and handle selection via `onSelect` (React and Svelte) or `@select` (Vue):
 
 <include meta='tab="react" tab-group="senly-fw" title="src/pricing-page.tsx"'>
 	../../../snippets/ui/react/pricing-table.tsx
@@ -36,7 +42,7 @@ Each entry in `plans` uses the `PricingPlan` type:
 | `highlighted` | `boolean`                                              | Visually emphasizes the recommended plan card.                                            |
 | `ctaLabel`    | `string`                                               | Per-plan button label overriding `ctaLabel`.                                              |
 
-If no plan defines `price.yearly`, `PricingTable` hides the monthly/yearly toggle automatically.
+If no plan defines `price.yearly`, `PricingTable` hides the monthly/yearly toggle.
 
 ## Controlled and uncontrolled interval
 
@@ -122,7 +128,7 @@ const interval = ref<PricingInterval>("yearly");
 
 ## Formatting and multi-currency plans
 
-Pass `format` (`Intl.NumberFormatOptions` via `AnimatedNumberFormat`) and `locales` to format numeric plan prices. Keep all plans in a single ISO currency per table, or swap the `plans` array and `format` currency together when a user switches currency; Senly never converts prices across currencies.
+Pass `format` (`Intl.NumberFormatOptions` via `AnimatedNumberFormat`) and `locales` to format numeric plan prices. Keep all plans in one ISO currency per table, or swap the `plans` array and `format` currency together when a user switches currency. Senly never converts prices across currencies.
 
 ## All props
 
@@ -141,3 +147,18 @@ Pass `format` (`Intl.NumberFormatOptions` via `AnimatedNumberFormat`) and `local
 | `perYearLabel`     | `"/ year"`       | Period suffix for numeric yearly prices.                      |
 | `format`           | `undefined`      | `Intl.NumberFormat` options passed to `AnimatedNumber`.       |
 | `locales`          | `undefined`      | BCP 47 locale tag used with `format`.                         |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Checkout"
+		description="Start a checkout session when a customer selects a plan."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Theming"
+		description="Customize card colors, borders, and typography with --senly-* tokens."
+		href="/docs/ui/theming"
+	/>
+</Cards>

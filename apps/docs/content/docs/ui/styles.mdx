@@ -3,7 +3,13 @@ title: "Import the styles"
 description: "Load the Senly billing stylesheet once at your app root to apply tokens and component styles."
 ---
 
-Every billing package ships a single precompiled `styles.css` entry point. Importing it once loads Senly UI design tokens along with all component stylesheets.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Styles"
+	headline="Load billing styles once at your app root"
+	summary="Each billing package ships a single compiled `styles.css` entry point containing Senly UI design tokens and base rules for every billing component."
+/>
 
 ## Add the root stylesheet
 
@@ -38,7 +44,7 @@ import "@senly/svelte/styles.css";
 </CodeBlockTab>
 </CodeBlockTabs>
 
-In Nuxt, you can register the stylesheet globally in `nuxt.config.ts`:
+In Nuxt, register the stylesheet globally in `nuxt.config.ts`:
 
 ```ts title="nuxt.config.ts"
 export default defineNuxtConfig({
@@ -48,18 +54,18 @@ export default defineNuxtConfig({
 
 ## What the stylesheet includes
 
-Each package's `styles.css` imports two layers:
+Each package's `styles.css` loads two layers:
 
-1. Senly UI design tokens (**`--senly-*`** CSS custom properties and light/dark palettes, plus the `@fontsource-variable/inter` font face).
-2. Component base rules for `Checkout`, `PricingTable`, `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `PrepaidCredits`, and all usage components.
+1. Senly UI design tokens (`--senly-*` CSS custom properties, light and dark palettes, and `@fontsource-variable/inter`).
+2. Base rules for `Checkout`, `PricingTable`, `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `PrepaidCredits`, and all usage components.
 
-## Zero-specificity overrides
+## Low-specificity overrides
 
-Senly UI and billing component stylesheets wrap base selectors in `:where(...)`. Any utility class or custom class you pass through `className` (React) or `class` (Vue and Svelte) overrides base styles directly without `!important`.
+Senly UI and billing component stylesheets wrap base selectors in `:where(...)`. Any utility class or custom class passed through `className` (React) or `class` (Vue and Svelte) overrides base styles without `!important`.
 
-## Order with your app CSS
+## Cascade order
 
-Import the package stylesheet before your own theme or override CSS file so custom **`--senly-*`** declarations win in the cascade:
+Import the package stylesheet before your own theme or override CSS file so your `--senly-*` declarations win in the cascade:
 
 ```css title="src/app.css"
 @import "@senly/react/styles.css";
@@ -72,5 +78,15 @@ Import the package stylesheet before your own theme or override CSS file so cust
 
 ## Next steps
 
-- [Theming](/docs/ui/theming): Override colors, radii, fonts, and dark mode variables.
-- [Server rendering](/docs/ui/server-rendering): Handle CSS imports safely in SSR bundlers.
+<Cards>
+	<Card
+		title="Theming"
+		description="Override colors, radii, fonts, and dark mode variables."
+		href="/docs/ui/theming"
+	/>
+	<Card
+		title="Server rendering"
+		description="Configure SSR bundlers to handle CSS module imports."
+		href="/docs/ui/server-rendering"
+	/>
+</Cards>

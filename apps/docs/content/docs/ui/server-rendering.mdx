@@ -3,11 +3,17 @@ title: "Server rendering"
 description: "Configure Vite, Next.js, Nuxt, and SvelteKit to server-render Senly billing components."
 ---
 
-Billing components render HTML on the server and hydrate without layout shift. The billing components and Senly UI import `.css` files from JavaScript modules, so your SSR runtime must process CSS imports instead of passing them to plain Node.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="SSR"
+	headline="Server-render Senly billing components"
+	summary="Billing components render HTML on the server and hydrate without layout shift. Because they import `.css` files from JavaScript modules, your SSR bundler must process those CSS imports instead of passing them to plain Node."
+/>
 
 ## Vite-based frameworks
 
-Vite SSR externalizes `node_modules` to Node by default, which causes Node to fail on `.css` module imports. List the billing package and Senly UI in `ssr.noExternal` so Vite processes their imports during SSR builds:
+Vite SSR externalizes `node_modules` to Node by default, which causes Node to fail on `.css` imports. List the billing package and `@senly/ui` in `ssr.noExternal` so Vite processes their imports during SSR builds:
 
 ```ts title="vite.config.ts"
 import { defineConfig } from "vite";
@@ -19,13 +25,13 @@ export default defineConfig({
 });
 ```
 
-Replace `@senly/react` with `@senly/vue` or `@senly/svelte` to match your project. `senly init` adds this entry automatically for React Vite frameworks.
+Replace `@senly/react` with `@senly/vue` or `@senly/svelte` to match your project. `senly init` adds this entry for React Vite frameworks.
 
-## Framework-specific notes
+## Framework setup
 
 ### Next.js App Router
 
-All interactive React components in `@senly/react` and Senly UI include the `"use client"` directive. Import `@senly/react/styles.css` in your root `app/layout.tsx`, and add `"use client"` at the top of any page or wrapper component that initializes `createCheckoutClient` or passes event handlers:
+All interactive React components in `@senly/react` and `@senly/ui` carry the `"use client"` directive. Import `@senly/react/styles.css` in your root `app/layout.tsx`, and add `"use client"` at the top of any page or wrapper component that initializes `createCheckoutClient` or passes event handlers:
 
 ```tsx title="app/checkout/[token]/page.tsx"
 "use client";
@@ -57,7 +63,7 @@ export default function CheckoutRoute({
 
 ### Nuxt
 
-Register `@senly/vue/styles.css` in `nuxt.config.ts` and initialize `createCheckoutClient` inside `<script setup>` using `shallowRef` and `onBeforeUnmount`. Avoid creating browser wallet adapters during SSR; wrap wallet construction in `import.meta.client` or `onMounted` when needed.
+Register `@senly/vue/styles.css` in `nuxt.config.ts` and initialize `createCheckoutClient` inside `<script setup>` using `shallowRef` and `onBeforeUnmount`. Avoid creating browser wallet adapters during SSR; guard wallet construction with `import.meta.client` or `onMounted`.
 
 ### SvelteKit
 
@@ -65,8 +71,23 @@ Import `@senly/svelte/styles.css` in `src/routes/+layout.ts` (or `src/routes/+la
 
 ## Strict CSP and SSR style tags
 
-`Checkout` and `AnimatedNumber` render inline `<style>` tags during SSR to keep digit-rolling layouts flicker-free. Pass your per-request CSP `nonce` prop to both components so those tags pass strict `style-src 'self' 'nonce-…'` policies without `'unsafe-inline'`. See [Content Security Policy](/docs/ui/content-security-policy).
+`Checkout` and `AnimatedNumber` render inline `<style>` tags during SSR so digit-rolling layouts do not shift on hydration. Pass your per-request CSP `nonce` prop to both components so those tags pass strict `style-src 'self' 'nonce-...'` policies without `'unsafe-inline'`.
 
 ## Avoiding dark-mode flash
 
-Dark mode activates when `.dark` or `data-senly-theme="dark"` is present on `<html>` or a parent element. Set the class or attribute on the server response or via a small blocking `<head>` script before first paint so dark pages do not flash light styles during hydration.
+Dark mode activates when `.dark` or `data-senly-theme="dark"` is present on `<html>` or a parent element. Set the class or attribute in the server response or in a small blocking `<head>` script before first paint so dark pages do not flash light styles during hydration.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Content Security Policy"
+		description="Pass per-request nonces and lock down /checkout/* headers."
+		href="/docs/ui/content-security-policy"
+	/>
+	<Card
+		title="Import the styles"
+		description="Load component CSS and design tokens once at your app root."
+		href="/docs/ui/styles"
+	/>
+</Cards>
