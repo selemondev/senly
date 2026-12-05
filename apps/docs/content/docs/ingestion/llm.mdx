@@ -1,0 +1,53 @@
+---
+title: LLM Tokens
+description: Track token usage of AI SDK model calls with LLMStrategy and bill it with a meter.
+---
+
+`LLMStrategy` wraps an [AI SDK](https://ai-sdk.dev) language model. Every `generateText` or `streamText` call through the wrapped model sends one event with its token usage. It works with AI SDK 5, 6 and 7 models.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion ai @ai-sdk/openai
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion ai @ai-sdk/openai
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion ai @ai-sdk/openai
+```
+
+```bash tab="bun"
+bun add @senly/ingestion ai @ai-sdk/openai
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm.ts
+</include>
+
+- `streamText` sends the event when the stream finishes.
+- The wrapped model keeps every other property of the original, such as `provider` and `modelId`.
+
+```json title="Event"
+{
+	"external_customer_id": "user_123",
+	"event_name": "ai.usage",
+	"properties": {
+		"input_tokens": 58,
+		"output_tokens": 19,
+		"total_tokens": 77,
+		"cached_input_tokens": 8,
+		"reasoning_tokens": 4,
+		"vendor": "openai.responses",
+		"model": "gpt-4.1-nano",
+		"device": "default",
+		"strategy": "llm"
+	}
+}
+```
+
+## Meter
+
+- **Tokens:** `event_name: "ai.usage"`, `SUM` over `total_tokens`.
+- **Input and output prices:** two meters, `SUM` over `input_tokens` and `SUM` over `output_tokens`, each with its own metered price.
+- **One model:** a meter `filter` of `{ "model": "gpt-4.1-nano" }`.

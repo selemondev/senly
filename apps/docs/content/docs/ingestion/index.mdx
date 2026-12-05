@@ -1,0 +1,111 @@
+---
+title: Ingestion
+description: Ingestion setup and usage for LLM tokens, S3 uploads, OpenTelemetry spans, hardware meters, MQTT devices, streams and timers.
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+**Ingestion** turns measured work into [meter events](/docs/metering). `@senly/ingestion` wraps a client the application already uses, or listens to devices, and sends a meter event each time that client does billable work. Events go out in batches of up to 100 through `billing.meterEvents.batch`, each with an idempotency key.
+
+| Strategy                                                       | Measures                                      | Sends                          |
+| -------------------------------------------------------------- | --------------------------------------------- | ------------------------------ |
+| [`LLMStrategy`](/docs/ingestion/llm)                           | An AI SDK language model                      | Input, output and total tokens |
+| [`S3Strategy`](/docs/ingestion/s3)                             | An AWS SDK v3 `S3Client`                      | Bytes uploaded                 |
+| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)          | OpenTelemetry spans                           | One event per span             |
+| [`CounterStrategy`](/docs/ingestion/hardware#counter)          | A register that counts up: kWh, liters, bytes | Growth since the last event    |
+| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)              | A live rate: watts, bits per second           | The rate integrated over time  |
+| [`DeltaStrategy`](/docs/ingestion/hardware#delta)              | A finished reading: one Wi-Fi session         | One event per reading          |
+| [`subscribe`](/docs/ingestion/mqtt)                            | MQTT topics                                   | Readings for the three above   |
+| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers)      | A clock function                              | Elapsed time                   |
+| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams) | A Node.js stream                              | Bytes read                     |
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion
+```
+
+```bash tab="bun"
+bun add @senly/ingestion
+```
+
+The package requires Node.js 24 or later. Each strategy page names the client package it wraps, such as `ai`, `@aws-sdk/client-s3` or `mqtt`.
+
+## Set up a strategy
+
+Every strategy follows the same four steps:
+
+1. `Ingestion({ billing })` connects to the Senly instance.
+2. `.strategy(...)` picks what to measure.
+3. `.ingest("event_name")` names the events, matching the meter's `event_name`.
+4. `.client({ externalCustomerId, device })` returns the wrapped client for one customer. `device` names the hardware for meter strategies.
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm.ts
+</include>
+
+- Each event carries the strategy's properties plus `device` (default `"default"`) and `strategy`, for meter `filter` values.
+- `ingestion.send(event)` queues one meter event that no strategy builds, through the same batches and retries.
+
+## Restarts and delivery
+
+- **Store:** `store` keeps each counter and gauge device's checkpoint (last billed reading and unsent events) in any key-value storage with `get` and `set`, such as Redis. The default store lives in process memory, and its checkpoints end with the process.
+- **Restart:** with a shared store, the first reading after a restart bills the growth since the last checkpoint and resends unsent events under their original keys. An event is sent only after its checkpoint is saved.
+- **Memory only:** events from every other strategy wait in process memory; a crash, or a `close()` while Senly is unavailable, drops them and reports `SEND_FAILED`.
+- **Retries:** failed sends retry with backoff from 1 second up to 60 seconds. `408`, `425`, `429`, `5xx` and network errors retry; other refusals drop that one event and keep the rest of its batch.
+- **Close:** `ingestion.close()` sends every gathered reading and queued event once. `ingestion.flush()` sends them now without stopping, skipping retry backoff.
+- **Errors:** sending never throws into the caller. Every problem goes to `onError` (default `console.error`) as an `IngestionError` with a `code` and the `events` it concerns.
+
+| Code                | Meaning                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `SEND_FAILED`       | Senly was unavailable; events retry, and after `close()` counter and gauge events stay in the store. |
+| `EVENT_REJECTED`    | Senly refused the event, such as `TIMESTAMP_TOO_OLD` or `USAGE_LIMIT_REACHED`.                       |
+| `COUNTER_DECREASED` | A counter reading was lower than the last one and was skipped.                                       |
+| `INVALID_READING`   | A value was negative or not a number, or its time was invalid or more than 5 minutes ahead.          |
+| `INVALID_MESSAGE`   | An MQTT message had no customer or number, or a reader threw.                                        |
+| `STORE_FAILED`      | The store could not load or save a checkpoint.                                                       |
+
+`EVENT_REJECTED` with `USAGE_LIMIT_REACHED` marks a customer at a [hard cap](/docs/usage-limits); the `onError` handler can stop the model calls, uploads or device for that customer.
+
+## Strategies
+
+<Cards>
+	<Card
+		title="LLM Tokens"
+		description="Token usage of every AI SDK model call."
+		href="/docs/ingestion/llm"
+	/>
+	<Card
+		title="S3 Uploads"
+		description="Bytes of every S3 upload."
+		href="/docs/ingestion/s3"
+	/>
+	<Card
+		title="OpenTelemetry"
+		description="One meter event per traced span."
+		href="/docs/ingestion/opentelemetry"
+	/>
+	<Card
+		title="Hardware Meters"
+		description="Counters, gauges and finished readings from devices."
+		href="/docs/ingestion/hardware"
+	/>
+	<Card
+		title="MQTT Devices"
+		description="Readings from MQTT topics."
+		href="/docs/ingestion/mqtt"
+	/>
+	<Card
+		title="Streams and Timers"
+		description="Elapsed time and streamed bytes."
+		href="/docs/ingestion/streams-and-timers"
+	/>
+</Cards>

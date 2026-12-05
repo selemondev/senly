@@ -1,0 +1,62 @@
+---
+title: MQTT Devices
+description: Subscribe to MQTT topics and bill each message as a hardware reading.
+---
+
+`subscribe(client, options)` from `@senly/ingestion/mqtt` listens on an [MQTT.js](https://github.com/mqttjs/MQTT.js) 5 client and records each [MQTT](https://mqtt.org) message as a reading in a [hardware strategy](/docs/ingestion/hardware).
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion mqtt
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion mqtt
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion mqtt
+```
+
+```bash tab="bun"
+bun add @senly/ingestion mqtt
+```
+
+## Solar meters
+
+The example bills a solar site for the energy its inverter reports:
+
+<include meta='twoslash title="src/solar.ts"'>
+	../../../snippets/ingestion.ts
+</include>
+
+- **Meter:** `SUM` over `wh`. `scale: 1000` bills a register in kWh as whole Wh.
+- **Topic:** `{customer}` is the customer's `external_id` and `{device}` names the meter.
+- **Payload:** `{ "kwh": 1234.567, "read_at": "2026-12-01T10:01:00Z" }`; `value: "kwh"` and `at: "read_at"` read it.
+- **Session:** `mqtt.connect()` with a fixed `clientId` and `clean: false`, followed right away by `subscribe()`, receives the messages the broker held while the subscriber was away.
+
+## Wi-Fi hotspots
+
+Live session byte counters bill as counters, one device per session; closed sessions bill once by session ID:
+
+<include meta='twoslash title="src/wifi.ts"'>
+	../../../snippets/ingestion-wifi.ts
+</include>
+
+## Options
+
+| Option     | Default                                   | Description                                                                                                                            |
+| ---------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `topic`    | required                                  | Topic filter with `{name}` levels, `+`, a trailing `#` and a `$share/<group>/` prefix.                                                 |
+| `pipeline` | required                                  | The pipeline from `.ingest()`.                                                                                                         |
+| `value`    | a payload that is a bare number, `1234.5` | The reading's number.                                                                                                                  |
+| `at`       | arrival time                              | When the reading was taken: milliseconds or an ISO 8601 string.                                                                        |
+| `customer` | the `{customer}` level                    | The customer's `external_id`.                                                                                                          |
+| `device`   | the `{device}` level, then the topic      | The device name.                                                                                                                       |
+| `id`       | a hash of the topic and payload           | The reading id for `DeltaStrategy`; a function returning `undefined` bills repeated payloads, such as a pulse count of `1`, each time. |
+| `qos`      | `1`                                       | MQTT quality of service for the subscription.                                                                                          |
+
+- `value`, `at`, `customer`, `device` and `id` take a dot path into the JSON payload, such as `"energy.total_kwh"`, or a function of `{ topic, params, payload, json }`.
+- Messages on one topic are recorded in arrival order.
+- A message without a customer or number is skipped and reported as `INVALID_MESSAGE`.
+- `close()` stops listening and waits for messages already received, and keeps the subscription in the broker session; `unsubscribe()` also removes it at the broker.
+- `$share/<group>/` filters work for `DeltaStrategy` pipelines only.
