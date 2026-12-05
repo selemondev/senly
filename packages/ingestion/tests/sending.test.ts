@@ -170,3 +170,47 @@ test("StreamStrategy sends the bytes read when the stream ends", async () => {
 	expect(read).toBe(1030);
 	expect(fake.events()[0]?.properties).toMatchObject({ bytes: 1030 });
 });
+
+test("DeltaTimeStrategy bills a timer once when stop() is called twice", async () => {
+	const fake = fakeBilling();
+	const ingestion = Ingestion({ billing: fake.billing });
+	let clock = 1000;
+	const stop = ingestion
+		.strategy(new DeltaTimeStrategy(() => clock))
+		.ingest("charger.session")
+		.client({ externalCustomerId: "driver_5" })();
+	clock = 1500;
+	expect(stop()).toBe(500);
+	clock = 2000;
+	expect(stop()).toBe(500);
+	await ingestion.close();
+
+	expect(fake.total("delta_time")).toBe(500);
+});
+
+test.each([
+	["NaN", Number.NaN],
+	["Infinity", Number.POSITIVE_INFINITY],
+	["1e18", 1e18],
+])(
+	"DeltaTimeStrategy refuses a clock that reads %s and bills nothing",
+	async (_name, end) => {
+		const fake = fakeBilling();
+		const errors: IngestionError[] = [];
+		const ingestion = Ingestion({
+			billing: fake.billing,
+			onError: (error) => errors.push(error),
+		});
+		let clock = 0;
+		const stop = ingestion
+			.strategy(new DeltaTimeStrategy(() => clock))
+			.ingest("charger.session")
+			.client({ externalCustomerId: "driver_5" })();
+		clock = end;
+		stop();
+		await ingestion.close();
+
+		expect(fake.events()).toHaveLength(0);
+		expect(errors.map((error) => error.code)).toEqual(["INVALID_READING"]);
+	},
+);

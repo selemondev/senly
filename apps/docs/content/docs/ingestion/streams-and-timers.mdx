@@ -22,6 +22,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 - **Unit matches your clock:** With `Date.now`, `delta_time` is in milliseconds. Pass `() => Date.now() / 1000` to record seconds, or `performance.now` for sub-millisecond clocks rounded to whole milliseconds.
 - **Meter setup:** `event_name: "charger.milliseconds"`, `aggregation: "SUM"`, `aggregation_property: "delta_time"`.
+- **Each timer bills once:** a second `stop()` call returns the same delta and sends nothing. A difference that is not a finite number, or that would bill more than 1000 events, gets `INVALID_READING`, and nothing is billed.
 
 ```json title="Emitted timer event"
 {
