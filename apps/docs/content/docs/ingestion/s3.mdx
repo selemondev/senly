@@ -1,9 +1,17 @@
 ---
 title: S3 Uploads
-description: Track bytes uploaded through an AWS SDK v3 S3Client with S3Strategy and bill them with a meter.
+description: Meter bytes uploaded through an AWS SDK v3 S3Client with S3Strategy.
 ---
 
-`S3Strategy` wraps an AWS SDK v3 `S3Client`. Every `PutObject` and `UploadPart` request that succeeds sends one event with its bytes.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Storage metering"
+	headline="Track S3 uploads at the SDK middleware layer"
+	summary="`S3Strategy` clones your AWS SDK v3 `S3Client` with deserialize middleware and emits a meter event with the uploaded `bytes` for every successful `PutObject` and `UploadPart` request."
+/>
+
+## Install
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senly/ingestion @aws-sdk/client-s3
@@ -21,15 +29,23 @@ yarn add @senly/ingestion @aws-sdk/client-s3
 bun add @senly/ingestion @aws-sdk/client-s3
 ```
 
+## Usage
+
 <include meta='twoslash title="src/reports.ts"'>
 	../../../snippets/ingestion-s3.ts
 </include>
 
-- The wrapped client is a copy; the original `s3Client` sends no events.
-- Reads, deletes and failed uploads send nothing.
-- `bucket`, `key` and `content_type` appear when the command sets them.
+### How it works
 
-```json title="Event"
+- **Isolated clone:** `.client({ externalCustomerId })` clones the `S3Client` and its middleware stack, leaving the original `s3Client` untracked.
+- **Upload commands only:** Only successful `PutObjectCommand` and `UploadPartCommand` requests emit events. Reads (`GetObject`), deletes, and failed uploads send nothing.
+- **Multipart uploads:** Because `UploadPartCommand` is metered, multipart uploads (including `@aws-sdk/lib-storage` `Upload`) record the exact byte count of every completed part.
+- **Large objects:** Uploads exceeding Senly's `2,147,483,647` integer property cap are split across multiple idempotent events.
+- **Request metadata:** `bucket`, `key`, and `content_type` are attached to `properties` whenever present on the command input.
+
+## Event payload
+
+```json title="Emitted S3 event"
 {
 	"external_customer_id": "user_123",
 	"event_name": "s3.upload",
@@ -44,7 +60,23 @@ bun add @senly/ingestion @aws-sdk/client-s3
 }
 ```
 
-## Meter
+## Recommended meter setups
 
-- **Bytes:** `event_name: "s3.upload"`, `SUM` over `bytes`.
-- **Uploads:** `COUNT` of `s3.upload` events.
+- **Bill by volume (bytes):** Create a meter with `event_name: "s3.upload"`, `aggregation: "SUM"`, and `aggregation_property: "bytes"`.
+- **Bill per upload request:** Create a meter with `event_name: "s3.upload"` and `aggregation: "COUNT"`.
+- **Bucket or media-specific pricing:** Add a meter `filter` such as `{ "bucket": "exports" }` or `{ "content_type": "video/mp4" }`.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Streams and Timers"
+		description="Meter raw Node.js Readable streams or elapsed execution time."
+		href="/docs/ingestion/streams-and-timers"
+	/>
+	<Card
+		title="Usage-Based Billing"
+		description="Configure tiered pricing or prepaid credits for storage usage."
+		href="/docs/metering"
+	/>
+</Cards>
