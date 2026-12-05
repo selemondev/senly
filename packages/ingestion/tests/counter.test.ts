@@ -349,4 +349,17 @@ describe("CounterStrategy", () => {
 
 		expect(fake.total("wh")).toBe(999);
 	});
+
+	test.each([
+		["scale 0", { scale: 0 }],
+		["scale -1", { scale: -1 }],
+		["scale NaN", { scale: Number.NaN }],
+		["interval -1", { interval: -1 }],
+		["interval Infinity", { interval: Number.POSITIVE_INFINITY }],
+		["wrap 0", { wrap: 0 }],
+	])("refuses %s when the strategy is made", (_name, options) => {
+		expect(() => new CounterStrategy({ property: "wh", ...options })).toThrow(
+			RangeError,
+		);
+	});
 });
