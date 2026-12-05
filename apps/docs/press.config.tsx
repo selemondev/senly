@@ -44,6 +44,10 @@ import {
 	StepRail,
 } from "./src/components/docs";
 import {
+	AgentOrderDemo,
+	X402RouteDemo,
+} from "./src/components/docs/agent-demos";
+import {
 	ApiEndpoint,
 	ApiMethodBadge,
 	ApiStatusBadge,
@@ -340,6 +344,7 @@ export default defineConfig({
 				return {
 					...defaultMdxComponents,
 					...Twoslash,
+					AgentOrderDemo,
 					ApiEndpoint,
 					ApiMethodBadge,
 					ApiStatusBadge,
@@ -348,6 +353,7 @@ export default defineConfig({
 					ComponentPreview,
 					PreviewGrid,
 					PreviewTile,
+					X402RouteDemo,
 					DocsHero: (props: ComponentProps<typeof DocsHero>) => (
 						<DocsHero
 							{...props}

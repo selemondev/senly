@@ -4,12 +4,17 @@ description: "Embed server-authoritative checkout forms with payment methods, cu
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
 
-`Checkout` renders the complete payment form for a Checkout Session or invoice pay link. When passed a `CheckoutClient`, it fetches available payment methods, currencies, and totals from your Senly server, submits payment with an idempotency key, and polls attempt status until completion or failure.
+<DocsHero
+	eyebrow="Checkout UI"
+	headline="Embed server-authoritative checkout forms"
+	summary="`Checkout` renders the payment form for a Checkout Session or invoice pay link. With a `CheckoutClient`, it fetches payment methods, currencies, and totals from your Senly server and polls attempt status until completion."
+/>
 
 ## Quick start
 
-Create a `CheckoutClient` with `createCheckoutClient({ apiURL, token })` and pass it to `Checkout`. Clean up the client with `destroy()` when the route unmounts or the token changes so active requests and poll timers stop.
+Create a `CheckoutClient` with `createCheckoutClient({ apiURL, token })` and pass it to `Checkout`. Call `destroy()` when the route unmounts or the token changes so active requests and poll timers stop.
 
 <include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>
 	../../../snippets/ui/react/checkout.tsx
@@ -31,12 +36,12 @@ Create a `CheckoutClient` with `createCheckoutClient({ apiURL, token })` and pas
 
 ## Server-authoritative totals
 
-With `client`, `Checkout` omits client-supplied pricing so tampered browser props can never alter what a buyer sees or pays:
+With `client`, `Checkout` ignores client-supplied pricing so tampered browser props cannot alter what a buyer sees or pays:
 
 - `price`, `total`, `product`, and `merchant` become optional.
-- `Checkout` renders a loading skeleton while fetching session options (**`loading`**), displays only server totals once **`ready`**, and ignores `price`, `total`, `items`, `summary`, and `discount.amount`.
-- If `product` is omitted, the title defaults to the single line item's name or `"Order summary"` when there are multiple items.
-- If the initial fetch fails (**`error`**), `Checkout` shows an error message instead of an amount.
+- `Checkout` renders a loading skeleton while fetching session options (`loading`), displays only server totals once `ready`, and ignores `price`, `total`, `items`, `summary`, and `discount.amount`.
+- If `product` is omitted, the heading defaults to the single line item's name or `"Order summary"` when there are multiple items.
+- If the initial fetch fails (`error`), `Checkout` shows an error message instead of an amount.
 
 Use `lineItemImages` keyed by `price_id` to attach thumbnails or icons to server line items without carrying prices.
 
@@ -45,15 +50,15 @@ Use `lineItemImages` keyed by `price_id` to attach thumbnails or icons to server
 `createCheckoutClient` wraps `createHttpCheckoutTransport` with `credentials: "omit"` so cookies are never sent to public token routes.
 
 - **Idempotent retries:** `Checkout` generates an `Idempotency-Key` per payment submission and reuses it across retries for the same attempt.
-- **ETag polling:** `pollAttempt()` polls every 3 seconds for the first 2 minutes (`CHECKOUT_POLL_FAST_MS`), then every 10 seconds (`CHECKOUT_POLL_SLOW_MS`), sending `If-None-Match` and pausing automatically when `document.hidden` is true.
+- **ETag polling:** `pollAttempt()` polls every 3 seconds for the first 2 minutes (`CHECKOUT_POLL_FAST_MS`), then every 10 seconds (`CHECKOUT_POLL_SLOW_MS`), sending `If-None-Match` and pausing when `document.hidden` is true.
 - **Preloaded options:** Pass `initialPaymentOptions` to `createCheckoutClient` when your server loader already fetched `payment_options`, skipping the initial client request.
 - **Pay-link mode:** Pass `kind: "pay"` when mounting `Checkout` for an invoice pay token instead of a checkout session token.
 
 ## Multi-currency switching
 
-Senly stores and charges amounts in integer minor units paired with their ISO currency code, and never converts currencies. When a session configures multiple currencies in `alternate_currencies`, `Checkout` displays a currency selector that calls `client.switchCurrency(currency)`.
+Senly stores and charges amounts in integer minor units paired with their ISO currency code and never converts currencies. When a session configures multiple currencies in `alternate_currencies`, `Checkout` renders a currency selector that calls `client.switchCurrency(currency)`.
 
-Pass `onCurrencyChange` to update any surrounding page copy when the active session currency changes, and customize failures with `currencySwitchErrorMessage`.
+Pass `onCurrencyChange` to update surrounding page copy when the active session currency changes, and customize failure copy with `currencySwitchErrorMessage`.
 
 ## Common props
 
@@ -65,7 +70,7 @@ Pass `onCurrencyChange` to update any surrounding page copy when the active sess
 | `lineItemImages`   | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.    |
 | `savedMethods`     | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.         |
 | `wallets`          | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                |
-| `onContinue`       | `() => void`                 | Action called when the buyer clicks Continue on the receipt.       |
+| `onContinue`       | `() => void`                 | Called when the buyer clicks Continue on the receipt.              |
 | `onCurrencyChange` | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.       |
 | `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags. |
 
@@ -73,6 +78,20 @@ In Vue, `Checkout` emits `continue`, `pay`, and `update:*` events for controlled
 
 ## Next steps
 
-- [Content Security Policy](/docs/ui/content-security-policy): Lock down `/checkout/*` with nonces, `frame-ancestors 'none'`, and token-safe analytics.
-- [Wallet buttons](/docs/ui/wallets): Add browser and phone wallet connectors for supported payment methods.
-- [Checkout Sessions](/docs/checkout): Create sessions on your backend and handle `checkout_session.completed` webhooks.
+<Cards>
+	<Card
+		title="Content Security Policy"
+		description="Lock down /checkout/* with nonces, frame-ancestors, and token-safe analytics."
+		href="/docs/ui/content-security-policy"
+	/>
+	<Card
+		title="Wallet buttons"
+		description="Add browser and mobile wallet connectors for EVM, Solana, and Tron."
+		href="/docs/ui/wallets"
+	/>
+	<Card
+		title="Checkout Sessions"
+		description="Create sessions on your backend and handle checkout_session.completed webhooks."
+		href="/docs/checkout"
+	/>
+</Cards>

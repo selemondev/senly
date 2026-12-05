@@ -2,7 +2,7 @@
 
 import { Check, Copy, Moon, RotateCcw, Sun } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 
 import { DISPLAY_PREVIEWS } from "./previews/display-previews";
 import { FORM_PREVIEWS } from "./previews/form-previews";
@@ -33,6 +33,21 @@ const PLAYGROUND_LOOKUP = new Map<string, PlaygroundSpec>(
 
 type SurfaceTheme = "inherit" | "light" | "dark";
 
+const subscribePageTheme = (onChange: () => void) => {
+	const observer = new MutationObserver(onChange);
+	observer.observe(document.documentElement, {
+		attributes: true,
+		attributeFilter: ["class"],
+	});
+	return () => observer.disconnect();
+};
+
+const readPageTheme = () =>
+	document.documentElement.classList.contains("dark") ? "dark" : "light";
+
+const usePageTheme = () =>
+	useSyncExternalStore(subscribePageTheme, readPageTheme, () => "light");
+
 const SPRING = {
 	type: "spring",
 	stiffness: 520,
@@ -50,6 +65,8 @@ function SurfaceThemePills({
 	onChange: (next: SurfaceTheme) => void;
 }) {
 	const groupId = useId();
+	const pageTheme = usePageTheme();
+	const effective = theme === "inherit" ? pageTheme : theme;
 	return (
 		<div
 			className="senly-showcase-segmented"
@@ -58,16 +75,16 @@ function SurfaceThemePills({
 		>
 			{(
 				[
-					{ key: "light", label: "Force light surface", Icon: Sun },
-					{ key: "dark", label: "Force dark surface", Icon: Moon },
+					{ key: "light", label: "Light surface", Icon: Sun },
+					{ key: "dark", label: "Dark surface", Icon: Moon },
 				] as const
 			).map(({ key, label, Icon }) => {
-				const active = theme === key;
+				const active = effective === key;
 				return (
 					<button
 						key={key}
 						type="button"
-						onClick={() => onChange(active ? "inherit" : key)}
+						onClick={() => onChange(key === pageTheme ? "inherit" : key)}
 						title={label}
 						aria-label={label}
 						aria-pressed={active}
@@ -418,6 +435,7 @@ export function ComponentPlayground({ name, title }: ComponentPlaygroundProps) {
 												<button
 													key={opt}
 													type="button"
+													aria-pressed={selected}
 													onClick={() =>
 														setValues((prev) => ({
 															...prev,

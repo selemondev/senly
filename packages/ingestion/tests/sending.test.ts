@@ -1,0 +1,140 @@
+import { Readable } from "node:stream";
+
+import { describe, expect, test } from "vitest";
+
+import {
+	DeltaStrategy,
+	DeltaTimeStrategy,
+	Ingestion,
+	type IngestionError,
+	StreamStrategy,
+} from "../src/index";
+import { fakeBilling } from "./fake-billing";
+
+const wifi = (
+	fake: ReturnType<typeof fakeBilling>,
+	errors: IngestionError[] = [],
+) => {
+	const ingestion = Ingestion({
+		billing: fake.billing,
+		onError: (error) => errors.push(error),
+	});
+	const pipeline = ingestion
+		.strategy(new DeltaStrategy({ property: "bytes" }))
+		.ingest("wifi.bytes");
+	return { ingestion, pipeline };
+};
+
+describe("sending", () => {
+	test("sends at most 100 events per batch call", async () => {
+		const fake = fakeBilling();
+		const { ingestion, pipeline } = wifi(fake);
+		const hotspot = pipeline.client({
+			externalCustomerId: "cafe_9",
+			device: "ap-1",
+		});
+		const sent = Promise.all(
+			Array.from({ length: 250 }, (_, index) =>
+				hotspot.record(10, { id: `session-${index}` }),
+			),
+		);
+		await ingestion.close();
+		await sent;
+
+		expect(fake.calls.map((call) => call.length)).toEqual([100, 100, 50]);
+		expect(fake.total("bytes")).toBe(2500);
+	});
+
+	test("records the rest of a batch when Senly refuses one event", async () => {
+		const fake = fakeBilling();
+		fake.fail({
+			status: 409,
+			when: (event) => event.external_customer_id === "capped",
+		});
+		const errors: IngestionError[] = [];
+		const { ingestion, pipeline } = wifi(fake, errors);
+		const sent = Promise.all([
+			pipeline.client({ externalCustomerId: "cafe_9" }).record(10, { id: "a" }),
+			pipeline.client({ externalCustomerId: "capped" }).record(20, { id: "b" }),
+			pipeline.client({ externalCustomerId: "cafe_9" }).record(30, { id: "c" }),
+		]);
+		await ingestion.close();
+		await sent;
+
+		expect(fake.events().map((event) => event.idempotency_key)).toEqual([
+			"default:a",
+			"default:c",
+		]);
+		expect(errors.map((error) => error.code)).toEqual(["EVENT_REJECTED"]);
+		expect(errors[0]?.events[0]?.external_customer_id).toBe("capped");
+	});
+
+	test("retries the same events after Senly is unavailable", async () => {
+		const fake = fakeBilling();
+		fake.fail({ status: 503, when: () => true });
+		const errors: IngestionError[] = [];
+		const { ingestion, pipeline } = wifi(fake, errors);
+		const sent = pipeline
+			.client({ externalCustomerId: "cafe_9" })
+			.record(10, { id: "a" });
+		await ingestion.flush();
+		fake.heal();
+		await ingestion.close();
+		await sent;
+
+		expect(errors.map((error) => error.code)).toEqual(["SEND_FAILED"]);
+		expect(fake.calls.map((call) => call[0]?.idempotency_key)).toEqual([
+			"default:a",
+			"default:a",
+		]);
+		expect(fake.total("bytes")).toBe(10);
+	});
+
+	test("a resent reading id is billed once", async () => {
+		const fake = fakeBilling();
+		const { ingestion, pipeline } = wifi(fake);
+		const hotspot = pipeline.client({
+			externalCustomerId: "cafe_9",
+			device: "ap-1",
+		});
+		const sent = Promise.all([
+			hotspot.record(512, { id: "session-1" }),
+			hotspot.record(512, { id: "session-1" }),
+		]);
+		await ingestion.close();
+		await sent;
+
+		expect(fake.total("bytes")).toBe(512);
+	});
+});
+
+test("DeltaTimeStrategy sends the elapsed clock units", async () => {
+	const fake = fakeBilling();
+	const ingestion = Ingestion({ billing: fake.billing });
+	let clock = 1000;
+	const start = ingestion
+		.strategy(new DeltaTimeStrategy(() => clock))
+		.ingest("charger.session")
+		.client({ externalCustomerId: "driver_5" });
+	const stop = start();
+	clock = 2250.4;
+	expect(stop()).toBeCloseTo(1250.4);
+	await ingestion.close();
+
+	expect(fake.events()[0]?.properties).toMatchObject({ delta_time: 1250 });
+});
+
+test("StreamStrategy sends the bytes read when the stream ends", async () => {
+	const fake = fakeBilling();
+	const ingestion = Ingestion({ billing: fake.billing });
+	const stream = ingestion
+		.strategy(new StreamStrategy(Readable.from([Buffer.alloc(1024), "héllo"])))
+		.ingest("file.streamed")
+		.client({ externalCustomerId: "user_1" });
+	let read = 0;
+	for await (const chunk of stream) read += Buffer.byteLength(chunk);
+	await ingestion.close();
+
+	expect(read).toBe(1030);
+	expect(fake.events()[0]?.properties).toMatchObject({ bytes: 1030 });
+});
