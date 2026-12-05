@@ -3,7 +3,13 @@ title: "Spend policies"
 description: "Configure per-currency order limits, allowed payment providers, and approval quorums on an agent identity."
 ---
 
-An authorization policy (`agp_…`) defines the spend caps, payment providers, and approval rules for an **`ACTIVE`** agent identity.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Policies"
+	headline="Cap agent spend per currency and require human approval"
+	summary="An authorization policy (`agp_...`) defines the per-currency spend limits, allowed payment providers, and human approval rules for an `ACTIVE` agent identity."
+/>
 
 ## Create a policy
 
@@ -26,28 +32,28 @@ const policy = await billing.agents.policies.create({
 
 | Field                     | Default          | Meaning                                                                   |
 | ------------------------- | ---------------- | ------------------------------------------------------------------------- |
-| `agent_identity_id`       | Required         | The **`ACTIVE`** identity that owns this policy.                          |
+| `agent_identity_id`       | Required         | The `ACTIVE` identity that owns this policy.                              |
 | `name`                    | Required         | Policy name, 1 to 255 characters.                                         |
 | `limits`                  | Required         | Non-empty list of `{ currency, max_amount }` entries, one per currency.   |
 | `allowed_providers`       | Default provider | Non-empty list of payment provider IDs the agent may use.                 |
-| `required_approvals`      | `1`              | Distinct human approvals needed per order, from `1` to `10`.              |
+| `required_approvals`      | `1`              | Unique human approvals needed per order, from `1` to `10`.                |
 | `approval_window_minutes` | `1440`           | Minutes an order waits for approval before expiring, from `1` to `10080`. |
 | `active`                  | `true`           | Whether the policy accepts new quotes, orders, and payments.              |
 | `metadata`                | `{}`             | Key-value metadata stored on the policy.                                  |
 
 ## Per-currency limit rules
 
-Senly enforces spend caps strictly per currency and never converts or sums limits across currencies.
+Senly enforces spend caps per currency and never converts or sums limits across currencies:
 
 - Each entry in `limits` applies to a single quote, order, or x402 payment in that currency.
 - A currency may appear at most once in `limits`.
-- Any quote, order, or x402 payment in a currency omitted from `limits` fails with `403` **`AGENT_CURRENCY_NOT_AUTHORIZED`**.
-- Any total above the currency's `max_amount` fails with `403` **`AGENT_POLICY_MAX_AMOUNT_EXCEEDED`**.
-- Using a provider outside `allowed_providers` fails with `400` **`AGENT_POLICY_PROVIDER_NOT_ALLOWED`**.
+- Any quote, order, or x402 payment in a currency omitted from `limits` fails with `403` `AGENT_CURRENCY_NOT_AUTHORIZED`.
+- Any total above the currency's `max_amount` fails with `403` `AGENT_POLICY_MAX_AMOUNT_EXCEEDED`.
+- Using a provider outside `allowed_providers` fails with `400` `AGENT_POLICY_PROVIDER_NOT_ALLOWED`.
 
 ## Update or deactivate a policy
 
-You can retrieve, list, and update policies as limits or approval rules change:
+Retrieve, list, and update policies as limits or approval rules change:
 
 ```ts title="src/policies.ts"
 import { billing } from "./billing";
@@ -63,9 +69,19 @@ const activePolicies = await billing.agents.policies.list({
 });
 ```
 
-Setting `active: false` stops new quotes, new orders, checkout creation on approved orders, and x402 route payments under that policy with `409` **`AGENT_AUTHORIZATION_POLICY_INACTIVE`**. Existing orders keep the `required_approvals` and `approval_expires_at` values captured at order creation, while `active`, `limits`, and `allowed_providers` are re-checked at checkout creation.
+Setting `active: false` stops new quotes, new orders, checkout creation on approved orders, and x402 route payments under that policy with `409` `AGENT_AUTHORIZATION_POLICY_INACTIVE`. Existing orders keep the `required_approvals` and `approval_expires_at` values captured at order creation, while `active`, `limits`, and `allowed_providers` are re-checked at checkout creation.
 
 ## Next steps
 
-- [Quotes](/docs/agents/quotes) prices catalog items against a policy.
-- [Errors and limits](/docs/agents/errors) lists every policy refusal code.
+<Cards>
+	<Card
+		title="Quotes"
+		description="Price catalog items against a policy before creating an order."
+		href="/docs/agents/quotes"
+	/>
+	<Card
+		title="Errors and limits"
+		description="Inspect every policy refusal code and validation bound."
+		href="/docs/agents/errors"
+	/>
+</Cards>
