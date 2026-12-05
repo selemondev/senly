@@ -1,0 +1,50 @@
+---
+title: S3 Uploads
+description: Track bytes uploaded through an AWS SDK v3 S3Client with S3Strategy and bill them with a meter.
+---
+
+`S3Strategy` wraps an AWS SDK v3 `S3Client`. Every `PutObject` and `UploadPart` request that succeeds sends one event with its bytes.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion @aws-sdk/client-s3
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion @aws-sdk/client-s3
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion @aws-sdk/client-s3
+```
+
+```bash tab="bun"
+bun add @senly/ingestion @aws-sdk/client-s3
+```
+
+<include meta='twoslash title="src/reports.ts"'>
+	../../../snippets/ingestion-s3.ts
+</include>
+
+- The wrapped client is a copy; the original `s3Client` sends no events.
+- Reads, deletes and failed uploads send nothing.
+- `bucket`, `key` and `content_type` appear when the command sets them.
+
+```json title="Event"
+{
+	"external_customer_id": "user_123",
+	"event_name": "s3.upload",
+	"properties": {
+		"bucket": "reports",
+		"key": "reports/user_123.json",
+		"content_type": "application/json",
+		"bytes": 2048,
+		"device": "default",
+		"strategy": "s3"
+	}
+}
+```
+
+## Meter
+
+- **Bytes:** `event_name: "s3.upload"`, `SUM` over `bytes`.
+- **Uploads:** `COUNT` of `s3.upload` events.
