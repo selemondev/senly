@@ -11,6 +11,20 @@ import type {
 
 export const MAX_EVENT_VALUE = 2_147_483_647;
 export const ROUNDING_SLACK = 1e-6;
+/** One emission bills at most 1000 events, so a bad reading cannot flood billing or stall the process. */
+export const MAX_EMISSION_UNITS = MAX_EVENT_VALUE * 1000;
+
+export const reportTooLarge = (
+	context: StrategyContext,
+	value: number,
+	at: number,
+) =>
+	context.runtime.report(
+		new IngestionError(
+			"INVALID_READING",
+			`Reading ${value} at ${at} for ${context.eventName} on device ${context.device} would bill more than ${MAX_EMISSION_UNITS} units at once. The reading was skipped.`,
+		),
+	);
 
 export type Sample = { value: number; at: number };
 
@@ -107,6 +121,8 @@ export class AccumulatingSeries implements DueSeries {
 	readonly #inFlight = new Set<Promise<void>>();
 	readonly #unsaved: Pending[] = [];
 	#saved = true;
+	#settled = new Set<string>();
+	#forgetting: Promise<void> | undefined;
 
 	constructor(context: StrategyContext, config: SeriesConfig) {
 		this.#context = context;
@@ -129,6 +145,10 @@ export class AccumulatingSeries implements DueSeries {
 			const sample = { value, at };
 			const amount = this.#config.accumulate(this.#last, sample);
 			if (amount === null) return;
+			if (!(this.#unbilled + amount <= MAX_EMISSION_UNITS)) {
+				reportTooLarge(this.#context, value, at);
+				return;
+			}
 			this.#last = sample;
 			this.#unbilled += amount;
 			if (Date.now() - this.#lastEmitAt >= this.#config.interval) {
@@ -215,17 +235,24 @@ export class AccumulatingSeries implements DueSeries {
 		const done = this.#context.runtime
 			.send(event)
 			.then((outcome) =>
-				outcome === "unsent"
-					? undefined
-					: this.#run(async (checkpoint) => {
-							checkpoint.pending = checkpoint.pending.filter(
-								(item) => item.key !== pending.key,
-							);
-							await this.#save(checkpoint);
-						}),
+				outcome === "unsent" ? undefined : this.#forget(pending.key),
 			)
 			.finally(() => this.#inFlight.delete(done));
 		this.#inFlight.add(done);
+	}
+
+	#forget(key: string): Promise<void> {
+		this.#settled.add(key);
+		this.#forgetting ??= this.#run(async (checkpoint) => {
+			this.#forgetting = undefined;
+			const settled = this.#settled;
+			this.#settled = new Set();
+			checkpoint.pending = checkpoint.pending.filter(
+				(item) => !settled.has(item.key),
+			);
+			await this.#save(checkpoint);
+		});
+		return this.#forgetting;
 	}
 
 	async #save(checkpoint: Checkpoint): Promise<boolean> {
