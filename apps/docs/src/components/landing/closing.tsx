@@ -21,9 +21,8 @@ export function Closing() {
 						Open-source billing for mobile money
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						One command adds checkout, subscriptions and invoices to your
-						application. Your data stays in your database, and Senly takes no
-						cut of your revenue.
+						Add checkout, subscriptions, and invoices in one command. Your data
+						stays in your database, and Senly takes no cut.
 					</p>
 				</div>
 				<InstallTabs kind="run" surface="band" />

@@ -219,7 +219,7 @@ function CarouselDefault() {
 								<CardHeader>
 									<CardTitle>{plan.name}</CardTitle>
 									<CardDescription>
-										<span className="font-mono text-base font-semibold text-fd-foreground">
+										<span className="text-base font-semibold text-fd-foreground tabular-nums">
 											{plan.price}
 										</span>{" "}
 										{plan.period}
@@ -981,7 +981,7 @@ function CarouselMulti() {
 							<Card>
 								<CardHeader>
 									<CardTitle className="text-sm">{plan.name}</CardTitle>
-									<CardDescription className="font-mono">
+									<CardDescription className="tabular-nums">
 										{plan.price}
 									</CardDescription>
 								</CardHeader>

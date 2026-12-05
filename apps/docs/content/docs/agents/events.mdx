@@ -3,7 +3,13 @@ title: "Events"
 description: "Stored events and webhook payloads emitted for agent identities, policies, quotes, orders, and x402 payments."
 ---
 
-Senly writes an event record and triggers matching [webhooks](/docs/webhooks) whenever an agent commerce object changes or an x402 payment requires attention.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Agent events"
+	headline="React to agent order and x402 lifecycle webhooks"
+	summary="Senly records an event and dispatches matching webhooks whenever an agent identity, policy, quote, or order changes, or when an x402 payment needs operator attention."
+/>
 
 ## Agent commerce events
 
@@ -22,9 +28,9 @@ Senly writes an event record and triggers matching [webhooks](/docs/webhooks) wh
 
 ## When events fire
 
-- **Order creation**: Creating an order emits `agent_order.created` and `agent_quote.updated` (`status` becomes **`ACCEPTED`**).
+- **Order creation**: Creating an order emits `agent_order.created` and `agent_quote.updated` (`status` becomes `ACCEPTED`).
 - **Order approval**: Recording a human approval emits `agent_order.updated` with the new `approval` attestation in `data.approval`.
-- **Checkout and settlement**: Opening a checkout session emits `checkout_session.created`, `payment_intent.created`, and `agent_order.updated` (`status` becomes **`CHECKOUT_CREATED`**). When payment settles, Senly emits `checkout_session.completed` and `agent_order.updated` (`status` becomes **`COMPLETED`**).
+- **Checkout and settlement**: Opening a checkout session emits `checkout_session.created`, `payment_intent.created`, and `agent_order.updated` (`status` becomes `CHECKOUT_CREATED`). When payment settles, Senly emits `checkout_session.completed` and `agent_order.updated` (`status` becomes `COMPLETED`).
 - **Undelivered or dropped x402 payments**: Delivered x402 requests emit no `x402_payment.*` event. Capturing a transfer without delivery emits `x402_payment.undelivered`; losing a delivered transfer before finality emits `x402_payment.delivery_lost`.
 - **Voided x402 payments**: Voiding an expired, unsettled x402 payment emits `payment_intent.canceled` when no other attempt is live on the payment intent.
 
@@ -58,6 +64,20 @@ export async function handleAgentEvent(event: AgentEvent) {
 
 ## Next steps
 
-- [Webhooks](/docs/webhooks) verifies signatures and manages endpoint retries.
-- [Events](/docs/basics/events) explains stored event logs, retention, and live streaming.
-- [Webhook events API](/docs/api/webhook-events) lists every event type and schema.
+<Cards>
+	<Card
+		title="Webhooks"
+		description="Verify webhook signatures and manage endpoint delivery retries."
+		href="/docs/webhooks"
+	/>
+	<Card
+		title="Events"
+		description="Query stored event logs, retention windows, and live streams."
+		href="/docs/basics/events"
+	/>
+	<Card
+		title="Webhook events API"
+		description="Browse every outbound webhook event type and schema."
+		href="/docs/api/webhook-events"
+	/>
+</Cards>
