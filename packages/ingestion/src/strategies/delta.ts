@@ -2,8 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 
 import {
 	assertReading,
+	MAX_EMISSION_UNITS,
 	meterEvent,
 	ROUNDING_SLACK,
+	reportTooLarge,
 	splitValue,
 	timeOf,
 } from "../series";
@@ -54,9 +56,17 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 				let whole: number;
 				if (id === undefined) {
 					const amount = value * scale + (this.#carry.get(carryKey) ?? 0);
+					if (!(amount <= MAX_EMISSION_UNITS)) {
+						reportTooLarge(context, value, at);
+						return;
+					}
 					whole = Math.floor(amount + ROUNDING_SLACK);
 					this.#carry.set(carryKey, amount - whole);
 				} else {
+					if (!(value * scale <= MAX_EMISSION_UNITS)) {
+						reportTooLarge(context, value, at);
+						return;
+					}
 					whole = Math.floor(value * scale + ROUNDING_SLACK);
 				}
 				const key =

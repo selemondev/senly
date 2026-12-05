@@ -121,6 +121,23 @@ describe("sending", () => {
 
 		expect(fake.total("bytes")).toBe(999);
 	});
+
+	test("refuses a reading too large for one emission and keeps the carry", async () => {
+		const fake = fakeBilling();
+		const errors: IngestionError[] = [];
+		const { ingestion, pipeline } = wifi(fake, errors);
+		const hotspot = pipeline.client({
+			externalCustomerId: "cafe_9",
+			device: "ap-1",
+		});
+		await hotspot.record(0.5);
+		await hotspot.record(1e18);
+		await hotspot.record(0.5);
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(1);
+		expect(errors.map((error) => error.code)).toEqual(["INVALID_READING"]);
+	});
 });
 
 test("DeltaTimeStrategy sends the elapsed clock units", async () => {
