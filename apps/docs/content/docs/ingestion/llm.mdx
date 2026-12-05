@@ -1,16 +1,24 @@
 ---
 title: LLM Tokens
-description: Track token usage of AI SDK, OpenAI SDK, Anthropic SDK and TanStack AI model calls with LLMStrategy and bill it with a meter.
+description: Meter token usage from Vercel AI SDK, OpenAI SDK, Anthropic SDK, and TanStack AI calls with LLMStrategy.
 ---
 
-`LLMStrategy` wraps a model or an AI client. Every model call through the wrapped client sends one event with its token usage.
+import { Card, Cards } from "fumadocs-ui/components/card";
 
-| Wraps                                          | Calls that send an event                                   |
-| ---------------------------------------------- | ---------------------------------------------------------- |
-| [AI SDK](https://ai-sdk.dev) 5, 6 and 7 models | `generateText`, `streamText` and every call built on them  |
-| OpenAI SDK client                              | Chat completions and responses, streamed or not            |
-| Anthropic SDK client                           | Messages, streamed or not                                  |
-| [TanStack AI](https://tanstack.com/ai) adapter | `chat()` runs and structured output, including failed runs |
+<DocsHero
+	eyebrow="AI metering"
+	headline="Meter every LLM call across AI SDK, OpenAI, Anthropic, and TanStack AI"
+	summary="`LLMStrategy` wraps the model or SDK client your app already calls and emits a meter event with input, output, cached, and reasoning token counts after every completion or stream."
+/>
+
+## Supported clients
+
+| SDK / Client                                        | Calls metered                                                                | Streaming support                                                         |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [AI SDK](https://ai-sdk.dev) 5, 6, and 7 models     | `generateText`, `streamText`, and helpers built on them                      | Emits when the stream finishes                                            |
+| OpenAI SDK client (`openai`)                        | Chat Completions and Responses API                                           | Injects `stream_options.include_usage: true` on streamed chat completions |
+| Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                                 | Emits at `message_stop`                                                   |
+| [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` runs and structured output, including failed runs that report usage | Emits when the run finishes                                               |
 
 ## AI SDK
 
@@ -34,8 +42,8 @@ bun add @senly/ingestion ai @ai-sdk/openai
 	../../../snippets/ingestion-llm.ts
 </include>
 
-- `streamText` sends the event when the stream finishes.
-- The wrapped model keeps every other property of the original, such as `provider` and `modelId`.
+- The wrapped model preserves all properties of the original model (`provider`, `modelId`, and custom fields).
+- `streamText` emits its meter event once the stream finishes and final usage is reported.
 
 ## OpenAI SDK
 
@@ -59,9 +67,9 @@ bun add @senly/ingestion openai
 	../../../snippets/ingestion-llm-openai.ts
 </include>
 
-- The wrapped client is a copy made with `withOptions`; the original client sends no events.
-- Streamed chat completions get `stream_options.include_usage: true`, so the stream ends with a usage chunk.
-- `vendor` is `"openai"`; `model` is the model the response names.
+- `LLMStrategy` clones the client via `withOptions()`, leaving your original `openai` client untracked.
+- Streamed chat completions set `stream_options.include_usage: true` so OpenAI returns final token counts on the closing chunk.
+- `vendor` is set to `"openai"` and `model` reflects the model name returned by the API response.
 
 ## Anthropic SDK
 
@@ -85,9 +93,9 @@ bun add @senly/ingestion @anthropic-ai/sdk
 	../../../snippets/ingestion-llm-anthropic.ts
 </include>
 
-- The wrapped client is a copy made with `withOptions`; the original client sends no events.
-- `input_tokens` counts uncached, cache-read and cache-write input tokens; `cached_input_tokens` counts cache reads.
-- A streamed message sends its event at `message_stop`.
+- `LLMStrategy` clones the client via `withOptions()`, leaving your original `anthropic` client untracked.
+- `input_tokens` includes uncached input tokens, cache-read tokens, and cache-creation tokens; `cached_input_tokens` reports cache-read tokens separately so you can discount cached reads if desired.
+- Streamed messages emit their meter event on `message_stop`.
 
 ## TanStack AI
 
@@ -111,12 +119,14 @@ bun add @senly/ingestion @tanstack/ai @tanstack/ai-openai
 	../../../snippets/ingestion-llm-tanstack.ts
 </include>
 
-- Each run sends its event when it finishes or fails with usage.
-- `vendor` is the adapter's provider, or its name.
+- Each run emits its event when it completes or fails with reported token usage.
+- `vendor` is read from the adapter's provider (falling back to the adapter name).
 
-## Event
+## Event payload
 
-```json title="Event"
+Every model call emits one meter event with normalized token fields:
+
+```json title="Emitted LLM event"
 {
 	"external_customer_id": "user_123",
 	"event_name": "ai.usage",
@@ -134,8 +144,23 @@ bun add @senly/ingestion @tanstack/ai @tanstack/ai-openai
 }
 ```
 
-## Meter
+## Recommended meter setups
 
-- **Tokens:** `event_name: "ai.usage"`, `SUM` over `total_tokens`.
-- **Input and output prices:** two meters, `SUM` over `input_tokens` and `SUM` over `output_tokens`, each with its own metered price.
-- **One model:** a meter `filter` of `{ "model": "gpt-4.1-nano" }`.
+- **Single blended token rate:** Create one meter with `event_name: "ai.usage"`, `aggregation: "SUM"`, and `aggregation_property: "total_tokens"`.
+- **Separate input and output pricing:** Create two meters on `event_name: "ai.usage"` (one summing `input_tokens` and one summing `output_tokens`) and attach separate metered prices to the subscription.
+- **Per-model pricing:** Add a meter `filter` such as `{ "model": "gpt-4.1-nano" }` or `{ "vendor": "anthropic" }` so expensive models bill at a higher rate than fast models.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Usage-Based Billing"
+		description="Attach metered prices, tiered rates, and prepaid credit packs to your token meters."
+		href="/docs/metering"
+	/>
+	<Card
+		title="OpenTelemetry"
+		description="Meter full multi-step agent runs alongside individual LLM calls."
+		href="/docs/ingestion/opentelemetry"
+	/>
+</Cards>
