@@ -7,17 +7,17 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 **Ingestion** turns measured work into [meter events](/docs/metering). `@senly/ingestion` wraps a client the application already uses, or listens to devices, and sends a meter event each time that client does billable work. Events go out in batches of up to 100 through `billing.meterEvents.batch`, each with an idempotency key.
 
-| Strategy                                                       | Measures                                      | Sends                          |
-| -------------------------------------------------------------- | --------------------------------------------- | ------------------------------ |
-| [`LLMStrategy`](/docs/ingestion/llm)                           | An AI SDK language model                      | Input, output and total tokens |
-| [`S3Strategy`](/docs/ingestion/s3)                             | An AWS SDK v3 `S3Client`                      | Bytes uploaded                 |
-| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)          | OpenTelemetry spans                           | One event per span             |
-| [`CounterStrategy`](/docs/ingestion/hardware#counter)          | A register that counts up: kWh, liters, bytes | Growth since the last event    |
-| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)              | A live rate: watts, bits per second           | The rate integrated over time  |
-| [`DeltaStrategy`](/docs/ingestion/hardware#delta)              | A finished reading: one Wi-Fi session         | One event per reading          |
-| [`subscribe`](/docs/ingestion/mqtt)                            | MQTT topics                                   | Readings for the three above   |
-| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers)      | A clock function                              | Elapsed time                   |
-| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams) | A Node.js stream                              | Bytes read                     |
+| Strategy                                                       | Measures                                                            | Sends                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------ |
+| [`LLMStrategy`](/docs/ingestion/llm)                           | An AI SDK model, OpenAI or Anthropic client, or TanStack AI adapter | Input, output and total tokens |
+| [`S3Strategy`](/docs/ingestion/s3)                             | An AWS SDK v3 `S3Client`                                            | Bytes uploaded                 |
+| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)          | OpenTelemetry spans                                                 | One event per span             |
+| [`CounterStrategy`](/docs/ingestion/hardware#counter)          | A register that counts up: kWh, liters, bytes                       | Growth since the last event    |
+| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)              | A live rate: watts, bits per second                                 | The rate integrated over time  |
+| [`DeltaStrategy`](/docs/ingestion/hardware#delta)              | A finished reading: one Wi-Fi session                               | One event per reading          |
+| [`subscribe`](/docs/ingestion/mqtt)                            | MQTT topics                                                         | Readings for the three above   |
+| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers)      | A clock function                                                    | Elapsed time                   |
+| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams) | A Node.js stream                                                    | Bytes read                     |
 
 ## Install
 
@@ -80,7 +80,7 @@ Every strategy follows the same four steps:
 <Cards>
 	<Card
 		title="LLM Tokens"
-		description="Token usage of every AI SDK model call."
+		description="Token usage of AI SDK, OpenAI, Anthropic and TanStack AI calls."
 		href="/docs/ingestion/llm"
 	/>
 	<Card
