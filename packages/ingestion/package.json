@@ -1,11 +1,14 @@
 {
   "name": "@senly/ingestion",
   "version": "0.0.0",
-  "description": "Ingestion strategies that turn elapsed time, streamed bytes and hardware readings (energy meters, Wi-Fi counters, MQTT topics) into Senly meter events.",
+  "description": "Ingestion strategies that turn LLM tokens, S3 uploads, OpenTelemetry spans, elapsed time, streamed bytes and hardware readings (energy meters, Wi-Fi counters, MQTT topics) into Senly meter events.",
   "keywords": [
     "iot",
+    "llm",
     "metering",
     "mqtt",
+    "opentelemetry",
+    "s3",
     "senly",
     "typescript",
     "usage-based-billing"
@@ -50,6 +53,33 @@
       "import": "./dist/mqtt.js",
       "default": "./dist/mqtt.js"
     },
+    "./s3": {
+      "dev-source": {
+        "types": "./src/strategies/s3.ts",
+        "default": "./dist/strategies/s3.js"
+      },
+      "types": "./dist/strategies/s3.d.ts",
+      "import": "./dist/strategies/s3.js",
+      "default": "./dist/strategies/s3.js"
+    },
+    "./llm": {
+      "dev-source": {
+        "types": "./src/strategies/llm.ts",
+        "default": "./dist/strategies/llm.js"
+      },
+      "types": "./dist/strategies/llm.d.ts",
+      "import": "./dist/strategies/llm.js",
+      "default": "./dist/strategies/llm.js"
+    },
+    "./opentelemetry": {
+      "dev-source": {
+        "types": "./src/opentelemetry.ts",
+        "default": "./dist/opentelemetry.js"
+      },
+      "types": "./dist/opentelemetry.d.ts",
+      "import": "./dist/opentelemetry.js",
+      "default": "./dist/opentelemetry.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -58,7 +88,7 @@
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
-    "build:js": "bun build ./src/index.ts ./src/mqtt.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
+    "build:js": "bun build ./src/index.ts ./src/mqtt.ts ./src/strategies/s3.ts ./src/strategies/llm.ts ./src/opentelemetry.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
@@ -70,10 +100,22 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1162.0",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-trace-base": "^2.12.0",
     "@types/bun": "^1.4.4",
     "aedes": "^1.2.0",
+    "ai": "^7.0.163",
     "mqtt": "^5.17.0",
     "typescript": "7.0.2"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-s3": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24"
