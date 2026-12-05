@@ -106,6 +106,7 @@ export class AccumulatingSeries implements DueSeries {
 	#lastEmitAt = Date.now();
 	readonly #inFlight = new Set<Promise<void>>();
 	readonly #unsaved: Pending[] = [];
+	#saved = true;
 
 	constructor(context: StrategyContext, config: SeriesConfig) {
 		this.#context = context;
@@ -196,7 +197,7 @@ export class AccumulatingSeries implements DueSeries {
 			checkpoint.carry = this.#unbilled;
 			checkpoint.pending.push(...created);
 			this.#unsaved.push(...created);
-		} else if (this.#unsaved.length === 0) {
+		} else if (this.#saved && this.#unsaved.length === 0) {
 			return;
 		}
 		if (!(await this.#save(checkpoint))) return;
@@ -233,8 +234,10 @@ export class AccumulatingSeries implements DueSeries {
 				this.#key,
 				JSON.stringify(checkpoint),
 			);
+			this.#saved = true;
 			return true;
 		} catch (error) {
+			this.#saved = false;
 			this.#context.runtime.report(
 				new IngestionError(
 					"STORE_FAILED",
