@@ -62,3 +62,20 @@ test("bills an emission of 1000 events without stalling", async () => {
 
 	expect(fake.events()).toHaveLength(1000);
 });
+
+test.each([
+	["scale 0", { scale: 0 }],
+	["scale NaN", { scale: Number.NaN }],
+	["interval -1", { interval: -1 }],
+	["maxGap 0", { maxGap: 0 }],
+	["per day", { per: "day" }],
+	["per toString", { per: "toString" }],
+])("refuses %s when the strategy is made", (_name, options) => {
+	// SAFETY: these per names are invalid on purpose, as an untyped caller would send them.
+	const invalid = options as Partial<
+		ConstructorParameters<typeof GaugeStrategy>[0]
+	>;
+	expect(() => new GaugeStrategy({ property: "wh", ...invalid })).toThrow(
+		RangeError,
+	);
+});

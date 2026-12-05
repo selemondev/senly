@@ -25,7 +25,34 @@ export class GaugeStrategy implements IngestionStrategy<ReadingClient> {
 	readonly name = "gauge";
 	readonly #options: GaugeStrategyOptions;
 
+	/** Throws a `RangeError` if `scale` or `maxGap` is not a finite number above 0, `interval` is not a finite number of 0 or more, or `per` is not "second", "minute", or "hour". */
 	constructor(options: GaugeStrategyOptions) {
+		const {
+			scale = 1,
+			interval = 60_000,
+			maxGap = 300_000,
+			per = "hour",
+		} = options;
+		if (!(Number.isFinite(scale) && scale > 0)) {
+			throw new RangeError(
+				`GaugeStrategy scale must be a finite number above 0. The value is ${scale}.`,
+			);
+		}
+		if (!(Number.isFinite(interval) && interval >= 0)) {
+			throw new RangeError(
+				`GaugeStrategy interval must be a finite number of 0 or more. The value is ${interval}.`,
+			);
+		}
+		if (!(Number.isFinite(maxGap) && maxGap > 0)) {
+			throw new RangeError(
+				`GaugeStrategy maxGap must be a finite number above 0. The value is ${maxGap}.`,
+			);
+		}
+		if (!Object.hasOwn(PER_MS, per)) {
+			throw new RangeError(
+				`GaugeStrategy per must be "second", "minute", or "hour". The value is ${String(per)}.`,
+			);
+		}
 		this.#options = options;
 	}
 
