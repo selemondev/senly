@@ -106,6 +106,21 @@ describe("sending", () => {
 
 		expect(fake.total("bytes")).toBe(512);
 	});
+
+	test("pays back a rounded-up unit instead of billing it again", async () => {
+		const fake = fakeBilling();
+		const { ingestion, pipeline } = wifi(fake);
+		const hotspot = pipeline.client({
+			externalCustomerId: "cafe_9",
+			device: "ap-1",
+		});
+		for (let index = 0; index < 1000; index += 1) {
+			await hotspot.record(0.9999991);
+		}
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(999);
+	});
 });
 
 test("DeltaTimeStrategy sends the elapsed clock units", async () => {

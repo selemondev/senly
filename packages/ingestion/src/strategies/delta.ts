@@ -55,7 +55,7 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 				if (id === undefined) {
 					const amount = value * scale + (this.#carry.get(carryKey) ?? 0);
 					whole = Math.floor(amount + ROUNDING_SLACK);
-					this.#carry.set(carryKey, Math.max(0, amount - whole));
+					this.#carry.set(carryKey, amount - whole);
 				} else {
 					whole = Math.floor(value * scale + ROUNDING_SLACK);
 				}

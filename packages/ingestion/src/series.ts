@@ -34,6 +34,8 @@ export interface SeriesConfig {
 	property: string;
 	interval: number;
 	accumulate: Accumulate;
+	/** A valid reading is below this value, for example the register size of a counter. */
+	below?: number;
 }
 
 export const timeOf = (options: RecordOptions | undefined) => {
@@ -48,10 +50,12 @@ export const assertReading = (
 	context: StrategyContext,
 	value: number,
 	at: number,
+	below = Number.POSITIVE_INFINITY,
 ) => {
 	if (
 		Number.isFinite(value) &&
 		value >= 0 &&
+		value < below &&
 		Number.isFinite(at) &&
 		at <= Date.now() + MAX_CLOCK_AHEAD_MS
 	) {
@@ -60,7 +64,7 @@ export const assertReading = (
 	context.runtime.report(
 		new IngestionError(
 			"INVALID_READING",
-			`Reading ${value} at ${at} for ${context.eventName} on device ${context.device} is not a finite, non-negative number taken no later than 5 minutes from now`,
+			`Reading ${value} at ${at} for ${context.eventName} on device ${context.device} is not a finite, non-negative number${below === Number.POSITIVE_INFINITY ? "" : ` below ${below}`} taken no later than 5 minutes from now`,
 		),
 	);
 	return false;
@@ -102,6 +106,7 @@ export class AccumulatingSeries implements DueSeries {
 	#lastEmitAt = Date.now();
 	readonly #inFlight = new Set<Promise<void>>();
 	readonly #unsaved: Pending[] = [];
+	#saved = true;
 
 	constructor(context: StrategyContext, config: SeriesConfig) {
 		this.#context = context;
@@ -116,7 +121,9 @@ export class AccumulatingSeries implements DueSeries {
 
 	record(value: number, options?: RecordOptions): Promise<void> {
 		const at = timeOf(options);
-		if (!assertReading(this.#context, value, at)) return Promise.resolve();
+		if (!assertReading(this.#context, value, at, this.#config.below)) {
+			return Promise.resolve();
+		}
 		return this.#run(async (checkpoint) => {
 			if (this.#last && at < this.#last.at) return;
 			const sample = { value, at };
@@ -185,12 +192,12 @@ export class AccumulatingSeries implements DueSeries {
 					at: last.at,
 				};
 			});
-			this.#unbilled = Math.max(0, this.#unbilled - whole);
+			this.#unbilled -= whole;
 			checkpoint.last = last;
 			checkpoint.carry = this.#unbilled;
 			checkpoint.pending.push(...created);
 			this.#unsaved.push(...created);
-		} else if (this.#unsaved.length === 0) {
+		} else if (this.#saved && this.#unsaved.length === 0) {
 			return;
 		}
 		if (!(await this.#save(checkpoint))) return;
@@ -227,8 +234,10 @@ export class AccumulatingSeries implements DueSeries {
 				this.#key,
 				JSON.stringify(checkpoint),
 			);
+			this.#saved = true;
 			return true;
 		} catch (error) {
+			this.#saved = false;
 			this.#context.runtime.report(
 				new IngestionError(
 					"STORE_FAILED",
