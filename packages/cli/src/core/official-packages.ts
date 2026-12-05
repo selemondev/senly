@@ -4,6 +4,7 @@ export const OFFICIAL_PACKAGES = [
 	"@senly/core",
 	"@senly/email",
 	"@senly/errors",
+	"@senly/ingestion",
 	"@senly/logger",
 	"@senly/machines",
 	"@senly/react",

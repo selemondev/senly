@@ -1,0 +1,179 @@
+import { type AddressInfo, createServer, type Server } from "node:net";
+
+import { Aedes } from "aedes";
+import mqtt, { type MqttClient } from "mqtt";
+import { afterAll, beforeAll, expect, test } from "vitest";
+
+import {
+	CounterStrategy,
+	DeltaStrategy,
+	Ingestion,
+	type IngestionError,
+} from "../src/index";
+import { subscribe } from "../src/mqtt";
+import { fakeBilling } from "./fake-billing";
+
+let broker: Aedes;
+let server: Server;
+let url: string;
+
+beforeAll(async () => {
+	broker = await Aedes.createBroker();
+	server = createServer(broker.handle);
+	const listening = Promise.withResolvers<void>();
+	server.listen(0, () => listening.resolve());
+	await listening.promise;
+	// SAFETY: a TCP server listening on a port reports an AddressInfo.
+	const { port } = server.address() as AddressInfo;
+	url = `mqtt://127.0.0.1:${port}`;
+});
+
+afterAll(async () => {
+	const serverClosed = Promise.withResolvers<void>();
+	server.close(() => serverClosed.resolve());
+	await serverClosed.promise;
+	const brokerClosed = Promise.withResolvers<void>();
+	broker.close(() => brokerClosed.resolve());
+	await brokerClosed.promise;
+});
+
+const connect = () => mqtt.connectAsync(url, { reconnectPeriod: 0 });
+
+const waitFor = async (done: () => boolean) => {
+	for (let attempt = 0; attempt < 200 && !done(); attempt += 1) {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+};
+
+const publish = async (device: MqttClient, topic: string, payload: string) => {
+	await device.publishAsync(topic, payload, { qos: 1 });
+};
+
+test("bills energy register readings from MQTT topics per customer and device", async () => {
+	const fake = fakeBilling();
+	const errors: IngestionError[] = [];
+	const ingestion = Ingestion({
+		billing: fake.billing,
+		onError: (error) => errors.push(error),
+	});
+	const energy = ingestion
+		.strategy(new CounterStrategy({ property: "wh", scale: 1000, interval: 0 }))
+		.ingest("solar.energy");
+	const bridge = mqtt.connect(url, { reconnectPeriod: 0 });
+	const subscription = await subscribe(bridge, {
+		topic: "sites/{customer}/meters/{device}/energy",
+		pipeline: energy,
+		value: "kwh",
+		at: "ts",
+	});
+	const meter = await connect();
+	const T0 = Date.UTC(2026, 11, 1);
+	await publish(
+		meter,
+		"sites/site_42/meters/inv-7/energy",
+		JSON.stringify({ kwh: 10.5, ts: T0 }),
+	);
+	await publish(
+		meter,
+		"sites/site_42/meters/inv-7/energy",
+		JSON.stringify({ kwh: 10.75, ts: T0 + 60_000 }),
+	);
+	await publish(
+		meter,
+		"sites/site_7/meters/inv-1/energy",
+		JSON.stringify({ kwh: 3, ts: T0 }),
+	);
+	await publish(
+		meter,
+		"sites/site_7/meters/inv-1/energy",
+		JSON.stringify({ kwh: 3.002, ts: T0 + 60_000 }),
+	);
+	await publish(meter, "sites/site_7/meters/inv-1/energy", "not json");
+	await publish(meter, "sites/site_7/status", "1");
+
+	await waitFor(() => errors.length > 0);
+	await subscription.close();
+	await ingestion.close();
+	await Promise.all([bridge.endAsync(), meter.endAsync()]);
+
+	expect(
+		fake
+			.events()
+			.map((event) => [
+				event.external_customer_id,
+				event.properties.device,
+				event.properties.wh,
+			]),
+	).toEqual([
+		["site_42", "inv-7", 250],
+		["site_7", "inv-1", 2],
+	]);
+	expect(errors.map((error) => error.code)).toEqual(["INVALID_MESSAGE"]);
+});
+
+test("a Wi-Fi session record redelivered by the broker is billed once", async () => {
+	const fake = fakeBilling();
+	const ingestion = Ingestion({ billing: fake.billing });
+	const sessions = ingestion
+		.strategy(new DeltaStrategy({ property: "bytes" }))
+		.ingest("wifi.bytes");
+	const bridge = await connect();
+	const subscription = await subscribe(bridge, {
+		topic: "hotspots/+/sessions/#",
+		pipeline: sessions,
+		customer: "user",
+		value: "bytes",
+	});
+	const router = await connect();
+	const record = JSON.stringify({
+		user: "guest_3",
+		bytes: 52_428_800,
+		session: "s-1",
+	});
+	await publish(router, "hotspots/cafe-9/sessions/ap-2", record);
+	await publish(router, "hotspots/cafe-9/sessions/ap-2", record);
+
+	await waitFor(() => fake.calls.length > 0 || false);
+	await subscription.close();
+	await ingestion.close();
+	await Promise.all([bridge.endAsync(), router.endAsync()]);
+
+	expect(fake.events()).toHaveLength(1);
+	expect(fake.events()[0]).toMatchObject({
+		external_customer_id: "guest_3",
+		properties: { bytes: 52_428_800, device: "hotspots/cafe-9/sessions/ap-2" },
+	});
+});
+
+test("a $share filter subscribes with its group and matches the topics the broker delivers", async () => {
+	const fake = fakeBilling();
+	const ingestion = Ingestion({ billing: fake.billing });
+	let deliver: ((topic: string, payload: Uint8Array) => void) | undefined;
+	const subscribed: string[] = [];
+	const client = {
+		subscribeAsync: async (topic: string) => subscribed.push(topic),
+		unsubscribeAsync: async () => undefined,
+		on: (
+			_event: "message",
+			listener: (topic: string, payload: Uint8Array) => void,
+		) => {
+			deliver = listener;
+		},
+		removeListener: () => undefined,
+	};
+	const subscription = await subscribe(client, {
+		topic: "$share/billing/hotspots/{device}/pulses",
+		pipeline: ingestion
+			.strategy(new DeltaStrategy({ property: "liters" }))
+			.ingest("water.liters"),
+		customer: () => "farm_3",
+		id: () => undefined,
+	});
+	deliver?.("hotspots/pump-1/pulses", new TextEncoder().encode("1"));
+	deliver?.("hotspots/pump-1/pulses", new TextEncoder().encode("1"));
+	await subscription.close();
+	await ingestion.close();
+
+	expect(subscribed).toEqual(["$share/billing/hotspots/+/pulses"]);
+	expect(fake.total("liters")).toBe(2);
+});
