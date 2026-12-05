@@ -24,7 +24,24 @@ export class CounterStrategy implements IngestionStrategy<ReadingClient> {
 	readonly name = "counter";
 	readonly #options: CounterStrategyOptions;
 
+	/** Throws a `RangeError` if `scale` is not a finite number above 0, `interval` is not a finite number of 0 or more, or `wrap` is set and is not a finite number above 0. */
 	constructor(options: CounterStrategyOptions) {
+		const { scale = 1, interval = 60_000, wrap } = options;
+		if (!(Number.isFinite(scale) && scale > 0)) {
+			throw new RangeError(
+				`CounterStrategy scale must be a finite number above 0. The value is ${scale}.`,
+			);
+		}
+		if (!(Number.isFinite(interval) && interval >= 0)) {
+			throw new RangeError(
+				`CounterStrategy interval must be a finite number of 0 or more. The value is ${interval}.`,
+			);
+		}
+		if (wrap !== undefined && !(Number.isFinite(wrap) && wrap > 0)) {
+			throw new RangeError(
+				`CounterStrategy wrap must be a finite number above 0. The value is ${wrap}.`,
+			);
+		}
 		this.#options = options;
 	}
 
