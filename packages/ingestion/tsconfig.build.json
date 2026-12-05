@@ -1,6 +1,12 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/index.ts", "src/mqtt.ts"],
+  "include": [
+    "src/index.ts",
+    "src/mqtt.ts",
+    "src/strategies/s3.ts",
+    "src/strategies/llm.ts",
+    "src/opentelemetry.ts"
+  ],
   "compilerOptions": {
     "composite": false,
     "incremental": true,

@@ -10,7 +10,7 @@ import {
 	Ingestion,
 	type IngestionError,
 } from "../src/index";
-import { subscribe } from "../src/mqtt";
+import { type MqttClientLike, subscribe } from "../src/mqtt";
 import { fakeBilling } from "./fake-billing";
 
 let broker: Aedes;
@@ -150,16 +150,17 @@ test("a $share filter subscribes with its group and matches the topics the broke
 	const ingestion = Ingestion({ billing: fake.billing });
 	let deliver: ((topic: string, payload: Uint8Array) => void) | undefined;
 	const subscribed: string[] = [];
-	const client = {
-		subscribeAsync: async (topic: string) => subscribed.push(topic),
-		unsubscribeAsync: async () => undefined,
-		on: (
-			_event: "message",
-			listener: (topic: string, payload: Uint8Array) => void,
-		) => {
-			deliver = listener;
+	const client: MqttClientLike = {
+		subscribeAsync: async (topic) => {
+			subscribed.push(topic);
+			return undefined;
 		},
-		removeListener: () => undefined,
+		unsubscribeAsync: async () => undefined,
+		on: (_event, listener) => {
+			deliver = listener;
+			return client;
+		},
+		removeListener: () => client,
 	};
 	const subscription = await subscribe(client, {
 		topic: "$share/billing/hotspots/{device}/pulses",

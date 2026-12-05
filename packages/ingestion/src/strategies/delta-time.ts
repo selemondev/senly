@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { meterEvent, splitValue } from "../series";
-import type { IngestionStrategy, StrategyContext } from "../types";
+import type { IngestionStrategy, JsonValue, StrategyContext } from "../types";
 import { idempotencyKey } from "./delta";
 
 export type StopTimer = () => number;
@@ -12,6 +12,7 @@ export const sendSplit = (
 	strategy: string,
 	property: string,
 	total: number,
+	extra: Record<string, JsonValue> = {},
 ) => {
 	const key = randomUUID();
 	const at = Date.now();
@@ -20,7 +21,7 @@ export const sendSplit = (
 			meterEvent(
 				context,
 				strategy,
-				{ [property]: part },
+				{ ...extra, [property]: part },
 				index === 0 ? key : idempotencyKey([key, String(index)]),
 				at,
 			),
