@@ -1,0 +1,160 @@
+---
+title: Ingestion
+description: Turn LLM tokens, S3 uploads, OpenTelemetry spans, streams, timers, and hardware readings from solar, water, and Wi-Fi devices into Senly meter events.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Ingestion"
+	headline="Turn software activity and hardware telemetry into billable meter events"
+	summary="`@senly/ingestion` wraps the AI, storage, and tracing clients your app already calls, or subscribes to physical meters and MQTT brokers, and batches idempotent events into Senly."
+/>
+
+## Why use `@senly/ingestion`
+
+Direct `billing.meterEvents.create()` calls work for simple endpoints, but high-volume and hardware sources need batching, retries, error isolation, and checkpointed counter state across restarts.
+
+`@senly/ingestion` runs every strategy through one outbox, retry loop, and error handler:
+
+<FeatureGrid>
+	<FeatureTile
+		title="Software and hardware in one pipeline"
+		description="Meter AI tokens, S3 uploads, OpenTelemetry spans, Node.js streams, timers, and physical solar, water, or Wi-Fi devices with the same `Ingestion` instance."
+	/>
+	<FeatureTile
+		title="Batching and failure isolation"
+		description="Events flush in batches of up to 100 through `billing.meterEvents.batch`. Transient errors retry with backoff; one rejected event never blocks the rest of its batch."
+	/>
+	<FeatureTile
+		title="Restart-safe hardware checkpoints"
+		description="Counter and gauge strategies persist each device's last reading, fractional remainder, and unsent events to a shared store (such as Redis) before sending."
+	/>
+	<FeatureTile
+		title="Non-blocking by default"
+		description="Sending never throws into your request path or MQTT handler. Every delivery failure, rejected event, or malformed reading goes to `onError` as an `IngestionError`."
+	/>
+</FeatureGrid>
+
+## Built-in strategies
+
+| Strategy                                                               | Subpath                          | Measures                                                             | Emits                                                                                      |
+| ---------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [`LLMStrategy`](/docs/ingestion/llm)                                   | `@senly/ingestion/llm`           | AI SDK models, OpenAI or Anthropic SDK clients, TanStack AI adapters | `input_tokens`, `output_tokens`, `total_tokens`, `cached_input_tokens`, `reasoning_tokens` |
+| [`S3Strategy`](/docs/ingestion/s3)                                     | `@senly/ingestion/s3`            | AWS SDK v3 `S3Client` uploads (`PutObject`, `UploadPart`)            | `bytes` plus `bucket`, `key`, `content_type`                                               |
+| [`SenlyTraceExporter`](/docs/ingestion/opentelemetry)                  | `@senly/ingestion/opentelemetry` | OpenTelemetry `ReadableSpan` exports                                 | One event per span with attributes and `duration_ms`                                       |
+| [`CounterStrategy`](/docs/ingestion/hardware#counter)                  | `@senly/ingestion`               | Cumulative registers (kWh, liters, bytes)                            | Growth since the last event                                                                |
+| [`GaugeStrategy`](/docs/ingestion/hardware#gauge)                      | `@senly/ingestion`               | Live rates (watts, bits per second)                                  | Rate integrated over time                                                                  |
+| [`DeltaStrategy`](/docs/ingestion/hardware#delta)                      | `@senly/ingestion`               | Finished readings (closed Wi-Fi sessions, dispensed volumes)         | One event per reading                                                                      |
+| [`subscribe`](/docs/ingestion/mqtt)                                    | `@senly/ingestion/mqtt`          | MQTT broker topics with named wildcards                              | Readings fed into `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`                   |
+| [`DeltaTimeStrategy`](/docs/ingestion/streams-and-timers#elapsed-time) | `@senly/ingestion`               | Any clock function (`Date.now`, `performance.now`)                   | `delta_time`                                                                               |
+| [`StreamStrategy`](/docs/ingestion/streams-and-timers#streams)         | `@senly/ingestion`               | Node.js `Readable` streams                                           | `bytes` read when the stream ends                                                          |
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion
+```
+
+```bash tab="bun"
+bun add @senly/ingestion
+```
+
+`@senly/ingestion` requires Node.js 24 or later. Strategy-specific packages (`ai`, `openai`, `@anthropic-ai/sdk`, `@tanstack/ai`, `@aws-sdk/client-s3`, `mqtt`, `@opentelemetry/api`) are only installed when you use those subpaths.
+
+## How a pipeline works
+
+Every strategy follows the same four steps:
+
+1. **`Ingestion({ billing })`** creates the shared outbox, flush timer, and optional checkpoint store.
+2. **`.strategy(strategy)`** selects how usage is measured.
+3. **`.ingest("event_name")`** binds the pipeline to a Senly [meter](/docs/metering) `event_name`.
+4. **`.client({ externalCustomerId, device })`** returns a tracked client scoped to one customer (and one hardware `device` when metering physical equipment).
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm.ts
+</include>
+
+- Every generated event includes the strategy's own properties plus `device` (default `"default"`) and `strategy` (such as `"llm"` or `"counter"`), which you can match in a meter's `filter`.
+- For events that no strategy generates, call `ingestion.send(event)` to push a raw meter event through the same batching and retry outbox.
+
+## Configuration options
+
+| Option          | Type                              | Default         | Description                                                                                                                 |
+| --------------- | --------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `billing`       | `MeterEventSink`                  | required        | Your `createSenly()` instance, or any object implementing `meterEvents.batch({ events })`.                                  |
+| `store`         | `IngestionStore`                  | `memoryStore()` | Key-value store (`get`, `set`) for counter and gauge checkpoints. Pass Redis in production so checkpoints survive restarts. |
+| `flushInterval` | `number`                          | `1000`          | Milliseconds between outbox batch sends and due-reading checks.                                                             |
+| `onError`       | `(error: IngestionError) => void` | `console.error` | Callback invoked for every delivery, validation, or store error.                                                            |
+
+## Delivery, retries, and restarts
+
+- **Batching:** The outbox sends up to **100 events** per `billing.meterEvents.batch()` call. Reaching 100 queued events triggers an immediate flush without waiting for `flushInterval`.
+- **Retries and isolation:** Network failures and HTTP `408`, `425`, `429`, and `5xx` responses retry with exponential backoff from 1 second up to 60 seconds. Non-retryable `4xx` rejections isolate and drop only the failing event (`EVENT_REJECTED`) so the remaining events in the batch still record.
+- **Checkpoints for hardware:** With a shared `store` (such as Redis), `CounterStrategy` and `GaugeStrategy` save each device's last reading, carry remainder, and pending events _before_ sending. After a restart, the first reading bills the gap since the checkpoint and resends any unacknowledged events under their original idempotency keys.
+- **In-memory strategies:** Events from software strategies (`LLMStrategy`, `S3Strategy`, `SenlyTraceExporter`, `DeltaTimeStrategy`, `StreamStrategy`) and `DeltaStrategy` live in process memory until flushed. If the process crashes or `close()` runs while Senly is unreachable, unsent events are reported via `SEND_FAILED`.
+- **Graceful shutdown:** Call `await ingestion.close()` on `SIGTERM` to emit gathered readings, flush the outbox once, and stop the background timer. Call `await ingestion.flush()` anytime to force an immediate send without stopping the pipeline or waiting for retry backoff.
+
+## Error handling
+
+Every error passed to `onError` is an `IngestionError` with a `code`, a message, an optional `cause`, and `events` (the meter events affected, if any):
+
+| Code                | When it fires                                                                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `SEND_FAILED`       | Senly could not be reached or returned a retryable error. Events stay queued for retry; on `close()`, hardware events remain in `store`. |
+| `EVENT_REJECTED`    | Senly rejected an event (for example, `TIMESTAMP_TOO_OLD` or `USAGE_LIMIT_REACHED`). Only that event is dropped.                         |
+| `COUNTER_DECREASED` | A `CounterStrategy` reading was lower than the previous reading and `onDecrease` is `"skip"`.                                            |
+| `INVALID_READING`   | A hardware reading was negative, non-finite, or dated more than 5 minutes in the future.                                                 |
+| `INVALID_MESSAGE`   | An MQTT message had no resolvable customer or numeric value, or a field reader threw.                                                    |
+| `STORE_FAILED`      | Loading or saving a checkpoint in `store` failed.                                                                                        |
+
+<Callout type="info" title="Enforcing hard usage caps">
+	When a customer hits a [hard usage cap](/docs/usage-limits), Senly rejects new
+	events with `USAGE_LIMIT_REACHED`. Inspect `error.code === "EVENT_REJECTED"`
+	and `error.events` inside `onError` to pause model calls, reject uploads, or
+	send a cutoff command to the customer's device.
+</Callout>
+
+## Strategies
+
+<Cards>
+	<Card
+		title="LLM Tokens"
+		description="Meter AI SDK, OpenAI, Anthropic, and TanStack AI token usage."
+		href="/docs/ingestion/llm"
+	/>
+	<Card
+		title="S3 Uploads"
+		description="Track bytes uploaded through an AWS SDK v3 S3Client."
+		href="/docs/ingestion/s3"
+	/>
+	<Card
+		title="OpenTelemetry"
+		description="Export traced spans as idempotent meter events."
+		href="/docs/ingestion/opentelemetry"
+	/>
+	<Card
+		title="Hardware Meters"
+		description="Bill solar inverters, water meters, and Wi-Fi routers with counters, gauges, and deltas."
+		href="/docs/ingestion/hardware"
+	/>
+	<Card
+		title="MQTT Devices"
+		description="Subscribe to MQTT broker topics and feed telemetry into hardware strategies."
+		href="/docs/ingestion/mqtt"
+	/>
+	<Card
+		title="Streams and Timers"
+		description="Bill elapsed time with clocks and bytes read through Node.js streams."
+		href="/docs/ingestion/streams-and-timers"
+	/>
+</Cards>

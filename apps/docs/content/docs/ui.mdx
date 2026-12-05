@@ -3,23 +3,18 @@ title: UI components
 description: Set up and embed Senly billing screens in React, Vue, and Svelte.
 ---
 
+import { Card, Cards } from "fumadocs-ui/components/card";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
 <DocsHero
-	eyebrow="UI components"
-	headline="Drop-in billing screens for React, Vue, and Svelte"
-	summary="Checkout, pricing tables, customer portals, invoices, and usage charts with identical markup and styling across all three frameworks, wired straight to your own routes."
-	pills={[
-		"@senly/react",
-		"@senly/vue",
-		"@senly/svelte",
-		"Parity tested",
-	]}
+	eyebrow="Billing UI"
+	headline="Billing screens for React, Vue, and Svelte"
+	summary="Checkout, pricing tables, customer portals, invoices, and usage charts with shared markup and CSS across all three frameworks, wired to your own routes."
 	ctaHref="/ui"
 	ctaLabel="Open live UI demos"
 />
 
-Each component renders the billing data you pass to it and reports user actions through callbacks or events, keeping routing and authentication inside your app. Every framework outputs identical markup and CSS, verified by cross-framework parity tests.
+Each component renders the billing data you pass in and reports user actions through callbacks or events, keeping routing and authentication inside your app. React, Vue, and Svelte render the same DOM structure and CSS, checked by cross-framework parity tests.
 
 <Steps>
 <Step>
@@ -98,7 +93,7 @@ React requires `18.2.0` or later, Vue requires `3.5.0` or later, and Svelte requ
 
 ### Import the styles
 
-Import the stylesheet once at your app root. It includes the Senly UI design tokens used by every billing component, and the examples below assume this import is in place.
+Import the stylesheet once at your app root. It loads the Senly UI design tokens and base styles used by every billing component.
 
 ```ts tab="react" tab-group="senly-fw" title="src/main.tsx"
 import "@senly/react/styles.css";
@@ -117,9 +112,9 @@ import "@senly/svelte/styles.css";
 
 ## Server rendering
 
-React billing components import CSS files directly, so plain Node cannot execute them. Server rendering requires a bundler or runtime that handles CSS imports, such as Bun or Vite.
+Billing components import CSS files from JavaScript modules, so plain Node cannot execute them directly. Server rendering requires a bundler or runtime that handles CSS imports, such as Bun or Vite.
 
-Vite SSR resolves packages from `node_modules` through Node by default. Add the billing and Senly UI packages to `ssr.noExternal` so Vite bundles them:
+Vite SSR externalizes `node_modules` to Node by default. Add the billing package and `@senly/ui` to `ssr.noExternal` so Vite bundles their CSS imports:
 
 ```ts title="vite.config.ts"
 export default defineConfig({
@@ -131,11 +126,11 @@ See [Server rendering](/docs/ui/server-rendering) for Next.js, Nuxt, and SvelteK
 
 ## Checkout
 
-`Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client fetches available payment methods, currencies, and server-authoritative totals from public buyer routes, starts payments with an idempotency key, and polls attempt status until a receipt or failure appears. Fulfill orders from verified server webhooks rather than `onContinue` or `success_url`.
+`Checkout` accepts a buyer client created with `createCheckoutClient({ apiURL, token })`. The client loads available payment methods, currencies, and server-authoritative totals from public buyer routes, submits payments with an idempotency key, and polls attempt status until a receipt or failure appears. Fulfill orders from verified server webhooks rather than `onContinue` or `success_url`.
 
-When `client` is passed, `price`, `total`, `product`, and `merchant` are optional. `Checkout` shows a loading state until totals arrive from the server, renders only those totals, and ignores `price`, `total`, `items`, and `summary`. If `product` is omitted, the heading defaults to the single line item's name or `"Order summary"` for multiple items, and if totals fail to load, `Checkout` shows an error instead of an amount.
+When `client` is passed, `price`, `total`, `product`, and `merchant` are optional. `Checkout` shows a loading state until totals arrive from the server, renders only server totals, and ignores `price`, `total`, `items`, and `summary`. If `product` is omitted, the heading defaults to the single line item's name or `"Order summary"` for multiple items. If totals fail to load, `Checkout` shows an error instead of an amount.
 
-Pass `nonce` to `Checkout` or `AnimatedNumber` when serving checkout under `script-src 'self' 'nonce-…'` and a `style-src` policy without `'unsafe-inline'`. See [Content Security Policy](/docs/ui/content-security-policy) and [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route) for required headers, token stripping, and webhook rules.
+Pass `nonce` to `Checkout` or `AnimatedNumber` when serving checkout under `script-src 'self' 'nonce-...'` and a `style-src` policy without `'unsafe-inline'`. See [Content Security Policy](/docs/ui/content-security-policy) and [Hardening the checkout route](/docs/checkout#hardening-the-checkout-route).
 
 <include meta='tab="react" tab-group="senly-fw" title="src/checkout-page.tsx"'>../../snippets/ui/react/checkout.tsx</include>
 
@@ -145,7 +140,7 @@ Pass `nonce` to `Checkout` or `AnimatedNumber` when serving checkout under `scri
 
 ### Pay from an EVM wallet
 
-By default, buyers send wallet-based transfers manually. Pass `wallets` to `Checkout` to add in-browser wallet buttons; wallet adapters live in separate entry points so the main package stays free of chain libraries.
+By default, buyers send wallet-based transfers manually. Pass `wallets` to `Checkout` to add in-browser wallet buttons. Wallet adapters live in separate entry points so the main package stays free of chain libraries.
 
 Install `viem`, and add `@walletconnect/universal-provider` if buyers need to connect from a phone wallet:
 
@@ -187,10 +182,10 @@ Vue and Svelte expose the same imports under `@senly/vue/wallets/*` and `@senly/
 
 - `evmWallets` discovers installed wallets over EIP-6963 and falls back to `window.ethereum` as `"Browser wallet"` after `400` ms.
 - Pass an existing connected EIP-1193 provider (such as wagmi's) via `evmWallets({ provider })`.
-- The WalletConnect option appears only when the server sets **`SENLY_WALLETCONNECT_PROJECT_ID`**, and its library loads lazily on first click.
+- The WalletConnect option appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID`, and its library loads lazily on first click.
 - The wallet only approves the transfer. Senly never prompts the wallet to sign a message.
 
-See [Pay from an EVM wallet](/docs/ui/evm-wallet) and [Wallet buttons](/docs/ui/wallets) for full wallet adapter options.
+See [Pay from an EVM wallet](/docs/ui/evm-wallet) and [Wallet buttons](/docs/ui/wallets) for all wallet adapter options.
 
 ## Pricing table
 
@@ -202,7 +197,7 @@ See [Pay from an EVM wallet](/docs/ui/evm-wallet) and [Wallet buttons](/docs/ui/
 
 <include meta='tab="svelte" title="src/lib/PricingTable.svelte"'>../../snippets/ui/svelte/PricingTable.svelte</include>
 
-See [Pricing table](/docs/ui/pricing-table) for controlled intervals, custom currency formatting, and props.
+See [Pricing table](/docs/ui/pricing-table) for controlled intervals, currency formatting, and props.
 
 ## Customer portal
 
@@ -214,50 +209,7 @@ See [Pricing table](/docs/ui/pricing-table) for controlled intervals, custom cur
 
 <include meta='tab="svelte" title="src/lib/CustomerPortal.svelte"'>../../snippets/ui/svelte/CustomerPortal.svelte</include>
 
-### Portal sessions
-
-`POST /customer_portal/sessions` returns a signed token and portal URL scoped to one customer. Tokens expire after one hour by default, configurable between 5 minutes and 24 hours with `expires_in`.
-
-```ts title="src/portal.ts"
-const session = await billing.customerPortal.sessions.create({
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-	portal: { base_url: "https://shop.example.co.ke" },
-});
-```
-
-```json title="Response"
-{
-	"id": "cps_01923f3a-7c2e-7000-8000-0000000000c1",
-	"object": "customer_portal_session",
-	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
-	"expires_at": 1762617600,
-	"revoked_at": null,
-	"created_at": 1762614000,
-	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n…",
-	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_…"
-}
-```
-
-The routes under `/customer_portal/:token` power the portal page:
-
-| Route | Result |
-| ----------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /` | Customer, default payment method, open invoice count, amount due, and credit balances |
-| `GET /invoices` | Finalized invoices with `balance_applied`, `amount_due`, and a `pay_url` when due |
-| `POST /invoices/:id/pay` | Starts a payment prompt for the amount due under the same prompt limits as the pay link |
-| `GET /subscriptions` | Subscriptions with product, price, and cancellation state |
-| `POST /subscriptions/:id/cancel` | Schedules cancellation at the end of the current period |
-| `POST /subscriptions/:id/resume` | Re-enables renewal after a scheduled cancellation |
-| `GET /payment_methods` | Masked saved payment methods with the default marked |
-| `POST /payment_methods` | Saves a new payment method as the default |
-| `POST /payment_methods/:id/default` | Sets a saved payment method as the default |
-| `GET /usage` | Measured, credited, and billable usage per meter for the current period |
-
-Setting a new default payment method updates every auto-charged subscription for that customer. `GET /customer_portal/sessions/:id` returns session metadata without its token, `POST /customer_portal/sessions/:id/revoke` ends it early, and an expired or revoked token returns `401` with **`CUSTOMER_PORTAL_SESSION_EXPIRED`**.
-
-Customer portal sessions (`cps_`) are separate from benefits portal sessions (`bps_` from `POST /benefits/portal/sessions`). Calling `POST /customer_portal/sessions/revoke_all` invalidates only `cps_` sessions so existing benefits links stay active.
-
-<include meta='title="src/billing-page.tsx"'>../../snippets/ui/react/customer-portal-api.tsx</include>
+See [Customer portal](/docs/ui/customer-portal) and [Portal sessions](/docs/ui/portal-sessions) to wire `CustomerPortal` to `/customer_portal/:token`.
 
 ## Components
 
@@ -293,7 +245,7 @@ All three packages export the same 17 components under matching names.
 
 ## Theming
 
-Every component uses visual values from **`--senly-*`** CSS custom properties. Set `data-senly-theme` on an ancestor element and override tokens per theme to match your brand:
+Every component reads its colors, borders, radii, and fonts from `--senly-*` CSS custom properties. Set `data-senly-theme` on an ancestor element and override tokens per theme:
 
 ```css title="src/theme.css"
 [data-senly-theme="light"] {
@@ -304,4 +256,29 @@ Every component uses visual values from **`--senly-*`** CSS custom properties. S
 }
 ```
 
-Add the `.dark` class or `data-senly-theme="dark"` to an ancestor for dark mode. Popovers and menus inherit the theme of the DOM element they mount into, so apply the theme attribute to that container or `<html>` as well. Visit `/ui#theming` to preview brand presets in light and dark modes and copy their CSS.
+Add `.dark` or `data-senly-theme="dark"` to an ancestor for dark mode. Popovers and menus inherit the theme of the DOM element they mount into, so apply the theme attribute to that container or `<html>` as well.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Installation"
+		description="Install @senly/react, @senly/vue, or @senly/svelte and optional wallet peers."
+		href="/docs/ui/installation"
+	/>
+	<Card
+		title="Checkout"
+		description="Connect Checkout to server-authoritative totals, currency switching, and polling."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Customer portal"
+		description="Render subscriptions, saved payment methods, invoices, and per-currency balances."
+		href="/docs/ui/customer-portal"
+	/>
+	<Card
+		title="Theming"
+		description="Customize light mode, dark mode, colors, radii, and typography."
+		href="/docs/ui/theming"
+	/>
+</Cards>

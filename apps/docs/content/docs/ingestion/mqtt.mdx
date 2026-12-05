@@ -1,0 +1,114 @@
+---
+title: MQTT Devices
+description: Subscribe to MQTT broker topics and stream solar, water, and Wi-Fi hotspot telemetry into Senly hardware strategies.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="MQTT telemetry"
+	headline="Stream MQTT device telemetry into Senly meters"
+	summary="`subscribe()` from `@senly/ingestion/mqtt` connects an MQTT.js 5 client to `CounterStrategy`, `GaugeStrategy`, or `DeltaStrategy`, parsing topic levels and JSON or binary payloads."
+/>
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion mqtt
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion mqtt
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion mqtt
+```
+
+```bash tab="bun"
+bun add @senly/ingestion mqtt
+```
+
+`@senly/ingestion/mqtt` accepts any client matching `MqttClientLike` (the client returned by `mqtt.connect()` in [MQTT.js](https://github.com/mqttjs/MQTT.js) 5), so it works with Mosquitto, EMQX, HiveMQ, VerneMQ, and AWS IoT Core.
+
+## Example: PAYGO solar meters
+
+This example subscribes to solar inverter telemetry published to `sites/{customer}/meters/{device}/energy`, converts cumulative kWh readings into whole watt-hours (`scale: 1000`), and persists checkpoints in Redis:
+
+<include meta='twoslash title="src/solar.ts"'>
+	../../../snippets/ingestion.ts
+</include>
+
+### Details
+
+- **Meter:** `event_name: "solar.energy"`, `SUM` over `wh`.
+- **Topic extraction:** `{customer}` maps directly to Senly's `external_customer_id`, and `{device}` isolates each inverter's checkpoint history.
+- **Payload reading:** For `{ "kwh": 1234.567, "read_at": "2026-12-01T10:01:00Z" }`, `value: "kwh"` reads the cumulative energy register and `at: "read_at"` preserves the device's reading timestamp.
+- **Persistent broker session:** Connecting with a fixed `clientId` and `clean: false`, then calling `subscribe()` immediately, tells the broker to queue QoS 1 messages while your ingestion service restarts and deliver them on reconnect.
+- **Clean shutdown:** Calling `subscription.close()` stops listening and drains in-flight messages while keeping the broker session intact; `ingestion.close()` flushes checkpoints and the outbox.
+
+## Example: Wi-Fi hotspots
+
+Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counters while a user is online, and a final session summary when the user disconnects. Pair `CounterStrategy` (with `wrap: 2 ** 32`) for live counters and `DeltaStrategy` (keyed by session ID) for closed sessions:
+
+<include meta='twoslash title="src/wifi.ts"'>
+	../../../snippets/ingestion-wifi.ts
+</include>
+
+## Topic patterns
+
+`topic` supports standard MQTT wildcards plus named parameter levels:
+
+- **`{name}`** compiles to a single-level `+` wildcard at the broker and exposes the matched segment on `message.params[name]`.
+- **`+`** matches any single topic level without capturing it.
+- **`#`** (trailing only) matches any remaining topic levels.
+- **`$share/<group>/...`** subscribes to an MQTT 5 shared subscription group while stripping the prefix when matching incoming topics.
+
+<Callout type="warn" title="Shared subscriptions are for DeltaStrategy only">
+	`$share/<group>/` distributes messages across multiple worker processes. Use
+	it only with `DeltaStrategy` pipelines. `CounterStrategy` and `GaugeStrategy`
+	require a single writer per device so consecutive readings compare against
+	the same in-memory baseline.
+</Callout>
+
+## Options
+
+| Option     | Type                                                                | Default                                  | Description                                                                                                                                           |
+| ---------- | ------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `topic`    | `string`                                                            | required                                 | Topic filter with `{name}` levels, `+`, trailing `#`, or `$share/<group>/` prefix.                                                                    |
+| `pipeline` | `IngestionPipeline<ReadingClient>`                                  | required                                 | A hardware pipeline created with `.strategy(...).ingest(...)`.                                                                                        |
+| `value`    | `MessageField<number \| undefined>`                                 | bare JSON number (e.g. `1234.5`)         | Numeric reading extracted from the message.                                                                                                           |
+| `at`       | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading (epoch ms, ISO 8601 string, or `Date`).                                                                                      |
+| `customer` | `MessageField<string \| undefined \| Promise<string \| undefined>>` | `message.params.customer`                | Senly `external_customer_id`. May be async to look up a device-to-customer binding in your database.                                                  |
+| `device`   | `MessageField<string \| undefined>`                                 | `message.params.device ?? message.topic` | Device identifier stored on the event and checkpoint key.                                                                                             |
+| `id`       | `MessageField<string \| undefined>`                                 | SHA-256 of `topic + payload`             | Deduplication ID for `DeltaStrategy`. Return `undefined` from a function if identical payloads (such as a pulse count of `1`) should bill every time. |
+| `qos`      | `0 \| 1 \| 2`                                                       | `1`                                      | MQTT quality of service requested from the broker.                                                                                                    |
+
+### Dot paths vs. reader functions
+
+`value`, `at`, `customer`, `device`, and `id` each accept either:
+
+- A **dot path** into the parsed JSON payload (for example, `"energy.total_kwh"`), or
+- A **reader function** `(message: MqttMessage) => ...` receiving `{ topic, params, payload, json }`. Use a reader function when payloads are binary (CBOR, Protobuf, Modbus frames), when values need conversion, or when `customer` requires an async database lookup by device ID.
+
+## Ordering, errors, and lifecycle
+
+- **Per-topic ordering:** Messages arriving on the same topic are processed strictly in arrival order so counter comparisons stay sequential.
+- **Invalid messages:** Any message without a resolvable customer or numeric value, or where a reader throws, is skipped and reported to `onError` with `code: "INVALID_MESSAGE"`.
+- **`subscription.close()` vs. `subscription.unsubscribe()`:** `close()` detaches the listener and waits for in-flight messages to finish while leaving the broker subscription active for the next restart. `unsubscribe()` sends an MQTT `UNSUBSCRIBE` packet to the broker before closing.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Hardware Meters"
+		description="Learn how CounterStrategy, GaugeStrategy, and DeltaStrategy handle rollovers, reboots, and gaps."
+		href="/docs/ingestion/hardware"
+	/>
+	<Card
+		title="Usage Alerts & Caps"
+		description="Trigger alerts or hard caps when a solar or Wi-Fi customer exhausts prepaid credits."
+		href="/docs/usage-limits"
+	/>
+</Cards>
