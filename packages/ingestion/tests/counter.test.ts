@@ -339,4 +339,14 @@ describe("CounterStrategy", () => {
 
 		expect(fake.total("wh")).toBe(50);
 	});
+
+	test("pays back a rounded-up unit instead of billing it again", async () => {
+		const { fake, ingestion, solar } = setup({ property: "wh", interval: 0 });
+		for (let index = 0; index <= 1000; index += 1) {
+			await solar.record(index * 0.9999991, { at: minutes(index) });
+		}
+		await ingestion.close();
+
+		expect(fake.total("wh")).toBe(999);
+	});
 });
