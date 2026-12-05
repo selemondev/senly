@@ -10,7 +10,7 @@ const MODELS = [
 		label: "One-time",
 		file: "one-time.ts",
 		code: snippets.oneTime,
-		summary: "Charge once. Your customer gets access the moment they pay.",
+		summary: "Charge once. Your customer gets access when they pay.",
 	},
 	{
 		id: "subscriptions",
@@ -18,14 +18,14 @@ const MODELS = [
 		file: "subscriptions.ts",
 		code: snippets.subscriptions,
 		summary:
-			"Bill monthly or yearly. A cancelled plan stays on until the paid period ends.",
+			"Bill monthly or yearly. A cancelled plan stays active until the paid period ends.",
 	},
 	{
 		id: "usage",
 		label: "Usage",
 		file: "usage.ts",
 		code: snippets.usage,
-		summary: "Meter every call. The next invoice bills exactly what was used.",
+		summary: "Meter every call. The next invoice bills what the customer used.",
 	},
 	{
 		id: "seats",
@@ -33,7 +33,7 @@ const MODELS = [
 		file: "seats.ts",
 		code: snippets.seats,
 		summary:
-			"Charge per seat. Add a member and the next invoice bills one more.",
+			"Charge per seat. When you add a member, the next invoice bills one more.",
 	},
 	{
 		id: "agents",
@@ -41,7 +41,7 @@ const MODELS = [
 		file: "agents.ts",
 		code: snippets.agents,
 		summary:
-			"Bill every token and search. A person approves each order, and agents stay within your spending limit.",
+			"Bill every token and search. A person approves each order, and agents stay within your spend limit.",
 	},
 ] as const;
 

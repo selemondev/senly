@@ -21,8 +21,8 @@ export interface CompareContent {
 
 export const COMPARE: CompareContent = {
 	eyebrow: "Compare",
-	title: "Keep your revenue, your data and your code",
-	lede: "Senly compared with Paystack, Flutterwave and billing built in-house.",
+	title: "Keep your revenue, your data, and your code",
+	lede: "Compare Senly with Paystack, Flutterwave, and billing you build yourself.",
 	columns: [
 		{ id: "senly", label: "Senly" },
 		{ id: "psp", label: "Paystack or Flutterwave" },

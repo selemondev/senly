@@ -16,30 +16,28 @@ const VIEWS: readonly (ShowcaseItem & { id: TranscriptId })[] = (
 		{
 			id: "init",
 			label: "init",
-			description:
-				"Adds billing to an existing application or starts a new one.",
+			description: "Add billing to an existing app or start a new one.",
 		},
 		{
 			id: "migrate",
 			label: "migrate",
-			description: "Updates your database to match the billing schema.",
+			description: "Update your database to match the billing schema.",
 		},
 		{
 			id: "doctor",
 			label: "doctor",
-			description: "Checks your setup and says how to fix each problem.",
+			description: "Check your setup and see how to fix each problem.",
 		},
 		{
 			id: "listen",
 			label: "listen",
-			description:
-				"Shows each test payment as it reaches your local application.",
+			description: "Watch test payments arrive at your local app.",
 		},
 		{
 			id: "ai",
 			label: "ai",
 			description:
-				"Hands a billing task to your coding agent, with your Senly setup as context.",
+				"Give a billing task to your coding agent with your Senly setup as context.",
 		},
 	] satisfies (Omit<ShowcaseItem, "ms"> & { id: TranscriptId })[]
 ).map((view) => ({ ...view, ms: TRANSCRIPTS[view.id].total }));
@@ -63,7 +61,7 @@ export async function Cli() {
 			wide
 			label="CLI"
 			title="Set up billing in one command"
-			lede="Other commands update your database, check your setup and show test payments as they arrive."
+			lede="Update your database, check your setup, and watch test payments arrive."
 			actionSlot={
 				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={chip} />
