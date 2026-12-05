@@ -1,9 +1,18 @@
 ---
 title: LLM Tokens
-description: Track token usage of AI SDK model calls with LLMStrategy and bill it with a meter.
+description: Track token usage of AI SDK, OpenAI SDK, Anthropic SDK and TanStack AI model calls with LLMStrategy and bill it with a meter.
 ---
 
-`LLMStrategy` wraps an [AI SDK](https://ai-sdk.dev) language model. Every `generateText` or `streamText` call through the wrapped model sends one event with its token usage. It works with AI SDK 5, 6 and 7 models.
+`LLMStrategy` wraps a model or an AI client. Every model call through the wrapped client sends one event with its token usage.
+
+| Wraps                                          | Calls that send an event                                   |
+| ---------------------------------------------- | ---------------------------------------------------------- |
+| [AI SDK](https://ai-sdk.dev) 5, 6 and 7 models | `generateText`, `streamText` and every call built on them  |
+| OpenAI SDK client                              | Chat completions and responses, streamed or not            |
+| Anthropic SDK client                           | Messages, streamed or not                                  |
+| [TanStack AI](https://tanstack.com/ai) adapter | `chat()` runs and structured output, including failed runs |
+
+## AI SDK
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senly/ingestion ai @ai-sdk/openai
@@ -28,6 +37,85 @@ bun add @senly/ingestion ai @ai-sdk/openai
 - `streamText` sends the event when the stream finishes.
 - The wrapped model keeps every other property of the original, such as `provider` and `modelId`.
 
+## OpenAI SDK
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion openai
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion openai
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion openai
+```
+
+```bash tab="bun"
+bun add @senly/ingestion openai
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm-openai.ts
+</include>
+
+- The wrapped client is a copy made with `withOptions`; the original client sends no events.
+- Streamed chat completions get `stream_options.include_usage: true`, so the stream ends with a usage chunk.
+- `vendor` is `"openai"`; `model` is the model the response names.
+
+## Anthropic SDK
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion @anthropic-ai/sdk
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion @anthropic-ai/sdk
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion @anthropic-ai/sdk
+```
+
+```bash tab="bun"
+bun add @senly/ingestion @anthropic-ai/sdk
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm-anthropic.ts
+</include>
+
+- The wrapped client is a copy made with `withOptions`; the original client sends no events.
+- `input_tokens` counts uncached, cache-read and cache-write input tokens; `cached_input_tokens` counts cache reads.
+- A streamed message sends its event at `message_stop`.
+
+## TanStack AI
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion @tanstack/ai @tanstack/ai-openai
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion @tanstack/ai @tanstack/ai-openai
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion @tanstack/ai @tanstack/ai-openai
+```
+
+```bash tab="bun"
+bun add @senly/ingestion @tanstack/ai @tanstack/ai-openai
+```
+
+<include meta='twoslash title="src/ai.ts"'>
+	../../../snippets/ingestion-llm-tanstack.ts
+</include>
+
+- Each run sends its event when it finishes or fails with usage.
+- `vendor` is the adapter's provider, or its name.
+
+## Event
+
 ```json title="Event"
 {
 	"external_customer_id": "user_123",
@@ -38,7 +126,7 @@ bun add @senly/ingestion ai @ai-sdk/openai
 		"total_tokens": 77,
 		"cached_input_tokens": 8,
 		"reasoning_tokens": 4,
-		"vendor": "openai.responses",
+		"vendor": "openai",
 		"model": "gpt-4.1-nano",
 		"device": "default",
 		"strategy": "llm"
