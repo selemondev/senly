@@ -75,6 +75,7 @@
     "dunning",
     "---Bill for usage---",
     "metering",
+    "ingestion",
     "usage-limits",
     "---Send invoices---",
     "invoices",
