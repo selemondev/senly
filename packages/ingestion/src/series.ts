@@ -192,7 +192,7 @@ export class AccumulatingSeries implements DueSeries {
 					at: last.at,
 				};
 			});
-			this.#unbilled = Math.max(0, this.#unbilled - whole);
+			this.#unbilled -= whole;
 			checkpoint.last = last;
 			checkpoint.carry = this.#unbilled;
 			checkpoint.pending.push(...created);
