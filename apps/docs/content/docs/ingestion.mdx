@@ -1,0 +1,193 @@
+---
+title: Ingestion Strategies
+description: Ingestion strategies setup and usage for elapsed time, streamed bytes, energy meters, Wi-Fi counters and MQTT devices.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+An **ingestion strategy** turns measured work into [meter events](/docs/metering). `@senly/ingestion` sends the events in batches of up to 100 through `billing.meterEvents.batch`, with an idempotency key on each one. Strategies cover application work (elapsed time, streamed bytes) and hardware readings: solar inverters, electricity and water meters, Wi-Fi hotspots and any device that publishes over [MQTT](https://mqtt.org).
+
+| Strategy            | Reads                                                        | Sends                         |
+| ------------------- | ------------------------------------------------------------ | ----------------------------- |
+| `CounterStrategy`   | A register that only counts up, such as kWh, liters or bytes | Growth since the last event   |
+| `GaugeStrategy`     | A live rate, such as watts or bits per second                | The rate integrated over time |
+| `DeltaStrategy`     | A reading that already is the usage, such as one session     | One event per reading         |
+| `DeltaTimeStrategy` | A clock function                                             | Elapsed time as `delta_time`  |
+| `StreamStrategy`    | A Node.js stream                                             | Bytes read as `bytes`         |
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion mqtt
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion mqtt
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion mqtt
+```
+
+```bash tab="bun"
+bun add @senly/ingestion mqtt
+```
+
+`mqtt` is needed only for MQTT topics. The package requires Node.js 24 or later.
+
+## Set up a strategy
+
+Every strategy follows the same four steps:
+
+1. `Ingestion({ billing })` connects to the Senly instance.
+2. `.strategy(...)` picks what to measure.
+3. `.ingest("event_name")` names the events, matching the meter's `event_name`.
+4. `.client({ externalCustomerId, device })` returns the client for one customer and one device.
+
+The example bills a solar site for the energy its inverter reports over MQTT:
+
+<include meta='twoslash title="src/ingestion.ts"'>
+	../../snippets/ingestion.ts
+</include>
+
+- **Meter:** `SUM` over `wh`. `scale: 1000` bills a register in kWh as whole Wh.
+- **Topic:** `{customer}` is the customer's `external_id` and `{device}` names the meter. `+` and a trailing `#` match like any MQTT topic filter.
+- **Payload:** `{ "kwh": 1234.567, "read_at": "2026-12-01T10:01:00Z" }`; `value: "kwh"` and `at: "read_at"` read it.
+- **Event:** each event carries the usage property plus `device` and `strategy`, for meter `filter` values such as one device type.
+
+```json title="Event"
+{
+	"external_customer_id": "site_42",
+	"event_name": "solar.energy",
+	"properties": { "wh": 250, "device": "inverter-7", "strategy": "counter" },
+	"idempotency_key": "6f1c…:12",
+	"timestamp": "2026-12-01T10:01:00.000Z"
+}
+```
+
+## Hardware readings
+
+`CounterStrategy`, `GaugeStrategy` and `DeltaStrategy` return a client with `record(value, { at, id })`. `at` is when the device took the reading, in milliseconds or as a `Date`.
+
+### Counter
+
+`CounterStrategy` bills the growth of a cumulative register: an electricity meter's kWh total, a water meter's liters, an inverter's lifetime yield, a router's byte counter.
+
+| Option       | Default  | Description                                                         |
+| ------------ | -------- | ------------------------------------------------------------------- |
+| `property`   | required | Event property, matching the meter's `aggregation_property`.        |
+| `scale`      | `1`      | Multiplier to the billed whole unit (`1000` bills kWh as Wh).       |
+| `interval`   | `60000`  | Milliseconds of readings gathered into one event per device.        |
+| `wrap`       | none     | Register size for counters that roll over, such as `2 ** 32`.       |
+| `onDecrease` | `"skip"` | `"skip"` drops a lower reading; `"reset"` bills it as usage from 0. |
+
+- The first reading of a device sets its starting point and bills nothing.
+- A reading older than the last one is dropped.
+- A lower reading is skipped and reported as `COUNTER_DECREASED`. `"reset"` bills a lower reading as usage from 0, for counters that restart after a reboot. With `wrap`, a drop counts as a rollover only when the rollover growth is under half the register; any other drop follows `onDecrease`.
+- A reading dated more than 5 minutes ahead is refused as `INVALID_READING`.
+- Remainders below one whole unit carry into the next event.
+
+### Gauge
+
+`GaugeStrategy` bills a live rate over time: `per: "hour"` turns watts into watt-hours, `per: "second"` turns bytes per second into bytes.
+
+```ts title="src/inverter-power.ts"
+new GaugeStrategy({ property: "wh", per: "hour", maxGap: 5 * 60_000 });
+```
+
+- Each pair of readings adds the average rate times the time between them.
+- A gap longer than `maxGap` (default 5 minutes) adds nothing.
+- A counter register bills more exactly than a gauge; a gauge suits devices that report only live values.
+
+### Delta
+
+`DeltaStrategy` sends one event per reading, for devices that report finished usage: a closed Wi-Fi session, a dispensed volume, a completed charge. With `id`, a resent reading bills once and each reading bills its own whole units; without `id`, each call gets a random key and remainders below one unit carry to the next reading. In the example, each Wi-Fi session is its own counter device.
+
+<include meta='twoslash title="src/wifi.ts"'>
+	../../snippets/ingestion-wifi.ts
+</include>
+
+## MQTT topics
+
+`subscribe(client, options)` from `@senly/ingestion/mqtt` listens on an [MQTT.js](https://github.com/mqttjs/MQTT.js) 5 client and records each message in a pipeline.
+
+| Option     | Default                                   | Description                                                                                                                            |
+| ---------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `topic`    | required                                  | Topic filter with `{name}` levels, `+`, a trailing `#` and a `$share/<group>/` prefix.                                                 |
+| `pipeline` | required                                  | The pipeline from `.ingest()`.                                                                                                         |
+| `value`    | a payload that is a bare number, `1234.5` | The reading's number.                                                                                                                  |
+| `at`       | arrival time                              | When the reading was taken: milliseconds or an ISO 8601 string.                                                                        |
+| `customer` | the `{customer}` level                    | The customer's `external_id`.                                                                                                          |
+| `device`   | the `{device}` level, then the topic      | The device name.                                                                                                                       |
+| `id`       | a hash of the topic and payload           | The reading id for `DeltaStrategy`; a function returning `undefined` bills repeated payloads, such as a pulse count of `1`, each time. |
+| `qos`      | `1`                                       | MQTT quality of service for the subscription.                                                                                          |
+
+- `value`, `at`, `customer`, `device` and `id` take a dot path into the JSON payload, such as `"energy.total_kwh"`, or a function of `{ topic, params, payload, json }`.
+- Messages on one topic are recorded in arrival order.
+- A message without a customer or number is skipped and reported as `INVALID_MESSAGE`.
+- `close()` stops listening and waits for messages already received, and keeps the subscription in the broker session; `unsubscribe()` also removes it at the broker.
+- `mqtt.connect()` with a fixed `clientId` and `clean: false`, followed right away by `subscribe()`, receives the messages the broker held while the subscriber was away.
+- `$share/<group>/` filters work for `DeltaStrategy` pipelines.
+
+<Callout title="One writer per device">
+	Counter and gauge clients keep each device's last reading in the process that
+	receives it. Send one device's readings to one process: one MQTT subscriber
+	per topic filter, never a shared subscription, and one server instance for
+	HTTP readings.
+</Callout>
+
+## Readings without MQTT
+
+Devices that report over HTTP, such as LoRaWAN network server webhooks, call `record()` from the route that receives them:
+
+<include meta='twoslash title="src/water-readings.ts"'>
+	../../snippets/ingestion-webhook.ts
+</include>
+
+## Restarts and delivery
+
+- **Store:** `store` keeps each counter and gauge device's checkpoint (last billed reading and unsent events) in any key-value storage with `get` and `set`, such as Redis. The default store lives in process memory, and its checkpoints end with the process.
+- **Restart:** with a shared store, the first reading after a restart bills the growth since the last checkpoint and resends unsent events under their original keys. An event is sent only after its checkpoint is saved.
+- **Memory only:** `DeltaStrategy`, `DeltaTimeStrategy` and `StreamStrategy` events wait in process memory; a crash, or a `close()` while Senly is unavailable, drops them and reports `SEND_FAILED`.
+- **Retries:** failed sends retry with backoff from 1 second up to 60 seconds. `408`, `425`, `429`, `5xx` and network errors retry; other refusals drop that one event and keep the rest of its batch.
+- **Close:** `ingestion.close()` sends every gathered reading and queued event once. `ingestion.flush()` sends them now without stopping, skipping retry backoff.
+- **Errors:** sending never throws into the caller. Every problem goes to `onError` (default `console.error`) as an `IngestionError` with a `code` and the `events` it concerns.
+
+| Code                | Meaning                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `SEND_FAILED`       | Senly was unavailable; events retry, and after `close()` counter and gauge events stay in the store. |
+| `EVENT_REJECTED`    | Senly refused the event, such as `TIMESTAMP_TOO_OLD` or `USAGE_LIMIT_REACHED`.                       |
+| `COUNTER_DECREASED` | A counter reading was lower than the last one and was skipped.                                       |
+| `INVALID_READING`   | A value was negative or not a number, or its time was invalid or more than 5 minutes ahead.          |
+| `INVALID_MESSAGE`   | An MQTT message had no customer or number, or a reader threw.                                        |
+| `STORE_FAILED`      | The store could not load or save a checkpoint.                                                       |
+
+`EVENT_REJECTED` with `USAGE_LIMIT_REACHED` marks a customer at a [hard cap](/docs/usage-limits); the `onError` handler can switch off the hotspot, charger or valve for that device.
+
+## Elapsed time and streams
+
+`DeltaTimeStrategy` measures elapsed time with the clock it receives. `start()` reads the clock; `stop()` reads it again, sends the difference as `delta_time` and returns it.
+
+<include meta='twoslash title="src/charging.ts"'>
+	../../snippets/ingestion-timer.ts
+</include>
+
+`StreamStrategy` wraps one Node.js stream for one customer and sends `bytes` when the stream ends:
+
+```ts title="src/download.ts"
+import { createReadStream } from "node:fs";
+
+import { Ingestion, StreamStrategy } from "@senly/ingestion";
+
+import { billing } from "./billing";
+
+const ingestion = Ingestion({ billing });
+
+export const download = (userId: string, path: string) =>
+	ingestion
+		.strategy(new StreamStrategy(createReadStream(path)))
+		.ingest("file.streamed")
+		.client({ externalCustomerId: userId });
+```
+
+- **Meter:** `SUM` over `delta_time` or `bytes`.
