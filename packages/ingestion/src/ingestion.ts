@@ -6,6 +6,7 @@ import type {
 	IngestionRuntime,
 	IngestionStore,
 	IngestionStrategy,
+	MeterEvent,
 	MeterEventSink,
 } from "./types";
 
@@ -31,6 +32,8 @@ export interface Ingestion {
 	strategy<Client>(strategy: IngestionStrategy<Client>): {
 		ingest(eventName: string): IngestionPipeline<Client>;
 	};
+	/** Queues one meter event, for events no strategy builds. */
+	send(event: MeterEvent): void;
 	/** Sends every gathered reading and queued event now, without waiting for retry backoff. */
 	flush(): Promise<void>;
 	/** Sends every pending reading and queued event once, then stops the timer. */
@@ -124,6 +127,9 @@ export function Ingestion(options: IngestionOptions): Ingestion {
 					}),
 			}),
 		}),
+		send: (event) => {
+			void outbox.send(event);
+		},
 		flush: async () => {
 			await emitSeries(true);
 			await outbox.flush("now");
