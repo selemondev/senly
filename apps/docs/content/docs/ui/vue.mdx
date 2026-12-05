@@ -3,11 +3,17 @@ title: "Vue"
 description: "Install and configure @senly/vue billing components in Vue 3.5+ and Nuxt apps."
 ---
 
-`@senly/vue` exports all 17 Senly billing components built on `reka-ui` and `xstate`, rendering the exact same DOM structure and CSS as the React and Svelte packages.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Vue"
+	headline="Use Senly billing components in Vue 3.5+ and Nuxt"
+	summary="`@senly/vue` exports all 17 billing components built on `reka-ui` and `xstate`, rendering the same DOM structure and CSS as the React and Svelte packages."
+/>
 
 ## Install and load styles
 
-Requires **Vue `>= 3.5.0`**:
+Requires Vue `>= 3.5.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senly/vue
@@ -43,12 +49,10 @@ Store the client in `shallowRef` instead of deep `ref` so Vue does not proxy the
 
 - **Two-way `v-model` bindings:** `PricingTable` supports `v-model:interval` (and `@interval-change`), `CustomerPortal` supports `v-model:section` and `v-model:checkout-plan-id`, and `Checkout` supports `v-model:email`, `v-model:first-name`, `v-model:last-name`, `v-model:phone-number`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, and `v-model:discount-open`.
 - **Events vs. action props:** Standard selections emit events (`@select` on `PricingTable`, `@pay` and `@continue` on `Checkout`). On `CustomerPortal`, action handlers such as `:on-cancel-subscription` and `:on-pay-invoice` are passed as callback props so controls such as Cancel plan and Pay now render only when a handler is bound.
-- **Class overrides:** Pass custom classes via `class`. Base component rules live inside `:where(...)` so overrides win without `!important`.
-- **Vite SSR:** Add the billing package and Senly UI to `ssr.noExternal` in `vite.config.ts` when using custom Vite SSR builds. See [Server rendering](/docs/ui/server-rendering).
+- **Class overrides:** Pass custom classes via `class`. Base component rules sit inside `:where(...)` so overrides win without `!important`.
+- **Vite SSR:** Add `@senly/vue` and `@senly/ui` to `ssr.noExternal` in `vite.config.ts` when using custom Vite SSR builds. See [Server rendering](/docs/ui/server-rendering).
 
 ## Package exports
-
-`@senly/vue` exports:
 
 - **Checkout and plans:** `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `createCheckoutClient`, `createHttpCheckoutTransport`.
 - **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
@@ -58,5 +62,15 @@ Store the client in `shallowRef` instead of deep `ref` so Vue does not proxy the
 
 ## Next steps
 
-- [Checkout](/docs/ui/checkout): Configure payment options, currency switching, and polling.
-- [Theming](/docs/ui/theming): Customize **`--senly-*`** variables and scoped dark mode.
+<Cards>
+	<Card
+		title="Checkout"
+		description="Configure payment options, currency switching, and polling."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Theming"
+		description="Customize --senly-* variables and scoped dark mode."
+		href="/docs/ui/theming"
+	/>
+</Cards>

@@ -3,7 +3,13 @@ title: "Theming"
 description: "Customize light mode, dark mode, colors, radii, and typography with Senly CSS custom properties."
 ---
 
-Every billing component derives its colors, borders, typography, shadows, and motion timings from **`--senly-*`** CSS custom properties defined by Senly UI. Updating those variables restyles `Checkout`, `PricingTable`, `CustomerPortal`, and usage components together.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Theming"
+	headline="Match your brand with --senly-* CSS variables"
+	summary="Every billing component reads its colors, borders, radii, shadows, and fonts from `--senly-*` custom properties. Override them once to restyle Checkout, PricingTable, CustomerPortal, and usage views together."
+/>
 
 ## Light and dark mode
 
@@ -24,7 +30,7 @@ Set the attribute or class on `<html>` to switch the full page:
 
 ## Scope themes to a container
 
-You can apply `data-senly-theme="light"` or `data-senly-theme="dark"` to any wrapper element to style one billing widget differently from the surrounding page.
+Apply `data-senly-theme="light"` or `data-senly-theme="dark"` to any wrapper element to style one billing widget differently from the surrounding page:
 
 ```tsx title="src/checkout-modal.tsx"
 import { Checkout, type CheckoutClient } from "@senly/react";
@@ -38,11 +44,11 @@ export function CheckoutModal({ client }: { client: CheckoutClient }) {
 }
 ```
 
-Popovers, selects, and menus inherit the theme of the DOM node they mount into. Apply `data-senly-theme` or `.dark` to that portal root (or `<html>`) so dropdowns match the component trigger.
+Popovers, selects, and menus inherit the theme of the DOM node they mount into. Apply `data-senly-theme` or `.dark` to that portal root (or `<html>`) so dropdowns match their trigger.
 
 ## Override brand tokens
 
-Import the package stylesheet first, then override **`--senly-*`** custom properties in your own CSS file for each theme:
+Import the package stylesheet first, then override `--senly-*` custom properties in your own CSS file for each theme:
 
 ```css title="src/theme.css"
 @import "@senly/react/styles.css";
@@ -67,16 +73,16 @@ Import the package stylesheet first, then override **`--senly-*`** custom proper
 }
 ```
 
-Commonly customized tokens include:
+Commonly customized tokens:
 
-- **Brand and primary actions:** **`--senly-color-brand`**, **`--senly-color-brand-emphasis`**, **`--senly-color-primary`**, **`--senly-color-primary-foreground`**, **`--senly-color-primary-hover`**, **`--senly-color-ring`**.
-- **Surfaces and text:** **`--senly-color-background`**, **`--senly-color-foreground`**, **`--senly-color-card`**, **`--senly-color-popover`**, **`--senly-color-muted`**, **`--senly-color-border`**.
-- **Corner radii:** **`--senly-radius-small`**, **`--senly-radius-control`**, **`--senly-radius-large`**, **`--senly-radius-surface`**.
-- **Typography:** **`--senly-font-sans`**, **`--senly-font-mono`**, **`--senly-font-features`**.
+- **Brand and primary actions:** `--senly-color-brand`, `--senly-color-brand-emphasis`, `--senly-color-primary`, `--senly-color-primary-foreground`, `--senly-color-primary-hover`, `--senly-color-ring`.
+- **Surfaces and text:** `--senly-color-background`, `--senly-color-foreground`, `--senly-color-card`, `--senly-color-popover`, `--senly-color-muted`, `--senly-color-border`.
+- **Corner radii:** `--senly-radius-small`, `--senly-radius-control`, `--senly-radius-large`, `--senly-radius-surface`.
+- **Typography:** `--senly-font-sans`, `--senly-font-mono`, `--senly-font-features`.
 
 ## Component class overrides
 
-Base component rules sit inside `:where(...)`, giving them zero specificity. Pass your own CSS or Tailwind utility classes via `className` (React) or `class` (Vue and Svelte) to adjust spacing or layout without `!important`:
+Base component rules sit inside `:where(...)`. Pass CSS or Tailwind utility classes via `className` (React) or `class` (Vue and Svelte) to adjust spacing or layout without `!important`:
 
 ```tsx title="src/pricing-section.tsx"
 import { PricingTable, type PricingPlan } from "@senly/react";
@@ -94,7 +100,17 @@ export function PricingSection({ plans }: { plans: PricingPlan[] }) {
 }
 ```
 
-## Preview presets and full token list
+## Next steps
 
-- Open the [live theming playground](/ui#theming) to test presets in light and dark mode and copy generated CSS.
-- Browse every variable and default value in the [Senly UI tokens reference](/docs/senly-ui/tokens).
+<Cards>
+	<Card
+		title="Live theming playground"
+		description="Preview presets in light and dark mode and copy the CSS."
+		href="/ui#theming"
+	/>
+	<Card
+		title="Senly UI tokens"
+		description="Browse every --senly-* variable and its default value."
+		href="/docs/senly-ui/tokens"
+	/>
+</Cards>

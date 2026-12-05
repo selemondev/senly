@@ -1,9 +1,15 @@
 ---
 title: "Pay from an EVM wallet"
-description: "Let buyers approve ERC-20 stablecoin transfers directly from EVM browser or mobile wallets inside Checkout."
+description: "Let buyers approve ERC-20 stablecoin transfers from EVM browser or mobile wallets inside Checkout."
 ---
 
-By default, buyers pay EVM stablecoin invoices by sending tokens manually. Passing `evmWallets` to `Checkout` lets buyers connect an EVM browser extension or mobile wallet via WalletConnect and approve the ERC-20 transfer in one flow.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="EVM wallets"
+	headline="Approve ERC-20 transfers from browser and mobile wallets"
+	summary="Pass `evmWallets` to `Checkout` so buyers can connect an EIP-6963 browser extension, an existing wagmi provider, or a mobile wallet over WalletConnect and approve the transfer in one step."
+/>
 
 ## Install peer dependencies
 
@@ -27,7 +33,7 @@ bun add viem @walletconnect/universal-provider
 
 ## Configure `evmWallets`
 
-Import `evmWallets` and `walletConnect` from your framework's `/wallets/*` subpaths and pass the result to `Checkout`:
+Import `evmWallets` and `walletConnect` from your framework's `/wallets/*` subpaths and pass them to `Checkout`:
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -106,17 +112,17 @@ const wallets = [
 </CodeBlockTab>
 </CodeBlockTabs>
 
-## How wallet discovery works
+## Wallet discovery
 
 - **EIP-6963 extensions:** `evmWallets` listens for `eip6963:announceProvider` events during a `400` ms discovery window.
 - **Legacy fallback:** If no EIP-6963 wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.
 - **Existing provider (wagmi):** Pass `evmWallets({ provider })` with a connected EIP-1193 provider to skip discovery and use that provider directly.
-- **WalletConnect:** Displayed only when the server sets **`SENLY_WALLETCONNECT_PROJECT_ID`** (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project matching your checkout origin. `@walletconnect/universal-provider` initializes lazily on first click.
+- **WalletConnect:** Shown only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project matching your checkout origin. `@walletconnect/universal-provider` loads lazily on first click.
 
-## Chain switching and transfer behavior
+## Chain switching and transfer flow
 
 1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and checks the active chain.
-2. If the wallet is on another chain, `evmWallets` calls `wallet_switchEthereumChain` (and `wallet_addEthereumChain` fallback behavior if unsupported, surfacing **`network_switch_unavailable`** when the wallet cannot switch).
+2. If the wallet is on another chain, `evmWallets` calls `wallet_switchEthereumChain` (falling back to `wallet_addEthereumChain` when needed, and reporting `network_switch_unavailable` if the wallet cannot switch).
 3. `evmWallets` encodes the ERC-20 `transfer(address,uint256)` call for the attempt's exact recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
 4. Senly only requests transfer approval and never asks the wallet to sign a personal or typed-data message.
 
@@ -124,8 +130,23 @@ const wallets = [
 
 Wallet rejections and balance errors map to normalized `WalletConnectorErrorCode` values:
 
-- **`user_rejected`**: Buyer dismissed connection or transaction confirmation (`4001` / `5000`).
-- **`network_switch_unavailable`**: Wallet refused or failed to switch to the required EVM chain.
-- **`insufficient_funds`**: Token balance is lower than the invoice amount.
-- **`insufficient_fee_funds`**: Native gas balance is too low to pay transaction fees.
-- **`outcome_unknown`**: Submission status could not be confirmed; `Checkout` keeps polling the server for settlement.
+- `user_rejected`: Buyer dismissed connection or transaction confirmation (`4001` / `5000`).
+- `network_switch_unavailable`: Wallet refused or failed to switch to the required EVM chain.
+- `insufficient_funds`: Token balance is lower than the invoice amount.
+- `insufficient_fee_funds`: Native gas balance is too low to pay transaction fees.
+- `outcome_unknown`: Submission status could not be confirmed; `Checkout` keeps polling the server for settlement.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Wallet buttons"
+		description="Combine EVM, Solana, and Tron wallet adapters inside Checkout."
+		href="/docs/ui/wallets"
+	/>
+	<Card
+		title="EVM stablecoin payments"
+		description="Configure EVM networks, RPC endpoints, and confirmations on the server."
+		href="/docs/payments/evm"
+	/>
+</Cards>

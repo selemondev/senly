@@ -4,12 +4,17 @@ description: "Protect checkout and billing routes with per-request nonces, stric
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
 
-`Checkout` renders inside your own app origin, so a third-party script or clickjacking frame on `/checkout/*` could access the session token or alter what the buyer sees. Harden your checkout route with strict response headers, a per-request cryptographic `nonce`, and zero third-party scripts.
+<DocsHero
+	eyebrow="Security"
+	headline="Lock down checkout routes with nonces and strict headers"
+	summary="`Checkout` renders on your own origin, so a third-party script or clickjacking iframe on `/checkout/*` could read the session token or alter what the buyer sees. Serve checkout with strict CSP headers, a per-request nonce, and no third-party scripts."
+/>
 
 ## Recommended response headers
 
-Serve `/checkout/*` from your own `https://` domain with these response headers:
+Serve `/checkout/*` from your own `https://` domain with these headers:
 
 ```http title="Response headers"
 Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-<request-nonce>'; style-src 'self' 'nonce-<request-nonce>'; frame-ancestors 'none'
@@ -19,14 +24,14 @@ Strict-Transport-Security: max-age=63072000; includeSubDomains
 ```
 
 - **`frame-ancestors 'none'` and `X-Frame-Options: DENY`:** Block external sites from embedding your checkout page in an iframe.
-- **`Referrer-Policy: no-referrer`:** Prevent outbound links or explorer links from leaking the checkout token in the `Referer` header.
+- **`Referrer-Policy: no-referrer`:** Prevent outbound links or block-explorer links from leaking the checkout token in the `Referer` header.
 - **No `'unsafe-inline'`:** Require a fresh cryptographic nonce per HTTP response in both `script-src` and `style-src`.
 
-If you enable browser wallets or WalletConnect inside `Checkout`, allow your configured RPC endpoints and WalletConnect relay origins in `connect-src`, plus `data:` in `img-src` if you display inline wallet icons (`data:image/`).
+If you enable browser wallets or WalletConnect inside `Checkout`, allow your configured RPC endpoints and WalletConnect relay origins in `connect-src`, plus `data:` in `img-src` for inline wallet icons (`data:image/`).
 
 ## Pass `nonce` to components
 
-`Checkout` and `AnimatedNumber` render inline `<style>` elements during SSR and runtime digit animations. Pass your request nonce so those tags pass strict `style-src 'nonce-…'` checks:
+`Checkout` and `AnimatedNumber` render inline `<style>` elements during SSR and digit animations. Pass your request nonce so those tags pass strict `style-src 'nonce-...'` checks:
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -90,7 +95,7 @@ defineProps<{ client: CheckoutClient; cspNonce: string }>();
 
 ## Avoid third-party scripts and token leaks
 
-Do not load tag managers, session recorders, chat widgets, or A/B testing scripts on `/checkout/*`. Any third-party script executing in the same origin can inspect form inputs or submit requests using the checkout token.
+Do not load tag managers, session recorders, chat widgets, or A/B testing scripts on `/checkout/*`. Any third-party script executing in the same origin can read form inputs or submit requests using the checkout token.
 
 Before logging page views to first-party analytics, strip the public token from `/checkout/:token` URLs:
 
@@ -112,3 +117,18 @@ export function sanitizeCheckoutUrl(rawUrl: string): string {
 </Callout>
 
 When `Checkout` receives a `client` store, it ignores bare `status="succeeded"` props and shows the receipt only after the server confirms completion.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Checkout"
+		description="Connect Checkout to server-authoritative totals and polling."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Hardening the checkout route"
+		description="Server-side origin checks, token handling, and webhook verification."
+		href="/docs/checkout#hardening-the-checkout-route"
+	/>
+</Cards>
