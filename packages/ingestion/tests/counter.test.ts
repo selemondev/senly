@@ -276,4 +276,33 @@ describe("CounterStrategy", () => {
 
 		expect(fake.total("wh")).toBe(100);
 	});
+
+	test("refuses a reading at or above the register size instead of billing it", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 100,
+		});
+		await solar.record(50, { at: minutes(0) });
+		await solar.record(105, { at: minutes(1) });
+		await solar.record(70, { at: minutes(2) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(20);
+		expect(errors.map((error) => error.code)).toEqual(["INVALID_READING"]);
+	});
+
+	test("bills a drop of exactly half the register as a rollover", async () => {
+		const { fake, errors, ingestion, solar } = setup({
+			property: "bytes",
+			interval: 0,
+			wrap: 100,
+		});
+		await solar.record(60, { at: minutes(0) });
+		await solar.record(10, { at: minutes(1) });
+		await ingestion.close();
+
+		expect(fake.total("bytes")).toBe(50);
+		expect(errors).toEqual([]);
+	});
 });
