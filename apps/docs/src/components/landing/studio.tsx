@@ -12,8 +12,8 @@ export async function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Customers, webhooks and SQL"
-			lede="Studio opens customers and invoices, shows new events as they arrive, retries failed webhook deliveries and runs SQL."
+			title="Customers, webhooks, and SQL"
+			lede="Open customers and invoices, watch new events arrive, retry failed webhooks, and run SQL."
 			actionSlot={
 				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={commands} />
