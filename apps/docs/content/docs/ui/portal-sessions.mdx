@@ -3,7 +3,13 @@ title: "Portal sessions"
 description: "Create scoped customer portal sessions and wire CustomerPortal to /customer_portal/:token routes."
 ---
 
-A customer portal session (`cps_...`) gives a single customer temporary access to view invoices, pay open bills, manage payment methods, check usage, and cancel or resume subscriptions without exposing admin API keys.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Portal API"
+	headline="Grant scoped customer portal access without exposing admin keys"
+	summary="A customer portal session (`cps_...`) gives one customer temporary access to view invoices, pay open bills, manage payment methods, check usage, and cancel or resume subscriptions."
+/>
 
 ## Create a session on your server
 
@@ -25,8 +31,8 @@ const session = await billing.customerPortal.sessions.create({
 	"expires_at": 1762617600,
 	"revoked_at": null,
 	"created_at": 1762614000,
-	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n…",
-	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_…"
+	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n...",
+	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_..."
 }
 ```
 
@@ -53,7 +59,7 @@ Setting a new default payment method updates every auto-charged subscription for
 
 ## Connect `CustomerPortal` to the API
 
-Fetch the customer summary, invoices, subscriptions, and payment methods from `/api/billing/customer_portal/${token}` and wire the action callbacks to refresh state after mutations:
+Fetch the customer summary, invoices, subscriptions, and payment methods from `/api/billing/customer_portal/${token}` and refresh state after mutations:
 
 <include meta='title="src/billing-page.tsx"'>
 	../../../snippets/ui/react/customer-portal-api.tsx
@@ -62,6 +68,21 @@ Fetch the customer summary, invoices, subscriptions, and payment methods from `/
 ## Session management and security
 
 - **Inspect a session:** `GET /customer_portal/sessions/:id` returns session metadata without the `token` secret.
-- **Revoke one session:** `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and **`CUSTOMER_PORTAL_SESSION_EXPIRED`**.
+- **Revoke one session:** `POST /customer_portal/sessions/:id/revoke` invalidates a session early. Expired or revoked tokens respond with `401` and `CUSTOMER_PORTAL_SESSION_EXPIRED`.
 - **Revoke all billing sessions:** `POST /customer_portal/sessions/revoke_all` ends every `cps_` customer portal session for a customer without affecting `bps_` [benefits portal](/docs/customer-portal) sessions.
 - **Audit trail:** Every mutation performed with a portal token writes an audit log entry recording the session ID as the actor.
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Customer portal"
+		description="Configure CustomerPortal sections, balances, and inline invoice checkout."
+		href="/docs/ui/customer-portal"
+	/>
+	<Card
+		title="Customer Portal (Benefits)"
+		description="Manage separate bps_ sessions for downloads, license keys, and OAuth links."
+		href="/docs/customer-portal"
+	/>
+</Cards>

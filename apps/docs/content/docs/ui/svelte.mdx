@@ -3,11 +3,17 @@ title: "Svelte"
 description: "Install and configure @senly/svelte billing components in Svelte 5 and SvelteKit apps."
 ---
 
-`@senly/svelte` exports all 17 Senly billing components using Svelte 5 runes on top of `bits-ui` and `xstate`, matching the markup and styling of React and Vue.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Svelte"
+	headline="Use Senly billing components in Svelte 5 and SvelteKit"
+	summary="`@senly/svelte` exports all 17 billing components written with Svelte 5 runes on top of `bits-ui` and `xstate`, matching the markup and styling of React and Vue."
+/>
 
 ## Install and load styles
 
-Requires **Svelte `>= 5.57.0`**:
+Requires Svelte `>= 5.57.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senly/svelte
@@ -41,14 +47,12 @@ Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect
 
 ## Svelte 5 conventions
 
-- **Bindable state:** Controlled props such as `interval` on `PricingTable`, `section` and `checkoutPlanId` on `CustomerPortal`, and field values on `Checkout` support `bind:` syntax (for example `bind:interval` or `bind:section`).
-- **Callback props:** Actions use `on*` callback props (`onSelect`, `onContinue`, `onPay`, `onCancelSubscription`, `onPayInvoice`). In `CustomerPortal`, controls appear only when their callback prop is provided.
+- **Bindable state:** Controlled props such as `interval` on `PricingTable`, `section` and `checkoutPlanId` on `CustomerPortal`, and field values on `Checkout` support `bind:` syntax (`bind:interval`, `bind:section`).
+- **Callback props:** Actions use `on*` callback props (`onSelect`, `onContinue`, `onPay`, `onCancelSubscription`, `onPayInvoice`). In `CustomerPortal`, controls render only when their callback prop is provided.
 - **Class overrides:** Pass classes through the `class` prop. Base styles are wrapped in `:where(...)` so utility classes override them.
-- **Vite SSR:** Add the billing package and Senly UI to `ssr.noExternal` in `vite.config.ts` when needed so Vite processes CSS module imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+- **Vite SSR:** Add `@senly/svelte` and `@senly/ui` to `ssr.noExternal` in `vite.config.ts` when needed so Vite processes CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
 
 ## Package exports
-
-`@senly/svelte` exports:
 
 - **Checkout and plans:** `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `DEFAULT_NETWORKS`, `createCheckoutClient`, `createHttpCheckoutTransport`.
 - **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
@@ -58,5 +62,15 @@ Derive the `CheckoutClient` from `token` with `$derived` and register a `$effect
 
 ## Next steps
 
-- [Checkout](/docs/ui/checkout): Connect `Checkout` to public session routes and polling.
-- [Theming](/docs/ui/theming): Customize **`--senly-*`** variables and dark mode.
+<Cards>
+	<Card
+		title="Checkout"
+		description="Connect Checkout to public session routes and polling."
+		href="/docs/ui/checkout"
+	/>
+	<Card
+		title="Theming"
+		description="Customize --senly-* variables and dark mode."
+		href="/docs/ui/theming"
+	/>
+</Cards>
