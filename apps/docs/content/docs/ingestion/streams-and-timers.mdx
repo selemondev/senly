@@ -1,0 +1,36 @@
+---
+title: Streams and Timers
+description: Bill elapsed time with DeltaTimeStrategy and streamed bytes with StreamStrategy.
+---
+
+## Elapsed time
+
+`DeltaTimeStrategy` measures elapsed time with the clock it receives. `start()` reads the clock; `stop()` reads it again, sends the difference as `delta_time` and returns it. With `Date.now()`, `delta_time` is in milliseconds.
+
+<include meta='twoslash title="src/charging.ts"'>
+	../../../snippets/ingestion-timer.ts
+</include>
+
+- **Meter:** `event_name: "charger.milliseconds"`, `SUM` over `delta_time`.
+
+## Streams
+
+`StreamStrategy` wraps one Node.js stream for one customer and sends `bytes` when the stream ends:
+
+```ts title="src/download.ts"
+import { createReadStream } from "node:fs";
+
+import { Ingestion, StreamStrategy } from "@senly/ingestion";
+
+import { billing } from "./billing";
+
+const ingestion = Ingestion({ billing });
+
+export const download = (userId: string, path: string) =>
+	ingestion
+		.strategy(new StreamStrategy(createReadStream(path)))
+		.ingest("file.streamed")
+		.client({ externalCustomerId: userId });
+```
+
+- **Meter:** `event_name: "file.streamed"`, `SUM` over `bytes`.

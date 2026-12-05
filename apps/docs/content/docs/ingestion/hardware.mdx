@@ -1,0 +1,70 @@
+---
+title: Hardware Meters
+description: Bill energy meters, water meters, solar inverters and Wi-Fi hotspots with counter, gauge and delta strategies.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+`CounterStrategy`, `GaugeStrategy` and `DeltaStrategy` turn device readings into meter events. Their client has `record(value, { at, id })`; `at` is when the device took the reading, in milliseconds or as a `Date`. Readings arrive over [MQTT](/docs/ingestion/mqtt) or from any route the application serves.
+
+<include meta='twoslash title="src/water-readings.ts"'>
+	../../../snippets/ingestion-webhook.ts
+</include>
+
+- **Meter:** `event_name: "water.liters"`, `SUM` over `liters`.
+- **Device:** `.client({ externalCustomerId, device })` keeps a separate reading history per device of each customer.
+
+## Counter
+
+`CounterStrategy` bills the growth of a cumulative register: an electricity meter's kWh total, a water meter's liters, an inverter's lifetime yield, a router's byte counter.
+
+| Option       | Default  | Description                                                         |
+| ------------ | -------- | ------------------------------------------------------------------- |
+| `property`   | required | Event property, matching the meter's `aggregation_property`.        |
+| `scale`      | `1`      | Multiplier to the billed whole unit (`1000` bills kWh as Wh).       |
+| `interval`   | `60000`  | Milliseconds of readings gathered into one event per device.        |
+| `wrap`       | none     | Register size for counters that roll over, such as `2 ** 32`.       |
+| `onDecrease` | `"skip"` | `"skip"` drops a lower reading; `"reset"` bills it as usage from 0. |
+
+- The first reading of a device sets its starting point and bills nothing.
+- A reading older than the last one is dropped.
+- A lower reading is skipped and reported as `COUNTER_DECREASED`. `"reset"` bills a lower reading as usage from 0, for counters that restart after a reboot. With `wrap`, a drop counts as a rollover only when the rollover growth is under half the register; any other drop follows `onDecrease`.
+- A reading dated more than 5 minutes ahead is refused as `INVALID_READING`.
+- Remainders below one whole unit carry into the next event.
+
+```json title="Event"
+{
+	"external_customer_id": "site_42",
+	"event_name": "solar.energy",
+	"properties": { "wh": 250, "device": "inverter-7", "strategy": "counter" },
+	"idempotency_key": "6f1c…:12",
+	"timestamp": "2026-12-01T10:01:00.000Z"
+}
+```
+
+## Gauge
+
+`GaugeStrategy` bills a live rate over time: `per: "hour"` turns watts into watt-hours, `per: "second"` turns bytes per second into bytes.
+
+```ts title="src/inverter-power.ts"
+new GaugeStrategy({ property: "wh", per: "hour", maxGap: 5 * 60_000 });
+```
+
+- Each pair of readings adds the average rate times the time between them.
+- A gap longer than `maxGap` (default 5 minutes) adds nothing.
+- A counter register bills more exactly than a gauge; a gauge suits devices that report only live values.
+
+## Delta
+
+`DeltaStrategy` sends one event per reading, for devices that report finished usage: a closed Wi-Fi session, a dispensed volume, a completed charge.
+
+- With `id`, a resent reading bills once and each reading bills its own whole units.
+- Without `id`, each call gets a random key and remainders below one unit carry to the next reading.
+- The [Wi-Fi example](/docs/ingestion/mqtt#wi-fi-hotspots) bills closed sessions with `DeltaStrategy` and live session counters with `CounterStrategy`.
+
+<Callout title="One writer per device">
+	Counter and gauge clients keep each device's last reading in the process that
+	receives it. Send one device's readings to one process: one MQTT subscriber
+	per topic filter, never a shared subscription, and one server instance for
+	HTTP readings. Pass a shared `store` so checkpoints survive restarts.
+</Callout>

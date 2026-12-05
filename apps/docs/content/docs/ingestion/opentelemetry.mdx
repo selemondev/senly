@@ -1,0 +1,51 @@
+---
+title: OpenTelemetry
+description: Send OpenTelemetry spans as meter events with SenlyTraceExporter.
+---
+
+`SenlyTraceExporter` is an OpenTelemetry span exporter. Each span with an `externalCustomerId` attribute becomes one meter event named after the span. Spans without it are skipped.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
+```
+
+```bash tab="pnpm"
+pnpm add @senly/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
+```
+
+```bash tab="yarn"
+yarn add @senly/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
+```
+
+```bash tab="bun"
+bun add @senly/ingestion @opentelemetry/api @opentelemetry/sdk-trace-base @opentelemetry/sdk-trace-node
+```
+
+<include meta='twoslash title="src/tracing.ts"'>
+	../../../snippets/ingestion-opentelemetry.ts
+</include>
+
+- `properties` hold the span's attributes, plus `trace_id`, `span_id`, `parent_span_id`, `duration_ms` and `strategy`.
+- The idempotency key is the trace and span ID, so a span exported twice bills once.
+- `customerAttribute` names a different attribute for the customer.
+- Attribute names with dots, such as `gen_ai.usage.input_tokens`, stay as written.
+
+```json title="Event"
+{
+	"external_customer_id": "user_123",
+	"event_name": "agent.run",
+	"properties": {
+		"steps": 4,
+		"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+		"span_id": "00f067aa0ba902b7",
+		"duration_ms": 1250,
+		"strategy": "opentelemetry"
+	},
+	"idempotency_key": "4bf92f3577b34da6a3ce929d0e0e4736:00f067aa0ba902b7"
+}
+```
+
+## Meter
+
+- **Runs:** `event_name: "agent.run"`, `COUNT`.
+- **Steps or time:** `SUM` over `steps` or over `duration_ms`.
