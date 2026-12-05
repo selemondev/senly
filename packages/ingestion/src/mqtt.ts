@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { IngestionError } from "./errors";
 import type { IngestionPipeline } from "./ingestion";
+import { numberOf, parseJson, textOf, valueAt } from "./json";
 import type { JsonValue, ReadingClient } from "./types";
 
 export type MqttQos = 0 | 1 | 2;
@@ -117,36 +118,6 @@ const compileTopic = (pattern: string) => {
 
 const utf8 = new TextDecoder();
 
-const parseJson = (payload: Uint8Array): JsonValue | undefined => {
-	try {
-		const parsed: JsonValue = JSON.parse(utf8.decode(payload));
-		return parsed;
-	} catch {
-		return undefined;
-	}
-};
-
-const valueAt = (json: JsonValue | undefined, path: string) => {
-	let current = json;
-	for (const key of path.split(".")) {
-		if (!(current instanceof Object) || Array.isArray(current))
-			return undefined;
-		current = current[key];
-	}
-	return current;
-};
-
-const numberOf = (value: JsonValue | undefined) =>
-	Number.isFinite(value) ? Number(value) : undefined;
-
-const textOf = (value: JsonValue | undefined) =>
-	value === undefined ||
-	value === null ||
-	value instanceof Object ||
-	value === ""
-		? undefined
-		: String(value);
-
 const timeOf = (value: JsonValue | undefined) =>
 	numberOf(value) ??
 	(textOf(value) === undefined ? undefined : Date.parse(String(value)));
@@ -223,7 +194,12 @@ export async function subscribe(
 		const arrivedAt = Date.now();
 		const params = match(topic);
 		if (!params) return;
-		const message = { topic, params, payload, json: parseJson(payload) };
+		const message = {
+			topic,
+			params,
+			payload,
+			json: parseJson(utf8.decode(payload)),
+		};
 		const next = (chains.get(topic) ?? Promise.resolve()).then(() =>
 			handle(message, arrivedAt),
 		);
