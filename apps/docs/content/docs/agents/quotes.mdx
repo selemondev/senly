@@ -3,7 +3,13 @@ title: "Quotes"
 description: "Price catalog items for a customer under an agent spend policy before creating an order."
 ---
 
-An agent quote (`agq_…`) locks a snapshot of line items, tax, and total amount for a customer under an active identity and authorization policy.
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Quotes"
+	headline="Lock a priced snapshot before placing an agent order"
+	summary="An agent quote (`agq_...`) prices 1 to 100 catalog line items with tax for a customer under an active identity and authorization policy."
+/>
 
 ## Create a quote
 
@@ -25,7 +31,7 @@ const quote = await billing.agents.quotes.create({
 
 | Field                     | Default               | Meaning                                                                        |
 | ------------------------- | --------------------- | ------------------------------------------------------------------------------ |
-| `agent_identity_id`       | Required              | The **`ACTIVE`** identity requesting the quote.                                |
+| `agent_identity_id`       | Required              | The `ACTIVE` identity requesting the quote.                                    |
 | `authorization_policy_id` | Required              | An active policy belonging to `agent_identity_id`.                             |
 | `customer_id`             | Required              | Customer being billed.                                                         |
 | `line_items`              | Required              | 1 to 100 `{ price_id, quantity }` items.                                       |
@@ -39,20 +45,20 @@ const quote = await billing.agents.quotes.create({
 
 Senly refuses a quote when any item violates catalog or policy rules:
 
-- **Fixed unit prices only**: Tiered and volume prices have no fixed `unit_amount` and fail with `400` **`PRICE_NOT_QUOTABLE`**.
-- **One currency per quote**: Every item must have a configured amount in the quote currency (**`CURRENCY_MISMATCH`**).
-- **No mixed modes**: Do not combine one-time and recurring prices in one quote (**`PRICE_TYPE_MISMATCH`**).
-- **Matching recurring intervals**: Recurring items must share one billing interval (**`PRICE_BILLING_INTERVAL_MISMATCH`**), cannot repeat the same `price_id` (**`SUBSCRIPTION_ITEM_DUPLICATE_PRICE`**), and cannot include a trial period (**`AGENT_COMMERCE_TRIAL_NOT_SUPPORTED`**).
-- **Policy fit**: The policy must belong to the identity (**`AGENT_AUTHORIZATION_POLICY_MISMATCH`**), allow `provider`, authorize `currency`, and have `max_amount` greater than or equal to `total_amount`.
+- **Fixed unit prices only**: Tiered and volume prices have no fixed `unit_amount` and fail with `400` `PRICE_NOT_QUOTABLE`.
+- **One currency per quote**: Every item must have a configured amount in the quote currency (`CURRENCY_MISMATCH`).
+- **No mixed modes**: Do not combine one-time and recurring prices in one quote (`PRICE_TYPE_MISMATCH`).
+- **Matching recurring intervals**: Recurring items must share one billing interval (`PRICE_BILLING_INTERVAL_MISMATCH`), cannot repeat the same `price_id` (`SUBSCRIPTION_ITEM_DUPLICATE_PRICE`), and cannot include a trial period (`AGENT_COMMERCE_TRIAL_NOT_SUPPORTED`).
+- **Policy fit**: The policy must belong to the identity (`AGENT_AUTHORIZATION_POLICY_MISMATCH`), allow `provider`, authorize `currency`, and have `max_amount >= total_amount`.
 
 ## Quote statuses
 
-| Status         | Meaning                                                                 |
-| -------------- | ----------------------------------------------------------------------- |
-| **`OPEN`**     | Active quote waiting to be converted into an order before `expires_at`. |
-| **`ACCEPTED`** | Converted into an agent order; sets `accepted_at`.                      |
-| **`EXPIRED`**  | Passed `expires_at` before order creation (**`AGENT_QUOTE_EXPIRED`**).  |
-| **`CANCELED`** | Canceled manually before acceptance.                                    |
+| Status     | Meaning                                                                 |
+| ---------- | ----------------------------------------------------------------------- |
+| `OPEN`     | Active quote waiting to be converted into an order before `expires_at`. |
+| `ACCEPTED` | Converted into an agent order; sets `accepted_at`.                      |
+| `EXPIRED`  | Passed `expires_at` before order creation (`AGENT_QUOTE_EXPIRED`).      |
+| `CANCELED` | Canceled before acceptance.                                             |
 
 ## Retrieve, list, and cancel quotes
 
@@ -69,9 +75,19 @@ await billing.agents.quotes.cancel({
 });
 ```
 
-Canceling an **`OPEN`** quote prevents order creation from it (`409` **`AGENT_QUOTE_NOT_OPEN`**). Calling `cancel()` again on a **`CANCELED`** quote returns that quote.
+Canceling an `OPEN` quote prevents order creation from it (`409` `AGENT_QUOTE_NOT_OPEN`). Calling `cancel()` again on a `CANCELED` quote returns that quote.
 
 ## Next steps
 
-- [Orders](/docs/agents/orders) converts an **`OPEN`** quote into an order.
-- [Errors and limits](/docs/agents/errors) lists all quote error codes.
+<Cards>
+	<Card
+		title="Orders"
+		description="Convert an OPEN quote into an order awaiting approval."
+		href="/docs/agents/orders"
+	/>
+	<Card
+		title="Errors and limits"
+		description="Review all quote validation and policy error codes."
+		href="/docs/agents/errors"
+	/>
+</Cards>
