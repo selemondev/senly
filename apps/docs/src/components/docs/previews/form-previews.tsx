@@ -780,7 +780,7 @@ function RadioGroupCards() {
 						<RadioGroupItem value={opt.id} id={`rg-card-${opt.id}`} />
 						{opt.name}
 					</span>
-					<span className="font-mono text-fd-muted-foreground">
+					<span className="text-fd-muted-foreground tabular-nums">
 						{opt.price}
 					</span>
 				</label>
