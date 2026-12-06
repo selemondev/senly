@@ -69,6 +69,7 @@ export interface ReadWindowStreamInput {
 	storeFacts: (
 		facts: readonly ProviderFact[],
 	) => Promise<WindowStreamStoreResult>;
+	pending?: () => Promise<ScanInput["pending"]>;
 	onDropped?: (dropped: readonly string[]) => Promise<void>;
 	cursors: Pick<
 		ProviderWatchCursorMethods,
@@ -167,7 +168,7 @@ export const readWindowStream = async (
 			after: current,
 			upTo,
 			now: input.now,
-			pending: [],
+			pending: input.pending ? await input.pending() : [],
 		});
 		if (!scanOutcome.ok) {
 			const failed = await input.cursors.failProviderWatchCursor(key, current);
