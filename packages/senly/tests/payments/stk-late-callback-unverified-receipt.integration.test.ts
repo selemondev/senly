@@ -17,6 +17,7 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
+import { attemptProviderMetadata } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
 	currentPromptRound,
@@ -24,6 +25,7 @@ import {
 } from "@/core/payments/attempts/attempt-rounds";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
+import { unverifiedStkReceipt } from "@/core/providers/daraja/reversal-requests";
 import {
 	installDarajaSettings,
 	requireDarajaSettings,
@@ -46,6 +48,10 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type {
+	DirectEndpointInput,
+	DirectEndpoint as RouteEndpoint,
+} from "@/test-support/direct-endpoint";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -410,6 +416,44 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			return { intentId, checkout, merchant };
 		};
 
+		const callEndpoint = async (
+			endpoint: RouteEndpoint,
+			input: DirectEndpointInput,
+		): Promise<Response> => {
+			const response = await endpoint({ ...input, context, asResponse: true });
+			if (!(response instanceof Response)) {
+				throw new Error("The endpoint did not answer with a Response");
+			}
+			return response;
+		};
+
+		const requestRefund = async (intentId: string): Promise<string> => {
+			const created = await callEndpoint(
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+				createRefund(rateLimiters) as RouteEndpoint,
+				{
+					body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+				},
+			);
+			const { id }: { id: string } = await created.json();
+			await callEndpoint(
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+				processRefund(rateLimiters) as RouteEndpoint,
+				{
+					body: {},
+					params: { id },
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+					}),
+				},
+			);
+			return id;
+		};
+
 		test("an on-time success callback succeeds the payment but stores its MpesaReceiptNumber only after Transaction Status confirms it", async () => {
 			const { intentId, checkout, merchant } =
 				await onTimeSuccessCallback("TKONTIME01");
@@ -630,15 +674,21 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(payload).not.toContain(PHONE.slice(3));
 		});
 
-		test("without a Transaction Status initiator the receipt stays null and no query or retry is queued", async () => {
+		test("without a Transaction Status initiator the receipt stays unverified and no query or retry is queued", async () => {
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
 			try {
 				const { intentId } = await onTimeSuccessCallback("TKNOINIT01");
 				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+				const attempt = (
+					await kit.internalAdapter.findLatestPaymentAttempts([intentId])
+				).get(addPrefix("payment_intents", intentId));
 
 				expect({
 					status: after?.status,
 					receipt: await receiptOf(intentId),
+					unverified:
+						unverifiedStkReceipt(attemptProviderMetadata(attempt))
+							?.provider_receipt_number ?? null,
 					queries: issuedQueries,
 					retries: jobs.filter(
 						(job) => job.type === "stk_receipt_verification",
@@ -646,6 +696,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				}).toEqual({
 					status: PaymentIntentStatus.SUCCEEDED,
 					receipt: null,
+					unverified: "TKNOINIT01",
 					queries: [],
 					retries: [],
 				});
@@ -788,30 +839,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}));
 			stubDarajaReversal(paymentRegistry, reverse);
 
-			const created = (await (
-				createRefund(rateLimiters) as unknown as DirectEndpoint
-			)({
-				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
-				context,
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-					headers: { "idempotency-key": randomUUID() },
-				}),
-				asResponse: true,
-			})) as Response;
-			const createdBody: { id: string } = await created.json();
-			await (processRefund(rateLimiters) as unknown as DirectEndpoint)({
-				body: {},
-				params: { id: createdBody.id },
-				context,
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-				}),
-				asResponse: true,
-			});
+			const refundId = await requestRefund(intentId);
 			await handleRefundInitiation(
 				{
-					refund_id: createdBody.id,
+					refund_id: refundId,
 					provider: "DARAJA",
 					provider_account_id: "600000",
 				},
@@ -822,7 +853,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				createPassThroughBreakers(),
 				{} as never,
 			);
-			const refund = await kit.internalAdapter.findRefundById(createdBody.id);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
 
 			expect({
 				status: refund?.status,
@@ -833,6 +864,74 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				error: "reversal_receipt_not_found",
 				reversals: 0,
 			});
+		});
+
+		test("a refund of a payment captured without an initiator confirms the kept receipt first, then reverses it, even 49 hours later", async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
+			let captured: { intentId: string; checkout: string; merchant: string };
+			try {
+				captured = await onTimeSuccessCallback("TKLATEREF1");
+			} finally {
+				vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			}
+			const { intentId, checkout, merchant } = captured;
+			await kit.pool.query(
+				`alter table payment_intents disable trigger senly_guard_payment_intents_update;
+				 update payment_intents set created_at = now() - interval '49 hours 5 minutes', completed_at = now() - interval '49 hours' where id = '${intentId}';
+				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
+			);
+			const reverse = vi.fn(async () => ({
+				OriginatorConversationID: "oc_reverse",
+				ConversationID: "AG_oc_reverse",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}));
+			stubDarajaReversal(paymentRegistry, reverse);
+			const refundId = await requestRefund(intentId);
+			const initiate = () =>
+				handleRefundInitiation(
+					{
+						refund_id: refundId,
+						provider: "DARAJA",
+						provider_account_id: "600000",
+					},
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+					createPassThroughBreakers(),
+					darajaClientFor(checkout, merchant),
+				);
+
+			await initiate();
+			const waiting = await kit.internalAdapter.findRefundById(refundId);
+			expect({
+				status: waiting?.status,
+				queries: issuedQueries,
+				reversals: reverse.mock.calls.length,
+			}).toEqual({
+				status: RefundStatus.PROCESSING,
+				queries: ["TKLATEREF1"],
+				reversals: 0,
+			});
+
+			await initiate();
+			expect(issuedQueries, "a second pass waits without a new query").toEqual([
+				"TKLATEREF1",
+			]);
+
+			const outcome = await deliverStatusResult("oc_1", {
+				...completedResult("TKLATEREF1"),
+				FinalisedTime: formatDarajaTimestamp(Date.now() - 49 * 3_600_000),
+			});
+			await runQueued(checkout, merchant);
+			await initiate();
+
+			expect({
+				matched: outcome.matched,
+				receipt: await receiptOf(intentId),
+				reversals: reverse.mock.calls.length,
+			}).toEqual({ matched: true, receipt: "TKLATEREF1", reversals: 1 });
 		});
 	},
 );
