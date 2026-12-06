@@ -47,7 +47,7 @@ Processing moves the refund to **`PROCESSING`** and submits the reversal to the 
 
 ## Recorded refunds (merchant-sent transfers)
 
-On providers where the merchant sends the refund transfer directly (`refunds: "recorded"`), creating a refund requires `actor` (3 to 64 chars), `reason`, and `destination` (never defaulted):
+On providers where the merchant sends the refund transfer directly (`refunds: "recorded"`), Senly never builds, signs, or sends the transfer. It holds no private key. The merchant sends the transfer from a wallet, and Senly records the refund and verifies the transfer on-chain. Creating such a refund requires `actor` (3 to 64 chars), `reason`, and `destination` (never defaulted):
 
 ```ts title="src/refund.ts"
 const refund = await billing.refunds.create(

@@ -160,6 +160,13 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 | **`STABLECOIN_ADDRESS_BLACKLISTED`**       | The token blocks the receiving address.                  |
 | **`STABLECOIN_USDT_FEE_ENABLED`**          | USDT charges a transfer fee.                             |
 
+## Custody and compliance
+
+- **No keys:** Senly stores no private key and never moves funds. Payments land on the merchant's address.
+- **Refunds:** The merchant sends each refund from a wallet. Senly records the refund and verifies the transfer on-chain.
+- **Payouts:** Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) run on M-PESA B2C only.
+- **Screening and licensing:** Sanctions screening, tax, and money-transmission licences belong to the merchant.
+
 ## Next steps
 
 - [Payment providers](/docs/providers)
