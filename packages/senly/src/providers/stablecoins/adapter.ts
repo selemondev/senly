@@ -1,25 +1,26 @@
 import { ProviderUnavailableError } from "@senly/errors";
 
-import type {
-	ChainFamily,
-	CollectPort,
-	DoctorResult,
-	LookupInput,
-	LookupResult,
-	NetworkCheck,
-	NetworkCheckInput,
-	ObservedTransfer,
-	ObservePort,
-	ObserveStream,
-	PaymentProviderAdapter,
-	ProviderAsset,
-	ProviderDescription,
-	ProviderNetwork,
-	ScanInput,
-	ScanResult,
-	StreamHead,
-	TransferFact,
-	X402NetworkCheck,
+import {
+	transferReceiptKey,
+	type ChainFamily,
+	type CollectPort,
+	type DoctorResult,
+	type LookupInput,
+	type LookupResult,
+	type NetworkCheck,
+	type NetworkCheckInput,
+	type ObservedTransfer,
+	type ObservePort,
+	type ObserveStream,
+	type PaymentProviderAdapter,
+	type ProviderAsset,
+	type ProviderDescription,
+	type ProviderNetwork,
+	type ScanInput,
+	type ScanResult,
+	type StreamHead,
+	type TransferFact,
+	type X402NetworkCheck,
 } from "@/core/payments/contract";
 import { isLookAlikeAddress } from "@/core/payments/look-alike-address";
 import {
@@ -273,6 +274,18 @@ const filterRelevantTransfers = (
 				transfer.amount >= asset.step)
 		);
 	});
+};
+
+const droppedPendingReceipts = (
+	pending: ScanInput["pending"],
+	facts: readonly TransferFact[],
+	unfinalScanned: boolean,
+): string[] => {
+	if (!unfinalScanned) return [];
+	const present = new Set(facts.map(transferReceiptKey));
+	return pending
+		.map(({ receipt }) => receipt)
+		.filter((receipt) => !present.has(receipt));
 };
 
 const runSourceChecks = (
@@ -714,10 +727,12 @@ export const createChainAdapter = (
 			const finalToken =
 				lowestNextHeight === null ? scanInput.after.token : lowestNextToken;
 
+			let unfinalScanned = false;
 			if (
 				family.scanUnfinal !== undefined &&
 				finalHeight >= scanInput.upTo.order
 			) {
+				unfinalScanned = true;
 				const scanUnfinal = family.scanUnfinal.bind(family);
 				for (const asset of configured.assets) {
 					try {
@@ -754,6 +769,7 @@ export const createChainAdapter = (
 							);
 						}
 					} catch (error) {
+						unfinalScanned = false;
 						if (signal.aborted) {
 							throw error instanceof ProviderUnavailableError
 								? error
@@ -765,7 +781,11 @@ export const createChainAdapter = (
 
 			return {
 				facts,
-				dropped: [],
+				dropped: droppedPendingReceipts(
+					scanInput.pending,
+					facts,
+					unfinalScanned,
+				),
 				next: { order: finalHeight, token: finalToken },
 				nextTime,
 			};

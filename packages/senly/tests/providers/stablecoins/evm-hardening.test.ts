@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { openStkRound } from "@/core/payments/attempts/attempt-rounds";
 import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
-import type {
-	ChainFamily,
-	ObservedTransfer,
-	TransferFact,
+import {
+	transferReceiptKey,
+	type ChainFamily,
+	type ObservedTransfer,
+	type TransferFact,
 } from "@/core/payments/contract";
 import { ingestObservedTransfers } from "@/core/payments/inbound/observed-transfer";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
@@ -266,6 +267,72 @@ describe("dust protection, unfinalized scanning, and deduplication", () => {
 			transaction: TX_HASH_B,
 			trust: "final",
 		});
+	});
+
+	it("reports a pending seen transfer that a reorg removed as dropped, and only when every unfinalized scan succeeded", async () => {
+		const kept = makeTransfer({ blockRef: 101n, blockId: BLOCK_HASH_2 });
+		const reorged = makeTransfer({
+			blockRef: 101n,
+			blockId: BLOCK_HASH_2,
+			txId: TX_HASH_B,
+		});
+		let unfinal: ObservedTransfer[] = [kept, reorged];
+		let failUnfinal = false;
+		let final: ObservedTransfer[] = [];
+		const adapter = createChainAdapter({
+			id: EVM_PROVIDER_ID,
+			family: stubFamily({
+				scan: async () => ({
+					transfers: final,
+					next: "101",
+					nextHeight: 101n,
+					nextTime: new Date("2026-11-27T00:01:00Z"),
+					upToBlockId: BLOCK_HASH_2,
+				}),
+				scanUnfinal: async () => {
+					if (failUnfinal) throw new ProviderUnavailableError({ source: 0 });
+					return { transfers: unfinal, target: 112n };
+				},
+			}),
+			networks: [
+				{
+					network: baseNet(),
+					receivingAccount: RECEIVING_LOWER,
+					assets: baseNet().assets,
+					sources: 1,
+				},
+			],
+		});
+		const signal = new AbortController().signal;
+		const scan = (pending: readonly string[], upTo = 100n) =>
+			adapter.observe!.scan(
+				{
+					stream: "base",
+					after: { order: 100n, token: "100" },
+					upTo: { order: upTo, token: upTo.toString() },
+					now: new Date(),
+					pending: pending.map((receipt) => ({ receipt })),
+				},
+				signal,
+			);
+
+		const first = await scan([]);
+		const [keptKey, reorgedKey] = first.facts.map(transferReceiptKey);
+		expect(first.dropped).toEqual([]);
+
+		unfinal = [kept];
+		const afterReorg = await scan([keptKey!, reorgedKey!]);
+		expect(afterReorg.dropped).toEqual([reorgedKey]);
+
+		failUnfinal = true;
+		const unfinalDown = await scan([keptKey!, reorgedKey!]);
+		expect(unfinalDown.dropped).toEqual([]);
+
+		failUnfinal = false;
+		unfinal = [];
+		final = [kept];
+		const keptFinalized = await scan([keptKey!], 101n);
+		expect(keptFinalized.dropped).toEqual([]);
 	});
 
 	it("ingests multiple transfers in the same txHash and allows a seen transfer to transition to final without being deduplicated away", async () => {
