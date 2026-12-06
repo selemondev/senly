@@ -2,7 +2,6 @@
 import {
 	CHECKOUT_DEFAULTS,
 	type CheckoutFieldErrors,
-	type CheckoutMobileMoneyChannel,
 	type CheckoutPayInput,
 	type CheckoutPaymentOption,
 	checkoutMethodLabel,
@@ -66,7 +65,6 @@ import {
 } from "./icons";
 import MethodCollapse from "./MethodCollapse";
 import { defaultNetworks, LogoMark } from "./NetworkLogos";
-import PaybillInstructions from "./PaybillInstructions";
 import StablecoinPayment, {
 	type StablecoinReceipt,
 } from "./stablecoin/StablecoinPayment";
@@ -379,33 +377,7 @@ const networkId = useControllable(
 const selectedNetwork = computed(() =>
 	selectCheckoutOption(networks.value, networkId.value),
 );
-const channel = ref<CheckoutMobileMoneyChannel>("prompt");
-const paybillAvailable = computed(
-	() =>
-		selectedMethod.value.kind === "mobile-money" &&
-		clientOptions.value?.status === "ready" &&
-		clientOptions.value.value.some(
-			(option) =>
-				option.type === "mobile_money" &&
-				option.networks.some(
-					(entry) =>
-						entry.id === selectedNetwork.value?.id && entry.payWithReference,
-				),
-		),
-);
-const paybillChannel = computed(
-	() => paybillAvailable.value && channel.value === "paybill",
-);
-const paybillExpired = ref(false);
 const promptEnded = ref(false);
-const channelOptions = [
-	["prompt", CHECKOUT_DEFAULTS.promptChannelLabel],
-	["paybill", CHECKOUT_DEFAULTS.paybillChannelLabel],
-] as const;
-function onChannelChange(value: CheckoutMobileMoneyChannel) {
-	channel.value = value;
-	errors.value = { ...errors.value, phone: null };
-}
 const business = ref(false);
 const paidWith = shallowRef<VNodeChild>(null);
 const stablecoinReceipt = shallowRef<StablecoinReceipt | null>(null);
@@ -449,7 +421,6 @@ onBeforeUnmount(() => {
 watch(
 	[
 		phone,
-		channel,
 		() => selectedNetwork.value?.id,
 		() => selectedMethod.value.id,
 		sessionCurrency,
@@ -471,7 +442,6 @@ function submitClientPay(attempt: ClientPayAttempt) {
 	clientPayController = controller;
 	flowActor.send({ type: "HOST_PROCESSING" });
 	handledMobileAttemptId = null;
-	paybillExpired.value = false;
 	promptEnded.value = false;
 	client.transport
 		.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
@@ -493,16 +463,6 @@ function submitClientPay(attempt: ClientPayAttempt) {
 				flowActor.send({ type: "HOST_FAILED" });
 			},
 		);
-}
-
-function switchToPhonePrompt() {
-	clientPayController?.abort();
-	clientPayController = null;
-	stopClientPoll?.();
-	stopClientPoll = null;
-	clientPay = null;
-	channel.value = "prompt";
-	flowActor.send({ type: "HOST_IDLE" });
 }
 
 const flowActor = useMachineActor(
@@ -547,18 +507,12 @@ const flowActor = useMachineActor(
 			return;
 		}
 		if (props.client && event.request.network) {
-			const selection: CheckoutPayInput["selection"] = paybillChannel.value
-				? {
-						type: "mobile_money",
-						network: event.request.network,
-						channel: "paybill",
-					}
-				: {
-						type: "mobile_money",
-						network: event.request.network,
-						channel: "prompt",
-						phone: event.request.phoneNumber,
-					};
+			const selection: CheckoutPayInput["selection"] = {
+				type: "mobile_money",
+				network: event.request.network,
+				channel: "prompt",
+				phone: event.request.phoneNumber,
+			};
 			const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
 				selection,
 				customer: {
@@ -573,10 +527,7 @@ const flowActor = useMachineActor(
 				"type" in prev.input.selection &&
 				prev.input.selection.type === "mobile_money" &&
 				prev.input.selection.network === event.request.network &&
-				prev.input.selection.channel === selection.channel &&
-				(selection.channel === "paybill" ||
-					(prev.input.selection.channel === "prompt" &&
-						prev.input.selection.phone === event.request.phoneNumber)) &&
+				prev.input.selection.phone === event.request.phoneNumber &&
 				prev.input.customer?.email === event.request.email &&
 				prev.input.customer?.firstName === event.request.firstName &&
 				prev.input.customer?.lastName === event.request.lastName;
@@ -614,9 +565,7 @@ watch(mobileAttempt, (attempt) => {
 		clientReference.value = attempt.reference;
 		flowActor.send({ type: "HOST_SUCCEEDED" });
 	} else {
-		paybillExpired.value =
-			attempt.stage === "expired" && attempt.payWithReference !== null;
-		promptEnded.value = attempt.payWithReference === null;
+		promptEnded.value = true;
 		flowActor.send({ type: "HOST_FAILED" });
 	}
 });
@@ -629,18 +578,16 @@ const networkName = computed(
 const failureText = computed(
 	() =>
 		props.error ??
-		(paybillExpired.value
-			? CHECKOUT_DEFAULTS.paybillExpiredMessage
-			: promptEnded.value
-				? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, {
-						network: networkName.value,
-					})
-				: CHECKOUT_DEFAULTS.failureMessage),
+		(promptEnded.value
+			? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, {
+					network: networkName.value,
+				})
+			: CHECKOUT_DEFAULTS.failureMessage),
 );
 const retryText = computed(
 	() =>
 		props.retryLabel ??
-		(promptEnded.value && !paybillExpired.value
+		(promptEnded.value
 			? CHECKOUT_DEFAULTS.resendPromptLabel
 			: CHECKOUT_DEFAULTS.retryLabel),
 );
@@ -765,24 +712,10 @@ const payText = computed(
 			: CHECKOUT_DEFAULTS.payLabel),
 );
 const approveText = computed(
-	() =>
-		props.processingLabel ??
-		(paybillChannel.value
-			? CHECKOUT_DEFAULTS.paybillWaitingLabel
-			: checkoutApproveText(phone.value)),
-);
-const paybillView = computed(() =>
-	processing.value &&
-	paybillChannel.value &&
-	mobileAttempt.value?.stage === "awaiting_approval"
-		? mobileAttempt.value.payWithReference
-		: null,
+	() => props.processingLabel ?? checkoutApproveText(phone.value),
 );
 const promptPending = computed(
-	() =>
-		processing.value &&
-		selectedMethod.value.kind === "mobile-money" &&
-		!paybillChannel.value,
+	() => processing.value && selectedMethod.value.kind === "mobile-money",
 );
 const promptWindow = computed(() => {
 	if (!promptPending.value) return null;
@@ -873,7 +806,6 @@ function submitCurrentForm() {
 		},
 		selectedMethod.value.kind,
 		selectedNetwork.value?.id ?? null,
-		paybillChannel.value ? "paybill" : "prompt",
 	);
 	const invalid = hasCheckoutFieldErrors(next);
 	errors.value = next;
@@ -1692,103 +1624,62 @@ const hasThumbs = computed(() =>
 										"
 									>
 										<div class="senly-checkout__method-body">
-											<PaybillInstructions
-												v-if="paybillView"
-												:view="paybillView"
-												@switch-to-prompt="switchToPhonePrompt"
-											/>
-											<template v-else>
-												<div
-													v-if="selectedNetwork && networks.length > 1"
-													class="senly-checkout__field"
+											<div
+												v-if="selectedNetwork && networks.length > 1"
+												class="senly-checkout__field"
+											>
+												<label
+													:id="networkLabelId"
+													:for="networkTriggerId"
+													class="senly-checkout__label"
 												>
-													<label
-														:id="networkLabelId"
-														:for="networkTriggerId"
-														class="senly-checkout__label"
-													>
-														<RenderNode :node="networkLabel" />
-													</label>
-													<Select
-														:model-value="selectedNetwork.id"
-														:disabled="locked"
-														@update:model-value="onNetworkSelect"
-													>
-														<SelectTrigger
-															:id="networkTriggerId"
-															:aria-labelledby="networkLabelId"
-															class="senly-checkout__select"
-														>
-															<SelectValue
-																v-slot="{ modelValue }"
-																class="senly-checkout__select-value"
-															>
-																<span class="senly-checkout__network-label">{{
-																	networkById(modelValue)?.label
-																}}</span>
-															</SelectValue>
-														</SelectTrigger>
-														<SelectContent :nonce="props.nonce">
-															<SelectItem
-																v-for="option in networks"
-																:key="option.id"
-																:value="option.id"
-																class="senly-checkout__select-item"
-															>
-																<span class="senly-checkout__network-label">{{
-																	option.label
-																}}</span>
-															</SelectItem>
-														</SelectContent>
-													</Select>
-												</div>
-												<fieldset
-													v-if="paybillAvailable"
-													class="senly-checkout__channels"
+													<RenderNode :node="networkLabel" />
+												</label>
+												<Select
+													:model-value="selectedNetwork.id"
 													:disabled="locked"
+													@update:model-value="onNetworkSelect"
 												>
-													<legend class="senly-checkout__sr-only">
-														{{ CHECKOUT_DEFAULTS.channelLabel }}
-													</legend>
-													<label
-														v-for="[value, label] in channelOptions"
-														:key="value"
-														class="senly-checkout__channel"
+													<SelectTrigger
+														:id="networkTriggerId"
+														:aria-labelledby="networkLabelId"
+														class="senly-checkout__select"
 													>
-														<input
-															type="radio"
-															:name="`${id}-channel`"
-															:value="value"
-															:checked="channel === value"
-															@change="onChannelChange(value)"
-														/>
-														{{ label }}
-													</label>
-												</fieldset>
-												<p
-													v-if="paybillChannel"
-													class="senly-checkout__stablecoin-note"
-												>
-													{{
-														fill(CHECKOUT_DEFAULTS.paybillNote, {
-															network: selectedNetwork?.label ?? "",
-														})
-													}}
-												</p>
-												<CheckoutField
-													v-else
-													:input-id="`${id}-phone`"
-													:label="phoneLabel"
-													:value="phone"
-													type="tel"
-													input-mode="tel"
-													auto-complete="tel"
-													:placeholder="phonePlaceholder"
-													:disabled="locked || stablecoinLocked"
-													:message="errors.phone"
-													@input="updateField('phone', $event)"
-												/>
-											</template>
+														<SelectValue
+															v-slot="{ modelValue }"
+															class="senly-checkout__select-value"
+														>
+															<span class="senly-checkout__network-label">{{
+																networkById(modelValue)?.label
+															}}</span>
+														</SelectValue>
+													</SelectTrigger>
+													<SelectContent :nonce="props.nonce">
+														<SelectItem
+															v-for="option in networks"
+															:key="option.id"
+															:value="option.id"
+															class="senly-checkout__select-item"
+														>
+															<span class="senly-checkout__network-label">{{
+																option.label
+															}}</span>
+														</SelectItem>
+													</SelectContent>
+												</Select>
+											</div>
+											<CheckoutField
+												:input-id="`${id}-phone`"
+												:label="phoneLabel"
+												:value="phone"
+												type="tel"
+												input-mode="tel"
+												auto-complete="tel"
+												:placeholder="phonePlaceholder"
+												:disabled="locked || stablecoinLocked"
+												:message="errors.phone"
+												@input="updateField('phone', $event)"
+											/>
 										</div>
 									</MethodCollapse>
 								</div>

@@ -409,9 +409,7 @@ describe("CustomerPortal behaviour", () => {
 					{
 						type: "mobile_money",
 						currency: "KES",
-						networks: [
-							{ id: "mpesa", name: "M-Pesa", payWithReference: false },
-						],
+						networks: [{ id: "mpesa", name: "M-Pesa" }],
 					},
 				],
 			},

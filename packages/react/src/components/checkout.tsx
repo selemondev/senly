@@ -14,8 +14,6 @@ import {
 	checkoutClockOffset,
 	checkoutPromptWait,
 	type CheckoutPromptWait,
-	type CheckoutMobileMoneyChannel,
-	checkoutPaybillAmount,
 	checkoutDiscountRowIndex,
 	checkoutFocusLost,
 	type CheckoutFieldErrors,
@@ -36,8 +34,6 @@ import {
 	checkoutOrderView,
 	defaultCheckoutPaymentMethods,
 	fill,
-	formatCheckoutAmount,
-	formatCountdown,
 	hasCheckoutFieldErrors,
 	NO_CHECKOUT_FIELD_ERRORS,
 	PAYMENT_FLOW_STATUS_EVENT,
@@ -48,7 +44,6 @@ import {
 	selectCheckoutOption,
 	stablecoinAssetLogo,
 	type StablecoinFamilyClient,
-	type PayWithReferenceView,
 	validateCheckoutFields,
 } from "@senly/billing-core";
 import { cn } from "@senly/ui/react";
@@ -74,7 +69,6 @@ import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import { useControllable } from "./internal/controllable";
 import { useMachineActor } from "./internal/machine-actor";
 import { DEFAULT_NETWORKS } from "./internal/mobile-money";
-import { CopyButton } from "./internal/stablecoin/copy-button";
 import { LogoMark } from "./internal/stablecoin/logo";
 import {
 	StablecoinPayment,
@@ -105,7 +99,6 @@ export type {
 	MobileMoneyAttemptStage,
 	MobileMoneyAttemptView,
 	MobileMoneyNetworkOption,
-	PayWithReferenceView,
 	StablecoinAssetOption,
 	StablecoinAttemptStage,
 	StablecoinAttemptView,
@@ -461,22 +454,6 @@ const subscribeNothing = () => () => undefined;
 
 const noSnapshot = (): CheckoutClientSnapshot | null => null;
 
-function usePaybillCountdown(view: PayWithReferenceView | null): string | null {
-	const [now, setNow] = useState(() => Date.now());
-	const skew = useMemo(
-		() => (view ? Date.parse(view.serverTime) - Date.now() : 0),
-		[view?.reference, view?.serverTime],
-	);
-	useEffect(() => {
-		if (!view) return;
-		setNow(Date.now());
-		const timer = window.setInterval(() => setNow(Date.now()), 1000);
-		return () => window.clearInterval(timer);
-	}, [view]);
-	if (!view) return null;
-	return formatCountdown(Date.parse(view.expiresAt) - (now + skew));
-}
-
 function usePromptWait(
 	expiresAt: string | null,
 	serverTime: string | null,
@@ -495,84 +472,6 @@ function usePromptWait(
 	return expiresAt === null
 		? null
 		: checkoutPromptWait({ expiresAt, clockOffsetMs, now });
-}
-
-function PaybillInstructions({
-	view,
-	onSwitchToPrompt,
-}: {
-	view: PayWithReferenceView;
-	onSwitchToPrompt: () => void;
-}) {
-	const C = CHECKOUT_DEFAULTS;
-	const countdown = usePaybillCountdown(view);
-	const amount = formatCheckoutAmount(view.amount, view.currency);
-	const rows = [
-		{
-			label: C.paybillNumberLabel,
-			value: view.account,
-			copy: view.account,
-			name: C.copyPaybillNumberName,
-			copied: C.paybillNumberCopiedMessage,
-		},
-		{
-			label: C.accountNumberLabel,
-			value: view.reference,
-			copy: view.reference,
-			name: C.copyAccountNumberName,
-			copied: C.accountNumberCopiedMessage,
-		},
-		{
-			label: C.amountLabel,
-			value: amount,
-			copy: checkoutPaybillAmount(view.amount, view.currency),
-			name: C.copyAmountName,
-			copied: C.amountCopiedMessage,
-		},
-	];
-	return (
-		<div className="senly-checkout__paybill">
-			<div className="senly-checkout__paybill-head">
-				<p className="senly-checkout__paybill-title">
-					{fill(C.paybillTitle, { amount })}
-				</p>
-				{countdown !== null ? (
-					<p className="senly-checkout__pill senly-checkout__paybill-countdown">
-						{fill(C.paybillValidFor, { time: countdown })}
-					</p>
-				) : null}
-			</div>
-			<dl className="senly-checkout__stablecoin-rows">
-				{rows.map((row) => (
-					<div key={row.label} className="senly-checkout__stablecoin-row">
-						<dt>{row.label}</dt>
-						<dd>
-							<span className="senly-checkout__stablecoin-value" translate="no">
-								{row.value}
-							</span>
-							<CopyButton
-								value={row.copy}
-								label={C.copyLabel}
-								copiedLabel={row.copied}
-								accessibleName={row.name}
-								variant="icon"
-							/>
-						</dd>
-					</div>
-				))}
-			</dl>
-			<p className="senly-checkout__stablecoin-note">
-				{C.paybillExactAmountNote}
-			</p>
-			<button
-				type="button"
-				className="senly-checkout__stablecoin-secondary"
-				onClick={onSwitchToPrompt}
-			>
-				{C.usePhonePromptLabel}
-			</button>
-		</div>
-	);
 }
 
 function clientPaymentMethods(
@@ -871,19 +770,6 @@ export function Checkout({
 		onNetworkChange,
 	);
 	const selectedNetwork = selectCheckoutOption(networks, networkId);
-	const [channel, setChannel] = useState<CheckoutMobileMoneyChannel>("prompt");
-	const paybillAvailable =
-		selectedMethod.kind === "mobile-money" &&
-		clientOptions?.status === "ready" &&
-		clientOptions.value.some(
-			(option) =>
-				option.type === "mobile_money" &&
-				option.networks.some(
-					(entry) => entry.id === selectedNetwork?.id && entry.payWithReference,
-				),
-		);
-	const paybillChannel = paybillAvailable && channel === "paybill";
-	const [paybillExpired, setPaybillExpired] = useState(false);
 	const [promptEnded, setPromptEnded] = useState(false);
 	const [business, setBusiness] = useState(false);
 	const [paidWith, setPaidWith] = useState<ReactNode>(null);
@@ -926,7 +812,7 @@ export function Checkout({
 	}, []);
 	useEffect(() => {
 		clientPay.current = null;
-	}, [phone, channel, selectedNetwork?.id, selectedMethod.id, sessionCurrency]);
+	}, [phone, selectedNetwork?.id, selectedMethod.id, sessionCurrency]);
 	const submitClientPay = (attempt: {
 		key: string;
 		input: Omit<CheckoutPayInput, "idempotencyKey">;
@@ -937,7 +823,6 @@ export function Checkout({
 		clientPayController.current = controller;
 		sendFlow({ type: "HOST_PROCESSING" });
 		handledMobileAttemptId.current = null;
-		setPaybillExpired(false);
 		setPromptEnded(false);
 		client.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
@@ -959,15 +844,6 @@ export function Checkout({
 					sendFlow({ type: "HOST_FAILED" });
 				},
 			);
-	};
-	const switchToPhonePrompt = () => {
-		clientPayController.current?.abort();
-		clientPayController.current = null;
-		stopClientPoll.current?.();
-		stopClientPoll.current = null;
-		clientPay.current = null;
-		setChannel("prompt");
-		sendFlow({ type: "HOST_IDLE" });
 	};
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		checkoutFlowMachine,
@@ -1014,18 +890,12 @@ export function Checkout({
 				return;
 			}
 			if (client && event.request.network) {
-				const selection: CheckoutPayInput["selection"] = paybillChannel
-					? {
-							type: "mobile_money",
-							network: event.request.network,
-							channel: "paybill",
-						}
-					: {
-							type: "mobile_money",
-							network: event.request.network,
-							channel: "prompt",
-							phone: event.request.phoneNumber,
-						};
+				const selection: CheckoutPayInput["selection"] = {
+					type: "mobile_money",
+					network: event.request.network,
+					channel: "prompt",
+					phone: event.request.phoneNumber,
+				};
 				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
 					selection,
 					customer: {
@@ -1040,10 +910,7 @@ export function Checkout({
 					"type" in prev.input.selection &&
 					prev.input.selection.type === "mobile_money" &&
 					prev.input.selection.network === event.request.network &&
-					prev.input.selection.channel === selection.channel &&
-					(selection.channel === "paybill" ||
-						(prev.input.selection.channel === "prompt" &&
-							prev.input.selection.phone === event.request.phoneNumber)) &&
+					prev.input.selection.phone === event.request.phoneNumber &&
 					prev.input.customer?.email === event.request.email &&
 					prev.input.customer?.firstName === event.request.firstName &&
 					prev.input.customer?.lastName === event.request.lastName;
@@ -1076,11 +943,7 @@ export function Checkout({
 			setClientReference(mobileAttempt.reference);
 			sendFlow({ type: "HOST_SUCCEEDED" });
 		} else {
-			setPaybillExpired(
-				mobileAttempt.stage === "expired" &&
-					mobileAttempt.payWithReference !== null,
-			);
-			setPromptEnded(mobileAttempt.payWithReference === null);
+			setPromptEnded(true);
 			sendFlow({ type: "HOST_FAILED" });
 		}
 	}, [mobileAttempt, sendFlow]);
@@ -1091,16 +954,14 @@ export function Checkout({
 		selectedNetwork?.label ?? CHECKOUT_DEFAULTS.mobileMoneyLabel;
 	const failureText =
 		error ??
-		(paybillExpired
-			? CHECKOUT_DEFAULTS.paybillExpiredMessage
-			: promptEnded
-				? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, {
-						network: networkName,
-					})
-				: CHECKOUT_DEFAULTS.failureMessage);
+		(promptEnded
+			? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, {
+					network: networkName,
+				})
+			: CHECKOUT_DEFAULTS.failureMessage);
 	const retryText =
 		retryLabel ??
-		(promptEnded && !paybillExpired
+		(promptEnded
 			? CHECKOUT_DEFAULTS.resendPromptLabel
 			: CHECKOUT_DEFAULTS.retryLabel);
 	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
@@ -1206,17 +1067,8 @@ export function Checkout({
 		(subscription
 			? CHECKOUT_DEFAULTS.subscribeLabel
 			: CHECKOUT_DEFAULTS.payLabel);
-	const paybillView =
-		processing && paybillChannel && mobileAttempt?.stage === "awaiting_approval"
-			? mobileAttempt.payWithReference
-			: null;
-	const approveText =
-		processingLabel ??
-		(paybillChannel
-			? CHECKOUT_DEFAULTS.paybillWaitingLabel
-			: checkoutApproveText(phone));
-	const promptPending =
-		processing && selectedMethod.kind === "mobile-money" && !paybillChannel;
+	const approveText = processingLabel ?? checkoutApproveText(phone);
+	const promptPending = processing && selectedMethod.kind === "mobile-money";
 	const promptWindow = !promptPending
 		? null
 		: client
@@ -1273,7 +1125,6 @@ export function Checkout({
 			},
 			selectedMethod.kind,
 			selectedNetwork?.id ?? null,
-			paybillChannel ? "paybill" : "prompt",
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		setErrors(next);
@@ -2040,74 +1891,15 @@ export function Checkout({
 													) : (
 														<MethodCollapse open={open}>
 															<div className="senly-checkout__method-body">
-																{paybillView ? (
-																	<PaybillInstructions
-																		view={paybillView}
-																		onSwitchToPrompt={switchToPhonePrompt}
-																	/>
-																) : (
-																	<>
-																		{networkField}
-																		{paybillAvailable ? (
-																			<fieldset
-																				className="senly-checkout__channels"
-																				disabled={locked}
-																			>
-																				<legend className="senly-checkout__sr-only">
-																					{CHECKOUT_DEFAULTS.channelLabel}
-																				</legend>
-																				{(
-																					[
-																						[
-																							"prompt",
-																							CHECKOUT_DEFAULTS.promptChannelLabel,
-																						],
-																						[
-																							"paybill",
-																							CHECKOUT_DEFAULTS.paybillChannelLabel,
-																						],
-																					] as const
-																				).map(([value, label]) => (
-																					<label
-																						key={value}
-																						className="senly-checkout__channel"
-																					>
-																						<input
-																							type="radio"
-																							name={`${id}-channel`}
-																							value={value}
-																							checked={channel === value}
-																							onChange={() => {
-																								setChannel(value);
-																								setErrors((prev) => ({
-																									...prev,
-																									phone: null,
-																								}));
-																							}}
-																						/>
-																						{label}
-																					</label>
-																				))}
-																			</fieldset>
-																		) : null}
-																		{paybillChannel ? (
-																			<p className="senly-checkout__stablecoin-note">
-																				{fill(CHECKOUT_DEFAULTS.paybillNote, {
-																					network: selectedNetwork?.label ?? "",
-																				})}
-																			</p>
-																		) : (
-																			field("phone", phoneLabel, {
-																				value: phone,
-																				onChange: setPhone,
-																				type: "tel",
-																				inputMode: "tel",
-																				autoComplete: "tel",
-																				placeholder: phonePlaceholder,
-																			})
-																		)}
-																	</>
-																)}
+																{networkField}
+																{field("phone", phoneLabel, {
+																	value: phone,
+																	onChange: setPhone,
+																	type: "tel",
+																	inputMode: "tel",
+																	autoComplete: "tel",
+																	placeholder: phonePlaceholder,
+																})}
 															</div>
 														</MethodCollapse>
 													)}

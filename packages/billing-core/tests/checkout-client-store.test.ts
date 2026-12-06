@@ -18,7 +18,7 @@ const OPTIONS: readonly CheckoutPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: "KES",
-		networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: false }],
+		networks: [{ id: "mpesa", name: "M-Pesa" }],
 	},
 	{ type: "stablecoin", currency: "USD", networks: [] },
 ];
@@ -672,7 +672,6 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			stage: "succeeded",
 			network: "mpesa",
 			reference: "MPESA1234",
-			payWithReference: null,
 			expiresAt: null,
 			serverTime: null,
 		});
@@ -800,20 +799,11 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 	it("preserves every CHECKOUT_DEFAULTS string unchanged", () => {
 		expect(CHECKOUT_DEFAULTS).toEqual({
 			amountPaidLabel: "Amount paid",
-			accountNumberCopiedMessage: "Account number copied",
-			accountNumberLabel: "Account number",
-			amountCopiedMessage: "Amount copied",
-			amountLabel: "Amount",
 			applyLabel: "Apply",
 			backLabel: "Back",
 			businessLabel: "I'm purchasing as a business",
 			contactHeading: "Contact information",
-			channelLabel: "Pay with",
 			continueLabel: "Continue",
-			copyAccountNumberName: "Copy account number",
-			copyAmountName: "Copy amount",
-			copyLabel: "Copy",
-			copyPaybillNumberName: "Copy paybill number",
 			currencySwitchFailedMessage: "The payment method could not be changed.",
 			discountAppliedMessage: "Discount applied",
 			discountLabel: "Add discount code",
@@ -838,18 +828,6 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			paidLabel: "Paid",
 			paidWithLabel: "Paid with",
 			payLabel: "Pay",
-			paybillChannelLabel: "Paybill",
-			paybillExactAmountNote:
-				"Send the exact amount. A different amount goes to review.",
-			paybillExpiredMessage:
-				"The account number expired before a payment arrived.",
-			paybillNote:
-				"Checkout shows a paybill number and an account number to pay from {network}.",
-			paybillNumberCopiedMessage: "Paybill number copied",
-			paybillNumberLabel: "Paybill number",
-			paybillTitle: "Pay {amount} by paybill",
-			paybillValidFor: "Account number valid for {time}",
-			paybillWaitingLabel: "Waiting for the paybill payment",
 			paymentHeading: "Payment method",
 			paymentMethodsLoadingMessage: "Loading payment methods.",
 			paymentSuccessTitle: "Payment successful",
@@ -857,14 +835,12 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			pendingLabel: "Processing",
 			phoneLabel: "Phone number",
 			phonePlaceholder: "07XX XXX XXX",
-			promptChannelLabel: "Phone prompt",
 			quantityLabel: "Qty {quantity}",
 			referenceLabel: "Reference",
 			removeDiscountLabel: "Remove discount {code}",
 			requiredMessage: "Enter your phone number.",
 			retryLabel: "Try again",
 			stablecoinLabel: "Stablecoins",
-			usePhonePromptLabel: "Use a phone prompt instead",
 			promptPinHint:
 				"Enter the {network} PIN on the phone prompt. Checkout never asks for the PIN.",
 			promptTimeLeftLabel: "Time left to approve: {time}",
@@ -928,97 +904,6 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 				payment_method: { id: "pm_saved_99" },
 			},
 		]);
-		client.destroy();
-	});
-
-	it("sends a paybill selection without a phone and returns the paybill instructions", async () => {
-		const postedBodies: unknown[] = [];
-		const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-			const url = new URL(input);
-			if (url.pathname.endsWith("/payment_options")) {
-				return Response.json({ currency: "KES", options: OPTIONS });
-			}
-			if (url.pathname === "/api/billing/pay/pay_tok_paybill") {
-				postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
-				return Response.json(
-					{
-						object: "payment_attempt",
-						status: "pending",
-						payment_attempt: {
-							type: "mobile_money",
-							id: "att_paybill_1",
-							stage: "awaiting_approval",
-							network: "mpesa",
-							reference: null,
-							pay_with_reference: {
-								account: "600000",
-								reference: "K7QM4XPA",
-								amount: 150_000,
-								currency: "KES",
-								expires_at: "2026-11-28T12:15:00.000Z",
-								server_time: "2026-11-28T12:00:00.000Z",
-							},
-						},
-					},
-					{ status: 202 },
-				);
-			}
-			return new Response("not found", { status: 404 });
-		});
-
-		const client = createCheckoutClient({
-			apiURL: "https://shop.example.test/api/billing",
-			token: "pay_tok_paybill",
-			kind: "pay",
-			fetch: fetchMock,
-		});
-		await vi.advanceTimersByTimeAsync(0);
-
-		const res = await client.transport.pay(
-			{
-				selection: {
-					type: "mobile_money",
-					network: "mpesa",
-					channel: "paybill",
-				},
-				idempotencyKey: "idem_paybill_1",
-			},
-			new AbortController().signal,
-		);
-		expect({ res, postedBodies }).toEqual({
-			res: {
-				nextAction: {
-					type: "pay_with_reference",
-					attempt: {
-						type: "mobile_money",
-						id: "att_paybill_1",
-						stage: "awaiting_approval",
-						network: "mpesa",
-						reference: null,
-						payWithReference: {
-							account: "600000",
-							reference: "K7QM4XPA",
-							amount: 150_000,
-							currency: "KES",
-							expiresAt: "2026-11-28T12:15:00.000Z",
-							serverTime: "2026-11-28T12:00:00.000Z",
-						},
-						expiresAt: null,
-						serverTime: null,
-					},
-				},
-			},
-			postedBodies: [
-				{
-					selection: {
-						type: "mobile_money",
-						network: "mpesa",
-						channel: "paybill",
-					},
-					payment_method: { type: "mobile_money", network: "mpesa" },
-				},
-			],
-		});
 		client.destroy();
 	});
 });

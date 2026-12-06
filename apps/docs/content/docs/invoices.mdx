@@ -190,7 +190,7 @@ For payment methods that support manual reference transfers, confirming a paymen
 
 - `account` is your configured receiving account, and the buyer enters `reference` (case- and space-insensitive) as the transfer reference.
 - `expires_at` is 15 minutes after confirmation, with a 60-minute grace window (75 minutes total). An exact-amount payment settles once, a mismatched amount emits `payment_receipt.needs_review`, and a late payment stays unmatched until resolved with [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer).
-- Checkout, `POST /pay/:token`, and `POST /invoices/:id/pay` all expose transfer instructions in `payment_attempt.pay_with_reference`. See [Payment Providers](/docs/providers) for setup.
+- See [Payment Providers](/docs/providers) for setup.
 
 ## Whole-unit amounts
 

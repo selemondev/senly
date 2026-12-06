@@ -381,7 +381,7 @@ describe.skipIf(skip !== null)(
 				{
 					type: "mobile_money",
 					currency: "KES",
-					networks: [{ id: "mpesa", name: "M-PESA", payWithReference: true }],
+					networks: [{ id: "mpesa", name: "M-PESA" }],
 				},
 			]);
 
