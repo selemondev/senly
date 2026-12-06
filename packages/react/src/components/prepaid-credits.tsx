@@ -168,24 +168,6 @@ function SubmitIcon() {
 	);
 }
 
-function NetworkOption({ network }: { network: CheckoutNetwork }) {
-	return (
-		<span className="senly-prepaid-credits__network">
-			{network.logo ? (
-				<span
-					className="senly-prepaid-credits__network-logo"
-					aria-hidden="true"
-				>
-					{network.logo}
-				</span>
-			) : null}
-			<span className="senly-prepaid-credits__network-label">
-				{network.label}
-			</span>
-		</span>
-	);
-}
-
 export function PrepaidCredits({
 	balance,
 	baseline,
@@ -512,46 +494,51 @@ export function PrepaidCredits({
 							</div>
 						</fieldset>
 
-						<div className="senly-prepaid-credits__field">
-							<label
-								id={networkLabelId}
-								htmlFor={networkTriggerId}
-								className="senly-prepaid-credits__label"
-							>
-								{labels.network}
-							</label>
-							<Select
-								value={selectedNetwork.id}
-								onValueChange={(next) => {
-									if (next) setNetworkId(next);
-								}}
-								disabled={locked}
-							>
-								<SelectTrigger
-									id={networkTriggerId}
-									aria-labelledby={networkLabelId}
-									className="senly-prepaid-credits__select"
+						{networks.length > 1 ? (
+							<div className="senly-prepaid-credits__field">
+								<label
+									id={networkLabelId}
+									htmlFor={networkTriggerId}
+									className="senly-prepaid-credits__label"
 								>
-									<SelectValue className="senly-prepaid-credits__select-value">
-										{(value: string) => {
-											const option = networks.find((item) => item.id === value);
-											return option ? <NetworkOption network={option} /> : null;
-										}}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									{networks.map((option) => (
-										<SelectItem
-											key={option.id}
-											value={option.id}
-											className="senly-prepaid-credits__select-item"
-										>
-											<NetworkOption network={option} />
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
+									{labels.network}
+								</label>
+								<Select
+									value={selectedNetwork.id}
+									onValueChange={(next) => {
+										if (next) setNetworkId(next);
+									}}
+									disabled={locked}
+								>
+									<SelectTrigger
+										id={networkTriggerId}
+										aria-labelledby={networkLabelId}
+										className="senly-prepaid-credits__select"
+									>
+										<SelectValue className="senly-prepaid-credits__select-value">
+											{(value: string) => (
+												<span className="senly-prepaid-credits__network-label">
+													{networks.find((item) => item.id === value)?.label}
+												</span>
+											)}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{networks.map((option) => (
+											<SelectItem
+												key={option.id}
+												value={option.id}
+												className="senly-prepaid-credits__select-item"
+											>
+												<span className="senly-prepaid-credits__network-label">
+													{option.label}
+												</span>
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						) : null}
 
 						<div className="senly-prepaid-credits__field">
 							<label htmlFor={phoneId} className="senly-prepaid-credits__label">
@@ -773,13 +760,7 @@ export function PrepaidCredits({
 												<td className="senly-prepaid-credits__date">
 													{entry.date}
 												</td>
-												<td>
-													{option ? (
-														<NetworkOption network={option} />
-													) : (
-														entry.network
-													)}
-												</td>
+												<td>{option?.label ?? entry.network}</td>
 												<td
 													data-align="end"
 													className="senly-prepaid-credits__money"

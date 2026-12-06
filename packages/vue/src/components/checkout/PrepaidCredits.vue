@@ -37,7 +37,6 @@ import AnimatedNumber from "../portal/AnimatedNumber.vue";
 import { resyncInput, useControllable } from "./controllable";
 import { AlertIcon, CheckIcon, progressIcons } from "./icons";
 import { defaultNetworks } from "./NetworkLogos";
-import NetworkOption from "./NetworkOption";
 import type {
 	CheckoutNetwork,
 	PrepaidCreditsLabels,
@@ -464,7 +463,7 @@ function onReceiptFocusOut(event: FocusEvent) {
 						</div>
 					</fieldset>
 
-					<div class="senly-prepaid-credits__field">
+					<div v-if="networks.length > 1" class="senly-prepaid-credits__field">
 						<label
 							:id="networkLabelId"
 							:for="networkTriggerId"
@@ -486,11 +485,9 @@ function onReceiptFocusOut(event: FocusEvent) {
 									v-slot="{ modelValue }"
 									class="senly-prepaid-credits__select-value"
 								>
-									<NetworkOption
-										v-if="networkById(modelValue)"
-										:network="networkById(modelValue)!"
-										block="senly-prepaid-credits"
-									/>
+									<span class="senly-prepaid-credits__network-label">{{
+										networkById(modelValue)?.label
+									}}</span>
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
@@ -500,10 +497,9 @@ function onReceiptFocusOut(event: FocusEvent) {
 									:value="option.id"
 									class="senly-prepaid-credits__select-item"
 								>
-									<NetworkOption
-										:network="option"
-										block="senly-prepaid-credits"
-									/>
+									<span class="senly-prepaid-credits__network-label">{{
+										option.label
+									}}</span>
 								</SelectItem>
 							</SelectContent>
 						</Select>
@@ -703,12 +699,7 @@ function onReceiptFocusOut(event: FocusEvent) {
 								<RenderNode :node="entry.date" />
 							</td>
 							<td>
-								<NetworkOption
-									v-if="networkById(entry.network)"
-									:network="networkById(entry.network)!"
-									block="senly-prepaid-credits"
-								/>
-								<template v-else>{{ entry.network }}</template>
+								{{ networkById(entry.network)?.label ?? entry.network }}
 							</td>
 							<td data-align="end" class="senly-prepaid-credits__money">
 								{{ formatMoney(entry.amount) }}
