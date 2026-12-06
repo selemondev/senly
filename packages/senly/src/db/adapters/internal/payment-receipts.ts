@@ -48,6 +48,7 @@ type PaymentReceiptsMethodKeys =
 	| "findUnclaimedPaymentReceipts"
 	| "findPaymentReceiptsByReference"
 	| "listPaymentReceiptsInReview"
+	| "listUnverifiedPaymentReceipts"
 	| "claimPaymentReceipt"
 	| "recordPushPromptReceipt"
 	| "reviewPaymentReceipt"
@@ -611,6 +612,22 @@ export const createPaymentReceiptsMethods = (
 				{
 					limit: query.limit,
 					sortBy: { field: "created_at", direction: "asc" },
+				},
+			);
+			return rows.map(paymentReceiptResponse);
+		},
+
+		listUnverifiedPaymentReceipts: async (query) => {
+			const rows = await findMany(
+				"payment_receipts",
+				[
+					{ field: "provider", value: query.provider },
+					{ field: "network", value: query.network },
+					{ field: "status", value: "DETECTED" },
+				],
+				{
+					limit: query.limit,
+					sortBy: { field: "created_at", direction: "desc" },
 				},
 			);
 			return rows.map(paymentReceiptResponse);
