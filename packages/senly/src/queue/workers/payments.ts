@@ -883,9 +883,44 @@ const queueDownReceiptCandidate = async (
 	return candidates[0] ?? null;
 };
 
+const keepUnverifiedStkReceipt = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	callback: PaymentCallbackJobData,
+) =>
+	atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
+			await internalAdapter.lockPaymentIntent(callback.payment_intent_id);
+			const lockedMetadata = attemptProviderMetadata(
+				(
+					await internalAdapter.findLatestPaymentAttempts([
+						callback.payment_intent_id,
+					])
+				).get(callback.payment_intent_id),
+			);
+			return internalAdapter.updatePaymentIntentUnderLock(
+				callback.payment_intent_id,
+				() =>
+					stkReceiptNumber({ provider_metadata: lockedMetadata })
+						? null
+						: {
+								provider_metadata: {
+									...providerMetadataRecord({
+										provider_metadata: lockedMetadata,
+									}),
+									unverified_stk_receipt: callback,
+								},
+							},
+			);
+		},
+		event: () => null,
+	});
+
 const startStkReceiptVerification = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
 	verifier: StkCallbackVerifier | undefined,
 	data: PaymentCallbackJobData,
 ) => {
@@ -919,8 +954,12 @@ const startStkReceiptVerification = async (
 			return;
 		}
 		if (!current.test_clock_id && !isDarajaTransactionStatusConfigured()) {
+			await keepUnverifiedStkReceipt(internalAdapter, adapter, {
+				...data,
+				provider_receipt_number: candidate,
+			});
 			context.logger.warn(
-				"An STK receipt stays unstored: set DARAJA_INITIATOR_NAME and a security credential to query Transaction Status",
+				"An STK receipt stays unverified until a refund needs it: set DARAJA_INITIATOR_NAME and a security credential to query Transaction Status",
 				{ payment: { paymentIntentId: current.id } },
 			);
 			return;
@@ -2513,7 +2552,13 @@ const finishSucceededStkCallback = async (
 		paymentIntent,
 		verifier,
 	} = settlement;
-	await startStkReceiptVerification(context, internalAdapter, verifier, data);
+	await startStkReceiptVerification(
+		context,
+		internalAdapter,
+		adapter,
+		verifier,
+		data,
+	);
 	const settled = await internalAdapter.findPaymentIntentById(
 		data.payment_intent_id,
 	);
