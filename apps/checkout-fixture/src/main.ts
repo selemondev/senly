@@ -1,16 +1,19 @@
 import "./styles.css";
 import type {
 	CheckoutClient,
+	CustomerPortalClient,
 	StablecoinFamilyClient,
 } from "@senly/billing-core";
 
+import { createFixturePortalClient } from "./demo-portal";
 import { createFixtureClient } from "./demo-transport";
-import { mountReactCheckout } from "./react-mount";
-import { mountSvelteCheckout } from "./svelte-mount";
-import { mountVueCheckout } from "./vue-mount";
+import { mountReactCheckout, mountReactPortal } from "./react-mount";
+import { mountSvelteCheckout, mountSveltePortal } from "./svelte-mount";
+import { mountVueCheckout, mountVuePortal } from "./vue-mount";
 import { createFixtureWallets } from "./wallets";
 
 type Framework = "react" | "vue" | "svelte";
+type Screen = "checkout" | "portal";
 type Theme = "light" | "dark";
 
 const FRAMEWORKS: readonly { id: Framework; label: string }[] = [
@@ -19,10 +22,19 @@ const FRAMEWORKS: readonly { id: Framework; label: string }[] = [
 	{ id: "svelte", label: "Svelte" },
 ];
 
+const SCREENS: readonly { id: Screen; label: string }[] = [
+	{ id: "checkout", label: "Checkout" },
+	{ id: "portal", label: "Portal" },
+];
+
 function resolveFramework(pathname: string): Framework {
 	if (pathname.endsWith("/vue")) return "vue";
 	if (pathname.endsWith("/svelte")) return "svelte";
 	return "react";
+}
+
+function resolveScreen(pathname: string): Screen {
+	return pathname.startsWith("/portal") ? "portal" : "checkout";
 }
 
 function resolveTheme(search: string): Theme {
@@ -35,7 +47,7 @@ function applyTheme(theme: Theme) {
 	document.documentElement.classList.toggle("dark", theme === "dark");
 }
 
-function mountFramework(
+function mountCheckout(
 	framework: Framework,
 	stage: HTMLElement,
 	client: CheckoutClient,
@@ -45,6 +57,16 @@ function mountFramework(
 	if (framework === "svelte")
 		return mountSvelteCheckout(stage, client, wallets);
 	return mountReactCheckout(stage, client, wallets);
+}
+
+function mountPortal(
+	framework: Framework,
+	stage: HTMLElement,
+	client: CustomerPortalClient,
+): () => void {
+	if (framework === "vue") return mountVuePortal(stage, client);
+	if (framework === "svelte") return mountSveltePortal(stage, client);
+	return mountReactPortal(stage, client);
 }
 
 const fixtureWallets = createFixtureWallets(window.location.search);
@@ -62,11 +84,13 @@ if (app) {
 	app.append(shell);
 
 	let activeFramework = resolveFramework(window.location.pathname);
+	let activeScreen = resolveScreen(window.location.pathname);
 	let activeTheme = resolveTheme(window.location.search);
-	let activeClient: CheckoutClient | null = null;
+	let activeClient: { destroy(): void } | null = null;
 	let activeUnmount: (() => void) | null = null;
 
 	const buttons = new Map<Framework, HTMLButtonElement>();
+	const screenButtons = new Map<Screen, HTMLButtonElement>();
 	const themeButton = document.createElement("button");
 	themeButton.type = "button";
 
@@ -77,28 +101,42 @@ if (app) {
 		themeButton.setAttribute("aria-pressed", String(theme === "dark"));
 	}
 
-	function select(framework: Framework) {
-		activeFramework = framework;
+	function render() {
 		activeUnmount?.();
 		activeClient?.destroy();
 		stage.innerHTML = "";
-		activeClient = createFixtureClient(
-			window.location.search,
-			fixtureWallets.log,
-			fixtureWallets.wallets.length > 0,
-		);
-		activeUnmount = mountFramework(
-			framework,
-			stage,
-			activeClient,
-			fixtureWallets.wallets,
-		);
+		if (activeScreen === "portal") {
+			const client = createFixturePortalClient(window.location.search, () =>
+				createFixtureClient(window.location.search, fixtureWallets.log, false),
+			);
+			activeClient = client;
+			activeUnmount = mountPortal(activeFramework, stage, client);
+		} else {
+			const client = createFixtureClient(
+				window.location.search,
+				fixtureWallets.log,
+				fixtureWallets.wallets.length > 0,
+			);
+			activeClient = client;
+			activeUnmount = mountCheckout(
+				activeFramework,
+				stage,
+				client,
+				fixtureWallets.wallets,
+			);
+		}
 		for (const [id, button] of buttons) {
 			button.setAttribute("aria-pressed", String(id === activeFramework));
 		}
-		const targetPath = `/${framework}${window.location.search}`;
-		if (window.location.pathname !== `/${framework}`) {
-			window.history.replaceState(null, "", targetPath);
+		for (const [id, button] of screenButtons) {
+			button.setAttribute("aria-pressed", String(id === activeScreen));
+		}
+		const path =
+			activeScreen === "portal"
+				? `/portal/${activeFramework}`
+				: `/${activeFramework}`;
+		if (window.location.pathname !== path) {
+			window.history.replaceState(null, "", `${path}${window.location.search}`);
 		}
 	}
 
@@ -106,8 +144,23 @@ if (app) {
 		const button = document.createElement("button");
 		button.type = "button";
 		button.textContent = entry.label;
-		button.addEventListener("click", () => select(entry.id));
+		button.addEventListener("click", () => {
+			activeFramework = entry.id;
+			render();
+		});
 		buttons.set(entry.id, button);
+		nav.append(button);
+	}
+
+	for (const entry of SCREENS) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.textContent = entry.label;
+		button.addEventListener("click", () => {
+			activeScreen = entry.id;
+			render();
+		});
+		screenButtons.set(entry.id, button);
 		nav.append(button);
 	}
 
@@ -117,5 +170,5 @@ if (app) {
 	nav.append(themeButton);
 
 	syncTheme(activeTheme);
-	select(activeFramework);
+	render();
 }

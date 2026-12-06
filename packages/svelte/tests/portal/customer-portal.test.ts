@@ -1,4 +1,9 @@
-import { createCheckoutClient } from "@senly/billing-core";
+import {
+	createCheckoutClient,
+	type CustomerPortalClient,
+	type CustomerPortalClientSnapshot,
+	defaultCustomerPortalLabels,
+} from "@senly/billing-core";
 import {
 	CustomerPortal as ReactCustomerPortal,
 	type CustomerPortalSection,
@@ -471,5 +476,127 @@ describe("CustomerPortal behaviour", () => {
 		);
 		await tick();
 		expect(destroySpy).toHaveBeenCalledTimes(1);
+	});
+});
+
+function fakePortalClient(initial: CustomerPortalClientSnapshot) {
+	let snapshot = initial;
+	const listeners = new Set<() => void>();
+	const client: CustomerPortalClient = {
+		getSnapshot: () => snapshot,
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		refresh: vi.fn(async () => {}),
+		invoicePdfUrl: (id) => `https://api.example.com/invoices/${id}.pdf`,
+		invoiceCheckout: vi.fn(() =>
+			Promise.reject(new Error("No invoice checkout in this test.")),
+		),
+		cancelSubscription: vi.fn(async () => {}),
+		resumeSubscription: vi.fn(async () => {}),
+		makeDefaultPaymentMethod: vi.fn(async () => {}),
+		destroy: () => {},
+	};
+	return {
+		client,
+		listenerCount: () => listeners.size,
+		set(next: Partial<CustomerPortalClientSnapshot>) {
+			snapshot = { ...snapshot, ...next };
+			for (const listener of listeners) listener();
+		},
+	};
+}
+
+const portalData: NonNullable<CustomerPortalClientSnapshot["data"]> = {
+	customer,
+	subscription: {
+		id: "sub_1",
+		planName: "Starter",
+		status: "active",
+		amount: "KES 1,000.00",
+		interval: "month",
+		intervalCount: 3,
+	},
+	paymentMethods: [
+		{ id: "pm_1", label: "M-Pesa", isDefault: true },
+		{ id: "pm_2", label: "Airtel Money" },
+	],
+	invoices: [],
+	balances: [],
+};
+
+const idleSnapshot = { pending: null, actionError: null };
+
+describe("CustomerPortal with a client", () => {
+	it("shows the loading message, then the session data", async () => {
+		const fake = fakePortalClient({
+			status: "loading",
+			data: null,
+			...idleSnapshot,
+		});
+		const { unmount } = render(CustomerPortal, { client: fake.client });
+		expect(screen.getByRole("status").textContent).toContain("Loading");
+		fake.set({ status: "ready", data: portalData });
+		await tick();
+		expect(screen.getByText("Ada Lovelace")).toBeTruthy();
+		expect(screen.getByText("Starter")).toBeTruthy();
+		expect(screen.getByText("/ 3 months")).toBeTruthy();
+		unmount();
+		expect(fake.listenerCount()).toBe(0);
+	});
+
+	it("shows the expired message when the session is no longer valid", () => {
+		const fake = fakePortalClient({
+			status: "expired",
+			data: null,
+			...idleSnapshot,
+		});
+		render(CustomerPortal, { client: fake.client });
+		expect(screen.getByRole("status").textContent?.trim()).toBe(
+			defaultCustomerPortalLabels.portalExpiredMessage,
+		);
+	});
+
+	it("retries loading after an error", async () => {
+		const fake = fakePortalClient({
+			status: "error",
+			data: null,
+			...idleSnapshot,
+		});
+		render(CustomerPortal, { client: fake.client });
+		await fireEvent.click(
+			screen.getByRole("button", {
+				name: defaultCustomerPortalLabels.portalRetryLabel,
+			}),
+		);
+		expect(fake.client.refresh).toHaveBeenCalledTimes(1);
+	});
+
+	it("makes a payment method the default through the client and shows its error", async () => {
+		const fake = fakePortalClient({
+			status: "ready",
+			data: portalData,
+			...idleSnapshot,
+		});
+		render(CustomerPortal, {
+			client: fake.client,
+			defaultSection: "payment-methods",
+		});
+		const button = screen.getByRole("button", {
+			name: defaultCustomerPortalLabels.makeDefault,
+		});
+		await fireEvent.click(button);
+		expect(fake.client.makeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
+		fake.set({
+			pending: { action: "make_default", id: "pm_2" },
+			actionError: "The payment method could not be updated.",
+		});
+		await tick();
+		expect(button.hasAttribute("disabled")).toBe(true);
+		expect(button.getAttribute("aria-busy")).toBe("true");
+		expect(screen.getByRole("alert").textContent).toBe(
+			"The payment method could not be updated.",
+		);
 	});
 });

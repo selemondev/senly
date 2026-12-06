@@ -22,8 +22,14 @@ const props = withDefaults(
 		full?: boolean;
 		onViewInvoice?: (id: string) => void;
 		onPayInvoice?: (id: string) => void;
+		busyId?: string;
 	}>(),
-	{ full: false, onViewInvoice: undefined, onPayInvoice: undefined },
+	{
+		full: false,
+		onViewInvoice: undefined,
+		onPayInvoice: undefined,
+		busyId: undefined,
+	},
 );
 
 const openFromRow = (event: MouseEvent, id: string) => {
@@ -119,6 +125,8 @@ const openFromRow = (event: MouseEvent, id: string) => {
 								v-if="isInvoicePayable(invoice.status) && onPayInvoice"
 								size="sm"
 								:aria-label="portalPayInvoiceLabel(labels, invoice.number)"
+								:disabled="busyId === invoice.id"
+								:aria-busy="busyId === invoice.id || undefined"
 								@click="onPayInvoice(invoice.id)"
 							>
 								{{ labels.payNow }}
