@@ -1128,12 +1128,7 @@
 	height: 1.125rem;
 }
 
-:where(
-	.senly-checkout__method-logo > svg,
-	.senly-checkout__method-logo > img,
-	.senly-checkout__network-logo > svg,
-	.senly-checkout__network-logo > img
-) {
+:where(.senly-checkout__method-logo > svg, .senly-checkout__method-logo > img) {
 	display: block;
 	width: auto;
 	height: 100%;
@@ -1181,19 +1176,6 @@
 	display: flex;
 	flex: 1;
 	min-width: 0;
-}
-
-:where(.senly-checkout__network) {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	min-width: 0;
-}
-
-:where(.senly-checkout__network-logo) {
-	display: inline-flex;
-	flex-shrink: 0;
-	height: 1.25rem;
 }
 
 :where(.senly-checkout__network-label) {
@@ -1546,8 +1528,6 @@
 }
 
 :where(
-	.senly-checkout__pay:focus-visible,
-	.senly-checkout__continue:focus-visible,
 	.senly-checkout__apply:focus-visible,
 	.senly-checkout__discount-toggle:focus-visible,
 	.senly-checkout__chip-remove:focus-visible,
@@ -1556,6 +1536,15 @@
 	.senly-checkout__link:focus-visible
 ) {
 	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+:where(
+	.senly-checkout__pay:focus-visible,
+	.senly-checkout__continue:focus-visible,
+	.senly-checkout__stablecoin-primary:focus-visible
+) {
+	outline: 2px solid var(--senly-color-foreground, #131316);
 	outline-offset: 2px;
 }
 
@@ -2725,6 +2714,10 @@
 	overflow-wrap: anywhere;
 }
 
+:where(.senly-checkout__amount-card-extra) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
 :where(.senly-checkout__amount-card-fiat) {
 	margin: 0;
 	color: var(--senly-color-muted-foreground, #5f5f6f);
@@ -2954,7 +2947,6 @@
 }
 
 :where(
-	.senly-checkout__stablecoin-primary:focus-visible,
 	.senly-checkout__stablecoin-secondary:focus-visible,
 	.senly-checkout__stablecoin-back:focus-visible,
 	.senly-checkout__stablecoin-link:focus-visible,

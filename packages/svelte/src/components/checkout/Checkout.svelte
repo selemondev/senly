@@ -960,10 +960,8 @@
 		/></svg
 	>{/snippet}
 
-{#snippet networkOption(option: CheckoutNetwork)}<span class="senly-checkout__network"
-		>{#if option.logo}<span class="senly-checkout__network-logo" aria-hidden="true"
-				><RenderNode node={option.logo} /></span
-			>{/if}<span class="senly-checkout__network-label">{option.label}</span></span
+{#snippet networkOption(option: CheckoutNetwork)}<span class="senly-checkout__network-label"
+		>{option.label}</span
 	>{/snippet}
 
 {#snippet field(key: keyof CheckoutFieldErrors, label: RenderableNode, input: FieldInput)}
@@ -1351,7 +1349,7 @@
 													>{#if paybillView}<PaybillInstructions
 															view={paybillView}
 															onSwitchToPrompt={switchToPhonePrompt}
-														/>{:else}{#if selectedNetwork}<div class="senly-checkout__field"
+														/>{:else}{#if selectedNetwork && networks.length > 1}<div class="senly-checkout__field"
 															><label
 																id={networkLabelId}
 																for={networkTriggerId}

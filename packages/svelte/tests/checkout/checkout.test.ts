@@ -249,7 +249,7 @@ describe("Checkout behaviour", () => {
 		expect(selected?.textContent).toContain("Two");
 	});
 
-	it("changes the network through the select and shows its logo in the trigger", async () => {
+	it("changes the network through the select and shows only its name in the trigger", async () => {
 		const onNetworkChange = vi.fn();
 		render(Checkout, {
 			...base,
@@ -266,8 +266,8 @@ describe("Checkout behaviour", () => {
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 		expect(trigger.textContent).toBe("M-Pesa");
 		expect(
-			trigger.querySelector(".senly-checkout__network-logo svg"),
-		).not.toBeNull();
+			trigger.querySelector(".senly-checkout__select-value svg"),
+		).toBeNull();
 
 		await userEvent.click(trigger);
 		await userEvent.click(
@@ -276,6 +276,21 @@ describe("Checkout behaviour", () => {
 
 		expect(onNetworkChange).toHaveBeenCalledWith("t-kash");
 		expect(trigger.textContent).toBe("T-Kash");
+	});
+
+	it("leaves out the network field when the method has one network", () => {
+		render(Checkout, {
+			...base,
+			paymentMethods: [
+				{
+					id: "phone",
+					kind: "mobile-money",
+					label: "Mobile money",
+					networks: DEFAULT_NETWORKS,
+				},
+			],
+		});
+		expect(screen.queryByRole("combobox", { name: "Network" })).toBeNull();
 	});
 
 	it("opens the discount field, applies on Enter and closes on Escape", async () => {
