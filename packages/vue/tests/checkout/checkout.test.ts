@@ -104,7 +104,7 @@ describe("Checkout", () => {
 			.find(".senly-checkout__pay")
 			.attributes("aria-describedby")!;
 		expect(wrapper.find(`#${CSS.escape(statusId)}`).text()).toBe(
-			"Approve the payment on your phone (0712 ···678)",
+			"Approve the payment on your phone (0712 ···678) Enter the M-Pesa PIN on the phone prompt. Checkout never asks for the PIN.",
 		);
 	});
 
@@ -232,6 +232,33 @@ describe("Checkout", () => {
 		expect(
 			row.element.parentElement!.parentElement!.hasAttribute("data-open"),
 		).toBe(false);
+	});
+
+	it("shows the PIN hint and a countdown while the phone prompt is pending", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+		const wrapper = mount(Checkout, {
+			props: {
+				...base,
+				...filled,
+				defaultNetwork: "mpesa",
+				promptExpiresAt: "2026-01-01T00:02:00Z",
+			},
+			attachTo: document.body,
+		});
+		await wrapper.find("form").trigger("submit");
+		await wrapper.setProps({ status: "processing" });
+		expect(wrapper.find(".senly-checkout__approve-hint").text()).toBe(
+			"Enter the M-Pesa PIN on the phone prompt. Checkout never asks for the PIN.",
+		);
+		expect(wrapper.find(".senly-checkout__approve-time").text()).toBe(
+			"Time left to approve: 2:00",
+		);
+		vi.advanceTimersByTime(1000);
+		await nextTick();
+		expect(wrapper.find(".senly-checkout__approve-time").text()).toBe(
+			"Time left to approve: 1:59",
+		);
 	});
 
 	it("shows the receipt after the pay animation, then fades it out when the status resets", async () => {

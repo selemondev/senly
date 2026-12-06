@@ -139,6 +139,10 @@ export type MobileMoneyAttemptView = {
 	network: string;
 	reference: string | null;
 	payWithReference: PayWithReferenceView | null;
+	/** When the server stops waiting for approval, while `stage` is `awaiting_approval`. */
+	expiresAt: string | null;
+	/** Server time of this view, to correct the countdown for clock drift. */
+	serverTime: string | null;
 };
 
 export type CheckoutAttemptView =
@@ -290,8 +294,8 @@ type WireAttempt = {
 	address?: string;
 	payment_uri?: string | null;
 	paymentUri?: string | null;
-	expires_at?: string;
-	expiresAt?: string;
+	expires_at?: string | null;
+	expiresAt?: string | null;
 	server_time?: string;
 	serverTime?: string;
 	tx_id?: string | null;
@@ -481,6 +485,8 @@ function parseAttemptView(
 			network: record.network,
 			reference: record.reference ?? null,
 			payWithReference: parsePayWithReference(record.pay_with_reference),
+			expiresAt: record.expires_at ?? record.expiresAt ?? null,
+			serverTime: record.server_time ?? record.serverTime ?? null,
 		};
 	}
 
