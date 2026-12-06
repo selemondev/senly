@@ -365,6 +365,11 @@ export const buildBuyerAttemptView = async (
 							server_time: currentTime.toISOString(),
 						}
 					: null,
+			expires_at:
+				stage === "awaiting_approval" && attempt.expires_at !== null
+					? attempt.expires_at.toISOString()
+					: null,
+			server_time: currentTime.toISOString(),
 		};
 	}
 
@@ -437,10 +442,11 @@ export const latestBuyerAttemptForIntent = async (
 const stableAttemptPayload = (view: BuyerAttemptView | null) => {
 	if (view === null) return null;
 	if (view.type === "mobile_money") {
-		if (view.pay_with_reference === null) return view;
-		const { server_time: _serverTime, ...instructions } =
-			view.pay_with_reference;
-		return { ...view, pay_with_reference: instructions };
+		const { server_time: _serverTime, ...mobile } = view;
+		if (mobile.pay_with_reference === null) return mobile;
+		const { server_time: _instructionsTime, ...instructions } =
+			mobile.pay_with_reference;
+		return { ...mobile, pay_with_reference: instructions };
 	}
 	const { server_time: _serverTime, ...stable } = view;
 	return stable;

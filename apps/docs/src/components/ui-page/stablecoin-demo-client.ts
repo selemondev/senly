@@ -257,6 +257,8 @@ export function createDemoCheckout(input: {
 						network: "id" in selection ? "mpesa" : selection.network,
 						payWithReference: null,
 						reference: null,
+						expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+						serverTime: new Date().toISOString(),
 					},
 					startedAt: Date.now(),
 				};
@@ -296,11 +298,13 @@ export function createDemoCheckout(input: {
 		async attempt() {
 			if (mobileMoney) {
 				return Date.now() - mobileMoney.startedAt < MOBILE_MONEY_MS
-					? mobileMoney.view
+					? { ...mobileMoney.view, serverTime: new Date().toISOString() }
 					: {
 							...mobileMoney.view,
 							stage: "succeeded",
 							reference: MOBILE_MONEY_RECEIPT,
+							expiresAt: null,
+							serverTime: new Date().toISOString(),
 						};
 			}
 			if (!attempt) return null;

@@ -309,6 +309,8 @@ describe("Checkout mobile money through a client", () => {
 		stage: "awaiting_approval",
 		network: "mpesa",
 		reference: null,
+		expiresAt: null,
+		serverTime: null,
 		payWithReference: null,
 	};
 
@@ -370,7 +372,7 @@ describe("Checkout mobile money through a client", () => {
 		mm.set({ ...APPROVING, stage: "failed" });
 		await flush(3_000);
 		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-			CHECKOUT_DEFAULTS.failureMessage,
+			fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, { network: "M-Pesa" }),
 		);
 		const polled = mm.polls.length;
 		await flush(30_000);
@@ -1127,6 +1129,8 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "failed",
 			network: "mpesa",
 			reference: null,
+			expiresAt: null,
+			serverTime: null,
 			payWithReference: null,
 		};
 		await press(host, CHECKOUT_DEFAULTS.retryLabel);
@@ -1140,9 +1144,11 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "succeeded",
 			network: "mpesa",
 			reference: "QAB999",
+			expiresAt: null,
+			serverTime: null,
 			payWithReference: null,
 		};
-		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		await press(host, CHECKOUT_DEFAULTS.resendPromptLabel);
 		expect(seenKeys).toHaveLength(5);
 		expect(seenKeys[4]).not.toBe(seenKeys[3]);
 		await flush(1500);
@@ -1211,6 +1217,8 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			stage: "awaiting_approval",
 			network: "mpesa",
 			reference: null,
+			expiresAt: null,
+			serverTime: null,
 			payWithReference: {
 				account: "4123456",
 				reference: "SNLY7Q2X",

@@ -122,6 +122,8 @@ export type CheckoutProps = CheckoutOrderProps & {
 	businessLabel?: VNodeChild;
 	payLabel?: VNodeChild;
 	processingLabel?: VNodeChild;
+	/** When the payment stops waiting for approval on the phone prompt, as an ISO 8601 time; shows a countdown while `status` is `processing`. A `client` reads it from the payment attempt. */
+	promptExpiresAt?: string;
 	pendingLabel?: VNodeChild;
 	paidLabel?: VNodeChild;
 	error?: VNodeChild;
