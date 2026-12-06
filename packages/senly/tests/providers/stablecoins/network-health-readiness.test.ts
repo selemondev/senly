@@ -1136,6 +1136,7 @@ describe("Stablecoin network health, worker heartbeat, outage recovery, and post
 
 		const internalAdapter = partialFake<InternalAdapter>({
 			findPaymentReceiptByProviderTransactionId: async () => droppedReceipt,
+			listUnverifiedPaymentReceipts: async () => [droppedReceipt],
 			listPaymentAttemptsForIntent: async () => [liveAttempt],
 			extendAttemptWatchUntil: async (attemptId, minWatchUntil) => {
 				if (attemptId === liveAttempt.id) {
