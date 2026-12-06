@@ -631,19 +631,6 @@ function CoinIcon() {
 	);
 }
 
-function NetworkOption({ network }: { network: CheckoutNetwork }) {
-	return (
-		<span className="senly-checkout__network">
-			{network.logo ? (
-				<span className="senly-checkout__network-logo" aria-hidden="true">
-					{network.logo}
-				</span>
-			) : null}
-			<span className="senly-checkout__network-label">{network.label}</span>
-		</span>
-	);
-}
-
 export function Checkout({
 	merchant,
 	onBack,
@@ -774,6 +761,7 @@ export function Checkout({
 	const money = (value: ReactNode | number) =>
 		typeof value === "number" ? (
 			<AnimatedNumber
+				key={displayFormat?.currency}
 				value={value}
 				format={displayFormat}
 				locales={locales}
@@ -1632,49 +1620,53 @@ export function Checkout({
 
 	const networkLabelId = `${id}-network-label`;
 	const networkTriggerId = `${id}-network`;
-	const networkField = selectedNetwork ? (
-		<div className="senly-checkout__field">
-			<label
-				id={networkLabelId}
-				htmlFor={networkTriggerId}
-				className="senly-checkout__label"
-			>
-				{networkLabel}
-			</label>
-			<Select
-				value={selectedNetwork.id}
-				onValueChange={(next) => {
-					if (next) setNetworkId(next);
-				}}
-				disabled={locked}
-				nonce={nonce}
-			>
-				<SelectTrigger
-					id={networkTriggerId}
-					aria-labelledby={networkLabelId}
-					className="senly-checkout__select"
+	const networkField =
+		selectedNetwork && networks.length > 1 ? (
+			<div className="senly-checkout__field">
+				<label
+					id={networkLabelId}
+					htmlFor={networkTriggerId}
+					className="senly-checkout__label"
 				>
-					<SelectValue className="senly-checkout__select-value">
-						{(value: string) => {
-							const option = networks.find((item) => item.id === value);
-							return option ? <NetworkOption network={option} /> : null;
-						}}
-					</SelectValue>
-				</SelectTrigger>
-				<SelectContent>
-					{networks.map((option) => (
-						<SelectItem
-							key={option.id}
-							value={option.id}
-							className="senly-checkout__select-item"
-						>
-							<NetworkOption network={option} />
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</div>
-	) : null;
+					{networkLabel}
+				</label>
+				<Select
+					value={selectedNetwork.id}
+					onValueChange={(next) => {
+						if (next) setNetworkId(next);
+					}}
+					disabled={locked}
+					nonce={nonce}
+				>
+					<SelectTrigger
+						id={networkTriggerId}
+						aria-labelledby={networkLabelId}
+						className="senly-checkout__select"
+					>
+						<SelectValue className="senly-checkout__select-value">
+							{(value: string) => (
+								<span className="senly-checkout__network-label">
+									{networks.find((item) => item.id === value)?.label}
+								</span>
+							)}
+						</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						{networks.map((option) => (
+							<SelectItem
+								key={option.id}
+								value={option.id}
+								className="senly-checkout__select-item"
+							>
+								<span className="senly-checkout__network-label">
+									{option.label}
+								</span>
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+		) : null;
 
 	return (
 		<section

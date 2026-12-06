@@ -9,6 +9,7 @@ export * from "./hold-to-confirm";
 export * from "./invoices";
 export * from "./networks";
 export * from "./prompt-wait";
+export * from "./token-amount";
 export * from "./payment-flow";
 export * from "./prepaid-credits";
 export * from "./pricing-table";
