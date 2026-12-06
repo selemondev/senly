@@ -1,8 +1,19 @@
-import type { NetworkLogo } from "@senly/billing-core";
+import { type NetworkLogo, splitTokenAmount } from "@senly/billing-core";
 import type { PropType } from "vue";
 import { defineComponent, h } from "vue";
 
 import { LogoMark } from "../NetworkLogos";
+
+function tokenAmount(amount: string, asset: string) {
+	const { lead, extra } = splitTokenAmount(amount);
+	return [
+		lead,
+		extra
+			? h("span", { class: "senly-checkout__amount-card-extra" }, extra)
+			: null,
+		` ${asset}`,
+	];
+}
 
 export default defineComponent({
 	name: "AmountCard",
@@ -31,7 +42,7 @@ export default defineComponent({
 						h(
 							"span",
 							{ class: "senly-checkout__amount-card-value" },
-							`${props.amount} ${props.asset}`,
+							tokenAmount(props.amount, props.asset),
 						),
 					],
 				),

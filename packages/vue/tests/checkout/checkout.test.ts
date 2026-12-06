@@ -5,7 +5,7 @@ import {
 } from "@senly/billing-core";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { h, nextTick } from "vue";
 
 import { Checkout } from "../../src/components/checkout";
 import type { CheckoutProps } from "../../src/components/checkout";
@@ -364,5 +364,40 @@ describe("Checkout", () => {
 		expect(onRetry).toHaveBeenCalledOnce();
 		expect(wrapper.find(".senly-checkout__field-error").exists()).toBe(false);
 		expect(wrapper.find('[aria-invalid="true"]').exists()).toBe(false);
+	});
+
+	it("leaves out the network field when the method has one network", () => {
+		const wrapper = render({
+			paymentMethods: [
+				{
+					id: "phone",
+					kind: "mobile-money",
+					label: "Mobile money",
+					networks: [{ id: "mpesa", label: "M-Pesa" }],
+				},
+			],
+		});
+		expect(wrapper.find('[role="combobox"]').exists()).toBe(false);
+	});
+
+	it("names each network once when the method has several", () => {
+		const wrapper = render({
+			paymentMethods: [
+				{
+					id: "phone",
+					kind: "mobile-money",
+					label: "Mobile money",
+					networks: [
+						{ id: "mpesa", label: "M-Pesa", logo: h("svg") },
+						{ id: "t-kash", label: "T-Kash" },
+					],
+				},
+			],
+		});
+		const trigger = wrapper.find('[role="combobox"]');
+		expect(trigger.text()).toBe("M-Pesa");
+		expect(trigger.find(".senly-checkout__select-value svg").exists()).toBe(
+			false,
+		);
 	});
 });

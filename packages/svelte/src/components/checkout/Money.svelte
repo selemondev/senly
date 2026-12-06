@@ -17,6 +17,9 @@
 	} = $props();
 </script>
 
-{#if typeof value === "number"}<AnimatedNumber {value} {format} {locales} {nonce} />{:else}<RenderNode
-		node={value}
-	/>{/if}
+{#if typeof value === "number"}{#key format?.currency}<AnimatedNumber
+			{value}
+			{format}
+			{locales}
+			{nonce}
+		/>{/key}{:else}<RenderNode node={value} />{/if}

@@ -66,7 +66,6 @@ import {
 } from "./icons";
 import MethodCollapse from "./MethodCollapse";
 import { defaultNetworks, LogoMark } from "./NetworkLogos";
-import NetworkOption from "./NetworkOption";
 import PaybillInstructions from "./PaybillInstructions";
 import StablecoinPayment, {
 	type StablecoinReceipt,
@@ -177,6 +176,7 @@ const emit = defineEmits<{
 function Money(moneyProps: { value: VNodeChild }) {
 	return typeof moneyProps.value === "number"
 		? h(AnimatedNumber, {
+				key: displayFormat.value?.currency,
 				value: moneyProps.value,
 				format: displayFormat.value,
 				locales: props.locales,
@@ -1699,7 +1699,7 @@ const hasThumbs = computed(() =>
 											/>
 											<template v-else>
 												<div
-													v-if="selectedNetwork"
+													v-if="selectedNetwork && networks.length > 1"
 													class="senly-checkout__field"
 												>
 													<label
@@ -1723,11 +1723,9 @@ const hasThumbs = computed(() =>
 																v-slot="{ modelValue }"
 																class="senly-checkout__select-value"
 															>
-																<NetworkOption
-																	v-if="networkById(modelValue)"
-																	:network="networkById(modelValue)!"
-																	block="senly-checkout"
-																/>
+																<span class="senly-checkout__network-label">{{
+																	networkById(modelValue)?.label
+																}}</span>
 															</SelectValue>
 														</SelectTrigger>
 														<SelectContent :nonce="props.nonce">
@@ -1737,10 +1735,9 @@ const hasThumbs = computed(() =>
 																:value="option.id"
 																class="senly-checkout__select-item"
 															>
-																<NetworkOption
-																	:network="option"
-																	block="senly-checkout"
-																/>
+																<span class="senly-checkout__network-label">{{
+																	option.label
+																}}</span>
 															</SelectItem>
 														</SelectContent>
 													</Select>
