@@ -34,14 +34,14 @@ const COLLECT_CODES = new Map<string, StablecoinErrorCode>([
 	["transaction_reverted", "transaction_reverted"],
 ]);
 
-const EMPTY_CODES = new Map<string, StablecoinErrorCode>();
+const NO_SEND_PORT_CODES = new Map<string, StablecoinErrorCode>();
 
 export const STABLECOIN_PROVIDER_ERRORS: ProviderErrors<StablecoinErrorCode> = {
 	codes: {
 		collect: COLLECT_CODES,
-		refund: EMPTY_CODES,
-		payout: EMPTY_CODES,
-		balance: EMPTY_CODES,
+		refund: NO_SEND_PORT_CODES,
+		payout: NO_SEND_PORT_CODES,
+		balance: NO_SEND_PORT_CODES,
 	},
 	fallback: "unknown_error",
 	definitions: STABLECOIN_ERROR_DEFINITIONS,
