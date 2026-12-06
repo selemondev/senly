@@ -1,8 +1,9 @@
 import type {
 	CheckoutClient,
+	CustomerPortalClient,
 	StablecoinFamilyClient,
 } from "@senly/billing-core";
-import { Checkout } from "@senly/react";
+import { Checkout, CustomerPortal } from "@senly/react";
 import { createRoot } from "react-dom/client";
 
 export function mountReactCheckout(
@@ -23,5 +24,14 @@ export function mountReactCheckout(
 			wallets={wallets}
 		/>,
 	);
+	return () => root.unmount();
+}
+
+export function mountReactPortal(
+	target: HTMLElement,
+	client: CustomerPortalClient,
+): () => void {
+	const root = createRoot(target);
+	root.render(<CustomerPortal client={client} locales="en-KE" />);
 	return () => root.unmount();
 }
