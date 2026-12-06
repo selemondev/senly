@@ -673,6 +673,8 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			network: "mpesa",
 			reference: "MPESA1234",
 			payWithReference: null,
+			expiresAt: null,
+			serverTime: null,
 		});
 
 		await client.switchCurrency("USD");
@@ -863,6 +865,12 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			retryLabel: "Try again",
 			stablecoinLabel: "Stablecoins",
 			usePhonePromptLabel: "Use a phone prompt instead",
+			promptPinHint:
+				"Enter the {network} PIN on the phone prompt. Checkout never asks for the PIN.",
+			promptTimeLeftLabel: "Time left to approve: {time}",
+			promptConfirmingLabel: "Waiting for {network} to confirm",
+			promptNotConfirmedMessage: "{network} did not confirm the payment.",
+			resendPromptLabel: "Send the prompt again",
 			subscribeLabel: "Subscribe",
 			subscriptionSuccessTitle: "Subscription started",
 			totalsLoadingMessage: "Loading the order total.",
@@ -995,6 +1003,8 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 							expiresAt: "2026-11-28T12:15:00.000Z",
 							serverTime: "2026-11-28T12:00:00.000Z",
 						},
+						expiresAt: null,
+						serverTime: null,
 					},
 				},
 			},

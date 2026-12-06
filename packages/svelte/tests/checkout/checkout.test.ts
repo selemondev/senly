@@ -412,6 +412,22 @@ describe("Checkout behaviour", () => {
 		expect(document.querySelector(".senly-checkout__success")).toBeNull();
 	});
 
+	it("shows the PIN hint and a countdown while the phone prompt waits", () => {
+		vi.useFakeTimers();
+		render(Checkout, {
+			...base,
+			status: "processing",
+			phoneNumber: "0712345678",
+			promptExpiresAt: new Date(Date.now() + 120_000).toISOString(),
+		});
+		expect(
+			document.querySelector(".senly-checkout__approve-hint")?.textContent,
+		).toMatch(/PIN on the phone prompt/);
+		expect(
+			document.querySelector(".senly-checkout__approve-time")?.textContent,
+		).toBe("Time left to approve: 2:00");
+	});
+
 	it("reports what the customer paid with at submit time", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const { rerender } = render(Checkout, {
