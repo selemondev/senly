@@ -1,4 +1,25 @@
-import type { Session, User } from "better-auth";
+/** The base user of Better Auth (`userSchema` in `@better-auth/core`). An extended Better Auth user still fits. */
+export type BetterAuthUser = {
+	id: string;
+	createdAt: Date;
+	updatedAt: Date;
+	email: string;
+	emailVerified: boolean;
+	name: string;
+	image?: string | null | undefined;
+};
+
+/** The base session of Better Auth (`sessionSchema` in `@better-auth/core`). An extended Better Auth session still fits. */
+export type BetterAuthBaseSession = {
+	id: string;
+	createdAt: Date;
+	updatedAt: Date;
+	userId: string;
+	expiresAt: Date;
+	token: string;
+	ipAddress?: string | null | undefined;
+	userAgent?: string | null | undefined;
+};
 
 /** The slice of a Better Auth instance the plugin uses; shallow because the full `Auth["api"]` type exhausts tsc memory. */
 export type BetterAuthLike = {
@@ -7,12 +28,10 @@ export type BetterAuthLike = {
 	};
 };
 
-export type BetterAuthUser = User;
-
 /** The resolved `{ session, user }`; hand-written because the `getSession` generic exhausts tsc memory. */
 export type BetterAuthSession = {
-	session: Session;
-	user: User;
+	session: BetterAuthBaseSession;
+	user: BetterAuthUser;
 };
 
 export type BetterAuthPluginOptions = {
