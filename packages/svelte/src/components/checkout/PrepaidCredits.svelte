@@ -281,10 +281,8 @@
 		><path class="senly-prepaid-credits__submit-check" d="M5.25 8.25l1.9 1.9 3.6-3.9" /></svg
 	>{/snippet}
 
-{#snippet networkOption(option: CheckoutNetwork)}<span class="senly-prepaid-credits__network"
-		>{#if option.logo}<span class="senly-prepaid-credits__network-logo" aria-hidden="true"
-				><RenderNode node={option.logo} /></span
-			>{/if}<span class="senly-prepaid-credits__network-label">{option.label}</span></span
+{#snippet networkOption(option: CheckoutNetwork)}<span class="senly-prepaid-credits__network-label"
+		>{option.label}</span
 	>{/snippet}
 
 <section
@@ -372,7 +370,7 @@
 								>{amountError}</p
 							>{/if}</div
 					></fieldset
-				><div class="senly-prepaid-credits__field"
+				>{#if networks.length > 1}<div class="senly-prepaid-credits__field"
 					><label id={networkLabelId} for={networkTriggerId} class="senly-prepaid-credits__label"
 						><RenderNode node={labels.network} /></label
 					><Select
@@ -399,7 +397,7 @@
 								>{/each}</SelectContent
 						></Select
 					></div
-				><div class="senly-prepaid-credits__field"
+				>{/if}<div class="senly-prepaid-credits__field"
 					><label for={phoneId} class="senly-prepaid-credits__label"
 						><RenderNode node={labels.phone} /></label
 					><input
@@ -535,7 +533,7 @@
 							{@const option = networks.find((item) => item.id === entry.network)}
 							<tr
 								><td class="senly-prepaid-credits__date"><RenderNode node={entry.date} /></td><td
-									>{#if option}{@render networkOption(option)}{:else}{entry.network}{/if}</td
+									>{option?.label ?? entry.network}</td
 								><td data-align="end" class="senly-prepaid-credits__money"
 									>{formatMoney(entry.amount)}</td
 								><td data-align="end"
