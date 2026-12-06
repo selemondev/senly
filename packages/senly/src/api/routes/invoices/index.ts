@@ -85,18 +85,12 @@ import {
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
 import { isUnsentPaymentIntent } from "@/core/payments/attempts/attempt-rounds";
-import {
-	confirmAccount,
-	resolveConfirm,
-} from "@/core/payments/attempts/resolve-confirm";
+import { resolveConfirm } from "@/core/payments/attempts/resolve-confirm";
 import { enqueueAttemptSendOrFail } from "@/core/payments/attempts/send-attempt";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import {
-	enqueueInvoiceAutoCharge,
-	scheduleAttemptExpireJob,
-} from "@/core/queue/queues/jobs";
+import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
 	InvoiceCreateRequest,
 	InvoiceFinalizeRequest,
@@ -1316,7 +1310,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						const paymentMethodPhone =
 							paymentMethodPayer?.payer?.type === "phone"
 								? paymentMethodPayer.payer.value
-								: null;
+								: "";
 						ctx.context.paymentRegistry.assertActive(
 							paymentMethod.provider,
 							"operator",
@@ -1369,7 +1363,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						}
 
 						const queues = requireInvoiceQueues(ctx);
-						const plannedRoute = await resolveConfirm(ctx.context, {
+						await resolveConfirm(ctx.context, {
 							intent: {
 								id: null,
 								amount: paymentAmount,
@@ -1381,8 +1375,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								phone: paymentMethodPhone,
 							},
 							audience: "operator",
-							prepare: false,
-							payWithReference: true,
 						});
 
 						if (
@@ -1471,13 +1463,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (plannedRoute.flow === "PUSH_PROMPT" && paymentMethodPhone) {
-							await consumeStkPromptAllowance(ctx.context, {
-								paymentLinkId: existing.id,
-								phoneNumber: paymentMethodPhone,
-								testClockId: customer.test_clock_id,
-							});
-						}
+						await consumeStkPromptAllowance(ctx.context, {
+							paymentLinkId: existing.id,
+							phoneNumber: paymentMethodPhone,
+							testClockId: customer.test_clock_id,
+						});
 
 						let linkedInvoice = existing;
 						if (shouldCreatePaymentIntent) {
@@ -1576,7 +1566,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											(await internalAdapter.createPaymentIntent({
 												amount: chargeAmount,
 												currency: current.currency,
-												phone_number: paymentMethodPhone ?? undefined,
+												phone_number: paymentMethodPhone,
 												customer_id: current.customer_id,
 												provider: "DARAJA",
 												description:
@@ -1647,30 +1637,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								phone: paymentMethodPhone,
 							},
 							audience: "operator",
-							payWithReference: true,
 						});
-						const preparedAttempt = {
-							provider: paymentRoute.provider,
-							network: paymentRoute.network.id,
-							flow: paymentRoute.flow,
-							asset_id: paymentRoute.asset.id,
-							asset_symbol: paymentRoute.asset.symbol,
-							asset_decimals: paymentRoute.asset.decimals,
-							asset_unit: paymentRoute.asset.unit,
-							asset_amount:
-								paymentRoute.prepared?.amount ?? BigInt(paymentIntent.amount),
-							expected_amount: paymentRoute.prepared?.expectedAmount,
-							asset_offset: paymentRoute.prepared?.offset ?? 0n,
-							account: confirmAccount(paymentRoute, paymentRoute.prepared),
-							payer_type:
-								paymentRoute.payer !== null &&
-								paymentRoute.network.payer.type === "phone"
-									? ("phone" as const)
-									: null,
-							payer_identifier: paymentRoute.payer,
-							next_action: paymentRoute.prepared?.nextAction ?? null,
-							match_keys: paymentRoute.prepared?.matchKeys ?? [],
-						};
 
 						const {
 							result: { invoice: result, confirmedPaymentIntent },
@@ -1687,10 +1654,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										await ctx.context.internalAdapter.findPaymentIntentPayer(
 											paymentIntent.id,
 										);
-									if (
-										paymentMethodPhone !== null &&
-										intentPayer?.phone_number !== paymentMethodPhone
-									) {
+									if (intentPayer?.phone_number !== paymentMethodPhone) {
 										paymentIntentForConfirmation =
 											await ctx.context.internalAdapter.updatePaymentIntent(
 												paymentIntent.id,
@@ -1719,8 +1683,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									const confirmedPaymentIntent =
 										await ctx.context.internalAdapter.confirmPaymentIntent(
 											paymentIntentForConfirmation.id,
-											undefined,
-											{ prepared: preparedAttempt },
 										);
 
 									if (!confirmedPaymentIntent) {
@@ -1794,33 +1756,18 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							},
 						);
 
-						if (paymentRoute.flow === "PUSH_PROMPT") {
+						try {
 							await enqueueAttemptSendOrFail(
 								ctx.context,
 								queues,
 								paymentRoute,
 								confirmedPaymentIntent,
 								{ beforeEnqueue: claimed.renew },
-							).catch((error) => {
-								throw error instanceof IdempotencyOwnershipLostError
-									? error
-									: new PaymentPromptEnqueueError(error);
-							});
-						} else if (confirmedPaymentIntent.latest_attempt) {
-							const storedAttempt =
-								await ctx.context.internalAdapter.findPaymentAttempt(
-									confirmedPaymentIntent.latest_attempt.id,
-								);
-							if (storedAttempt?.watch_until) {
-								await scheduleAttemptExpireJob(
-									queues,
-									{
-										attempt_id: storedAttempt.id,
-										network: storedAttempt.network,
-									},
-									storedAttempt.watch_until,
-								);
-							}
+							);
+						} catch (error) {
+							throw error instanceof IdempotencyOwnershipLostError
+								? error
+								: new PaymentPromptEnqueueError(error);
 						}
 						await claimed.complete(result, 200);
 
