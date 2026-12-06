@@ -822,7 +822,7 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 			discountRowLabel: "Discount",
 			emailInvalidMessage: "Enter a valid email address.",
 			emailLabel: "Email",
-			emailPlaceholder: "you@example.com",
+			emailPlaceholder: "",
 			emailRequiredMessage: "Enter your email.",
 			failureMessage: "The payment did not go through.",
 			firstNameLabel: "First name",
