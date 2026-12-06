@@ -38,6 +38,8 @@ describe("templates", () => {
 				"src/app/api/billing/[...all]/route.ts",
 				"src/app/checkout/[token]/checkout-view.tsx",
 				"src/app/checkout/[token]/page.tsx",
+				"src/app/portal/[token]/portal-view.tsx",
+				"src/app/portal/[token]/page.tsx",
 			],
 		],
 		[
@@ -46,6 +48,7 @@ describe("templates", () => {
 				"server/utils/billing.ts",
 				"server/api/billing/[...].ts",
 				"app/pages/checkout/[token].vue",
+				"app/pages/portal/[token].vue",
 				"app/app.vue",
 			],
 		],
@@ -55,6 +58,7 @@ describe("templates", () => {
 				"src/lib/server/billing.ts",
 				"src/routes/api/billing/[...path]/+server.ts",
 				"src/routes/checkout/[token]/+page.svelte",
+				"src/routes/portal/[token]/+page.svelte",
 			],
 		],
 		["astro", ["src/lib/billing.ts", "src/pages/api/billing/[...all].ts"]],
@@ -65,6 +69,7 @@ describe("templates", () => {
 				"app/routes/api.billing.$.ts",
 				"app/routes.ts",
 				"app/routes/checkout.$token.tsx",
+				"app/routes/portal.$token.tsx",
 				"vite.config.ts",
 			],
 		],
@@ -74,6 +79,7 @@ describe("templates", () => {
 				"app/lib/billing.server.ts",
 				"app/routes/api.billing.$.ts",
 				"app/routes/checkout.$token.tsx",
+				"app/routes/portal.$token.tsx",
 				"vite.config.ts",
 			],
 		],
@@ -87,6 +93,7 @@ describe("templates", () => {
 				"src/lib/billing.ts",
 				"src/routes/api/billing/$.ts",
 				"src/routes/checkout.$token.tsx",
+				"src/routes/portal.$token.tsx",
 				"vite.config.ts",
 			],
 		],
@@ -97,6 +104,8 @@ describe("templates", () => {
 				"src/pages/_api/api/billing/[...all].ts",
 				"src/components/checkout-view.tsx",
 				"src/pages/checkout/[token].tsx",
+				"src/components/portal-view.tsx",
+				"src/pages/portal/[token].tsx",
 			],
 		],
 		["express", ["src/billing.ts", "src/index.ts"]],
@@ -178,11 +187,14 @@ describe("templates", () => {
 			"app/billing/[...all]/route.js",
 			"app/checkout/[token]/checkout-view.jsx",
 			"app/checkout/[token]/page.jsx",
+			"app/portal/[token]/portal-view.jsx",
+			"app/portal/[token]/page.jsx",
 		]);
 		expect(paths("nuxt", { basePath: "/billing", srcDir: false })).toEqual([
 			"server/utils/billing.ts",
 			"server/routes/billing/[...].ts",
 			"pages/checkout/[token].vue",
+			"pages/portal/[token].vue",
 			"app.vue",
 		]);
 		expect(paths("node", { srcDir: false })).toEqual([
@@ -220,7 +232,7 @@ describe("templates", () => {
 			for (const file of template({ ...ctx, ts: false }).files) {
 				expect(file.path).toMatch(/\.(js|jsx|vue|svelte)$/);
 				expect(file.content).not.toMatch(
-					/import type|: Request\b|!\)|satisfies|lang="ts"|as const|<CheckoutClient/,
+					/import type|: Request\b|!\)|satisfies|lang="ts"|as const|<(Checkout|CustomerPortal)Client/,
 				);
 			}
 		}
@@ -240,28 +252,38 @@ describe("templates", () => {
 		expect(index?.patch?.("module.exports = 1;\n")).toBeNull();
 	});
 
-	it("adds the billing and checkout routes to React Router's route list", () => {
+	it("adds the billing, checkout and portal routes to React Router's route list", () => {
 		const routes = TEMPLATES["react-router"](ctx).files[2];
 		const before = `import { type RouteConfig, index } from "@react-router/dev/routes";\n\nexport default [index("routes/home.tsx")] satisfies RouteConfig;\n`;
 		expect(routes?.patch?.(before)).toBe(
-			`import { type RouteConfig, index, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), route("checkout/:token", "routes/checkout.$token.tsx"), index("routes/home.tsx")] satisfies RouteConfig;\n`,
+			`import { type RouteConfig, index, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), route("checkout/:token", "routes/checkout.$token.tsx"), route("portal/:token", "routes/portal.$token.tsx"), index("routes/home.tsx")] satisfies RouteConfig;\n`,
 		);
 		expect(routes?.done?.("export default flatRoutes();")).toBe(true);
 		const billingOnly = `import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts")] satisfies RouteConfig;\n`;
 		expect(routes?.done?.(billingOnly)).toBe(false);
 		expect(routes?.patch?.(billingOnly)).toBe(
-			`import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("checkout/:token", "routes/checkout.$token.tsx"), route("api/billing/*", "routes/api.billing.$.ts")] satisfies RouteConfig;\n`,
+			`import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("checkout/:token", "routes/checkout.$token.tsx"), route("portal/:token", "routes/portal.$token.tsx"), route("api/billing/*", "routes/api.billing.$.ts")] satisfies RouteConfig;\n`,
+		);
+		const withoutPortal = `import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("api/billing/*", "routes/api.billing.$.ts"), route("checkout/:token", "routes/checkout.$token.tsx")] satisfies RouteConfig;\n`;
+		expect(routes?.done?.(withoutPortal)).toBe(false);
+		expect(routes?.patch?.(withoutPortal)).toBe(
+			`import { type RouteConfig, route } from "@react-router/dev/routes";\n\nexport default [route("portal/:token", "routes/portal.$token.tsx"), route("api/billing/*", "routes/api.billing.$.ts"), route("checkout/:token", "routes/checkout.$token.tsx")] satisfies RouteConfig;\n`,
 		);
 	});
 });
 
-describe("checkout page", () => {
+describe("checkout and portal pages", () => {
 	const page = (framework: FrameworkId, overrides = {}) =>
 		TEMPLATES[framework]({ ...ctx, ...overrides }).files.filter(
 			(file) => file.role === "page",
 		);
+	const source = (framework: FrameworkId, segment: string) =>
+		page(framework)
+			.filter((file) => file.path.includes(segment))
+			.map((file) => file.content)
+			.join("\n");
 
-	it.each<[FrameworkId, string]>([
+	const frameworks: [FrameworkId, string][] = [
 		["next", "@senly/react"],
 		["react-router", "@senly/react"],
 		["remix", "@senly/react"],
@@ -269,32 +291,63 @@ describe("checkout page", () => {
 		["waku", "@senly/react"],
 		["nuxt", "@senly/vue"],
 		["sveltekit", "@senly/svelte"],
-	])(
+	];
+
+	it.each(frameworks)(
 		"%s loads the session by its token through the Checkout client",
 		(framework, ui) => {
-			const files = page(framework);
-			const source = files.map((file) => file.content).join("\n");
-			expect(files.every((file) => file.dependencies.includes(ui))).toBe(true);
-			expect(source).toContain(`from "${ui}"`);
-			expect(source).toContain(`import "${ui}/styles.css";`);
-			expect(source).toContain('apiURL: "/api/billing"');
-			expect(source).toMatch(
+			const checkout = source(framework, "checkout");
+			expect(
+				page(framework).every((file) => file.dependencies.includes(ui)),
+			).toBe(true);
+			expect(checkout).toContain(`from "${ui}"`);
+			expect(checkout).toContain(`import "${ui}/styles.css";`);
+			expect(checkout).toContain('apiURL: "/api/billing"');
+			expect(checkout).toMatch(
 				/token(,|: String\(route\.params\.token\)|: page\.params\.token)/,
 			);
-			expect(source).toContain("no-referrer");
-			expect(source).toContain("Acme");
-			expect(source).not.toMatch(/\bprice\b|\btotal\b/);
+			expect(checkout).toContain("no-referrer");
+			expect(checkout).toContain("Acme");
+			expect(checkout).not.toMatch(/\bprice\b|\btotal\b/);
 		},
 	);
 
+	it.each(frameworks)(
+		"%s loads the portal session by its token through the CustomerPortal client",
+		(framework, ui) => {
+			const portal = source(framework, "portal");
+			expect(portal).toContain("createCustomerPortalClient({");
+			expect(portal).toContain(`from "${ui}"`);
+			expect(portal).toContain(`import "${ui}/styles.css";`);
+			expect(portal).toContain('apiURL: "/api/billing"');
+			expect(portal).toMatch(
+				/token(,|: String\(route\.params\.token\)|: page\.params\.token)/,
+			);
+			expect(portal).toContain("destroy()");
+			expect(portal).toContain("no-referrer");
+			expect(portal).toMatch(
+				/<CustomerPortal (v-if="client" :client|\{client\}|client=\{client\})/,
+			);
+			expect(portal).not.toMatch(/<Checkout\b|merchant/);
+		},
+	);
+
+	it("treats a portal page that already renders CustomerPortal as done", () => {
+		const portal = page("next").find((file) =>
+			file.path.endsWith("portal-view.tsx"),
+		);
+		expect(portal?.done?.("<CustomerPortal client={client} />")).toBe(true);
+		expect(portal?.done?.("<Checkout client={client} />")).toBe(false);
+	});
+
 	it.each<FrameworkId>(["astro", "solid-start", "express", "hono", "node"])(
-		"%s writes no checkout page without a Senly UI package",
+		"%s writes no checkout or portal page without a Senly UI package",
 		(framework) => {
 			expect(page(framework)).toEqual([]);
 		},
 	);
 
-	it("writes no checkout page for the Solid variant of TanStack Start", () => {
+	it("writes no checkout or portal page for the Solid variant of TanStack Start", () => {
 		expect(
 			page("tanstack-start", {
 				dependencies: { "@tanstack/solid-start": "^1.0.0" },

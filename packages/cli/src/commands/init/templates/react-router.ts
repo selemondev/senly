@@ -1,10 +1,11 @@
 import {
+	HOSTED_PAGES,
 	jsxExt,
 	pageFile,
-	reactCheckoutBody,
-	reactCheckoutImports,
+	reactPageBody,
+	reactPageImports,
 	viteSsrFile,
-} from "./checkout";
+} from "./pages";
 import {
 	addImports,
 	billingFile,
@@ -62,10 +63,12 @@ export const loader = ({ request }) => billing.handler(request);
 export const action = ({ request }) => billing.handler(request);
 `;
 
-	const page = `checkout.$token.${jsxExt(ctx)}`;
 	const entries = [
 		`route("${routeDir(ctx.basePath)}/*", "routes/${name}.${ext}")`,
-		`route("checkout/:token", "routes/${page}")`,
+		...HOSTED_PAGES.map(
+			(hosted) =>
+				`route("${hosted.segment}/:token", "routes/${hosted.segment}.$token.${jsxExt(ctx)}")`,
+		),
 	];
 	const config = `app/routes.${ext}`;
 	const listed = (before: string, entry: string) =>
@@ -89,28 +92,31 @@ export default [${entries.join(", ")}]${ctx.ts ? " satisfies RouteConfig" : ""};
 			}
 			return next === null ? null : importRoute(next);
 		},
-		manual: `Add ${entries.join(" and ")} to the route list in ${config}.`,
+		manual: `Add ${entries.join(", ")} to the route list in ${config}.`,
 	};
-	const checkout = pageFile(
-		`app/routes/${page}`,
-		`${reactCheckoutImports(ctx).join("\n")}
-${ctx.ts ? 'import type { Route } from "./+types/checkout.$token";\n' : ""}
+	const pages = HOSTED_PAGES.map((hosted) =>
+		pageFile(
+			`app/routes/${hosted.segment}.$token.${jsxExt(ctx)}`,
+			`${reactPageImports(ctx, hosted).join("\n")}
+${ctx.ts ? `import type { Route } from "./+types/${hosted.segment}.$token";\n` : ""}
 export const meta${ctx.ts ? ": Route.MetaFunction" : ""} = () => [
   { name: "referrer", content: "no-referrer" },
 ];
 
-export default function CheckoutRoute(${ctx.ts ? "{ params }: Route.ComponentProps" : "{ params }"}) {
+export default function ${hosted.name}Route(${ctx.ts ? "{ params }: Route.ComponentProps" : "{ params }"}) {
   const { token } = params;
-${reactCheckoutBody(ctx)}}
+${reactPageBody(ctx, hosted)}}
 `,
-		"@senly/react",
+			"@senly/react",
+			hosted,
+		),
 	);
 	return {
 		files: [
 			billing,
 			mountFile(route, content),
 			routes,
-			checkout,
+			...pages,
 			viteSsrFile(ctx),
 		],
 	};

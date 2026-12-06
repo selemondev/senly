@@ -1,11 +1,12 @@
 import { posix } from "node:path";
 
 import {
+	HOSTED_PAGES,
 	jsxExt,
 	pageFile,
-	reactCheckoutBody,
-	reactCheckoutImports,
-} from "./checkout";
+	reactPageBody,
+	reactPageImports,
+} from "./pages";
 import { billingFile, importPath, mountFile, routeDir } from "./shared";
 import type { FrameworkTemplate } from "./types";
 
@@ -17,34 +18,41 @@ export const waku: FrameworkTemplate = (ctx) => {
 		routeDir(ctx.basePath),
 		`[...all].${ext}`,
 	);
-	const view = pageFile(
-		`src/components/checkout-view.${jsxExt(ctx)}`,
-		`"use client";
+	const pages = HOSTED_PAGES.flatMap((hosted) => {
+		const view = `${hosted.name}View`;
+		return [
+			pageFile(
+				`src/components/${hosted.segment}-view.${jsxExt(ctx)}`,
+				`"use client";
 
-${reactCheckoutImports(ctx).join("\n")}
+${reactPageImports(ctx, hosted).join("\n")}
 
-export function CheckoutView(${ctx.ts ? "{ token }: { token: string }" : "{ token }"}) {
-${reactCheckoutBody(ctx)}}
+export function ${view}(${ctx.ts ? "{ token }: { token: string }" : "{ token }"}) {
+${reactPageBody(ctx, hosted)}}
 `,
-		"@senly/react",
-	);
-	const page = pageFile(
-		`src/pages/checkout/[token].${jsxExt(ctx)}`,
-		`${ctx.ts ? 'import type { PageProps } from "waku/router";\n' : ""}import { CheckoutView } from "../../components/checkout-view";
+				"@senly/react",
+				hosted,
+			),
+			pageFile(
+				`src/pages/${hosted.segment}/[token].${jsxExt(ctx)}`,
+				`${ctx.ts ? 'import type { PageProps } from "waku/router";\n' : ""}import { ${view} } from "../../components/${hosted.segment}-view";
 
-export default async function CheckoutPage(${ctx.ts ? '{ token }: PageProps<"/checkout/[token]">' : "{ token }"}) {
+export default async function ${hosted.name}Page(${ctx.ts ? `{ token }: PageProps<"/${hosted.segment}/[token]">` : "{ token }"}) {
   return (
     <>
       <meta name="referrer" content="no-referrer" />
-      <CheckoutView token={token} />
+      <${view} token={token} />
     </>
   );
 }
 
 export const getConfig = async () => ({ render: "dynamic" })${ctx.ts ? " as const" : ""};
 `,
-		"@senly/react",
-	);
+				"@senly/react",
+				hosted,
+			),
+		];
+	});
 	return {
 		files: [
 			billing,
@@ -59,8 +67,7 @@ export const PATCH = billing.handler;
 export const DELETE = billing.handler;
 `,
 			),
-			view,
-			page,
+			...pages,
 		],
 	};
 };

@@ -1,4 +1,11 @@
-import { createCheckoutClient, HOLD_DEFAULTS } from "@senly/billing-core";
+import {
+	createCheckoutClient,
+	type CustomerPortalClient,
+	type CustomerPortalClientSnapshot,
+	type CustomerPortalData,
+	defaultCustomerPortalLabels,
+	HOLD_DEFAULTS,
+} from "@senly/billing-core";
 import NumberFlowLite from "@senly/billing-core/number-flow";
 import {
 	type DOMWrapper,
@@ -649,5 +656,147 @@ describe("CustomerPortal", () => {
 		await wrapper.get("[aria-label='Close checkout']").trigger("click");
 		await flushPromises();
 		expect(destroySpy).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("CustomerPortal with a client", () => {
+	const portalData: CustomerPortalData = {
+		customer: { name: "Wanjiru Kamau", email: "wanjiru@example.com" },
+		subscription: {
+			id: "sub_1",
+			planName: "Growth",
+			status: "active",
+			amount: "KES 3,000",
+			interval: "month",
+			intervalCount: 3,
+		},
+		paymentMethods: [
+			{ id: "pm_1", label: "M-Pesa", isDefault: true },
+			{ id: "pm_2", label: "T-Kash" },
+		],
+		invoices: [],
+		balances: [],
+	};
+
+	const fakeClient = (initial: CustomerPortalClientSnapshot) => {
+		let snapshot = initial;
+		const listeners = new Set<() => void>();
+		const client: CustomerPortalClient = {
+			getSnapshot: () => snapshot,
+			subscribe: (listener) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			refresh: vi.fn(async () => {}),
+			invoicePdfUrl: (id) => `https://api.example.com/invoices/${id}.pdf`,
+			invoiceCheckout: vi.fn(() =>
+				Promise.reject(new Error("No invoice checkout in this test")),
+			),
+			cancelSubscription: vi.fn(async () => {}),
+			resumeSubscription: vi.fn(async () => {}),
+			makeDefaultPaymentMethod: vi.fn(async () => {}),
+			destroy: () => {},
+		};
+		const emit = (next: CustomerPortalClientSnapshot) => {
+			snapshot = next;
+			for (const listener of listeners) listener();
+		};
+		return { client, emit, listeners };
+	};
+
+	const mountClient = (client: CustomerPortalClient) =>
+		attach(
+			mount(CustomerPortal, { props: { client }, attachTo: document.body }),
+		);
+
+	const idle = { pending: null, actionError: null };
+
+	it("shows the loading message until the session loads, then the data", async () => {
+		const { client, emit } = fakeClient({
+			status: "loading",
+			data: null,
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		expect(wrapper.get("[role='status']").text()).toBe(
+			defaultCustomerPortalLabels.portalLoadingMessage,
+		);
+
+		emit({ status: "ready", data: portalData, ...idle });
+		await nextTick();
+		expect(wrapper.find("[role='status']").exists()).toBe(false);
+		expect(wrapper.get(".senly-customer-portal__plan-name").text()).toBe(
+			"Growth",
+		);
+		expect(wrapper.text()).toContain("/ 3 months");
+		expect(wrapper.text()).toContain("Wanjiru Kamau");
+	});
+
+	it("shows the expired message for an expired session", () => {
+		const { client } = fakeClient({ status: "expired", data: null, ...idle });
+		const wrapper = mountClient(client);
+		expect(wrapper.get("[role='status']").text()).toBe(
+			defaultCustomerPortalLabels.portalExpiredMessage,
+		);
+	});
+
+	it("retries a failed load through the client", async () => {
+		const { client } = fakeClient({ status: "error", data: null, ...idle });
+		const wrapper = mountClient(client);
+		const retry = wrapper
+			.findAll("button")
+			.find(
+				(button) =>
+					button.text() === defaultCustomerPortalLabels.portalRetryLabel,
+			)!;
+		await retry.trigger("click");
+		expect(client.refresh).toHaveBeenCalledTimes(1);
+	});
+
+	it("makes a payment method default through the client and marks it busy while pending", async () => {
+		const { client, emit } = fakeClient({
+			status: "ready",
+			data: portalData,
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		await navButton(
+			wrapper,
+			defaultCustomerPortalLabels.paymentMethods,
+		).trigger("click");
+		const makeDefault = () =>
+			wrapper
+				.findAll("button")
+				.find(
+					(button) => button.text() === defaultCustomerPortalLabels.makeDefault,
+				)!;
+		await makeDefault().trigger("click");
+		expect(client.makeDefaultPaymentMethod).toHaveBeenCalledWith("pm_2");
+
+		emit({
+			status: "ready",
+			data: portalData,
+			pending: { action: "make_default", id: "pm_2" },
+			actionError: "The payment method could not be updated.",
+		});
+		await nextTick();
+		expect(makeDefault().attributes("aria-busy")).toBe("true");
+		expect(makeDefault().attributes("disabled")).toBeDefined();
+		expect(wrapper.get("[role='alert']").text()).toBe(
+			"The payment method could not be updated.",
+		);
+	});
+
+	it("stops listening to the client on unmount", () => {
+		const { client, listeners } = fakeClient({
+			status: "loading",
+			data: null,
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		expect(listeners.size).toBe(1);
+		wrapper.unmount();
+		wrappers.splice(wrappers.indexOf(wrapper), 1);
+		expect(listeners.size).toBe(0);
 	});
 });

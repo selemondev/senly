@@ -1,6 +1,13 @@
 import { posix } from "node:path";
 
-import { pageFile } from "./checkout";
+import {
+	HOSTED_PAGES,
+	clientImport,
+	clientType,
+	createClient,
+	merchantProp,
+	pageFile,
+} from "./pages";
 import { billingFile, importPath, mountFile, routeDir } from "./shared";
 import type { FrameworkTemplate } from "./types";
 
@@ -38,17 +45,18 @@ export const fallback = async ({ request, getClientAddress }) => {
   return billing.handler(request, { remoteAddress: getClientAddress() });
 };
 `;
-	const checkout = pageFile(
-		"src/routes/checkout/[token]/+page.svelte",
-		`<script${ctx.ts ? ' lang="ts"' : ""}>
+	const pages = HOSTED_PAGES.map((hosted) =>
+		pageFile(
+			`src/routes/${hosted.segment}/[token]/+page.svelte`,
+			`<script${ctx.ts ? ' lang="ts"' : ""}>
   import { page } from "$app/state";
-  import { Checkout, ${ctx.ts ? "type CheckoutClient, " : ""}createCheckoutClient } from "@senly/svelte";
+  ${clientImport(ctx, hosted, "@senly/svelte")}
   import "@senly/svelte/styles.css";
 
-  let client${ctx.ts ? ": CheckoutClient | null" : ""} = $state(null);
+  let client${ctx.ts ? `: ${clientType(hosted)} | null` : ""} = $state(null);
 
   $effect(() => {
-    const next = createCheckoutClient({
+    const next = ${createClient(hosted)}({
       apiURL: ${JSON.stringify(ctx.basePath)},
       token: page.params.token ?? "",
     });
@@ -63,11 +71,13 @@ export const fallback = async ({ request, getClientAddress }) => {
 
 <main style="display: grid; justify-items: center; padding: 2rem 1rem">
   {#if client}
-    <Checkout {client} merchant={{ name: ${JSON.stringify(ctx.appName)} }} />
+    <${hosted.component} {client}${merchantProp(ctx, hosted)} />
   {/if}
 </main>
 `,
-		"@senly/svelte",
+			"@senly/svelte",
+			hosted,
+		),
 	);
-	return { files: [billing, mountFile(route, content), checkout] };
+	return { files: [billing, mountFile(route, content), ...pages] };
 };
