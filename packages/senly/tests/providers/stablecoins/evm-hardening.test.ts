@@ -317,7 +317,9 @@ describe("dust protection, unfinalized scanning, and deduplication", () => {
 			);
 
 		const first = await scan([]);
-		const [keptKey, reorgedKey] = first.facts.map(transferReceiptKey);
+		const [keptKey, reorgedKey] = first.facts.flatMap((fact) =>
+			fact.kind === "transfer" ? [transferReceiptKey(fact)] : [],
+		);
 		expect(first.dropped).toEqual([]);
 
 		unfinal = [kept];
