@@ -1,9 +1,13 @@
+export { createCustomerPortalClient } from "@senly/billing-core";
 export type {
 	AnimatedNumberFormat,
 	CustomerPortalBalance,
 	CustomerPortalBalanceLine,
 	CustomerPortalBalancesInput,
 	CustomerPortalBillingDetails,
+	CustomerPortalClient,
+	CustomerPortalClientSnapshot,
+	CustomerPortalData,
 	CustomerPortalCustomer,
 	CustomerPortalInvoiceCheckout,
 	CustomerPortalInvoiceStatus,

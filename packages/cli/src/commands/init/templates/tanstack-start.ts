@@ -1,12 +1,13 @@
 import { posix } from "node:path";
 
 import {
+	HOSTED_PAGES,
 	jsxExt,
 	pageFile,
-	reactCheckoutBody,
-	reactCheckoutImports,
+	reactPageBody,
+	reactPageImports,
 	viteSsrFile,
-} from "./checkout";
+} from "./pages";
 import { billingFile, importPath, mountFile, routeDir } from "./shared";
 import type { FrameworkTemplate } from "./types";
 
@@ -28,23 +29,26 @@ const handlers = {
 export const Route = createFileRoute("${posix.join("/", dir, "$")}")({ server: { handlers } });
 `;
 	if (solid) return { files: [billing, mountFile(route, content)] };
-	const checkout = pageFile(
-		`src/routes/checkout.$token.${jsxExt(ctx)}`,
-		`import { createFileRoute } from "@tanstack/react-router";
-${reactCheckoutImports(ctx).join("\n")}
+	const pages = HOSTED_PAGES.map((hosted) =>
+		pageFile(
+			`src/routes/${hosted.segment}.$token.${jsxExt(ctx)}`,
+			`import { createFileRoute } from "@tanstack/react-router";
+${reactPageImports(ctx, hosted).join("\n")}
 
-export const Route = createFileRoute("/checkout/$token")({
+export const Route = createFileRoute("/${hosted.segment}/$token")({
   head: () => ({ meta: [{ name: "referrer", content: "no-referrer" }] }),
-  component: CheckoutRoute,
+  component: ${hosted.name}Route,
 });
 
-function CheckoutRoute() {
+function ${hosted.name}Route() {
   const { token } = Route.useParams();
-${reactCheckoutBody(ctx)}}
+${reactPageBody(ctx, hosted)}}
 `,
-		"@senly/react",
+			"@senly/react",
+			hosted,
+		),
 	);
 	return {
-		files: [billing, mountFile(route, content), checkout, viteSsrFile(ctx)],
+		files: [billing, mountFile(route, content), ...pages, viteSsrFile(ctx)],
 	};
 };

@@ -1,35 +1,81 @@
 import type { TemplateContext, TemplateFile } from "./types";
 
-export type CheckoutUi = "@senly/react" | "@senly/vue" | "@senly/svelte";
+export type SenlyUi = "@senly/react" | "@senly/vue" | "@senly/svelte";
+
+export interface HostedPage {
+	segment: "checkout" | "portal";
+	name: "Checkout" | "Portal";
+	component: "Checkout" | "CustomerPortal";
+	merchant: boolean;
+}
+
+export const HOSTED_PAGES: readonly HostedPage[] = [
+	{
+		segment: "checkout",
+		name: "Checkout",
+		component: "Checkout",
+		merchant: true,
+	},
+	{
+		segment: "portal",
+		name: "Portal",
+		component: "CustomerPortal",
+		merchant: false,
+	},
+];
 
 export const pageFile = (
 	path: string,
 	content: string,
-	ui: CheckoutUi,
+	ui: SenlyUi,
+	hosted: HostedPage,
 ): TemplateFile => ({
 	path,
 	content,
 	role: "page",
 	dependencies: [ui],
-	done: (before) => before.includes("<Checkout"),
+	done: (before) => before.includes(`<${hosted.component}`),
 	manual: content,
 });
 
 export const jsxExt = (ctx: TemplateContext): string =>
 	ctx.ts ? "tsx" : "jsx";
 
-export const reactCheckoutImports = (ctx: TemplateContext): string[] => [
-	`import { Checkout, ${ctx.ts ? "type CheckoutClient, " : ""}createCheckoutClient } from "@senly/react";`,
+export const clientType = (hosted: HostedPage): string =>
+	`${hosted.component}Client`;
+
+export const createClient = (hosted: HostedPage): string =>
+	`create${hosted.component}Client`;
+
+export const clientImport = (
+	ctx: TemplateContext,
+	hosted: HostedPage,
+	ui: SenlyUi,
+): string =>
+	`import { ${hosted.component}, ${ctx.ts ? `type ${clientType(hosted)}, ` : ""}${createClient(hosted)} } from "${ui}";`;
+
+export const merchantProp = (
+	ctx: TemplateContext,
+	hosted: HostedPage,
+): string =>
+	hosted.merchant ? ` merchant={{ name: ${JSON.stringify(ctx.appName)} }}` : "";
+
+export const reactPageImports = (
+	ctx: TemplateContext,
+	hosted: HostedPage,
+): string[] => [
+	clientImport(ctx, hosted, "@senly/react"),
 	'import "@senly/react/styles.css";',
 	'import { useEffect, useState } from "react";',
 ];
 
-export const reactCheckoutBody = (
+export const reactPageBody = (
 	ctx: TemplateContext,
-): string => `  const [client, setClient] = useState${ctx.ts ? "<CheckoutClient | null>" : ""}(null);
+	hosted: HostedPage,
+): string => `  const [client, setClient] = useState${ctx.ts ? `<${clientType(hosted)} | null>` : ""}(null);
 
   useEffect(() => {
-    const next = createCheckoutClient({
+    const next = ${createClient(hosted)}({
       apiURL: ${JSON.stringify(ctx.basePath)},
       token,
     });
@@ -40,7 +86,7 @@ export const reactCheckoutBody = (
   return (
     <main style={{ display: "grid", justifyItems: "center", padding: "2rem 1rem" }}>
       {client ? (
-        <Checkout client={client} merchant={{ name: ${JSON.stringify(ctx.appName)} }} />
+        <${hosted.component} client={client}${merchantProp(ctx, hosted)} />
       ) : null}
     </main>
   );
@@ -92,6 +138,6 @@ export const viteSsrFile = (ctx: TemplateContext): TemplateFile => {
 		done: (before) => HAS_REACT_UI.test(before),
 		patch: addSsrNoExternal,
 		patchOnly: true,
-		manual: `Add ssr: { ${NO_EXTERNAL} } to the Vite config in ${path}, so server rendering loads the checkout page's CSS.`,
+		manual: `Add ssr: { ${NO_EXTERNAL} } to the Vite config in ${path}, so server rendering loads the CSS of the checkout and portal pages.`,
 	};
 };

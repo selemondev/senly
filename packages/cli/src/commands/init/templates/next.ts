@@ -1,13 +1,83 @@
 import { posix } from "node:path";
 
 import {
+	HOSTED_PAGES,
+	type HostedPage,
 	jsxExt,
 	pageFile,
-	reactCheckoutBody,
-	reactCheckoutImports,
-} from "./checkout";
+	reactPageBody,
+	reactPageImports,
+} from "./pages";
 import { billingFile, importPath, mountFile, routeDir } from "./shared";
-import type { FrameworkTemplate } from "./types";
+import type { FrameworkTemplate, TemplateContext, TemplateFile } from "./types";
+
+const hostedPage = (
+	ctx: TemplateContext,
+	root: string,
+	hosted: HostedPage,
+): TemplateFile[] => {
+	const pageDir = posix.join(root, "app", hosted.segment, "[token]");
+	const view = `${hosted.name}View`;
+	return [
+		pageFile(
+			posix.join(pageDir, `${hosted.segment}-view.${jsxExt(ctx)}`),
+			`"use client";
+
+${reactPageImports(ctx, hosted).join("\n")}
+
+export function ${view}(${ctx.ts ? "{ token }: { token: string }" : "{ token }"}) {
+${reactPageBody(ctx, hosted)}}
+`,
+			"@senly/react",
+			hosted,
+		),
+		pageFile(
+			posix.join(pageDir, `page.${jsxExt(ctx)}`),
+			ctx.ts
+				? `import type { Metadata } from "next";
+import { Suspense } from "react";
+import { ${view} } from "./${hosted.segment}-view";
+
+export const metadata: Metadata = { referrer: "no-referrer" };
+
+type Params = Promise<{ token: string }>;
+
+async function ${hosted.name}Token({ params }: { params: Params }) {
+  const { token } = await params;
+  return <${view} token={token} />;
+}
+
+export default function ${hosted.name}Page({ params }: { params: Params }) {
+  return (
+    <Suspense>
+      <${hosted.name}Token params={params} />
+    </Suspense>
+  );
+}
+`
+				: `import { Suspense } from "react";
+import { ${view} } from "./${hosted.segment}-view";
+
+export const metadata = { referrer: "no-referrer" };
+
+async function ${hosted.name}Token({ params }) {
+  const { token } = await params;
+  return <${view} token={token} />;
+}
+
+export default function ${hosted.name}Page({ params }) {
+  return (
+    <Suspense>
+      <${hosted.name}Token params={params} />
+    </Suspense>
+  );
+}
+`,
+			"@senly/react",
+			hosted,
+		),
+	];
+};
 
 export const next: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
@@ -23,62 +93,6 @@ export const next: FrameworkTemplate = (ctx) => {
 		routeDir(ctx.basePath),
 		`[...all]/route.${ext}`,
 	);
-	const pageDir = posix.join(root, "app/checkout/[token]");
-	const view = pageFile(
-		posix.join(pageDir, `checkout-view.${jsxExt(ctx)}`),
-		`"use client";
-
-${reactCheckoutImports(ctx).join("\n")}
-
-export function CheckoutView(${ctx.ts ? "{ token }: { token: string }" : "{ token }"}) {
-${reactCheckoutBody(ctx)}}
-`,
-		"@senly/react",
-	);
-	const page = pageFile(
-		posix.join(pageDir, `page.${jsxExt(ctx)}`),
-		ctx.ts
-			? `import type { Metadata } from "next";
-import { Suspense } from "react";
-import { CheckoutView } from "./checkout-view";
-
-export const metadata: Metadata = { referrer: "no-referrer" };
-
-type Params = Promise<{ token: string }>;
-
-async function CheckoutToken({ params }: { params: Params }) {
-  const { token } = await params;
-  return <CheckoutView token={token} />;
-}
-
-export default function CheckoutPage({ params }: { params: Params }) {
-  return (
-    <Suspense>
-      <CheckoutToken params={params} />
-    </Suspense>
-  );
-}
-`
-			: `import { Suspense } from "react";
-import { CheckoutView } from "./checkout-view";
-
-export const metadata = { referrer: "no-referrer" };
-
-async function CheckoutToken({ params }) {
-  const { token } = await params;
-  return <CheckoutView token={token} />;
-}
-
-export default function CheckoutPage({ params }) {
-  return (
-    <Suspense>
-      <CheckoutToken params={params} />
-    </Suspense>
-  );
-}
-`,
-		"@senly/react",
-	);
 	return {
 		files: [
 			billing,
@@ -93,8 +107,7 @@ export const PATCH = billing.handler;
 export const DELETE = billing.handler;
 `,
 			),
-			view,
-			page,
+			...HOSTED_PAGES.flatMap((hosted) => hostedPage(ctx, root, hosted)),
 		],
 	};
 };
