@@ -58,7 +58,7 @@ export const main = defineCommand({
 			load: () => import("./commands/clocks").then((m) => m.default),
 		},
 		dev: {
-			summary: "Run a local EVM chain and pay local attempts",
+			summary: "Run local EVM and Solana chains and pay local attempts",
 			group: "Test payments",
 			load: () => import("./commands/dev").then((m) => m.default),
 		},
