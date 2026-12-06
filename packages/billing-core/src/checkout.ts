@@ -184,6 +184,12 @@ export const CHECKOUT_DEFAULTS = {
 	accountNumberCopiedMessage: "Account number copied",
 	amountCopiedMessage: "Amount copied",
 	usePhonePromptLabel: "Use a phone prompt instead",
+	promptPinHint:
+		"Enter the {network} PIN on the phone prompt. Checkout never asks for the PIN.",
+	promptTimeLeftLabel: "Time left to approve: {time}",
+	promptConfirmingLabel: "Waiting for {network} to confirm",
+	promptNotConfirmedMessage: "{network} did not confirm the payment.",
+	resendPromptLabel: "Send the prompt again",
 } as const;
 
 export const NO_CHECKOUT_FIELD_ERRORS: CheckoutFieldErrors = {

@@ -877,6 +877,8 @@ describe("buyer token routes and checkout client end-to-end", () => {
 			network: "mpesa",
 			reference: "QAB1234567",
 			payWithReference: null,
+			expiresAt: null,
+			serverTime: expect.any(String),
 		});
 
 		expect(requestLog.length).toBeGreaterThanOrEqual(4);

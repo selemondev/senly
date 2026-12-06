@@ -5,6 +5,8 @@
 		type CheckoutPaymentOption,
 		checkoutMethodLabel,
 		checkoutApproveText,
+		checkoutClockOffset,
+		checkoutPromptWait,
 		type CheckoutMobileMoneyChannel,
 		checkoutDiscountRowIndex,
 		checkoutFocusLost,
@@ -171,10 +173,11 @@
 		payLabel,
 		onPay,
 		processingLabel,
+		promptExpiresAt,
 		pendingLabel = CHECKOUT_DEFAULTS.pendingLabel,
 		paidLabel = CHECKOUT_DEFAULTS.paidLabel,
 		error,
-		retryLabel = CHECKOUT_DEFAULTS.retryLabel,
+		retryLabel,
 		onRetry,
 		successTitle,
 		successDescription,
@@ -342,6 +345,7 @@
 	);
 	const paybillChannel = $derived(paybillAvailable && channel === "paybill");
 	let paybillExpired = $state(false);
+	let promptEnded = $state(false);
 	const networkItems = $derived(
 		networks.map((option) => ({ value: option.id, label: option.label })),
 	);
@@ -384,6 +388,7 @@
 		flowActor.send({ type: "HOST_PROCESSING" });
 		handledMobileAttemptId = null;
 		paybillExpired = false;
+		promptEnded = false;
 		current.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
 			.then(
@@ -516,6 +521,7 @@
 				flowActor.send({ type: "HOST_SUCCEEDED" });
 			} else {
 				paybillExpired = view.stage === "expired" && view.payWithReference !== null;
+				promptEnded = view.payWithReference === null;
 				flowActor.send({ type: "HOST_FAILED" });
 			}
 		});
@@ -523,9 +529,20 @@
 	const flow = $derived(paymentFlowView(flowActor.snapshot));
 	const failed = $derived(flow.status === "failed");
 	const showFailure = $derived(flow.failureShown);
+	const networkName = $derived(selectedNetwork?.label ?? CHECKOUT_DEFAULTS.mobileMoneyLabel);
 	const failureText = $derived(
 		error ??
-			(paybillExpired ? CHECKOUT_DEFAULTS.paybillExpiredMessage : CHECKOUT_DEFAULTS.failureMessage),
+			(paybillExpired
+				? CHECKOUT_DEFAULTS.paybillExpiredMessage
+				: promptEnded
+					? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, { network: networkName })
+					: CHECKOUT_DEFAULTS.failureMessage),
+	);
+	const retryText = $derived(
+		retryLabel ??
+			(promptEnded && !paybillExpired
+				? CHECKOUT_DEFAULTS.resendPromptLabel
+				: CHECKOUT_DEFAULTS.retryLabel),
 	);
 	let shownFailure = $state<RenderableNode>(untrack(() => failureText));
 	$effect(() => {
@@ -624,6 +641,49 @@
 	const approveText = $derived(
 		processingLabel ??
 			(paybillChannel ? CHECKOUT_DEFAULTS.paybillWaitingLabel : checkoutApproveText(phoneNumber)),
+	);
+	const promptPending = $derived(
+		processing && selectedMethod.kind === "mobile-money" && !paybillChannel,
+	);
+	const promptWindow = $derived(
+		!promptPending
+			? null
+			: client
+				? mobileAttempt?.stage === "awaiting_approval" && mobileAttempt.expiresAt !== null
+					? { expiresAt: mobileAttempt.expiresAt, serverTime: mobileAttempt.serverTime }
+					: null
+				: promptExpiresAt
+					? { expiresAt: promptExpiresAt, serverTime: null }
+					: null,
+	);
+	const promptExpiresAtValue = $derived(promptWindow?.expiresAt ?? null);
+	const promptServerTime = $derived(promptWindow?.serverTime ?? null);
+	const promptClockOffsetMs = $derived(checkoutClockOffset(promptServerTime, Date.now()));
+	let promptNow = $state(Date.now());
+	$effect(() => {
+		if (promptExpiresAtValue === null) return;
+		promptNow = Date.now();
+		const timer = window.setInterval(() => (promptNow = Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	});
+	const promptWait = $derived(
+		promptExpiresAtValue === null
+			? null
+			: checkoutPromptWait({
+					expiresAt: promptExpiresAtValue,
+					clockOffsetMs: promptClockOffsetMs,
+					now: promptNow,
+				}),
+	);
+	const promptHint = $derived(
+		promptPending ? fill(CHECKOUT_DEFAULTS.promptPinHint, { network: networkName }) : null,
+	);
+	const promptTimeText = $derived(
+		promptWait?.kind === "counting"
+			? fill(CHECKOUT_DEFAULTS.promptTimeLeftLabel, { time: promptWait.time })
+			: promptWait?.kind === "confirming"
+				? fill(CHECKOUT_DEFAULTS.promptConfirmingLabel, { network: networkName })
+				: null,
 	);
 	const termsText = $derived(terms ?? checkoutTermsText(mode, merchant?.name));
 	const successText = $derived(
@@ -1381,7 +1441,7 @@
 								><span class="senly-checkout__pay-icon-scale">{@render payIcon()}</span></span
 							></button
 						><p id={statusId} class="senly-checkout__sr-only" role="status" aria-live="polite"
-							>{#if processing}<RenderNode node={approveText} />{:else if succeeded}<RenderNode
+							>{#if processing}<RenderNode node={approveText} />{#if promptHint}{` ${promptHint}`}{/if}{:else if succeeded}<RenderNode
 									node={successText}
 								/>{/if}</p
 						><p
@@ -1394,15 +1454,19 @@
 									><span aria-hidden="true"
 										><RenderNode node={showFailure ? failureText : shownFailure} /></span
 									>{#if onRetry || client}<button type="button" class="senly-checkout__retry" onclick={retry}
-											><RenderNode node={retryLabel} /></button
+											><RenderNode node={retryText} /></button
 										>{/if}</p
 								></div
 							></div
 						><div
 							class="senly-checkout__message"
 							data-state={processing ? "approve" : "terms"}
-							><p class="senly-checkout__approve" aria-hidden="true" inert={!processing}
-								><RenderNode node={approveText} /></p
+							><div class="senly-checkout__approve" aria-hidden="true" inert={!processing}
+								><p><RenderNode node={approveText} /></p
+								>{#if promptHint}<p class="senly-checkout__approve-hint">{promptHint}</p>{/if}{#if promptTimeText}<p
+										class="senly-checkout__pill senly-checkout__approve-time"
+									>{promptTimeText}</p
+								>{/if}</div
 							>{#if termsText}<p
 									class="senly-checkout__terms"
 									aria-hidden={processing ? true : undefined}

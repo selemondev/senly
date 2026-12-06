@@ -11,6 +11,9 @@ import {
 	checkoutMethodLabel,
 	type CheckoutPaymentOption,
 	checkoutApproveText,
+	checkoutClockOffset,
+	checkoutPromptWait,
+	type CheckoutPromptWait,
 	type CheckoutMobileMoneyChannel,
 	checkoutPaybillAmount,
 	checkoutDiscountRowIndex,
@@ -225,6 +228,8 @@ export type CheckoutProps = CheckoutOrderProps & {
 	payLabel?: ReactNode;
 	onPay?: (payment: CheckoutPayment) => void;
 	processingLabel?: ReactNode;
+	/** When the payment stops waiting for approval on the phone prompt, as an ISO 8601 time; shows a countdown while `status` is `processing`. A `client` reads it from the payment attempt. */
+	promptExpiresAt?: string;
 	pendingLabel?: ReactNode;
 	paidLabel?: ReactNode;
 	error?: ReactNode;
@@ -472,6 +477,26 @@ function usePaybillCountdown(view: PayWithReferenceView | null): string | null {
 	return formatCountdown(Date.parse(view.expiresAt) - (now + skew));
 }
 
+function usePromptWait(
+	expiresAt: string | null,
+	serverTime: string | null,
+): CheckoutPromptWait | null {
+	const [now, setNow] = useState(() => Date.now());
+	const clockOffsetMs = useMemo(
+		() => checkoutClockOffset(serverTime, Date.now()),
+		[serverTime],
+	);
+	useEffect(() => {
+		if (expiresAt === null) return;
+		setNow(Date.now());
+		const timer = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(timer);
+	}, [expiresAt]);
+	return expiresAt === null
+		? null
+		: checkoutPromptWait({ expiresAt, clockOffsetMs, now });
+}
+
 function PaybillInstructions({
 	view,
 	onSwitchToPrompt,
@@ -681,10 +706,11 @@ export function Checkout({
 	payLabel,
 	onPay,
 	processingLabel,
+	promptExpiresAt,
 	pendingLabel = CHECKOUT_DEFAULTS.pendingLabel,
 	paidLabel = CHECKOUT_DEFAULTS.paidLabel,
 	error,
-	retryLabel = CHECKOUT_DEFAULTS.retryLabel,
+	retryLabel,
 	onRetry,
 	successTitle,
 	successDescription,
@@ -870,6 +896,7 @@ export function Checkout({
 		);
 	const paybillChannel = paybillAvailable && channel === "paybill";
 	const [paybillExpired, setPaybillExpired] = useState(false);
+	const [promptEnded, setPromptEnded] = useState(false);
 	const [business, setBusiness] = useState(false);
 	const [paidWith, setPaidWith] = useState<ReactNode>(null);
 	const [stablecoinReceipt, setStablecoinReceipt] =
@@ -923,6 +950,7 @@ export function Checkout({
 		sendFlow({ type: "HOST_PROCESSING" });
 		handledMobileAttemptId.current = null;
 		setPaybillExpired(false);
+		setPromptEnded(false);
 		client.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
 			.then(
@@ -1064,17 +1092,29 @@ export function Checkout({
 				mobileAttempt.stage === "expired" &&
 					mobileAttempt.payWithReference !== null,
 			);
+			setPromptEnded(mobileAttempt.payWithReference === null);
 			sendFlow({ type: "HOST_FAILED" });
 		}
 	}, [mobileAttempt, sendFlow]);
 	const flow = paymentFlowView(flowSnapshot);
 	const failed = flow.status === "failed";
 	const showFailure = flow.failureShown;
+	const networkName =
+		selectedNetwork?.label ?? CHECKOUT_DEFAULTS.mobileMoneyLabel;
 	const failureText =
 		error ??
 		(paybillExpired
 			? CHECKOUT_DEFAULTS.paybillExpiredMessage
-			: CHECKOUT_DEFAULTS.failureMessage);
+			: promptEnded
+				? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, {
+						network: networkName,
+					})
+				: CHECKOUT_DEFAULTS.failureMessage);
+	const retryText =
+		retryLabel ??
+		(promptEnded && !paybillExpired
+			? CHECKOUT_DEFAULTS.resendPromptLabel
+			: CHECKOUT_DEFAULTS.retryLabel);
 	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
 	useEffect(() => {
 		if (failed) setShownFailure(failureText);
@@ -1187,6 +1227,36 @@ export function Checkout({
 		(paybillChannel
 			? CHECKOUT_DEFAULTS.paybillWaitingLabel
 			: checkoutApproveText(phone));
+	const promptPending =
+		processing && selectedMethod.kind === "mobile-money" && !paybillChannel;
+	const promptWindow = !promptPending
+		? null
+		: client
+			? mobileAttempt?.stage === "awaiting_approval" &&
+				mobileAttempt.expiresAt !== null
+				? {
+						expiresAt: mobileAttempt.expiresAt,
+						serverTime: mobileAttempt.serverTime,
+					}
+				: null
+			: promptExpiresAt
+				? { expiresAt: promptExpiresAt, serverTime: null }
+				: null;
+	const promptWait = usePromptWait(
+		promptWindow?.expiresAt ?? null,
+		promptWindow?.serverTime ?? null,
+	);
+	const promptHint = promptPending
+		? fill(CHECKOUT_DEFAULTS.promptPinHint, { network: networkName })
+		: null;
+	const promptTimeText =
+		promptWait?.kind === "counting"
+			? fill(CHECKOUT_DEFAULTS.promptTimeLeftLabel, { time: promptWait.time })
+			: promptWait?.kind === "confirming"
+				? fill(CHECKOUT_DEFAULTS.promptConfirmingLabel, {
+						network: networkName,
+					})
+				: null;
 	const termsText = terms ?? checkoutTermsText(mode, merchant?.name);
 	const successText =
 		successTitle ??
@@ -2118,7 +2188,14 @@ export function Checkout({
 										role="status"
 										aria-live="polite"
 									>
-										{processing ? approveText : succeeded ? successText : null}
+										{processing ? (
+											<>
+												{approveText}
+												{promptHint ? ` ${promptHint}` : null}
+											</>
+										) : succeeded ? (
+											successText
+										) : null}
 									</p>
 									<p className="senly-checkout__sr-only" role="alert">
 										{showFailure ? failureText : null}
@@ -2145,7 +2222,7 @@ export function Checkout({
 															});
 														}}
 													>
-														{retryLabel}
+														{retryText}
 													</button>
 												) : null}
 											</p>
@@ -2155,13 +2232,23 @@ export function Checkout({
 										className="senly-checkout__message"
 										data-state={processing ? "approve" : "terms"}
 									>
-										<p
+										<div
 											className="senly-checkout__approve"
 											aria-hidden="true"
 											inert={!processing}
 										>
-											{approveText}
-										</p>
+											<p>{approveText}</p>
+											{promptHint ? (
+												<p className="senly-checkout__approve-hint">
+													{promptHint}
+												</p>
+											) : null}
+											{promptTimeText ? (
+												<p className="senly-checkout__pill senly-checkout__approve-time">
+													{promptTimeText}
+												</p>
+											) : null}
+										</div>
 										{termsText ? (
 											<p
 												className="senly-checkout__terms"

@@ -392,6 +392,8 @@ describe("Checkout mobile money through a client", () => {
 		network: "mpesa",
 		reference: null,
 		payWithReference: null,
+		expiresAt: null,
+		serverTime: null,
 	};
 
 	function mobileMoneyTransport() {
@@ -441,7 +443,7 @@ describe("Checkout mobile money through a client", () => {
 		);
 	});
 
-	it("shows the failure and stops polling once the attempt fails", async () => {
+	it("shows the failure, offers to send the prompt again and stops polling once the attempt fails", async () => {
 		const mm = mobileMoneyTransport();
 		const host = await renderCheckout(mm.wrapped, {
 			defaultPhoneNumber: "0712 345 678",
@@ -450,11 +452,42 @@ describe("Checkout mobile money through a client", () => {
 		mm.set({ ...APPROVING, stage: "failed" });
 		await flush(3_000);
 		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
-			CHECKOUT_DEFAULTS.failureMessage,
+			"M-Pesa did not confirm the payment.",
+		);
+		expect(host.querySelector(".senly-checkout__retry")?.textContent).toBe(
+			CHECKOUT_DEFAULTS.resendPromptLabel,
 		);
 		const polled = mm.polls.length;
 		await flush(30_000);
 		expect(mm.polls).toHaveLength(polled);
+	});
+
+	it("shows the PIN hint and counts down the time left to approve, then waits for M-Pesa", async () => {
+		const mm = mobileMoneyTransport();
+		const host = await renderCheckout(mm.wrapped, {
+			defaultPhoneNumber: "0712 345 678",
+		});
+		await payByPhone(host);
+		const serverNow = Date.now();
+		mm.set({
+			...APPROVING,
+			expiresAt: new Date(serverNow + 4 * 60_000).toISOString(),
+			serverTime: new Date(serverNow).toISOString(),
+		});
+		await flush(3_000);
+		const approve = () =>
+			host.querySelector(".senly-checkout__approve")?.textContent ?? "";
+		expect(approve()).toContain(
+			"Enter the M-Pesa PIN on the phone prompt. Checkout never asks for the PIN.",
+		);
+		expect(approve()).toContain("Time left to approve: 4:00");
+		await flush(60_000);
+		expect(approve()).toMatch(/Time left to approve: 3:0\d/);
+		expect(
+			host.querySelector('[role="status"][aria-live="polite"]')?.textContent,
+		).not.toContain("Time left");
+		await flush(3 * 60_000);
+		expect(approve()).toContain("Waiting for M-Pesa to confirm");
 	});
 
 	function paybillView() {
@@ -1292,6 +1325,8 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			network: "mpesa",
 			reference: null,
 			payWithReference: null,
+			expiresAt: null,
+			serverTime: null,
 		};
 		await press(host, CHECKOUT_DEFAULTS.retryLabel);
 		expect(seenKeys).toHaveLength(4);
@@ -1305,8 +1340,10 @@ describe("Checkout mobile-money client retry, zero-amount, and unmount", () => {
 			network: "mpesa",
 			reference: "QAB999",
 			payWithReference: null,
+			expiresAt: null,
+			serverTime: null,
 		};
-		await press(host, CHECKOUT_DEFAULTS.retryLabel);
+		await press(host, CHECKOUT_DEFAULTS.resendPromptLabel);
 		expect(seenKeys).toHaveLength(5);
 		expect(seenKeys[4]).not.toBe(seenKeys[3]);
 		await flush(1500);
