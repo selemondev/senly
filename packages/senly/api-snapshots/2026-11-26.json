@@ -5543,47 +5543,6 @@
 									"network": {
 										"type": "string"
 									},
-									"pay_with_reference": {
-										"anyOf": [
-											{
-												"additionalProperties": false,
-												"properties": {
-													"account": {
-														"type": "string"
-													},
-													"amount": {
-														"maximum": 9007199254740991,
-														"minimum": -9007199254740991,
-														"type": "integer"
-													},
-													"currency": {
-														"type": "string"
-													},
-													"expires_at": {
-														"type": "string"
-													},
-													"reference": {
-														"type": "string"
-													},
-													"server_time": {
-														"type": "string"
-													}
-												},
-												"required": [
-													"account",
-													"reference",
-													"amount",
-													"currency",
-													"expires_at",
-													"server_time"
-												],
-												"type": "object"
-											},
-											{
-												"type": "null"
-											}
-										]
-									},
 									"reference": {
 										"type": [
 											"string",
@@ -5613,7 +5572,6 @@
 									"stage",
 									"network",
 									"reference",
-									"pay_with_reference",
 									"expires_at",
 									"server_time"
 								],
@@ -5823,15 +5781,11 @@
 											},
 											"name": {
 												"type": "string"
-											},
-											"pay_with_reference": {
-												"type": "boolean"
 											}
 										},
 										"required": [
 											"id",
-											"name",
-											"pay_with_reference"
+											"name"
 										],
 										"type": "object"
 									},

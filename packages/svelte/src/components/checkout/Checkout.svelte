@@ -7,7 +7,6 @@
 		checkoutApproveText,
 		checkoutClockOffset,
 		checkoutPromptWait,
-		type CheckoutMobileMoneyChannel,
 		checkoutDiscountRowIndex,
 		checkoutFocusLost,
 		type CheckoutFieldErrors,
@@ -50,11 +49,6 @@
 
 	const DEFAULT_PAYMENT_METHODS: CheckoutPaymentMethod[] =
 		defaultCheckoutPaymentMethods(DEFAULT_NETWORKS);
-
-	const CHANNEL_OPTIONS = [
-		["prompt", CHECKOUT_DEFAULTS.promptChannelLabel],
-		["paybill", CHECKOUT_DEFAULTS.paybillChannelLabel],
-	] as const;
 
 	function newIdempotencyKey(): string {
 		return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
@@ -105,7 +99,6 @@
 	import { cn } from "@senly/ui/svelte";
 	import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@senly/ui/svelte/select";
 	import Money from "./Money.svelte";
-	import PaybillInstructions from "./PaybillInstructions.svelte";
 	import { useClientSnapshot } from "./stablecoin/client-snapshot.svelte.js";
 	import LogoMark from "./stablecoin/LogoMark.svelte";
 	import MethodCollapse from "./stablecoin/MethodCollapse.svelte";
@@ -331,20 +324,6 @@
 	});
 	const networks = $derived(selectedMethod.networks ?? []);
 	const selectedNetwork = $derived(selectCheckoutOption(networks, network));
-	let channel = $state<CheckoutMobileMoneyChannel>("prompt");
-	const paybillAvailable = $derived(
-		selectedMethod.kind === "mobile-money" &&
-			clientOptions?.status === "ready" &&
-			clientOptions.value.some(
-				(option) =>
-					option.type === "mobile_money" &&
-					option.networks.some(
-						(entry) => entry.id === selectedNetwork?.id && entry.payWithReference,
-					),
-			),
-	);
-	const paybillChannel = $derived(paybillAvailable && channel === "paybill");
-	let paybillExpired = $state(false);
 	let promptEnded = $state(false);
 	const networkItems = $derived(
 		networks.map((option) => ({ value: option.id, label: option.label })),
@@ -373,7 +352,6 @@
 	});
 	$effect(() => {
 		void phoneNumber;
-		void channel;
 		void selectedNetwork?.id;
 		void selectedMethod.id;
 		void sessionCurrency;
@@ -387,7 +365,6 @@
 		clientPayController = controller;
 		flowActor.send({ type: "HOST_PROCESSING" });
 		handledMobileAttemptId = null;
-		paybillExpired = false;
 		promptEnded = false;
 		current.transport
 			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
@@ -409,15 +386,6 @@
 					flowActor.send({ type: "HOST_FAILED" });
 				},
 			);
-	}
-	function switchToPhonePrompt() {
-		clientPayController?.abort();
-		clientPayController = null;
-		stopClientPoll?.();
-		stopClientPoll = null;
-		clientPay = null;
-		channel = "prompt";
-		flowActor.send({ type: "HOST_IDLE" });
 	}
 	const flowActor = useMachineActor(
 		checkoutFlowMachine,
@@ -461,14 +429,12 @@
 				return;
 			}
 			if (client && event.request.network) {
-				const selection: CheckoutPayInput["selection"] = paybillChannel
-					? { type: "mobile_money", network: event.request.network, channel: "paybill" }
-					: {
-							type: "mobile_money",
-							network: event.request.network,
-							channel: "prompt",
-							phone: event.request.phoneNumber,
-						};
+				const selection: CheckoutPayInput["selection"] = {
+					type: "mobile_money",
+					network: event.request.network,
+					channel: "prompt",
+					phone: event.request.phoneNumber,
+				};
 				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
 					selection,
 					customer: {
@@ -483,10 +449,7 @@
 					"type" in prev.input.selection &&
 					prev.input.selection.type === "mobile_money" &&
 					prev.input.selection.network === event.request.network &&
-					prev.input.selection.channel === selection.channel &&
-					(selection.channel === "paybill" ||
-						(prev.input.selection.channel === "prompt" &&
-							prev.input.selection.phone === event.request.phoneNumber)) &&
+					prev.input.selection.phone === event.request.phoneNumber &&
 					prev.input.customer?.email === event.request.email &&
 					prev.input.customer?.firstName === event.request.firstName &&
 					prev.input.customer?.lastName === event.request.lastName;
@@ -520,8 +483,7 @@
 				clientReference = view.reference;
 				flowActor.send({ type: "HOST_SUCCEEDED" });
 			} else {
-				paybillExpired = view.stage === "expired" && view.payWithReference !== null;
-				promptEnded = view.payWithReference === null;
+				promptEnded = true;
 				flowActor.send({ type: "HOST_FAILED" });
 			}
 		});
@@ -532,15 +494,13 @@
 	const networkName = $derived(selectedNetwork?.label ?? CHECKOUT_DEFAULTS.mobileMoneyLabel);
 	const failureText = $derived(
 		error ??
-			(paybillExpired
-				? CHECKOUT_DEFAULTS.paybillExpiredMessage
-				: promptEnded
-					? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, { network: networkName })
-					: CHECKOUT_DEFAULTS.failureMessage),
+			(promptEnded
+				? fill(CHECKOUT_DEFAULTS.promptNotConfirmedMessage, { network: networkName })
+				: CHECKOUT_DEFAULTS.failureMessage),
 	);
 	const retryText = $derived(
 		retryLabel ??
-			(promptEnded && !paybillExpired
+			(promptEnded
 				? CHECKOUT_DEFAULTS.resendPromptLabel
 				: CHECKOUT_DEFAULTS.retryLabel),
 	);
@@ -633,18 +593,8 @@
 	const payText = $derived(
 		payLabel ?? (subscription ? CHECKOUT_DEFAULTS.subscribeLabel : CHECKOUT_DEFAULTS.payLabel),
 	);
-	const paybillView = $derived(
-		processing && paybillChannel && mobileAttempt?.stage === "awaiting_approval"
-			? mobileAttempt.payWithReference
-			: null,
-	);
-	const approveText = $derived(
-		processingLabel ??
-			(paybillChannel ? CHECKOUT_DEFAULTS.paybillWaitingLabel : checkoutApproveText(phoneNumber)),
-	);
-	const promptPending = $derived(
-		processing && selectedMethod.kind === "mobile-money" && !paybillChannel,
-	);
+	const approveText = $derived(processingLabel ?? checkoutApproveText(phoneNumber));
+	const promptPending = $derived(processing && selectedMethod.kind === "mobile-money");
 	const promptWindow = $derived(
 		!promptPending
 			? null
@@ -714,7 +664,6 @@
 			},
 			selectedMethod.kind,
 			selectedNetwork?.id ?? null,
-			paybillChannel ? "paybill" : "prompt",
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		errors = next;
@@ -1346,10 +1295,7 @@
 													></MethodCollapse
 												>{/if}{:else}<MethodCollapse {open}
 												><div class="senly-checkout__method-body"
-													>{#if paybillView}<PaybillInstructions
-															view={paybillView}
-															onSwitchToPrompt={switchToPhonePrompt}
-														/>{:else}{#if selectedNetwork && networks.length > 1}<div class="senly-checkout__field"
+													>{#if selectedNetwork && networks.length > 1}<div class="senly-checkout__field"
 															><label
 																id={networkLabelId}
 																for={networkTriggerId}
@@ -1380,33 +1326,14 @@
 																		>{/each}</SelectContent
 																></Select
 															></div
-														>{/if}{#if paybillAvailable}<fieldset class="senly-checkout__channels" disabled={locked}
-															><legend class="senly-checkout__sr-only">{CHECKOUT_DEFAULTS.channelLabel}</legend
-															>{#each CHANNEL_OPTIONS as [value, label] (value)}<label
-																	class="senly-checkout__channel"
-																	><input
-																		type="radio"
-																		name={`${id}-channel`}
-																		{value}
-																		checked={channel === value}
-																		onchange={() => {
-																			channel = value;
-																			errors = { ...errors, phone: null };
-																		}}
-																	/>{label}</label
-																>{/each}</fieldset
-														>{/if}{#if paybillChannel}<p class="senly-checkout__stablecoin-note"
-															>{fill(CHECKOUT_DEFAULTS.paybillNote, {
-																network: selectedNetwork?.label ?? "",
-															})}</p
-														>{:else}{@render field("phone", phoneLabel, {
+														>{/if}{@render field("phone", phoneLabel, {
 															value: phoneNumber,
 															onChange: setPhone,
 															type: "tel",
 															inputmode: "tel",
 															autocomplete: "tel",
 															placeholder: phonePlaceholder,
-														})}{/if}{/if}</div
+														})}</div
 												></MethodCollapse
 											>{/if}</div
 									>{/each}</div

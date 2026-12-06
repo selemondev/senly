@@ -247,7 +247,6 @@ describe.skipIf(skip !== null)(
 					stage: "awaiting_approval",
 					network: "mpesa",
 					reference: null,
-					pay_with_reference: null,
 					expires_at: expect.any(String),
 					server_time: expect.any(String),
 				},

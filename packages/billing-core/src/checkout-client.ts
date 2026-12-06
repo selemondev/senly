@@ -43,7 +43,6 @@ export type StablecoinNetworkOption = {
 export type MobileMoneyNetworkOption = {
 	id: string;
 	name: string;
-	payWithReference: boolean;
 };
 
 export type CheckoutPaymentOption =
@@ -77,11 +76,10 @@ export type CheckoutSessionTotals = {
 	lineItems?: readonly CheckoutSessionLineItemSummary[];
 };
 
-export type CheckoutPaymentChannel = "prompt" | "paybill" | "wallet" | "manual";
+export type CheckoutPaymentChannel = "prompt" | "wallet" | "manual";
 
 export type CheckoutPaymentSelection =
 	| { type: "mobile_money"; network: string; channel: "prompt"; phone: string }
-	| { type: "mobile_money"; network: string; channel: "paybill" }
 	| {
 			type: "stablecoin";
 			network: string;
@@ -123,22 +121,12 @@ export type MobileMoneyAttemptStage =
 	| "failed"
 	| "expired";
 
-export type PayWithReferenceView = {
-	account: string;
-	reference: string;
-	amount: number;
-	currency: string;
-	expiresAt: string;
-	serverTime: string;
-};
-
 export type MobileMoneyAttemptView = {
 	type: "mobile_money";
 	id: string;
 	stage: MobileMoneyAttemptStage;
 	network: string;
 	reference: string | null;
-	payWithReference: PayWithReferenceView | null;
 	/** When the server stops waiting for approval, while `stage` is `awaiting_approval`. */
 	expiresAt: string | null;
 	/** Server time of this view, to correct the countdown for clock drift. */
@@ -151,7 +139,6 @@ export type CheckoutAttemptView =
 
 export type CheckoutNextAction =
 	| { type: "approve_on_phone" }
-	| { type: "pay_with_reference"; attempt: MobileMoneyAttemptView }
 	| { type: "send_transfer"; attempt: StablecoinAttemptView }
 	| { type: "complete" };
 
@@ -200,8 +187,6 @@ export type CreateHttpCheckoutTransportInput = {
 type WireMobileMoneyNetwork = {
 	id?: string;
 	name?: string;
-	pay_with_reference?: boolean;
-	payWithReference?: boolean;
 };
 
 type WireStablecoinAsset = {
@@ -271,22 +256,12 @@ type WirePaymentOptionsBody = WireTotalsBody & {
 	options?: WirePaymentOption[];
 };
 
-type WirePayWithReference = {
-	account?: string;
-	reference?: string;
-	amount?: number;
-	currency?: string;
-	expires_at?: string;
-	server_time?: string;
-};
-
 type WireAttempt = {
 	type?: string;
 	id?: string;
 	stage?: string;
 	network?: string;
 	reference?: string | null;
-	pay_with_reference?: WirePayWithReference | null;
 	asset?: string;
 	amount?: string;
 	remaining?: string;
@@ -358,12 +333,7 @@ function parsePaymentOption(
 		const networks: MobileMoneyNetworkOption[] = [];
 		for (const entry of raw.networks ?? []) {
 			if (entry.id && entry.name) {
-				networks.push({
-					id: entry.id,
-					name: entry.name,
-					payWithReference:
-						entry.pay_with_reference ?? entry.payWithReference ?? false,
-				});
+				networks.push({ id: entry.id, name: entry.name });
 			}
 		}
 		return { type: "mobile_money", currency, networks };
@@ -447,29 +417,6 @@ function parseTotals(raw: WireTotalsBody): CheckoutSessionTotals | undefined {
 	return totals;
 }
 
-function parsePayWithReference(
-	raw: WirePayWithReference | null | undefined,
-): PayWithReferenceView | null {
-	if (
-		!raw?.account ||
-		!raw.reference ||
-		raw.amount === undefined ||
-		!raw.currency ||
-		!raw.expires_at ||
-		!raw.server_time
-	) {
-		return null;
-	}
-	return {
-		account: raw.account,
-		reference: raw.reference,
-		amount: raw.amount,
-		currency: raw.currency,
-		expiresAt: raw.expires_at,
-		serverTime: raw.server_time,
-	};
-}
-
 function parseAttemptView(
 	record: WireAttempt | null | undefined,
 ): CheckoutAttemptView | null {
@@ -484,7 +431,6 @@ function parseAttemptView(
 			stage,
 			network: record.network,
 			reference: record.reference ?? null,
-			payWithReference: parsePayWithReference(record.pay_with_reference),
 			expiresAt: record.expires_at ?? record.expiresAt ?? null,
 			serverTime: record.server_time ?? record.serverTime ?? null,
 		};
@@ -605,18 +551,13 @@ export function createHttpCheckoutTransport({
 			if ("id" in input.selection) {
 				payload.payment_method = { id: input.selection.id };
 			} else if (input.selection.type === "mobile_money") {
-				if (input.selection.channel === "prompt") {
-					payload.phone_number = input.selection.phone;
-				}
+				payload.phone_number = input.selection.phone;
 				if (resolvedKind === "pay") {
-					payload.payment_method =
-						input.selection.channel === "prompt"
-							? {
-									type: "mobile_money",
-									network: input.selection.network,
-									phone: input.selection.phone,
-								}
-							: { type: "mobile_money", network: input.selection.network };
+					payload.payment_method = {
+						type: "mobile_money",
+						network: input.selection.network,
+						phone: input.selection.phone,
+					};
 				}
 			} else if (resolvedKind === "pay") {
 				payload.payment_method = {
@@ -665,9 +606,6 @@ export function createHttpCheckoutTransport({
 			}
 			if (attempt?.type === "stablecoin") {
 				return { nextAction: { type: "send_transfer", attempt } };
-			}
-			if (attempt?.type === "mobile_money" && attempt.payWithReference) {
-				return { nextAction: { type: "pay_with_reference", attempt } };
 			}
 			return { nextAction: { type: "approve_on_phone" } };
 		},
