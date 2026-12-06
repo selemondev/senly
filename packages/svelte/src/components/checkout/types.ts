@@ -128,6 +128,8 @@ export type CheckoutProps = CheckoutOrderProps & {
 	payLabel?: RenderableNode;
 	onPay?: (payment: CheckoutPayment) => void;
 	processingLabel?: RenderableNode;
+	/** When the payment stops waiting for approval on the phone prompt, as an ISO 8601 time; shows a countdown while `status` is `processing`. A `client` reads it from the payment attempt. */
+	promptExpiresAt?: string;
 	pendingLabel?: RenderableNode;
 	paidLabel?: RenderableNode;
 	error?: RenderableNode;

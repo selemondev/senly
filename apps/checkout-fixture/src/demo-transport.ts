@@ -290,6 +290,8 @@ function createDemoTransport(
 						expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
 						serverTime: new Date().toISOString(),
 					},
+					expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+					serverTime: new Date().toISOString(),
 				};
 				attemptsByKey.set(input.idempotencyKey, attempt);
 				currentAttempt = attempt;
@@ -302,6 +304,8 @@ function createDemoTransport(
 				network: "id" in input.selection ? "mpesa" : input.selection.network,
 				reference: null,
 				payWithReference: null,
+				expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+				serverTime: new Date().toISOString(),
 			};
 			attemptsByKey.set(input.idempotencyKey, mobileAttempt);
 			currentAttempt = mobileAttempt;
@@ -315,14 +319,32 @@ function createDemoTransport(
 				currentAttempt.payWithReference !== null;
 			if (
 				currentAttempt.type === "mobile_money" &&
+				!paybill &&
+				pollCount >= 2 &&
+				scenario === "prompt-unanswered"
+			) {
+				currentAttempt = {
+					...currentAttempt,
+					stage: "failed",
+					expiresAt: null,
+				};
+			} else if (
+				currentAttempt.type === "mobile_money" &&
 				(paybill
 					? scenario === "paybill-paid" && pollCount >= 3
-					: pollCount >= 2)
+					: scenario !== "prompt-pending" && pollCount >= 2)
 			) {
 				currentAttempt = {
 					...currentAttempt,
 					stage: "succeeded",
 					reference: "QAB1234567",
+					expiresAt: null,
+				};
+			}
+			if (currentAttempt.type === "mobile_money") {
+				currentAttempt = {
+					...currentAttempt,
+					serverTime: new Date().toISOString(),
 				};
 			}
 			if (currentAttempt.type === "stablecoin") {

@@ -459,6 +459,15 @@ export const buyerMobileMoneyAttemptViewSchema = z.object({
 		.describe(
 			"Paybill instructions when the buyer chose to pay without a phone prompt, or null.",
 		),
+	expires_at: z
+		.string()
+		.nullable()
+		.describe(
+			"When Senly stops waiting for the buyer to approve the payment, while the stage is awaiting_approval; null in every other stage.",
+		),
+	server_time: z
+		.string()
+		.describe("Server time when this view was built, for countdowns."),
 });
 
 export const buyerStablecoinAttemptViewSchema = z.object({

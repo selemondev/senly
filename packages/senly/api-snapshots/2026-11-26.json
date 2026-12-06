@@ -5531,6 +5531,12 @@
 							{
 								"additionalProperties": false,
 								"properties": {
+									"expires_at": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
 									"id": {
 										"type": "string"
 									},
@@ -5584,6 +5590,9 @@
 											"null"
 										]
 									},
+									"server_time": {
+										"type": "string"
+									},
 									"stage": {
 										"enum": [
 											"awaiting_approval",
@@ -5604,7 +5613,9 @@
 									"stage",
 									"network",
 									"reference",
-									"pay_with_reference"
+									"pay_with_reference",
+									"expires_at",
+									"server_time"
 								],
 								"type": "object"
 							},

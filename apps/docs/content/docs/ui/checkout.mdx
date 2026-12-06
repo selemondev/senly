@@ -60,19 +60,28 @@ Senly stores and charges amounts in integer minor units paired with their ISO cu
 
 Pass `onCurrencyChange` to update surrounding page copy when the active session currency changes, and customize failure copy with `currencySwitchErrorMessage`.
 
+## Phone prompts
+
+While a mobile money payment waits on the buyer's phone, `Checkout` shows three things:
+
+- **PIN hint:** Asks for the network PIN on the phone prompt. Checkout never asks for the PIN.
+- **Countdown:** Shows the time left to approve, from the attempt's `expires_at`. Without `client`, pass `promptExpiresAt` as an ISO 8601 time.
+- **Send again:** Offers **Send the prompt again** once the network reports the prompt unanswered or the time runs out.
+
 ## Common props
 
-| Prop               | Type                         | Purpose                                                            |
-| ------------------ | ---------------------------- | ------------------------------------------------------------------ |
-| `client`           | `CheckoutClient`             | Server-backed store created with `createCheckoutClient`.           |
-| `merchant`         | `CheckoutMerchant`           | Merchant `name` and optional `logo` shown in the header.           |
-| `product`          | `CheckoutProduct`            | Optional override for heading `name` and `description`.            |
-| `lineItemImages`   | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.    |
-| `savedMethods`     | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.         |
-| `wallets`          | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                |
-| `onContinue`       | `() => void`                 | Called when the buyer clicks Continue on the receipt.              |
-| `onCurrencyChange` | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.       |
-| `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags. |
+| Prop               | Type                         | Purpose                                                              |
+| ------------------ | ---------------------------- | -------------------------------------------------------------------- |
+| `client`           | `CheckoutClient`             | Server-backed store created with `createCheckoutClient`.             |
+| `merchant`         | `CheckoutMerchant`           | Merchant `name` and optional `logo` shown in the header.             |
+| `product`          | `CheckoutProduct`            | Optional override for heading `name` and `description`.              |
+| `lineItemImages`   | `CheckoutLineItemImages`     | Map of `price_id` to image or icon nodes for server line items.      |
+| `savedMethods`     | `CheckoutSavedMethod[]`      | Saved payment methods listed ahead of new payment methods.           |
+| `wallets`          | `StablecoinFamilyClient[]`   | Optional wallet adapters from `wallets/*` subpaths.                  |
+| `onContinue`       | `() => void`                 | Called when the buyer clicks Continue on the receipt.                |
+| `onCurrencyChange` | `(currency: string) => void` | Notifies your page after a session currency switch succeeds.         |
+| `nonce`            | `string`                     | Cryptographic CSP nonce applied to SSR and runtime `<style>` tags.   |
+| `promptExpiresAt`  | `string`                     | Without `client`, the ISO 8601 time the phone prompt countdown ends. |
 
 In Vue, `Checkout` emits `continue`, `pay`, and `update:*` events for controlled fields (`v-model:email`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, `v-model:discount-open`). In React and Svelte, pass `onContinue`, `onPay`, and `on<Field>Change` callbacks.
 
