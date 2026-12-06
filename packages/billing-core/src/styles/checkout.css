@@ -1379,7 +1379,23 @@
 }
 
 :where(.senly-checkout__approve) {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.25rem;
 	color: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-checkout__approve > p) {
+	margin: 0;
+}
+
+:where(.senly-checkout__approve-hint) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-checkout__approve-time) {
+	margin-top: 0.25rem;
 }
 
 :where(

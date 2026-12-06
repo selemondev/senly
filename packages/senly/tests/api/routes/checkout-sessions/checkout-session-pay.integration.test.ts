@@ -248,6 +248,8 @@ describe.skipIf(skip !== null)(
 					network: "mpesa",
 					reference: null,
 					pay_with_reference: null,
+					expires_at: expect.any(String),
+					server_time: expect.any(String),
 				},
 			});
 			expect(JSON.stringify(paid.json)).not.toContain(SUCCESS_PHONE.slice(3));
