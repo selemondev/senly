@@ -55,7 +55,9 @@ a Transaction Status query for the receipt at once and again after 5 min, 30 min
 6 h. The receipt is stored only when Daraja reports it Completed with the payment's
 amount, payer and shortcode, and a `payment_intent.updated` event then carries it. A
 refund waits for the stored receipt. Without `DARAJA_INITIATOR_NAME` and a security
-credential the query is skipped with one log line and the receipt stays null. Set
+credential the query is skipped with one log line, and the callback's receipt is kept
+on the payment as unverified. A later refund, which needs those credentials, starts the
+Transaction Status query for that receipt and waits up to 48 hours from that start. Set
 `DARAJA_CALLBACK_TOKEN_SECRET` so each STK callback must carry a token signed for its
 intent, valid for 24 hours.
 

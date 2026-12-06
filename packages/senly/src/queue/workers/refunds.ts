@@ -49,6 +49,7 @@ import {
 	reversalAckFields,
 	reversalResultFields,
 } from "@/core/payments/provider-metadata";
+import { receiptWait } from "@/core/payments/receipt-wait";
 import {
 	heldRefundBalance,
 	reclaimRefundBalance,
@@ -80,13 +81,17 @@ import {
 	resolveReversalTransactionId,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
 import { isDarajaAdapter } from "@/core/providers/daraja";
 import {
 	classifyProviderInitiationFailure,
 	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
-import { REVERSAL_REQUESTED_AT } from "@/core/providers/daraja/reversal-requests";
+import {
+	REVERSAL_REQUESTED_AT,
+	unverifiedStkReceipt,
+} from "@/core/providers/daraja/reversal-requests";
 import type { ReversalResponse } from "@/core/providers/daraja/types";
 import {
 	hashProviderPayload,
@@ -134,7 +139,6 @@ import {
 } from "./shared";
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
-const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
 
 const providerMetadataSchema = z
 	.record(z.string(), z.unknown())
@@ -143,6 +147,7 @@ const providerMetadataSchema = z
 
 const receiptLookupSchema = z.object({
 	receipt_lookup_attempts: z.number().catch(0),
+	receipt_verification_started_at: z.number().nullable().catch(null),
 });
 
 type ProviderMetadataValue =
@@ -456,10 +461,20 @@ const reverseRefund = async (
 		{ apiVersion },
 	);
 	if (!providerTransactionId) {
-		const receiptDeadline =
-			(paymentIntent.completed_at ?? paymentIntent.created_at) +
-			STK_RECEIPT_LOOKUP_WINDOW_SECONDS;
-		if (getCurrentUnixTimestamp() >= receiptDeadline) {
+		const nowSeconds = getCurrentUnixTimestamp();
+		const unverified = unverifiedStkReceipt(
+			paymentIntentState.provider_metadata,
+		);
+		const wait = receiptWait({
+			paidAt: paymentIntent.completed_at ?? paymentIntent.created_at,
+			keptReceipt: unverified !== null,
+			checkStartedAt: receiptLookupSchema.parse(
+				providerMetadataSchema.parse(refund.provider_metadata),
+			).receipt_verification_started_at,
+			now: nowSeconds,
+		});
+		const checkNow = wait.startCheck ? unverified : null;
+		if (wait.expired) {
 			await markRefundInitiationFailed(
 				context,
 				internalAdapter,
@@ -481,6 +496,23 @@ const reverseRefund = async (
 				`Payment queues are not configured; refund ${refund.id} cannot wait for its M-PESA receipt`,
 			);
 		}
+		if (checkNow) {
+			await verifyStkReceipt(
+				{
+					internalAdapter,
+					queues: context.internalQueues,
+					redis: context.options.redis,
+					client: (
+						await resolveRowDarajaAdapter(
+							darajaAdapterFor,
+							refund.test_clock_id ?? null,
+						)
+					).directClient,
+					logger: context.logger,
+				},
+				{ callback: checkNow, attempt: 0 },
+			);
+		}
 		let lookupAttempt = 0;
 		const waiting = await changeReversalUnderLock(
 			adapter,
@@ -491,14 +523,16 @@ const reverseRefund = async (
 				const currentMetadata = providerMetadataSchema.parse(
 					current.provider_metadata,
 				);
-				lookupAttempt =
-					receiptLookupSchema.parse(currentMetadata).receipt_lookup_attempts +
-					1;
+				const lookup = receiptLookupSchema.parse(currentMetadata);
+				lookupAttempt = lookup.receipt_lookup_attempts + 1;
 				return {
 					provider_metadata: {
 						...currentMetadata,
 						awaiting_receipt: true,
 						receipt_lookup_attempts: lookupAttempt,
+						receipt_verification_started_at: checkNow
+							? nowSeconds
+							: lookup.receipt_verification_started_at,
 					},
 				};
 			},
