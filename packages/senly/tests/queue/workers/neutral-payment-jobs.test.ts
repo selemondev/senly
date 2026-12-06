@@ -380,6 +380,13 @@ const createInMemoryHarness = (adapterInstance?: PaymentProviderAdapter) => {
 				(row) =>
 					row.provider === provider && row.provider_transaction_id === txId,
 			) ?? null,
+		listUnverifiedPaymentReceipts: async (query) =>
+			[...receipts.values()].filter(
+				(row) =>
+					row.provider === query.provider &&
+					row.network === query.network &&
+					row.status === "DETECTED",
+			),
 		createPaymentReceipt: async (data) => {
 			const id = `rcpt_${receipts.size + 1}`;
 			const parsedRaw = verificationSchema.safeParse(data.raw);

@@ -2857,6 +2857,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		review_reason: PaymentReceiptReviewReason;
 		limit: number;
 	}): Promise<PaymentReceiptRecord[]>;
+	listUnverifiedPaymentReceipts(query: {
+		provider: string;
+		network: string;
+		limit: number;
+	}): Promise<PaymentReceiptRecord[]>;
 	flagSettledPaymentReceiptNeedsReview(
 		receipt_id: string,
 		reason: PaymentReceiptReviewReason,
