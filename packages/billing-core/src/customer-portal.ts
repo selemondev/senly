@@ -12,6 +12,24 @@ export type CustomerPortalSubscriptionStatus =
 	| "past_due"
 	| "canceled";
 
+export type CustomerPortalBillingInterval = "day" | "week" | "month" | "year";
+
+/** Maps a Senly price `billing_interval` (`DAY`, `WEEK`, `MONTH`, `YEAR`) to a portal interval. */
+export function portalBillingInterval(
+	raw: string | null | undefined,
+): CustomerPortalBillingInterval {
+	switch (raw) {
+		case "DAY":
+			return "day";
+		case "WEEK":
+			return "week";
+		case "YEAR":
+			return "year";
+		default:
+			return "month";
+	}
+}
+
 export type CustomerPortalInvoiceStatus = "paid" | "open" | "overdue" | "void";
 
 export type CustomerPortalSection =
@@ -30,7 +48,9 @@ export type CustomerPortalSubscription<Node = string> = {
 	planName: string;
 	status: CustomerPortalSubscriptionStatus;
 	amount: Node;
-	interval: "month" | "year";
+	interval: CustomerPortalBillingInterval;
+	/** Number of intervals between charges; `3` with `month` bills every 3 months. Defaults to 1. */
+	intervalCount?: number;
 	renewsOn?: string;
 	trialEndsOn?: string;
 	cancelAtPeriodEnd?: boolean;
@@ -135,8 +155,14 @@ export type CustomerPortalLabels = {
 	billedAnnually: string;
 	subscribe: string;
 	currentPlanBadge: string;
+	perDay: string;
+	perWeek: string;
 	perMonth: string;
 	perYear: string;
+	perDays: string;
+	perWeeks: string;
+	perMonths: string;
+	perYears: string;
 	checkout: string;
 	closeCheckout: string;
 	subtotal: string;
@@ -186,6 +212,10 @@ export type CustomerPortalLabels = {
 	usageCharges: string;
 	balances: string;
 	poweredBy: string;
+	portalLoadingMessage: string;
+	portalExpiredMessage: string;
+	portalLoadErrorMessage: string;
+	portalRetryLabel: string;
 };
 
 export const defaultCustomerPortalLabels: CustomerPortalLabels = {
@@ -216,8 +246,14 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	billedAnnually: "Billed annually",
 	subscribe: "Subscribe",
 	currentPlanBadge: "Current plan",
+	perDay: "/ day",
+	perWeek: "/ week",
 	perMonth: "/ month",
 	perYear: "/ year",
+	perDays: "/ {count} days",
+	perWeeks: "/ {count} weeks",
+	perMonths: "/ {count} months",
+	perYears: "/ {count} years",
 	checkout: "Checkout",
 	closeCheckout: "Close checkout",
 	subtotal: "Subtotal",
@@ -267,6 +303,11 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	usageCharges: "Estimated usage charges",
 	balances: "Balances",
 	poweredBy: "Powered by",
+	portalLoadingMessage: "Loading the billing portal.",
+	portalExpiredMessage:
+		"This billing portal link has expired. The merchant can send a new link.",
+	portalLoadErrorMessage: "The billing portal could not load.",
+	portalRetryLabel: "Try again",
 };
 
 export const CUSTOMER_PORTAL_DEFAULTS = {
@@ -393,6 +434,29 @@ export function portalInterval<Node>(
 	subscription: CustomerPortalSubscription<Node> | undefined,
 ): PricingInterval {
 	return subscription?.interval === "year" ? "yearly" : "monthly";
+}
+
+/** The billing period suffix for a subscription, such as "/ month" or "/ 3 months". */
+export function portalBillingPeriod<Node>(
+	subscription: CustomerPortalSubscription<Node>,
+	labels: CustomerPortalLabels,
+): string {
+	const count = subscription.intervalCount ?? 1;
+	if (count > 1) {
+		const many = {
+			day: labels.perDays,
+			week: labels.perWeeks,
+			month: labels.perMonths,
+			year: labels.perYears,
+		}[subscription.interval];
+		return fill(many, { count: String(count) });
+	}
+	return {
+		day: labels.perDay,
+		week: labels.perWeek,
+		month: labels.perMonth,
+		year: labels.perYear,
+	}[subscription.interval];
 }
 
 export type PortalPlanPrice<Node> = {
