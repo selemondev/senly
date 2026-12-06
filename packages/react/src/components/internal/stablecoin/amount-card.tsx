@@ -1,4 +1,4 @@
-import type { NetworkLogo } from "@senly/billing-core";
+import { type NetworkLogo, splitTokenAmount } from "@senly/billing-core";
 import type { ReactNode } from "react";
 
 import { LogoMark } from "./logo";
@@ -22,6 +22,7 @@ export function AmountCard({
 	countdownLabel,
 	paused,
 }: AmountCardProps) {
+	const { lead, extra } = splitTokenAmount(amount);
 	return (
 		<div className="senly-checkout__amount-card">
 			<p className="senly-checkout__amount-card-token" translate="no">
@@ -32,7 +33,11 @@ export function AmountCard({
 					/>
 				) : null}
 				<span className="senly-checkout__amount-card-value">
-					{amount} {asset}
+					{lead}
+					{extra ? (
+						<span className="senly-checkout__amount-card-extra">{extra}</span>
+					) : null}{" "}
+					{asset}
 				</span>
 			</p>
 			<p className="senly-checkout__amount-card-fiat">{fiat}</p>

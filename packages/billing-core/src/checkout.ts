@@ -123,7 +123,7 @@ export const CHECKOUT_DEFAULTS = {
 	discountAppliedMessage: "Discount applied",
 	discountRemovedMessage: "Discount removed",
 	emailLabel: "Email",
-	emailPlaceholder: "you@example.com",
+	emailPlaceholder: "",
 	firstNameLabel: "First name",
 	lastNameLabel: "Last name",
 	phoneLabel: "Phone number",

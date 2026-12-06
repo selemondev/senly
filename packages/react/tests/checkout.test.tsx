@@ -78,6 +78,35 @@ afterEach(() => {
 	document.body.innerHTML = "";
 });
 
+describe("Checkout network field", () => {
+	it("leaves out the network field when the method has one network", () => {
+		const { host } = renderCheckout();
+		expect(host.querySelector('[role="combobox"]')).toBeNull();
+		expect(host.textContent).not.toContain(CHECKOUT_DEFAULTS.networkLabel);
+	});
+
+	it("names each network once when the method has several", () => {
+		const { host } = renderCheckout({
+			paymentMethods: [
+				{
+					id: "mobile-money",
+					kind: "mobile-money",
+					label: "Mobile money",
+					networks: [
+						{ id: "mpesa", label: "M-Pesa", logo: <svg aria-label="M-Pesa" /> },
+						{ id: "t-kash", label: "T-Kash" },
+					],
+				},
+			],
+		});
+		const trigger = host.querySelector('[role="combobox"]');
+		expect(trigger?.textContent).toBe("M-Pesa");
+		expect(
+			trigger?.querySelector(".senly-checkout__select-value svg"),
+		).toBeNull();
+	});
+});
+
 describe("Checkout phone rule for M-Pesa", () => {
 	it.each(["0712", "+15551234567"])(
 		"rejects %s with the Kenyan-number message on the phone field",
