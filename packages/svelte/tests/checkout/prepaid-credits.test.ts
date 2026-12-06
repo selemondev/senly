@@ -272,6 +272,22 @@ describe("PrepaidCredits behaviour", () => {
 		);
 	});
 
+	it("leaves out the network select for one network and tops up on it", async () => {
+		const onTopUp = vi.fn();
+		render(PrepaidCredits, {
+			...base,
+			networks: [{ id: "mpesa", label: "M-PESA" }],
+			phoneNumber: "0712345678",
+			onTopUp,
+		});
+		expect(screen.queryByRole("combobox", { name: "Network" })).toBeNull();
+
+		await fireEvent.click(submitButton());
+		expect(onTopUp).toHaveBeenCalledWith(
+			expect.objectContaining({ network: "mpesa" }),
+		);
+	});
+
 	it("calls onRetry instead of resending when given", async () => {
 		const onRetry = vi.fn();
 		const onTopUp = vi.fn();
