@@ -162,28 +162,6 @@ export const CHECKOUT_DEFAULTS = {
 	orderTitle: "Order summary",
 	unnamedMerchant: "the merchant",
 	currencySwitchFailedMessage: "The payment method could not be changed.",
-	channelLabel: "Pay with",
-	promptChannelLabel: "Phone prompt",
-	paybillChannelLabel: "Paybill",
-	paybillNote:
-		"Checkout shows a paybill number and an account number to pay from {network}.",
-	paybillTitle: "Pay {amount} by paybill",
-	paybillNumberLabel: "Paybill number",
-	accountNumberLabel: "Account number",
-	amountLabel: "Amount",
-	paybillValidFor: "Account number valid for {time}",
-	paybillExactAmountNote:
-		"Send the exact amount. A different amount goes to review.",
-	paybillWaitingLabel: "Waiting for the paybill payment",
-	paybillExpiredMessage: "The account number expired before a payment arrived.",
-	copyLabel: "Copy",
-	copyPaybillNumberName: "Copy paybill number",
-	copyAccountNumberName: "Copy account number",
-	copyAmountName: "Copy amount",
-	paybillNumberCopiedMessage: "Paybill number copied",
-	accountNumberCopiedMessage: "Account number copied",
-	amountCopiedMessage: "Amount copied",
-	usePhonePromptLabel: "Use a phone prompt instead",
 	promptPinHint:
 		"Enter the {network} PIN on the phone prompt. Checkout never asks for the PIN.",
 	promptTimeLeftLabel: "Time left to approve: {time}",
@@ -239,14 +217,11 @@ export function selectCheckoutOption<Option extends { id: string }>(
 	return options.find((option) => option.id === id) ?? options[0];
 }
 
-export type CheckoutMobileMoneyChannel = "prompt" | "paybill";
-
 export function validateCheckoutFields(
 	values: CheckoutFieldValues,
 	messages: CheckoutFieldMessages,
 	kind: CheckoutPaymentMethodKind,
 	network: string | null,
-	channel: CheckoutMobileMoneyChannel = "prompt",
 ): CheckoutFieldErrors {
 	return {
 		email: validateEmail(
@@ -259,7 +234,7 @@ export function validateCheckoutFields(
 			: messages.firstNameRequiredMessage,
 		lastName: values.lastName.trim() ? null : messages.lastNameRequiredMessage,
 		phone:
-			kind === "mobile-money" && channel === "prompt"
+			kind === "mobile-money"
 				? validateMobileMoneyPhone(
 						values.phoneNumber,
 						network,
@@ -354,23 +329,6 @@ export function checkoutCurrencyFormat(currency: string): AnimatedNumberFormat {
 		minimumFractionDigits: digits,
 		maximumFractionDigits: digits,
 	};
-}
-
-export function checkoutPaybillAmount(
-	amount: number,
-	currency: string,
-): string {
-	const major = checkoutMajorAmount(amount, currency);
-	return Number.isInteger(major)
-		? String(major)
-		: major.toFixed(currencyExponent(currency));
-}
-
-export function formatCheckoutAmount(amount: number, currency: string): string {
-	return new Intl.NumberFormat(
-		undefined,
-		checkoutCurrencyFormat(currency),
-	).format(checkoutMajorAmount(amount, currency));
 }
 
 export type CheckoutTotalsDisplay<Node = string> = {

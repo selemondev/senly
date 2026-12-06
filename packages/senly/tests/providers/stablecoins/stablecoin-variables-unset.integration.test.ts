@@ -43,7 +43,7 @@ const MPESA_ONLY_KES: BuyerPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: Currency.KES,
-		networks: [{ id: "mpesa", name: "M-PESA", pay_with_reference: true }],
+		networks: [{ id: "mpesa", name: "M-PESA" }],
 	},
 ];
 

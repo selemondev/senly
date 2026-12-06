@@ -14,7 +14,7 @@ const OPTIONS: readonly CheckoutPaymentOption[] = [
 	{
 		type: "mobile_money",
 		currency: "KES",
-		networks: [{ id: "mpesa", name: "M-Pesa", payWithReference: false }],
+		networks: [{ id: "mpesa", name: "M-Pesa" }],
 	},
 	{ type: "stablecoin", currency: "USD", networks: [] },
 ];
