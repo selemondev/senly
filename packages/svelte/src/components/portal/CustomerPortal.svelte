@@ -2,6 +2,9 @@
 	import type {
 		AnimatedNumberFormat,
 		CheckoutClient,
+		CustomerPortalAction,
+		CustomerPortalClient,
+		CustomerPortalClientSnapshot,
 		CustomerPortalBalancesInput,
 		CustomerPortalBillingDetails,
 		CustomerPortalCustomer,
@@ -46,7 +49,10 @@
 	type PricingPlan = CorePricingPlan<RenderableNode>;
 
 	export type CustomerPortalProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
-		customer: CustomerPortalCustomer;
+		/** The customer shown in the sidebar. Not needed when `client` provides the data. */
+		customer?: CustomerPortalCustomer;
+		/** Loads the portal session and runs its actions. With a client, the data props come from `client.getSnapshot().data`. */
+		client?: CustomerPortalClient;
 		subscription?: CustomerPortalSubscription;
 		paymentMethod?: CustomerPortalPaymentMethod;
 		paymentMethods?: CustomerPortalPaymentMethod[];
@@ -105,6 +111,7 @@
 		meterView,
 		portalActiveNavItem,
 		portalBalanceLines,
+		portalBillingPeriod,
 		portalBillingRows,
 		portalChargeableSavedMethods,
 		portalCheckoutPlanLabel,
@@ -146,14 +153,15 @@
 	import ScrollFadeList from "./ScrollFadeList.svelte";
 
 	let {
-		customer,
-		subscription,
+		customer: customerProp,
+		client,
+		subscription: subscriptionProp,
 		paymentMethod,
-		paymentMethods,
-		invoices = [],
+		paymentMethods: paymentMethodsProp,
+		invoices: invoicesProp = [],
 		plans,
 		currentPlanId,
-		usage,
+		usage: usageProp,
 		usagePeriod,
 		usageHistory,
 		usageCharges,
@@ -161,8 +169,8 @@
 		plansNote,
 		billingDetails,
 		invoiceSummary,
-		balances,
-		invoiceCheckout,
+		balances: balancesProp,
+		invoiceCheckout: invoiceCheckoutProp,
 		title = CUSTOMER_PORTAL_DEFAULTS.title,
 		description = CUSTOMER_PORTAL_DEFAULTS.description,
 		labels: labelOverrides,
@@ -198,6 +206,74 @@
 	};
 
 	const labels = $derived({ ...defaultCustomerPortalLabels, ...labelOverrides });
+
+	let snapshot = $state.raw<CustomerPortalClientSnapshot | null>(
+		untrack(() => client?.getSnapshot() ?? null),
+	);
+	$effect.pre(() => {
+		const current = client;
+		if (!current) {
+			snapshot = null;
+			return;
+		}
+		snapshot = current.getSnapshot();
+		return current.subscribe(() => {
+			snapshot = current.getSnapshot();
+		});
+	});
+	const clientData = $derived(snapshot?.data ?? null);
+	const pending = $derived(snapshot?.pending ?? null);
+	const showsContent = $derived(!client || snapshot?.status === "ready");
+	const customer = $derived(clientData ? clientData.customer : customerProp);
+	const subscription = $derived<CustomerPortalSubscription | undefined>(
+		clientData ? clientData.subscription : subscriptionProp,
+	);
+	const paymentMethods = $derived<CustomerPortalPaymentMethod[] | undefined>(
+		clientData ? clientData.paymentMethods : paymentMethodsProp,
+	);
+	const invoices = $derived<CustomerPortalInvoice[]>(
+		clientData ? clientData.invoices : invoicesProp,
+	);
+	const balances = $derived(clientData ? clientData.balances : balancesProp);
+	const usage = $derived(clientData ? clientData.usage : usageProp);
+	const subscriptionId = $derived(clientData?.subscription?.id);
+
+	function isPending(action: CustomerPortalAction, targetId: string | undefined) {
+		return pending !== null && pending.action === action && pending.id === targetId;
+	}
+
+	const cancelSubscription = $derived.by(() => {
+		if (onCancelSubscription) return onCancelSubscription;
+		const target = clientData?.subscription;
+		if (!client || !target) return undefined;
+		return () => void client.cancelSubscription(target.id);
+	});
+	const resumeSubscription = $derived.by(() => {
+		if (onResumeSubscription) return onResumeSubscription;
+		const target = clientData?.subscription;
+		if (!client || !target) return undefined;
+		return () => void client.resumeSubscription(target.id);
+	});
+	const makeDefaultPaymentMethod = $derived.by(() => {
+		if (onMakeDefaultPaymentMethod) return onMakeDefaultPaymentMethod;
+		if (!client) return undefined;
+		return (methodId?: string) => {
+			if (methodId) void client.makeDefaultPaymentMethod(methodId);
+		};
+	});
+	const viewInvoice = $derived.by(() => {
+		if (onViewInvoice) return onViewInvoice;
+		if (!client) return undefined;
+		return (invoiceId: string) => {
+			window.open(client.invoicePdfUrl(invoiceId), "_blank", "noopener");
+		};
+	});
+
+	const invoiceCheckout = $derived.by((): CustomerPortalInvoiceCheckout | undefined => {
+		if (invoiceCheckoutProp) return invoiceCheckoutProp;
+		if (onPayInvoice || !client) return undefined;
+		return (invoiceId) => client.invoiceCheckout(invoiceId);
+	});
 	const id = $props.id();
 
 	const initialSection = untrack(() => defaultSection);
@@ -288,7 +364,7 @@
 		activeInvoiceId ? invoices.find((invoice) => invoice.id === activeInvoiceId) : undefined,
 	);
 	const chargeableSavedMethods = $derived(portalChargeableSavedMethods(methods));
-	const customerNameParts = $derived(portalCustomerNameParts(customer.name));
+	const customerNameParts = $derived(portalCustomerNameParts(customer?.name ?? ""));
 	const balanceLines = $derived(portalBalanceLines(balances, locales));
 	const drawerOpen = $derived(checkoutPlan !== undefined || activeInvoiceId !== null);
 	const drawerPrice = $derived(drawerPlan ? portalPlanPrice(drawerPlan, interval) : undefined);
@@ -335,10 +411,10 @@
 
 	const period = $derived(subscription ? portalPeriodLine(subscription) : null);
 	const canCancel = $derived(
-		canCancelPortalSubscription(subscription) && onCancelSubscription !== undefined,
+		canCancelPortalSubscription(subscription) && cancelSubscription !== undefined,
 	);
 	const canResume = $derived(
-		canResumePortalSubscription(subscription) && onResumeSubscription !== undefined,
+		canResumePortalSubscription(subscription) && resumeSubscription !== undefined,
 	);
 	const canChangePlan = $derived(hasPlans || onChangePlan !== undefined);
 	const canAddMethod = $derived(
@@ -404,7 +480,7 @@
 				<table
 					class="senly-customer-portal__invoices"
 					data-full={full ? "" : undefined}
-					data-interactive={onViewInvoice ? "" : undefined}
+					data-interactive={viewInvoice ? "" : undefined}
 				>
 					<colgroup>
 						<col />
@@ -432,8 +508,8 @@
 					</thead>
 					<tbody>
 						{#each rows as invoice (invoice.id)}
-							{@const view = onViewInvoice
-								? () => onViewInvoice(invoice.id)
+							{@const view = viewInvoice
+								? () => viewInvoice(invoice.id)
 								: undefined}
 							{@const status = portalInvoiceStatus[invoice.status]}
 							<tr
@@ -473,6 +549,8 @@
 										<Button
 											size="sm"
 											aria-label={portalPayInvoiceLabel(labels, invoice.number)}
+											disabled={isPending("pay", invoice.id)}
+											aria-busy={isPending("pay", invoice.id) || undefined}
 											onclick={() => payInvoiceAction(invoice.id)}
 										>
 											{labels.payNow}
@@ -515,7 +593,7 @@
 {/snippet}
 
 {#snippet methodRow(method: CustomerPortalPaymentMethod, manageable: boolean)}
-	{@const onMakeDefault = manageable ? onMakeDefaultPaymentMethod : undefined}
+	{@const onMakeDefault = manageable ? makeDefaultPaymentMethod : undefined}
 	{@const onRemove = manageable ? onRemovePaymentMethod : undefined}
 	{@const manage = !method.isDefault && (onMakeDefault || onRemove)}
 	<li class="senly-customer-portal__method">
@@ -524,7 +602,13 @@
 		<div class="senly-customer-portal__method-actions">
 			{#if manage}
 				{#if onMakeDefault}
-					<Button size="sm" variant="secondary" onclick={() => onMakeDefault(method.id)}>
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled={isPending("make_default", method.id)}
+						aria-busy={isPending("make_default", method.id) || undefined}
+						onclick={() => onMakeDefault(method.id)}
+					>
 						{labels.makeDefault}
 					</Button>
 				{/if}
@@ -582,7 +666,7 @@
 					<p class="senly-customer-portal__price">
 						<span class="senly-customer-portal__amount">{@render money(subscription.amount)}</span>
 						<span class="senly-customer-portal__muted">
-							{subscription.interval === "year" ? labels.perYear : labels.perMonth}
+							{portalBillingPeriod(subscription, labels)}
 						</span>
 					</p>
 					{#if period}
@@ -592,7 +676,11 @@
 			{#if canResume || canChangePlan || canCancel}
 			<div class="senly-customer-portal__actions">
 				{#if canResume}
-					<Button onclick={() => onResumeSubscription?.()}>{labels.resumePlan}</Button>
+					<Button
+						disabled={isPending("resume", subscriptionId)}
+						aria-busy={isPending("resume", subscriptionId) || undefined}
+						onclick={() => resumeSubscription?.()}>{labels.resumePlan}</Button
+					>
 				{/if}
 				{#if canChangePlan}
 					<Button variant={canResume ? "outline" : "default"} onclick={changePlan}>
@@ -608,7 +696,9 @@
 							hint={labels.holdHint}
 							undoLabel={labels.undo}
 							pendingAnnouncement={labels.cancelPending}
-							onConfirm={() => onCancelSubscription?.()}
+							disabled={isPending("cancel", subscriptionId)}
+							aria-busy={isPending("cancel", subscriptionId) || undefined}
+							onConfirm={() => cancelSubscription?.()}
 						/>
 					{/if}
 			</div>
@@ -889,6 +979,7 @@
 	{...rest}
 	onkeydown={handleKeydown}
 >
+	{#if showsContent && customer}
 	<div class="senly-customer-portal__frame">
 		<aside class="senly-customer-portal__sidebar">
 			<div class="senly-customer-portal__brand">
@@ -982,6 +1073,9 @@
 					</div>
 				{/if}
 			</header>
+			{#if snapshot?.actionError}
+				<p role="alert" class="senly-customer-portal__action-error">{snapshot.actionError}</p>
+			{/if}
 			{#key active.id}
 				<ScrollFadeList class="senly-customer-portal__body">
 					<div class="senly-customer-portal__panel" data-section={active.id}>
@@ -1103,4 +1197,41 @@
 			</div>
 		{/if}
 	</div>
+	{:else if client}
+		<div class="senly-customer-portal__frame">
+			<aside class="senly-customer-portal__sidebar">
+				<div class="senly-customer-portal__brand">
+					<h2 class="senly-customer-portal__title"><RenderNode node={title} /></h2>
+					{#if description}
+						<p class="senly-customer-portal__description"><RenderNode node={description} /></p>
+					{/if}
+				</div>
+				<div class="senly-customer-portal__sidebar-foot">
+					<p class="senly-customer-portal__powered">{labels.poweredBy} <strong>Senly</strong></p>
+				</div>
+			</aside>
+			<main class="senly-customer-portal__main">
+				<div class="senly-customer-portal__body">
+					<div class="senly-customer-portal__state">
+						{#if snapshot?.status === "error"}
+							<p role="status">{labels.portalLoadErrorMessage}</p>
+							<Button
+								variant="outline"
+								class="senly-customer-portal__state-retry"
+								onclick={() => void client.refresh()}
+							>
+								{labels.portalRetryLabel}
+							</Button>
+						{:else}
+							<p role="status">
+								{snapshot?.status === "expired"
+									? labels.portalExpiredMessage
+									: labels.portalLoadingMessage}
+							</p>
+						{/if}
+					</div>
+				</div>
+			</main>
+		</div>
+	{/if}
 </div>

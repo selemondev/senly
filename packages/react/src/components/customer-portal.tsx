@@ -10,7 +10,10 @@ import {
 	type CustomerPortalBalanceLine,
 	type CustomerPortalBalancesInput,
 	type CustomerPortalBillingDetails,
+	type CustomerPortalClient,
+	type CustomerPortalClientSnapshot,
 	type CustomerPortalCustomer,
+	type CustomerPortalData,
 	type CustomerPortalUsageHistory,
 	type CustomerPortalInvoice as CoreCustomerPortalInvoice,
 	type CustomerPortalInvoiceCheckout,
@@ -39,6 +42,7 @@ import {
 	portalCountNote,
 	portalCurrentPlanId,
 	portalCustomerNameParts,
+	portalBillingPeriod,
 	portalInterval,
 	portalInvoiceFilters,
 	portalInvoiceStatus,
@@ -67,7 +71,14 @@ import type {
 	MouseEvent,
 	ReactNode,
 } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import { Checkout } from "./checkout";
@@ -108,8 +119,10 @@ const sectionIcons: Record<CustomerPortalSection, ReactNode> = {
 	usage: <UsageIcon />,
 };
 
-type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
-	customer: CustomerPortalCustomer;
+type CustomerPortalBaseProps = Omit<
+	ComponentPropsWithoutRef<"div">,
+	"title"
+> & {
 	subscription?: CustomerPortalSubscription;
 	paymentMethod?: CustomerPortalPaymentMethod;
 	paymentMethods?: CustomerPortalPaymentMethod[];
@@ -151,6 +164,25 @@ type CustomerPortalProps = Omit<ComponentPropsWithoutRef<"div">, "title"> & {
 	locales?: string;
 };
 
+type CustomerPortalProps = CustomerPortalBaseProps &
+	(
+		| {
+				/** Loads the portal session and runs its actions; data props are taken from it. */
+				client: CustomerPortalClient;
+				customer?: CustomerPortalCustomer;
+		  }
+		| { client?: undefined; customer: CustomerPortalCustomer }
+	);
+
+type CustomerPortalPending = CustomerPortalClientSnapshot["pending"];
+
+type PortalContentProps = CustomerPortalBaseProps & {
+	customer?: CustomerPortalCustomer;
+	notice?: ReactNode;
+	pending?: CustomerPortalPending;
+	actionError?: string | null;
+};
+
 const useIsomorphicLayoutEffect =
 	typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -180,12 +212,14 @@ function InvoiceTable({
 	full = false,
 	onViewInvoice,
 	onPayInvoice,
+	payingId,
 }: {
 	invoices: CustomerPortalInvoice[];
 	labels: CustomerPortalLabels;
 	full?: boolean;
 	onViewInvoice?: (id: string) => void;
 	onPayInvoice?: (id: string) => void;
+	payingId?: string;
 }) {
 	if (invoices.length === 0) {
 		return <p className="senly-customer-portal__empty">{labels.noInvoices}</p>;
@@ -295,6 +329,8 @@ function InvoiceTable({
 													labels,
 													invoice.number,
 												)}
+												disabled={payingId === invoice.id}
+												aria-busy={payingId === invoice.id || undefined}
 												onClick={() => onPayInvoice(invoice.id)}
 											>
 												{labels.payNow}
@@ -348,12 +384,14 @@ function MethodRow({
 	onUpdate,
 	onMakeDefault,
 	onRemove,
+	makingDefault = false,
 }: {
 	method: CustomerPortalPaymentMethod;
 	labels: CustomerPortalLabels;
 	onUpdate?: (id?: string) => void;
 	onMakeDefault?: (id?: string) => void;
 	onRemove?: (id?: string) => void;
+	makingDefault?: boolean;
 }) {
 	const manage = !method.isDefault && (onMakeDefault || onRemove);
 	const actions = manage || onUpdate;
@@ -375,6 +413,8 @@ function MethodRow({
 								<Button
 									size="sm"
 									variant="secondary"
+									disabled={makingDefault}
+									aria-busy={makingDefault || undefined}
 									onClick={() => onMakeDefault(method.id)}
 								>
 									{labels.makeDefault}
@@ -521,7 +561,7 @@ function PlanMatrix({
 	);
 }
 
-function CustomerPortal({
+function PortalContent({
 	customer,
 	subscription,
 	paymentMethod,
@@ -562,8 +602,11 @@ function CustomerPortal({
 	locales,
 	className,
 	onKeyDown,
+	pending = null,
+	actionError = null,
+	notice,
 	...props
-}: CustomerPortalProps) {
+}: PortalContentProps) {
 	const labels = { ...defaultCustomerPortalLabels, ...labelOverrides };
 	const money = (value: ReactNode) =>
 		typeof value === "number" ? (
@@ -663,7 +706,7 @@ function CustomerPortal({
 		? invoices.find((invoice) => invoice.id === activeInvoiceId)
 		: undefined;
 	const chargeableSavedMethods = portalChargeableSavedMethods(methods);
-	const customerNameParts = portalCustomerNameParts(customer.name);
+	const customerNameParts = portalCustomerNameParts(customer?.name ?? "");
 	const balanceLines = portalBalanceLines(balances, locales);
 	const drawerOpen = checkoutPlan !== undefined || activeInvoiceId !== null;
 
@@ -744,9 +787,7 @@ function CustomerPortal({
 									{money(subscription.amount)}
 								</span>
 								<span className="senly-customer-portal__muted">
-									{subscription.interval === "year"
-										? labels.perYear
-										: labels.perMonth}
+									{portalBillingPeriod(subscription, labels)}
 								</span>
 							</p>
 							{period ? (
@@ -756,7 +797,13 @@ function CustomerPortal({
 						{canResume || canChangePlan || canCancel ? (
 							<div className="senly-customer-portal__actions">
 								{canResume ? (
-									<Button onClick={canResume}>{labels.resumePlan}</Button>
+									<Button
+										disabled={pending?.action === "resume"}
+										aria-busy={pending?.action === "resume" || undefined}
+										onClick={canResume}
+									>
+										{labels.resumePlan}
+									</Button>
 								) : null}
 								{canChangePlan ? (
 									<Button
@@ -776,6 +823,8 @@ function CustomerPortal({
 										undoLabel={labels.undo}
 										pendingAnnouncement={labels.cancelPending}
 										onConfirm={canCancel}
+										disabled={pending?.action === "cancel"}
+										aria-busy={pending?.action === "cancel" || undefined}
 									/>
 								) : null}
 							</div>
@@ -930,6 +979,7 @@ function CustomerPortal({
 					labels={labels}
 					onViewInvoice={onViewInvoice}
 					onPayInvoice={payInvoiceAction}
+					payingId={pending?.action === "pay" ? pending.id : undefined}
 				/>
 			</section>
 		</>
@@ -1028,6 +1078,9 @@ function CustomerPortal({
 								onUpdate={onUpdatePaymentMethod}
 								onMakeDefault={onMakeDefaultPaymentMethod}
 								onRemove={onRemovePaymentMethod}
+								makingDefault={
+									pending?.action === "make_default" && pending.id === method.id
+								}
 							/>
 						))}
 					</ul>
@@ -1134,6 +1187,7 @@ function CustomerPortal({
 					labels={labels}
 					onViewInvoice={onViewInvoice}
 					onPayInvoice={payInvoiceAction}
+					payingId={pending?.action === "pay" ? pending.id : undefined}
 				/>
 			</div>
 		),
@@ -1198,46 +1252,50 @@ function CustomerPortal({
 							</p>
 						) : null}
 					</div>
-					<nav
-						aria-label={labels.navigation}
-						className="senly-customer-portal__nav-wrap"
-					>
-						<span
-							ref={pillRef}
-							aria-hidden="true"
-							className="senly-customer-portal__pill"
-						/>
-						<ul ref={navRef} className="senly-customer-portal__nav">
-							{nav.map((item) => (
-								<li key={item.id}>
-									<button
-										type="button"
-										className="senly-customer-portal__nav-item"
-										aria-current={item.id === active.id ? "page" : undefined}
-										onClick={() => setSection(item.id)}
-									>
-										{sectionIcons[item.id]}
-										<span>{item.label}</span>
-									</button>
-								</li>
-							))}
-						</ul>
-					</nav>
+					{notice === undefined ? (
+						<nav
+							aria-label={labels.navigation}
+							className="senly-customer-portal__nav-wrap"
+						>
+							<span
+								ref={pillRef}
+								aria-hidden="true"
+								className="senly-customer-portal__pill"
+							/>
+							<ul ref={navRef} className="senly-customer-portal__nav">
+								{nav.map((item) => (
+									<li key={item.id}>
+										<button
+											type="button"
+											className="senly-customer-portal__nav-item"
+											aria-current={item.id === active.id ? "page" : undefined}
+											onClick={() => setSection(item.id)}
+										>
+											{sectionIcons[item.id]}
+											<span>{item.label}</span>
+										</button>
+									</li>
+								))}
+							</ul>
+						</nav>
+					) : null}
 					<div className="senly-customer-portal__sidebar-foot">
-						<div className="senly-customer-portal__customer">
-							<span
-								className="senly-customer-portal__customer-name"
-								title={customer.name}
-							>
-								{customer.name}
-							</span>
-							<span
-								className="senly-customer-portal__muted"
-								title={customer.email}
-							>
-								{customer.email}
-							</span>
-						</div>
+						{customer ? (
+							<div className="senly-customer-portal__customer">
+								<span
+									className="senly-customer-portal__customer-name"
+									title={customer.name}
+								>
+									{customer.name}
+								</span>
+								<span
+									className="senly-customer-portal__muted"
+									title={customer.email}
+								>
+									{customer.email}
+								</span>
+							</div>
+						) : null}
 						<p className="senly-customer-portal__powered">
 							{labels.poweredBy} <strong>Senly</strong>
 						</p>
@@ -1245,81 +1303,92 @@ function CustomerPortal({
 				</aside>
 
 				<main className="senly-customer-portal__main" inert={drawerOpen}>
-					<header className="senly-customer-portal__pane-header">
-						{active.id !== "overview" ? (
-							<button
-								type="button"
-								className="senly-customer-portal__back"
-								aria-label={labels.back}
-								onClick={() => setSection("overview")}
-							>
-								<BackIcon />
-							</button>
-						) : null}
-						<h3 className="senly-customer-portal__pane-title">
-							{active.label}
-						</h3>
-						{active.id === "plans" && hasYearlyPricing(plans ?? []) ? (
-							<label className="senly-customer-portal__annual">
-								<Switch
-									checked={interval === "yearly"}
-									onCheckedChange={(checked) =>
-										setInterval(checked ? "yearly" : "monthly")
-									}
-								/>
-								{labels.billedAnnually}
-							</label>
-						) : null}
-						{active.id === "payment-methods" && addMethod ? (
-							<Button
-								size="sm"
-								variant="secondary"
-								className="senly-customer-portal__add"
-								aria-label={labels.addPaymentMethod}
-								onClick={addMethod}
-							>
-								<PlusIcon />
-								<span className="senly-customer-portal__add-label">
-									{labels.addPaymentMethod}
-								</span>
-							</Button>
-						) : null}
-						{active.id === "invoices" && invoices.length > 0 ? (
-							<div
-								role="group"
-								aria-label={labels.invoiceFilter}
-								className="senly-customer-portal__filter"
-								data-filter={invoiceFilter}
-							>
-								<span
-									aria-hidden="true"
-									className="senly-customer-portal__filter-thumb"
-								/>
-								{invoiceFilters.map((filter) => (
+					{notice !== undefined ? (
+						<div className="senly-customer-portal__body">{notice}</div>
+					) : (
+						<>
+							<header className="senly-customer-portal__pane-header">
+								{active.id !== "overview" ? (
 									<button
-										key={filter.id}
 										type="button"
-										className="senly-customer-portal__filter-item"
-										aria-pressed={filter.id === invoiceFilter}
-										onClick={() => setInvoiceFilter(filter.id)}
+										className="senly-customer-portal__back"
+										aria-label={labels.back}
+										onClick={() => setSection("overview")}
 									>
-										{filter.label}
+										<BackIcon />
 									</button>
-								))}
-							</div>
-						) : null}
-					</header>
-					<ScrollFadeList
-						key={active.id}
-						className="senly-customer-portal__body"
-					>
-						<div
-							className="senly-customer-portal__panel"
-							data-section={active.id}
-						>
-							{views[active.id]}
-						</div>
-					</ScrollFadeList>
+								) : null}
+								<h3 className="senly-customer-portal__pane-title">
+									{active.label}
+								</h3>
+								{active.id === "plans" && hasYearlyPricing(plans ?? []) ? (
+									<label className="senly-customer-portal__annual">
+										<Switch
+											checked={interval === "yearly"}
+											onCheckedChange={(checked) =>
+												setInterval(checked ? "yearly" : "monthly")
+											}
+										/>
+										{labels.billedAnnually}
+									</label>
+								) : null}
+								{active.id === "payment-methods" && addMethod ? (
+									<Button
+										size="sm"
+										variant="secondary"
+										className="senly-customer-portal__add"
+										aria-label={labels.addPaymentMethod}
+										onClick={addMethod}
+									>
+										<PlusIcon />
+										<span className="senly-customer-portal__add-label">
+											{labels.addPaymentMethod}
+										</span>
+									</Button>
+								) : null}
+								{active.id === "invoices" && invoices.length > 0 ? (
+									<div
+										role="group"
+										aria-label={labels.invoiceFilter}
+										className="senly-customer-portal__filter"
+										data-filter={invoiceFilter}
+									>
+										<span
+											aria-hidden="true"
+											className="senly-customer-portal__filter-thumb"
+										/>
+										{invoiceFilters.map((filter) => (
+											<button
+												key={filter.id}
+												type="button"
+												className="senly-customer-portal__filter-item"
+												aria-pressed={filter.id === invoiceFilter}
+												onClick={() => setInvoiceFilter(filter.id)}
+											>
+												{filter.label}
+											</button>
+										))}
+									</div>
+								) : null}
+							</header>
+							{actionError ? (
+								<p role="alert" className="senly-customer-portal__action-error">
+									{actionError}
+								</p>
+							) : null}
+							<ScrollFadeList
+								key={active.id}
+								className="senly-customer-portal__body"
+							>
+								<div
+									className="senly-customer-portal__panel"
+									data-section={active.id}
+								>
+									{views[active.id]}
+								</div>
+							</ScrollFadeList>
+						</>
+					)}
 				</main>
 			</div>
 
@@ -1375,7 +1444,7 @@ function CustomerPortal({
 								total={activeInvoice?.amount ?? ""}
 								client={invoiceClient}
 								savedMethods={chargeableSavedMethods}
-								defaultEmail={billingDetails?.email ?? customer.email}
+								defaultEmail={billingDetails?.email ?? customer?.email}
 								defaultFirstName={customerNameParts.firstName}
 								defaultLastName={customerNameParts.lastName}
 								defaultPhoneNumber={billingDetails?.phone ?? ""}
@@ -1434,6 +1503,108 @@ function CustomerPortal({
 	);
 }
 
+const subscribeNothing = () => () => undefined;
+const noSnapshot = (): CustomerPortalClientSnapshot | null => null;
+const loadingSnapshot: CustomerPortalClientSnapshot = {
+	status: "loading",
+	data: null,
+	pending: null,
+	actionError: null,
+};
+const serverLoadingSnapshot = () => loadingSnapshot;
+
+function CustomerPortal({ client, customer, ...rest }: CustomerPortalProps) {
+	const snapshot = useSyncExternalStore(
+		client?.subscribe ?? subscribeNothing,
+		client?.getSnapshot ?? noSnapshot,
+		client ? serverLoadingSnapshot : noSnapshot,
+	);
+	if (!client) return <PortalContent customer={customer} {...rest} />;
+	const data = snapshot?.data;
+	if (!snapshot || snapshot.status !== "ready" || !data) {
+		const labels = { ...defaultCustomerPortalLabels, ...rest.labels };
+		const status = snapshot?.status ?? "loading";
+		return (
+			<PortalContent
+				{...rest}
+				notice={
+					<div className="senly-customer-portal__state">
+						<p role="status">
+							{status === "expired"
+								? labels.portalExpiredMessage
+								: status === "error"
+									? labels.portalLoadErrorMessage
+									: labels.portalLoadingMessage}
+						</p>
+						{status === "error" ? (
+							<Button
+								variant="outline"
+								className="senly-customer-portal__state-retry"
+								onClick={() => void client.refresh()}
+							>
+								{labels.portalRetryLabel}
+							</Button>
+						) : null}
+					</div>
+				}
+			/>
+		);
+	}
+	return (
+		<PortalContent
+			{...rest}
+			{...clientActions(client, data, rest)}
+			customer={data.customer}
+			subscription={data.subscription}
+			paymentMethods={data.paymentMethods}
+			invoices={data.invoices}
+			balances={data.balances}
+			usage={data.usage}
+			pending={snapshot.pending}
+			actionError={snapshot.actionError}
+		/>
+	);
+}
+
+function clientActions(
+	client: CustomerPortalClient,
+	data: CustomerPortalData,
+	props: CustomerPortalBaseProps,
+) {
+	const subscription = data.subscription;
+	return {
+		onCancelSubscription:
+			props.onCancelSubscription ??
+			(subscription
+				? () => void client.cancelSubscription(subscription.id)
+				: undefined),
+		onResumeSubscription:
+			props.onResumeSubscription ??
+			(subscription
+				? () => void client.resumeSubscription(subscription.id)
+				: undefined),
+		onMakeDefaultPaymentMethod:
+			props.onMakeDefaultPaymentMethod ??
+			((id?: string) => {
+				if (id) void client.makeDefaultPaymentMethod(id);
+			}),
+		invoiceCheckout:
+			props.invoiceCheckout ??
+			(props.onPayInvoice ? undefined : client.invoiceCheckout),
+		onViewInvoice:
+			props.onViewInvoice ??
+			((id: string) => {
+				window.open(client.invoicePdfUrl(id), "_blank", "noopener");
+			}),
+	};
+}
+
+export { createCustomerPortalClient } from "@senly/billing-core";
+export type {
+	CustomerPortalClient,
+	CustomerPortalClientSnapshot,
+	CustomerPortalData,
+};
 export type {
 	CustomerPortalBalance,
 	CustomerPortalBalanceLine,
@@ -1441,6 +1612,7 @@ export type {
 	CustomerPortalBillingDetails,
 	CustomerPortalCustomer,
 	CustomerPortalInvoice,
+	CustomerPortalBaseProps,
 	CustomerPortalInvoiceCheckout,
 	CustomerPortalInvoiceStatus,
 	CustomerPortalInvoiceSummary,

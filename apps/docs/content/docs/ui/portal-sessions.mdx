@@ -42,28 +42,44 @@ Sessions last one hour by default and accept `expires_in` values from 5 minutes 
 
 Your portal page calls the endpoints under `/customer_portal/:token`:
 
-| Route                               | Result                                                                                  |
-| ----------------------------------- | --------------------------------------------------------------------------------------- |
-| `GET /`                             | Customer profile, default payment method, open invoice count, amount due, and balances  |
-| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due`, and `pay_url` when due         |
-| `POST /invoices/:id/pay`            | Starts a payment prompt for the amount due under the same prompt limits as the pay link |
-| `GET /subscriptions`                | Subscriptions with product, price, and cancellation state                               |
-| `POST /subscriptions/:id/cancel`    | Schedules cancellation at the end of the current period                                 |
-| `POST /subscriptions/:id/resume`    | Re-enables renewal after a scheduled cancellation                                       |
-| `GET /payment_methods`              | Masked saved payment methods with the default marked                                    |
-| `POST /payment_methods`             | Saves a new payment method as the default                                               |
-| `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                              |
-| `GET /usage`                        | Measured, credited, and billable usage per meter for the current period                 |
+| Route                               | Result                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /`                             | Customer profile, default payment method, open invoice count, amount due, and balances |
+| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due`, and `pay_url` when due        |
+| `POST /invoices/:id/pay`            | Returns a pay token (`token`) and pay link (`pay_url`) for the amount due              |
+| `GET /subscriptions`                | Subscriptions with product, price, and cancellation state                              |
+| `POST /subscriptions/:id/cancel`    | Schedules cancellation at the end of the current period                                |
+| `POST /subscriptions/:id/resume`    | Re-enables renewal after a scheduled cancellation                                      |
+| `GET /payment_methods`              | Masked saved payment methods with the default marked                                   |
+| `POST /payment_methods`             | Saves a new payment method as the default                                              |
+| `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                             |
+| `GET /usage`                        | Measured, credited, and billable usage per meter for the current period                |
 
 Setting a new default payment method updates every auto-charged subscription for that customer.
 
-## Connect `CustomerPortal` to the API
+## Render the portal page
 
-Fetch the customer summary, invoices, subscriptions, and payment methods from `/api/billing/customer_portal/${token}` and refresh state after mutations:
+`session.url` opens `/portal/<token>` on the app origin, or on `portal.base_url` when it is set. `senly init` adds that page to Next.js, Nuxt, SvelteKit, React Router, Remix, TanStack Start, and Waku apps.
 
-<include meta='title="src/billing-page.tsx"'>
-	../../../snippets/ui/react/customer-portal-api.tsx
+A page written by hand creates a `CustomerPortalClient` for the token and passes it to `CustomerPortal`:
+
+<include meta='tab="react" tab-group="senly-fw" title="src/portal-page.tsx"'>
+	../../../snippets/ui/react/portal-page.tsx
 </include>
+
+<include meta='tab="vue" title="src/pages/PortalPage.vue"'>
+	../../../snippets/ui/vue/PortalPage.vue
+</include>
+
+<include meta='tab="svelte" title="src/routes/portal/[token]/+page.svelte"'>
+	../../../snippets/ui/svelte/PortalPage.svelte
+</include>
+
+With `client`, `CustomerPortal` loads the routes above and needs no data props:
+
+- **States:** A loading message shows until the data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a **Try again** button.
+- **Actions:** **Cancel plan**, **Resume plan**, and **Set default** call the portal routes and reload the data. **Pay now** opens `Checkout` in a drawer for the invoice pay token. **View** opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.
+- **Money and dates:** `createCustomerPortalClient` formats them with its `locales` and `timeZone` options and keeps each currency's amounts separate.
 
 ## Session management and security
 

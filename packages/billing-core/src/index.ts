@@ -3,6 +3,7 @@ export * from "./checkout";
 export * from "./checkout-client";
 export * from "./checkout-client-store";
 export * from "./customer-portal";
+export * from "./customer-portal-client";
 export * from "./environment";
 export * from "./format";
 export * from "./hold-to-confirm";

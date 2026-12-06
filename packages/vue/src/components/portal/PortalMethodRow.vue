@@ -15,8 +15,14 @@ const props = withDefaults(
 		onUpdate?: (id?: string) => void;
 		onMakeDefault?: (id?: string) => void;
 		onRemove?: (id?: string) => void;
+		busyId?: string;
 	}>(),
-	{ onUpdate: undefined, onMakeDefault: undefined, onRemove: undefined },
+	{
+		onUpdate: undefined,
+		onMakeDefault: undefined,
+		onRemove: undefined,
+		busyId: undefined,
+	},
 );
 
 const manage = computed(
@@ -44,6 +50,10 @@ const manage = computed(
 					v-if="onMakeDefault"
 					size="sm"
 					variant="secondary"
+					:disabled="busyId !== undefined && busyId === method.id"
+					:aria-busy="
+						(busyId !== undefined && busyId === method.id) || undefined
+					"
 					@click="onMakeDefault(method.id)"
 				>
 					{{ labels.makeDefault }}

@@ -29,6 +29,8 @@ Pass `customer`, optional `subscription`, `paymentMethods`, `invoices`, and call
 
 Action controls (**Cancel plan**, **Resume plan**, **Pay now**, **Remove**, and **Set default**) render only when their matching callback prop is provided.
 
+To load the data from a portal session instead, pass a `client` from `createCustomerPortalClient`. See [Portal sessions](/docs/ui/portal-sessions#render-the-portal-page).
+
 ## Subscription and invoice statuses
 
 `CustomerPortal` styles status pills using fixed status enums:
@@ -78,10 +80,10 @@ export function PortalWithInlinePay({ token }: { token: string }) {
 						method: "POST",
 					},
 				);
-				const { pay_token } = await res.json();
+				const { token: payToken } = await res.json();
 				return createCheckoutClient({
 					apiURL: "/api/billing",
-					token: pay_token,
+					token: payToken,
 					kind: "pay",
 				});
 			}}
