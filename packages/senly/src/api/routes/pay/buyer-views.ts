@@ -146,10 +146,7 @@ const supportsBrowserTransport = (
 export const buildBuyerPaymentOptions = (
 	router: PaymentMethodRouter,
 	scope: PaymentScope,
-	config?: {
-		walletConnectProjectId?: string | null | undefined;
-		payWithReference?: boolean;
-	},
+	config?: { walletConnectProjectId?: string | null | undefined },
 ): BuyerPaymentOption[] => {
 	const raw = router.options(scope);
 	const walletConnectProjectId = resolveWalletConnectProjectId(
@@ -158,7 +155,7 @@ export const buildBuyerPaymentOptions = (
 	const result: BuyerPaymentOption[] = [];
 	const mobileByCurrency = new Map<
 		string,
-		Map<string, { id: string; name: string; pay_with_reference: boolean }>
+		Map<string, { id: string; name: string }>
 	>();
 	const stablecoinByCurrency = new Map<
 		string,
@@ -185,12 +182,7 @@ export const buildBuyerPaymentOptions = (
 				mobileByCurrency.set(option.currency, networks);
 			}
 			if (!networks.has(option.network)) {
-				networks.set(option.network, {
-					id: option.network,
-					name: option.name,
-					pay_with_reference:
-						option.payWithReference && config?.payWithReference !== false,
-				});
+				networks.set(option.network, { id: option.network, name: option.name });
 			}
 		} else {
 			let networks = stablecoinByCurrency.get(option.currency);
@@ -344,7 +336,6 @@ export const buildBuyerAttemptView = async (
 		const rawReceipt = receiptMetadataSchema.parse(
 			attempt.raw,
 		).provider_receipt_number;
-		const nextAction = attemptNextAction(attempt);
 		return {
 			type: "mobile_money",
 			id: attempt.id,
@@ -353,17 +344,6 @@ export const buildBuyerAttemptView = async (
 			reference:
 				stage === "succeeded"
 					? (receipt?.provider_transaction_id ?? rawReceipt ?? null)
-					: null,
-			pay_with_reference:
-				nextAction?.type === "pay_with_reference"
-					? {
-							account: nextAction.account,
-							reference: nextAction.reference,
-							amount: nextAction.amount,
-							currency: nextAction.currency,
-							expires_at: (attempt.expires_at ?? currentTime).toISOString(),
-							server_time: currentTime.toISOString(),
-						}
 					: null,
 			expires_at:
 				stage === "awaiting_approval" && attempt.expires_at !== null
@@ -443,10 +423,7 @@ const stableAttemptPayload = (view: BuyerAttemptView | null) => {
 	if (view === null) return null;
 	if (view.type === "mobile_money") {
 		const { server_time: _serverTime, ...mobile } = view;
-		if (mobile.pay_with_reference === null) return mobile;
-		const { server_time: _instructionsTime, ...instructions } =
-			mobile.pay_with_reference;
-		return { ...mobile, pay_with_reference: instructions };
+		return mobile;
 	}
 	const { server_time: _serverTime, ...stable } = view;
 	return stable;
@@ -630,7 +607,7 @@ const buyerSelectionSchema = z.union([
 	z.object({
 		type: z.literal("mobile_money"),
 		network: z.string().trim().min(1),
-		phone: z.string().optional(),
+		phone: z.string(),
 	}),
 	z.object({
 		type: z.literal("stablecoin"),

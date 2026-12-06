@@ -73,7 +73,6 @@ import {
 } from "./buyer-views";
 import {
 	isPromptInFlight,
-	liveReferenceState,
 	OPEN_PAYMENT_INTENT_STATUSES,
 	type PayRouteContext,
 	paymentPromptLimitResponse,
@@ -95,13 +94,9 @@ const payLinkRequestBody = {
 								properties: {
 									type: { type: "string", enum: ["mobile_money"] },
 									network: { type: "string" },
-									phone: {
-										type: "string",
-										description:
-											"Payer's phone number for an approval prompt. Leave it out to get paybill instructions in payment_attempt.pay_with_reference instead, where the network supports them.",
-									},
+									phone: { type: "string" },
 								},
-								required: ["type", "network"],
+								required: ["type", "network", "phone"],
 							},
 							{
 								type: "object",
@@ -683,6 +678,14 @@ const normalizeStoredPhone = (
 		? (toKenyanPhoneNumber(route.payer) ?? route.payer)
 		: null;
 
+const routeNextActionType = (
+	route: Awaited<ReturnType<typeof resolveConfirm>>,
+	nextAction?: { type: string } | null,
+): string | null =>
+	nextAction?.type ??
+	route.prepared?.nextAction.type ??
+	(route.flow === "PUSH_PROMPT" ? "approve_on_phone" : null);
+
 export const startInvoiceTokenPayment = async (
 	ctx: PayRouteContext,
 	invoice: InvoiceResponse,
@@ -720,10 +723,10 @@ export const startInvoiceTokenPayment = async (
 		paymentMethod,
 		audience: "buyer",
 		prepare: false,
-		payWithReference: true,
 	});
 	const initialPromptPhone = normalizeStoredPhone(initialRoute);
-	const initialSendsPhonePrompt = initialRoute.flow === "PUSH_PROMPT";
+	const initialSendsPhonePrompt =
+		routeNextActionType(initialRoute) === "approve_on_phone";
 
 	const promptPending = {
 		noun: "invoice",
@@ -751,26 +754,8 @@ export const startInvoiceTokenPayment = async (
 		: null;
 
 	const checkedAt = now().getTime();
-	const initialByReference =
-		initialRoute.flow === "PAYER_TRANSFER" &&
-		initialRoute.network.flow === "PUSH_PROMPT";
-	const existingReference = existingPaymentIntent
-		? await liveReferenceState(
-				ctx.context.internalAdapter,
-				existingPaymentIntent.id,
-				checkedAt,
-			)
-		: null;
 	if (
 		existingPaymentIntent &&
-		initialByReference &&
-		existingReference === "usable"
-	) {
-		return pendingResponse(existingPaymentIntent.id);
-	}
-	if (
-		existingPaymentIntent &&
-		existingReference === null &&
 		(await isPromptInFlight(
 			ctx.context.internalAdapter,
 			existingPaymentIntent,
@@ -829,18 +814,7 @@ export const startInvoiceTokenPayment = async (
 				).filter((intent) => OPEN_PAYMENT_INTENT_STATUSES.has(intent.status));
 				let inFlight: (typeof open)[number] | undefined;
 				for (const intent of open) {
-					const reference = await liveReferenceState(
-						internalAdapter,
-						intent.id,
-						checkedAt,
-					);
-					if (reference === "usable" && initialByReference) {
-						return { kind: "pending" as const, intent };
-					}
-					if (
-						reference === null &&
-						(await isPromptInFlight(internalAdapter, intent, checkedAt))
-					) {
+					if (await isPromptInFlight(internalAdapter, intent, checkedAt)) {
 						inFlight = intent;
 						break;
 					}
@@ -888,7 +862,6 @@ export const startInvoiceTokenPayment = async (
 								paymentMethod,
 								audience: "buyer",
 								prepare: false,
-								payWithReference: true,
 							});
 				const promptPhone = normalizeStoredPhone(route);
 				const intentInput: Parameters<
@@ -1064,7 +1037,10 @@ export const startInvoiceTokenPayment = async (
 		"payment_superseded",
 	);
 
-	if (attempt.route.flow === "PUSH_PROMPT") {
+	if (
+		routeNextActionType(attempt.route, attempt.preparedAttempt.next_action) ===
+		"approve_on_phone"
+	) {
 		await enqueueAttemptSendOrFail(
 			ctx.context,
 			queues ?? requirePayQueues(ctx),
