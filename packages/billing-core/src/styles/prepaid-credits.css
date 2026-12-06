@@ -469,28 +469,6 @@
 	min-width: 0;
 }
 
-:where(.senly-prepaid-credits__network) {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	min-width: 0;
-}
-
-:where(.senly-prepaid-credits__network-logo) {
-	display: inline-flex;
-	flex-shrink: 0;
-	height: 1.25rem;
-}
-
-:where(
-	.senly-prepaid-credits__network-logo > svg,
-	.senly-prepaid-credits__network-logo > img
-) {
-	display: block;
-	width: auto;
-	height: 100%;
-}
-
 :where(.senly-prepaid-credits__network-label) {
 	min-width: 0;
 	overflow: hidden;
@@ -903,10 +881,6 @@
 	font-weight: 500;
 }
 
-:where(.senly-prepaid-credits__table .senly-prepaid-credits__network-logo) {
-	height: 1rem;
-}
-
 :where(.senly-prepaid-credits__status) {
 	display: inline-flex;
 	align-items: center;
@@ -1113,21 +1087,6 @@
 @container senly-prepaid-topup (min-width: 31rem) {
 	:where(.senly-prepaid-credits__presets) {
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-	}
-}
-
-@container senly-prepaid-credits (max-width: 459px) {
-	:where(
-		.senly-prepaid-credits__table
-			.senly-prepaid-credits__network-logo
-			+ .senly-prepaid-credits__network-label
-	) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 }
 
