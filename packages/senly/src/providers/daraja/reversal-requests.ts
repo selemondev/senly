@@ -3,6 +3,7 @@ import * as z from "zod";
 import { readSendState } from "@/core/payments/send-state";
 import type { RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 
 const RETIRED_REVERSAL_REQUEST_TTL_MS = 90 * 24 * 60 * 60_000;
@@ -102,3 +103,32 @@ export const findReversalRequest = async (
 		? { refund: retiredRefund, request, retired: true }
 		: null;
 };
+
+const unverifiedStkReceiptSchema = z.object({
+	unverified_stk_receipt: z.object({
+		provider: z.string(),
+		provider_account_id: z.string(),
+		payment_intent_id: z.string(),
+		provider_transaction_id: z.string(),
+		provider_event_id: z.string(),
+		provider_event_payload_hash: z.string(),
+		merchant_request_id: z.string().optional(),
+		provider_receipt_number: z.string().min(1),
+		amount: z.number().optional(),
+		phone_mismatch: z.boolean().optional(),
+		transaction_date: z.string().optional(),
+		result_code: z.union([z.number(), z.string()]),
+		result_description: z.string(),
+		verify_with_provider: z.boolean().optional(),
+		verification_attempt: z.number().optional(),
+		verification_started_at: z.number().optional(),
+		receipt_verified: z.boolean().optional(),
+		provider_callback_id: z.string().optional(),
+	}) satisfies z.ZodType<PaymentCallbackJobData>,
+});
+
+export const unverifiedStkReceipt = (
+	providerMetadata: unknown,
+): PaymentCallbackJobData | null =>
+	unverifiedStkReceiptSchema.safeParse(providerMetadata).data
+		?.unverified_stk_receipt ?? null;
