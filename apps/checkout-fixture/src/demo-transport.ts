@@ -15,45 +15,169 @@ export const FIXTURE_WALLETCONNECT_PROJECT_ID = "senly-fixture-project";
 
 const BASE_ADDRESS = "0x8ba1f109551bD432803012645Ac136ddd64DBA72";
 
+function receiveAddress(family: string): string {
+	switch (family) {
+		case "solana":
+			return "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+		case "tron":
+			return "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE";
+		default:
+			return BASE_ADDRESS;
+	}
+}
+
+function evmNetwork(
+	id: string,
+	chainId: string,
+	name: string,
+	feeAsset: string,
+	explorer: { name: string; host: string },
+	expectedWaitSeconds: number,
+	assets: { symbol: string; contract: string }[],
+	walletConnectProjectId: string | null,
+) {
+	return {
+		id,
+		family: "evm" as const,
+		chainId,
+		name,
+		feeAsset,
+		explorerName: explorer.name,
+		explorerTxUrl: `https://${explorer.host}/tx/{tx}`,
+		expectedWaitSeconds,
+		paymentUriVerified: false,
+		assets: assets.map(({ symbol, contract }) => ({
+			symbol,
+			assetId: `eip155:${chainId}/erc20:${contract}`,
+			decimals: 6,
+		})),
+		walletConnectProjectId,
+	};
+}
+
 const STABLECOIN_OPTION: CheckoutPaymentOption = {
 	type: "stablecoin",
 	currency: "USD",
 	networks: [
+		evmNetwork(
+			"base",
+			"8453",
+			"Base",
+			"ETH",
+			{ name: "Basescan", host: "basescan.org" },
+			20,
+			[
+				{
+					symbol: "USDC",
+					contract: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+				},
+			],
+			FIXTURE_WALLETCONNECT_PROJECT_ID,
+		),
+		evmNetwork(
+			"polygon",
+			"137",
+			"Polygon",
+			"POL",
+			{ name: "Polygonscan", host: "polygonscan.com" },
+			30,
+			[
+				{
+					symbol: "USDC",
+					contract: "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+				},
+			],
+			null,
+		),
+		evmNetwork(
+			"ethereum",
+			"1",
+			"Ethereum",
+			"ETH",
+			{ name: "Etherscan", host: "etherscan.io" },
+			900,
+			[
+				{
+					symbol: "USDC",
+					contract: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+				},
+				{
+					symbol: "USDT",
+					contract: "0xdac17f958d2ee523a2206206994597c13d831ec7",
+				},
+			],
+			FIXTURE_WALLETCONNECT_PROJECT_ID,
+		),
+		evmNetwork(
+			"arbitrum",
+			"42161",
+			"Arbitrum",
+			"ETH",
+			{ name: "Arbiscan", host: "arbiscan.io" },
+			20,
+			[
+				{
+					symbol: "USDC",
+					contract: "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+				},
+			],
+			FIXTURE_WALLETCONNECT_PROJECT_ID,
+		),
+		evmNetwork(
+			"optimism",
+			"10",
+			"Optimism",
+			"ETH",
+			{ name: "Optimism Etherscan", host: "optimistic.etherscan.io" },
+			20,
+			[
+				{
+					symbol: "USDC",
+					contract: "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+				},
+			],
+			FIXTURE_WALLETCONNECT_PROJECT_ID,
+		),
 		{
-			id: "base",
-			family: "evm",
-			chainId: "8453",
-			name: "Base",
-			feeAsset: "ETH",
-			explorerName: "Basescan",
-			explorerTxUrl: "https://basescan.org/tx/{tx}",
-			expectedWaitSeconds: 20,
+			id: "solana",
+			family: "solana",
+			chainId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+			name: "Solana",
+			feeAsset: "SOL",
+			explorerName: "Solana Explorer",
+			explorerTxUrl: "https://explorer.solana.com/tx/{tx}",
+			expectedWaitSeconds: 15,
 			paymentUriVerified: false,
 			assets: [
 				{
 					symbol: "USDC",
 					assetId:
-						"eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+						"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+					decimals: 6,
+				},
+				{
+					symbol: "USDT",
+					assetId:
+						"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
 					decimals: 6,
 				},
 			],
-			walletConnectProjectId: FIXTURE_WALLETCONNECT_PROJECT_ID,
+			walletConnectProjectId: null,
 		},
 		{
-			id: "polygon",
-			family: "evm",
-			chainId: "137",
-			name: "Polygon",
-			feeAsset: "POL",
-			explorerName: "Polygonscan",
-			explorerTxUrl: "https://polygonscan.com/tx/{tx}",
-			expectedWaitSeconds: 30,
+			id: "tron",
+			family: "tron",
+			chainId: "tron:728126428",
+			name: "Tron",
+			feeAsset: "TRX",
+			explorerName: "Tronscan",
+			explorerTxUrl: "https://tronscan.org/#/transaction/{tx}",
+			expectedWaitSeconds: 60,
 			paymentUriVerified: false,
 			assets: [
 				{
-					symbol: "USDC",
-					assetId:
-						"eip155:137/erc20:0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+					symbol: "USDT",
+					assetId: "tron:728126428/trc20:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
 					decimals: 6,
 				},
 			],
@@ -65,7 +189,7 @@ const STABLECOIN_OPTION: CheckoutPaymentOption = {
 const MOBILE_OPTION: CheckoutPaymentOption = {
 	type: "mobile_money",
 	currency: "KES",
-	networks: [{ id: "mpesa", name: "M-PESA", payWithReference: true }],
+	networks: [{ id: "mpesa", name: "M-PESA" }],
 };
 
 const DEMO_TOTALS = new Map<string, CheckoutSessionTotals>([
@@ -249,17 +373,27 @@ function createDemoTransport(
 			}
 			pollCount = 0;
 			if ("type" in input.selection && input.selection.type === "stablecoin") {
+				const selected = input.selection;
+				const family =
+					STABLECOIN_OPTION.type === "stablecoin"
+						? (STABLECOIN_OPTION.networks.find(
+								({ id }) => id === selected.network,
+							)?.family ?? "evm")
+						: "evm";
 				const attempt: StablecoinAttemptView = {
 					type: "stablecoin",
 					id: `att_demo_sc_${attemptsByKey.size + 1}`,
 					stage: "awaiting_transfer",
-					network: input.selection.network,
-					asset: input.selection.asset,
+					network: selected.network,
+					asset: selected.asset,
 					amount: "10354213",
 					remaining: "10354213",
 					decimals: 6,
-					address: BASE_ADDRESS,
-					paymentUri: `ethereum:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913@8453/transfer?address=${BASE_ADDRESS}&uint256=10354213`,
+					address: receiveAddress(family),
+					paymentUri:
+						selected.network === "base"
+							? `ethereum:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913@8453/transfer?address=${BASE_ADDRESS}&uint256=10354213`
+							: null,
 					expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
 					serverTime: new Date().toISOString(),
 					txId: null,
@@ -270,40 +404,12 @@ function createDemoTransport(
 				store();
 				return { nextAction: { type: "send_transfer", attempt } };
 			}
-			if (
-				"type" in input.selection &&
-				input.selection.type === "mobile_money" &&
-				input.selection.channel === "paybill"
-			) {
-				const total = DEMO_TOTALS.get(currentCurrency);
-				const attempt: CheckoutAttemptView = {
-					type: "mobile_money",
-					id: `att_demo_pb_${attemptsByKey.size + 1}`,
-					stage: "awaiting_approval",
-					network: input.selection.network,
-					reference: null,
-					payWithReference: {
-						account: "600000",
-						reference: "K7QM4XPA",
-						amount: total?.total ?? 0,
-						currency: currentCurrency,
-						expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
-						serverTime: new Date().toISOString(),
-					},
-					expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
-					serverTime: new Date().toISOString(),
-				};
-				attemptsByKey.set(input.idempotencyKey, attempt);
-				currentAttempt = attempt;
-				return { nextAction: { type: "pay_with_reference", attempt } };
-			}
 			const mobileAttempt: CheckoutAttemptView = {
 				type: "mobile_money",
 				id: `att_demo_mm_${attemptsByKey.size + 1}`,
 				stage: "awaiting_approval",
 				network: "id" in input.selection ? "mpesa" : input.selection.network,
 				reference: null,
-				payWithReference: null,
 				expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
 				serverTime: new Date().toISOString(),
 			};
@@ -314,12 +420,8 @@ function createDemoTransport(
 		async attempt() {
 			if (!currentAttempt) return null;
 			pollCount += 1;
-			const paybill =
-				currentAttempt.type === "mobile_money" &&
-				currentAttempt.payWithReference !== null;
 			if (
 				currentAttempt.type === "mobile_money" &&
-				!paybill &&
 				pollCount >= 2 &&
 				scenario === "prompt-unanswered"
 			) {
@@ -330,9 +432,8 @@ function createDemoTransport(
 				};
 			} else if (
 				currentAttempt.type === "mobile_money" &&
-				(paybill
-					? scenario === "paybill-paid" && pollCount >= 3
-					: scenario !== "prompt-pending" && pollCount >= 2)
+				scenario !== "prompt-pending" &&
+				pollCount >= 2
 			) {
 				currentAttempt = {
 					...currentAttempt,
