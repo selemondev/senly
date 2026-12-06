@@ -835,6 +835,7 @@ describe("core-computed stablecoin windows, high occupancy, and quarantine", () 
 							test_clock_id: null,
 						})
 					: null,
+			listUnverifiedPaymentReceipts: async () => [],
 			findProviderWatchCursor: cursor.findProviderWatchCursor,
 			advanceProviderWatchCursor: cursor.advanceProviderWatchCursor,
 			failProviderWatchCursor: cursor.failProviderWatchCursor,
@@ -1273,6 +1274,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 				updatedAt: T0,
 			});
 			const internalAdapter = partialFake<InternalAdapter>({
+				listUnverifiedPaymentReceipts: async () => [],
 				findProviderWatchCursor: cursor.findProviderWatchCursor,
 				advanceProviderWatchCursor: cursor.advanceProviderWatchCursor,
 				failProviderWatchCursor: cursor.failProviderWatchCursor,
@@ -1754,6 +1756,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 			findPaymentAttempt: async (id) =>
 				id === attemptRecord.id ? attemptRecord : null,
 			findPaymentIntentById: async (id) => intents.get(id) ?? null,
+			listUnverifiedPaymentReceipts: async () => [],
 			findProviderWatchCursor: cursor.findProviderWatchCursor,
 			findPaymentReceiptsByReference: async () => [],
 			findPaymentReceiptById: async (id) => receipts.get(id) ?? null,
@@ -2066,6 +2069,7 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 		const internalAdapter = partialFake<InternalAdapter>({
 			findPaymentAttempt: async () => attemptRecord,
 			findPaymentIntentById: async (id) => intents.get(id) ?? null,
+			listUnverifiedPaymentReceipts: async () => [],
 			findProviderWatchCursor: cursor.findProviderWatchCursor,
 			findPaymentReceiptsByReference: async () => [],
 			listPaymentAttemptMatchKeysForAttempt: async () => [
@@ -2480,6 +2484,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 			updatedAt: T0,
 		});
 		const internalAdapter = partialFake<InternalAdapter>({
+			listUnverifiedPaymentReceipts: async () => [],
 			findProviderWatchCursor: cursor.findProviderWatchCursor,
 			advanceProviderWatchCursor: cursor.advanceProviderWatchCursor,
 			failProviderWatchCursor: cursor.failProviderWatchCursor,
@@ -2651,6 +2656,7 @@ describe("TransferFact keying by (transaction, origin) and quiet low_value recei
 			updatedAt: T0,
 		});
 		const internalAdapter = partialFake<InternalAdapter>({
+			listUnverifiedPaymentReceipts: async () => [],
 			findProviderWatchCursor: cursor.findProviderWatchCursor,
 			advanceProviderWatchCursor: cursor.advanceProviderWatchCursor,
 			failProviderWatchCursor: cursor.failProviderWatchCursor,
@@ -3452,6 +3458,7 @@ describe("wrong-token and wrong-network payments", () => {
 							test_clock_id: null,
 						})
 					: null,
+			listUnverifiedPaymentReceipts: async () => [],
 			findProviderWatchCursor: async (key) =>
 				cursors.get(key.stream)!.findProviderWatchCursor(),
 			advanceProviderWatchCursor: async (key, next) =>

@@ -671,6 +671,64 @@ describe("windowStartPosition and readWindowStream", () => {
 		expect(headSpy).not.toHaveBeenCalled();
 	});
 
+	it("passes the pending receipts to the scan and hands its dropped receipts to onDropped", async () => {
+		const stored = cursorAt(BigInt(nowMs - 600_000));
+		const seenPending: string[][] = [];
+		const dropped: string[][] = [];
+		const result = await readWindowStream({
+			provider: "STABLECOIN",
+			stream,
+			account: "0xreceiver",
+			now: new Date(nowMs),
+			head: async () => ({
+				ok: true,
+				attempts: 1,
+				value: {
+					position: { order: BigInt(nowMs), token: "end" },
+					headTime: new Date(nowMs),
+					latestTime: new Date(nowMs),
+				},
+			}),
+			pending: async () => [{ receipt: "0xkept:0" }, { receipt: "0xgone:0" }],
+			scan: async (scanInput) => {
+				const receipts = scanInput.pending.map(({ receipt }) => receipt);
+				seenPending.push(receipts);
+				return {
+					ok: true,
+					attempts: 1,
+					value: {
+						facts: [],
+						dropped: receipts.filter((receipt) => receipt === "0xgone:0"),
+						next: scanInput.upTo,
+						nextTime: new Date(nowMs),
+					},
+				};
+			},
+			storeFacts: async () => ({
+				transactions: 0,
+				recovered: 0,
+				duplicates: 0,
+				unmatched: 0,
+				errors: 0,
+			}),
+			onDropped: async (receipts) => {
+				dropped.push([...receipts]);
+			},
+			cursors: {
+				findProviderWatchCursor: async () => stored,
+				advanceProviderWatchCursor: async (_key, position) => ({
+					...stored,
+					position,
+				}),
+				failProviderWatchCursor: async () => stored,
+			},
+		});
+
+		expect(result.status).toBe("advanced");
+		expect(seenPending).toEqual([["0xkept:0", "0xgone:0"]]);
+		expect(dropped).toEqual([["0xgone:0"]]);
+	});
+
 	it("marks cursor FAILING without advancing when storeFacts reports per-fact errors", async () => {
 		const stored = cursorAt(BigInt(nowMs - 600_000));
 		const cursors = {

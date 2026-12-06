@@ -32,6 +32,7 @@ import {
 	DROPPED_RECEIPT_WATCH_GRACE_MS,
 	NETWORK_CHECK_HEALTHY_EVERY_MS,
 	NETWORK_CHECK_UNHEALTHY_EVERY_MS,
+	PENDING_SEEN_RECEIPTS_LIMIT,
 	RECEIPT_RECHECK_AFTER_MS,
 } from "@/core/payments/observe/thresholds";
 import { readWindowStream } from "@/core/payments/observe/window-stream";
@@ -1904,6 +1905,14 @@ export const handleObserve = async (
 		now: currentTime,
 		head: (streamId, asOf) => calls.head(streamId, asOf, deps.signal),
 		scan: (input) => calls.scan(input, deps.signal),
+		pending: async () =>
+			(
+				await internalAdapter.listUnverifiedPaymentReceipts({
+					provider: adapter.id,
+					network: owner.network.id,
+					limit: PENDING_SEEN_RECEIPTS_LIMIT,
+				})
+			).map((receipt) => ({ receipt: receipt.provider_transaction_id })),
 		storeFacts: (facts) =>
 			ingestObservedTransfers({
 				context,
