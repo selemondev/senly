@@ -69,6 +69,7 @@ const grant: BenefitGrantResponse = {
 	customer_id: CUSTOMER_ID,
 	subscription_id: null,
 	payment_intent_id: PAYMENT_INTENT_ID,
+	subscription_seat_id: null,
 	status: "GRANTED",
 	granted_at: 1_700_000_100,
 	revoked_at: null,

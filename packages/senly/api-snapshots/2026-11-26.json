@@ -4673,6 +4673,17 @@
 								}
 							]
 						},
+						"subscription_seat_id": {
+							"anyOf": [
+								{
+									"pattern": "^seat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
 						"updated_at": {
 							"anyOf": [
 								{
@@ -4693,6 +4704,7 @@
 						"customer_id",
 						"subscription_id",
 						"payment_intent_id",
+						"subscription_seat_id",
 						"status",
 						"granted_at",
 						"revoked_at",
@@ -4879,6 +4891,17 @@
 					}
 				]
 			},
+			"subscription_seat_id": {
+				"anyOf": [
+					{
+						"pattern": "^seat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
 			"updated_at": {
 				"anyOf": [
 					{
@@ -4899,6 +4922,7 @@
 			"customer_id",
 			"subscription_id",
 			"payment_intent_id",
+			"subscription_seat_id",
 			"status",
 			"granted_at",
 			"revoked_at",
@@ -14236,6 +14260,17 @@
 									}
 								]
 							},
+							"subscription_seat_id": {
+								"anyOf": [
+									{
+										"pattern": "^seat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"updated_at": {
 								"anyOf": [
 									{
@@ -14256,6 +14291,7 @@
 							"customer_id",
 							"subscription_id",
 							"payment_intent_id",
+							"subscription_seat_id",
 							"status",
 							"granted_at",
 							"revoked_at",
@@ -14410,6 +14446,17 @@
 									}
 								]
 							},
+							"subscription_seat_id": {
+								"anyOf": [
+									{
+										"pattern": "^seat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"updated_at": {
 								"anyOf": [
 									{
@@ -14430,6 +14477,7 @@
 							"customer_id",
 							"subscription_id",
 							"payment_intent_id",
+							"subscription_seat_id",
 							"status",
 							"granted_at",
 							"revoked_at",
@@ -14682,6 +14730,17 @@
 									}
 								]
 							},
+							"subscription_seat_id": {
+								"anyOf": [
+									{
+										"pattern": "^seat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"updated_at": {
 								"anyOf": [
 									{
@@ -14702,6 +14761,7 @@
 							"customer_id",
 							"subscription_id",
 							"payment_intent_id",
+							"subscription_seat_id",
 							"status",
 							"granted_at",
 							"revoked_at",
@@ -14844,6 +14904,17 @@
 									}
 								]
 							},
+							"subscription_seat_id": {
+								"anyOf": [
+									{
+										"pattern": "^seat_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"updated_at": {
 								"anyOf": [
 									{
@@ -14864,6 +14935,7 @@
 							"customer_id",
 							"subscription_id",
 							"payment_intent_id",
+							"subscription_seat_id",
 							"status",
 							"granted_at",
 							"revoked_at",
@@ -61164,6 +61236,17 @@
 								"minimum": -9007199254740991,
 								"type": "integer"
 							},
+							"customer_id": {
+								"anyOf": [
+									{
+										"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"external_seat_id": {
 								"maxLength": 255,
 								"minLength": 1,
@@ -61227,6 +61310,7 @@
 							"object",
 							"subscription_item_id",
 							"external_seat_id",
+							"customer_id",
 							"status",
 							"assigned_at",
 							"revoked_at",
@@ -61258,6 +61342,17 @@
 								"minimum": -9007199254740991,
 								"type": "integer"
 							},
+							"customer_id": {
+								"anyOf": [
+									{
+										"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"external_seat_id": {
 								"maxLength": 255,
 								"minLength": 1,
@@ -61321,6 +61416,7 @@
 							"object",
 							"subscription_item_id",
 							"external_seat_id",
+							"customer_id",
 							"status",
 							"assigned_at",
 							"revoked_at",
@@ -85667,6 +85763,17 @@
 							"minimum": -9007199254740991,
 							"type": "integer"
 						},
+						"customer_id": {
+							"anyOf": [
+								{
+									"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
 						"external_seat_id": {
 							"maxLength": 255,
 							"minLength": 1,
@@ -85730,6 +85837,7 @@
 						"object",
 						"subscription_item_id",
 						"external_seat_id",
+						"customer_id",
 						"status",
 						"assigned_at",
 						"revoked_at",
@@ -85806,6 +85914,17 @@
 				"minimum": -9007199254740991,
 				"type": "integer"
 			},
+			"customer_id": {
+				"anyOf": [
+					{
+						"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
 			"external_seat_id": {
 				"maxLength": 255,
 				"minLength": 1,
@@ -85869,6 +85988,7 @@
 			"object",
 			"subscription_item_id",
 			"external_seat_id",
+			"customer_id",
 			"status",
 			"assigned_at",
 			"revoked_at",

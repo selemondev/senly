@@ -1928,6 +1928,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
 	/** Live benefit ids linked to the products of the subscription's current items, active or not. */
 	findCarriedBenefitIds(subscription_id: string): Promise<string[]>;
+	findSeatBenefits(
+		subscription_id: string,
+		seat_id?: string,
+	): Promise<
+		{ seat_id: string; customer_id: string; benefits: BenefitResponse[] }[]
+	>;
 	/** Takes a share lock on the benefit row; false when the benefit is deleted or missing. */
 	shareLockLiveBenefit(benefit_id: string): Promise<boolean>;
 
@@ -1949,6 +1955,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		subscription_id: string | null,
 		payment_intent_id?: string | null,
 	): Promise<BenefitGrantResponse | null>;
+	findSeatBenefitGrant(
+		benefit_id: string,
+		subscription_seat_id: string,
+	): Promise<BenefitGrantResponse | null>;
 	findBenefitGrantsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<BenefitGrantResponse[]>;
@@ -1957,6 +1967,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		customer_id: string;
 		subscription_id?: string | null;
 		payment_intent_id?: string | null;
+		subscription_seat_id?: string | null;
 		properties: Record<string, unknown>;
 		metadata?: Metadata | null;
 	}): Promise<BenefitGrantResponse>;
@@ -1977,6 +1988,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<BenefitGrantResponse[]>;
 	findGrantedBenefitGrantsForScope(
 		customer_id: string,
+		subscription_id: string,
+	): Promise<BenefitGrantResponse[]>;
+	findGrantedSeatBenefitGrants(
 		subscription_id: string,
 	): Promise<BenefitGrantResponse[]>;
 	findGrantedBenefitGrantsByCustomer(
@@ -2477,6 +2491,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	assignSubscriptionSeat(input: {
 		subscription_item_id: string;
 		external_seat_id: string;
+		customer_id?: string | null;
 		metadata?: Metadata;
 	}): Promise<SubscriptionSeatResponse>;
 	findSubscriptionSeatById(
