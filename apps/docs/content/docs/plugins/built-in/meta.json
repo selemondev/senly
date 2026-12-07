@@ -1,0 +1,4 @@
+{
+  "title": "Built-in plugins",
+  "pages": ["better-auth", "cloudflare-tunnel", "github", "discord", "slack"]
+}

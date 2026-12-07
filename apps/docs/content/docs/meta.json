@@ -107,8 +107,6 @@
     "webhooks",
     "---Extend Senly---",
     "plugins",
-    "integrations/better-auth",
-    "integrations/cloudflare-tunnel",
     "---Test your integration---",
     "test-clocks",
     "---Go live---",
