@@ -24,6 +24,7 @@ export {
 	getTelemetryEnvironment,
 } from "./environment.js";
 export {
+	TELEMETRY_NOTICE,
 	TELEMETRY_TIMEOUT_MS,
 	type TelemetryClient,
 	type TelemetryClientOptions,
