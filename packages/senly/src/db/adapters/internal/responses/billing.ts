@@ -133,6 +133,9 @@ export const subscriptionSeatResponse = (
 		result.subscription_item_id,
 	),
 	external_seat_id: result.external_seat_id,
+	customer_id: result.customer_id
+		? addPrefix("customers", result.customer_id)
+		: null,
 	status: result.status as SeatStatus,
 	assigned_at: Math.floor(result.assigned_at.getTime() / 1000),
 	revoked_at: toUnix(result.revoked_at),

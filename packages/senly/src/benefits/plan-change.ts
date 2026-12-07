@@ -5,6 +5,7 @@ import type { PaymentContext } from "@/core/types/context";
 import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForSubscriptionBenefits,
+	syncSeatBenefits,
 } from "./grant-service";
 
 type GrantContext = PaymentContext & { requestId?: string };
@@ -57,5 +58,8 @@ export const syncSubscriptionBenefits = async (
 			subscriptionId: input.subscriptionId,
 			benefitIds: toRevoke,
 		});
+	}
+	if (toGrant.length === 0) {
+		await syncSeatBenefits(ctx, input.subscriptionId);
 	}
 };
