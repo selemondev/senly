@@ -257,7 +257,7 @@ export const requestOperatorApproval = async (
 			);
 			await internalAdapter.createAuditLog({
 				action: AuditAction.CREATE,
-				actor_type: AuditActor.API,
+				actor_type: AuditActor.OPERATOR,
 				actor_id: actor,
 				object_type: "operator_approval",
 				object_id: created.id,
@@ -349,7 +349,7 @@ const executeExternalReversal = async (
 		if (payload.note !== undefined) fields.note = payload.note;
 		await internalAdapter.createAuditLog({
 			action: AuditAction.CREATE,
-			actor_type: AuditActor.API,
+			actor_type: AuditActor.OPERATOR,
 			actor_id: approver,
 			object_type: "refund",
 			object_id: reversal.refund.id,
@@ -414,7 +414,7 @@ const executeRefundTransfer = async (
 	const refund = await approveRefundTransfer(context, approval.object_id);
 	await context.internalAdapter.createAuditLog({
 		action: AuditAction.UPDATE,
-		actor_type: AuditActor.API,
+		actor_type: AuditActor.OPERATOR,
 		actor_id: approver,
 		object_type: "refund",
 		object_id: refund.id,
@@ -613,7 +613,7 @@ export const approveOperatorApproval = async (
 			);
 			await internalAdapter.createAuditLog({
 				action: AuditAction.UPDATE,
-				actor_type: AuditActor.API,
+				actor_type: AuditActor.OPERATOR,
 				actor_id: actor,
 				object_type: "operator_approval",
 				object_id: approval.id,
@@ -678,7 +678,7 @@ export const withdrawRefundTransferApprovals = async (
 		);
 		await internalAdapter.createAuditLog({
 			action: AuditAction.CANCEL,
-			actor_type: AuditActor.API,
+			actor_type: AuditActor.SYSTEM,
 			actor_id: REFUND_CANCELED_DECIDER,
 			object_type: "operator_approval",
 			object_id: approval.id,
@@ -724,7 +724,7 @@ export const cancelOperatorApproval = async (
 			);
 			await internalAdapter.createAuditLog({
 				action: AuditAction.CANCEL,
-				actor_type: AuditActor.API,
+				actor_type: AuditActor.OPERATOR,
 				actor_id: actor,
 				object_type: "operator_approval",
 				object_id: approval.id,
