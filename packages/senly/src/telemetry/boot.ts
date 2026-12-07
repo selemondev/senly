@@ -14,6 +14,7 @@ type BootContext = {
 	adapter: { id: string; options?: unknown };
 	version: string;
 	paymentRegistry: ProviderRegistry;
+	logger: { info(message: string): void };
 };
 
 const SLUG = /^[a-z0-9-]{1,40}$/;
@@ -159,6 +160,7 @@ export const recordCoreBoot = async (
 			packageName: "@senly/core",
 			senlyVersion: version,
 			...options.telemetry,
+			notice: (notice) => context.logger.info(notice),
 		});
 		client.record("core.boot", properties);
 		await client.flush();

@@ -11,11 +11,11 @@ These events never appear in Studio or application logs unless [payload preview]
 
 Each event includes the shared fields below plus event-specific properties.
 
-| Event           | Sent by         | Sent when                                                                                                                                                                                                       |
-| --------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli.command`   | `@senly/cli`    | A CLI command finishes. `--help`, `--version`, `Ctrl+C` exits, and the run that prints the first-run notice send nothing.                                                                                       |
-| `core.boot`     | `@senly/core`   | `createSenly` starts once per process with **`NODE_ENV`** set to `development` or `dev`. Any other **`NODE_ENV`**, including unset, sends nothing so production servers, containers, and Workers never send it. |
-| `studio.launch` | `@senly/studio` | Studio starts.                                                                                                                                                                                                  |
+| Event           | Sent by         | Sent when                                                                                                                                                                                                                                                                |
+| --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cli.command`   | `@senly/cli`    | A CLI command finishes. `--help`, `--version`, `Ctrl+C` exits, and the run that prints the first-run notice send nothing.                                                                                                                                                |
+| `core.boot`     | `@senly/core`   | `createSenly` starts once per process with **`NODE_ENV`** set to `development` or `dev`. Any other **`NODE_ENV`**, including unset, sends nothing so production servers, containers, and Workers never send it. The boot that prints the first-run notice sends nothing. |
+| `studio.launch` | `@senly/studio` | Studio starts. The launch that prints the first-run notice sends nothing.                                                                                                                                                                                                |
 
 ### Shared fields
 
@@ -156,6 +156,12 @@ Details: https://senly.dev/docs/telemetry
 ```
 
 The CLI suppresses this notice when `--json` is passed, when telemetry is off, and during `telemetry` commands.
+
+No event leaves the machine before the notice is shown. When `createSenly` or Studio runs first, it prints the notice once instead and sends nothing on that run: `createSenly` through its logger, Studio to stderr. A runtime that cannot store the notice sends nothing.
+
+```txt
+Senly collects anonymous usage data, never customer or payment data. Turn it off with SENLY_TELEMETRY=0 or the @senly/cli command telemetry disable. Details: https://senly.dev/docs/telemetry
+```
 
 ## Telemetry status
 

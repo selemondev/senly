@@ -12,18 +12,18 @@ import {
 	telemetryEventSchema,
 	telemetryPropertiesSchemas,
 } from "./schema.js";
-import {
-	getTelemetrySettingsPath,
-	readTelemetrySettings,
-	updateTelemetrySettings,
-} from "./store.js";
+import { readTelemetrySettings, updateTelemetrySettings } from "./store.js";
 
 export const TELEMETRY_TIMEOUT_MS = 1500;
+
+export const TELEMETRY_NOTICE =
+	"Senly collects anonymous usage data, never customer or payment data. Turn it off with SENLY_TELEMETRY=0 or the @senly/cli command telemetry disable. Details: https://senly.dev/docs/telemetry";
 
 export type TelemetryClientOptions = TelemetryOptions & {
 	packageName: TelemetryPackageName;
 	senlyVersion: string;
 	cwd?: string;
+	notice?: (notice: string) => void;
 };
 
 export type TelemetryClient = {
@@ -61,7 +61,11 @@ function encodeWithinLimit(events: TelemetryEvent[]): string {
 export async function createTelemetry(
 	options: TelemetryClientOptions,
 ): Promise<TelemetryClient> {
-	const config = await resolveTelemetryConfig(options);
+	const resolved = await resolveTelemetryConfig(options);
+	const config = {
+		...resolved,
+		enabled: await announce(resolved.enabled, options.notice),
+	};
 	const queue: QueuedEvent[] = [];
 	let ids: Promise<[string, string | null]> | undefined;
 
@@ -149,13 +153,24 @@ export async function createTelemetry(
 	};
 }
 
+async function announce(
+	enabled: boolean,
+	notice: ((notice: string) => void) | undefined,
+): Promise<boolean> {
+	if (!enabled || !(await noticePending())) return enabled;
+	if (notice && (await markNoticeShown())) notice(TELEMETRY_NOTICE);
+	return false;
+}
+
+async function noticePending(): Promise<boolean> {
+	return (await readTelemetrySettings()).noticeShownAt === undefined;
+}
+
 export async function shouldShowNotice(
 	options?: TelemetryOptions,
 ): Promise<boolean> {
 	return (
-		(await resolveTelemetryConfig(options)).enabled &&
-		(await getTelemetrySettingsPath()) !== null &&
-		(await readTelemetrySettings()).noticeShownAt === undefined
+		(await resolveTelemetryConfig(options)).enabled && (await noticePending())
 	);
 }
 

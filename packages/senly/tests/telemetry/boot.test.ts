@@ -38,6 +38,7 @@ const context = (
 	adapter: { id: overrides.id ?? "drizzle", options: overrides.adapterOptions },
 	version: overrides.version ?? "2026-11-26",
 	paymentRegistry: createTestPaymentRegistry(),
+	logger: { info: () => {} },
 });
 
 const loadBoot = async (): Promise<typeof Boot> => {

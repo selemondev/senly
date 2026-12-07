@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+	TELEMETRY_NOTICE,
 	TELEMETRY_TIMEOUT_MS,
 	createTelemetry,
 	markNoticeShown,
@@ -76,6 +77,10 @@ function sentBody(spy: ReturnType<typeof stubFetch>): string {
 }
 
 describe("createTelemetry sending", () => {
+	beforeEach(async () => {
+		await markNoticeShown();
+	});
+
 	it("posts one JSON batch to the endpoint that the collector schema accepts", async () => {
 		vi.stubEnv("SENLY_TELEMETRY_ENDPOINT", "https://collector.test/");
 		const fetchSpy = accepted();
@@ -180,6 +185,10 @@ describe("createTelemetry sending", () => {
 });
 
 describe("createTelemetry debug", () => {
+	beforeEach(async () => {
+		await markNoticeShown();
+	});
+
 	it("prints the payload to stderr and does not send", async () => {
 		const fetchSpy = accepted();
 		const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -208,6 +217,10 @@ describe("createTelemetry debug", () => {
 });
 
 describe("createTelemetry never throws or blocks", () => {
+	beforeEach(async () => {
+		await markNoticeShown();
+	});
+
 	it(
 		"resolves within the timeout when fetch hangs",
 		async () => {
@@ -317,15 +330,56 @@ describe("first-run notice and user setting", () => {
 
 	it("creates the anonymous id and secret only when an event is sent", async () => {
 		accepted();
+		await markNoticeShown();
 		const client = await cli();
-		await shouldShowNotice();
 		await client.flush();
-		expect(existsSync(settingsFile())).toBe(false);
+		expect(storedSettings()).toEqual({ noticeShownAt: expect.any(String) });
 		client.record("cli.command", command());
 		await client.flush();
 		expect(storedSettings()).toEqual({
+			noticeShownAt: expect.any(String),
 			anonymousId: expect.stringMatching(/^[0-9a-f-]{36}$/),
 			projectSecret: expect.stringMatching(/^[0-9a-f]{64}$/),
 		});
+	});
+
+	it("sends nothing before the notice is shown", async () => {
+		const spy = accepted();
+		const client = await cli();
+		client.record("cli.command", command());
+		await client.flush();
+		expect(client.enabled).toBe(false);
+		expect(spy).not.toHaveBeenCalled();
+		expect(await shouldShowNotice()).toBe(true);
+	});
+
+	it("prints the notice once through the notice option and sends from the next run", async () => {
+		const spy = accepted();
+		const printed: string[] = [];
+		const studio = () =>
+			createTelemetry({
+				packageName: "@senly/studio",
+				senlyVersion: "1.4.0",
+				notice: (notice) => printed.push(notice),
+			});
+		const first = await studio();
+		first.record("studio.launch", {
+			readOnly: false,
+			devUi: false,
+			database: null,
+			sqlAccess: false,
+		});
+		await first.flush();
+		expect(spy).not.toHaveBeenCalled();
+		const second = await studio();
+		second.record("studio.launch", {
+			readOnly: false,
+			devUi: false,
+			database: null,
+			sqlAccess: false,
+		});
+		await second.flush();
+		expect(printed).toEqual([TELEMETRY_NOTICE]);
+		expect(spy).toHaveBeenCalledTimes(1);
 	});
 });
