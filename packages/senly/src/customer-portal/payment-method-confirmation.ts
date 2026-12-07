@@ -126,15 +126,15 @@ const requestPhoneConfirmation = async (
 			afterEvent: async ({ result: { created, confirmed }, event }) => {
 				await internalAdapter.createAuditLog({
 					action: AuditAction.CREATE,
-					actor_type: AuditActor.API,
-					actor_id: portal.sessionId,
+					actor_type: AuditActor.CUSTOMER,
+					actor_id: customerId,
 					object_type: "payment_intent",
 					object_id: created.id,
 					changes: { after: created },
 					api_version: event.api_version,
 					metadata: {
 						request_id: requestId ?? null,
-						customer_id: customerId,
+						customer_portal_session_id: portal.sessionId,
 						customer_portal_action: "payment_method.confirm",
 					},
 				});

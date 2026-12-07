@@ -163,7 +163,7 @@ export const keepX402Payment = async (
 			if (writer.requestId !== null) metadata.request_id = writer.requestId;
 			await internalAdapter.createAuditLog({
 				action: AuditAction.UPDATE,
-				actor_type: AuditActor.API,
+				actor_type: AuditActor.OPERATOR,
 				actor_id: input.actor,
 				object_type: "x402_payment",
 				object_id: payment.id,

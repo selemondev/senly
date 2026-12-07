@@ -1,3 +1,4 @@
+import { auditLogSchema } from "./audit-logs";
 import { benefitGrantSchema } from "./benefit-grants";
 import { eventSchema } from "./events";
 import { operatorApprovalSchema } from "./operator-approvals";
@@ -10,6 +11,7 @@ import { subscriptionSeatSchema } from "./subscription-seats";
 import { vatBadDebtReliefSchema } from "./vat-bad-debt-reliefs";
 import { x402PaymentSchema } from "./x402-payments";
 
+export { auditLogSchema } from "./audit-logs";
 export { benefitGrantSchema } from "./benefit-grants";
 export { eventSchema } from "./events";
 export { operatorApprovalSchema } from "./operator-approvals";
@@ -23,6 +25,7 @@ export { vatBadDebtReliefSchema } from "./vat-bad-debt-reliefs";
 export { x402PaymentSchema } from "./x402-payments";
 
 export const tables_2026_11_26 = {
+	auditLogSchema,
 	benefitGrantSchema,
 	eventSchema,
 	operatorApprovalSchema,

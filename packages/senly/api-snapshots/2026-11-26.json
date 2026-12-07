@@ -3949,7 +3949,9 @@
 							"enum": [
 								"PROVIDER",
 								"SYSTEM",
-								"API"
+								"API",
+								"CUSTOMER",
+								"OPERATOR"
 							],
 							"type": "string"
 						},
@@ -4120,7 +4122,9 @@
 				"enum": [
 					"PROVIDER",
 					"SYSTEM",
-					"API"
+					"API",
+					"CUSTOMER",
+					"OPERATOR"
 				],
 				"type": "string"
 			},
@@ -13460,7 +13464,9 @@
 								"enum": [
 									"PROVIDER",
 									"SYSTEM",
-									"API"
+									"API",
+									"CUSTOMER",
+									"OPERATOR"
 								],
 								"type": "string"
 							},

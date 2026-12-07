@@ -688,6 +688,7 @@ describe("runtime logging", () => {
 					...event,
 				};
 			},
+			async createAuditLog() {},
 		};
 
 		await atomicStateChange(adapter as any, internalAdapter as any, {
