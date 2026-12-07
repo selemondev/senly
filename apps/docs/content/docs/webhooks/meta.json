@@ -1,0 +1,13 @@
+{
+  "title": "Webhooks",
+  "pages": [
+    "index",
+    "handle-events",
+    "signing-secrets",
+    "delivery",
+    "reference",
+    "[Event types](/docs/basics/events#event-types)",
+    "[Test webhooks locally](/docs/cli/local-webhooks)",
+    "[Inspect deliveries in Studio](/docs/studio/webhooks)"
+  ]
+}
