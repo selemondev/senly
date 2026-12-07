@@ -187,7 +187,7 @@ export const billing = createSenly({
 | `retention.webhookPayloadDays`    | `30`                                   | Days before payload `data` and `response_body` are redacted (`payload_redacted_at` / `redacted_at`). Replaying returns `409` **`WEBHOOK_DELIVERY_PAYLOAD_REDACTED`**. |
 | `retention.webhookDeliveryDays`   | `90`                                   | Days before finished delivery rows are purged (checked hourly).                                                                                                       |
 | `retention.callbackLogDays`       | `90`                                   | Days a provider callback log row is kept.                                                                                                                             |
-| `retention.pluginHookFailureDays` | `90`                                   | Days a failed [plugin hook](/docs/plugins#invoice-and-refund-hooks) row is kept.                                                                                      |
+| `retention.pluginHookFailureDays` | `90`                                   | Days a failed [plugin hook](/docs/plugins/reference#lifecycle-hooks) row is kept.                                                                                     |
 
 ## Reference: payload & headers
 

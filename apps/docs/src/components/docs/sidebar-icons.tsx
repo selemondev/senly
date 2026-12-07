@@ -75,7 +75,7 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 	],
 	// Plugins & ecosystem
 	[
-		"/docs/integrations/better-auth",
+		"/docs/plugins/built-in/better-auth",
 		<FrameworkMark
 			key="better-auth"
 			mark={{
@@ -85,7 +85,7 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		/>,
 	],
 	[
-		"/docs/integrations/cloudflare-tunnel",
+		"/docs/plugins/built-in/cloudflare-tunnel",
 		<FrameworkMark key="cloudflare" mark={iconifyMark("cloudflare-icon")} />,
 	],
 	// Benefit integrations
@@ -103,6 +103,21 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 	[
 		"/docs/benefit-types/slack",
 		<FrameworkMark key="slack" mark={iconifyMark("slack-icon")} />,
+	],
+	[
+		"/docs/plugins/built-in/discord",
+		<FrameworkMark key="plugin-discord" mark={iconifyMark("discord-icon")} />,
+	],
+	[
+		"/docs/plugins/built-in/github",
+		<FrameworkMark
+			key="plugin-github"
+			mark={iconifyMark("github-icon", [['fill="#161614"', ""]])}
+		/>,
+	],
+	[
+		"/docs/plugins/built-in/slack",
+		<FrameworkMark key="plugin-slack" mark={iconifyMark("slack-icon")} />,
 	],
 	// UI framework pages
 	[
@@ -171,8 +186,7 @@ function withIcons(nodes: PageTree.Node[]): PageTree.Node[] {
 		if (node.type === "page") {
 			return { ...node, icon: node.icon ?? iconFor(node.url) };
 		}
-		const icon =
-			node.icon ?? iconFor(node.index?.url ?? firstUrl(node.children));
+		const icon = node.icon ?? iconFor(node.index?.url);
 		return {
 			...node,
 			icon,
