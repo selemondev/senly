@@ -1,0 +1,11 @@
+{
+  "title": "Plugins",
+  "pages": [
+    "index",
+    "build-a-plugin",
+    "guides",
+    "built-in",
+    "best-practices",
+    "reference"
+  ]
+}
