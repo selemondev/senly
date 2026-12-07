@@ -186,8 +186,7 @@ function withIcons(nodes: PageTree.Node[]): PageTree.Node[] {
 		if (node.type === "page") {
 			return { ...node, icon: node.icon ?? iconFor(node.url) };
 		}
-		const icon =
-			node.icon ?? iconFor(node.index?.url ?? firstUrl(node.children));
+		const icon = node.icon ?? iconFor(node.index?.url);
 		return {
 			...node,
 			icon,
