@@ -1,3 +1,4 @@
+import { missingAudit, withAuditScope } from "@/core/audit/audit-coverage";
 import { runWithTransaction } from "@/core/context";
 import type { CoreEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import type { InternalAdapter } from "@/core/types/context";
@@ -21,24 +22,28 @@ export const atomicStateChange = async <TResult, TAfterEvent = void>(
 ) => {
 	return runWithTransaction(
 		adapter,
-		async () => {
-			const result = await change.execute();
+		() =>
+			withAuditScope(async (audited) => {
+				const result = await change.execute();
 
-			const eventInput = change.event(result);
-			if (!eventInput) return { result, event: null };
+				const eventInput = change.event(result);
+				if (!eventInput) return { result, event: null };
 
-			const event = await internalAdapter.createEvent({
-				...eventInput,
-				idempotency_key:
-					eventInput.idempotency_key ?? `ik_${crypto.randomUUID()}`,
-			});
+				const event = await internalAdapter.createEvent({
+					...eventInput,
+					idempotency_key:
+						eventInput.idempotency_key ?? `ik_${crypto.randomUUID()}`,
+				});
 
-			const afterEvent = change.afterEvent
-				? await change.afterEvent({ result, event })
-				: undefined;
+				const afterEvent = change.afterEvent
+					? await change.afterEvent({ result, event })
+					: undefined;
 
-			return { result, event, afterEvent };
-		},
+				const audit = missingAudit(event, audited);
+				if (audit) await internalAdapter.createAuditLog(audit);
+
+				return { result, event, afterEvent };
+			}),
 		{ requireTransaction: change.requireTransaction },
 	);
 };
