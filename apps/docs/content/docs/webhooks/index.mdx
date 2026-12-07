@@ -1,0 +1,66 @@
+---
+title: Overview
+description: Register webhook endpoints and verify Standard Webhooks signatures.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+<DocsHero
+	eyebrow="Webhooks"
+	headline="React to payments, renewals, and cancellations in real time"
+	summary="Senly sends signed HTTP POST deliveries whenever billing state changes. Verify each delivery with one helper, narrow event payloads with TypeScript, and rely on built-in retries and secret rotation."
+	pills={[
+		"Standard Webhooks",
+		"Per-endpoint secrets",
+		"72h retry schedule",
+		"Typed event union",
+	]}
+/>
+
+## What are webhooks?
+
+**Webhooks** are HTTP `POST` requests Senly sends to your server whenever an event occurs, such as an invoice being paid, a checkout completing, a subscription canceling, or a customer's entitlements changing.
+
+Payments settle asynchronously, so verified webhooks are the authoritative signal for fulfilling orders, provisioning accounts, and syncing external services.
+
+## Get started: register, verify, and handle events
+
+### Step 1: Register a webhook endpoint
+
+Call `billing.webhooks.create()` to register your receiver URL and choose which events to subscribe to. Senly generates a unique `whsec_...` signing secret and returns it once in the response; store it in your environment variables.
+
+```ts title="src/register-webhook.ts"
+const endpoint = await billing.webhooks.create({
+	url: "https://hooks.acme.co.ke/senly",
+	enabled_events: ["invoice.paid", "checkout_session.completed"],
+	api_version: "2026-08-27",
+	secret: "generate",
+});
+```
+
+### Step 2: Verify incoming deliveries in your route handler
+
+Every delivery carries the three [Standard Webhooks](https://www.standardwebhooks.com/) headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). Pass the incoming `Request` to `webhooks.verifyWebhookFromRequest()` from `@senly/core`:
+
+<include meta='twoslash title="src/webhooks.ts"'>
+	../../../snippets/verify-webhook.ts
+</include>
+
+### Understanding verification behavior
+
+- **Timestamp tolerance:** Deliveries older or newer than `300` seconds fail verification (override with `tolerance` in seconds).
+- **Return shape:** Passing returns `{ ok: true, event, body, id, timestamp, signature }`. Failing returns `{ ok: false, error }` where `error` is a `WebhookVerificationError` (**`MISSING_HEADERS`**, **`INVALID_TIMESTAMP`**, **`TIMESTAMP_TOO_OLD`**, **`TIMESTAMP_TOO_NEW`**, **`SIGNATURE_MISMATCH`**, or **`INVALID_SECRET`**).
+- **Raw string helper:** If your framework passes a raw body string and headers object separately, call `webhooks.verify(body, headers, secret, tolerance?)`, which throws the same error on failure.
+
+<Callout type="info">
+	Testing locally? Run `npx @senly/cli listen` to stream webhook events to your
+	terminal, or `npx @senly/cli trigger invoice.paid` to fire a real test
+	delivery. See [CLI](/docs/cli#listen).
+</Callout>
+
+## Next steps
+
+- [Handle events](/docs/webhooks/handle-events)
+- [Signing secrets](/docs/webhooks/signing-secrets)
+- [Retries and delivery](/docs/webhooks/delivery)
+- [Payload and headers](/docs/webhooks/reference)
