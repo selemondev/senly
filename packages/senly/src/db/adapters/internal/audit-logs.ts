@@ -5,6 +5,7 @@ import {
 	PAYER_IDENTIFIER_KEYS,
 	REDACTED,
 } from "@/core/api/utils/redaction-keys";
+import { noteAuditLog } from "@/core/audit/audit-coverage";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
 import { auditLogResponse } from "@/core/db/adapters/internal/responses/delivery";
 import type { InternalAdapter } from "@/core/types/context";
@@ -69,6 +70,7 @@ export const createAuditLogsMethods = (
 				api_version: log.api_version,
 				metadata: redactAuditPayerFields(log.metadata ?? {}),
 			});
+			noteAuditLog(log.object_id);
 			return auditLogResponse(result);
 		},
 

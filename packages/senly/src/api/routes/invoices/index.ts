@@ -2316,7 +2316,7 @@ export const recordVatBadDebtRelief = (rateLimiter: RateLimiters) =>
 										apiVersion: ctx.context.version,
 										requestId: ctx.context.requestId,
 										audit: {
-											actor_type: AuditActor.API,
+											actor_type: AuditActor.OPERATOR,
 											...getInvoiceAuditContext(ctx),
 										},
 									},

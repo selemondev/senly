@@ -2571,7 +2571,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 							if (reversal.created) {
 								await ctx.context.internalAdapter.createAuditLog({
 									action: AuditAction.CREATE,
-									actor_type: AuditActor.API,
+									actor_type: AuditActor.OPERATOR,
 									actor_id: actor,
 									object_type: "refund",
 									object_id: reversal.refund.id,
