@@ -28,7 +28,95 @@ await billing.prices.create({
 });
 ```
 
-Tax is always a whole number of minor units in the invoice currency. To replace the built-in rule, a [plugin](/docs/plugins) provides one synchronous `calculateLineTax` function (only one plugin may provide it; see [Invoices](/docs/invoices)).
+Tax is always a whole number of minor units in the invoice currency. To replace the built-in rule, a [plugin](/docs/plugins) provides one synchronous `calculateLineTax` function; see [Tax plugins](#tax-plugins).
+
+Senly holds no country tax rates. Each product carries its own `tax` rate, and rates for each country come from the merchant or a tax plugin. Rates change, differ by source, and belong to the merchant's tax registration, so core Senly never ships or updates them.
+
+## Tax plugins
+
+A plugin's `calculateLineTax` receives each line's `amount`, `taxRate`, `taxBehavior`, `productId`, `priceId`, `customerId`, and `currency`, and returns `{ amount, taxAmount }`. The plugin owns the rate; Senly owns putting the answer on the line and into the invoice total. Senly keeps an answer only when it adds up:
+
+| Rule          | Kept answer                                                                           |
+| ------------- | ------------------------------------------------------------------------------------- |
+| Whole numbers | `amount` and `taxAmount` are integers in minor units                                  |
+| Tax on top    | `amount` equals the line amount; the customer pays `amount + taxAmount`               |
+| Tax included  | `amount + taxAmount` equals the line amount; the customer pays the line amount        |
+| Sign          | `taxAmount` has the sign of the line amount (credit and proration lines are negative) |
+| Size          | `taxAmount` is at most the line amount                                                |
+
+Any other answer fails the request with `500` **`INVALID_LINE_TAX`** before the line is written. An answer that drops part of the line, such as `{ amount: 0, taxAmount: 0 }` for a `1000` line, never reaches an invoice.
+
+### One tax plugin per app
+
+Only one plugin may provide `calculateLineTax`; a second one stops `createSenly` at startup. Two plugins splitting the same tax-inclusive price would each take a different net amount out of it, so one plugin combines every tax:
+
+```ts title="src/plugins/kenya-tax.ts"
+import { defineSenlyPlugin } from "@senly/core";
+// ---cut---
+const RATES = [
+	{ name: "VAT", basisPoints: 1600 },
+	{ name: "Levy", basisPoints: 150 },
+];
+const TOTAL_BASIS_POINTS = RATES.reduce(
+	(sum, rate) => sum + rate.basisPoints,
+	0,
+);
+
+export const kenyaTax = defineSenlyPlugin({
+	id: "kenya-tax",
+	calculateLineTax: ({ amount, taxBehavior }) => {
+		if (taxBehavior === "inclusive") {
+			const net = Math.round((amount * 10_000) / (10_000 + TOTAL_BASIS_POINTS));
+			return { amount: net, taxAmount: amount - net };
+		}
+		return {
+			amount,
+			taxAmount: Math.round((amount * TOTAL_BASIS_POINTS) / 10_000),
+		};
+	},
+});
+```
+
+### Rates from a tax service
+
+`calculateLineTax` runs inside the database transaction that writes the line, so it answers at once and makes no network calls. A plugin that uses an online tax service copies the rates when the app starts, refreshes the copy on a timer, and answers from it. Invoices keep working while the service is down, with the last copied rates.
+
+```ts title="src/plugins/tax-service.ts"
+import { defineSenlyPlugin } from "@senly/core";
+// ---cut---
+const HOUR = 60 * 60 * 1000;
+const ratesByProduct = new Map<string, number>();
+
+const refreshRates = async () => {
+	const response = await fetch("https://tax.example.com/rates");
+	if (!response.ok) throw new Error(`Rate refresh failed: ${response.status}`);
+	const rates: { productId: string; basisPoints: number }[] =
+		await response.json();
+	for (const rate of rates) {
+		ratesByProduct.set(rate.productId, rate.basisPoints);
+	}
+};
+
+export const taxService = defineSenlyPlugin({
+	id: "tax-service",
+	async init(ctx) {
+		const refresh = () =>
+			refreshRates().catch((error: unknown) =>
+				ctx.logger.warn(`Tax rates not refreshed: ${String(error)}`),
+			);
+		await refresh();
+		setInterval(refresh, HOUR).unref();
+	},
+	calculateLineTax: ({ amount, taxRate, productId }) => {
+		const basisPoints =
+			ratesByProduct.get(productId) ?? Math.round(taxRate * 100);
+		return { amount, taxAmount: Math.round((amount * basisPoints) / 10_000) };
+	},
+});
+```
+
+- Each server and worker process keeps and refreshes its own copy.
+- Until the first refresh succeeds, the example falls back to the product's `tax` rate.
 
 ## VAT basis
 
@@ -96,6 +184,8 @@ const relief = await billing.invoices.vatBadDebtRelief(
 - **Later payments:** A payment arriving after relief books its VAT share again, up to the relieved amount.
 
 `400` **`VAT_RELIEF_NOT_AVAILABLE`** is returned when the invoice uses `cash` basis, is not **`UNCOLLECTIBLE`**, is already relieved, or has no unpaid VAT.
+
+Relief is available for the `accrual` basis only. On the `cash` basis, VAT is owed only when the customer pays, so an invoice that is never paid owes no VAT and has nothing to relieve.
 
 ## Reporting values
 
