@@ -63,6 +63,7 @@ export const recordStudioLaunch = async (
 			senlyVersion: CONNECTOR_VERSION,
 			cwd: record.cwd,
 			...telemetryOptions(record.telemetry),
+			notice: (notice) => console.warn(notice),
 		});
 		if (!client.enabled) return;
 		client.record("studio.launch", record.properties());
