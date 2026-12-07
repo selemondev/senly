@@ -62,7 +62,7 @@ create type "agent_order_status" as enum ('REQUIRES_APPROVAL', 'APPROVED', 'CHEC
 
 create type "audit_action" as enum ('CREATE', 'UPDATE', 'DELETE', 'CANCEL');
 
-create type "audit_actor" as enum ('PROVIDER', 'SYSTEM', 'API');
+create type "audit_actor" as enum ('PROVIDER', 'SYSTEM', 'API', 'CUSTOMER', 'OPERATOR');
 
 create type "subscription_schedule_status" as enum ('PENDING', 'COMPLETED', 'CANCELED', 'FAILED');
 

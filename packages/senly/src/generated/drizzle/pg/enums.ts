@@ -186,7 +186,13 @@ export const auditAction = pgEnum("audit_action", [
 	"CANCEL",
 ]);
 
-export const auditActor = pgEnum("audit_actor", ["PROVIDER", "SYSTEM", "API"]);
+export const auditActor = pgEnum("audit_actor", [
+	"PROVIDER",
+	"SYSTEM",
+	"API",
+	"CUSTOMER",
+	"OPERATOR",
+]);
 
 export const subscriptionScheduleStatus = pgEnum(
 	"subscription_schedule_status",

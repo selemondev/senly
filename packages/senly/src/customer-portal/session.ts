@@ -71,8 +71,8 @@ export const auditPortalAction = (
 	const headers = ctx.request?.headers;
 	return ctx.context.internalAdapter.createAuditLog({
 		action: log.action,
-		actor_type: AuditActor.API,
-		actor_id: portal.sessionId,
+		actor_type: AuditActor.CUSTOMER,
+		actor_id: portal.customerId,
 		object_type: log.object_type,
 		object_id: log.object_id,
 		changes: log.changes,
@@ -83,7 +83,7 @@ export const auditPortalAction = (
 		api_version: ctx.context.version,
 		metadata: {
 			request_id: ctx.context.requestId ?? null,
-			customer_id: portal.customerId,
+			customer_portal_session_id: portal.sessionId,
 			customer_portal_action: log.portal_action,
 		} satisfies Metadata,
 	});
