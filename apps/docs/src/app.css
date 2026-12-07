@@ -1070,6 +1070,7 @@ html:has(#nd-nav) {
 	:is(a[data-active], button[aria-expanded])[style*="calc(5 *"]:not(
 		.lg\:hidden *
 	) {
+	width: calc(100% - 0.625rem);
 	margin-inline-start: 0.625rem;
 	padding-inline-start: 1rem !important;
 	border-radius: 0 0.5rem 0.5rem 0;
@@ -1080,7 +1081,19 @@ html:has(#nd-nav) {
 	:is(a[data-active], button[aria-expanded])[style*="calc(8 *"]:not(
 		.lg\:hidden *
 	) {
+	width: calc(100% - 1.625rem);
 	margin-inline-start: 1.625rem;
+	padding-inline-start: 1rem !important;
+	border-radius: 0 0.5rem 0.5rem 0;
+	box-shadow: inset 1px 0 0 var(--senly-color-border);
+}
+
+:is(#nd-sidebar, #nd-sidebar-mobile)
+	:is(a[data-active], button[aria-expanded])[style*="calc(11 *"]:not(
+		.lg\:hidden *
+	) {
+	width: calc(100% - 2.625rem);
+	margin-inline-start: 2.625rem;
 	padding-inline-start: 1rem !important;
 	border-radius: 0 0.5rem 0.5rem 0;
 	box-shadow: inset 1px 0 0 var(--senly-color-border);
@@ -1111,9 +1124,11 @@ html:has(#nd-nav) {
 }
 
 :is(#nd-sidebar, #nd-sidebar-mobile)
-	a[data-active="true"]:is([style*="calc(5 *"], [style*="calc(8 *"]):not(
-		.lg\:hidden *
-	) {
+	a[data-active="true"]:is(
+		[style*="calc(5 *"],
+		[style*="calc(8 *"],
+		[style*="calc(11 *"]
+	):not(.lg\:hidden *) {
 	box-shadow: inset 2px 0 0 var(--color-brand);
 }
 
