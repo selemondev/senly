@@ -378,10 +378,12 @@ export const createSubscriptionItemsMethods = (
 		assignSubscriptionSeat: async ({
 			subscription_item_id,
 			external_seat_id,
+			customer_id,
 			metadata,
 		}: {
 			subscription_item_id: string;
 			external_seat_id: string;
+			customer_id?: string | null;
 			metadata?: Metadata;
 		}): Promise<SubscriptionSeatResponse> => {
 			const item = await update(
@@ -417,6 +419,7 @@ export const createSubscriptionItemsMethods = (
 			const result = await create("subscription_seats", {
 				subscription_item_id,
 				external_seat_id,
+				customer_id: customer_id ?? null,
 				status: SeatStatus.ASSIGNED,
 				metadata: metadata ?? {},
 				...createTimestampPair(),
