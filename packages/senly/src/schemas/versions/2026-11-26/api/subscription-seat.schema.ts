@@ -7,6 +7,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 const MetadataSchema = metadataSchema;
 const SubscriptionSeatIdSchema = publicIdSchema("seat");
 const SubscriptionItemIdSchema = publicIdSchema("si");
+const CustomerIdSchema = publicIdSchema("cus");
 const TimestampSchema = z.number().int();
 const ExternalSeatIdSchema = z.string().min(1).max(255);
 const SeatStatusSchema = z.enum(SeatStatus);
@@ -19,6 +20,9 @@ export const subscriptionSeatRetrieveSchema = z.object({
 export const subscriptionSeatAssignSchema = z.object({
 	external_seat_id: ExternalSeatIdSchema.describe(
 		"Your identifier for the seat holder (user id, email, etc.)",
+	),
+	customer_id: CustomerIdSchema.optional().describe(
+		"The customer who holds the seat. The customer gets their own grant of each active benefit of the item's product, except credits, until the seat is revoked or the subscription stops granting access.",
 	),
 	metadata: MetadataSchema.optional(),
 });
@@ -39,6 +43,7 @@ export const subscriptionSeatResponseSchema = z.object({
 	object: z.literal("subscription_seat"),
 	subscription_item_id: SubscriptionItemIdSchema,
 	external_seat_id: ExternalSeatIdSchema,
+	customer_id: CustomerIdSchema.nullable(),
 	status: SeatStatusSchema,
 	assigned_at: TimestampSchema,
 	revoked_at: TimestampSchema.nullable(),

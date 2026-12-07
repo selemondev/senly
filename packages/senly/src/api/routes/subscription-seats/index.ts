@@ -25,6 +25,7 @@ import {
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { syncSeatBenefits } from "@/core/benefits/grant-service";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
@@ -135,6 +136,28 @@ const ensureSubscriptionSeatable = (subscription: SubscriptionResponse) => {
 const isSeatAlreadyAssignedConflict = (cause: unknown): boolean =>
 	violatesConstraint(cause, "subscription_seats_assigned_idx");
 
+const isSeatCustomerAssignedConflict = (cause: unknown): boolean =>
+	violatesConstraint(cause, "subscription_seats_assigned_customer_idx");
+
+const syncSeatBenefitsAfter = async (
+	ctx: SubscriptionSeatRouteContext,
+	subscriptionId: string,
+) => {
+	try {
+		await syncSeatBenefits(ctx.context, subscriptionId);
+	} catch (error) {
+		ctx.context.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{
+				details: {
+					operation: "seat_benefit_sync_failed",
+					subscriptionId,
+				},
+			},
+		);
+	}
+};
+
 const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
 	properties: {
@@ -142,6 +165,7 @@ const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		object: { type: "string", enum: ["subscription_seat"] },
 		subscription_item_id: { type: "string" },
 		external_seat_id: { type: "string" },
+		customer_id: { type: "string", nullable: true },
 		status: { type: "string", enum: Object.values(SeatStatus) },
 		assigned_at: { type: "integer", description: "Unix timestamp" },
 		revoked_at: {
@@ -194,6 +218,9 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						"Assign a seat to a subscription item. The number of ASSIGNED seats " +
 						"may not exceed the subscription item's quantity. Re-assigning an " +
 						"external_seat_id that was previously revoked creates a new seat row. " +
+						"With customer_id, that customer gets their own grant of each active " +
+						"benefit of the item's product, except credits, until the seat is revoked " +
+						"or the subscription stops granting access. " +
 						"A retry with the same Idempotency-Key and body returns the first response; " +
 						"the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
@@ -218,17 +245,22 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						),
 						"404": errorResponseOpenApi(
 							404,
-							"Subscription item or subscription not found",
-							["SUBSCRIPTION_ITEM_NOT_FOUND", "SUBSCRIPTION_NOT_FOUND"],
+							"Subscription item, subscription, or customer not found",
+							[
+								"CUSTOMER_NOT_FOUND",
+								"SUBSCRIPTION_ITEM_NOT_FOUND",
+								"SUBSCRIPTION_NOT_FOUND",
+							],
 						),
 						"409": errorResponseOpenApi(
 							409,
-							"Seat limit reached, or the external_seat_id is already assigned",
+							"Seat limit reached, or the external_seat_id or customer already holds a seat on this item",
 							[
 								"IDEMPOTENCY_IN_PROGRESS",
 								"IDEMPOTENCY_OWNERSHIP_LOST",
 								"IDEMPOTENCY_RECORD_EXPIRED",
 								"SEAT_ALREADY_ASSIGNED",
+								"SEAT_CUSTOMER_ALREADY_ASSIGNED",
 								"SEAT_LIMIT_REACHED",
 							],
 						),
@@ -246,7 +278,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const route = "/subscription_items/:id/seats";
 			const { id } = ctx.params;
-			const { external_seat_id, metadata } = ctx.body;
+			const { external_seat_id, customer_id, metadata } = ctx.body;
 			let idempotency: RouteIdempotency<SubscriptionSeatResponse> | undefined;
 
 			try {
@@ -287,6 +319,17 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					);
 				}
 
+				if (
+					customer_id &&
+					!(await ctx.context.internalAdapter.findCustomerById(customer_id))
+				) {
+					throw new ApiError(
+						`No customer found with id: '${customer_id}'`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+
 				return await runWithClock(
 					await resolveRowClock(
 						ctx.context.internalAdapter,
@@ -317,6 +360,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 										ctx.context.internalAdapter.assignSubscriptionSeat({
 											subscription_item_id: id,
 											external_seat_id,
+											customer_id,
 											metadata,
 										}),
 									event: (seat) => ({
@@ -384,6 +428,10 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 							},
 						});
 
+						if (result.customer_id) {
+							await syncSeatBenefitsAfter(ctx, subscription.id);
+						}
+
 						return ctx.json(result, { status: 201 });
 					},
 				);
@@ -394,7 +442,13 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 							"SEAT_ALREADY_ASSIGNED",
 							409,
 						)
-					: error;
+					: isSeatCustomerAssignedConflict(error)
+						? new ApiError(
+								`Customer '${customer_id}' already holds a seat on this subscription item`,
+								"SEAT_CUSTOMER_ALREADY_ASSIGNED",
+								409,
+							)
+						: error;
 				const refusal = idempotency ? await idempotency.fail(failure) : failure;
 				emitSubscriptionSeatFailure(ctx, {
 					type: "subscription_seat.assign_failed",
@@ -552,6 +606,10 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						if (subscription && result.customer_id) {
+							await syncSeatBenefitsAfter(ctx, subscription.id);
+						}
 
 						return ctx.json(result, { status: 200 });
 					},

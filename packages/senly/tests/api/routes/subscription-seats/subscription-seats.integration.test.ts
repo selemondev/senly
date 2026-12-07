@@ -1,5 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import {
+	BenefitType,
 	CollectionMethod,
 	Currency,
 	Price,
@@ -14,6 +15,10 @@ import {
 	assignSubscriptionSeat,
 	revokeSubscriptionSeat,
 } from "@/core/api/routes/subscription-seats/index";
+import {
+	grantBenefitsForPurchase,
+	revokeBenefitsForScope,
+} from "@/core/benefits/grant-service";
 import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -104,12 +109,24 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 		return response.json();
 	};
 
-	const assign = (itemId: string, externalSeatId: string) =>
+	const assign = (
+		itemId: string,
+		externalSeatId: string,
+		customerId?: string,
+	) =>
 		settle(() =>
 			invoke(assignSubscriptionSeat(rateLimiters), {
 				method: "POST",
 				params: { id: itemId },
-				body: { external_seat_id: externalSeatId },
+				body: { external_seat_id: externalSeatId, customer_id: customerId },
+			}),
+		);
+
+	const revoke = (itemId: string, seatId: string) =>
+		settle(() =>
+			invoke(revokeSubscriptionSeat(rateLimiters), {
+				method: "DELETE",
+				params: { id: itemId, seatId },
 			}),
 		);
 
@@ -123,7 +140,26 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 		);
 
 	let seq = 0;
-	const seedItem = async (quantity: number) => {
+	const seedCustomer = async () => {
+		seq += 1;
+		return kit.internalAdapter.createCustomer({
+			email: `subscription-seats-${Date.now()}-${seq}@example.com`,
+			first_name: "Wanjiru",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+		});
+	};
+
+	const seedBenefit = async () => {
+		seq += 1;
+		return kit.internalAdapter.createBenefit({
+			type: BenefitType.FEATURE_FLAG,
+			name: `Seat flag ${seq}`,
+			slug: `seat-flag-${Date.now()}-${seq}`,
+			properties: { flag: `seat-flag-${seq}` },
+		});
+	};
+
+	const seedItem = async (quantity: number, benefitIds: string[] = []) => {
 		seq += 1;
 		const product = await kit.internalAdapter.createProduct(
 			productCreateRequestSchema.parse({
@@ -131,6 +167,9 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 				type: Product.SERVICE,
 			}),
 		);
+		for (const benefitId of benefitIds) {
+			await kit.internalAdapter.attachProductBenefit(product.id, benefitId);
+		}
 		const price = await kit.internalAdapter.createPrice(
 			priceCreateSchema.parse({
 				product_id: product.id,
@@ -141,11 +180,7 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 				billing_interval_count: 1,
 			}),
 		);
-		const customer = await kit.internalAdapter.createCustomer({
-			email: `subscription-seats-${Date.now()}-${seq}@example.com`,
-			first_name: "Wanjiru",
-			phone_number: `+2547${String(seq).padStart(8, "0")}`,
-		});
+		const customer = await seedCustomer();
 		const subscription = await kit.internalAdapter.createSubscription({
 			customer_id: customer.id,
 			items: [{ price_id: price.id, quantity }],
@@ -164,6 +199,28 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 		if (!item) throw new Error(`subscription ${subscription.id} has no items`);
 		return item;
 	};
+
+	const setStatus = (subscriptionId: string, status: string) =>
+		kit.pool.query(`update subscriptions set status = $2 where id = $1`, [
+			stripPrefix(subscriptionId),
+			status,
+		]);
+
+	const seatGrants = async (customerId: string) =>
+		(
+			await kit.pool.query<{
+				benefit_id: string;
+				subscription_seat_id: string | null;
+				status: string;
+			}>(
+				`select benefit_id, subscription_seat_id, status from benefit_grants where customer_id = $1 order by benefit_id`,
+				[stripPrefix(customerId)],
+			)
+		).rows.map((row) => ({
+			benefit: row.benefit_id,
+			seat: row.subscription_seat_id,
+			status: row.status,
+		}));
 
 	const storedState = async (itemId: string) => {
 		const item = await kit.internalAdapter.findSubscriptionItemById(itemId);
@@ -295,4 +352,89 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 			expect(state.assigned).toBeLessThanOrEqual(state.quantity ?? 0);
 		}
 	}, 30_000);
+
+	test("a seat holder gets and loses their own grant of the item's benefits", async () => {
+		const benefit = await seedBenefit();
+		const item = await seedItem(2, [benefit.id]);
+		const member = await seedCustomer();
+
+		const assigned = await assign(item.id, "member", member.id);
+		if (!assigned.ok) throw new Error(`assign failed: ${assigned.code}`);
+		const seatId = stripPrefix(String(assigned.body.id));
+
+		expect(assigned.body.customer_id).toBe(member.id);
+		expect(await seatGrants(member.id)).toEqual([
+			{ benefit: stripPrefix(benefit.id), seat: seatId, status: "GRANTED" },
+		]);
+
+		expect((await revoke(item.id, String(assigned.body.id))).ok).toBe(true);
+
+		expect(await seatGrants(member.id)).toEqual([
+			{ benefit: stripPrefix(benefit.id), seat: seatId, status: "REVOKED" },
+		]);
+	});
+
+	test("a customer holds at most one seat on an item", async () => {
+		const item = await seedItem(3);
+		const member = await seedCustomer();
+		expect((await assign(item.id, "first", member.id)).ok).toBe(true);
+
+		const outcome = await assign(item.id, "second", member.id);
+
+		expect(outcome).toEqual({
+			ok: false,
+			code: "SEAT_CUSTOMER_ALREADY_ASSIGNED",
+			status: 409,
+		});
+		expect(await storedState(item.id)).toEqual({ quantity: 3, assigned: 1 });
+	});
+
+	test("a seat for an unknown customer is refused", async () => {
+		const item = await seedItem(1);
+
+		const outcome = await assign(
+			item.id,
+			"ghost",
+			"cus_0190f4d6-1c2b-7d4e-8f5a-6b7c8d9e0f1a",
+		);
+
+		expect(outcome).toEqual({
+			ok: false,
+			code: "CUSTOMER_NOT_FOUND",
+			status: 404,
+		});
+		expect(await storedState(item.id)).toEqual({ quantity: 1, assigned: 0 });
+	});
+
+	test("seat grants end with the subscription's access and return with it", async () => {
+		const benefit = await seedBenefit();
+		const item = await seedItem(1, [benefit.id]);
+		const member = await seedCustomer();
+		const assigned = await assign(item.id, "member", member.id);
+		if (!assigned.ok) throw new Error(`assign failed: ${assigned.code}`);
+		const seatId = stripPrefix(String(assigned.body.id));
+		const subscription = await kit.internalAdapter.findSubscriptionById(
+			item.subscription_id,
+		);
+		if (!subscription) throw new Error("subscription missing");
+
+		await setStatus(subscription.id, SubscriptionStatus.CANCELED);
+		await revokeBenefitsForScope(context, {
+			customerId: subscription.customer_id,
+			subscriptionId: subscription.id,
+		});
+		expect(await seatGrants(member.id)).toEqual([
+			{ benefit: stripPrefix(benefit.id), seat: seatId, status: "REVOKED" },
+		]);
+
+		await setStatus(subscription.id, SubscriptionStatus.ACTIVE);
+		await grantBenefitsForPurchase(context, {
+			customerId: subscription.customer_id,
+			subscriptionId: subscription.id,
+			productIds: [],
+		});
+		expect(await seatGrants(member.id)).toEqual([
+			{ benefit: stripPrefix(benefit.id), seat: seatId, status: "GRANTED" },
+		]);
+	});
 });

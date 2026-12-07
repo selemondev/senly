@@ -15,6 +15,7 @@ const BenefitGrantIdSchema = publicIdSchema("bgr");
 const CustomerIdSchema = publicIdSchema("cus");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const PaymentIntentIdSchema = publicIdSchema("pi");
+const SubscriptionSeatIdSchema = publicIdSchema("seat");
 const ProductIdSchema = publicIdSchema("prod");
 const TimestampSchema = z.number().int();
 
@@ -294,6 +295,7 @@ export const benefitGrantResponseSchema = z.object({
 	customer_id: CustomerIdSchema,
 	subscription_id: SubscriptionIdSchema.nullable(),
 	payment_intent_id: PaymentIntentIdSchema.nullable(),
+	subscription_seat_id: SubscriptionSeatIdSchema.nullable(),
 	status: BenefitGrantStatusSchema,
 	granted_at: TimestampSchema.nullable(),
 	revoked_at: TimestampSchema.nullable(),
