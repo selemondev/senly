@@ -169,7 +169,7 @@ const vatInclusive = defineSenlyPlugin({
 });
 ```
 
-- `calculateLineTax` must be synchronous with no I/O. Credit and proration lines pass negative `amount`, and returned integers must match its sign (**`INVALID_LINE_TAX`** otherwise).
+- `calculateLineTax` must be synchronous with no I/O. Credit and proration lines pass negative `amount`. Senly keeps only answers that add up, with tax on top or tax included; any other answer fails with **`INVALID_LINE_TAX`** (see [Tax plugins](/docs/billing/tax#tax-plugins)).
 - With a tax plugin enabled, changing only `price_id` on a usage, tiered, or volume invoice item requires `quantity` and `unit_amount` (`409` **`INVOICE_ITEM_AMOUNT_REQUIRED`**).
 
 ## Pay-with-reference instructions

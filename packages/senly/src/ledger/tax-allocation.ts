@@ -81,7 +81,7 @@ export const inclusiveLineTax = (gross: number, taxRate: number): LineTax => {
 	const net =
 		(2n * magnitude * BigInt(BASIS_POINTS_DENOMINATOR) + divisor / 2n) /
 		divisor;
-	const amount = Number(gross < 0 ? -net : net);
+	const amount = Number(net * BigInt(Math.sign(gross)));
 	return { amount, taxAmount: gross - amount };
 };
 
@@ -105,17 +105,17 @@ export const calculateLineTax = (
 				};
 	}
 	const result = calculator(input);
-	const sign = input.amount < 0 ? -1 : 1;
+	const sign = Math.sign(input.amount);
 	if (
 		!Number.isSafeInteger(result?.amount) ||
-		!Number.isSafeInteger(result?.taxAmount) ||
-		result.amount * sign < 0 ||
-		result.taxAmount * sign < 0 ||
-		Math.abs(result.amount) > Math.abs(input.amount) ||
-		Math.abs(result.taxAmount) > Math.abs(input.amount)
+		!Number.isSafeInteger(result.taxAmount) ||
+		Math.sign(result.taxAmount) * sign < 0 ||
+		Math.abs(result.taxAmount) > Math.abs(input.amount) ||
+		(result.amount !== input.amount &&
+			result.amount + result.taxAmount !== input.amount)
 	) {
 		throw new ApiError(
-			`calculateLineTax returned an invalid result for product ${input.productId}: amount and taxAmount must be integers with the sign of the line amount, each at most the line amount`,
+			`calculateLineTax returned an invalid result for product ${input.productId}: amount and taxAmount must be integers with the sign of the line amount, taxAmount at most the line amount, and either amount must equal the line amount (tax on top) or amount plus taxAmount must equal it (tax included)`,
 			"INVALID_LINE_TAX",
 			500,
 		);
