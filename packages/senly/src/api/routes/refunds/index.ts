@@ -863,7 +863,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								}) => {
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.CREATE,
-										actor_type: AuditActor.API,
+										actor_type: recorded ? AuditActor.OPERATOR : AuditActor.API,
 										actor_id: recorded?.actor,
 										object_type: "refund",
 										object_id: refund.id,

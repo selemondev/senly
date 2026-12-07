@@ -404,6 +404,8 @@ export enum AuditActor {
 	PROVIDER = "PROVIDER",
 	SYSTEM = "SYSTEM",
 	API = "API",
+	CUSTOMER = "CUSTOMER",
+	OPERATOR = "OPERATOR",
 }
 
 export enum RefundReason {

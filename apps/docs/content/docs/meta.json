@@ -119,6 +119,7 @@
     "env-checks",
     "encrypted-env",
     "operate/data-retention",
+    "operate/audit-logs",
     "logging-and-errors",
     "telemetry",
     "---#CLI---",
