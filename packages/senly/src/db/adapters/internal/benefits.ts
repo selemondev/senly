@@ -38,15 +38,18 @@ type BenefitsMethodKeys =
 	| "listProductBenefits"
 	| "findBenefitsForProducts"
 	| "findCarriedBenefitIds"
+	| "findSeatBenefits"
 	| "shareLockLiveBenefit"
 	| "findBenefitGrantById"
 	| "listBenefitGrants"
 	| "findBenefitGrantByScope"
+	| "findSeatBenefitGrant"
 	| "findBenefitGrantsByPaymentIntent"
 	| "createBenefitGrant"
 	| "updateBenefitGrantStatusIfCurrent"
 	| "findBenefitGrantsDueForExpiry"
 	| "findGrantedBenefitGrantsForScope"
+	| "findGrantedSeatBenefitGrants"
 	| "findGrantedBenefitGrantsByCustomer"
 	| "createBenefitFulfillment"
 	| "findBenefitFulfillmentByGrantAndProvider"
@@ -371,6 +374,84 @@ export const createBenefitsMethods = (
 			return benefits.map((benefit) => addPrefix("benefits", benefit.id));
 		},
 
+		findSeatBenefits: async (subscriptionId, seatId) => {
+			const items = await findAll("subscription_items", [
+				{ field: "subscription_id", value: subscriptionId },
+				{ field: "ended_at", value: null },
+			]);
+			if (items.length === 0) return [];
+			const seats = (
+				await findAll(
+					"subscription_seats",
+					[
+						{
+							field: "subscription_item_id",
+							value: items.map((item) => item.id),
+							operator: "in",
+						},
+						{ field: "status", value: "ASSIGNED" },
+						...(seatId ? [{ field: "id", value: seatId }] : []),
+					],
+					seatId ? { lock: "update" } : undefined,
+				)
+			).filter((seat) => seat.customer_id !== null);
+			if (seats.length === 0) return [];
+			const priceByItem = new Map(
+				items.map((item) => [item.id, item.price_id]),
+			);
+			const prices = await findAll("prices", [
+				{
+					field: "id",
+					value: [
+						...new Set(
+							seats.map((seat) => priceByItem.get(seat.subscription_item_id)!),
+						),
+					],
+					operator: "in",
+				},
+			]);
+			const productByPrice = new Map(
+				prices.map((price) => [price.id, price.product_id]),
+			);
+			const links = await findAll("product_benefits", [
+				{
+					field: "product_id",
+					value: [...new Set(prices.map((price) => price.product_id))],
+					operator: "in",
+				},
+			]);
+			const benefits =
+				links.length === 0
+					? []
+					: await findAll("benefits", [
+							{
+								field: "id",
+								value: [...new Set(links.map((link) => link.benefit_id))],
+								operator: "in",
+							},
+							{ field: "deleted", value: false },
+						]);
+			const benefitById = new Map(
+				benefits.map((benefit) => [benefit.id, benefitResponse(benefit)]),
+			);
+			return seats.map((seat) => {
+				const productId = productByPrice.get(
+					priceByItem.get(seat.subscription_item_id)!,
+				);
+				return {
+					seat_id: addPrefix("subscription_seats", seat.id),
+					customer_id: addPrefix("customers", seat.customer_id!),
+					benefits: links.flatMap((link) => {
+						const benefit =
+							link.product_id === productId
+								? benefitById.get(link.benefit_id)
+								: undefined;
+						return benefit ? [benefit] : [];
+					}),
+				};
+			});
+		},
+
 		shareLockLiveBenefit: async (benefitId) => {
 			const rows = await findMany(
 				"benefits",
@@ -431,6 +512,7 @@ export const createBenefitsMethods = (
 			];
 			if (subscriptionId) {
 				filters.push({ field: "subscription_id", value: subscriptionId });
+				filters.push({ field: "subscription_seat_id", value: null });
 			} else {
 				filters.push({ field: "subscription_id", value: null });
 				if (paymentIntentId !== undefined) {
@@ -438,6 +520,14 @@ export const createBenefitsMethods = (
 				}
 			}
 			const result = await findOne("benefit_grants", filters);
+			return result ? benefitGrantResponse(result) : null;
+		},
+
+		findSeatBenefitGrant: async (benefitId, seatId) => {
+			const result = await findOne("benefit_grants", [
+				{ field: "benefit_id", value: benefitId },
+				{ field: "subscription_seat_id", value: seatId },
+			]);
 			return result ? benefitGrantResponse(result) : null;
 		},
 
@@ -455,6 +545,7 @@ export const createBenefitsMethods = (
 				customer_id: grant.customer_id,
 				subscription_id: grant.subscription_id ?? null,
 				payment_intent_id: grant.payment_intent_id ?? null,
+				subscription_seat_id: grant.subscription_seat_id ?? null,
 				status: "PENDING",
 				properties: grant.properties ?? {},
 				metadata: grant.metadata ?? null,
@@ -495,10 +586,21 @@ export const createBenefitsMethods = (
 			const results = await findMany("benefit_grants", [
 				{ field: "customer_id", value: customerId },
 				{ field: "subscription_id", value: subscriptionId },
+				{ field: "subscription_seat_id", value: null },
 				{ field: "status", value: "GRANTED" },
 			]);
 			return results.map(benefitGrantResponse);
 		},
+
+		findGrantedSeatBenefitGrants: async (subscriptionId) =>
+			(
+				await findAll("benefit_grants", [
+					{ field: "subscription_id", value: subscriptionId },
+					{ field: "status", value: "GRANTED" },
+				])
+			)
+				.filter((grant) => grant.subscription_seat_id !== null)
+				.map(benefitGrantResponse),
 
 		findGrantedBenefitGrantsByCustomer: async (customerId) => {
 			const results = await findAll("benefit_grants", [

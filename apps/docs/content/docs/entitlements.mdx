@@ -118,6 +118,30 @@ For seat-based subscriptions where you track which specific users occupy paid se
 - `billing.subscriptionItems.seats.assign()` binds an `external_seat_id` (your app's user ID) to a subscription item using an `idempotencyKey`.
 - `billing.subscriptionItems.seats.revoke()` frees a seat before lowering the item's `quantity`.
 
+## Seat holder benefits
+
+A seat assigned with `customer_id` grants that customer each active benefit of the item's product.
+
+```ts title="src/seat-holder.ts"
+import { billing } from "./billing";
+
+export async function addMemberWithAccess(
+	itemId: string,
+	userId: string,
+	memberCustomerId: string,
+) {
+	await billing.subscriptionItems.seats.assign(
+		{ id: itemId, external_seat_id: userId, customer_id: memberCustomerId },
+		{ idempotencyKey: `seat-${itemId}-${userId}` },
+	);
+	return billing.customers.state({ id: memberCustomerId });
+}
+```
+
+- Each seat grant names its seat in `subscription_seat_id`. `CREDITS` benefits stay with the subscription's customer.
+- Revoking the seat revokes the seat holder's grants. The grants also end while the subscription is not `ACTIVE`, `TRIALING` or `PAST_DUE`, and return when it is.
+- A customer holds at most one seat per subscription item; a second assign returns `409 SEAT_CUSTOMER_ALREADY_ASSIGNED`. Assigned seats never exceed the item's `quantity`.
+
 ## Override a limit for one subscription
 
 An override sets the limit for one key on one subscription, replacing all `LIMIT` benefits that subscription grants for that key (even when the override is lower). Deleting the override restores the product's default limits.

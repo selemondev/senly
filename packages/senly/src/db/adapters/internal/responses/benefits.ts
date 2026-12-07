@@ -46,6 +46,9 @@ export const benefitGrantResponse = (
 	payment_intent_id: result.payment_intent_id
 		? addPrefix("payment_intents", result.payment_intent_id)
 		: null,
+	subscription_seat_id: result.subscription_seat_id
+		? addPrefix("subscription_seats", result.subscription_seat_id)
+		: null,
 	status: result.status,
 	granted_at: toUnix(result.granted_at),
 	revoked_at: toUnix(result.revoked_at),

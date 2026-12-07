@@ -33,6 +33,7 @@ export const benefitGrantSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		subscriptionId: uuid("subscription_id"),
 		paymentIntentId: uuid("payment_intent_id"),
+		subscriptionSeatId: uuid("subscription_seat_id"),
 		status: benefitGrantStatus("status").notNull().default("PENDING"),
 		grantedAt: timestamp("granted_at", {
 			precision: 6,
@@ -96,9 +97,17 @@ export const benefitGrantSchema: any = pgTable(
 		index("benefit_grants_subscription_idx").on(table.subscriptionId),
 		index("benefit_grants_payment_intent_idx").on(table.paymentIntentId),
 		index("benefit_grants_expires_idx").on(table.expiresAt),
+		index("benefit_grants_subscription_seat_idx").on(table.subscriptionSeatId),
 		uniqueIndex("benefit_grants_subscription_scoped_idx")
 			.on(table.benefitId, table.customerId, table.subscriptionId)
-			.where(sql.raw('"subscription_id" IS NOT NULL')),
+			.where(
+				sql.raw(
+					'("subscription_id" IS NOT NULL) AND ("subscription_seat_id" IS NULL)',
+				),
+			),
+		uniqueIndex("benefit_grants_seat_scoped_idx")
+			.on(table.benefitId, table.subscriptionSeatId)
+			.where(sql.raw('"subscription_seat_id" IS NOT NULL')),
 		uniqueIndex("benefit_grants_payment_scoped_idx")
 			.on(table.benefitId, table.customerId, table.paymentIntentId)
 			.where(sql.raw('"subscription_id" IS NULL')),
