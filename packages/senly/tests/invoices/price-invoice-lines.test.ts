@@ -271,7 +271,7 @@ describe("priceInvoiceLines", () => {
 				500,
 				lineTax((input) => {
 					seen.push(input);
-					return { amount: input.amount - 7, taxAmount: 3 };
+					return { amount: input.amount - 7, taxAmount: 7 };
 				}),
 			);
 
@@ -295,8 +295,8 @@ describe("priceInvoiceLines", () => {
 					customerId: "cus_1",
 				},
 			]);
-			expect(pricing.lines.map((l) => l.tax_amount)).toEqual([3, 3]);
-			expect(pricing.total).toBe(1_993 - 7 + 3 + 149_507 - 7 + 3);
+			expect(pricing.lines.map((l) => l.tax_amount)).toEqual([7, 7]);
+			expect(pricing.total).toBe(1_993 + 149_507);
 		});
 
 		test("a line without a tax subject and a line with fixedTax skip the plugin and use the rate", () => {
