@@ -1654,6 +1654,7 @@ create table "benefit_grants" (
   "customer_id" uuid not null,
   "subscription_id" uuid,
   "payment_intent_id" uuid,
+  "subscription_seat_id" uuid,
   "status" "benefit_grant_status" not null default 'PENDING',
   "granted_at" timestamp(6) with time zone,
   "revoked_at" timestamp(6) with time zone,
@@ -1682,7 +1683,11 @@ create index "benefit_grants_payment_intent_idx" on "benefit_grants" ("payment_i
 
 create index "benefit_grants_expires_idx" on "benefit_grants" ("expires_at");
 
-create unique index "benefit_grants_subscription_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "subscription_id") where "subscription_id" is not null;
+create index "benefit_grants_subscription_seat_idx" on "benefit_grants" ("subscription_seat_id");
+
+create unique index "benefit_grants_subscription_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "subscription_id") where ("subscription_id" is not null) AND ("subscription_seat_id" is null);
+
+create unique index "benefit_grants_seat_scoped_idx" on "benefit_grants" ("benefit_id", "subscription_seat_id") where "subscription_seat_id" is not null;
 
 create unique index "benefit_grants_payment_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "payment_intent_id") where "subscription_id" is null;
 
@@ -1862,6 +1867,7 @@ create table "subscription_seats" (
   "id" uuid not null primary key,
   "subscription_item_id" uuid not null,
   "external_seat_id" varchar(255) collate pg_catalog.ucs_basic not null,
+  "customer_id" uuid,
   "status" "seat_status" not null default 'ASSIGNED',
   "assigned_at" timestamp(6) with time zone not null default statement_timestamp(),
   "revoked_at" timestamp(6) with time zone,
@@ -1877,7 +1883,11 @@ create table "subscription_seats" (
 
 create index "subscription_seats_item_status_idx" on "subscription_seats" ("subscription_item_id", "status");
 
+create index "subscription_seats_customer_idx" on "subscription_seats" ("customer_id");
+
 create unique index "subscription_seats_assigned_idx" on "subscription_seats" ("subscription_item_id", "external_seat_id") where "status" = 'ASSIGNED';
+
+create unique index "subscription_seats_assigned_customer_idx" on "subscription_seats" ("subscription_item_id", "customer_id") where ("status" = 'ASSIGNED') AND ("customer_id" is not null);
 
 create table "benefit_fulfillments" (
   "id" uuid not null primary key,
@@ -2788,6 +2798,8 @@ alter table "customer_meter_credit_remainders" add constraint "customer_meter_cr
 alter table "customer_meter_credit_remainders" add constraint "customer_meter_credit_remainders_test_clock_fk" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "subscription_seats" add constraint "subscription_seats_subscription_item_id_fk" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete cascade;
+
+alter table "subscription_seats" add constraint "subscription_seats_customer_id_customers_id_fk_1" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "benefit_fulfillments" add constraint "benefit_fulfillments_benefit_grant_id_benefit_grants_id_fk_0" foreign key ("benefit_grant_id") references "benefit_grants" ("id") on delete restrict;
 

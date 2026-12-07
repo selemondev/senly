@@ -37,6 +37,11 @@ import {
 	BENEFIT_PORTAL_EMAIL_LINK_TTL_SECONDS,
 	issueBenefitPortalLink,
 } from "./portal-session";
+import {
+	planSeatBenefits,
+	type SeatBenefitGrant,
+	type SeatBenefitSeat,
+} from "./seat-benefits";
 import { emitCustomerStateChanged } from "./state-changed";
 
 type GrantContext = PaymentContext & { requestId?: string };
@@ -47,6 +52,7 @@ type GrantPurchaseInput = {
 	benefitIds?: string[];
 	subscriptionId?: string | null;
 	paymentIntentId?: string | null;
+	subscriptionSeatId?: string | null;
 	manual?: { expiresAt: Date | null };
 };
 
@@ -231,12 +237,17 @@ const findOrCreatePendingGrant = async (
 	input: GrantPurchaseInput,
 ): Promise<BenefitGrantResponse | null> => {
 	const subscriptionId = input.subscriptionId ?? null;
-	const existing = await ctx.internalAdapter.findBenefitGrantByScope(
-		benefit.id,
-		input.customerId,
-		subscriptionId,
-		input.paymentIntentId ?? null,
-	);
+	const seatId = input.subscriptionSeatId ?? null;
+	const findExisting = () =>
+		seatId
+			? ctx.internalAdapter.findSeatBenefitGrant(benefit.id, seatId)
+			: ctx.internalAdapter.findBenefitGrantByScope(
+					benefit.id,
+					input.customerId,
+					subscriptionId,
+					input.paymentIntentId ?? null,
+				);
+	const existing = await findExisting();
 
 	if (existing) {
 		if (existing.status === BenefitGrantStatus.GRANTED) return null;
@@ -249,16 +260,12 @@ const findOrCreatePendingGrant = async (
 			customer_id: input.customerId,
 			subscription_id: subscriptionId,
 			payment_intent_id: input.paymentIntentId ?? null,
+			subscription_seat_id: seatId,
 			properties: (benefit.properties ?? {}) as Record<string, unknown>,
 		});
 	} catch (error) {
 		if (isUniqueViolation(error)) {
-			const raced = await ctx.internalAdapter.findBenefitGrantByScope(
-				benefit.id,
-				input.customerId,
-				subscriptionId,
-				input.paymentIntentId ?? null,
-			);
+			const raced = await findExisting();
 			if (raced) {
 				return raced.status === BenefitGrantStatus.GRANTED
 					? null
@@ -330,6 +337,14 @@ export const grantBenefitsForPurchase = async (
 	ctx: GrantContext,
 	input: GrantPurchaseInput,
 ): Promise<void> => {
+	await grantBenefits(ctx, input);
+	if (input.subscriptionId) await syncSeatBenefits(ctx, input.subscriptionId);
+};
+
+const grantBenefits = async (
+	ctx: GrantContext,
+	input: GrantPurchaseInput,
+): Promise<void> => {
 	const benefits = input.benefitIds
 		? (
 				await Promise.all(
@@ -367,11 +382,7 @@ export const grantBenefitsForPurchase = async (
 						}
 						if (
 							input.subscriptionId &&
-							!(
-								await ctx.internalAdapter.findCarriedBenefitIds(
-									input.subscriptionId,
-								)
-							).includes(benefit.id)
+							!(await stillCarried(ctx, input.subscriptionId, pending, benefit))
 						) {
 							await revokePendingGrant(ctx, pending);
 							return null;
@@ -577,6 +588,9 @@ export const revokeBenefitsForScope = async (
 		input.customerId,
 		input.subscriptionId,
 	);
+	if (input.meterCredits !== "only") {
+		await syncSeatBenefits(ctx, input.subscriptionId);
+	}
 	if (!input.meterCredits) {
 		await revokeGrants(ctx, grants);
 		return;
@@ -588,6 +602,107 @@ export const revokeBenefitsForScope = async (
 		if (meterCredit === (input.meterCredits === "only")) selected.push(grant);
 	}
 	await revokeGrants(ctx, selected);
+};
+
+const toSeatBenefitSeat = (seat: {
+	seat_id: string;
+	customer_id: string;
+	benefits: BenefitResponse[];
+}): SeatBenefitSeat => ({
+	seatId: seat.seat_id,
+	customerId: seat.customer_id,
+	benefits: seat.benefits,
+});
+
+const toSeatBenefitGrant = (grant: BenefitGrantResponse): SeatBenefitGrant => ({
+	id: grant.id,
+	seatId: grant.subscription_seat_id ?? "",
+	customerId: grant.customer_id,
+	benefitId: grant.benefit_id,
+});
+
+const stillCarried = async (
+	ctx: GrantContext,
+	subscriptionId: string,
+	grant: BenefitGrantResponse,
+	benefit: BenefitResponse,
+): Promise<boolean> => {
+	if (!grant.subscription_seat_id) {
+		return (
+			await ctx.internalAdapter.findCarriedBenefitIds(subscriptionId)
+		).includes(benefit.id);
+	}
+	const seats = await ctx.internalAdapter.findSeatBenefits(
+		subscriptionId,
+		grant.subscription_seat_id,
+	);
+	return planSeatBenefits({
+		entitled: true,
+		seats: seats.map(toSeatBenefitSeat),
+		granted: [],
+	}).grant.some(
+		(seat) =>
+			stripPrefix(seat.customerId) === stripPrefix(grant.customer_id) &&
+			seat.benefitIds.some((id) => stripPrefix(id) === stripPrefix(benefit.id)),
+	);
+};
+
+const seatGrantStillRevocable =
+	(ctx: GrantContext, subscriptionId: string) =>
+	async (grant: BenefitGrantResponse): Promise<boolean> => {
+		const status = await ctx.internalAdapter.lockSubscription(subscriptionId);
+		const seats = grant.subscription_seat_id
+			? await ctx.internalAdapter.findSeatBenefits(
+					subscriptionId,
+					grant.subscription_seat_id,
+				)
+			: [];
+		return (
+			planSeatBenefits({
+				entitled: status !== null && ENTITLED_SUBSCRIPTION_STATUSES.has(status),
+				seats: seats.map(toSeatBenefitSeat),
+				granted: [toSeatBenefitGrant(grant)],
+			}).revoke.length > 0
+		);
+	};
+
+export const syncSeatBenefits = async (
+	ctx: GrantContext,
+	subscriptionId: string,
+): Promise<void> => {
+	const { entitled, seats, granted } = await runWithTransaction(
+		ctx.adapter,
+		async () => {
+			const status = await ctx.internalAdapter.lockSubscription(subscriptionId);
+			return {
+				entitled: status !== null && ENTITLED_SUBSCRIPTION_STATUSES.has(status),
+				seats: await ctx.internalAdapter.findSeatBenefits(subscriptionId),
+				granted:
+					await ctx.internalAdapter.findGrantedSeatBenefitGrants(
+						subscriptionId,
+					),
+			};
+		},
+	);
+	const plan = planSeatBenefits({
+		entitled,
+		seats: seats.map(toSeatBenefitSeat),
+		granted: granted.map(toSeatBenefitGrant),
+	});
+	for (const seat of plan.grant) {
+		await grantBenefits(ctx, {
+			customerId: seat.customerId,
+			subscriptionId,
+			subscriptionSeatId: seat.seatId,
+			benefitIds: seat.benefitIds,
+		});
+	}
+	const revoking = new Set(plan.revoke);
+	await revokeGrants(
+		ctx,
+		granted.filter((grant) => revoking.has(grant.id)),
+		seatGrantStillRevocable(ctx, subscriptionId),
+	);
 };
 
 export const revokeBenefitsForSubscriptionBenefits = async (

@@ -73,6 +73,7 @@ describe("subscription seat response id prefixes", () => {
 		object: "subscription_seat" as const,
 		subscription_item_id: `si_${UUID}`,
 		external_seat_id: "user_42",
+		customer_id: null,
 		status: "ASSIGNED" as const,
 		assigned_at: 1_700_000_000,
 		revoked_at: null,
