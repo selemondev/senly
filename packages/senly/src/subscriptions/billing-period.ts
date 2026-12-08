@@ -1,8 +1,11 @@
+import { ApiError } from "@senly/errors";
 import { SubscriptionStatus } from "@senly/shared";
 
 import {
 	addZonedDays,
 	addZonedMonths,
+	daysInMonth,
+	fromZonedParts,
 	zonedParts,
 } from "@/core/subscriptions/zoned-time";
 
@@ -42,6 +45,16 @@ export const nextBillingPeriodEnd = (
 	count: number,
 	zone: string,
 ): Date => {
+	if (anchor.getTime() > periodEnd.getTime()) {
+		let back = 0;
+		while (
+			addBillingPeriods(anchor, interval, count, zone, back - 1).getTime() >
+			periodEnd.getTime()
+		) {
+			back -= 1;
+		}
+		return addBillingPeriods(anchor, interval, count, zone, back);
+	}
 	const periodsPerStep = interval === "YEAR" ? count * 12 : count;
 	let periods: number;
 	if (interval === "DAY" || interval === "WEEK") {
@@ -73,4 +86,146 @@ export const nextBillingPeriodEnd = (
 		end = addBillingPeriods(anchor, interval, count, zone, periods);
 	}
 	return end;
+};
+
+export const billingPeriodStartBefore = (
+	anchor: Date,
+	periodEnd: Date,
+	interval: string | null,
+	count: number,
+	zone: string,
+): Date => {
+	let periods = 0;
+	while (
+		addBillingPeriods(anchor, interval, count, zone, periods).getTime() >=
+		periodEnd.getTime()
+	) {
+		periods -= 1;
+	}
+	while (
+		addBillingPeriods(anchor, interval, count, zone, periods + 1).getTime() <
+		periodEnd.getTime()
+	) {
+		periods += 1;
+	}
+	return addBillingPeriods(anchor, interval, count, zone, periods);
+};
+
+export type FirstBillingPeriodInput = {
+	start: Date;
+	trialEnd: Date | null;
+	anchor: Date | null;
+	dayOfMonth: number | null;
+	interval: string | null;
+	intervalCount: number;
+	zone: string;
+};
+
+export type FirstBillingPeriod = {
+	periodStart: Date;
+	periodEnd: Date;
+	anchor: Date;
+	fullPeriodStart: Date;
+};
+
+const dayOfMonthAnchor = (
+	periodStart: Date,
+	dayOfMonth: number,
+	interval: string | null,
+	count: number,
+	zone: string,
+): Date => {
+	const start = zonedParts(periodStart, zone);
+	const onDay = (year: number, month: number, day: number) =>
+		fromZonedParts({ ...start, year, month, day }, zone);
+	let year = start.year;
+	let month = start.month;
+	let first = onDay(
+		year,
+		month,
+		Math.min(dayOfMonth, daysInMonth(year, month)),
+	);
+	if (first.getTime() <= periodStart.getTime()) {
+		year += month === 12 ? 1 : 0;
+		month = month === 12 ? 1 : month + 1;
+		first = onDay(year, month, Math.min(dayOfMonth, daysInMonth(year, month)));
+	}
+	let periods = 0;
+	while (true) {
+		const candidate = zonedParts(
+			addBillingPeriods(first, interval, count, zone, periods),
+			zone,
+		);
+		if (daysInMonth(candidate.year, candidate.month) >= dayOfMonth) {
+			return onDay(candidate.year, candidate.month, dayOfMonth);
+		}
+		periods += 1;
+	}
+};
+
+export const firstBillingPeriod = (
+	input: FirstBillingPeriodInput,
+): FirstBillingPeriod => {
+	const periodStart = input.trialEnd ?? input.start;
+	const { interval, intervalCount: count, zone } = input;
+	let anchor = periodStart;
+	if (input.anchor) {
+		if (input.anchor.getTime() <= periodStart.getTime()) {
+			throw new ApiError(
+				input.trialEnd
+					? "billing_cycle_anchor must be after trial_end"
+					: "billing_cycle_anchor must be in the future",
+				"VALIDATION_ERROR",
+				400,
+				{ param: "billing_cycle_anchor" },
+			);
+		}
+		if (
+			input.anchor.getTime() >
+			addBillingPeriods(periodStart, interval, count, zone).getTime()
+		) {
+			throw new ApiError(
+				"billing_cycle_anchor must be no later than one billing interval after the period start",
+				"VALIDATION_ERROR",
+				400,
+				{ param: "billing_cycle_anchor" },
+			);
+		}
+		anchor = input.anchor;
+	} else if (input.dayOfMonth !== null) {
+		if (interval !== "MONTH" && interval !== "YEAR") {
+			throw new ApiError(
+				"billing_cycle_anchor_config needs a monthly or yearly price",
+				"VALIDATION_ERROR",
+				400,
+				{ param: "billing_cycle_anchor_config" },
+			);
+		}
+		anchor = dayOfMonthAnchor(
+			periodStart,
+			input.dayOfMonth,
+			interval,
+			count,
+			zone,
+		);
+	}
+	const periodEnd = nextBillingPeriodEnd(
+		anchor,
+		periodStart,
+		interval,
+		count,
+		zone,
+	);
+	return {
+		periodStart,
+		periodEnd,
+		anchor,
+		fullPeriodStart: billingPeriodStartBefore(
+			anchor,
+			periodEnd,
+			interval,
+			count,
+			zone,
+		),
+	};
 };
