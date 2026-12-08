@@ -72,7 +72,7 @@ export const fromZonedParts = (parts: ZonedParts, zone: string): Date => {
 	return new Date(before);
 };
 
-const daysInMonth = (year: number, month: number): number => {
+export const daysInMonth = (year: number, month: number): number => {
 	const date = new Date(0);
 	date.setUTCFullYear(year, month, 0);
 	return date.getUTCDate();
