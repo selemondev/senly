@@ -721,7 +721,15 @@ describe("CustomerPortal for a stablecoin customer", () => {
 						features: ["Invoices"],
 					},
 				]}
-				usage={[{ id: "calls", name: "API calls", used: 100, limit: 1000 }]}
+				usage={[
+					{
+						id: "calls",
+						name: "API calls",
+						unit: "calls",
+						used: 100,
+						limit: 1000,
+					},
+				]}
 				access={{
 					licenseKeys: [
 						{ id: "lk_1", name: "Pro Key", key: "SNLY-1234", activations: 1 },
@@ -729,9 +737,8 @@ describe("CustomerPortal for a stablecoin customer", () => {
 				}}
 			/>,
 		);
-		const buttons = Array.from(
-			host.querySelectorAll("nav button"),
-			(el) => el.textContent?.trim(),
+		const buttons = Array.from(host.querySelectorAll("nav button"), (el) =>
+			el.textContent?.trim(),
 		);
 		expect(buttons).toEqual([
 			"Overview",
@@ -757,9 +764,8 @@ describe("CustomerPortal for a stablecoin customer", () => {
 				]}
 			/>,
 		);
-		const buttons = Array.from(
-			host.querySelectorAll("nav button"),
-			(el) => el.textContent?.trim(),
+		const buttons = Array.from(host.querySelectorAll("nav button"), (el) =>
+			el.textContent?.trim(),
 		);
 		expect(buttons).toEqual([
 			"Overview",
