@@ -96,6 +96,7 @@
     "...plugins",
     "---Test your integration---",
     "test-clocks",
+    "sandbox",
     "---Go live & operate---",
     "go-live",
     "secrets",
