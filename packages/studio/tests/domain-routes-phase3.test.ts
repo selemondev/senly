@@ -60,6 +60,7 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		};
 	const lane = {
 		overview: record("overview"),
+		money: record("money"),
 		listCustomers: record("listCustomers"),
 		getCustomer: record("getCustomer"),
 		createCustomer: record("createCustomer"),

@@ -73,7 +73,6 @@ const STATUS_OPTIONS = transactionStatusSchema.options.map((status) => ({
 }));
 
 const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
-	idColumn((txn) => txn.id),
 	{
 		id: "amount",
 		header: "Amount",
@@ -204,6 +203,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		sortable: true,
 		cell: (txn) => <TimeCell iso={txn.createdAt} />,
 	},
+	idColumn((txn) => txn.id),
 ];
 
 export const TransactionsListPage = (): ReactElement => {

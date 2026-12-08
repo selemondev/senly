@@ -97,7 +97,6 @@ type RowDialog = {
 };
 
 const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
-	idColumn((invoice) => invoice.id),
 	{
 		id: "number",
 		header: "Number",
@@ -273,6 +272,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 			<TimeCell iso={invoice.createdAt} testClock={invoice.testClock} />
 		),
 	},
+	idColumn((invoice) => invoice.id),
 ];
 
 export const InvoicesListPage = (): ReactElement => {

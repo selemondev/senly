@@ -113,11 +113,13 @@ const subscribeCompact = (onChange: () => void): (() => void) => {
 const isNavActive = (pathname: string, to: string | undefined): boolean =>
 	to !== undefined && activeNavTo(pathname) === to;
 
-const DEFAULT_OPEN_SECTION = "api";
+const DEFAULT_OPEN_SECTION = "billing";
 
 const activeGroupId = (pathname: string): string | undefined =>
-	NAV_GROUPS.find((group) =>
-		group.items.some((item) => isNavActive(pathname, item.to)),
+	NAV_GROUPS.find(
+		(group) =>
+			group.label !== undefined &&
+			group.items.some((item) => isNavActive(pathname, item.to)),
 	)?.id;
 
 const isSectionOpen = (
@@ -127,10 +129,7 @@ const isSectionOpen = (
 ): boolean => {
 	const chosen = toggled[group.id];
 	if (chosen !== undefined) return chosen;
-	const active = activeGroupId(pathname);
-	return active === undefined
-		? group.id === DEFAULT_OPEN_SECTION
-		: active === group.id;
+	return (activeGroupId(pathname) ?? DEFAULT_OPEN_SECTION) === group.id;
 };
 
 const SAME_ORIGIN_REFERENCE_URL =
@@ -741,7 +740,7 @@ const ConnectedShell = ({
 
 					if (group.label === undefined) {
 						return (
-							<SidebarGroup key={group.id} pinned>
+							<SidebarGroup key={group.id} pinned={group.pinned}>
 								{rows}
 							</SidebarGroup>
 						);

@@ -63,6 +63,7 @@ import type {
 	DiscountSummary,
 	DiscountUpdateInput,
 	DomainOverview,
+	OverviewMoney,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -224,6 +225,7 @@ export const studioQueryKeys = {
 	domain: {
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
+		money: (clientId: string): unknown[] => ["domain", clientId, "money"],
 		providerReport: (clientId: string): unknown[] => [
 			"domain",
 			clientId,
@@ -649,6 +651,17 @@ export const useDomainOverview = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.overview(client.id),
 		queryFn: ({ signal }) => client.fetchOverview(signal),
+		staleTime: 10_000,
+		refetchInterval: 30_000,
+		retry: retryTransportOnly,
+	});
+
+export const useOverviewMoney = (
+	client: DomainClient,
+): UseQueryResult<OverviewMoney, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.money(client.id),
+		queryFn: ({ signal }) => client.fetchMoney(signal),
 		staleTime: 10_000,
 		refetchInterval: 30_000,
 		retry: retryTransportOnly,

@@ -53,7 +53,6 @@ import type { WebhooksSearch } from "./search";
 const route = getRouteApi("/webhooks/");
 
 const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
-	idColumn((endpoint: WebhookEndpointListRow) => endpoint.id),
 	{
 		id: "endpoint",
 		header: "Endpoint",
@@ -157,6 +156,7 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		sortable: true,
 		cell: (endpoint) => <TimeCell iso={endpoint.createdAt} />,
 	},
+	idColumn((endpoint: WebhookEndpointListRow) => endpoint.id),
 ];
 
 const ACTIVE = "active";

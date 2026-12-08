@@ -188,7 +188,6 @@ const ProductPicker = ({
 };
 
 const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceCatalogRow>> = [
-	idColumn((price) => price.id),
 	{
 		id: "amount",
 		header: "Amount",
@@ -303,6 +302,7 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceCatalogRow>> = [
 		sortable: true,
 		cell: (price) => <TimeCell iso={price.createdAt} />,
 	},
+	idColumn((price) => price.id),
 ];
 
 export const PricesListPage = (): ReactElement => {

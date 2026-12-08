@@ -79,7 +79,6 @@ const CREATE_LABEL = "Create benefit";
 const SEARCH_LABEL = "Search name or slug";
 
 const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
-	idColumn((benefit) => benefit.id),
 	{
 		id: "name",
 		header: "Name",
@@ -193,6 +192,7 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 		sortable: true,
 		cell: (benefit) => <TimeCell iso={benefit.createdAt} />,
 	},
+	idColumn((benefit) => benefit.id),
 ];
 
 export const BenefitsListPage = (): ReactElement => {
