@@ -6,6 +6,7 @@ import {
 	DARAJA_COLLECT_GROUP,
 	DARAJA_PAYOUT_GROUP,
 	DARAJA_REFUND_GROUP,
+	darajaApiUrlOverride,
 	darajaCallbackSourceIps,
 	darajaMode,
 	envText,
@@ -19,6 +20,11 @@ import type { EnvSnapshot, VariableIssue } from "@/core/providers/types";
 import type { DarajaApp } from "./apps";
 
 export type DarajaEnvironment = "sandbox" | "production";
+
+export const DARAJA_HOSTS: Record<DarajaEnvironment, string> = {
+	sandbox: "https://sandbox.safaricom.co.ke",
+	production: "https://api.safaricom.co.ke",
+};
 
 export type DarajaStkTarget =
 	| { transactionType: "paybill" }
@@ -47,6 +53,7 @@ export interface DarajaPayoutSettings {
 
 export interface DarajaSettings {
 	environment: DarajaEnvironment;
+	apiUrl?: string;
 	stkTarget: DarajaStkTarget;
 	callbackSourceIps: readonly string[];
 	callbackTokenSecret: string | undefined;
@@ -142,6 +149,10 @@ const payoutFrom = (env: EnvSnapshot): DarajaPayoutSettings => {
 export const darajaEnvironment = (env: EnvSnapshot): DarajaEnvironment =>
 	darajaMode(env) === "live" ? "production" : "sandbox";
 
+export const darajaApiUrl = (
+	settings: Pick<DarajaSettings, "environment" | "apiUrl">,
+): string => settings.apiUrl ?? DARAJA_HOSTS[settings.environment];
+
 export const parseDarajaSettings = (
 	env: EnvSnapshot,
 	context: { baseURL: string | null } = { baseURL: null },
@@ -157,6 +168,7 @@ export const parseDarajaSettings = (
 			: undefined;
 	const settings: DarajaSettings = {
 		environment: darajaEnvironment(env),
+		apiUrl: darajaApiUrlOverride(env),
 		stkTarget: stkTargetFrom(env),
 		callbackSourceIps: darajaCallbackSourceIps(env),
 		callbackTokenSecret: envText(env, "DARAJA_CALLBACK_TOKEN_SECRET"),
@@ -220,6 +232,7 @@ export const SIMULATOR_DARAJA_SETTINGS: DarajaSettings = {
 interface InstalledSettings {
 	settings: DarajaSettings | null;
 	environment: DarajaEnvironment;
+	apiUrl: string;
 }
 
 let installed: InstalledSettings | undefined;
@@ -230,6 +243,10 @@ const snapshotSettings = (
 ): InstalledSettings => ({
 	settings: result.ok ? result.settings : null,
 	environment: darajaEnvironment(env),
+	apiUrl: darajaApiUrl({
+		environment: darajaEnvironment(env),
+		apiUrl: darajaApiUrlOverride(env),
+	}),
 });
 
 // Trade-off: with no running instance (a CLI call or a direct unit call) each read takes a fresh snapshot instead of failing.
@@ -250,6 +267,8 @@ export const requireDarajaSettings = (): DarajaSettings => {
 
 export const resolveDarajaEnvironment = (): DarajaEnvironment =>
 	current().environment;
+
+export const resolveDarajaApiUrl = (): string => current().apiUrl;
 
 export const installDarajaSettings = (
 	env: EnvSnapshot,

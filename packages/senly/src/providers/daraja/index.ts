@@ -44,7 +44,6 @@ import type { RedisClient } from "@/core/types/redis";
 
 import { darajaConsumerCredentials } from "./apps";
 import { createDarajaClient } from "./client";
-import { BASE_URLS } from "./constant";
 import {
 	buildC2BValidationResponse,
 	type CallbackJson,
@@ -64,6 +63,7 @@ import { DARAJA_PROVIDER_ID } from "./provider-id";
 import {
 	type DarajaSettings,
 	type DarajaStkTarget,
+	darajaApiUrl,
 	darajaOptions,
 	resolveDarajaEnvironment,
 } from "./settings";
@@ -216,7 +216,7 @@ const probeToken = async (
 	let response: Response;
 	try {
 		response = await doFetch(
-			`${BASE_URLS[settings.environment]}/oauth/v1/generate?grant_type=client_credentials`,
+			`${darajaApiUrl(settings)}/oauth/v1/generate?grant_type=client_credentials`,
 			{ headers: { Authorization: `Basic ${credentials}` }, signal },
 		);
 	} catch (error) {

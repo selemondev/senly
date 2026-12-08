@@ -448,6 +448,20 @@
         "typescript": "7.0.2",
       },
     },
+    "packages/sandbox": {
+      "name": "@senly/sandbox",
+      "version": "0.0.0",
+      "bin": {
+        "senly-sandbox": "./dist/bin.js",
+      },
+      "dependencies": {
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typescript": "7.0.2",
+      },
+    },
     "packages/schema": {
       "name": "@senly/schema",
       "version": "0.0.0",
@@ -493,6 +507,7 @@
         "@opentelemetry/api": "^1.10.0",
         "@senly/billing-core": "workspace:*",
         "@senly/ingestion": "workspace:*",
+        "@senly/sandbox": "workspace:*",
         "@solana-program/token": "0.18.0",
         "@solana/kit": "8.6.0",
         "@types/bun": "^1.4.4",
@@ -1813,6 +1828,8 @@
     "@senly/react": ["@senly/react@workspace:packages/react"],
 
     "@senly/redis": ["@senly/redis@workspace:packages/redis"],
+
+    "@senly/sandbox": ["@senly/sandbox@workspace:packages/sandbox"],
 
     "@senly/schema": ["@senly/schema@workspace:packages/schema"],
 
