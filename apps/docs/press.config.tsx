@@ -394,14 +394,17 @@ export default defineConfig({
 					loader.getPageTree(page.locale),
 					page.url,
 				);
+				const overview = page.data.title === "Overview" && placement?.group;
 				const entry = {
 					id: page.url,
-					title: page.data.title ?? page.path,
+					title: overview || (page.data.title ?? page.path),
 					description: page.data.description,
 					url: page.url,
-					breadcrumbs: [placement?.group || placement?.section].filter(
-						(name): name is string => Boolean(name),
-					),
+					breadcrumbs: [
+						overview
+							? placement?.section
+							: placement?.group || placement?.section,
+					].filter((name): name is string => Boolean(name)),
 				};
 				if (page.absolutePath?.endsWith(".mdx")) {
 					const source = await readFile(page.absolutePath, "utf8");
