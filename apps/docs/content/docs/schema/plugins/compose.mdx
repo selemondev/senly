@@ -70,4 +70,4 @@ export type DirectCompose = ComposePlugins<
 
 If you remove a plugin from `plugins`, `diffSchema` checks [`senly_tables`](/docs/schema/reference/senly-tables) to distinguish an intentionally retired plugin table from an accidental table rename.
 
-To mark a removed plugin's artifacts as orphaned with a **`orphaned_plugin_artifacts`** warning instead of deleting them from an existing IR snapshot, use `markPluginArtifactsOrphaned(schema, pluginName)` from `@senly/schema/engine`.
+To mark a removed plugin's artifacts as orphaned with a **`orphaned_plugin_artifacts`** warning instead of deleting them from an existing IR snapshot, use `markPluginArtifactsOrphaned(schema, pluginName)` from **`@senly/schema/engine`**.

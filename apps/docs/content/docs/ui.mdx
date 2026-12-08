@@ -114,7 +114,7 @@ import "@senly/svelte/styles.css";
 
 Billing components import CSS files from JavaScript modules, so plain Node cannot execute them directly. Server rendering requires a bundler or runtime that supports CSS imports, such as Bun or Vite.
 
-Vite SSR externalizes `node_modules` to Node by default. Add the billing package and `@senly/ui` to `ssr.noExternal` so Vite bundles their CSS imports:
+Vite SSR externalizes `node_modules` to Node by default. Add the billing package and **`@senly/ui`** to `ssr.noExternal` so Vite bundles their CSS imports:
 
 ```ts title="vite.config.ts"
 export default defineConfig({

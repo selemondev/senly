@@ -92,7 +92,7 @@ export default defineEventHandler((event) =>
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also generates `pages/checkout/[token].vue` (or `app/pages/checkout/[token].vue` when an `app/` folder exists) rendering `Checkout` from `@senly/vue` for `session.url`. If `app.vue` still contains `<NuxtWelcome />`, the CLI replaces it with `<NuxtPage />` so the route renders.
+The CLI also generates `pages/checkout/[token].vue` (or `app/pages/checkout/[token].vue` when an `app/` folder exists) rendering `Checkout` from **`@senly/vue`** for `session.url`. If `app.vue` still contains `<NuxtWelcome />`, the CLI replaces it with `<NuxtPage />` so the route renders.
 
 ## Set the environment
 

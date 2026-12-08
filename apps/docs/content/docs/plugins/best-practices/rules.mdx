@@ -147,7 +147,7 @@ Every plugin follows the same currency rules as core Senly (see [Money & Currenc
 
 - **Represent every amount as a safe integer in minor units paired with an ISO currency code** because decimals and floats introduce rounding drift and fail Senly validation (`150000` with `KES` is `KES 1,500.00`; `2500` with `USD` is `USD 25.00`).
 - **Never convert currencies or accept a merchant-defined fixed exchange rate** because Senly records every amount in the currency it moved in, mapping `USDC` and `USDT` to `USD` at 1:1 with no exchange rate applied.
-- **Never sum or compare amounts across currencies** because balances, totals, limits, and reports stay isolated per currency. Use `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from `@senly/shared` (also re-exported under `shared` on `@senly/core`), which throw on currency mismatch or non-integer inputs.
+- **Never sum or compare amounts across currencies** because balances, totals, limits, and reports stay isolated per currency. Use `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from **`@senly/shared`** (also re-exported under `shared` on **`@senly/core`**), which throw on currency mismatch or non-integer inputs.
 - **Record reporting equivalents only through `ctx.reporting.set()`** because Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout` and never uses them to compute totals, balances, or webhook amounts (see [Reporting values](/docs/billing/tax#reporting-values)).
 
 ```ts title="src/plugins/money-incorrect.ts"
@@ -367,7 +367,7 @@ export const erpSync = defineSenlyPlugin({
 
 ## Tables
 
-- **Define plugin tables with `defineTable` from `@senly/schema` under `schema.tables`** because `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
+- **Define plugin tables with `defineTable` from **`@senly/schema`** under `schema.tables`** because `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
 - **Prefix SQL table names with the plugin name** because colliding with a core table or another plugin's table fails both schema compilation (`conflicting_table_definition`) and plugin startup validation.
 - **Apply migrations whenever a plugin adds or changes tables**:
 
@@ -389,7 +389,7 @@ bunx @senly/cli migrate
 
 `SenlyPlugin.schema` bridges `tables` only. Read [Store plugin data in tables](/docs/plugins/guides/plugin-tables) and the Schema plugin guides for details:
 
-- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in `@senly/schema`.
+- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in **`@senly/schema`**.
 - [Table extensions](/docs/schema/plugins/table-extensions): Adding columns, indexes, and constraints to existing tables.
 - [Compose plugins](/docs/schema/plugins/compose): Compiling plugin tables and retiring removed plugin tables safely.
 

@@ -50,7 +50,7 @@ Create `createCheckoutClient` in a `useEffect` hook and call `destroy()` in the 
 - **Controlled props:** Controlled inputs and tabs use standard pairs such as `interval` + `onIntervalChange` on `PricingTable`, `section` + `onSectionChange` on `CustomerPortal`, and `email` + `onEmailChange` on `Checkout`.
 - **Action visibility:** In `CustomerPortal`, action buttons (cancel, resume, pay invoice) render only when their `on*` callback prop is passed.
 - **Class overrides:** Pass custom or Tailwind utility classes via `className`. Base rules sit inside `:where(...)` so overrides apply without `!important`.
-- **Vite SSR:** Add `@senly/react` and `@senly/ui` to `ssr.noExternal` in `vite.config.ts` so Vite bundles CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
+- **Vite SSR:** Add **`@senly/react`** and **`@senly/ui`** to `ssr.noExternal` in `vite.config.ts` so Vite bundles CSS imports during SSR. See [Server rendering](/docs/ui/server-rendering).
 
 ## Package exports
 
@@ -58,7 +58,7 @@ Create `createCheckoutClient` in a `useEffect` hook and call `destroy()` in the 
 - **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
 - **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
 - **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
-- **Wallet subpaths:** `@senly/react/wallets/evm`, `@senly/react/wallets/solana`, `@senly/react/wallets/tron`, and `@senly/react/wallets/walletconnect`.
+- **Wallet subpaths:** **`@senly/react/wallets/evm`**, **`@senly/react/wallets/solana`**, **`@senly/react/wallets/tron`**, and **`@senly/react/wallets/walletconnect`**.
 
 ## Next steps
 

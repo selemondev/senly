@@ -30,22 +30,26 @@ interface ShotPlan {
 	act?: (page: Page) => Promise<void>;
 }
 
-const app = (route: string): string => `/studio/app/#${route}`;
+const app = (route: string): string => `/studio/app/index.html#${route}`;
 
 const PLANS: Record<string, ShotPlan> = {
 	hero: {
 		path: app("/customers"),
-		ready: ["Create customer", "terry.omondi39@jamiipay.test"],
+		ready: ["Create customer", "sam.ortega39@vervecloud.test"],
 	},
 	customers: {
 		path: app("/customers/cus_01996aa4-a880-7004-880d-f763eb2a913e"),
-		ready: ["Esther Ilako", "Active", "INV-1064", "INV-1008", "pi_019a…8b25"],
+		ready: ["Hannah Ito", "Active", "INV-1064", "INV-1008"],
+	},
+	jobs: {
+		path: app("/jobs"),
+		ready: ["Throughput", "Queues", "Webhook", "Subscription"],
 	},
 	database: {
 		path: app("/database/customers"),
 		ready: [
 			"phone_number",
-			"+254710274042",
+			"alice.alder0@acme.test",
 			"01994f2d-6880-7002-b475-f597ccb29bc4",
 		],
 	},
@@ -67,11 +71,7 @@ const PLANS: Record<string, ShotPlan> = {
 	},
 	webhooks: {
 		path: app("/webhooks?view=deliveries"),
-		ready: [
-			"Pause live deliveries",
-			"subscription.updated",
-			"hooks.acme.test/senly/primary",
-		],
+		ready: ["Pause live deliveries", "subscription.updated"],
 	},
 	usage: {
 		path: app("/meters/mtr_0195b7ee-4280-7000-b404-2513ddc17869"),
@@ -84,7 +84,7 @@ const PLANS: Record<string, ShotPlan> = {
 		],
 	},
 	reference: {
-		path: "/studio/reference/#op=createcustomer",
+		path: "/studio/reference/index.html#op=createcustomer",
 		ready: ["Create a customer", "Request Body", "Example Response"],
 		act: async (page) => {
 			await page

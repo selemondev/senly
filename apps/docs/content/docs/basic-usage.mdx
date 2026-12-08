@@ -65,7 +65,7 @@ Create a checkout session on your server and redirect the buyer to `session.url`
 
 ### Client: render the checkout page
 
-Mount `<Checkout />` from `@senly/react`, `@senly/vue`, or `@senly/svelte` on your `/checkout/[token]` route:
+Mount `<Checkout />` from **`@senly/react`**, **`@senly/vue`**, or **`@senly/svelte`** on your `/checkout/[token]` route:
 
 ```tsx title="src/checkout-page.tsx"
 import { Checkout, type CheckoutClient } from "@senly/react";
@@ -103,7 +103,7 @@ See [Subscriptions](/docs/subscriptions) for trials, billing cycles, and prorati
 
 ### Server: enforce feature flags, limits, and usage caps
 
-Fetch the customer's live state and pass it to `limit()` or `checkUsage()` from `@senly/core`:
+Fetch the customer's live state and pass it to `limit()` or `checkUsage()` from **`@senly/core`**:
 
 ```ts title="src/routes/projects.ts"
 import { checkUsage, limit } from "@senly/core";
