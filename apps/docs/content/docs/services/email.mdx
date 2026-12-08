@@ -9,8 +9,8 @@ Senly sends customer emails for invoices, failed payments, trials, renewals, ben
 
 Choose a provider guide for install and setup instructions:
 
-| Provider                             | Import                            | Package                 | Options beyond `from`                            |
-| ------------------------------------ | --------------------------------- | ----------------------- | ------------------------------------------------ |
+| Provider                             | Import                                | Package                 | Options beyond `from`                            |
+| ------------------------------------ | ------------------------------------- | ----------------------- | ------------------------------------------------ |
 | [Resend](/docs/email/resend)         | **`@senly/email/resend-adapter`**     | `resend`                | `apiKey`, `client`                               |
 | [SendGrid](/docs/email/sendgrid)     | **`@senly/email/sendgrid-adapter`**   | `@sendgrid/mail`        | `apiKey`, `client`                               |
 | [Postmark](/docs/email/postmark)     | **`@senly/email/postmark-adapter`**   | `postmark`              | `serverToken`, `messageStream`                   |
@@ -43,7 +43,7 @@ Use `dunning.emails` to toggle individual failed-payment notifications. Calling 
 
 ## Customize email copy
 
-Use `emailWriters` to override the `subject`, `html`, and `text` for specific email types. Each writer receives the email payload and a context object containing `customerId`, `to`, `timeZone`, and `defaults` (the default rendered copy). Any type without a writer keeps Senly's default template.
+Use `emailWriters` to override the `subject`, `html`, and `text` for specific email types. Each writer receives the email payload and a context object containing `customerId`, `to`, `timeZone`, `defaults` (the default rendered copy), and `brand` (when configured on the email adapter). Any type without a writer keeps Senly's default template.
 
 ```ts title="src/billing.ts"
 import { createSenly, shared } from "@senly/core";
@@ -69,7 +69,112 @@ export const billing = createSenly({
 });
 ```
 
-Writers must return non-empty `subject`, `html`, and `text` strings; returning an empty string fails delivery permanently without retries. Senly prepends the brand header after the writer returns, and you must escape any customer-supplied values inserted into `html`.
+Writers must return non-empty `subject`, `html`, and `text` strings; returning an empty string fails delivery permanently without retries.
+
+For HTML fragments (such as `<p>...</p>`), Senly prepends the configured brand header after the writer returns. When a writer returns a full HTML document starting with `<!DOCTYPE html>` or `<html>`, Senly sends the document as-is without prepending a header, so full-document template engines like React Email and Maizzle work out of the box. You can read `context.brand` inside your writer to render your logo and brand name inside your own template layout. Always escape any customer-supplied values inserted into `html`.
+
+### React Email
+
+Render your React Email components to HTML and plain text inside an async writer using `@react-email/render`:
+
+```tsx title="src/billing.tsx"
+import { render } from "@react-email/render";
+import { createSenly, shared } from "@senly/core";
+import { resendAdapter } from "@senly/email/resend-adapter";
+import { InvoicePaidEmail } from "./emails/invoice-paid";
+
+export const billing = createSenly({
+	email: resendAdapter({
+		apiKey: process.env.RESEND_API_KEY!,
+		from: "billing@acme.example",
+		brand: {
+			name: "Acme Ltd",
+			logoUrl: "https://acme.example/logo.png",
+			supportEmail: "support@acme.example",
+		},
+	}),
+	emailWriters: {
+		"invoice.paid": async (data, { brand }) => {
+			const amountPaid = data.currency
+				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
+				: String(data.amount_paid);
+
+			const element = (
+				<InvoicePaidEmail
+					invoiceNumber={data.invoice_number}
+					amountPaid={amountPaid}
+					receiptUrl={data.receipt_url}
+					brand={brand}
+				/>
+			);
+
+			const [html, text] = await Promise.all([
+				render(element),
+				render(element, { plainText: true }),
+			]);
+
+			return {
+				subject: `Payment received: ${data.invoice_number}`,
+				html,
+				text,
+			};
+		},
+	},
+});
+```
+
+### Maizzle
+
+Pre-compile your Maizzle Tailwind templates at build time and interpolate values at send time inside `emailWriters`:
+
+```ts title="src/billing.ts"
+import { readFileSync } from "node:fs";
+import { createSenly, shared } from "@senly/core";
+import { resendAdapter } from "@senly/email/resend-adapter";
+
+const invoicePaidTemplate = readFileSync(
+	new URL("./emails/build/invoice-paid.html", import.meta.url),
+	"utf8",
+);
+
+const escapeHtml = (value: string): string =>
+	value
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;")
+		.replaceAll('"', "&quot;")
+		.replaceAll("'", "&#39;");
+
+export const billing = createSenly({
+	email: resendAdapter({
+		apiKey: process.env.RESEND_API_KEY!,
+		from: "billing@acme.example",
+		brand: {
+			name: "Acme Ltd",
+			logoUrl: "https://acme.example/logo.png",
+		},
+	}),
+	emailWriters: {
+		"invoice.paid": (data, { brand, defaults }) => {
+			const amountPaid = data.currency
+				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
+				: String(data.amount_paid);
+
+			const html = invoicePaidTemplate
+				.replaceAll("{{brandName}}", escapeHtml(brand?.name ?? ""))
+				.replaceAll("{{invoiceNumber}}", escapeHtml(data.invoice_number))
+				.replaceAll("{{amountPaid}}", escapeHtml(amountPaid))
+				.replaceAll("{{receiptUrl}}", escapeHtml(data.receipt_url ?? ""));
+
+			return {
+				subject: `Payment received: ${data.invoice_number}`,
+				html,
+				text: defaults.text,
+			};
+		},
+	},
+});
+```
 
 ## Custom adapter
 
