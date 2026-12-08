@@ -21,9 +21,19 @@ import { errorResponseOpenApi } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { realClock, runWithClock } from "@/core/context/clock";
+import { now, realClock, runWithClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
+import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import { discountResponseAvailability } from "@/core/discounts/availability";
+import { requireDiscountAmountsIn } from "@/core/discounts/currency-options";
+import {
+	refuseDiscountsPastLimit,
+	resolveDiscountStacking,
+} from "@/core/discounts/stack";
 import { violatesConstraint } from "@/core/idempotency";
 import { refuseUnsellablePrice } from "@/core/prices/availability";
+import { findPriceAmountIn } from "@/core/prices/currency-options";
 import type {
 	EventResponse,
 	SubscriptionResponse,
@@ -45,7 +55,10 @@ import {
 } from "@/core/subscriptions/schedule-events";
 import { schedulePriceProblem } from "@/core/subscriptions/schedule-phases";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	SubscriptionSchedulePhasePlan,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
@@ -160,11 +173,42 @@ const requireSchedulableSubscription = (subscription: SubscriptionResponse) => {
 	}
 };
 
-const refuseUnschedulablePrices = async (
-	internalAdapter: PaymentContext["internalAdapter"],
+export type ScheduleTarget = {
+	customer_id: string;
+	currency: string;
+	cadence: {
+		billing_interval: string | null;
+		billing_interval_count: number | null;
+	} | null;
+	billedPriceIds: ReadonlySet<string>;
+	heldDiscountIds: readonly string[];
+};
+
+const scheduleTargetOf = (
 	subscription: SubscriptionResponse,
+	heldDiscountIds: readonly string[],
+): ScheduleTarget => ({
+	customer_id: subscription.customer_id,
+	currency: subscription.currency,
+	cadence: subscription.items[0]?.price ?? null,
+	billedPriceIds: new Set(subscription.items.map((item) => item.price.id)),
+	heldDiscountIds,
+});
+
+export const schedulePhasePlan = (
+	phase: SubscriptionSchedulePhaseRequest,
+): SubscriptionSchedulePhasePlan => ({
+	iterations: phase.iterations ?? null,
+	items: phase.items,
+	discount_ids: phase.discounts?.map((entry) => entry.discount_id) ?? [],
+});
+
+export const refuseUnschedulablePhases = async (
+	context: PaymentContext,
+	target: ScheduleTarget,
 	phases: SubscriptionSchedulePhaseRequest[],
 ) => {
+	const { adapter, internalAdapter } = context;
 	const priceIds = [
 		...new Set(
 			phases.flatMap((phase) => phase.items.map((item) => item.price_id)),
@@ -180,20 +224,166 @@ const refuseUnschedulablePrices = async (
 	);
 	const problem = schedulePriceProblem(
 		prices,
-		subscription.items[0]?.price ?? null,
-		new Set(subscription.items.map((item) => item.price.id)),
+		target.cadence,
+		target.billedPriceIds,
 	);
 	if (problem)
 		throw new ApiError(problem.message, problem.code, problem.status);
+	const productIds = new Map<string, string>();
 	for (const { price_id, price } of prices) {
-		if (
-			price &&
-			!subscription.items.some((item) => item.price.id === price.id)
-		) {
+		if (!price) continue;
+		productIds.set(price_id, price.product_id);
+		if (!(await findPriceAmountIn(adapter, price.id, target.currency))) {
+			throw new ApiError(
+				`Price '${price_id}' has no amount configured for currency ${target.currency}`,
+				"CURRENCY_MISMATCH",
+				400,
+				{ param: "phases", currency: target.currency },
+			);
+		}
+		if (!target.billedPriceIds.has(price.id)) {
 			await refuseUnsellablePrice(internalAdapter, price_id, price);
 		}
 	}
+
+	const stacking = resolveDiscountStacking(context.options);
+	const usable = new Set<string>();
+	for (const phase of phases) {
+		const discountIds =
+			phase.discounts?.map((entry) => entry.discount_id) ?? [];
+		refuseDiscountsPastLimit(
+			[...target.heldDiscountIds, ...discountIds],
+			stacking,
+			"phases",
+		);
+		for (const discountId of discountIds) {
+			if (!usable.has(discountId)) {
+				const discount = await internalAdapter.findDiscountById(discountId);
+				if (!discount) {
+					throw new ApiError(
+						`Discount '${discountId}' not found`,
+						"DISCOUNT_NOT_FOUND",
+						404,
+						{ param: "phases" },
+					);
+				}
+				if (discountResponseAvailability(discount, now()) === "inactive") {
+					throw new ApiError(
+						`Discount '${discountId}' is not active`,
+						"DISCOUNT_NOT_ACTIVE",
+						400,
+						{ param: "phases" },
+					);
+				}
+				const stored = await getAdapterOperations(adapter).findOne(
+					"discounts",
+					[
+						{ field: "id", value: stripPrefix(discount.id) },
+						{ field: "deleted", value: false },
+					],
+				);
+				if (stored) {
+					await requireDiscountAmountsIn(adapter, stored, target.currency);
+				}
+				usable.add(discountId);
+			}
+			const applicability = await resolveDiscountApplicability(adapter, {
+				discount_id: discountId,
+				customer_id: target.customer_id,
+				items: phase.items.map((item) => ({
+					price_id: item.price_id,
+					// SAFETY: schedulePriceProblem refused every phase price that does not exist.
+					product_id: productIds.get(item.price_id)!,
+				})),
+			});
+			if (!applicability.applicable) {
+				throw new ApiError(
+					applicability.message,
+					applicability.code,
+					applicability.code === "DISCOUNT_NOT_FOUND" ? 404 : 400,
+					{ param: "phases" },
+				);
+			}
+		}
+	}
 };
+
+export const recordSubscriptionSchedule = async (
+	ctx: ScheduleRouteContext,
+	schedule: Parameters<
+		PaymentContext["internalAdapter"]["createSubscriptionSchedule"]
+	>[0],
+) => {
+	try {
+		return await atomicStateChange(
+			ctx.context.adapter,
+			ctx.context.internalAdapter,
+			{
+				execute: () =>
+					ctx.context.internalAdapter.createSubscriptionSchedule(schedule),
+				event: (created) =>
+					subscriptionScheduleEvent(
+						EventsEnum.SUBSCRIPTION_SCHEDULE_CREATED,
+						created,
+						{
+							apiVersion: ctx.context.version,
+							requestId: ctx.context.requestId,
+						},
+					),
+				afterEvent: async ({ result, event }) => {
+					await ctx.context.internalAdapter.createAuditLog({
+						action: AuditAction.CREATE,
+						actor_type: AuditActor.API,
+						object_type: "subscription_schedule",
+						object_id: result.id,
+						changes: { after: result },
+						...auditContext(ctx, event.api_version),
+					});
+				},
+			},
+		);
+	} catch (error) {
+		if (violatesConstraint(error, "subscription_schedule_pending_idx")) {
+			throw pendingScheduleExists(schedule.subscription_id);
+		}
+		throw error;
+	}
+};
+
+export const emitSubscriptionScheduleCreated = (
+	ctx: ScheduleRouteContext,
+	created: {
+		result: SubscriptionScheduleResponse;
+		event: EventResponse | null;
+	},
+	input: {
+		subscription: Pick<SubscriptionResponse, "id" | "status">;
+		route: string;
+		startedAt: number;
+	},
+) =>
+	runPostCommitEffects(ctx, {
+		event: created.event,
+		scope: "subscription_schedule.create",
+		task: async () => {
+			emitEvent(ctx.context, {
+				type: "subscription_schedule.created",
+				data: buildEventData({
+					domain: "subscription_schedule",
+					action: "created",
+					resource: created.result,
+					request: requestMeta(ctx, input.route, input.startedAt, 201),
+					apiEvent: apiEventMeta(created.event),
+					related: {
+						subscription: {
+							id: input.subscription.id,
+							status: input.subscription.status,
+						},
+					},
+				}),
+			});
+		},
+	});
 
 /** Schedules item changes on an ACTIVE or TRIALING subscription, starting at its current period end. */
 export const scheduleSubscriptionPhases = async (
@@ -213,76 +403,29 @@ export const scheduleSubscriptionPhases = async (
 		throw pendingScheduleExists(subscription.id);
 	}
 
-	await refuseUnschedulablePrices(internalAdapter, subscription, input.phases);
-
 	return runWithClock(
 		await resolveRowClock(internalAdapter, subscription.test_clock_id),
 		async () => {
-			const { result: schedule, event } = await atomicStateChange(
-				ctx.context.adapter,
-				internalAdapter,
-				{
-					execute: () =>
-						internalAdapter.createSubscriptionSchedule({
-							subscription_id: subscription.id,
-							customer_id: subscription.customer_id,
-							phases: input.phases.map((phase) => ({
-								iterations: phase.iterations ?? null,
-								items: phase.items,
-							})),
-							metadata: input.metadata,
-						}),
-					event: (created) =>
-						subscriptionScheduleEvent(
-							EventsEnum.SUBSCRIPTION_SCHEDULE_CREATED,
-							created,
-							{
-								apiVersion: ctx.context.version,
-								requestId: ctx.context.requestId,
-							},
-						),
-					afterEvent: async ({ result, event }) => {
-						await internalAdapter.createAuditLog({
-							action: AuditAction.CREATE,
-							actor_type: AuditActor.API,
-							object_type: "subscription_schedule",
-							object_id: result.id,
-							changes: { after: result },
-							...auditContext(ctx, event.api_version),
-						});
-					},
-				},
-			).catch((error: unknown) => {
-				if (violatesConstraint(error, "subscription_schedule_pending_idx")) {
-					throw pendingScheduleExists(subscription.id);
-				}
-				throw error;
+			await refuseUnschedulablePhases(
+				ctx.context,
+				scheduleTargetOf(
+					subscription,
+					subscription.discounts.map((entry) => entry.discount_id),
+				),
+				input.phases,
+			);
+			const created = await recordSubscriptionSchedule(ctx, {
+				subscription_id: subscription.id,
+				customer_id: subscription.customer_id,
+				phases: input.phases.map(schedulePhasePlan),
+				metadata: input.metadata,
 			});
-
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "subscription_schedule.create",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "subscription_schedule.created",
-						data: buildEventData({
-							domain: "subscription_schedule",
-							action: "created",
-							resource: schedule,
-							request: requestMeta(ctx, input.route, input.startedAt, 201),
-							apiEvent: apiEventMeta(event),
-							related: {
-								subscription: {
-									id: subscription.id,
-									status: subscription.status,
-								},
-							},
-						}),
-					});
-				},
+			await emitSubscriptionScheduleCreated(ctx, created, {
+				subscription,
+				route: input.route,
+				startedAt: input.startedAt,
 			});
-
-			return schedule;
+			return created.result;
 		},
 	);
 };
@@ -366,11 +509,22 @@ export const createSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 							"PRODUCT_NOT_ACTIVE",
 							"PRICE_NOT_RECURRING",
 							"PRICE_BILLING_INTERVAL_MISMATCH",
+							"CURRENCY_MISMATCH",
+							"DISCOUNT_DUPLICATE",
+							"DISCOUNT_NOT_ACTIVE",
+							"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+							"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
 						]),
 						"404": errorResponseOpenApi(404, "Resource not found", [
 							"SUBSCRIPTION_NOT_FOUND",
 							"PRICE_NOT_FOUND",
+							"DISCOUNT_NOT_FOUND",
 						]),
+						"422": errorResponseOpenApi(
+							422,
+							"A phase holds more discounts than the instance allows",
+							["DISCOUNT_STACK_LIMIT_EXCEEDED"],
+						),
 						"409": errorResponseOpenApi(
 							409,
 							"The subscription already has a pending schedule",
@@ -697,12 +851,23 @@ export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 							"PRODUCT_NOT_ACTIVE",
 							"PRICE_NOT_RECURRING",
 							"PRICE_BILLING_INTERVAL_MISMATCH",
+							"CURRENCY_MISMATCH",
+							"DISCOUNT_DUPLICATE",
+							"DISCOUNT_NOT_ACTIVE",
+							"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+							"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
 						]),
 						"404": errorResponseOpenApi(404, "Resource not found", [
 							"SUBSCRIPTION_SCHEDULE_NOT_FOUND",
 							"SUBSCRIPTION_NOT_FOUND",
 							"PRICE_NOT_FOUND",
+							"DISCOUNT_NOT_FOUND",
 						]),
+						"422": errorResponseOpenApi(
+							422,
+							"A phase holds more discounts than the instance allows",
+							["DISCOUNT_STACK_LIMIT_EXCEEDED"],
+						),
 						"409": errorResponseOpenApi(409, "The schedule is not PENDING", [
 							"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
 						]),
@@ -739,10 +904,25 @@ export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 					);
 				}
 				requireSchedulableSubscription(subscription);
-				await refuseUnschedulablePrices(internalAdapter, subscription, phases);
+				const appliedDiscountIds = new Set(
+					existing.phases
+						.filter((phase) => phase.applied_at !== null)
+						.at(-1)
+						?.discounts.map((entry) => entry.discount_id) ?? [],
+				);
 				return await runWithClock(
 					await resolveRowClock(internalAdapter, subscription.test_clock_id),
 					async () => {
+						await refuseUnschedulablePhases(
+							ctx.context,
+							scheduleTargetOf(
+								subscription,
+								subscription.discounts
+									.map((entry) => entry.discount_id)
+									.filter((discountId) => !appliedDiscountIds.has(discountId)),
+							),
+							phases,
+						);
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
 							internalAdapter,
@@ -751,10 +931,7 @@ export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 									const edited =
 										await internalAdapter.updateSubscriptionSchedulePhases(
 											id,
-											phases.map((phase) => ({
-												iterations: phase.iterations ?? null,
-												items: phase.items,
-											})),
+											phases.map(schedulePhasePlan),
 										);
 									if (!edited) {
 										throw notPending(

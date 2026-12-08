@@ -4,10 +4,15 @@ import { SeatStatus, SubscriptionScheduleStatus } from "@senly/shared";
 import { now } from "@/core/context/clock";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
+import {
+	additionalDiscountIdsColumn,
+	subscriptionDiscountIds,
+} from "@/core/discounts/stored-stack";
 import type { SubscriptionScheduleResponse } from "@/core/schemas";
 import { subscriptionScheduleLastErrorSchema } from "@/core/schemas";
-import type { StoredSchedulePhase } from "@/core/subscriptions/schedule-phases";
 import {
+	phaseDiscountStack,
+	type StoredSchedulePhase,
 	schedulePhaseStarts,
 	schedulePriceProblem,
 	storedSchedulePhasesSchema,
@@ -93,6 +98,9 @@ export const subscriptionScheduleResponse = (
 			items: phase.items.map((item) => ({
 				price_id: addPrefix("prices", item.price_id),
 				quantity: item.quantity,
+			})),
+			discounts: phase.discount_ids.map((discountId) => ({
+				discount_id: addPrefix("discounts", discountId),
 			})),
 			applied_at: phase.applied_at,
 		})),
@@ -227,6 +235,7 @@ export const createSubscriptionScheduleMethods = (
 				price_id: stripPrefix(item.price_id),
 				quantity: item.quantity,
 			})),
+			discount_ids: (plan.discount_ids ?? []).map(stripPrefix),
 			applied_at: null,
 		}));
 	};
@@ -240,20 +249,39 @@ export const createSubscriptionScheduleMethods = (
 			if (!subscription) {
 				throw new Error(`Subscription ${schedule.subscription_id} not found`);
 			}
-			const phases = await planPhases(
-				schedule.subscription_id,
-				subscription.current_period_end,
-				subscription.billing_cycle_anchor ?? subscription.current_period_end,
-				subscription.billing_time_zone,
-				schedule.phases,
-			);
+			const anchor =
+				subscription.billing_cycle_anchor ?? subscription.current_period_end;
+			const phases = schedule.current
+				? (
+						await planPhases(
+							schedule.subscription_id,
+							anchor,
+							anchor,
+							subscription.billing_time_zone,
+							[schedule.current, ...schedule.phases],
+						)
+					).map((phase, index) => {
+						if (index > 0) return phase;
+						const startedAt = Math.floor(
+							subscription.current_period_start.getTime() / 1000,
+						);
+						return { ...phase, start_at: startedAt, applied_at: startedAt };
+					})
+				: await planPhases(
+						schedule.subscription_id,
+						subscription.current_period_end,
+						anchor,
+						subscription.billing_time_zone,
+						schedule.phases,
+					);
+			const appliedPhases = schedule.current ? 1 : 0;
 			const row = await create("subscription_schedules", {
 				subscription_id: schedule.subscription_id,
 				customer_id: schedule.customer_id,
 				status: SubscriptionScheduleStatus.PENDING,
 				phases,
-				applied_phases: 0,
-				next_phase_at: new Date(phases[0]!.start_at * 1000),
+				applied_phases: appliedPhases,
+				next_phase_at: new Date(phases[appliedPhases]!.start_at * 1000),
 				metadata: schedule.metadata ?? {},
 				...createTimestampPair(),
 			});
@@ -510,6 +538,25 @@ export const createSubscriptionScheduleMethods = (
 			]);
 			if (!subscription) {
 				throw new Error(`Subscription ${subscriptionId} not found`);
+			}
+			const endingDiscountIds =
+				phases[row.applied_phases - 1]?.discount_ids ?? [];
+			if (endingDiscountIds.length > 0 || phase.discount_ids.length > 0) {
+				const stack = phaseDiscountStack(
+					subscriptionDiscountIds(subscription),
+					endingDiscountIds,
+					phase.discount_ids,
+				);
+				await update(
+					"subscriptions",
+					[{ field: "id", value: subscriptionId }],
+					{
+						discount_id: stack[0] ?? null,
+						additional_discount_ids: additionalDiscountIdsColumn(
+							stack.slice(1),
+						),
+					},
+				);
 			}
 			const cadence = prices.get(phase.items[0]!.price_id)!;
 			const starts = schedulePhaseStarts(

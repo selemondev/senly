@@ -14,7 +14,10 @@ import { publicIdSchema } from "@/core/utils/public-id";
 import { dunningOverrideSchema } from "./dunning-override.schema";
 import { billingThresholdsSchema, priceResponseSchema } from "./price.schema";
 import { publishedCurrencySchema } from "./published-currency";
-import { subscriptionScheduleResponseSchema } from "./subscription-schedule.schema";
+import {
+	subscriptionScheduleResponseSchema,
+	subscriptionSchedulePhasesSchema,
+} from "./subscription-schedule.schema";
 
 const MetadataSchema = metadataSchema;
 // SAFETY: SubscriptionStatus is a non-empty string enum.
@@ -75,7 +78,15 @@ export const subscriptionCreateRequestSchema = z
 		items: z
 			.array(subscriptionItemRequestSchema)
 			.min(1)
-			.describe("The subscription items (price + quantity)."),
+			.optional()
+			.describe(
+				"The subscription items (price + quantity). Required unless phases is sent.",
+			),
+		phases: subscriptionSchedulePhasesSchema
+			.optional()
+			.describe(
+				"Pricing phases in order, such as an introductory price followed by the regular price. The first phase replaces items and starts now, after any trial; each later phase starts after the iterations of the phase before it. With more than one phase, Senly creates a subscription schedule for the later phases in the same transaction and returns it as schedule. Cannot be sent with items.",
+			),
 		currency: publishedCurrencySchema
 			.optional()
 			.describe(
@@ -138,6 +149,23 @@ export const subscriptionCreateRequestSchema = z
 			message: "days_until_due required when collection_method is SEND_INVOICE",
 		},
 	)
+	.superRefine((data, issue) => {
+		if (data.items !== undefined && data.phases !== undefined) {
+			issue.addIssue({
+				code: "custom",
+				path: ["phases"],
+				message:
+					"items and phases cannot be sent together; put the first phase's items in phases[0].items",
+			});
+		}
+		if (data.items === undefined && data.phases === undefined) {
+			issue.addIssue({
+				code: "custom",
+				path: ["items"],
+				message: "Send items or phases",
+			});
+		}
+	})
 	.refine(
 		(data) =>
 			data.trial_end === undefined || data.trial_period_days === undefined,
