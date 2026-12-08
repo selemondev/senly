@@ -17,6 +17,10 @@ import {
 	WHOLE_SHILLING,
 } from "./prompt";
 import {
+	createDarajaEcosystem,
+	type DarajaEcosystem,
+} from "./rails/daraja-ecosystem";
+import {
 	createEvmSandboxRail,
 	type EvmSandboxRail,
 } from "./rails/evm";
@@ -89,6 +93,8 @@ export interface Sandbox {
 	readonly solana: SolanaSandboxRail;
 	/** In-memory TRON TronGrid rail (mounted at /tron/* and /sandbox/tron/*). */
 	readonly tron: TronSandboxRail;
+	/** In-memory Daraja C2B, B2C, reversal, status, balance, and wallet ledger rail. */
+	readonly daraja: DarajaEcosystem;
 }
 
 interface Reply {
@@ -110,7 +116,7 @@ interface Route {
 	method: "GET" | "POST";
 	path: readonly string[];
 	auth: "basic" | "bearer" | "none";
-	handle: (input: RouteInput) => Reply;
+	handle: (input: RouteInput) => Reply | Promise<Reply>;
 }
 
 const ok = <Body extends object>(body: Body): Reply => ({
@@ -248,6 +254,38 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 	const evm = createEvmSandboxRail({ now });
 	const solana = createSolanaSandboxRail({ now });
 	const tron = createTronSandboxRail({ now });
+	const daraja = createDarajaEcosystem({
+		now,
+		callbacks,
+		defaultShortCode: SANDBOX_SHORTCODE,
+		deliverValidation:
+			options.deliver !== undefined
+				? async (validationUrl, payload) => {
+						try {
+							const response = await options.deliver!(
+								new Request(validationUrl, {
+									method: "POST",
+									headers: { "content-type": "application/json" },
+									body: JSON.stringify(payload),
+								}),
+							);
+							if (!response.ok) {
+								return { ok: false, accepted: false };
+							}
+							const json = (await response.json()) as {
+								ResultCode?: number | string;
+							};
+							const accepted =
+								json.ResultCode === undefined ||
+								json.ResultCode === 0 ||
+								String(json.ResultCode).trim() === "0";
+							return { ok: true, accepted };
+						} catch {
+							return { ok: false, accepted: false };
+						}
+					}
+				: undefined,
+	});
 
 	const darajaError = (
 		status: number,
@@ -516,6 +554,7 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 		evm.reset();
 		solana.reset();
 		tron.reset();
+		daraja.reset();
 	};
 
 	const routes: readonly Route[] = [
@@ -536,6 +575,129 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["mpesa", "stkpushquery", "v1", "query"],
 			auth: "bearer",
 			handle: stkQuery,
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "c2b", "v1", "registerurl"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.registerC2BUrls(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "c2b", "v2", "registerurl"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.registerC2BUrls(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "c2b", "v1", "simulate"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.simulateC2B(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "c2b", "simulate"],
+			auth: "none",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.simulateC2B(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "GET",
+			path: ["sandbox", "c2b", "registrations"],
+			auth: "none",
+			handle: () => ok({ registrations: daraja.listC2BRegistrations() }),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "b2c", "v1", "paymentrequest"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.initiateB2C(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "b2c", "v3", "paymentrequest"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.initiateB2C(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "reversal", "v1", "request"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.requestReversal(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "transactionstatus", "v1", "query"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.queryTransactionStatus(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "POST",
+			path: ["mpesa", "accountbalance", "v1", "query"],
+			auth: "bearer",
+			handle: ({ body }) =>
+				body.kind === "json" && typeof body.value === "object" && body.value !== null
+					? daraja.queryAccountBalance(body.value as Record<string, unknown>)
+					: sandboxError(400, "Expected JSON object."),
+		},
+		{
+			method: "GET",
+			path: ["sandbox", "wallets"],
+			auth: "none",
+			handle: () => ok({ wallets: daraja.listWallets() }),
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "wallets", "fund"],
+			auth: "none",
+			handle: ({ body }) => {
+				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
+					return sandboxError(400, "Expected JSON object with accountId and amountMinorUnits.");
+				}
+				const payload = body.value as Record<string, unknown>;
+				try {
+					const wallet = daraja.fundWallet(
+						String(payload.accountId ?? ""),
+						Number(payload.amountMinorUnits),
+						payload.kind === "shortcode" ? "shortcode" : "customer",
+					);
+					return ok(wallet);
+				} catch (error) {
+					return sandboxError(
+						400,
+						error instanceof Error ? error.message : String(error),
+					);
+				}
+			},
+		},
+		{
+			method: "GET",
+			path: ["sandbox", "ledger"],
+			auth: "none",
+			handle: () => ok({ entries: daraja.listLedger() }),
 		},
 		{
 			method: "GET",
@@ -871,5 +1033,6 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 		evm,
 		solana,
 		tron,
+		daraja,
 	};
 };
