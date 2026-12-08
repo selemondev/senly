@@ -17,6 +17,18 @@ import {
 	WHOLE_SHILLING,
 } from "./prompt";
 import {
+	createEvmSandboxRail,
+	type EvmSandboxRail,
+} from "./rails/evm";
+import {
+	createSolanaSandboxRail,
+	type SolanaSandboxRail,
+} from "./rails/solana";
+import {
+	createTronSandboxRail,
+	type TronSandboxRail,
+} from "./rails/tron";
+import {
 	behaviourForPhone,
 	behaviourForScenario,
 	type StkBehaviour,
@@ -67,10 +79,16 @@ export interface Sandbox {
 	fetch(request: Request): Promise<Response>;
 	/** Resolves once every queued callback is delivered or has used up its retries. */
 	callbacksSettled(): Promise<void>;
-	/** Forgets prompts, callbacks and the request log; issued tokens stay valid. */
+	/** Forgets prompts, callbacks, transfers and the request log; issued tokens stay valid. */
 	reset(): void;
 	/** Stops timers and pending retries. */
 	close(): void;
+	/** In-memory EVM JSON-RPC rail (mounted at /evm and /sandbox/evm/*). */
+	readonly evm: EvmSandboxRail;
+	/** In-memory Solana JSON-RPC rail (mounted at /solana and /sandbox/solana/*). */
+	readonly solana: SolanaSandboxRail;
+	/** In-memory TRON TronGrid rail (mounted at /tron/* and /sandbox/tron/*). */
+	readonly tron: TronSandboxRail;
 }
 
 interface Reply {
@@ -227,6 +245,9 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 	const prompts = new Map<string, Prompt>();
 	const timers = new Map<string, ReturnType<typeof setTimeout>>();
 	let requestLog: RequestLogEntry[] = [];
+	const evm = createEvmSandboxRail({ now });
+	const solana = createSolanaSandboxRail({ now });
+	const tron = createTronSandboxRail({ now });
 
 	const darajaError = (
 		status: number,
@@ -492,6 +513,9 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 		prompts.clear();
 		callbacks.reset();
 		requestLog = [];
+		evm.reset();
+		solana.reset();
+		tron.reset();
 	};
 
 	const routes: readonly Route[] = [
@@ -564,6 +588,190 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 				return { status: 204, body: null, reason: null };
 			},
 		},
+		{
+			method: "POST",
+			path: ["evm"],
+			auth: "none",
+			handle: ({ body }) =>
+				body.kind === "invalid"
+					? sandboxError(400, "Invalid JSON-RPC payload.")
+					: ok(evm.handleRpc(body.value)),
+		},
+		{
+			method: "GET",
+			path: ["sandbox", "evm", "transfers"],
+			auth: "none",
+			handle: () => ok(evm.getState()),
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "evm", "transfer"],
+			auth: "none",
+			handle: ({ body }) => {
+				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
+					return sandboxError(400, "Expected JSON object with to and amountBaseUnits.");
+				}
+				const payload = body.value as Record<string, unknown>;
+				try {
+					const transfer = evm.recordTransfer({
+						to: String(payload.to ?? ""),
+						amountBaseUnits: payload.amountBaseUnits as string | number,
+						from: typeof payload.from === "string" ? payload.from : undefined,
+						tokenAddress:
+							typeof payload.tokenAddress === "string"
+								? payload.tokenAddress
+								: undefined,
+						finalized:
+							typeof payload.finalized === "boolean"
+								? payload.finalized
+								: undefined,
+					});
+					return ok(transfer);
+				} catch (error) {
+					return sandboxError(
+						400,
+						error instanceof Error ? error.message : String(error),
+					);
+				}
+			},
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "evm", "advance-blocks"],
+			auth: "none",
+			handle: ({ body }) => {
+				const payload =
+					body.kind === "json" && typeof body.value === "object" && body.value !== null
+						? (body.value as Record<string, unknown>)
+						: {};
+				return ok(
+					evm.advanceBlocks(
+						typeof payload.count === "number" ? payload.count : 1,
+						typeof payload.finalize === "boolean" ? payload.finalize : true,
+					),
+				);
+			},
+		},
+		{
+			method: "POST",
+			path: ["solana"],
+			auth: "none",
+			handle: ({ body }) =>
+				body.kind === "invalid"
+					? sandboxError(400, "Invalid JSON-RPC payload.")
+					: ok(solana.handleRpc(body.value)),
+		},
+		{
+			method: "GET",
+			path: ["sandbox", "solana", "transfers"],
+			auth: "none",
+			handle: () => ok(solana.getState()),
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "solana", "transfer"],
+			auth: "none",
+			handle: ({ body }) => {
+				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
+					return sandboxError(400, "Expected JSON object with to and amountBaseUnits.");
+				}
+				const payload = body.value as Record<string, unknown>;
+				try {
+					const transfer = solana.recordTransfer({
+						to: String(payload.to ?? ""),
+						amountBaseUnits: payload.amountBaseUnits as string | number,
+						from: typeof payload.from === "string" ? payload.from : undefined,
+						mint: typeof payload.mint === "string" ? payload.mint : undefined,
+						reference:
+							typeof payload.reference === "string"
+								? payload.reference
+								: undefined,
+						finalized:
+							typeof payload.finalized === "boolean"
+								? payload.finalized
+								: undefined,
+					});
+					return ok(transfer);
+				} catch (error) {
+					return sandboxError(
+						400,
+						error instanceof Error ? error.message : String(error),
+					);
+				}
+			},
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "solana", "advance-slots"],
+			auth: "none",
+			handle: ({ body }) => {
+				const payload =
+					body.kind === "json" && typeof body.value === "object" && body.value !== null
+						? (body.value as Record<string, unknown>)
+						: {};
+				return ok(
+					solana.advanceSlots(
+						typeof payload.count === "number" ? payload.count : 1,
+						typeof payload.finalize === "boolean" ? payload.finalize : true,
+					),
+				);
+			},
+		},
+		{
+			method: "GET",
+			path: ["sandbox", "tron", "transfers"],
+			auth: "none",
+			handle: () => ok(tron.getState()),
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "tron", "transfer"],
+			auth: "none",
+			handle: ({ body }) => {
+				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
+					return sandboxError(400, "Expected JSON object with to and amountBaseUnits.");
+				}
+				const payload = body.value as Record<string, unknown>;
+				try {
+					const transfer = tron.recordTransfer({
+						to: String(payload.to ?? ""),
+						amountBaseUnits: payload.amountBaseUnits as string | number,
+						from: typeof payload.from === "string" ? payload.from : undefined,
+						contract:
+							typeof payload.contract === "string"
+								? payload.contract
+								: undefined,
+						finalized:
+							typeof payload.finalized === "boolean"
+								? payload.finalized
+								: undefined,
+					});
+					return ok(transfer);
+				} catch (error) {
+					return sandboxError(
+						400,
+						error instanceof Error ? error.message : String(error),
+					);
+				}
+			},
+		},
+		{
+			method: "POST",
+			path: ["sandbox", "tron", "advance-blocks"],
+			auth: "none",
+			handle: ({ body }) => {
+				const payload =
+					body.kind === "json" && typeof body.value === "object" && body.value !== null
+						? (body.value as Record<string, unknown>)
+						: {};
+				return ok(
+					tron.advanceBlocks(
+						typeof payload.count === "number" ? payload.count : 1,
+						typeof payload.finalize === "boolean" ? payload.finalize : true,
+					),
+				);
+			},
+		},
 	];
 
 	const unauthorized = (route: Route, request: Request): Reply | null => {
@@ -594,6 +802,20 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 	};
 
 	const answer = async (request: Request, url: URL): Promise<Reply> => {
+		if (url.pathname.startsWith("/tron/")) {
+			const subPath = url.pathname.slice("/tron".length);
+			const parsedBody = await readBody(request);
+			const tronReply = tron.handleRequest(
+				request.method,
+				subPath,
+				parsedBody.kind === "json" ? parsedBody.value : null,
+			);
+			return {
+				status: tronReply.status,
+				body: tronReply.body,
+				reason: null,
+			};
+		}
 		const segments = url.pathname.split("/").filter((part) => part !== "");
 		for (const route of routes) {
 			if (route.method !== request.method) continue;
@@ -646,5 +868,8 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			timers.clear();
 			callbacks.reset();
 		},
+		evm,
+		solana,
+		tron,
 	};
 };
