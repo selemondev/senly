@@ -144,3 +144,29 @@ const sandbox = await serve({ port: 0, callbackDelayMs: 0 });
 // Point DARAJA_API_URL at sandbox.url, exercise your checkout flow, then:
 await sandbox.close();
 ```
+
+## Stablecoin rails (EVM, Solana, and TRON without external nodes)
+
+In addition to M-PESA Daraja, **`@senly/sandbox`** emulates EVM, Solana, and TRON RPC endpoints directly in memory on the same server, so you can test stablecoin checkouts, sub-cent offset matching, partial payments, and confirmations offline without Foundry (`anvil`), Agave (`solana-test-validator`), or Nile faucets:
+
+```bash title=".env"
+SENLY_EVM_LOCAL_RPC_URLS=http://127.0.0.1:8989/evm
+SENLY_SOLANA_LOCAL_RPC_URLS=http://127.0.0.1:8989/solana
+SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
+```
+
+| Rail | RPC endpoint | Control endpoints |
+| --- | --- | --- |
+| **EVM (chain `31337`)** | `POST /evm` (`eth_chainId`, `eth_getLogs`, `eth_getTransactionReceipt`, `eth_getBlockByNumber`, `eth_call`) | `POST /sandbox/evm/transfer`, `POST /sandbox/evm/advance-blocks`, `GET /sandbox/evm/transfers` |
+| **Solana** | `POST /solana` (`getSlot`, `getSignaturesForAddress`, `getTransaction`, `getSignatureStatuses`, `getAccountInfo`) | `POST /sandbox/solana/transfer`, `POST /sandbox/solana/advance-slots`, `GET /sandbox/solana/transfers` |
+| **TRON** | `GET /tron/v1/accounts/:address/transactions/trc20`, `POST /tron/walletsolidity/getblock`, `POST /tron/walletsolidity/gettransactioninfobyid` | `POST /sandbox/tron/transfer`, `POST /sandbox/tron/advance-blocks`, `GET /sandbox/tron/transfers` |
+
+Simulate an incoming transfer (or underpayment/overpayment) with one `curl` call:
+
+```bash
+curl -X POST http://127.0.0.1:8989/sandbox/evm/transfer \
+  -H 'content-type: application/json' \
+  -d '{"to":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amountBaseUnits":"25000000"}'
+```
+
+`POST /sandbox/reset` clears Daraja, EVM, Solana, and TRON state together in one call.
