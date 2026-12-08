@@ -67,11 +67,11 @@ export function Ecosystem() {
 					<ChapterHeader
 						id="ecosystem-plugins"
 						label="Plugins"
-						title="Extend Senly with plugins"
-						lede="Add sign-in, grant GitHub, Discord, or Slack access on payment, or write your own plugin."
+						title="Extend billing with plugins"
+						lede="Connect Better Auth sign-in, grant GitHub, Discord, or Slack access when payment clears, or write your own plugin."
 						action={{
-							label: "Add sign-in",
-							href: "/docs/manual-setup#add-sign-in",
+							label: "Explore plugins",
+							href: "/docs/plugins",
 						}}
 					/>
 					<TileGrid label="Plugins" tiles={PLUGINS} />
@@ -80,9 +80,9 @@ export function Ecosystem() {
 					<ChapterHeader
 						id="ecosystem-email"
 						label="Email"
-						title="Keep your email provider"
-						lede="Send invoices, reminders, and payment notices through your email provider."
-						action={{ label: "Read the quickstart", href: "/docs" }}
+						title="Send through your own email provider"
+						lede="Deliver invoices, renewal reminders, and failed-payment notices with Resend, Postmark, SendGrid, Amazon SES, MailerSend, or Nodemailer."
+						action={{ label: "Configure email", href: "/docs/services/email" }}
 					/>
 					<TileGrid label="Email providers" tiles={EMAIL_PROVIDERS} />
 				</div>

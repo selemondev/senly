@@ -12,8 +12,8 @@ export async function Studio() {
 			id="studio"
 			wide
 			label="Studio"
-			title="Customers, webhooks, and SQL"
-			lede="Open customers and invoices, watch new events arrive, retry failed webhooks, and execute SQL."
+			title="Inspect customers, webhooks, and SQL in one workspace"
+			lede="Senly Studio lets you browse customers and invoices, watch live events arrive, replay failed webhooks, and query your billing tables."
 			actionSlot={
 				<div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
 					<CommandChip run={commands} />

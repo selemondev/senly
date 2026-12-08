@@ -13,7 +13,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "customers",
 		label: "Customers",
 		description:
-			"View each customer with their subscriptions, invoices, payment intents, and database row.",
+			"Studio shows each customer with its subscriptions, invoices, payment intents and database row.",
 		shot: SHOTS.customers,
 		title: "Customers",
 	},
@@ -21,7 +21,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "webhooks",
 		label: "Webhooks",
 		description:
-			"View each delivery with its status, response code, attempts, and response body.",
+			"Studio shows each delivery with its status, response code, attempts and response body.",
 		shot: SHOTS.webhooks,
 		title: "Webhooks",
 	},
@@ -29,7 +29,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "sql",
 		label: "SQL console",
 		description:
-			"Execute queries on your billing tables. Studio asks before applying a query that changes data.",
+			"The SQL console queries your billing tables and requires confirmation before executing any statement that changes data.",
 		shot: SHOTS.sql,
 		title: "SQL",
 	},
@@ -37,7 +37,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "usage",
 		label: "Usage",
 		description:
-			"View each meter with its prices, daily usage, and recent events.",
+			"Studio shows each meter with its prices, daily usage and recent usage events.",
 		shot: SHOTS.usage,
 		title: "Usage",
 	},
@@ -45,7 +45,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "reference",
 		label: "API Reference",
 		description:
-			"View every endpoint your app serves, with a cURL example for each.",
+			"The API Reference shows every endpoint the application serves, with a cURL example for each.",
 		shot: SHOTS.reference,
 		title: "API Reference",
 	},

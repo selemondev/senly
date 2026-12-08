@@ -9,7 +9,7 @@ function InlineText({ text }: { text: string }) {
 		index % 2 === 1 ? (
 			<code
 				key={index}
-				className="rounded bg-fd-foreground/5 px-1.25 font-mono text-[0.875em] text-fd-foreground"
+				className="rounded border border-fd-border/70 bg-fd-foreground/5 px-1.5 py-0.5 font-mono text-[0.875em] font-medium text-fd-foreground"
 			>
 				{part}
 			</code>

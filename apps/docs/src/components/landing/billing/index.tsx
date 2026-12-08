@@ -10,7 +10,7 @@ const MODELS = [
 		label: "One-time",
 		file: "one-time.ts",
 		code: snippets.oneTime,
-		summary: "Charge once. Your customer gets access when they pay.",
+		summary: "Charge once. Your customer gets access the moment they pay.",
 	},
 	{
 		id: "subscriptions",
@@ -18,14 +18,14 @@ const MODELS = [
 		file: "subscriptions.ts",
 		code: snippets.subscriptions,
 		summary:
-			"Bill monthly or yearly. A cancelled plan stays active until the paid period ends.",
+			"Bill monthly or yearly. A cancelled plan stays on until the paid period ends.",
 	},
 	{
 		id: "usage",
 		label: "Usage",
 		file: "usage.ts",
 		code: snippets.usage,
-		summary: "Meter every call. The next invoice bills what the customer used.",
+		summary: "Meter every call. The next invoice bills exactly what was used.",
 	},
 	{
 		id: "seats",
@@ -33,7 +33,7 @@ const MODELS = [
 		file: "seats.ts",
 		code: snippets.seats,
 		summary:
-			"Charge per seat. When you add a member, the next invoice bills one more.",
+			"Charge per seat. Add a member and the next invoice bills one more.",
 	},
 	{
 		id: "agents",
@@ -41,7 +41,7 @@ const MODELS = [
 		file: "agents.ts",
 		code: snippets.agents,
 		summary:
-			"Bill every token and search. A person approves each order, and agents stay within your spend limit.",
+			"Bill every token and search. A person approves each order, and agents stay within your spending limit.",
 	},
 ] as const;
 
@@ -56,8 +56,8 @@ export async function Billing() {
 		<Section
 			id="billing"
 			label="Billing"
-			title="Charge five ways with one SDK"
-			lede="Pick a model to see the code you write and the screen your customer sees."
+			title="Five billing models, one SDK"
+			lede="Charge once, bill recurring plans, meter usage, price per seat, or cap AI agent spend from the same TypeScript API."
 			action={{ label: "Start a checkout", href: "/docs#start-a-checkout" }}
 			wide
 		>

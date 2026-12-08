@@ -12,10 +12,11 @@ import {
 	demoRoute,
 	SHOTS,
 } from "@/components/studio/shots";
+import { WebhooksDemo } from "@/components/studio/webhooks-demo";
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
-	"Studio shows customers, invoices, webhook deliveries, usage meters and database tables, and executes SQL.";
+	"Inspect customers, invoices, webhook deliveries, BullMQ queues, usage meters and database tables, or query PostgreSQL directly.";
 
 const StudioLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -34,11 +35,10 @@ export default function StudioPage() {
 					id="records"
 					label="Customers"
 					title="Customer records"
-					lede="Studio shows each customer with its subscriptions, invoices, payment intents and database row."
+					lede="Inspect every customer alongside their subscriptions, invoices, payment methods, balances and database rows."
 					shot={{
 						shot: SHOTS.customers,
 						title: "Customers",
-						crop: { origin: "100% 0%", scale: 1.18 },
 					}}
 					link={{
 						label: "Open Customers in the live Studio",
@@ -47,64 +47,73 @@ export default function StudioPage() {
 				/>
 			</Band>
 			<FeatureSection
-				id="webhooks"
-				label="Webhooks"
-				title="Webhook deliveries"
-				lede="Studio shows each delivery with its payload, request headers, response code and attempts."
+				id="jobs"
+				label="Jobs"
+				title="Queues and job metrics"
+				lede="Monitor active, delayed, completed and failed jobs across every BullMQ queue, with 24-hour throughput charts, latency metrics and grouped errors."
 				shot={{
-					shot: SHOTS.webhooks,
-					title: "Webhooks",
-					crop: { origin: "100% 0%", scale: 1.18 },
+					shot: SHOTS.jobs,
+					title: "Jobs",
 				}}
 				link={{
-					label: "Open Webhooks in the live Studio",
-					href: demoRoute("/webhooks"),
+					label: "Open Jobs in the live Studio",
+					href: demoRoute("/jobs"),
 				}}
 				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
-					id="sql"
-					label="Database"
-					title="SQL console"
-					lede="The SQL console executes queries on your billing tables and asks before applying any query that changes data."
-					shot={{
-						shot: SHOTS.sql,
-						title: "SQL",
-						crop: { origin: "100% 0%", scale: 1.18 },
-					}}
+					id="webhooks"
+					label="Webhooks"
+					title="Webhook deliveries"
+					lede="Inspect every delivery with its payload, request headers, response code, retry schedule and one-click replay."
+					media={<WebhooksDemo />}
 					link={{
-						label: "Open the SQL console in the live Studio",
-						href: demoRoute("/database/console"),
+						label: "Open Webhooks in the live Studio",
+						href: demoRoute("/webhooks?view=deliveries"),
 					}}
 				/>
 			</Band>
 			<FeatureSection
-				id="usage"
-				label="Usage"
-				title="Usage meters"
-				lede="Studio charts each meter's daily usage with a customer's measured, credited and billable totals."
+				id="sql"
+				label="Database"
+				title="SQL console"
+				lede="Query your billing tables directly with read-only safety and a confirmation step before any write statement executes."
 				shot={{
-					shot: SHOTS.usage,
-					title: "Usage",
-					crop: { origin: "100% 0%", scale: 1.18 },
+					shot: SHOTS.sql,
+					title: "SQL",
 				}}
 				link={{
-					label: "Open Usage in the live Studio",
-					href: demoRoute("/meters"),
+					label: "Open the SQL console in the live Studio",
+					href: demoRoute("/database/console"),
 				}}
 				reverse
 			/>
 			<Band tone="inverse" notch="both">
 				<FeatureSection
-					id="reference"
-					label="API"
-					title="API Reference"
-					lede="The API Reference shows every endpoint the application serves, plugin endpoints included."
-					media={<ReferenceDemo />}
-					link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
+					id="usage"
+					label="Usage"
+					title="Usage meters"
+					lede="Chart daily metered usage alongside each customer's measured, credited and billable totals."
+					shot={{
+						shot: SHOTS.usage,
+						title: "Usage",
+					}}
+					link={{
+						label: "Open Usage in the live Studio",
+						href: demoRoute("/meters"),
+					}}
 				/>
 			</Band>
+			<FeatureSection
+				id="reference"
+				label="API"
+				title="API Reference"
+				lede="Browse and test every endpoint your application serves, including plugin routes, against your local instance."
+				media={<ReferenceDemo />}
+				link={{ label: "Open the API Reference", href: DEMO_REFERENCE_URL }}
+				reverse
+			/>
 			<StudioClosing />
 		</StudioLayout>
 	);

@@ -16,9 +16,6 @@ export async function StudioClosing() {
 			<ClosingField />
 			<div className="relative mx-auto flex max-w-3xl flex-col items-center gap-10 py-12 text-center md:py-24">
 				<div className="flex flex-col items-center gap-4">
-					<p className="font-sans text-sm font-medium text-brand-text">
-						Get started
-					</p>
 					<h2
 						id="open-studio-title"
 						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl lg:text-6xl"
@@ -26,8 +23,8 @@ export async function StudioClosing() {
 						Studio in one command
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						Studio shows the application's customers, invoices, webhook
-						deliveries and database tables on localhost.
+						Inspect your customers, invoices, BullMQ queues, webhook deliveries
+						and database tables locally on localhost.
 					</p>
 				</div>
 				<div className="flex flex-wrap items-center justify-center gap-3">
