@@ -1,0 +1,138 @@
+---
+title: Local sandbox
+description: Emulate payment provider APIs locally with @senly/sandbox using deterministic test phone numbers, a control API, and direct callbacks without tunnels.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+<DocsHero
+	eyebrow="Testing"
+	headline="Test local payments without tunnels or flaky provider sandboxes"
+	summary="`@senly/sandbox` is a local, stateful payment sandbox that emulates provider APIs in memory, settles prompts on demand, and delivers real callbacks straight to your app."
+	ctaHref="#quick-start"
+	ctaLabel="Quick start"
+	secondaryHref="#test-phone-numbers"
+	secondaryLabel="Test phone numbers"
+/>
+
+## What is a payment sandbox?
+
+A **payment sandbox** is a simulated payment provider server that lets you test checkouts, callbacks, failures, retries, and edge cases without moving real money.
+
+Remote provider sandboxes (such as Safaricom's hosted Daraja sandbox) often cannot deliver STK prompts to real phones, cannot be reset between tests, and require a public tunnel to receive callbacks. **`@senly/sandbox`** operates locally in memory on your machine, answers the exact same endpoints, JSON payloads, and error codes as the live provider, and posts callbacks straight to `localhost`.
+
+## Quick start
+
+<Steps>
+<Step>
+
+### Start the local sandbox
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/sandbox
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/sandbox
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/sandbox
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/sandbox
+```
+
+By default, the sandbox listens on `http://127.0.0.1:8989`. Pass `--port` and `--host` to change the bind address.
+
+</Step>
+<Step>
+
+### Point Senly at the sandbox
+
+Set **`DARAJA_API_URL`** and the sandbox credentials in `.env`:
+
+```bash title=".env"
+DARAJA_API_URL=http://127.0.0.1:8989
+DARAJA_CONSUMER_KEY=local
+DARAJA_CONSUMER_SECRET=local
+DARAJA_BUSINESS_SHORT_CODE=174379
+DARAJA_PASS_KEY=bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919
+```
+
+When **`DARAJA_API_URL`** points at a loopback address (`127.0.0.1`, `localhost`, or `[::1]`) in non-production mode:
+
+- Senly sends callbacks directly to its own local base URL without needing a tunnel.
+- Senly accepts callbacks arriving from `127.0.0.1` and `::1` (enable `trustSocketAddress: true` in `createSenly` or trust the `x-forwarded-for` header the sandbox sends).
+
+<Callout type="warn" title="Production safety">
+	A production Senly instance refuses a loopback or plain `http://` **`DARAJA_API_URL`** at startup.
+</Callout>
+
+</Step>
+</Steps>
+
+## Supported Daraja endpoints
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| `GET` | `/oauth/v1/generate?grant_type=client_credentials` | Accepts any non-empty Basic auth pair; returns `{ access_token, expires_in: "3599" }`. |
+| `POST` | `/mpesa/stkpush/v1/processrequest` | Validates the `Password` against the passkey, whole-shilling `Amount` (>= 1), and phone format. |
+| `POST` | `/mpesa/stkpushquery/v1/query` | Returns HTTP `500` `500.001.1001` while pending, matching Safaricom's behavior, then returns the final result. |
+
+## Test phone numbers
+
+Use these phone numbers as `PhoneNumber` in an STK push to trigger deterministic outcomes every time:
+
+| Phone number | Scenario | ResultCode | Outcome |
+| --- | --- | --- | --- |
+| `254708000000` | `interactive` | Controlled | Waits for a control API action (times out with `1037` after 60s). |
+| `254708000001` | `success` | `0` | Paid immediately. |
+| `254708000002` | `insufficient_funds` | `1` | Fails with insufficient balance. |
+| `254708000003` | `no_response` | `1037` | Customer phone never responds. |
+| `254708000004` | `cancelled` | `1032` | Customer cancels the prompt. |
+| `254708000005` | `wrong_pin` | `2001` | Customer enters an invalid PIN. |
+| `254708000006` | `subscriber_locked` | `1001` | Another payment is already in progress. |
+| `254708000007` | `transaction_expired` | `1019` | Prompt expires before completion. |
+| `254708000008` | `push_failed` | `1025` | Provider fails to push the prompt. |
+| `254708000009` | `slow_success` | `0` | Stays pending for 30s, then succeeds. |
+| `254708000010` | `duplicate_callback` | `0` | Paid immediately; sends the callback twice to test idempotency. |
+| `254708000011` | `lost_callback` | `0` | Paid immediately; drops the callback so status polling reconciles it. |
+
+You can also override the scenario for any single request with the `X-Sandbox-Scenario` header:
+
+```bash
+curl -H "X-Sandbox-Scenario: cancelled" http://127.0.0.1:8989/mpesa/stkpush/v1/processrequest
+```
+
+## Control API
+
+Control interactive prompts, inspect callbacks, and reset state between tests:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/sandbox/prompts` | Lists pending prompts. |
+| `GET` | `/sandbox/prompts/:checkoutRequestId` | Shows a prompt in any state. |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/approve` | Settles the prompt as paid (`0`) and posts the callback. |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/cancel` | Cancels the prompt (`1032`). |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/wrong-pin` | Fails the prompt with wrong PIN (`2001`). |
+| `POST` | `/sandbox/prompts/:checkoutRequestId/timeout` | Times out the prompt (`1037`). |
+| `GET` | `/sandbox/callbacks` | Lists callback deliveries and retry attempts (`2s`, `10s`, `30s`). |
+| `GET` | `/sandbox/requests` | Lists the last 1,000 requests and validation failure reasons. |
+| `GET` | `/sandbox/test-phone-numbers` | Returns the test phone number table as JSON. |
+| `POST` | `/sandbox/reset` | Clears prompts, callbacks, and request logs while keeping OAuth tokens valid. |
+
+## Programmatic usage in tests
+
+Embed **`@senly/sandbox`** directly inside integration tests with `createSandbox` or `serve` from **`@senly/sandbox/server`**:
+
+```ts
+import { SANDBOX_PASSKEY } from "@senly/sandbox";
+import { serve } from "@senly/sandbox/server";
+
+const sandbox = await serve({ port: 0, callbackDelayMs: 0 });
+// Point DARAJA_API_URL at sandbox.url, exercise your checkout flow, then:
+await sandbox.close();
+```
