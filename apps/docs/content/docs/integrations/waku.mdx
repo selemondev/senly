@@ -91,7 +91,7 @@ Waku maps files under `src/pages/_api` to routes relative to `_api`, so this fil
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also generates a dynamically rendered checkout page at `src/pages/checkout/[token].tsx` paired with a client component at `src/components/checkout-view.tsx`, rendering `Checkout` from `@senly/react` for `session.url`.
+The CLI also generates a dynamically rendered checkout page at `src/pages/checkout/[token].tsx` paired with a client component at `src/components/checkout-view.tsx`, rendering `Checkout` from **`@senly/react`** for `session.url`.
 
 ## Set the environment
 

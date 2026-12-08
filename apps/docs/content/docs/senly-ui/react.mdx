@@ -27,7 +27,7 @@ bun add @senly/ui @base-ui/react
 
 ## Load tokens once
 
-Import `@senly/ui/tokens.css` once at your app entry point (`src/main.tsx` in Vite, or `app/layout.tsx` in Next.js):
+Import **`@senly/ui/tokens.css`** once at your app entry point (`src/main.tsx` in Vite, or `app/layout.tsx` in Next.js):
 
 ```tsx title="src/main.tsx"
 import "@senly/ui/tokens.css";
@@ -75,7 +75,7 @@ export function ConfirmDelete() {
 
 - **Composition with `render`:** Trigger and primitive wrappers follow `@base-ui/react` and accept a `render` prop (such as `<DialogTrigger render={<Button />} />`) to merge props onto your own element without adding an extra DOM node.
 - **Ref forwarding:** Components forward `ref` to their underlying DOM element.
-- **Class merging:** Import `cn` from `@senly/ui/react` to combine conditional or Tailwind classes with `className`.
+- **Class merging:** Import `cn` from **`@senly/ui/react`** to combine conditional or Tailwind classes with `className`.
 - **Optional component peers:** Install `react-day-picker` for calendars and date pickers, `embla-carousel-react` for `Carousel`, `react-resizable-panels` for `Resizable`, and `recharts` for `Chart`.
 
 ## Next steps

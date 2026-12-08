@@ -27,7 +27,7 @@ bun add @senly/ui reka-ui
 
 ## Load tokens once
 
-Import `@senly/ui/tokens.css` once at your app entry point (`src/main.ts` in Vite, or `app.vue` / `nuxt.config.ts` in Nuxt):
+Import **`@senly/ui/tokens.css`** once at your app entry point (`src/main.ts` in Vite, or `app.vue` / `nuxt.config.ts` in Nuxt):
 
 ```ts title="src/main.ts"
 import "@senly/ui/tokens.css";
@@ -82,7 +82,7 @@ const open = ref(false);
 
 - **Composition with `as` and `as-child`:** Primitives follow `reka-ui` conventions. Pass `as="a"` to change the rendered tag, or `as-child` on triggers and close buttons to merge attributes onto the child element.
 - **Two-way state with `v-model`:** Interactive components bind state with standard Vue models such as `v-model`, `v-model:open`, or `v-model:value`.
-- **Class merging:** Import `cn` from `@senly/ui/vue` when building custom wrappers.
+- **Class merging:** Import `cn` from **`@senly/ui/vue`** when building custom wrappers.
 - **Optional component peers:** Install `@internationalized/date` for calendars and date pickers, and `embla-carousel` plus `embla-carousel-vue` for `Carousel`.
 
 ## Next steps

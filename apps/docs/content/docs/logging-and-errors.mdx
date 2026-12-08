@@ -136,7 +136,7 @@ Server-side calls such as `billing.customers.retrieve` reject with an `ApiError`
 | `message`        | Readable message, such as `No customer found with id: 'cus_123'` |
 | `context`        | Extra details, when present                                      |
 
-`isApiError(value)` returns `true` for any `ApiError`, including instances from another installed copy of `@senly/core`. Unmapped failures such as raw database driver errors reject with the original error, and `isApiError` returns `false`.
+`isApiError(value)` returns `true` for any `ApiError`, including instances from another installed copy of **`@senly/core`**. Unmapped failures such as raw database driver errors reject with the original error, and `isApiError` returns `false`.
 
 ### Validation errors
 
@@ -409,5 +409,5 @@ Spans record route templates rather than raw path values, and never include paye
 
 | Import path          | Exports                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@senly/core/logger` | `createConsoleDrain`, `createDrain`, `createEnricher`, `createRuntimeEnricher`, `redactLogValue`, `redactStringValue`, `shouldKeepLog`, and the types `LoggerOptions`, `PublicLogger`, `LogDrain`, `LogDrainRecord`, `LogEnricher`, `LogFields`, `LogFieldInput`, `LogLevel`, `LogOutcome`, `RedactionConfig`, `SamplingConfig`, `DrainPipelineOptions`, `LogDrainErrorHandler` |
-| `@senly/core/errors` | `ApiError`, `isApiError`, **`SENLY_BASE_ERROR_CODES`**, the `ApiErrorEnvelope` and `AgentGuidance` types, and the error classes built on `ApiError`                                                                                                                                                                                                                             |
+| **`@senly/core/logger`** | `createConsoleDrain`, `createDrain`, `createEnricher`, `createRuntimeEnricher`, `redactLogValue`, `redactStringValue`, `shouldKeepLog`, and the types `LoggerOptions`, `PublicLogger`, `LogDrain`, `LogDrainRecord`, `LogEnricher`, `LogFields`, `LogFieldInput`, `LogLevel`, `LogOutcome`, `RedactionConfig`, `SamplingConfig`, `DrainPipelineOptions`, `LogDrainErrorHandler` |
+| **`@senly/core/errors`** | `ApiError`, `isApiError`, **`SENLY_BASE_ERROR_CODES`**, the `ApiErrorEnvelope` and `AgentGuidance` types, and the error classes built on `ApiError`                                                                                                                                                                                                                             |

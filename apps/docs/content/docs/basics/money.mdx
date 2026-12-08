@@ -61,7 +61,7 @@ Payment methods enforce fixed amount steps and per-payment limits. Amounts off t
 
 ## Money helpers
 
-`@senly/shared` exports the `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.
+**`@senly/shared`** exports the `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senly/shared
@@ -107,4 +107,4 @@ const totals = totalsByCurrency([
 | `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` (defaults to `en-KE` locale).                                |
 | `currencyExponent(currency)`                          | Minor-unit decimal digits: `2` for `KES` and `USD`.                                                  |
 
-`@senly/core` also re-exports these helpers under `shared` (such as `shared.formatMoney(...)`).
+**`@senly/core`** also re-exports these helpers under `shared` (such as `shared.formatMoney(...)`).

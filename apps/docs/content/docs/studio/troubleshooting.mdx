@@ -52,7 +52,7 @@ Studio binds a port in the `4983`–`4993` range. If all eleven ports are occupi
 - **`jobs_unavailable`** (`501`): Redis queues are not configured or Redis is unreachable. Verify your Redis connection in `createSenly` and check that the Redis server is up.
 - **`test_clocks_disabled`** (`404`): Set `testClocks: true` in `createSenly` and keep `NODE_ENV=development`.
 - **`github_not_configured`** (`404`): Add the GitHub plugin to `createSenly` before creating **`GITHUB_REPOSITORY`** benefits or browsing repositories.
-- **`customer_state_unavailable`** (`404`): Upgrade `@senly/core` so the customer state endpoint is exposed to Studio.
+- **`customer_state_unavailable`** (`404`): Upgrade **`@senly/core`** so the customer state endpoint is exposed to Studio.
 
 ## Related
 

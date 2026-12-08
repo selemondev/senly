@@ -66,7 +66,7 @@ When using a REST-only Redis client (such as Upstash) without `queueConnection`,
 
 **Cause:** Senly stores every amount as a safe integer in minor units paired with an ISO currency code and never converts currencies or accepts a fixed exchange rate.
 
-**Fix:** Group all totals, caps, and balances strictly per currency using `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from `@senly/shared`. Store second-currency reporting equivalents exclusively via `ctx.reporting.set()`.
+**Fix:** Group all totals, caps, and balances strictly per currency using `money`, `addMoney`, `sumMoney`, and `totalsByCurrency` from **`@senly/shared`**. Store second-currency reporting equivalents exclusively via `ctx.reporting.set()`.
 
 ## Relying on `ctx.internalAdapter` instead of stable `ctx` helpers
 
