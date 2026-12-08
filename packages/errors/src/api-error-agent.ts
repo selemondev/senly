@@ -1091,6 +1091,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Create a new price with POST /prices; an archived price takes no changes.",
 		"Do not retry; this price is archived, so use or create another price.",
 	),
+	PRICE_AMOUNT_IMMUTABLE: refusal(
+		"Create a new price with POST /prices for the new amount, then archive this one.",
+		"Do not retry; send the stored amount for this currency or create a new price.",
+	),
 	PRICE_NOT_QUOTABLE: refusal(
 		"Quote only prices with a fixed unit_amount.",
 		"Do not retry; quote prices with a fixed unit_amount instead.",
@@ -1288,6 +1292,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	SEAT_ALREADY_ASSIGNED: refusal(
 		"Skip the assignment; this seat is already on the item.",
 		"Do not retry; GET /subscription_items/:id/seats already lists this seat.",
+	),
+	SEAT_CUSTOMER_ALREADY_ASSIGNED: refusal(
+		"Revoke the customer's current seat on this item, or assign the seat to another customer.",
+		"Do not retry; this customer already holds a seat on the item.",
 	),
 	SEAT_ALREADY_REVOKED: refusal(
 		"Skip the revoke; this seat is already revoked.",
