@@ -29,6 +29,7 @@ import {
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
+	overviewMoneySchema,
 	encodeBenefitGrantListQuery,
 	encodeBenefitListQuery,
 	encodeCheckoutSessionListQuery,
@@ -159,6 +160,7 @@ import type {
 	DiscountUpdateInput,
 	DomainErrorCode,
 	DomainOverview,
+	OverviewMoney,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -296,6 +298,7 @@ const PDF_FILENAME = /filename="([^"]+)"/;
 export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
+	fetchMoney(signal?: AbortSignal): Promise<OverviewMoney>;
 	getListTotal(
 		resource: ListTotalResource,
 		signal?: AbortSignal,
@@ -857,6 +860,8 @@ export const createDomainClient = (
 		id: client.id,
 		fetchOverview: (signal) =>
 			request(`${DOMAIN_LANE_BASE}/overview`, domainOverviewSchema, signal),
+		fetchMoney: (signal) =>
+			request(`${DOMAIN_LANE_BASE}/money`, overviewMoneySchema, signal),
 		getListTotal: (resource, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/counts?${new URLSearchParams({ resource }).toString()}`,

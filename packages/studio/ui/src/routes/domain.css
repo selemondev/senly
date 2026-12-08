@@ -254,7 +254,7 @@
 }
 
 @container (width < 64rem) {
-	.domain-rows__table [data-priority="3"] {
+	.domain-rows__table :is([data-priority="3"], [data-priority="4"]) {
 		display: none;
 	}
 }
@@ -1914,12 +1914,16 @@
 }
 
 @container (width < 56rem) {
-	.domain-related-table [data-priority="3"] {
+	.domain-related-table :is([data-priority="3"], [data-priority="4"]) {
 		display: none;
 	}
 
 	.domain-related-table
-		:is(th, td):not([data-priority="3"], :has(~ :not([data-priority="3"]))) {
+		:is(th, td):not(
+			[data-priority="3"],
+			[data-priority="4"],
+			:has(~ :not([data-priority="3"], [data-priority="4"]))
+		) {
 		padding-right: 0;
 	}
 }
@@ -1933,7 +1937,10 @@
 		:is(th, td):not(
 			[data-priority="2"],
 			[data-priority="3"],
-			:has(~ :not([data-priority="2"], [data-priority="3"]))
+			[data-priority="4"],
+			:has(
+				~ :not([data-priority="2"], [data-priority="3"], [data-priority="4"])
+			)
 		) {
 		padding-right: 0;
 	}
@@ -2092,4 +2099,14 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
+}
+
+.domain-cell__wrap {
+	display: block;
+	min-width: 12rem;
+	max-width: 24rem;
+	line-height: 1.4;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
 }

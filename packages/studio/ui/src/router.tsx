@@ -44,12 +44,7 @@ import { RouteError } from "./shell/route-error";
 const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
-	beforeLoad: () => {
-		throw redirect({
-			to: "/customers",
-			search: customersSearchSchema.parse({}),
-		});
-	},
+	component: lazyRoute(() => import("./routes/overview/page"), "OverviewPage"),
 });
 
 const databaseRoute = createRoute({

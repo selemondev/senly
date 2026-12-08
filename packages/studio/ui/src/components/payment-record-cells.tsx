@@ -21,7 +21,7 @@ export const FailureReasonCell = ({
 		.join(" ");
 	if (text === "") return <EmptyCell />;
 	return (
-		<span className="domain-cell__clip" title={text} translate="no">
+		<span className="domain-cell__wrap" translate="no">
 			{text}
 		</span>
 	);

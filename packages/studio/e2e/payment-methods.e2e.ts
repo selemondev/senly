@@ -36,10 +36,10 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 	}) => {
 		await app.open(`/${pairingFragment()}`);
 		const sidebar = screen.getByRole("complementary");
-		const api = sidebar.getByRole("button", "API");
-		await expect(api).toBeVisible({ timeout: 15_000 });
-		if ((await api.getAttribute("aria-expanded")) !== "true") {
-			await api.tap();
+		const section = sidebar.getByRole("button", "Payments");
+		await expect(section).toBeVisible({ timeout: 15_000 });
+		if ((await section.getAttribute("aria-expanded")) !== "true") {
+			await section.tap();
 		}
 		await sidebar.getByRole("link", "Payment methods").tap();
 		await expect(browser).toHaveURL(/\/payment-methods(\?[^/]*)?$/);

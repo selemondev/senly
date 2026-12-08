@@ -124,7 +124,6 @@ const SCREENING_TONES = {
 } as const;
 
 export const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
-	idColumn((receipt) => receipt.id),
 	{
 		id: "receiptNumber",
 		header: "Receipt",
@@ -310,6 +309,7 @@ export const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		sortable: true,
 		cell: (receipt) => <TimeCell iso={receipt.receivedAt} />,
 	},
+	idColumn((receipt) => receipt.id),
 ];
 
 export const ReceiptsListPage = (): ReactElement => {

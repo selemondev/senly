@@ -61,7 +61,6 @@ import { DiscountCreateSheet } from "./write";
 const route = getRouteApi("/discounts/");
 
 const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
-	idColumn((discount) => discount.id),
 	{
 		id: "name",
 		header: "Name",
@@ -146,6 +145,7 @@ const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
 		sortable: true,
 		cell: (discount) => <TimeCell iso={discount.createdAt} />,
 	},
+	idColumn((discount) => discount.id),
 ];
 
 const CODE_MAX_LENGTH = 50;
