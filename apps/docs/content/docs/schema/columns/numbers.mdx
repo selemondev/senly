@@ -66,7 +66,7 @@ Here `unitAmount` stores whole minor units (such as `150000n` for KES 1,500.00 o
 Both PostgreSQL and MySQL drivers return `decimal` values as strings so exact digits are never lost to IEEE-754 floating-point rounding. Pass string literals (such as `"0.0000"` or `"12.50"`) to `.default()`, not JavaScript numbers.
 
 <Callout type="warn">
-	Do not install a custom `pg` type parser for `NUMERIC` (OID `1700`) or enable
+	Do not install a custom `pg` type parser for `NUMERIC` (OID `1700`) or set
 	`decimalNumbers: true` on `mysql2`. Senly checks decimal round-tripping at
 	startup and refuses to boot with `LossyDecimalError` if decimals arrive as
 	JavaScript numbers.

@@ -20,14 +20,14 @@ To mirror billing state into a CRM, ERP, data warehouse, or analytics service, p
 | `onRefundSucceeded`     | `refund.succeeded` commits.                                                                                      | `{ refundId, refund, invoice, customer }` (`invoice` and `customer` can be `null`) |
 | `onPaymentSucceeded`    | `payment_intent.succeeded`, or `payment_intent.updated` with status **`SUCCEEDED`**.                             | `{ paymentIntentId }`                                                              |
 
-All event-backed hooks above are written to `plugin_hook_deliveries` inside the same database transaction as the billing change and run one at a time in commit order after commit.
+All event-backed hooks above are written to `plugin_hook_deliveries` inside the same database transaction as the billing change and execute one at a time in commit order after commit.
 
 ## Keep hooks fast and idempotent
 
 - **Enqueue jobs instead of making network calls in hooks:** A slow hook stalls every later hook in the process until `pluginHookTimeoutMs` (default `30000` ms) expires, then flips its delivery row to **`FAILED`** with no retries.
-- **Pass a deterministic `jobId`:** If the process crashes before a hook finishes, startup replay re-runs pending deliveries once their lease expires (`max(30000, pluginHookTimeoutMs) + 30000` ms). Keying `jobId` on the record ID prevents duplicate queued jobs.
-- **Use `removeOnComplete: true` on repeatable sync jobs:** One-shot events such as `onInvoicePaid` or `onRefundSucceeded` only run once per record, whereas `onSubscriptionUpdated` can fire many times for the same `subscriptionId`. Removing completed jobs allows a later update for the same subscription to enqueue a fresh sync while still deduplicating concurrent updates.
-- **Reload records inside job handlers:** Retries can run minutes or hours after the hook fired. Reload the record via `ctx.internalAdapter` so the external system receives current state and skips deleted customers or voided invoices. See [Stability](/docs/plugins/best-practices/rules#stability).
+- **Pass a deterministic `jobId`:** If the process crashes before a hook finishes, startup replay invokes pending deliveries again once their lease expires (`max(30000, pluginHookTimeoutMs) + 30000` ms). Keying `jobId` on the record ID prevents duplicate queued jobs.
+- **Use `removeOnComplete: true` on repeatable sync jobs:** One-shot events such as `onInvoicePaid` or `onRefundSucceeded` fire only once per record, whereas `onSubscriptionUpdated` can fire many times for the same `subscriptionId`. Removing completed jobs allows a later update for the same subscription to enqueue a fresh sync while still deduplicating concurrent updates.
+- **Reload records inside job handlers:** Retries can execute minutes or hours after the hook fired. Reload the record via `ctx.internalAdapter` so the external system receives current state and skips deleted customers or voided invoices. See [Stability](/docs/plugins/best-practices/rules#stability).
 - **Stop retrying permanent errors:** Throw an error with `name = "UnrecoverableError"` when the external API returns a permanent `4xx` rejection so BullMQ invokes `onFailed` once instead of exhausting retries.
 
 ## Example: CRM and ERP sync plugin

@@ -15,7 +15,7 @@ import {
 
 const TITLE = "Senly Studio";
 const DESCRIPTION =
-	"Studio shows customers, invoices, webhook deliveries, usage meters and database tables, and runs SQL.";
+	"Studio shows customers, invoices, webhook deliveries, usage meters and database tables, and executes SQL.";
 
 const StudioLayout = createHomeLayout({
 	layoutProps: { slots: { container: HomeContainer } },
@@ -67,7 +67,7 @@ export default function StudioPage() {
 					id="sql"
 					label="Database"
 					title="SQL console"
-					lede="The SQL console runs queries on your billing tables and asks before running any query that changes data."
+					lede="The SQL console executes queries on your billing tables and asks before applying any query that changes data."
 					shot={{
 						shot: SHOTS.sql,
 						title: "SQL",

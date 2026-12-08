@@ -112,7 +112,7 @@ import "@senly/svelte/styles.css";
 
 ## Server rendering
 
-Billing components import CSS files from JavaScript modules, so plain Node cannot execute them directly. Server rendering requires a bundler or runtime that handles CSS imports, such as Bun or Vite.
+Billing components import CSS files from JavaScript modules, so plain Node cannot execute them directly. Server rendering requires a bundler or runtime that supports CSS imports, such as Bun or Vite.
 
 Vite SSR externalizes `node_modules` to Node by default. Add the billing package and `@senly/ui` to `ssr.noExternal` so Vite bundles their CSS imports:
 
@@ -180,8 +180,8 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 
 Vue and Svelte expose the same imports under `@senly/vue/wallets/*` and `@senly/svelte/wallets/*`.
 
-- `evmWallets` discovers installed wallets over EIP-6963 and falls back to `window.ethereum` as `"Browser wallet"` after `400` ms.
-- Pass an existing connected EIP-1193 provider (such as wagmi's) via `evmWallets({ provider })`.
+- `evmWallets` discovers installed wallets over **EIP-6963** and falls back to `window.ethereum` as `"Browser wallet"` after `400` ms.
+- Pass an existing connected **EIP-1193** provider (such as wagmi's) via `evmWallets({ provider })`.
 - The WalletConnect option appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID`, and its library loads lazily on first click.
 - The wallet only approves the transfer. Senly never prompts the wallet to sign a message.
 

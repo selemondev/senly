@@ -34,7 +34,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 - **Undelivered or dropped x402 payments**: Delivered x402 requests emit no `x402_payment.*` event. Capturing a transfer without delivery emits `x402_payment.undelivered`; losing a delivered transfer before finality emits `x402_payment.delivery_lost`.
 - **Voided x402 payments**: Voiding an expired, unsettled x402 payment emits `payment_intent.canceled` when no other attempt is live on the payment intent.
 
-## Handle agent events in TypeScript
+## Process agent events in TypeScript
 
 Use `InferWebhookEvents` from `@senly/core` to narrow incoming webhook payloads by `event.type`:
 

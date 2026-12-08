@@ -111,12 +111,12 @@ Payments, balances, invoices, and idempotency keys live in your SQL database, ne
 
 ## Production requirements
 
-| Setting            | Required value                                                                                                    |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `maxmemory-policy` | `noeviction`. `senly doctor` fails on any other eviction policy.                                                  |
-| Mode               | Standalone or Sentinel. Redis Cluster is not supported.                                                           |
-| Persistence        | `appendonly yes` or RDB `save` rules, ensuring queued renewals, retries, and webhook deliveries survive restarts. |
-| TLS                | A `rediss://` URL. ioredis enables TLS for that scheme, and `queueConnection` inherits the client's TLS settings. |
+| Setting            | Required value                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `maxmemory-policy` | `noeviction`. `senly doctor` fails on any other eviction policy.                                               |
+| Mode               | Standalone or Sentinel. Redis Cluster is not supported.                                                        |
+| Persistence        | `appendonly yes` or RDB `save` rules so queued renewals, retries, and webhook deliveries survive restarts.     |
+| TLS                | A `rediss://` URL. ioredis uses TLS for that scheme, and `queueConnection` inherits the client's TLS settings. |
 
 Run `senly doctor` to verify the eviction policy, Redis mode, and persistence configuration:
 

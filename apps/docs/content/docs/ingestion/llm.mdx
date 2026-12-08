@@ -13,12 +13,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Supported clients
 
-| SDK / Client                                        | Calls metered                                                                | Streaming support                                                         |
-| --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [AI SDK](https://ai-sdk.dev) 5, 6, and 7 models     | `generateText`, `streamText`, and helpers built on them                      | Emits when the stream finishes                                            |
-| OpenAI SDK client (`openai`)                        | Chat Completions and Responses API                                           | Injects `stream_options.include_usage: true` on streamed chat completions |
-| Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                                 | Emits at `message_stop`                                                   |
-| [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` runs and structured output, including failed runs that report usage | Emits when the run finishes                                               |
+| SDK / Client                                        | Calls metered                                                                  | Streaming support                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| [AI SDK](https://ai-sdk.dev) 5, 6, and 7 models     | `generateText`, `streamText`, and helpers built on them                        | Emits when the stream finishes                                            |
+| OpenAI SDK client (`openai`)                        | Chat Completions and Responses API                                             | Injects `stream_options.include_usage: true` on streamed chat completions |
+| Anthropic SDK client (`@anthropic-ai/sdk`)          | Messages API                                                                   | Emits at `message_stop`                                                   |
+| [TanStack AI](https://tanstack.com/ai) text adapter | `chat()` calls and structured output, including failed calls that report usage | Emits when the call finishes                                              |
 
 ## AI SDK
 
@@ -119,7 +119,7 @@ bun add @senly/ingestion @tanstack/ai @tanstack/ai-openai
 	../../../snippets/ingestion-llm-tanstack.ts
 </include>
 
-- Each run emits its event when it completes or fails with reported token usage.
+- Each `chat()` call emits its event when it completes or fails with reported token usage.
 - `vendor` is read from the adapter's provider (falling back to the adapter name).
 
 ## Event payload
@@ -160,7 +160,7 @@ Every model call emits one meter event with normalized token fields:
 	/>
 	<Card
 		title="OpenTelemetry"
-		description="Meter full multi-step agent runs alongside individual LLM calls."
+		description="Meter full multi-step agent traces alongside individual LLM calls."
 		href="/docs/ingestion/opentelemetry"
 	/>
 </Cards>

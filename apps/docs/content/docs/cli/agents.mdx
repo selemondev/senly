@@ -3,7 +3,7 @@ title: "agents"
 description: Add, list, update, and remove Senly billing rules and skills for coding agents.
 ---
 
-The `agents` command configures AI coding agents with Senly's billing conventions: calling the SDK from server code, avoiding direct database writes to Senly tables, running `migrate` after billing schema edits, and verifying changes with `doctor`.
+The `agents` command configures AI coding agents with Senly's billing conventions: calling the SDK from server code, avoiding direct database writes to Senly tables, invoking `migrate` after billing schema edits, and verifying changes with `doctor`.
 
 ## Subcommands
 
@@ -52,7 +52,7 @@ bunx @senly/cli agents add --agent claude,codex
 
 When `--agent` is omitted, `agents add` uses the selection saved in `senly.json` or detects existing agent files in the repository. Selected agent IDs are saved to `senly.json`, and command examples inside the generated rules match your project's package manager (for example, `bunx @senly/cli migrate` in a Bun project).
 
-In shared instruction files such as `CLAUDE.md` and `AGENTS.md`, Senly writes rules inside `<!-- senly:start -->` and `<!-- senly:end -->` markers. Re-running `agents add` updates only that block and preserves your existing instructions.
+In shared instruction files such as `CLAUDE.md` and `AGENTS.md`, Senly writes rules inside `<!-- senly:start -->` and `<!-- senly:end -->` markers. Invoking `agents add` again updates only that block and preserves your existing instructions.
 
 With `--json`, `agents add` prints the affected files and outcome (**`created`**, **`updated`**, or **`unchanged`**):
 

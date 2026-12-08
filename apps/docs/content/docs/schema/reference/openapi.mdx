@@ -1,11 +1,11 @@
 ---
 title: "OpenAPI document"
-description: "Generate an OpenAPI 3.1 document from your running Senly instance and inspect supported API versions."
+description: "Generate an OpenAPI 3.1 document from your configured Senly instance and inspect supported API versions."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`@senly/core/openapi` exports `buildOpenApiDocument` and `listApiVersions` to generate an OpenAPI 3.1.0 specification from your configured Senly instance, including any registered plugin routes and webhook schemas.
+`@senly/core/openapi` exports `buildOpenApiDocument` and `listApiVersions` to generate an **OpenAPI** 3.1.0 specification from your configured Senly instance, including any registered plugin routes and webhook schemas.
 
 ## Generate an OpenAPI document
 
@@ -46,7 +46,7 @@ console.log({ versions, current });
 ## Built-in HTML reference route
 
 <Callout type="info">
-	Outside production, `GET /api/billing/reference` serves the generated OpenAPI
-	document as an interactive HTML API reference page directly from your mounted
-	Senly handler.
+	Outside production, `GET /api/billing/reference` serves the generated
+	**OpenAPI** document as an interactive HTML API reference page directly from
+	your mounted Senly handler.
 </Callout>

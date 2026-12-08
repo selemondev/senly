@@ -3,13 +3,21 @@ title: Usage Alerts & Caps
 description: Set usage alerts, warning thresholds, and hard caps per billing period, and check allowance in code.
 ---
 
-**Usage limits** let you warn customers as they approach their quota (for example, at 80% and 95% of monthly API calls) and optionally block further usage once they hit a hard cap.
+A usage alert (`ua_...`) monitors a customer's metered usage against warning thresholds and an optional hard cap for each billing period. For example, an alert on an `api-calls` meter with a `10000` limit can warn at 80% and 9,500 calls and block further calls once usage reaches 10,000.
 
-**Prerequisites:** A [Customer](/docs/catalog) and a [Meter](/docs/metering) (or a metered subscription item).
+Usage alerts prevent surprise overages by warning customers in real time and blocking new usage at the cap, since metered subscriptions bill at cycle end or at a spend threshold. Senly evaluates alerts on every usage write, exposes cap state in `GET /customers/:id/state` for `checkUsage()`, emits `meter.threshold_reached` once per period and threshold, and refuses writes past `limit` when `stop_at_limit: true`.
 
-## Quick start: check usage allowance in your app
+## Limit evaluation flow
 
-Fetch the customer's state (`GET /customers/:id/state`) and call `checkUsage()` from `@senly/core` before serving a metered request:
+1. The server creates a usage alert (`ua_...`) targeting either `(customer_id, meter_id)` or a metered `subscription_item_id`, with up to 20 `PERCENT` or `UNITS` thresholds and optional `stop_at_limit: true`.
+2. Before serving metered work, the application reads `GET /customers/:id/state` and calls `checkUsage(state, meterSlug)` to inspect `allowed` and `state.usage_limits`.
+3. On each `POST /meter_events` or `POST /usage_records` write, Senly evaluates period usage against matching alerts: usage equal to `limit` is accepted and marked `blocked: true`, while usage taking the total past `limit` under `stop_at_limit: true` fails with `409` `USAGE_LIMIT_REACHED` without storing the write.
+4. Crossing a threshold (including an automatic `100%` threshold when `stop_at_limit: true`) emits `meter.threshold_reached` once per alert, period, and threshold, queues an email when `channels` includes `"email"`, and emits `customer.state_changed` when `blocked` becomes `true`.
+5. Rolling into the next billing period, canceling a mistaken meter event, raising `limit`, or deleting the alert lifts the block and emits `customer.state_changed`.
+
+## Checking allowance in code
+
+Fetch customer state (`GET /customers/:id/state`) and call `checkUsage()` from `@senly/core` before serving a metered request:
 
 ```ts title="src/routes/api.ts"
 import { checkUsage } from "@senly/core";
@@ -20,12 +28,12 @@ if (!allowed) {
 }
 ```
 
-- `checkUsage(state, meterSlug)` returns `{ allowed, limits }`, where `allowed` is `false` whenever a hard cap blocks that meter.
-- Every active limit is also exposed in `state.usage_limits` (`usage_alert_id`, `meter_id`, `meter_slug`, `subscription_item_id`, `limit`, `usage`, `period_start`, `blocked`).
+- `checkUsage(state, meterSlug)` returns `{ allowed, limits }`, where `allowed` is `false` whenever any hard cap blocks that meter.
+- Every active cap appears in `state.usage_limits` with `usage_alert_id`, `meter_id`, `meter_slug`, `subscription_item_id`, `limit`, `usage`, `period_start`, and `blocked`.
 
-## Create a usage alert or hard cap
+## Creating and managing alerts
 
-Send `POST /usage_alerts` to attach thresholds and an optional hard cap (`stop_at_limit: true`) to either a `(customer_id, meter_id)` pair or a specific `subscription_item_id`:
+`POST /usage_alerts` (`billing.usageAlerts.create()`) attaches thresholds and an optional hard cap to either `(customer_id, meter_id)` or `subscription_item_id`:
 
 ```json title="POST /usage_alerts"
 {
@@ -42,34 +50,33 @@ Send `POST /usage_alerts` to attach thresholds and an optional hard cap (`stop_a
 }
 ```
 
-| Field                      | Value                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------- |
-| `customer_id` + `meter_id` | Customer and meter to track.                                                                 |
-| `subscription_item_id`     | A metered or usage-record subscription item (in place of `customer_id` + `meter_id`).        |
-| `limit`                    | Whole-number allowance for the period (`> 0`), or `null` for alerts with no cap.             |
-| `thresholds`               | Up to 20 thresholds: `{ type: "PERCENT", value: 1..100 }` or `{ type: "UNITS", value > 0 }`. |
-| `channels`                 | `["email"]` emails the customer once per threshold per period (other values return `400`).   |
-| `stop_at_limit`            | `true` blocks usage past `limit` (requires `limit` to be set).                               |
-| `metadata`                 | Arbitrary key-value pairs.                                                                   |
+| Field                      | Value                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `customer_id` + `meter_id` | Customer and meter to track (mutually exclusive with `subscription_item_id`).                             |
+| `subscription_item_id`     | Metered or usage-record subscription item (`400` `USAGE_ALERT_ITEM_NOT_METERED` if not metered).          |
+| `limit`                    | Whole-number allowance (`1` to `2,147,483,647`), or `null` for alerts with no cap.                        |
+| `thresholds`               | Up to 20 entries: `{ type: "PERCENT", value: 1..100 }` (needs `limit`) or `{ type: "UNITS", value > 0 }`. |
+| `channels`                 | `["email"]` emails the customer once per threshold per period (default `[]`; other values return `400`).  |
+| `stop_at_limit`            | `true` blocks usage past `limit` (requires `limit`). Default `false`.                                     |
+| `metadata`                 | Arbitrary key-value pairs.                                                                                |
 
-Manage existing alerts with `GET /usage_alerts/:id`, `GET /usage_alerts` (filterable by `customer_id`, `meter_id`, or `subscription_item_id`), and `DELETE /usage_alerts/:id`.
+- An alert requires at least one threshold or `stop_at_limit: true` with `limit`.
+- Manage alerts with `GET /usage_alerts/:id`, `GET /usage_alerts` (filterable by `customer_id`, `meter_id`, or `subscription_item_id`), `PUT /usage_alerts/:id` (updates `limit`, `thresholds`, `channels`, `stop_at_limit`, or `metadata` without re-firing thresholds already reached at the same units), and `DELETE /usage_alerts/:id` (allows writes again if blocked). Unknown IDs return `404` `USAGE_ALERT_NOT_FOUND`.
 
-## How hard caps & periods work
+## Hard caps and counting periods
 
-- **Hard cap enforcement:** When `stop_at_limit: true`, any `POST /meter_events` or `POST /usage_records` call that would exceed `limit` is refused with `409` **`USAGE_LIMIT_REACHED`** and nothing is stored. `error.context` includes `usage_alert_id`, `meter_id`, `subscription_item_id`, `limit`, and `usage`.
-- **Counting periods:**
-  - Subscription item alerts count within that subscription's current period.
-  - Customer + meter alerts count within the newest live subscription billing that meter (or the UTC calendar month if none exists).
-- **Late usage:** Events dated in an ended period that arrive during the [finalization grace](/docs/metering#late-usage) count against the ended period; events dated after period end count against the next period.
+- **Hard cap enforcement:** Usage equal to `limit` is accepted and reported as `blocked: true`. Any `POST /meter_events` or `POST /usage_records` call that would exceed `limit` is refused with `409` `USAGE_LIMIT_REACHED` and nothing is stored; `error.context` includes `usage_alert_id`, `meter_id`, `subscription_item_id`, `limit`, and `usage`.
+- **Counting periods:** Subscription item alerts count within that subscription's current period. Customer + meter alerts count within the newest live subscription billing that meter, or the UTC calendar month if none exists.
+- **Late usage:** Events dated in an ended period arriving during [finalization grace](/docs/metering#late-usage) count against the ended period; events dated after period end count against the next period.
 
 ## Canceled meter events
 
-- Canceling an event via `POST /meter_events/:id/cancel` subtracts it from every alert's counted usage.
-- If the customer has a hard cap on that meter, canceling an event emits `customer.state_changed` so cached state reflects the freed capacity.
+- Canceling an event via `POST /meter_events/:id/cancel` subtracts it from every matching alert's counted usage.
+- When the customer has a hard cap on that meter, canceling an event emits `customer.state_changed` so cached state reflects the freed capacity.
 
-## Reacting to `meter.threshold_reached` webhooks
+## Webhook events
 
-`meter.threshold_reached` fires once per customer, meter or item, period, and threshold. Webhook delivery failures are logged without failing the meter event write:
+`meter.threshold_reached` fires once per alert, period, and threshold (including an automatic `100%` threshold when `stop_at_limit: true` has no `100%` threshold configured). Webhook delivery failures are logged without failing the usage write:
 
 | Field          | Value                                           |
 | -------------- | ----------------------------------------------- |

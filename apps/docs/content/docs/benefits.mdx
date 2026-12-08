@@ -3,41 +3,34 @@ title: Benefits & Fulfillment
 description: Grant and revoke feature flags, credits, license keys, files, and community access automatically when a customer pays.
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
+A benefit (`ben_...`) defines what a buyer receives after purchasing a [product](/docs/catalog). For example, a product can attach a `CSV exports` feature flag, a software license key, downloadable files, prepaid meter credits, or a Discord server role, and Senly tracks each customer's access through a benefit grant (`bgr_...`).
 
-<DocsHero
-	eyebrow="Benefits & fulfillment"
-	headline="Deliver digital access automatically when payment clears"
-	summary="Attach benefits to any product. Senly grants them when a customer subscribes or completes a one-time purchase, emails them a portal link, and revokes access automatically on cancellation or refund."
-	pills={[
-		"Feature flags & limits",
-		"License keys & files",
-		"Prepaid usage credits",
-		"Discord, GitHub & Slack",
-	]}
-/>
+Payments on mobile money and stablecoin rails settle asynchronously, and subscriptions move across trialing, active, past due, unpaid, and canceled states. Grants follow payment and subscription state automatically, updating `customer_state` and emailing a 30-day [Customer Portal](/docs/customer-portal) link without custom fulfillment scripts.
 
-## What is a benefit?
+## Grant and delivery flow
 
-A **benefit** (`ben_...`) defines what a buyer receives when they purchase a [product](/docs/catalog). Attach one or more benefits to a product, and Senly grants and revokes them automatically without custom fulfillment scripts.
+1. A qualifying subscription or completed one-time purchase creates a benefit grant (`bgr_...`) in `PENDING`.
+2. Issuing the benefit moves the grant to `GRANTED`, increments `state.version`, and emits `benefit_grant.granted` and `customer.state_changed`. If issuing credits or a license key fails, the grant moves to `FAILED` (`benefit_grant.failed`) and can retry through `PENDING`.
+3. External benefits (`DISCORD`, `GITHUB_REPOSITORY`, `SLACK_CONNECT`) track a separate fulfillment record from `PENDING` to `DELIVERED` or `FAILED` (`benefit_fulfillment.delivered`, `benefit_fulfillment.failed`).
+4. When entitlement ends, the grant moves to `REVOKED` (`benefit_grant.revoked`). External fulfillments that the provider cannot remove automatically move to `REVOCATION_REQUIRED` (`benefit_grant.manual_revocation_required`). A later qualifying payment or plan change can regrant a `REVOKED` grant through `PENDING`.
 
-### Supported benefit types
+## Benefit types
 
-| `type`                  | `properties`                                                 | What the customer receives                                                                   |
-| ----------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| **`FEATURE_FLAG`**      | `flag`                                                       | A named boolean feature flag ([Feature Flags](/docs/benefit-types/feature-flags)).           |
-| `LIMIT`                 | `key`, `limit`                                               | A numeric cap ([Entitlements & Seats](/docs/entitlements)).                                  |
-| `CREDITS`               | `meter_slug`, `units`, `expires_days` (optional)             | Prepaid units for a [meter](/docs/metering) ([Credits](/docs/benefit-types/credits)).        |
-| **`LICENSE_KEYS`**      | `prefix`, `limit_activations`, `expires_days` (all optional) | An issued software license key ([License Keys](/docs/benefit-types/license-keys)).           |
-| **`FILE_DOWNLOADS`**    | _(none)_                                                     | Downloadable files uploaded to Senly ([File Downloads](/docs/benefit-types/file-downloads)). |
-| `DISCORD`               | `guild_id`, `role_id` (optional)                             | Invite and role in a Discord server ([Discord](/docs/benefit-types/discord)).                |
-| **`GITHUB_REPOSITORY`** | `owner`, `repository`, `permission` (optional)               | Collaborator invite to a GitHub repository ([GitHub](/docs/benefit-types/github)).           |
-| **`SLACK_CONNECT`**     | `channel_id`                                                 | Invite to a Slack Connect channel ([Slack Connect](/docs/benefit-types/slack)).              |
-| `CUSTOM`                | `note` (optional)                                            | Custom fulfillment handled by your app ([Custom Benefits](/docs/benefit-types/custom)).      |
+| `type`              | `properties`                                                 | Customer receives                                                                                |
+| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `FEATURE_FLAG`      | `flag`                                                       | A named boolean feature flag ([Feature Flags](/docs/benefit-types/feature-flags)).               |
+| `LIMIT`             | `key`, `limit`                                               | A numeric cap ([Entitlements & Seats](/docs/entitlements)).                                      |
+| `CREDITS`           | `meter_slug`, `units`, `expires_days` (optional)             | Prepaid units for a [meter](/docs/metering) ([Credits](/docs/benefit-types/credits)).            |
+| `LICENSE_KEYS`      | `prefix`, `limit_activations`, `expires_days` (all optional) | An issued software license key ([License Keys](/docs/benefit-types/license-keys)).               |
+| `FILE_DOWNLOADS`    | None                                                         | Downloadable files uploaded to Senly ([File Downloads](/docs/benefit-types/file-downloads)).     |
+| `DISCORD`           | `guild_id`, `role_id` (optional)                             | Invite and role in a Discord server ([Discord](/docs/benefit-types/discord)).                    |
+| `GITHUB_REPOSITORY` | `owner`, `repository`, `permission` (optional)               | Collaborator invite to a GitHub repository ([GitHub](/docs/benefit-types/github)).               |
+| `SLACK_CONNECT`     | `channel_id`                                                 | Invite to a Slack Connect channel ([Slack Connect](/docs/benefit-types/slack)).                  |
+| `CUSTOM`            | `note` (optional)                                            | Custom fulfillment delivered by the application ([Custom Benefits](/docs/benefit-types/custom)). |
 
 ## Create a benefit and check access
 
-### 1. Create and attach a benefit to a product
+Create a benefit with `billing.benefits.create()` and attach it to a product with `billing.products.benefits.attach()`:
 
 ```ts title="scripts/benefits.ts"
 import { billing } from "../src/billing";
@@ -55,11 +48,9 @@ await billing.products.benefits.attach({
 });
 ```
 
-- **`slug`**: Lowercase letters and digits separated by single hyphens (max 255 characters), unique among live benefits. `type` and `slug` are immutable after creation.
+- `slug` accepts lowercase letters and digits separated by single hyphens (max 255 characters) and must be unique among live benefits. Both `type` and `slug` are immutable after creation.
 
-### 2. Check customer access in your app
-
-Query customer state with `billing.customers.state()` (or `GET /customers/external/:external_id/state` using your own user ID):
+Query customer access with `billing.customers.state()` (or `GET /customers/external/:external_id/state` using the application's own user ID):
 
 ```ts title="src/routes/exports.ts"
 import { checkFlag } from "@senly/core";
@@ -72,34 +63,32 @@ export async function canExportCsv(customerId: string) {
 }
 ```
 
-- `state.benefits` lists every active (`GRANTED`) benefit along with its type-specific fields (`flag`, `meter_slug`, `units`, `available`, `license_keys`, `files`, or `fulfillments`).
-- Subscription grants stay active while the subscription is `ACTIVE`, `TRIALING`, **`PAST_DUE`**, or `PAUSED`.
-- Every change increments `state.version` and emits `customer.state_changed`. If you cache state, refetch on that webhook and keep the copy with the higher `version`.
+- `state.benefits` holds every active (`GRANTED`) benefit with its type-specific fields (`flag`, `meter_slug`, `units`, `available`, `license_keys`, `files`, or `fulfillments`).
+- Subscription grants stay active while the subscription is `ACTIVE`, `TRIALING`, or `PAST_DUE`.
+- Every access change increments `state.version` and emits `customer.state_changed`. Applications that cache state refetch on that webhook and keep the copy with the higher `version`.
 
-## Automatic grants and revocations
+## Grant triggers
 
-A **grant** (`bgr_...`) links one benefit to one customer through a subscription or one-time purchase (`PENDING`, `GRANTED`, `REVOKED`, or `FAILED`).
-
-| Turns `GRANTED` when                                             | Turns `REVOKED` when                                   |
-| ---------------------------------------------------------------- | ------------------------------------------------------ |
-| A subscription starts `ACTIVE` or `TRIALING`                     | The subscription becomes `CANCELED`                    |
-| An `INCOMPLETE` subscription's first invoice is paid             | Dunning finishes and the subscription becomes `UNPAID` |
-| A one-time checkout session completes                            | An `INCOMPLETE` subscription expires unpaid            |
-| A **`PAST_DUE`** or `UNPAID` subscription pays its open invoices | A one-time payment is refunded in full                 |
-| A plan change moves onto a product with the benefit              | A plan change moves off a product with the benefit     |
+| Moves to `GRANTED` when                                      | Moves to `REVOKED` when                                |
+| ------------------------------------------------------------ | ------------------------------------------------------ |
+| A subscription starts `ACTIVE` or `TRIALING`                 | The subscription becomes `CANCELED`                    |
+| An `INCOMPLETE` subscription's first invoice is paid         | Dunning finishes and the subscription becomes `UNPAID` |
+| A one-time checkout session completes                        | An `INCOMPLETE` subscription expires unpaid            |
+| A `PAST_DUE` or `UNPAID` subscription pays its open invoices | A one-time payment is refunded in full                 |
+| A plan change moves onto a product with the benefit          | A plan change moves off a product with the benefit     |
 
 - Each transition emits `benefit_grant.granted`, `benefit_grant.revoked`, or `benefit_grant.failed` (with `error` populated on failure).
-- Customers with an email address automatically receive a **"Your benefits are ready"** email linking to their [Customer Portal](/docs/customer-portal) (valid for 30 days).
+- Customers with an email address automatically receive a portal email linking to their [Customer Portal](/docs/customer-portal) (valid for 30 days).
 
-## Issue and validate license keys
+## License keys
 
-A **`LICENSE_KEYS`** grant issues a key like `ACME-7KQ2MX-R4TB9H-WN3PZC` (`prefix` defaults to `SENLY`, up to 20 uppercase letters or digits). Optional `expires_days` sets expiration from grant time, and `limit_activations` caps active devices; revoking the grant revokes the key.
+A `LICENSE_KEYS` grant issues a key such as `ACME-7KQ2MX-R4TB9H-WN3PZC` (`prefix` defaults to `SENLY`, up to 20 uppercase letters or digits). Optional `expires_days` sets expiration from grant time, and `limit_activations` caps active devices. Keys start in `GRANTED`, can be toggled to `DISABLED` and back to `GRANTED`, and move to `REVOKED` when revoked manually or when the underlying grant is revoked.
 
 <include meta='twoslash title="src/one-time.ts"'>
 	../../snippets/one-time.ts
 </include>
 
-### Validate a key from your desktop app or CLI
+Desktop applications and CLIs validate a key through `POST /license_keys/validate`:
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/license_keys/validate \
@@ -107,15 +96,15 @@ curl -X POST http://localhost:3000/api/billing/license_keys/validate \
   -d '{ "key": "ACME-7KQ2MX-R4TB9H-WN3PZC", "activation_label": "wanjiku-laptop", "increment_usage": 1 }'
 ```
 
-- `activation_label` records a device (repeating the same label returns the existing activation; exceeding `limit_activations` returns `409` **`LICENSE_KEY_ACTIVATION_LIMIT`**).
-- Invalid or inactive keys return `200` with `valid: false` and a reason code: **`LICENSE_KEY_INVALID`**, **`LICENSE_KEY_REVOKED`**, **`LICENSE_KEY_DISABLED`**, **`LICENSE_KEY_EXPIRED`**, or **`LICENSE_KEY_USAGE_LIMIT`**.
-- Manage keys with `GET /license_keys`, `PATCH /license_keys/:id` (emits `license_key.updated`; revoked keys return `409` **`LICENSE_KEY_REVOKED_IMMUTABLE`**), `GET /license_keys/:id/activations`, and `DELETE /license_keys/:id/activations/:activationId`.
+- `activation_label` records a device. Repeating the same label returns the existing activation, and exceeding `limit_activations` returns `409` `LICENSE_KEY_ACTIVATION_LIMIT`.
+- Invalid or inactive keys return `200` with `valid: false` and a reason code: `LICENSE_KEY_INVALID`, `LICENSE_KEY_REVOKED`, `LICENSE_KEY_DISABLED`, `LICENSE_KEY_EXPIRED`, or `LICENSE_KEY_USAGE_LIMIT`.
+- Manage keys with `GET /license_keys`, `PATCH /license_keys/:id` (emits `license_key.updated` and returns `409` `LICENSE_KEY_REVOKED_IMMUTABLE` on revoked keys), `GET /license_keys/:id/activations`, and `DELETE /license_keys/:id/activations/:activationId`.
 
 ## Benefit files
 
-A **`FILE_DOWNLOADS`** benefit delivers digital files up to **25 MB** after purchase and requires a `storage` adapter in `createSenly()`.
+A `FILE_DOWNLOADS` benefit stores digital files up to 25 MB after purchase and requires a `storage` adapter in `createSenly()`.
 
-Upload files with `POST /benefits/:id/files` (`multipart/form-data`, field name `file`) after verifying admin sign-in in your app:
+Upload files with `POST /benefits/:id/files` (`multipart/form-data`, field name `file`, with `Content-Length`) after checking admin sign-in in the application:
 
 ```ts title="src/benefit-files.ts"
 import { billing } from "../billing";
@@ -124,40 +113,25 @@ export const uploadBenefitFile = (benefitId: string, request: Request) =>
 	billing.$api.benefits.files.upload({ params: { id: benefitId }, request });
 ```
 
-- List files with `GET /benefits/:id/files` and remove them with `DELETE /benefits/:id/files/:fileId`.
+- Read attached files with `GET /benefits/:id/files` and remove them with `DELETE /benefits/:id/files/:fileId`.
 - Buyers download files from the [Customer Portal](/docs/customer-portal) using 5-minute signed URLs.
 
-## Deletion rules and error codes
+## Deletion rules and errors
 
-A benefit with any `GRANTED` grant cannot be deleted (`409` **`BENEFIT_HAS_ACTIVE_GRANTS`**). Deleting an unused benefit revokes its `PENDING` and `FAILED` grants.
+A benefit with any `GRANTED` grant cannot be deleted (`409` `BENEFIT_HAS_ACTIVE_GRANTS`). Deleting an unused benefit revokes its `PENDING` and `FAILED` grants.
 
-| Code                             | Status | Meaning                                        |
-| -------------------------------- | ------ | ---------------------------------------------- |
-| **`BENEFIT_SLUG_CONFLICT`**      | 409    | A live benefit already uses this slug.         |
-| **`BENEFIT_TYPE_IMMUTABLE`**     | 400    | Attempted to change `type` on update.          |
-| **`BENEFIT_SLUG_IMMUTABLE`**     | 400    | Attempted to change `slug` on update.          |
-| **`BENEFIT_HAS_ACTIVE_GRANTS`**  | 409    | Benefit still has a `GRANTED` grant.           |
-| **`BENEFIT_ALREADY_ATTACHED`**   | 409    | Product already carries this benefit.          |
-| **`BENEFIT_NOT_ATTACHED`**       | 404    | Product does not carry this benefit.           |
-| **`BENEFIT_NOT_FOUND`**          | 404    | No benefit has this ID.                        |
-| **`STORAGE_NOT_CONFIGURED`**     | 501    | `createSenly` has no `storage` adapter.        |
-| **`BENEFIT_NOT_FILE_DOWNLOADS`** | 400    | Benefit is not a **`FILE_DOWNLOADS`** benefit. |
-| **`CONTENT_LENGTH_REQUIRED`**    | 411    | Upload is missing `Content-Length`.            |
-| **`BENEFIT_FILE_TOO_LARGE`**     | 413    | File exceeds 25 MB.                            |
-| **`FILE_FIELD_REQUIRED`**        | 400    | Multipart form has no `file` field.            |
-| **`BENEFIT_FILE_NOT_FOUND`**     | 404    | No file has this ID on the benefit.            |
-
-## Next steps
-
-<Cards>
-	<Card
-		title="Customer Portal"
-		description="Give buyers one link for file downloads, license keys, and Discord or GitHub linking."
-		href="/docs/customer-portal"
-	/>
-	<Card
-		title="Entitlements & Seats"
-		description="Enforce numeric plan caps and per-subscription overrides."
-		href="/docs/entitlements"
-	/>
-</Cards>
+| Code                         | Status | Meaning                                    |
+| ---------------------------- | ------ | ------------------------------------------ |
+| `BENEFIT_SLUG_CONFLICT`      | `409`  | A live benefit already uses this slug.     |
+| `BENEFIT_TYPE_IMMUTABLE`     | `400`  | Attempted to change `type` on update.      |
+| `BENEFIT_SLUG_IMMUTABLE`     | `400`  | Attempted to change `slug` on update.      |
+| `BENEFIT_HAS_ACTIVE_GRANTS`  | `409`  | Benefit still has a `GRANTED` grant.       |
+| `BENEFIT_ALREADY_ATTACHED`   | `409`  | Product already carries this benefit.      |
+| `BENEFIT_NOT_ATTACHED`       | `404`  | Product does not carry this benefit.       |
+| `BENEFIT_NOT_FOUND`          | `404`  | No benefit has this ID.                    |
+| `STORAGE_NOT_CONFIGURED`     | `501`  | `createSenly` has no `storage` adapter.    |
+| `BENEFIT_NOT_FILE_DOWNLOADS` | `400`  | Benefit is not a `FILE_DOWNLOADS` benefit. |
+| `CONTENT_LENGTH_REQUIRED`    | `411`  | Upload is missing `Content-Length`.        |
+| `BENEFIT_FILE_TOO_LARGE`     | `413`  | File exceeds 25 MB.                        |
+| `FILE_FIELD_REQUIRED`        | `400`  | Multipart form has no `file` field.        |
+| `BENEFIT_FILE_NOT_FOUND`     | `404`  | No file has this ID on the benefit.        |

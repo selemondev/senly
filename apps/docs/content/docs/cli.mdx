@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Scaffold billing, run migrations, diagnose configuration issues, stream webhooks, and simulate payments from your terminal.
+description: Scaffold billing, apply migrations, diagnose configuration issues, stream webhooks, and simulate payments from your terminal.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -10,16 +10,16 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 <DocsHero
 	eyebrow="CLI"
 	headline="Scaffold, migrate, and test Senly from your terminal"
-	summary="The Senly CLI adds billing to any TypeScript app, keeps your database schema synced with your billing config, checks environment health, and drives local test payments and webhooks."
+	summary="The Senly CLI adds billing to any TypeScript application, keeps your database schema synced with your billing config, checks environment health, and triggers local test payments and webhooks."
 	ctaHref="/docs/cli/installation"
 	ctaLabel="Installation"
 	secondaryHref="/docs/cli/init"
 	secondaryLabel="Start with init"
 />
 
-## Quick run
+## Quick start
 
-Run any command directly through your package manager without a global install:
+Invoke any command directly through your package manager without a global install:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli <command>
@@ -37,7 +37,7 @@ yarn dlx @senly/cli <command>
 bunx @senly/cli <command>
 ```
 
-The CLI runs on Node.js 24+ and Bun. Pass `--help` to any command to inspect its flags, or run `npx @senly/cli --version` to print the installed version. See [Installation](/docs/cli/installation) for global installation and shell setup.
+The CLI supports Node.js 24+ and Bun. Pass `--help` to any command to inspect its flags, or run `npx @senly/cli --version` to print the installed version. See [Installation](/docs/cli/installation) for global installation and shell setup.
 
 ## Typical workflow
 
@@ -125,7 +125,7 @@ Creates a test customer, subscription, and invoice, settles the payment locally,
 | [`listen`](/docs/cli/listen)     | Stream live billing events or forward webhooks to a local route  |
 | [`trigger`](/docs/cli/trigger)   | Trigger test billing events and simulated payment flows          |
 | [`clock`](/docs/cli/clock)       | Create and advance test clocks for renewals, trials, and dunning |
-| [`dev`](/docs/cli/dev)           | Run local payment simulators and settle test payment attempts    |
+| [`dev`](/docs/cli/dev)           | Start local payment simulators and settle test payment attempts  |
 | [`agents`](/docs/cli/agents)     | Write Senly rules and skills for coding agents                   |
 | [`ai`](/docs/cli/ai)             | Delegate a billing task to a coding agent and verify the result  |
 
@@ -135,10 +135,10 @@ Every command accepts these flags before or after the command name:
 
 | Flag                | Description                                                     |
 | ------------------- | --------------------------------------------------------------- |
-| `--help`, `-h`      | Print help text and exit without running the command.           |
+| `--help`, `-h`      | Print help text and exit without executing the command.         |
 | `--version`, `-v`   | Print the CLI version.                                          |
 | `--json`            | Emit structured JSON on stdout and disable interactive prompts. |
-| `--cwd <DIR>`       | Run in `<DIR>` instead of the current working directory.        |
+| `--cwd <DIR>`       | Execute in `<DIR>` instead of the current working directory.    |
 | `--config <FILE>`   | Load your billing file from a custom path.                      |
 | `--debug`, `-d`     | Print redacted diagnostics and stack traces on stderr.          |
 | `--no-color`        | Disable ANSI colors.                                            |
@@ -161,11 +161,11 @@ Pass `--json` in scripts and CI pipelines to receive a single JSON document on s
 <Cards>
 	<Card
 		title="Installation"
-		description="Run with npx/bunx, install globally, and select Node.js or Bun."
+		description="Use with npx/bunx, install globally, and select Node.js or Bun."
 		href="/docs/cli/installation"
 	/>
 	<Card
-		title="Running in CI"
+		title="CLI in CI"
 		description="Non-interactive migrations, effects digests, and JSON output in pipelines."
 		href="/docs/cli/ci"
 	/>

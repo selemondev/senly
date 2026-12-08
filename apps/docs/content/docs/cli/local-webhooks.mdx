@@ -5,14 +5,14 @@ description: "Forward signed webhook events from your local dev server to a loca
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Use `listen --forward-to` with `trigger` to test your webhook route locally end-to-end. Forwarding polls your running app's `/events` API and signs each request locally, so no public URL or dev tunnel is needed.
+Use `listen --forward-to` with `trigger` to test your webhook route locally end-to-end. Forwarding polls your active application's `/events` API and signs each request locally, so no public URL or dev tunnel is needed.
 
 <Steps>
 <Step>
 
 ### Start your dev server
 
-Run your application with **`NODE_ENV`** set to `development` and **`SENLY_SECRET`** set in `.env`.
+Start your application with **`NODE_ENV`** set to `development` and **`SENLY_SECRET`** set in `.env`.
 
 </Step>
 <Step>
@@ -58,7 +58,7 @@ Pass the incoming `Request` and signing secret to `webhooks.verifyWebhookFromReq
 
 ### Trigger a test event
 
-In Terminal 2, generate a billing event through your running dev server:
+In Terminal 2, generate a billing event through your active dev server:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli trigger invoice.paid
@@ -88,13 +88,13 @@ Terminal 1 prints each delivered event, its HTTP status code, and latency:
 
 ## Flags
 
-| Flag                   | Value    | Description                                                                          |
-| ---------------------- | -------- | ------------------------------------------------------------------------------------ |
-| `--forward-to <URL>`   | URL      | Target HTTP or HTTPS URL that receives signed event deliveries.                      |
-| `--secret <VALUE>`     | `whsec_` | Signing secret used instead of the CLI secret derived from **`SENLY_SECRET`**.       |
-| `--url <URL>`          | URL      | Running app URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**).   |
-| `--timeout <DURATION>` | duration | Stop forwarding after this window (`30s`, `2m`) and exit `0`. Required in **`CI`**.  |
-| `--json`               | boolean  | Stream newline-delimited JSON objects to stdout instead of formatted terminal lines. |
+| Flag                   | Value    | Description                                                                               |
+| ---------------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `--forward-to <URL>`   | URL      | Target HTTP or HTTPS URL that receives signed event deliveries.                           |
+| `--secret <VALUE>`     | `whsec_` | Signing secret used instead of the CLI secret derived from **`SENLY_SECRET`**.            |
+| `--url <URL>`          | URL      | Active application URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**). |
+| `--timeout <DURATION>` | duration | Stop forwarding after this window (`30s`, `2m`) and exit `0`. Required in **`CI`**.       |
+| `--json`               | boolean  | Stream newline-delimited JSON objects to stdout instead of formatted terminal lines.      |
 
 ## JSON streaming output
 

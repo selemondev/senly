@@ -33,14 +33,14 @@ Derive keys from a stable record in your application, such as an order or ticket
 
 ## Replays and conflicts
 
-| Second call with the same key        | Result                                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------------ |
-| Same input, first call finished      | Returns the original response and status unchanged.                                  |
-| Same input, first call failed        | Returns the original error response unchanged.                                       |
-| Same input, first call still running | Fails with **`409`** **`IDEMPOTENCY_IN_PROGRESS`**. Retry briefly with the same key. |
-| Different input                      | Fails with **`422`** **`IDEMPOTENCY_KEY_REUSE`**. No operation runs.                 |
+| Second call with the same key            | Result                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| Same input, first call finished          | Returns the original response and status unchanged.                                  |
+| Same input, first call failed            | Returns the original error response unchanged.                                       |
+| Same input, first call still in progress | Fails with **`409`** **`IDEMPOTENCY_IN_PROGRESS`**. Retry briefly with the same key. |
+| Different input                          | Fails with **`422`** **`IDEMPOTENCY_KEY_REUSE`**. No operation executes.             |
 
-Calls that fail with a **`409`** conflict, or with an error marked safe to retry, do not lock the key; the next retry runs the operation again.
+Calls that fail with a **`409`** conflict, or with an error marked safe to retry, do not lock the key; the next retry executes the operation again.
 
 ## Operations that require a key
 
@@ -61,15 +61,15 @@ These calls fail with **`400`** **`IDEMPOTENCY_KEY_REQUIRED`** when no key is pr
 
 Certain event and usage endpoints accept an `idempotency_key` field inside the payload instead of the header:
 
-| Call                          | Field                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `meterEvents.create`          | `idempotency_key`, 1 to 255 characters. Required.                                                      |
-| `usageRecords.create`         | `idempotency_key`, UUIDv7. Required. Modified retries fail with **`422`** **`IDEMPOTENCY_KEY_REUSE`**. |
-| `customers.limitUsage.change` | `idempotency_key`, 1 to 255 characters.                                                                |
+| Call                          | Field                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `meterEvents.create`          | `idempotency_key`, 1 to 255 characters. Required.                                                          |
+| `usageRecords.create`         | `idempotency_key`, **UUIDv7**. Required. Modified retries fail with **`422`** **`IDEMPOTENCY_KEY_REUSE`**. |
+| `customers.limitUsage.change` | `idempotency_key`, 1 to 255 characters.                                                                    |
 
 ## Webhooks
 
-Senly delivers each webhook event at least once. Store each processed event `id` and return a `2xx` status immediately when an event `id` has already been handled; see [Webhooks](/docs/webhooks).
+Senly delivers each webhook event at least once. Store each processed event `id` and return a `2xx` status immediately when an event `id` has already been processed; see [Webhooks](/docs/webhooks).
 
 ## Next steps
 

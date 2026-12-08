@@ -36,7 +36,7 @@ export async function StudioHero() {
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
 							Studio shows customers, invoices, webhook deliveries, usage meters
-							and database tables, and runs SQL.
+							and database tables, and executes SQL.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">
