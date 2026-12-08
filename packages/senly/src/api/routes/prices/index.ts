@@ -568,7 +568,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					summary: "Update a price",
 					tags: ["Prices"],
 					description:
-						"Update an existing price. Only active status and metadata can be modified.",
+						"Update the active status, metadata, or currency options of a price. A currency option can be added, and its billing threshold changed, but the amount it charges stays fixed.",
 					responses: {
 						"200": {
 							description: "Price updated successfully",
@@ -591,7 +591,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 						"409": errorResponseOpenApi(
 							409,
 							"Conflicts with the current state",
-							["PRICE_ALREADY_ARCHIVED"],
+							["PRICE_ALREADY_ARCHIVED", "PRICE_AMOUNT_IMMUTABLE"],
 						),
 					},
 				}),
