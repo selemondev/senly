@@ -37,11 +37,17 @@ bunx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
 | -------------- | --------- | -------------------------------------------------- |
 | Claude Code    | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
 | Codex          | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
-| Cursor         | `cursor`  | `cursor-agent -p --force <prompt>`                 |
+| Grok Build (prev. Cursor) | `cursor` | `cursor-agent -p --force <prompt>`      |
 | Gemini CLI     | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
 | GitHub Copilot | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
 
-Windsurf works only inside its editor and has no terminal binary, so selecting `windsurf` stops with exit `1` (**`agent_no_cli`**). If the chosen agent binary is missing from **`PATH`**, `agents run` prints its install command and exits with code `1` (**`agent_not_installed`**).
+Zed operates inside its editor and has no headless terminal binary, so selecting `zed` stops with exit `1` (**`agent_no_cli`**). If the chosen agent binary is missing from **`PATH`**, `agents run` prints its install command and exits with code `1` (**`agent_not_installed`**).
+
+## Zero-secret isolation and **`@senly/mcp`**
+
+Before invoking the coding agent, `agents run` strips sensitive Senly, database, Redis, email, and payment provider variables (`SENLY_SECRET`, `DATABASE_URL`, `REDIS_URL`, `STRIPE_*`, `MPESA_*`, `RESEND_API_KEY`, `SENLY_MCP_AGENT_TOKEN`) from the agent's environment while keeping the agent's own LLM API keys intact.
+
+For Claude Code, `agents run` also attaches a short-lived **`@senly/mcp`** config (`--mcp-config`) in `read-only` mode so the agent can query the latest Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock env checks (`senly_env_check`) without ever seeing raw credentials. See the [MCP documentation](/docs/mcp) for full details.
 
 ## Prompt context and verification
 
@@ -88,7 +94,7 @@ With `--json`, agent stdout goes to `task.output` alongside `changes`, `checks`,
 | **`missing_task`**           | `2`  | Task argument is empty.                                                           |
 | **`unknown_agent`**          | `2`  | `--agent` is not a recognized agent ID.                                           |
 | **`missing_agent`**          | `2`  | Non-interactive invocation without `--agent` and no saved agents in `senly.json`. |
-| **`agent_no_cli`**           | `1`  | Selected `windsurf`, which works inside the editor only.                          |
+| **`agent_no_cli`**           | `1`  | Selected `zed`, which operates inside the editor only.                            |
 | **`agent_not_installed`**    | `1`  | Agent binary was not found on **`PATH`**.                                         |
 | **`agent_shim_unsupported`** | `1`  | Windows `.cmd` or `.bat` shim cannot receive stdin for `cursor`.                  |
 | **`agent_failed`**           | `1`  | Agent CLI exited with a non-zero status code.                                     |

@@ -1,0 +1,66 @@
+---
+title: Streamable HTTP & embedding
+description: Serve @senly/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Bun, Deno, or Cloudflare Workers.
+---
+
+**`@senly/mcp`** implements the official MCP Streamable HTTP specification using `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`.
+
+## CLI HTTP server
+
+Start the built-in HTTP server with Bearer authentication:
+
+```bash
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+npx @senly/mcp \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+By default, HTTP mode operates statelessly (one isolated `McpServer` and transport per request). Pass `--stateful` to enable `mcp-session-id` session tracking in memory.
+
+## Embedding in Web Standard frameworks
+
+Use `createSenlyMcpHttpHandler` to mount **`@senly/mcp`** directly in any Web Standard `Request`/`Response` framework:
+
+```ts
+import { createSenlyMcpHttpHandler } from "@senly/mcp";
+
+const mcpHandler = createSenlyMcpHttpHandler({
+  mode: "read-only",
+  baseUrl: process.env.SENLY_BASE_URL,
+  bearerToken: process.env.SENLY_MCP_AGENT_TOKEN,
+  expectedAuthToken: process.env.SENLY_MCP_SERVER_TOKEN,
+  allowedOrigins: ["https://studio.example.com"],
+  stateless: true,
+});
+```
+
+### Hono
+
+```ts
+app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
+```
+
+### Next.js App Router (`app/api/mcp/route.ts`)
+
+```ts
+export async function POST(request: Request) {
+  return mcpHandler.handleRequest(request);
+}
+
+export async function GET(request: Request) {
+  return mcpHandler.handleRequest(request);
+}
+
+export async function DELETE(request: Request) {
+  return mcpHandler.handleRequest(request);
+}
+```
+
+## Security controls
+
+- **Constant-time Bearer verification**: `expectedAuthToken` is compared using SHA-256 digests and `timingSafeEqual`. Missing or invalid tokens receive HTTP `401`.
+- **Origin allow-listing**: Supply `allowedOrigins` to block cross-origin browser requests and DNS rebinding with HTTP `403`.
+- **Body size limit**: `maxRequestBodySize` defaults to `4 MiB` per the official MCP SDK transport.

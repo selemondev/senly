@@ -1,0 +1,58 @@
+---
+title: Policy gate & credential proxy
+description: Execution modes, per-currency integer minor-unit spend caps, dry-run previews, egress credential injection, and recursive secret redaction.
+---
+
+Every outbound API call and operational mutation in **`@senly/mcp`** passes through three defense-in-depth layers: `PolicyGate`, `CredentialProxy`, and `SecretRedactor`.
+
+## Execution modes (`PolicyGate`)
+
+| Mode | GET / Read | Non-monetary mutations | Monetary mutations (refunds, payouts, credits) |
+| --- | --- | --- | --- |
+| `read-only` (default) | Allowed | Blocked (`mode_denied`) | Blocked (`mode_denied`) |
+| `dev` | Allowed | Allowed (supports `dryRun`) | Allowed within per-currency cap |
+| `operate` | Allowed | Allowed (supports `dryRun`) | Allowed within per-currency cap |
+
+### Per-currency spend caps (zero FX conversion)
+
+Following Senly's core currency invariant, spend caps are strictly **integer minor units per ISO-4217 currency**. **`@senly/mcp`** never fetches exchange rates and never converts between currencies.
+
+- If `USD` has a cap of `50000` ($500.00), a `USD` refund of `10000` is allowed.
+- A `USD` refund of `60000` returns `approval_required`.
+- An `EUR` refund when no `EUR` cap is configured returns `approval_required` immediately.
+
+### Dry-run previews
+
+Pass `dryRun: true` on `senly_call_api`, `senly_test_clock`, `senly_webhooks`, `senly_jobs`, or `senly_trigger_event` to evaluate `PolicyGate` and inspect the planned request without executing any network mutation.
+
+### Interactive human approvals (MCP Elicitation)
+
+When a monetary request in `senly_call_api` returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senly/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
+
+- If supported, **`@senly/mcp`** invokes `elicitInput` with a structured approval form showing the exact endpoint, integer minor-unit amount, ISO-4217 currency, and reason.
+- The request executes only when the operator explicitly accepts with `approved: true`. Otherwise it is blocked and recorded as `declined_by_human`.
+- If the client does not advertise elicitation support, **`@senly/mcp`** falls back cleanly to returning `approval_required` with the planned request preview.
+
+## Tamper-evident audit log (`AuditLog`)
+
+Every policy-gated action, approval decision, event trigger, and schema diff preview is recorded in a SHA-256 hash-chained `AuditLog`:
+
+- Each entry hashes its redacted payload together with the previous entry's `entryHash`.
+- Pass `--audit-log <file>` (or set `SENLY_MCP_AUDIT_LOG`) to persist append-only JSONL records with `0600` permissions.
+- Inspect recent activity and verify cryptographic chain integrity at any time with `senly_audit_log`.
+
+## Egress `CredentialProxy`
+
+`CredentialProxy` ensures credentials can never be exfiltrated to an untrusted host:
+
+- Resolves every relative path strictly against the configured `SENLY_BASE_URL` origin and rejects cross-origin URLs or path traversal.
+- Rejects caller-supplied `Authorization`, `Cookie`, `X-Api-Key`, `X-Senly-Secret`, and `Proxy-Authorization` headers.
+- Injects `Authorization: Bearer <SENLY_MCP_AGENT_TOKEN>` and a deterministic `Idempotency-Key` (`mcp_<sha256>`) on mutating HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`).
+
+## Recursive `SecretRedactor`
+
+Before any response leaves **`@senly/mcp`**, `SecretRedactor` recursively scrubs:
+
+- Every registered `@sensitive` environment variable value in raw, URL-encoded, and base64-encoded forms.
+- PEM private keys, PostgreSQL/Redis passwords, `Bearer`/`Basic` headers, JWTs, and `whsec_*`/`sk_*`/`rk_*`/`re_*` tokens.
+- Any object property or SQL column whose name indicates a secret (`secret`, `password`, `token`, `api_key`, `signing_secret`, `private_key`, `authorization`, `cookie`).

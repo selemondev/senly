@@ -1,0 +1,55 @@
+---
+title: Dynamic API discovery
+description: Search, inspect, and invoke any core or custom plugin OpenAPI 3.x route without bloating the agent context window.
+---
+
+Instead of registering hundreds of static MCP tools that bloat every prompt, **`@senly/mcp`** uses a compact 3-tool dynamic discovery workflow backed by `OperationIndex`.
+
+## `senly_search_api`
+
+Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag across both core Senly routes and any custom plugin routes exposed by your server.
+
+```json
+{
+  "tool": "senly_search_api",
+  "arguments": {
+    "query": "refund",
+    "method": "POST",
+    "limit": 10
+  }
+}
+```
+
+## `senly_describe_api`
+
+Returns the full parameters, request body schema, and response definitions for one specific `operationId` or `(method, path)` pair so the agent constructs valid payloads on the first try.
+
+```json
+{
+  "tool": "senly_describe_api",
+  "arguments": {
+    "operationId": "createRefund"
+  }
+}
+```
+
+## `senly_call_api`
+
+Executes the discovered endpoint through `PolicyGate` and `CredentialProxy`.
+
+- Read requests (`GET`) execute in all modes.
+- Mutations require `dev` or `operate` mode, automatically attach a deterministic `Idempotency-Key`, and support `dryRun: true`.
+- Monetary mutations accept `monetaryImpact: { amountMinorUnits, currency }` to enforce per-currency spend caps.
+- Response headers and bodies are automatically redacted by `SecretRedactor`.
+
+## `senly_lookup_error`
+
+Searches Senly's canonical **`@senly/errors`** catalog by exact code or partial keyword so agents immediately understand error semantics before querying live endpoints.
+
+## `senly_search_docs` and `senly_read_doc`
+
+Gives connected agents direct access to the latest Senly documentation pages (subscriptions, checkout, webhooks, CLI, Studio, MCP, schema, and frameworks) without relying on stale model training data:
+
+- `senly_search_docs`: Searches indexed docs by keyword and returns ranked slugs, URLs, and snippets.
+- `senly_read_doc`: Reads the clean Markdown content of a specific slug (for example `subscriptions`, `webhooks`, or `mcp/zero-secret-env`).
+- Also available as the MCP resource template `senly://docs/{slug}`.
