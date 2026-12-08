@@ -22,8 +22,8 @@
 }
 
 :where(.senly-table__row) {
-	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+	transition: background-color 100ms
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 :where(.senly-table__row > *) {
@@ -34,7 +34,7 @@
 	border-bottom: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-table__body .senly-table__row:hover) {
 		background-color: var(--senly-color-muted, #f0f0f2);
 	}
@@ -92,7 +92,7 @@
 	z-index: 1;
 	background-color: var(--senly-color-card, #ffffff);
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 :where(.senly-table[data-sticky-last])
@@ -105,10 +105,10 @@
 	z-index: 1;
 	background-color: var(--senly-color-card, #ffffff);
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(
 			.senly-table[data-sticky-first] .senly-table__body .senly-table__row:hover
 		)
@@ -181,7 +181,7 @@
 	pointer-events: none;
 	opacity: 0;
 	transition: opacity var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 :where(.senly-table[data-sticky-first])

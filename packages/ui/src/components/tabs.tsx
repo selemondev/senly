@@ -23,14 +23,20 @@ const Tabs = forwardRef<
 const TabsList = forwardRef<
 	HTMLDivElement,
 	ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(function TabsList({ className, ...props }, ref) {
+>(function TabsList({ className, children, ...props }, ref) {
 	return (
 		<TabsPrimitive.List
 			ref={ref}
 			data-slot="tabs-list"
 			className={cn("senly-tabs__list", className)}
 			{...props}
-		/>
+		>
+			<TabsPrimitive.Indicator
+				data-slot="tabs-indicator"
+				className="senly-tabs__indicator"
+			/>
+			{children}
+		</TabsPrimitive.List>
 	);
 });
 

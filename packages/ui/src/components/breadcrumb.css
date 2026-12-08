@@ -28,10 +28,10 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	text-decoration: none;
 	transition: color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-breadcrumb__link:hover) {
 		color: var(--senly-color-foreground, #131316);
 	}

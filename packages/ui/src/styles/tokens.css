@@ -81,8 +81,8 @@
 	--senly-duration-control: 150ms;
 	--senly-duration-surface: 200ms;
 	--senly-duration-swap: 300ms;
-	--senly-ease-control: cubic-bezier(0.33, 1, 0.68, 1);
-	--senly-ease-surface: cubic-bezier(0.4, 0.36, 0, 1);
+	--senly-ease-control: cubic-bezier(0.23, 1, 0.32, 1);
+	--senly-ease-surface: cubic-bezier(0.32, 0.72, 0, 1);
 	--senly-ease-swap: linear(
 		0,
 		0.079 5%,

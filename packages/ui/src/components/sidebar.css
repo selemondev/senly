@@ -19,7 +19,7 @@
 	overflow: hidden;
 	transition:
 		width var(--senly-duration-surface, 200ms)
-			var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1)),
+			var(--senly-ease-surface, cubic-bezier(0.32, 0.72, 0, 1)),
 		visibility 0s;
 }
 
@@ -181,10 +181,10 @@
 	text-decoration: none;
 	cursor: pointer;
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-sidebar__menu-button:hover:not(:disabled)) {
 		background-color: var(--senly-color-muted, #f0f0f2);
 	}
@@ -232,10 +232,10 @@
 	color: var(--senly-color-foreground, #131316);
 	cursor: pointer;
 	transition: background-color var(--senly-duration-control, 150ms)
-		var(--senly-ease-control, cubic-bezier(0.33, 1, 0.68, 1));
+		var(--senly-ease-control, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-sidebar__trigger:hover:not(:disabled)) {
 		background-color: var(--senly-color-muted, #f0f0f2);
 	}

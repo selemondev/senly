@@ -2,7 +2,7 @@
 	overflow: hidden;
 	height: var(--collapsible-panel-height);
 	transition: height var(--senly-duration-control, 150ms)
-		var(--senly-ease-surface, cubic-bezier(0.4, 0.36, 0, 1));
+		var(--senly-ease-surface, cubic-bezier(0.32, 0.72, 0, 1));
 }
 
 :where(.senly-collapsible__panel[data-starting-style]),

@@ -221,7 +221,7 @@
 	height: var(--senly-icon-size-md);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-toast__close:hover) {
 		background-color: var(--senly-color-muted);
 		color: var(--senly-color-foreground);
