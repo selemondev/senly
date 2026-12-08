@@ -19,6 +19,7 @@ import {
 	portalInvoiceFilters,
 	portalMethodLabel,
 	portalNav,
+	portalNextCharge,
 	portalOpenInvoiceCount,
 	portalPayInvoiceLabel,
 	portalPaymentMethods,
@@ -29,6 +30,13 @@ import {
 	portalSubscribeLabel,
 	portalViewInvoiceLabel,
 	revealPortalNavItem,
+	parsePortalAlertPercent,
+	portalAgentOrderGroups,
+	portalActivationsLine,
+	portalSeatInitials,
+	validatePortalAccount,
+	portalStablecoinLines,
+	portalMethodGroups,
 } from "../src/customer-portal";
 import type { PricingPlan } from "../src/pricing-table";
 
@@ -70,17 +78,113 @@ describe("portalNav", () => {
 	it("lists only the always-on sections when plans and usage are absent", () => {
 		expect(
 			portalNav(labels, { plans: false, usage: false }).map((item) => item.id),
-		).toEqual(["overview", "payment-methods", "invoices"]);
+		).toEqual(["overview", "invoices", "payment-methods"]);
 	});
 
-	it("places plans after overview and usage last", () => {
+	it("orders overview, subscriptions, invoices, payment methods, and usage", () => {
 		expect(portalNav(labels, { plans: true, usage: true })).toEqual([
 			{ id: "overview", label: "Overview" },
-			{ id: "plans", label: "Plans" },
-			{ id: "payment-methods", label: "Payment methods" },
+			{ id: "plans", label: "Subscriptions" },
 			{ id: "invoices", label: "Invoices" },
+			{ id: "payment-methods", label: "Payment methods" },
 			{ id: "usage", label: "Usage" },
 		]);
+	});
+
+	it("adds access, agents and account after usage when they have data", () => {
+		expect(
+			portalNav(labels, {
+				plans: false,
+				usage: true,
+				access: true,
+				agents: true,
+				account: true,
+			}).map((item) => item.id),
+		).toEqual([
+			"overview",
+			"invoices",
+			"payment-methods",
+			"usage",
+			"access",
+			"agents",
+			"account",
+		]);
+	});
+});
+
+describe("parsePortalAlertPercent", () => {
+	it("accepts whole numbers from 1 to 100", () => {
+		expect(parsePortalAlertPercent(" 1 ")).toBe(1);
+		expect(parsePortalAlertPercent("100")).toBe(100);
+	});
+
+	it("rejects zero, over 100, decimals, negatives and text", () => {
+		for (const value of ["0", "101", "80.5", "-5", "", "abc", "1e2"]) {
+			expect(parsePortalAlertPercent(value)).toBeNull();
+		}
+	});
+});
+
+describe("validatePortalAccount", () => {
+	it("requires a first name and allows an empty phone", () => {
+		expect(
+			validatePortalAccount(
+				{ firstName: " ", lastName: "", phone: "" },
+				labels,
+			),
+		).toEqual({ firstName: labels.nameRequired });
+	});
+
+	it("rejects a phone with no digits", () => {
+		expect(
+			validatePortalAccount(
+				{ firstName: "Wanjiku", lastName: "Kamau", phone: "abc" },
+				labels,
+			),
+		).toEqual({ phone: labels.phoneInvalid });
+	});
+
+	it("accepts a full international phone", () => {
+		expect(
+			validatePortalAccount(
+				{ firstName: "Wanjiku", lastName: "", phone: "+254 712 345 678" },
+				labels,
+			),
+		).toEqual({});
+	});
+});
+
+describe("portal section helpers", () => {
+	it("puts orders that need approval first and keeps the rest in order", () => {
+		const order = (id: string, status: "requires_approval" | "completed") => ({
+			id,
+			agentName: "Bot",
+			description: "1 seat",
+			amount: "KES 900.00",
+			status,
+			date: "1 Dec 2026",
+		});
+		const groups = portalAgentOrderGroups([
+			order("a", "completed"),
+			order("b", "requires_approval"),
+			order("c", "completed"),
+		]);
+		expect(groups.waiting.map((item) => item.id)).toEqual(["b"]);
+		expect(groups.rest.map((item) => item.id)).toEqual(["a", "c"]);
+	});
+
+	it("shows the activation limit only when the key has one", () => {
+		const key = { id: "k", name: "App", key: "K-••", activations: 2 };
+		expect(portalActivationsLine(key, labels)).toBe("2 activated");
+		expect(portalActivationsLine({ ...key, activationLimit: 3 }, labels)).toBe(
+			"2 of 3 activated",
+		);
+	});
+
+	it("takes initials from a name or the local part of an email", () => {
+		expect(portalSeatInitials("Wanjiku Kamau")).toBe("WK");
+		expect(portalSeatInitials("brian.otieno@example.com")).toBe("B");
+		expect(portalSeatInitials("Amina")).toBe("A");
 	});
 });
 
@@ -266,6 +370,77 @@ describe("payment methods", () => {
 	});
 });
 
+describe("portalNextCharge", () => {
+	const methods = [
+		{ id: "pm_1", network: { label: "M-Pesa" }, detail: "+2547****678" },
+		{
+			id: "pm_2",
+			network: { label: "M-Pesa" },
+			detail: "+2547****321",
+			isDefault: true,
+		},
+	];
+
+	it("names the method that pays an automatic plan, else the default", () => {
+		expect(
+			portalNextCharge(
+				subscription({ nextChargeOn: "Feb 1, 2027", paymentMethodId: "pm_1" }),
+				methods,
+				labels,
+			),
+		).toBe(
+			"On Feb 1, 2027, M-Pesa sends a payment prompt for KES 2,000 to +2547****678",
+		);
+		expect(
+			portalNextCharge(
+				subscription({ nextChargeOn: "Feb 1, 2027", collection: "automatic" }),
+				methods,
+				labels,
+			),
+		).toBe(
+			"On Feb 1, 2027, M-Pesa sends a payment prompt for KES 2,000 to +2547****321",
+		);
+	});
+
+	it("says an invoice is issued for invoiced plans", () => {
+		expect(
+			portalNextCharge(
+				subscription({ nextChargeOn: "Feb 1, 2027", collection: "invoice" }),
+				[],
+				labels,
+			),
+		).toBe("On Feb 1, 2027, an invoice for KES 2,000 is issued");
+	});
+
+	it("is null for a plan that cancels or has no next charge date", () => {
+		expect(
+			portalNextCharge(
+				subscription({ nextChargeOn: "Feb 1, 2027", cancelAtPeriodEnd: true }),
+				methods,
+				labels,
+			),
+		).toBeNull();
+		expect(portalNextCharge(subscription(), methods, labels)).toBeNull();
+	});
+
+	it("is null when the paying method is not in the list", () => {
+		expect(
+			portalNextCharge(
+				subscription({ nextChargeOn: "Feb 1, 2027", paymentMethodId: "pm_9" }),
+				methods,
+				labels,
+			),
+		).toBeNull();
+		expect(
+			portalNextCharge(
+				subscription({ nextChargeOn: "Feb 1, 2027" }),
+				[methods[0]!],
+				labels,
+			),
+		).toBeNull();
+	});
+});
+
 describe("portalBillingRows", () => {
 	it("is empty without details", () => {
 		expect(portalBillingRows(undefined, labels)).toEqual([]);
@@ -381,18 +556,41 @@ describe("revealPortalNavItem", () => {
 
 describe("portalBalanceLines and portalChargeableSavedMethods", () => {
 	it("formats one line per currency and never sums across currencies", () => {
-		expect(portalBalanceLines({ KES: 150_000, USD: 2_500 })).toEqual([
-			{ currency: "KES", amount: 150_000, formatted: "KES 1,500.00" },
-			{ currency: "USD", amount: 2_500, formatted: "USD 25.00" },
+		expect(portalBalanceLines({ KES: 150_000, USD: 2_500 }, "en-US")).toEqual([
+			{
+				currency: "KES",
+				name: "Kenyan Shilling",
+				amount: 150_000,
+				formatted: "KES 1,500.00",
+			},
+			{
+				currency: "USD",
+				name: "US Dollar",
+				amount: 2_500,
+				formatted: "USD 25.00",
+			},
 		]);
 		expect(
-			portalBalanceLines([
-				{ currency: "KES", amount: 0 },
-				{ currency: "USD", amount: 500 },
-			]),
+			portalBalanceLines(
+				[
+					{ currency: "KES", amount: 0 },
+					{ currency: "USD", amount: 500 },
+				],
+				"en-US",
+			),
 		).toEqual([
-			{ currency: "KES", amount: 0, formatted: "KES 0.00" },
-			{ currency: "USD", amount: 500, formatted: "USD 5.00" },
+			{
+				currency: "KES",
+				name: "Kenyan Shilling",
+				amount: 0,
+				formatted: "KES 0.00",
+			},
+			{
+				currency: "USD",
+				name: "US Dollar",
+				amount: 500,
+				formatted: "USD 5.00",
+			},
 		]);
 	});
 
@@ -415,5 +613,61 @@ describe("portalBalanceLines and portalChargeableSavedMethods", () => {
 			icon: undefined,
 			currency: undefined,
 		});
+	});
+});
+
+describe("portalStablecoinLines", () => {
+	it("joins assets and networks as alternatives", () => {
+		expect(
+			portalStablecoinLines(
+				{ assets: ["USDC", "USDT"], networks: ["Base", "Solana", "Tron"] },
+				labels,
+				"en",
+			),
+		).toEqual({
+			assets: "USDC or USDT",
+			networks: "Base, Solana, or Tron",
+			wallet: "Invoices are paid from a wallet on Base, Solana, or Tron",
+		});
+	});
+
+	it("names a single asset and network on its own", () => {
+		expect(
+			portalStablecoinLines(
+				{ assets: ["USDC"], networks: ["Base"] },
+				labels,
+				"en",
+			).assets,
+		).toBe("USDC");
+	});
+});
+
+describe("portalMethodGroups", () => {
+	it("groups methods by network and currency with the default first", () => {
+		const groups = portalMethodGroups([
+			{ id: "a", label: "M-Pesa", currency: "KES", detail: "…321" },
+			{ id: "b", label: "Airtel", currency: "KES", detail: "…555" },
+			{
+				id: "c",
+				label: "M-Pesa",
+				currency: "KES",
+				detail: "…678",
+				isDefault: true,
+			},
+		]);
+		expect(
+			groups.map((group) => [
+				group.label,
+				group.currency,
+				group.methods.map((method) => method.id),
+			]),
+		).toEqual([
+			["M-Pesa", "KES", ["c", "a"]],
+			["Airtel", "KES", ["b"]],
+		]);
+	});
+
+	it("returns no groups for no methods", () => {
+		expect(portalMethodGroups([])).toEqual([]);
 	});
 });

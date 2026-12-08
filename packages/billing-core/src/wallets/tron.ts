@@ -206,6 +206,7 @@ const FEE_LIMIT_SUN = 100_000_000;
 const REJECTION_CODES = new Set([4001]);
 const REJECTION_MESSAGE = /declined by user|user rejected/i;
 const FEE_BALANCE_MESSAGE = /balance is not sufficient/i;
+const UNACTIVATED_ACCOUNT_MESSAGE = /account \[\w+\] does not exist/i;
 const TRON_ADDRESS = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 const TRC20_ASSET_ID = /^(tron:\d+)\/trc20:(T[1-9A-HJ-NP-Za-km-z]{33})$/;
 const CAIP2_TRON = /^tron:(\d+)$/;
@@ -252,11 +253,13 @@ function broadcastErrorCode(
 	result: TronBroadcastResult,
 ): WalletConnectorErrorCode {
 	if (result.code === "BANDWITH_ERROR") return "insufficient_fee_funds";
-	if (
-		result.code === "CONTRACT_VALIDATE_ERROR" &&
-		FEE_BALANCE_MESSAGE.test(readable(result.message))
-	)
-		return "insufficient_fee_funds";
+	if (result.code === "CONTRACT_VALIDATE_ERROR") {
+		const message = readable(result.message);
+		return FEE_BALANCE_MESSAGE.test(message) ||
+			UNACTIVATED_ACCOUNT_MESSAGE.test(message)
+			? "insufficient_fee_funds"
+			: "wallet_unavailable";
+	}
 	if (
 		result.code === "TRANSACTION_EXPIRATION_ERROR" ||
 		result.code === "TAPOS_ERROR"

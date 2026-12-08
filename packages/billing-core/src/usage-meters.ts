@@ -63,10 +63,11 @@ export function meterView(
 	const used = formatNumber(meter.used);
 	const limit =
 		meter.limit === undefined ? undefined : formatNumber(meter.limit);
+	const unit = meter.unit ? ` ${meter.unit}` : "";
 	const valueText =
 		limit === undefined
-			? `${used} ${meter.unit}, no limit`
-			: `${used} of ${limit} ${meter.unit}`;
+			? `${used}${unit}, no limit`
+			: `${used} of ${limit}${unit}`;
 	const status =
 		tone === "critical"
 			? "Limit reached"

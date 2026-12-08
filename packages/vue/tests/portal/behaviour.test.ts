@@ -1,5 +1,6 @@
 import {
 	createCheckoutClient,
+	CUSTOMER_PORTAL_DEFAULTS,
 	type CustomerPortalClient,
 	type CustomerPortalClientSnapshot,
 	type CustomerPortalData,
@@ -630,8 +631,8 @@ describe("CustomerPortal", () => {
 				amount: row.get(".senly-customer-portal__balance-amount").text(),
 			}));
 		expect(balanceRows).toEqual([
-			{ currency: "KES", amount: "KES 1,500.00" },
-			{ currency: "USD", amount: "USD 25.00" },
+			{ currency: "Kenyan Shilling", amount: "KES 1,500.00" },
+			{ currency: "US Dollar", amount: "USD 25.00" },
 		]);
 
 		await wrapper
@@ -669,6 +670,8 @@ describe("CustomerPortal with a client", () => {
 			amount: "KES 3,000",
 			interval: "month",
 			intervalCount: 3,
+			collection: "automatic",
+			paymentMethodId: null,
 		},
 		paymentMethods: [
 			{ id: "pm_1", label: "M-Pesa", isDefault: true },
@@ -676,6 +679,7 @@ describe("CustomerPortal with a client", () => {
 		],
 		invoices: [],
 		balances: [],
+		merchantName: "Duka Online",
 	};
 
 	const fakeClient = (initial: CustomerPortalClientSnapshot) => {
@@ -695,6 +699,8 @@ describe("CustomerPortal with a client", () => {
 			cancelSubscription: vi.fn(async () => {}),
 			resumeSubscription: vi.fn(async () => {}),
 			makeDefaultPaymentMethod: vi.fn(async () => {}),
+			addPaymentMethod: vi.fn(async () => {}),
+			dismissMethodConfirmation: vi.fn(() => {}),
 			destroy: () => {},
 		};
 		const emit = (next: CustomerPortalClientSnapshot) => {
@@ -709,7 +715,7 @@ describe("CustomerPortal with a client", () => {
 			mount(CustomerPortal, { props: { client }, attachTo: document.body }),
 		);
 
-	const idle = { pending: null, actionError: null };
+	const idle = { pending: null, actionError: null, methodConfirmation: null };
 
 	it("shows the loading message until the session loads, then the data", async () => {
 		const { client, emit } = fakeClient({
@@ -778,6 +784,7 @@ describe("CustomerPortal with a client", () => {
 			data: portalData,
 			pending: { action: "make_default", id: "pm_2" },
 			actionError: "The payment method could not be updated.",
+			methodConfirmation: null,
 		});
 		await nextTick();
 		expect(makeDefault().attributes("aria-busy")).toBe("true");
@@ -785,6 +792,99 @@ describe("CustomerPortal with a client", () => {
 		expect(wrapper.get("[role='alert']").text()).toBe(
 			"The payment method could not be updated.",
 		);
+	});
+
+	it("titles the portal with the merchant name", async () => {
+		const { client, emit } = fakeClient({
+			status: "loading",
+			data: null,
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		expect(wrapper.get(".senly-customer-portal__title").text()).toBe(
+			CUSTOMER_PORTAL_DEFAULTS.title,
+		);
+		emit({ status: "ready", data: portalData, ...idle });
+		await nextTick();
+		expect(wrapper.get(".senly-customer-portal__title").text()).toBe(
+			"Duka Online",
+		);
+	});
+
+	it("describes the next charge in place of the renewal line", () => {
+		const { client } = fakeClient({
+			status: "ready",
+			data: {
+				...portalData,
+				subscription: {
+					...portalData.subscription!,
+					renewsOn: "Feb 1, 2027",
+					nextChargeOn: "Feb 1, 2027",
+					paymentMethodId: "pm_1",
+				},
+				paymentMethods: [
+					{
+						id: "pm_1",
+						label: "M-Pesa",
+						detail: "+2547****678",
+						isDefault: true,
+					},
+				],
+			},
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		expect(wrapper.text()).toContain(
+			"On Feb 1, 2027, M-Pesa sends a payment prompt for KES 3,000 to +2547****678",
+		);
+		expect(wrapper.text()).not.toContain("Renews on");
+	});
+
+	it("adds an M-Pesa number through the client", async () => {
+		const { client, emit } = fakeClient({
+			status: "ready",
+			data: portalData,
+			...idle,
+		});
+		const wrapper = mountClient(client);
+		await navButton(
+			wrapper,
+			defaultCustomerPortalLabels.paymentMethods,
+		).trigger("click");
+		const button = (label: string) =>
+			wrapper
+				.findAll("button")
+				.find((candidate) => candidate.text() === label)!;
+		await button(defaultCustomerPortalLabels.addNumber).trigger("click");
+		const input = wrapper.get("input[type='tel']");
+		expect(document.activeElement).toBe(input.element);
+
+		await input.setValue("12");
+		await wrapper.get("form").trigger("submit");
+		expect(input.attributes("aria-invalid")).toBe("true");
+		const errorId = input.attributes("aria-describedby")!;
+		expect(wrapper.get(`[id='${errorId}']`).text()).not.toBe("");
+		expect(client.addPaymentMethod).not.toHaveBeenCalled();
+
+		await input.setValue("0712345678");
+		await wrapper.get("form").trigger("submit");
+		expect(client.addPaymentMethod).toHaveBeenCalledWith("0712345678");
+
+		emit({
+			status: "ready",
+			data: portalData,
+			...idle,
+			methodConfirmation: {
+				status: "awaiting_approval",
+				phone: "+2547****678",
+				amount: "KES 1",
+			},
+		});
+		await nextTick();
+		expect(wrapper.find("form").exists()).toBe(false);
+		expect(
+			wrapper.get(".senly-customer-portal__add-method-status").text(),
+		).toBe("Approve the KES 1 prompt on +2547****678 to save the number");
 	});
 
 	it("stops listening to the client on unmount", () => {

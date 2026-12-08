@@ -592,6 +592,35 @@ describe("tronWallets over the injected TronLink", () => {
 			"insufficient_fee_funds",
 		],
 		[
+			"a broadcast from an account that never received TRX",
+			() => {
+				const wallet = simulatedTronLink();
+				wallet.answerBroadcast({
+					result: false,
+					code: "CONTRACT_VALIDATE_ERROR",
+					message:
+						"Contract validate error : account [TYERjqie9LNf1XcFSMmLLPj2Kx5nb4XjAn] does not exist",
+				});
+				return wallet;
+			},
+			"insufficient_fee_funds",
+		],
+		[
+			"any other broadcast the node refused at validation",
+			() => {
+				const wallet = simulatedTronLink();
+				wallet.answerBroadcast({
+					result: false,
+					code: "CONTRACT_VALIDATE_ERROR",
+					message: Buffer.from(
+						"Contract validate error : No contract or not a smart contract",
+					).toString("hex"),
+				});
+				return wallet;
+			},
+			"wallet_unavailable",
+		],
+		[
 			"an OTHER_ERROR broadcast",
 			() => {
 				const wallet = simulatedTronLink();

@@ -97,6 +97,10 @@
 
 <script lang="ts">
 	import {
+		CHECKOUT_DEFAULTS,
+		fill,
+		portalNextCharge,
+		validateMobileMoneyPhone,
 		canCancelPortalSubscription,
 		canResumePortalSubscription,
 		CUSTOMER_PORTAL_DEFAULTS,
@@ -171,7 +175,7 @@
 		invoiceSummary,
 		balances: balancesProp,
 		invoiceCheckout: invoiceCheckoutProp,
-		title = CUSTOMER_PORTAL_DEFAULTS.title,
+		title: titleProp,
 		description = CUSTOMER_PORTAL_DEFAULTS.description,
 		labels: labelOverrides,
 		section = $bindable(),
@@ -203,6 +207,9 @@
 		"payment-methods": "phone",
 		invoices: "invoice",
 		usage: "usage",
+		access: "key",
+		agents: "agent",
+		account: "account",
 	};
 
 	const labels = $derived({ ...defaultCustomerPortalLabels, ...labelOverrides });
@@ -237,6 +244,71 @@
 	const balances = $derived(clientData ? clientData.balances : balancesProp);
 	const usage = $derived(clientData ? clientData.usage : usageProp);
 	const subscriptionId = $derived(clientData?.subscription?.id);
+	const title = $derived<RenderableNode>(
+		titleProp ?? clientData?.merchantName ?? CUSTOMER_PORTAL_DEFAULTS.title,
+	);
+	const methodConfirmation = $derived(snapshot?.methodConfirmation ?? null);
+	const addsMethodInline = $derived(client !== undefined && onAddPaymentMethod === undefined);
+	let addFormOpen = $state(false);
+	let phoneValue = $state("");
+	let phoneError = $state<string | null>(null);
+	let phoneInput = $state<HTMLInputElement | null>(null);
+	let addNumberButton = $state<HTMLButtonElement | null>(null);
+	let focusAddNumber = false;
+	const addingMethod = $derived(pending?.action === "add_method");
+
+	$effect(() => {
+		if (addFormOpen && phoneInput) phoneInput.focus();
+	});
+	$effect(() => {
+		if (focusAddNumber && addNumberButton) {
+			focusAddNumber = false;
+			addNumberButton.focus();
+		}
+	});
+	let lastConfirmationStatus: string | null = null;
+	$effect.pre(() => {
+		const status = methodConfirmation?.status ?? null;
+		if (status !== lastConfirmationStatus) {
+			lastConfirmationStatus = status;
+			if (status !== null) addFormOpen = false;
+		}
+	});
+
+	function openAddForm() {
+		phoneValue = "";
+		phoneError = null;
+		addFormOpen = true;
+	}
+
+	function closeAddForm() {
+		addFormOpen = false;
+		phoneError = null;
+		focusAddNumber = true;
+	}
+
+	function sendAgain() {
+		client?.dismissMethodConfirmation();
+		openAddForm();
+	}
+
+	function submitAddMethod(event: SubmitEvent) {
+		event.preventDefault();
+		if (!client || addingMethod) return;
+		const error = validateMobileMoneyPhone(
+			phoneValue,
+			"mpesa",
+			CHECKOUT_DEFAULTS.requiredMessage,
+			CHECKOUT_DEFAULTS.invalidMessage,
+			CHECKOUT_DEFAULTS.kenyanPhoneMessage,
+		);
+		phoneError = error;
+		if (error) {
+			phoneInput?.focus();
+			return;
+		}
+		void client.addPaymentMethod(phoneValue);
+	}
 
 	function isPending(action: CustomerPortalAction, targetId: string | undefined) {
 		return pending !== null && pending.action === action && pending.id === targetId;
@@ -410,6 +482,9 @@
 	}
 
 	const period = $derived(subscription ? portalPeriodLine(subscription) : null);
+	const nextCharge = $derived(
+		subscription ? portalNextCharge(subscription, methods, labels) : null,
+	);
 	const canCancel = $derived(
 		canCancelPortalSubscription(subscription) && cancelSubscription !== undefined,
 	);
@@ -669,8 +744,8 @@
 							{portalBillingPeriod(subscription, labels)}
 						</span>
 					</p>
-					{#if period}
-						<p class="senly-customer-portal__muted">{period}</p>
+					{#if nextCharge ?? period}
+						<p class="senly-customer-portal__muted">{nextCharge ?? period}</p>
 					{/if}
 				</div>
 			{#if canResume || canChangePlan || canCancel}
@@ -725,7 +800,7 @@
 			<ul class="senly-customer-portal__balances">
 				{#each balanceLines as line (line.currency)}
 					<li class="senly-customer-portal__balance-row">
-						<span class="senly-customer-portal__balance-currency">{line.currency}</span>
+						<span class="senly-customer-portal__balance-currency">{line.name}</span>
 						<span class="senly-customer-portal__balance-amount">{line.formatted}</span>
 					</li>
 				{/each}
@@ -868,6 +943,9 @@
 		{:else}
 			<p class="senly-customer-portal__empty">{labels.noPaymentMethod}</p>
 		{/if}
+		{#if addsMethodInline}
+			{@render addMethod()}
+		{/if}
 	</div>
 	{#if billingDetails}
 		<section class="senly-customer-portal__section" aria-labelledby={`${id}-details`}>
@@ -892,6 +970,81 @@
 				{/each}
 			</dl>
 		</section>
+	{/if}
+{/snippet}
+
+{#snippet addMethod()}
+	{#if methodConfirmation?.status === "awaiting_approval"}
+		<p
+			role="status"
+			class="senly-customer-portal__add-method senly-customer-portal__add-method-status"
+		>
+			{methodConfirmation.amount === null
+				? fill(labels.methodAwaitingApprovalNoAmount, { phone: methodConfirmation.phone })
+				: fill(labels.methodAwaitingApproval, {
+						amount: methodConfirmation.amount,
+						phone: methodConfirmation.phone,
+					})}
+		</p>
+	{:else if methodConfirmation?.status === "not_approved"}
+		<div class="senly-customer-portal__add-method">
+			<p role="status" class="senly-customer-portal__add-method-status">
+				{fill(labels.methodNotApproved, { phone: methodConfirmation.phone })}
+			</p>
+			<div class="senly-customer-portal__method-actions">
+				<Button size="sm" variant="secondary" onclick={sendAgain}>
+					{labels.sendAgainLabel}
+				</Button>
+				<Button size="sm" variant="secondary" onclick={() => client?.dismissMethodConfirmation()}>
+					{labels.cancelLabel}
+				</Button>
+			</div>
+		</div>
+	{:else if addFormOpen}
+		<form
+			class="senly-customer-portal__add-method senly-customer-portal__add-method-form"
+			novalidate
+			onsubmit={submitAddMethod}
+		>
+			<label class="senly-customer-portal__label">
+				{labels.phoneNumberLabel}
+				<input
+					bind:this={phoneInput}
+					bind:value={phoneValue}
+					class="senly-customer-portal__add-method-input"
+					type="tel"
+					autocomplete="tel"
+					inputmode="tel"
+					placeholder={CHECKOUT_DEFAULTS.phonePlaceholder}
+					aria-invalid={phoneError ? "true" : undefined}
+					aria-describedby={phoneError ? `${id}-add-phone-error` : undefined}
+				/>
+			</label>
+			{#if phoneError}
+				<p id={`${id}-add-phone-error`} class="senly-customer-portal__add-method-error">
+					{phoneError}
+				</p>
+			{/if}
+			<div class="senly-customer-portal__method-actions">
+				<Button
+					size="sm"
+					type="submit"
+					disabled={addingMethod}
+					aria-busy={addingMethod || undefined}
+				>
+					{labels.sendPromptLabel}
+				</Button>
+				<Button size="sm" variant="secondary" type="button" onclick={closeAddForm}>
+					{labels.cancelLabel}
+				</Button>
+			</div>
+		</form>
+	{:else}
+		<div class="senly-customer-portal__add-method">
+			<Button bind:ref={addNumberButton} size="sm" variant="secondary" onclick={openAddForm}>
+				{labels.addNumber}
+			</Button>
+		</div>
 	{/if}
 {/snippet}
 

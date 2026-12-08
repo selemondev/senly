@@ -4,6 +4,7 @@ import {
 	canCancelPortalSubscription,
 	canResumePortalSubscription,
 	type CheckoutClient,
+	CHECKOUT_DEFAULTS,
 	CUSTOMER_PORTAL_DEFAULTS,
 	CUSTOMER_PORTAL_LIMITS,
 	type CustomerPortalBalancesInput,
@@ -16,6 +17,7 @@ import {
 	type CustomerPortalSection,
 	type CustomerPortalUsageHistory,
 	defaultCustomerPortalLabels,
+	fill,
 	filterPortalInvoices,
 	hasYearlyPricing,
 	portalActiveNavItem,
@@ -30,6 +32,7 @@ import {
 	portalInterval,
 	portalInvoiceFilters,
 	portalNav,
+	portalNextCharge,
 	portalOpenInvoiceCount,
 	portalPaymentMethods,
 	portalPeriodLine,
@@ -41,6 +44,7 @@ import {
 	showsPricePeriod,
 	type PricingInterval,
 	type UsageMeter,
+	validateMobileMoneyPhone,
 } from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
 import { Switch } from "@senly/ui/vue/switch";
@@ -48,6 +52,7 @@ import type { FunctionalComponent, VNodeChild } from "vue";
 import {
 	computed,
 	h,
+	nextTick,
 	onBeforeUnmount,
 	onMounted,
 	ref,
@@ -61,9 +66,12 @@ import Checkout from "../checkout/Checkout.vue";
 import { UsageChart, UsageMeters } from "../usage";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import {
+	AccountIcon,
+	AgentIcon,
 	BackIcon,
 	CloseIcon,
 	InvoiceIcon,
+	KeyIcon,
 	OverviewIcon,
 	PhoneIcon,
 	PlansIcon,
@@ -153,7 +161,7 @@ const props = withDefaults(defineProps<CustomerPortalProps>(), {
 	invoiceSummary: undefined,
 	balances: undefined,
 	invoiceCheckout: undefined,
-	title: CUSTOMER_PORTAL_DEFAULTS.title,
+	title: undefined,
 	description: CUSTOMER_PORTAL_DEFAULTS.description,
 	labels: undefined,
 	section: undefined,
@@ -247,6 +255,16 @@ const pending = computed(() =>
 );
 const pendingId = (action: "cancel" | "resume" | "pay" | "make_default") =>
 	pending.value?.action === action ? pending.value.id : undefined;
+const portalTitle = computed<VNodeChild>(
+	() =>
+		props.title ??
+		(props.client ? clientData.value?.merchantName : null) ??
+		CUSTOMER_PORTAL_DEFAULTS.title,
+);
+const methodConfirmation = computed(() =>
+	props.client ? (clientSnapshot.value?.methodConfirmation ?? null) : null,
+);
+const addingMethod = computed(() => pending.value?.action === "add_method");
 const portalCustomer = computed(() =>
 	props.client ? clientData.value?.customer : props.customer,
 );
@@ -337,6 +355,9 @@ const sectionIcons = {
 	"payment-methods": PhoneIcon,
 	invoices: InvoiceIcon,
 	usage: UsageIcon,
+	access: KeyIcon,
+	agents: AgentIcon,
+	account: AccountIcon,
 } satisfies Record<CustomerPortalSection, FunctionalComponent>;
 
 const checkoutPlan = computed(() =>
@@ -501,9 +522,14 @@ const openCheckout = (planId: string, event: MouseEvent) => {
 	setCheckoutPlanId(planId);
 };
 
-const period = computed(() =>
-	portalSubscription.value ? portalPeriodLine(portalSubscription.value) : null,
-);
+const period = computed(() => {
+	const subscription = portalSubscription.value;
+	if (!subscription) return null;
+	return (
+		portalNextCharge(subscription, methods.value, labels.value) ??
+		portalPeriodLine(subscription)
+	);
+});
 const canCancel = computed(
 	() =>
 		canCancelPortalSubscription(portalSubscription.value) &&
@@ -532,6 +558,73 @@ const addPaymentMethod = () => {
 	if (props.onAddPaymentMethod) props.onAddPaymentMethod();
 	else props.onUpdatePaymentMethod?.();
 };
+
+const inlineAddMethod = computed(
+	() => props.client !== undefined && props.onAddPaymentMethod === undefined,
+);
+const addFormOpen = ref(false);
+const addPhone = ref("");
+const addError = ref<string | null>(null);
+const addButtonRef = ref<{ $el: HTMLElement } | HTMLElement>();
+const addInputRef = ref<HTMLInputElement>();
+const focusAddButton = () => {
+	const target = addButtonRef.value;
+	(target instanceof HTMLElement ? target : target?.$el)?.focus();
+};
+const openAddForm = () => {
+	props.client?.dismissMethodConfirmation();
+	addPhone.value = "";
+	addError.value = null;
+	addFormOpen.value = true;
+};
+const closeAddForm = () => {
+	addFormOpen.value = false;
+	addError.value = null;
+};
+const cancelAddForm = async () => {
+	closeAddForm();
+	await nextTick();
+	focusAddButton();
+};
+const submitAddForm = () => {
+	const error = validateMobileMoneyPhone(
+		addPhone.value,
+		"mpesa",
+		CHECKOUT_DEFAULTS.requiredMessage,
+		CHECKOUT_DEFAULTS.invalidMessage,
+		CHECKOUT_DEFAULTS.kenyanPhoneMessage,
+	);
+	addError.value = error;
+	if (error) {
+		addInputRef.value?.focus();
+		return;
+	}
+	void props.client?.addPaymentMethod(addPhone.value);
+};
+watch(methodConfirmation, (next) => {
+	if (next) addFormOpen.value = false;
+});
+watch(
+	() => [addFormOpen.value, methodConfirmation.value] as const,
+	([open, confirmation]) => {
+		if (open && !confirmation) addInputRef.value?.focus();
+	},
+	{ flush: "post" },
+);
+const methodStatusText = computed(() => {
+	const confirmation = methodConfirmation.value;
+	if (!confirmation) return null;
+	if (confirmation.status === "not_approved")
+		return fill(labels.value.methodNotApproved, { phone: confirmation.phone });
+	return confirmation.amount === null
+		? fill(labels.value.methodAwaitingApprovalNoAmount, {
+				phone: confirmation.phone,
+			})
+		: fill(labels.value.methodAwaitingApproval, {
+				amount: confirmation.amount,
+				phone: confirmation.phone,
+			});
+});
 
 const billingRows = computed(() =>
 	portalBillingRows(props.billingDetails, labels.value),
@@ -563,7 +656,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 			<aside class="senly-customer-portal__sidebar">
 				<div class="senly-customer-portal__brand">
 					<h2 class="senly-customer-portal__title">
-						<RenderNode :node="title" />
+						<RenderNode :node="portalTitle" />
 					</h2>
 					<p v-if="description" class="senly-customer-portal__description">
 						<RenderNode :node="description" />
@@ -824,7 +917,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 										class="senly-customer-portal__balance-row"
 									>
 										<span class="senly-customer-portal__balance-currency">{{
-											line.currency
+											line.name
 										}}</span>
 										<span class="senly-customer-portal__balance-amount">{{
 											line.formatted
@@ -1052,6 +1145,99 @@ const onKeyDown = (event: KeyboardEvent) => {
 								<p v-else class="senly-customer-portal__empty">
 									{{ labels.noPaymentMethod }}
 								</p>
+								<template v-if="inlineAddMethod">
+									<p
+										v-if="methodConfirmation?.status === 'awaiting_approval'"
+										role="status"
+										class="senly-customer-portal__add-method senly-customer-portal__add-method-status"
+									>
+										{{ methodStatusText }}
+									</p>
+									<div
+										v-else-if="methodConfirmation?.status === 'not_approved'"
+										class="senly-customer-portal__add-method"
+									>
+										<p
+											role="status"
+											class="senly-customer-portal__add-method-status"
+										>
+											{{ methodStatusText }}
+										</p>
+										<div class="senly-customer-portal__method-actions">
+											<Button
+												size="sm"
+												variant="secondary"
+												@click="openAddForm"
+											>
+												{{ labels.sendAgainLabel }}
+											</Button>
+											<Button
+												size="sm"
+												variant="secondary"
+												@click="client?.dismissMethodConfirmation()"
+											>
+												{{ labels.cancelLabel }}
+											</Button>
+										</div>
+									</div>
+									<form
+										v-else-if="addFormOpen"
+										class="senly-customer-portal__add-method senly-customer-portal__add-method-form"
+										novalidate
+										@submit.prevent="submitAddForm"
+									>
+										<label class="senly-customer-portal__label"
+											>{{ labels.phoneNumberLabel
+											}}<input
+												ref="addInputRef"
+												v-model="addPhone"
+												class="senly-customer-portal__add-method-input"
+												type="tel"
+												autocomplete="tel"
+												inputmode="tel"
+												:placeholder="CHECKOUT_DEFAULTS.phonePlaceholder"
+												:aria-invalid="addError ? true : undefined"
+												:aria-describedby="
+													addError ? `${id}-add-phone-error` : undefined
+												"
+										/></label>
+										<p
+											v-if="addError"
+											:id="`${id}-add-phone-error`"
+											class="senly-customer-portal__add-method-error"
+										>
+											{{ addError }}
+										</p>
+										<div class="senly-customer-portal__method-actions">
+											<Button
+												type="submit"
+												size="sm"
+												:disabled="addingMethod"
+												:aria-busy="addingMethod || undefined"
+											>
+												{{ labels.sendPromptLabel }}
+											</Button>
+											<Button
+												type="button"
+												size="sm"
+												variant="secondary"
+												@click="cancelAddForm"
+											>
+												{{ labels.cancelLabel }}
+											</Button>
+										</div>
+									</form>
+									<div v-else class="senly-customer-portal__add-method">
+										<Button
+											ref="addButtonRef"
+											size="sm"
+											variant="secondary"
+											@click="openAddForm"
+										>
+											{{ labels.addNumber }}
+										</Button>
+									</div>
+								</template>
 							</div>
 							<section
 								v-if="billingDetails"
@@ -1230,8 +1416,8 @@ const onKeyDown = (event: KeyboardEvent) => {
 					v-if="invoiceClient"
 					:merchant="{
 						name:
-							typeof title === 'string'
-								? title
+							typeof portalTitle === 'string'
+								? portalTitle
 								: CUSTOMER_PORTAL_DEFAULTS.title,
 					}"
 					:product="{

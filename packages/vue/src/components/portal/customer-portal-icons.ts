@@ -72,3 +72,21 @@ export const ChevronRightIcon = icon(() => [path("m6.25 4.5 3.5 3.5-3.5 3.5")]);
 export const CheckIcon = icon(() => [path("m3.5 8.25 3 3 6-6.5")]);
 
 export const MinusIcon = icon(() => [path("M5 8h6")]);
+
+const circle = (cx: string, cy: string, r: string) =>
+	h("circle", { cx, cy, r });
+
+export const KeyIcon = icon(() => [
+	circle("5.25", "10.75", "2.75"),
+	path("m7.25 8.75 6-6M11 5l1.75 1.75M9.5 6.5l1.25 1.25"),
+]);
+
+export const AgentIcon = icon(() => [
+	rect("2.5", "4.5", "11", "8.5", "2"),
+	path("M8 2v2.5M6 8.5v.5M10 8.5v.5"),
+]);
+
+export const AccountIcon = icon(() => [
+	circle("8", "5.5", "2.75"),
+	path("M2.75 14c.6-2.6 2.75-4.25 5.25-4.25S12.65 11.4 13.25 14"),
+]);

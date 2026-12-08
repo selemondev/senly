@@ -5,6 +5,7 @@ import type { CheckoutSavedMethod } from "./checkout";
 import type { CheckoutClient } from "./checkout-client-store";
 import type { PricingInterval, PricingPlan } from "./pricing-table";
 import { fill, plural } from "./template";
+import { validatePhone } from "./validation";
 
 export type CustomerPortalSubscriptionStatus =
 	| "active"
@@ -37,12 +38,18 @@ export type CustomerPortalSection =
 	| "plans"
 	| "payment-methods"
 	| "invoices"
-	| "usage";
+	| "usage"
+	| "access"
+	| "agents"
+	| "account";
 
 export type CustomerPortalCustomer = {
 	name: string;
 	email: string;
 };
+
+/** How a plan is paid: `automatic` sends a payment prompt to a saved method, `invoice` issues an invoice to pay. */
+export type CustomerPortalCollection = "automatic" | "invoice";
 
 export type CustomerPortalSubscription<Node = string> = {
 	planName: string;
@@ -54,6 +61,12 @@ export type CustomerPortalSubscription<Node = string> = {
 	renewsOn?: string;
 	trialEndsOn?: string;
 	cancelAtPeriodEnd?: boolean;
+	/** Defaults to `automatic`. */
+	collection?: CustomerPortalCollection;
+	/** The saved method that pays the plan; null or absent means the default method. */
+	paymentMethodId?: string | null;
+	/** The date of the next charge; present only while the plan renews. */
+	nextChargeOn?: string;
 };
 
 export type CustomerPortalNetwork<Node = string> = {
@@ -82,6 +95,8 @@ export type CustomerPortalBalancesInput =
 
 export type CustomerPortalBalanceLine = {
 	currency: string;
+	/** The currency's display name, such as "Kenyan Shilling". */
+	name: string;
 	amount: number;
 	formatted: string;
 };
@@ -154,6 +169,12 @@ export type CustomerPortalLabels = {
 	viewInvoice: string;
 	billedAnnually: string;
 	subscribe: string;
+	upgrade: string;
+	downgrade: string;
+	switchPlan: string;
+	upgradeNote: string;
+	downgradeNote: string;
+	switchNote: string;
 	currentPlanBadge: string;
 	perDay: string;
 	perWeek: string;
@@ -216,11 +237,70 @@ export type CustomerPortalLabels = {
 	portalExpiredMessage: string;
 	portalLoadErrorMessage: string;
 	portalRetryLabel: string;
+	nextChargePrompt: string;
+	nextChargeInvoice: string;
+	addNumber: string;
+	phoneNumberLabel: string;
+	sendPromptLabel: string;
+	cancelLabel: string;
+	methodAwaitingApproval: string;
+	methodAwaitingApprovalNoAmount: string;
+	methodNotApproved: string;
+	sendAgainLabel: string;
+	access: string;
+	agents: string;
+	account: string;
+	licenseKeys: string;
+	downloads: string;
+	communities: string;
+	activations: string;
+	activationsOf: string;
+	copyKey: string;
+	download: string;
+	connect: string;
+	connectedAs: string;
+	agentOrdersWaiting: string;
+	agentOrders: string;
+	agentOverLimit: string;
+	agentApproveBy: string;
+	approve: string;
+	reject: string;
+	rejectReason: string;
+	rejectOrder: string;
+	agentsNote: string;
+	noAgentOrders: string;
+	seats: string;
+	seatsUsed: string;
+	removeSeat: string;
+	removeSeatPending: string;
+	usageAlerts: string;
+	addAlert: string;
+	alertAt: string;
+	alertEmail: string;
+	alertMeter: string;
+	alertPercent: string;
+	alertPercentInvalid: string;
+	saveAlert: string;
+	editAlert: string;
+	deleteAlert: string;
+	noAlerts: string;
+	firstName: string;
+	lastName: string;
+	accountEmailNote: string;
+	saveDetails: string;
+	discardChanges: string;
+	detailsSaved: string;
+	nameRequired: string;
+	phoneInvalid: string;
+	paysWith: string;
+	stablecoins: string;
+	stablecoinWallet: string;
+	defaultMethodNote: string;
 };
 
 export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	overview: "Overview",
-	plans: "Plans",
+	plans: "Subscriptions",
 	paymentMethods: "Payment methods",
 	invoices: "Invoices",
 	usage: "Usage",
@@ -245,6 +325,15 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 	viewInvoice: "View",
 	billedAnnually: "Billed annually",
 	subscribe: "Subscribe",
+	upgrade: "Upgrade",
+	downgrade: "Downgrade",
+	switchPlan: "Switch plan",
+	upgradeNote:
+		"Applies right away. Unused time on your current plan is credited toward the new plan.",
+	downgradeNote:
+		"Applies right away. Unused time on your current plan is credited to your balance.",
+	switchNote:
+		"Billing cycle updates right away. Unused time is credited to your next invoice.",
 	currentPlanBadge: "Current plan",
 	perDay: "/ day",
 	perWeek: "/ week",
@@ -308,11 +397,74 @@ export const defaultCustomerPortalLabels: CustomerPortalLabels = {
 		"This billing portal link has expired. The merchant can send a new link.",
 	portalLoadErrorMessage: "The billing portal could not load.",
 	portalRetryLabel: "Try again",
+	nextChargePrompt:
+		"On {date}, {network} sends a payment prompt for {amount} to {phone}",
+	nextChargeInvoice: "On {date}, an invoice for {amount} is issued",
+	addNumber: "Add M-Pesa number",
+	phoneNumberLabel: "Phone number",
+	sendPromptLabel: "Send prompt",
+	cancelLabel: "Cancel",
+	methodAwaitingApproval:
+		"Approve the {amount} prompt on {phone} to save the number",
+	methodAwaitingApprovalNoAmount:
+		"Approve the prompt on {phone} to save the number",
+	methodNotApproved: "The prompt on {phone} was not approved",
+	sendAgainLabel: "Send again",
+	access: "Access",
+	agents: "Agents",
+	account: "Account",
+	licenseKeys: "License keys",
+	downloads: "Downloads",
+	communities: "Communities",
+	activations: "{count} activated",
+	activationsOf: "{count} of {limit} activated",
+	copyKey: "Copy",
+	download: "Download",
+	connect: "Connect",
+	connectedAs: "Connected as {account}",
+	agentOrdersWaiting: "Waiting for approval",
+	agentOrders: "Agent orders",
+	agentOverLimit: "Over the {limit} limit",
+	agentApproveBy: "Approve by {date}",
+	approve: "Approve",
+	reject: "Reject",
+	rejectReason: "Reason",
+	rejectOrder: "Reject order",
+	agentsNote:
+		"Limits are set per currency. An agent with no limit in a currency cannot pay in it.",
+	noAgentOrders: "No agent orders yet",
+	seats: "Seats",
+	seatsUsed: "{used} of {total} used",
+	removeSeat: "Remove",
+	removeSeatPending: "The seat will be freed. Press Undo to keep it.",
+	usageAlerts: "Usage alerts",
+	addAlert: "Add alert",
+	alertAt: "{meter} reaches {percent}%",
+	alertEmail: "Email to {email}",
+	alertMeter: "Meter",
+	alertPercent: "Percent of limit",
+	alertPercentInvalid: "Enter a whole number from 1 to 100",
+	saveAlert: "Save alert",
+	editAlert: "Edit",
+	deleteAlert: "Delete",
+	noAlerts: "No usage alerts",
+	firstName: "First name",
+	lastName: "Last name",
+	accountEmailNote: "Invoices and receipts go to this address",
+	saveDetails: "Save details",
+	discardChanges: "Discard",
+	detailsSaved: "Details saved",
+	nameRequired: "Enter a first name",
+	phoneInvalid: "Enter a valid phone number",
+	paysWith: "Pays with",
+	stablecoins: "Stablecoins",
+	stablecoinWallet: "Invoices are paid from a wallet on {networks}",
+	defaultMethodNote: "Gets the payment prompt for every {currency} charge",
 };
 
 export const CUSTOMER_PORTAL_DEFAULTS = {
 	title: "Billing",
-	description: "Manage your billing.",
+	description: "",
 	defaultSection: "overview",
 	actionsLabel: "Actions",
 	methodLabel: "Mobile money",
@@ -359,18 +511,30 @@ export type CustomerPortalNavItem = {
 	label: string;
 };
 
-/** Plans and usage only get a section when there is something to show. */
+/** Plans, usage, access and agents only get a section when there is something to show. */
 export function portalNav(
 	labels: CustomerPortalLabels,
-	available: { plans: boolean; usage: boolean },
+	available: {
+		plans: boolean;
+		usage: boolean;
+		access?: boolean;
+		agents?: boolean;
+		account?: boolean;
+	},
 ): CustomerPortalNavItem[] {
-	return [
+	const items: CustomerPortalNavItem[] = [
 		{ id: "overview", label: labels.overview },
-		...(available.plans ? [{ id: "plans" as const, label: labels.plans }] : []),
-		{ id: "payment-methods", label: labels.paymentMethods },
-		{ id: "invoices", label: labels.invoices },
-		...(available.usage ? [{ id: "usage" as const, label: labels.usage }] : []),
 	];
+	if (available.plans) items.push({ id: "plans", label: labels.plans });
+	items.push(
+		{ id: "invoices", label: labels.invoices },
+		{ id: "payment-methods", label: labels.paymentMethods },
+	);
+	if (available.usage) items.push({ id: "usage", label: labels.usage });
+	if (available.access) items.push({ id: "access", label: labels.access });
+	if (available.agents) items.push({ id: "agents", label: labels.agents });
+	if (available.account) items.push({ id: "account", label: labels.account });
+	return items;
 }
 
 /** Falls back to the first section when the requested one is not available. */
@@ -523,6 +687,33 @@ export function portalMethodLabel<Node>(
 	);
 }
 
+/** One sentence for the next charge, such as "On Feb 1, 2027, M-Pesa sends a payment prompt for KES 5,000.00 to +2547****678"; null when the plan does not renew, the amount is not text, or the paying method is not in `paymentMethods`. */
+export function portalNextCharge<Node>(
+	subscription: CustomerPortalSubscription<Node>,
+	paymentMethods: readonly CustomerPortalPaymentMethod<Node>[],
+	labels: CustomerPortalLabels,
+): string | null {
+	const date = subscription.nextChargeOn;
+	const amount = subscription.amount;
+	if (subscription.cancelAtPeriodEnd || !date) return null;
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof
+	if (typeof amount !== "string" || !amount) return null;
+	if (subscription.collection === "invoice") {
+		return fill(labels.nextChargeInvoice, { date, amount });
+	}
+	const methodId = subscription.paymentMethodId;
+	const method = methodId
+		? paymentMethods.find((candidate) => candidate.id === methodId)
+		: paymentMethods.find((candidate) => candidate.isDefault);
+	if (!method?.detail) return null;
+	return fill(labels.nextChargePrompt, {
+		date,
+		network: portalMethodLabel(method),
+		amount,
+		phone: method.detail,
+	});
+}
+
 export type CustomerPortalBillingRow = [
 	label: string,
 	value: string | undefined,
@@ -605,6 +796,127 @@ export function portalPayInvoiceLabel(
 	return `${labels.payNow}, invoice ${number}`;
 }
 
+export type CustomerPortalPlanChangeKind =
+	| "subscribe"
+	| "upgrade"
+	| "downgrade"
+	| "switch";
+
+const monthlyRate = (
+	amount: number,
+	interval: CustomerPortalBillingInterval,
+	intervalCount = 1,
+): number => {
+	const count = Math.max(1, intervalCount);
+	switch (interval) {
+		case "year":
+			return amount / (12 * count);
+		case "week":
+			return (amount * (52 / 12)) / count;
+		case "day":
+			return (amount * 30) / count;
+		default:
+			return amount / count;
+	}
+};
+
+/** Classifies selecting `plan` at `targetInterval` relative to the customer's active subscription. */
+export function portalPlanAction<Node>(
+	subscription: CustomerPortalSubscription<Node> | undefined,
+	currentId: string | undefined,
+	plan: PricingPlan<Node>,
+	targetInterval: PricingInterval,
+): { kind: CustomerPortalPlanChangeKind; isCurrent: boolean } {
+	if (!subscription || subscription.status === "canceled") {
+		return { kind: "subscribe", isCurrent: false };
+	}
+	const currentInterval: PricingInterval | null =
+		subscription.interval === "year"
+			? "yearly"
+			: subscription.interval === "month"
+				? "monthly"
+				: null;
+	const samePlan = plan.id === currentId;
+	if (samePlan && (currentInterval === null || currentInterval === targetInterval)) {
+		return { kind: "subscribe", isCurrent: true };
+	}
+	if (samePlan) {
+		return { kind: "switch", isCurrent: false };
+	}
+	const target = portalPlanPrice(plan, targetInterval);
+	if (
+		typeof subscription.amount === "number" &&
+		typeof target.amount === "number"
+	) {
+		const currentRate = monthlyRate(
+			subscription.amount,
+			subscription.interval,
+			subscription.intervalCount,
+		);
+		const targetRate = monthlyRate(
+			target.amount,
+			target.interval === "yearly" ? "year" : "month",
+			1,
+		);
+		if (targetRate > currentRate) {
+			return { kind: "upgrade", isCurrent: false };
+		}
+		if (targetRate < currentRate) {
+			return { kind: "downgrade", isCurrent: false };
+		}
+	}
+	return { kind: "switch", isCurrent: false };
+}
+
+export function portalPlanActionLabel(
+	labels: CustomerPortalLabels,
+	kind: CustomerPortalPlanChangeKind,
+): string {
+	switch (kind) {
+		case "upgrade":
+			return labels.upgrade;
+		case "downgrade":
+			return labels.downgrade;
+		case "switch":
+			return labels.switchPlan;
+		default:
+			return labels.subscribe;
+	}
+}
+
+export function portalPlanActionAriaLabel(
+	labels: CustomerPortalLabels,
+	kind: CustomerPortalPlanChangeKind,
+	planName: string,
+): string {
+	switch (kind) {
+		case "upgrade":
+			return `${labels.upgrade} to ${planName}`;
+		case "downgrade":
+			return `${labels.downgrade} to ${planName}`;
+		case "switch":
+			return `${labels.switchPlan} to ${planName}`;
+		default:
+			return `${labels.subscribe} to ${planName}`;
+	}
+}
+
+export function portalPlanChangeNote(
+	labels: CustomerPortalLabels,
+	kind: CustomerPortalPlanChangeKind,
+): string | null {
+	switch (kind) {
+		case "upgrade":
+			return labels.upgradeNote;
+		case "downgrade":
+			return labels.downgradeNote;
+		case "switch":
+			return labels.switchNote;
+		default:
+			return null;
+	}
+}
+
 export function portalSubscribeLabel(
 	labels: CustomerPortalLabels,
 	planName: string,
@@ -628,18 +940,21 @@ export function portalBalanceLines(
 				currency,
 				amount,
 			}));
+	const names = new Intl.DisplayNames(locales, { type: "currency" });
 	return entries.map(({ currency, amount }) => {
 		const code = currency.trim().toUpperCase();
 		let formatted: string;
+		let name = code;
 		try {
 			formatted = formatMoney(
 				money(Math.round(amount), parseCurrency(code)),
 				locales,
 			);
+			name = names.of(code) ?? code;
 		} catch {
 			formatted = `${code} ${amount}`;
 		}
-		return { currency: code, amount, formatted };
+		return { currency: code, name, amount, formatted };
 	});
 }
 
@@ -678,4 +993,230 @@ export function portalChargeableSavedMethods<Node>(
 		icon: method.network?.logo,
 		currency: method.currency,
 	}));
+}
+
+export type CustomerPortalLicenseKey = {
+	id: string;
+	name: string;
+	key: string;
+	copyValue?: string;
+	activations: number;
+	activationLimit?: number;
+};
+
+export type CustomerPortalDownload = {
+	id: string;
+	name: string;
+	detail?: string;
+	href: string;
+};
+
+export type CustomerPortalCommunity = {
+	id: string;
+	provider: "discord" | "github";
+	name: string;
+	detail?: string;
+	account?: string;
+	connectUrl?: string;
+};
+
+export type CustomerPortalAccess = {
+	licenseKeys?: CustomerPortalLicenseKey[];
+	downloads?: CustomerPortalDownload[];
+	communities?: CustomerPortalCommunity[];
+};
+
+export function hasPortalAccess(access: CustomerPortalAccess | undefined) {
+	return Boolean(
+		access?.licenseKeys?.length ||
+		access?.downloads?.length ||
+		access?.communities?.length,
+	);
+}
+
+export function portalActivationsLine(
+	key: CustomerPortalLicenseKey,
+	labels: CustomerPortalLabels,
+): string {
+	return key.activationLimit === undefined
+		? fill(labels.activations, { count: key.activations })
+		: fill(labels.activationsOf, {
+				count: key.activations,
+				limit: key.activationLimit,
+			});
+}
+
+export type CustomerPortalAgentOrderStatus =
+	| "requires_approval"
+	| "approved"
+	| "completed"
+	| "rejected"
+	| "canceled"
+	| "expired";
+
+export type CustomerPortalAgentOrder<Node = string> = {
+	id: string;
+	agentName: string;
+	description: string;
+	amount: Node;
+	status: CustomerPortalAgentOrderStatus;
+	date: string;
+	limit?: string;
+	approveBy?: string;
+};
+
+export const portalAgentOrderStatus: Record<
+	CustomerPortalAgentOrderStatus,
+	CustomerPortalStatus
+> = {
+	requires_approval: { label: "Needs approval", tone: "warning" },
+	approved: { label: "Approved", tone: "neutral" },
+	completed: { label: "Paid", tone: "success" },
+	rejected: { label: "Rejected", tone: "muted" },
+	canceled: { label: "Canceled", tone: "muted" },
+	expired: { label: "Expired", tone: "muted" },
+};
+
+export function portalAgentOrderGroups<Node>(
+	orders: readonly CustomerPortalAgentOrder<Node>[],
+) {
+	const waiting: CustomerPortalAgentOrder<Node>[] = [];
+	const rest: CustomerPortalAgentOrder<Node>[] = [];
+	for (const order of orders) {
+		(order.status === "requires_approval" ? waiting : rest).push(order);
+	}
+	return { waiting, rest };
+}
+
+export type CustomerPortalSeatHolder = {
+	id: string;
+	name: string;
+	detail?: string;
+	removable?: boolean;
+};
+
+export type CustomerPortalSeats = {
+	total: number;
+	holders: CustomerPortalSeatHolder[];
+};
+
+export function portalSeatsLine(
+	seats: CustomerPortalSeats,
+	labels: CustomerPortalLabels,
+): string {
+	return fill(labels.seatsUsed, {
+		used: seats.holders.length,
+		total: seats.total,
+	});
+}
+
+export function portalSeatInitials(name: string): string {
+	const trimmed = name.trim();
+	const words = trimmed.includes("@")
+		? [trimmed.split("@")[0] ?? ""]
+		: trimmed.split(/\s+/).filter(Boolean);
+	return words
+		.slice(0, 2)
+		.map((word) => word[0] ?? "")
+		.join("")
+		.toUpperCase();
+}
+
+export type CustomerPortalUsageAlert = {
+	id: string;
+	meterId: string;
+	percent: number;
+};
+
+export type CustomerPortalUsageAlertInput = {
+	meterId: string;
+	percent: number;
+};
+
+export function parsePortalAlertPercent(value: string): number | null {
+	const trimmed = value.trim();
+	if (!/^\d{1,3}$/.test(trimmed)) return null;
+	const percent = Number(trimmed);
+	return percent >= 1 && percent <= 100 ? percent : null;
+}
+
+export type CustomerPortalAccount = {
+	firstName: string;
+	lastName: string;
+	email: string;
+	phone?: string;
+};
+
+export type CustomerPortalAccountUpdate = {
+	firstName: string;
+	lastName: string;
+	phone: string;
+};
+
+export type CustomerPortalAccountErrors = Partial<
+	Record<"firstName" | "phone", string>
+>;
+
+export function validatePortalAccount(
+	update: CustomerPortalAccountUpdate,
+	labels: CustomerPortalLabels,
+): CustomerPortalAccountErrors {
+	const errors: CustomerPortalAccountErrors = {};
+	if (!update.firstName.trim()) errors.firstName = labels.nameRequired;
+	const phone = update.phone.trim();
+	if (phone && validatePhone(phone, labels.phoneInvalid, labels.phoneInvalid)) {
+		errors.phone = labels.phoneInvalid;
+	}
+	return errors;
+}
+
+export type CustomerPortalStablecoins = {
+	assets: string[];
+	networks: string[];
+};
+
+export type CustomerPortalStablecoinLines = {
+	assets: string;
+	networks: string;
+	wallet: string;
+};
+
+export function portalStablecoinLines(
+	stablecoins: CustomerPortalStablecoins,
+	labels: CustomerPortalLabels,
+	locales?: string,
+): CustomerPortalStablecoinLines {
+	const or = new Intl.ListFormat(locales, { type: "disjunction" });
+	const networks = or.format(stablecoins.networks);
+	return {
+		assets: or.format(stablecoins.assets),
+		networks,
+		wallet: fill(labels.stablecoinWallet, { networks }),
+	};
+}
+
+export type CustomerPortalMethodGroup<Node> = {
+	key: string;
+	label: string;
+	currency?: string;
+	methods: CustomerPortalPaymentMethod<Node>[];
+};
+
+export function portalMethodGroups<Node>(
+	methods: readonly CustomerPortalPaymentMethod<Node>[],
+): CustomerPortalMethodGroup<Node>[] {
+	const groups = new Map<string, CustomerPortalMethodGroup<Node>>();
+	for (const method of methods) {
+		const label = portalMethodLabel(method);
+		const key = `${label}\u0000${method.currency ?? ""}`;
+		let group = groups.get(key);
+		if (!group) {
+			group = { key, label, methods: [] };
+			if (method.currency) group.currency = method.currency;
+		}
+		if (method.isDefault) group.methods.unshift(method);
+		else group.methods.push(method);
+		groups.set(key, group);
+	}
+	return [...groups.values()];
 }

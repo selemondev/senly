@@ -11,7 +11,15 @@ const DAY = 86_400;
 type DemoState = {
 	cancelAtPeriodEnd: boolean;
 	defaultMethodId: string;
+	collection: "CHARGE_AUTOMATICALLY" | "SEND_INVOICE";
+	added: { id: string; phone: string; approvesAt: number } | null;
+	usd: boolean;
 };
+
+const planPrice = (state: DemoState) =>
+	state.usd
+		? { currency: "USD", amount: 3_480 }
+		: { currency: "KES", amount: 450_000 };
 
 type DemoBody =
 	| ReturnType<typeof summary>
@@ -19,6 +27,7 @@ type DemoBody =
 	| ReturnType<typeof subscriptions>
 	| ReturnType<typeof paymentMethods>
 	| ReturnType<typeof usage>
+	| ReturnType<typeof confirmation>
 	| { id: string }
 	| { code: string };
 
@@ -26,26 +35,28 @@ function json(body: DemoBody, status = 200): Response {
 	return Response.json(body, { status });
 }
 
-function summary() {
+function summary(state: DemoState) {
 	return {
 		customer: {
 			name: "Wanjiku Kamau",
 			email: "wanjiku@example.com",
 			phone_number: "+254 7** *** 678",
 		},
-		balances: { KES: 25_000 },
+		merchant: { name: "Acme" },
+		balances: state.usd ? { USD: 500 } : { KES: 25_000 },
 	};
 }
 
-function invoices(now: number) {
+function invoices(now: number, state: DemoState) {
+	const { currency, amount } = planPrice(state);
 	return {
 		data: [
 			{
 				id: "in_fixture_open",
 				number: "ACME-0042",
 				status: "OPEN",
-				currency: "KES",
-				total: 450_000,
+				currency,
+				total: amount,
 				due_date: now + 5 * DAY,
 				created_at: now - 2 * DAY,
 				finalized_at: now - 2 * DAY,
@@ -54,8 +65,8 @@ function invoices(now: number) {
 				id: "in_fixture_paid",
 				number: "ACME-0041",
 				status: "PAID",
-				currency: "KES",
-				total: 450_000,
+				currency,
+				total: amount,
 				due_date: now - 85 * DAY,
 				created_at: now - 92 * DAY,
 				finalized_at: now - 92 * DAY,
@@ -73,11 +84,13 @@ function subscriptions(now: number, state: DemoState) {
 				current_period_end: now + 60 * DAY,
 				trial_end: null,
 				cancel_at_period_end: state.cancelAtPeriodEnd,
+				collection_method: state.collection,
+				payment_method_id: state.defaultMethodId,
 				items: [
 					{
 						product_name: "Pro Plan",
-						unit_amount: 450_000,
-						currency: "KES",
+						unit_amount: planPrice(state).amount,
+						currency: planPrice(state).currency,
 						billing_interval: "MONTH",
 						billing_interval_count: 3,
 						quantity: 1,
@@ -88,23 +101,46 @@ function subscriptions(now: number, state: DemoState) {
 	};
 }
 
+function settleAddedMethod(state: DemoState) {
+	if (state.added && Date.now() >= state.added.approvesAt) {
+		state.defaultMethodId = state.added.id;
+	}
+}
+
 function paymentMethods(state: DemoState) {
+	settleAddedMethod(state);
+	if (state.usd) return { data: [] };
+	const saved = [
+		{ id: "pm_fixture_main", phone: "+254 7** *** 678" },
+		{ id: "pm_fixture_work", phone: "+254 7** *** 321" },
+	];
+	if (state.added && Date.now() >= state.added.approvesAt) {
+		saved.push({ id: state.added.id, phone: state.added.phone });
+	}
 	return {
-		data: [
-			{
-				id: "pm_fixture_main",
-				provider: "DARAJA",
-				phone_number: "+254 7** *** 678",
-				is_default: state.defaultMethodId === "pm_fixture_main",
-			},
-			{
-				id: "pm_fixture_work",
-				provider: "DARAJA",
-				phone_number: "+254 7** *** 321",
-				is_default: state.defaultMethodId === "pm_fixture_work",
-			},
-		],
+		data: saved.map(({ id, phone }) => ({
+			id,
+			provider: "DARAJA",
+			phone_number: phone,
+			is_default: state.defaultMethodId === id,
+		})),
 	};
+}
+
+function confirmation(phone: string) {
+	return {
+		object: "payment_method_confirmation",
+		status: "pending",
+		phone_number: phone,
+		payment_intent_id: "pi_fixture_confirm",
+		amount: 100,
+		currency: "KES",
+	};
+}
+
+function maskPhone(raw: string): string {
+	const digits = raw.replace(/\D/g, "");
+	return `+254 7** *** ${digits.slice(-3)}`;
 }
 
 function usage(now: number) {
@@ -125,7 +161,13 @@ function usage(now: number) {
 function createDemoPortalFetch(scenario: string | null) {
 	const state: DemoState = {
 		cancelAtPeriodEnd: false,
-		defaultMethodId: "pm_fixture_main",
+		defaultMethodId: scenario === "stablecoin" ? "" : "pm_fixture_main",
+		collection:
+			scenario === "invoice" || scenario === "stablecoin"
+				? "SEND_INVOICE"
+				: "CHARGE_AUTOMATICALLY",
+		added: null,
+		usd: scenario === "stablecoin",
 	};
 	return async (input: string, init?: RequestInit): Promise<Response> => {
 		if (scenario === "expired") return json({ code: "UNAUTHORIZED" }, 401);
@@ -150,13 +192,24 @@ function createDemoPortalFetch(scenario: string | null) {
 				state.defaultMethodId = madeDefault[1];
 				return json({ id: madeDefault[1] });
 			}
+			if (path === "/payment_methods") {
+				const phone = maskPhone(
+					/"phone_number":"([^"]*)"/.exec(String(init?.body ?? ""))?.[1] ?? "",
+				);
+				state.added = {
+					id: "pm_fixture_added",
+					phone,
+					approvesAt: Date.now() + 6_000,
+				};
+				return json(confirmation(phone), 202);
+			}
 			return json({ code: "NOT_FOUND" }, 404);
 		}
 		switch (path) {
 			case "":
-				return json(summary());
+				return json(summary(state));
 			case "/invoices":
-				return json(invoices(now));
+				return json(invoices(now, state));
 			case "/subscriptions":
 				return json(subscriptions(now, state));
 			case "/payment_methods":
@@ -169,7 +222,7 @@ function createDemoPortalFetch(scenario: string | null) {
 	};
 }
 
-/** A portal client served by in-memory demo data; `?portal=expired` or `?portal=error` picks a failure. Paying an invoice opens the demo checkout. */
+/** A portal client served by in-memory demo data. `?portal=invoice` bills the plan by invoice; `?portal=stablecoin` bills a USD plan by invoice with no saved methods; `?portal=expired` or `?portal=error` picks a failure. Paying an invoice opens the demo checkout, and an added number is approved after 6 seconds. */
 export function createFixturePortalClient(
 	search: string,
 	openCheckout: () => CheckoutClient,

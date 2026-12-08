@@ -7,6 +7,7 @@ import {
 } from "./checkout-client-store";
 import type {
 	CustomerPortalBalance,
+	CustomerPortalCollection,
 	CustomerPortalCustomer,
 	CustomerPortalInvoice,
 	CustomerPortalInvoiceStatus,
@@ -16,6 +17,7 @@ import type {
 } from "./customer-portal";
 import { portalBillingInterval } from "./customer-portal";
 import type { UsageMeter } from "./usage-meters";
+import { maskPhone } from "./validation";
 
 export type CustomerPortalClientStatus =
 	| "loading"
@@ -23,10 +25,18 @@ export type CustomerPortalClientStatus =
 	| "expired"
 	| "error";
 
+type PortalSubscription = CustomerPortalSubscription & {
+	id: string;
+	collection: CustomerPortalCollection;
+	paymentMethodId: string | null;
+};
+
 export type CustomerPortalData = {
 	customer: CustomerPortalCustomer;
+	/** The merchant's name, shown as the portal title; null when the merchant has none. */
+	merchantName: string | null;
 	/** The customer's live subscription; its `id` is what `cancelSubscription` and `resumeSubscription` take. */
-	subscription?: CustomerPortalSubscription & { id: string };
+	subscription?: PortalSubscription;
 	paymentMethods: (CustomerPortalPaymentMethod & { id: string })[];
 	invoices: CustomerPortalInvoice[];
 	/** Credit balances, one entry per currency, never summed across currencies. */
@@ -35,13 +45,24 @@ export type CustomerPortalData = {
 	usage?: UsageMeter[];
 };
 
-export type CustomerPortalAction = "cancel" | "resume" | "pay" | "make_default";
+export type CustomerPortalAction =
+	| "cancel"
+	| "resume"
+	| "pay"
+	| "make_default"
+	| "add_method";
+
+/** A number waiting on, or refused at, the confirmation prompt sent when it is added. `phone` is masked; `amount` is formatted. */
+export type CustomerPortalMethodConfirmation =
+	| { status: "awaiting_approval"; phone: string; amount: string | null }
+	| { status: "not_approved"; phone: string };
 
 export type CustomerPortalClientSnapshot = {
 	status: CustomerPortalClientStatus;
 	data: CustomerPortalData | null;
 	pending: { action: CustomerPortalAction; id: string } | null;
 	actionError: string | null;
+	methodConfirmation: CustomerPortalMethodConfirmation | null;
 };
 
 /** The store behind CustomerPortal's `client` prop: the portal session's data and the actions a customer can take on it. */
@@ -60,6 +81,10 @@ export type CustomerPortalClient = {
 	resumeSubscription(subscriptionId: string): Promise<void>;
 	/** Makes a saved payment method the default, then refreshes. Failures land in `actionError`. */
 	makeDefaultPaymentMethod(paymentMethodId: string): Promise<void>;
+	/** Adds an M-Pesa number. When the number needs a confirmation prompt, `methodConfirmation` tracks it until the new method appears or 120 seconds pass. Failures land in `actionError`. */
+	addPaymentMethod(phoneNumber: string): Promise<void>;
+	/** Hides `methodConfirmation`. A prompt approved later still shows the new method. */
+	dismissMethodConfirmation(): void;
 	destroy(): void;
 };
 
@@ -83,11 +108,14 @@ export const CUSTOMER_PORTAL_ACTION_ERRORS = {
 	resume: "The plan could not be resumed. Try again.",
 	pay: "The invoice could not be opened for payment. Try again.",
 	make_default: "The payment method could not be made the default. Try again.",
+	add_method: "The number could not be added. Try again.",
 } satisfies Readonly<{ [Action in CustomerPortalAction]: string }>;
 
 const PORTAL_INVOICE_LIMIT = 100;
 const PROVIDER_LABELS = new Map([["DARAJA", "M-Pesa"]]);
 const PROVIDER_CURRENCIES = new Map([["DARAJA", "KES"]]);
+const METHOD_POLL_MS = 3_000;
+const METHOD_APPROVAL_WINDOW_MS = 120_000;
 
 const SUBSCRIPTION_STATUSES = new Map<string, CustomerPortalSubscriptionStatus>(
 	[
@@ -106,6 +134,7 @@ type WireCustomer = {
 
 type WireSummary = {
 	customer?: WireCustomer;
+	merchant?: { name?: string | null };
 	balances?: { [currency: string]: number } | null;
 };
 
@@ -143,6 +172,8 @@ type WireSubscription = {
 	current_period_end?: number;
 	trial_end?: number | null;
 	cancel_at_period_end?: boolean;
+	collection_method?: string;
+	payment_method_id?: string | null;
 };
 
 type WireMeterUsage = {
@@ -157,6 +188,14 @@ type WireMeterUsage = {
 type WireList<Item> = { data?: Item[] } | null;
 
 type WirePayResponse = { token?: string } | null;
+
+type WirePaymentMethodCreate = { phone_number: string };
+
+type WireMethodConfirmation = {
+	phone_number?: string;
+	amount?: number;
+	currency?: string;
+} | null;
 
 class PortalHttpError extends Error {
 	readonly status: number;
@@ -282,7 +321,7 @@ function mapInvoices(
 function mapSubscription(
 	raw: readonly WireSubscription[],
 	format: Formatters,
-): (CustomerPortalSubscription & { id: string }) | undefined {
+): PortalSubscription | undefined {
 	for (const subscription of raw) {
 		const status = SUBSCRIPTION_STATUSES.get(subscription.status ?? "");
 		if (!subscription.id || !status) continue;
@@ -300,17 +339,24 @@ function mapSubscription(
 		const names = items.flatMap((item) =>
 			item.product_name ? [item.product_name] : [],
 		);
-		const mapped: CustomerPortalSubscription & { id: string } = {
+		const cancelAtPeriodEnd = subscription.cancel_at_period_end === true;
+		const mapped: PortalSubscription = {
 			id: subscription.id,
 			planName: names.join(" + "),
 			status,
 			amount: currency ? format.money(Math.round(amount), currency) : "",
 			interval: portalBillingInterval(priced?.billing_interval),
 			intervalCount: priced?.billing_interval_count ?? 1,
-			cancelAtPeriodEnd: subscription.cancel_at_period_end === true,
+			cancelAtPeriodEnd,
+			collection:
+				subscription.collection_method === "SEND_INVOICE"
+					? "invoice"
+					: "automatic",
+			paymentMethodId: subscription.payment_method_id ?? null,
 		};
 		if (subscription.current_period_end !== undefined) {
 			mapped.renewsOn = format.date(subscription.current_period_end);
+			if (!cancelAtPeriodEnd) mapped.nextChargeOn = mapped.renewsOn;
 		}
 		if (status === "trialing" && subscription.trial_end != null) {
 			mapped.trialEndsOn = format.date(subscription.trial_end);
@@ -341,7 +387,7 @@ function mapUsage(
 			id,
 			name: entry.meter_name,
 			used: entry.measured_usage,
-			unit: "units",
+			unit: "",
 		};
 		if (entry.available_credits) meter.limit = entry.available_credits;
 		if (entry.period_end !== undefined) {
@@ -369,8 +415,11 @@ export function createCustomerPortalClient({
 		data: null,
 		pending: null,
 		actionError: null,
+		methodConfirmation: null,
 	};
 	let loadSequence = 0;
+	let methodWatch = 0;
+	let methodTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const update = (next: Partial<CustomerPortalClientSnapshot>) => {
 		if (controller.signal.aborted) return;
@@ -381,11 +430,15 @@ export function createCustomerPortalClient({
 	const request = async (
 		path: string,
 		method: "GET" | "POST" = "GET",
+		body?: WirePaymentMethodCreate,
 	): Promise<Response> => {
 		const response = await fetchFn(`${prefix}${path}`, {
 			method,
 			credentials: "omit",
-			headers: { Accept: "application/json" },
+			headers: body
+				? { Accept: "application/json", "Content-Type": "application/json" }
+				: { Accept: "application/json" },
+			body: body ? JSON.stringify(body) : null,
 			signal: controller.signal,
 		});
 		if (!response.ok) throw new PortalHttpError(response.status);
@@ -414,6 +467,7 @@ export function createCustomerPortalClient({
 			if (sequence !== loadSequence) return;
 			const data: CustomerPortalData = {
 				customer: mapCustomer(summary?.customer),
+				merchantName: summary?.merchant?.name || null,
 				paymentMethods: mapPaymentMethods(methods),
 				invoices: mapInvoices(invoices, format, Date.now() / 1000),
 				balances: mapBalances(summary?.balances),
@@ -437,10 +491,11 @@ export function createCustomerPortalClient({
 		action: CustomerPortalAction,
 		id: string,
 		path: string,
+		body?: WirePaymentMethodCreate,
 	): Promise<Response | null> => {
 		update({ pending: { action, id }, actionError: null });
 		try {
-			return await request(path, "POST");
+			return await request(path, "POST", body);
 		} catch (error) {
 			if (isAbortError(error)) return null;
 			if (error instanceof Error && isExpiredError(error)) {
@@ -465,6 +520,47 @@ export function createCustomerPortalClient({
 		if (!response) return;
 		await load();
 		update({ pending: null });
+	};
+
+	const stopMethodWatch = () => {
+		methodWatch += 1;
+		clearTimeout(methodTimer);
+		methodTimer = undefined;
+	};
+
+	const watchForNewMethod = (known: ReadonlySet<string>, phone: string) => {
+		const watch = methodWatch;
+		const deadline = Date.now() + METHOD_APPROVAL_WINDOW_MS;
+		const schedule = () => {
+			methodTimer = setTimeout(() => {
+				methodTimer = undefined;
+				void check();
+			}, METHOD_POLL_MS);
+		};
+		const check = async () => {
+			let methods: WirePaymentMethod[] = [];
+			try {
+				methods = await list<WirePaymentMethod>("/payment_methods");
+			} catch (error) {
+				if (watch !== methodWatch || isAbortError(error)) return;
+				if (error instanceof Error && isExpiredError(error)) {
+					update({ status: "expired", data: null, methodConfirmation: null });
+					return;
+				}
+			}
+			if (watch !== methodWatch) return;
+			if (methods.some((method) => method.id && !known.has(method.id))) {
+				await load();
+				if (watch === methodWatch) update({ methodConfirmation: null });
+				return;
+			}
+			if (Date.now() < deadline) {
+				schedule();
+			} else if (snapshot.methodConfirmation) {
+				update({ methodConfirmation: { status: "not_approved", phone } });
+			}
+		};
+		schedule();
 	};
 
 	void load();
@@ -525,8 +621,46 @@ export function createCustomerPortalClient({
 				paymentMethodId,
 				`/payment_methods/${encodeURIComponent(paymentMethodId)}/default`,
 			),
+		async addPaymentMethod(phoneNumber) {
+			if (snapshot.pending) return;
+			stopMethodWatch();
+			const known = new Set<string>(
+				snapshot.data?.paymentMethods.map((method) => method.id),
+			);
+			update({ methodConfirmation: null });
+			const response = await runAction(
+				"add_method",
+				phoneNumber,
+				"/payment_methods",
+				{ phone_number: phoneNumber },
+			).catch(() => null);
+			if (!response) return;
+			if (response.status !== 202) {
+				await load();
+				update({ pending: null });
+				return;
+			}
+			// SAFETY: a 202 from POST /payment_methods answers payment_method_confirmation; each field is checked below.
+			const body = (await response
+				.json()
+				.catch(() => null)) as WireMethodConfirmation;
+			const phone = body?.phone_number ?? maskPhone(phoneNumber);
+			const amount =
+				body?.amount !== undefined && body.currency
+					? format.money(body.amount, body.currency)
+					: null;
+			update({
+				pending: null,
+				methodConfirmation: { status: "awaiting_approval", phone, amount },
+			});
+			watchForNewMethod(known, phone);
+		},
+		dismissMethodConfirmation() {
+			update({ methodConfirmation: null });
+		},
 		destroy() {
 			if (controller.signal.aborted) return;
+			stopMethodWatch();
 			controller.abort();
 			listeners.clear();
 		},
