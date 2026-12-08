@@ -60409,6 +60409,22 @@
 												}
 											]
 										},
+										"discounts": {
+											"items": {
+												"additionalProperties": false,
+												"properties": {
+													"discount_id": {
+														"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+														"type": "string"
+													}
+												},
+												"required": [
+													"discount_id"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										},
 										"end_date": {
 											"anyOf": [
 												{
@@ -60466,6 +60482,7 @@
 										"end_date",
 										"iterations",
 										"items",
+										"discounts",
 										"applied_at"
 									],
 									"type": "object"
@@ -60641,6 +60658,22 @@
 												}
 											]
 										},
+										"discounts": {
+											"items": {
+												"additionalProperties": false,
+												"properties": {
+													"discount_id": {
+														"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+														"type": "string"
+													}
+												},
+												"required": [
+													"discount_id"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										},
 										"end_date": {
 											"anyOf": [
 												{
@@ -60698,6 +60731,7 @@
 										"end_date",
 										"iterations",
 										"items",
+										"discounts",
 										"applied_at"
 									],
 									"type": "object"
@@ -60873,6 +60907,22 @@
 												}
 											]
 										},
+										"discounts": {
+											"items": {
+												"additionalProperties": false,
+												"properties": {
+													"discount_id": {
+														"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+														"type": "string"
+													}
+												},
+												"required": [
+													"discount_id"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										},
 										"end_date": {
 											"anyOf": [
 												{
@@ -60930,6 +60980,7 @@
 										"end_date",
 										"iterations",
 										"items",
+										"discounts",
 										"applied_at"
 									],
 									"type": "object"
@@ -61112,6 +61163,22 @@
 												}
 											]
 										},
+										"discounts": {
+											"items": {
+												"additionalProperties": false,
+												"properties": {
+													"discount_id": {
+														"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+														"type": "string"
+													}
+												},
+												"required": [
+													"discount_id"
+												],
+												"type": "object"
+											},
+											"type": "array"
+										},
 										"end_date": {
 											"anyOf": [
 												{
@@ -61169,6 +61236,7 @@
 										"end_date",
 										"iterations",
 										"items",
+										"discounts",
 										"applied_at"
 									],
 									"type": "object"
@@ -84162,6 +84230,22 @@
 											}
 										]
 									},
+									"discounts": {
+										"items": {
+											"additionalProperties": false,
+											"properties": {
+												"discount_id": {
+													"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+													"type": "string"
+												}
+											},
+											"required": [
+												"discount_id"
+											],
+											"type": "object"
+										},
+										"type": "array"
+									},
 									"end_date": {
 										"anyOf": [
 											{
@@ -84219,6 +84303,7 @@
 									"end_date",
 									"iterations",
 									"items",
+									"discounts",
 									"applied_at"
 								],
 								"type": "object"
@@ -84305,6 +84390,22 @@
 					}
 				]
 			},
+			"discounts": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"discount_id": {
+							"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						}
+					},
+					"required": [
+						"discount_id"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
 			"end_date": {
 				"anyOf": [
 					{
@@ -84362,6 +84463,7 @@
 			"end_date",
 			"iterations",
 			"items",
+			"discounts",
 			"applied_at"
 		],
 		"type": "object"
@@ -84515,6 +84617,22 @@
 								}
 							]
 						},
+						"discounts": {
+							"items": {
+								"additionalProperties": false,
+								"properties": {
+									"discount_id": {
+										"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+										"type": "string"
+									}
+								},
+								"required": [
+									"discount_id"
+								],
+								"type": "object"
+							},
+							"type": "array"
+						},
 						"end_date": {
 							"anyOf": [
 								{
@@ -84572,6 +84690,7 @@
 						"end_date",
 						"iterations",
 						"items",
+						"discounts",
 						"applied_at"
 					],
 					"type": "object"
@@ -85491,6 +85610,22 @@
 										}
 									]
 								},
+								"discounts": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"discount_id": {
+												"pattern": "^di_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											}
+										},
+										"required": [
+											"discount_id"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
 								"end_date": {
 									"anyOf": [
 										{
@@ -85548,6 +85683,7 @@
 								"end_date",
 								"iterations",
 								"items",
+								"discounts",
 								"applied_at"
 							],
 							"type": "object"
