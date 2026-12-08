@@ -113,6 +113,7 @@ import type {
 	SubscriptionProrationRefund,
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
+	SubscriptionScheduledUpdateResponse,
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
 import {
@@ -152,7 +153,13 @@ import { getAuditIpAddress } from "@/core/utils/request-ip";
 import { subscriptionTrialDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
-import { scheduleSubscriptionPhases } from "../subscription-schedules";
+import {
+	emitSubscriptionScheduleCreated,
+	recordSubscriptionSchedule,
+	refuseUnschedulablePhases,
+	scheduleSubscriptionPhases,
+	schedulePhasePlan,
+} from "../subscription-schedules";
 import {
 	markSubscriptionInvoicesUncollectibleInTransaction,
 	runUncollectibleInvoiceEffects,
@@ -767,6 +774,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price. " +
+						"Send phases instead of items to define a trial, an introductory price and the regular price in one call: the first phase starts now, and with more than one phase the response carries the subscription schedule that applies the later phases at renewal. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(true)],
 					requestBodyExample: {
@@ -790,7 +798,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: {
-										$ref: "#/components/schemas/Subscription",
+										$ref: "#/components/schemas/SubscriptionScheduledUpdate",
 									},
 									example: subscriptionExample,
 								},
@@ -859,7 +867,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 			const route = "/subscriptions";
 			const {
 				customer_id,
-				items,
+				items: requestedItems,
+				phases,
 				currency,
 				payment_method_id,
 				discount_id,
@@ -874,7 +883,12 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				metadata,
 				dunning,
 			} = ctx.body;
-			let idempotency: RouteIdempotency<SubscriptionResponse> | undefined;
+			const [firstPhase, ...laterPhases] = phases ?? [];
+			// SAFETY: the request schema requires items or phases.
+			const items = firstPhase?.items ?? requestedItems!;
+			let idempotency:
+				| RouteIdempotency<SubscriptionScheduledUpdateResponse>
+				| undefined;
 
 			try {
 				const idempotencyRequest = {
@@ -882,7 +896,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					request: ctx.body,
 				};
 				const replay =
-					await findIdempotencyReplayForRoute<SubscriptionResponse>(
+					await findIdempotencyReplayForRoute<SubscriptionScheduledUpdateResponse>(
 						ctx,
 						idempotencyRequest,
 					);
@@ -1041,12 +1055,19 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							}
 						}
 
-						const requestedIds =
+						const heldDiscountIds =
 							requestedDiscountIds({ discount_id, discounts }) ?? [];
+						const firstPhaseDiscountIds =
+							firstPhase?.discounts?.map((entry) => entry.discount_id) ?? [];
+						const requestedIds = [...heldDiscountIds, ...firstPhaseDiscountIds];
 						refuseDiscountsPastLimit(
 							requestedIds,
 							resolveDiscountStacking(ctx.context.options),
-							discounts === undefined ? "discount_id" : "discounts",
+							firstPhaseDiscountIds.length > 0
+								? "phases"
+								: discounts === undefined
+									? "discount_id"
+									: "discounts",
 						);
 						const stackedDiscounts: DiscountResponse[] = [];
 						for (const requestedId of requestedIds) {
@@ -1086,10 +1107,29 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							stackedDiscounts.push(discount);
 						}
 
-						idempotency = await claimRouteIdempotencyKey<SubscriptionResponse>(
-							ctx,
-							idempotencyRequest,
-						);
+						if (laterPhases.length > 0) {
+							await refuseUnschedulablePhases(
+								ctx.context,
+								{
+									customer_id,
+									// SAFETY: every item above resolved the subscription currency.
+									currency: subscriptionCurrency!,
+									cadence: {
+										billing_interval: billingInterval,
+										billing_interval_count: billingIntervalCount,
+									},
+									billedPriceIds: new Set(prices.map((price) => price.id)),
+									heldDiscountIds,
+								},
+								laterPhases,
+							);
+						}
+
+						idempotency =
+							await claimRouteIdempotencyKey<SubscriptionScheduledUpdateResponse>(
+								ctx,
+								idempotencyRequest,
+							);
 						if (idempotency.replay) {
 							return ctx.json(idempotency.replay.body, {
 								status: idempotency.replay.status ?? 201,
@@ -1126,7 +1166,10 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						}
 
 						let finalizedInvoices: FinalizedInvoice[] = [];
-						const { result, event } = await atomicStateChange(
+						const {
+							result: { subscription: result, schedule: createdSchedule },
+							event,
+						} = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
@@ -1153,8 +1196,9 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											items,
 											currency: subscriptionCurrency ?? undefined,
 											payment_method_id: effectivePaymentMethodId,
-											discount_id,
-											discounts,
+											discounts: requestedIds.map((discountId) => ({
+												discount_id: discountId,
+											})),
 											trial_period_days,
 											trial_end,
 											trial_settings,
@@ -1169,9 +1213,18 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										ctx,
 										subscription.customer_id,
 									);
-									return subscription;
+									const schedule =
+										firstPhase && laterPhases.length > 0
+											? await recordSubscriptionSchedule(ctx, {
+													subscription_id: subscription.id,
+													customer_id: subscription.customer_id,
+													current: schedulePhasePlan(firstPhase),
+													phases: laterPhases.map(schedulePhasePlan),
+												})
+											: null;
+									return { subscription, schedule };
 								},
-								event: (subscription) => ({
+								event: ({ subscription }) => ({
 									type: EventsEnum.SUBSCRIPTION_CREATED,
 									data: { subscription },
 									object_type: "subscription",
@@ -1183,7 +1236,10 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										subscription.id,
 									),
 								}),
-								afterEvent: async ({ result: subscription, event }) => {
+								afterEvent: async ({
+									result: { subscription, schedule },
+									event,
+								}) => {
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.CREATE,
 										actor_type: AuditActor.API,
@@ -1197,7 +1253,12 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										subscription.id,
 										null,
 									);
-									await claimed.complete(subscription, 201);
+									await claimed.complete(
+										schedule
+											? { ...subscription, schedule: schedule.result }
+											: subscription,
+										201,
+									);
 								},
 							},
 						);
@@ -1238,6 +1299,13 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+						if (createdSchedule) {
+							await emitSubscriptionScheduleCreated(ctx, createdSchedule, {
+								subscription: result,
+								route,
+								startedAt,
+							});
+						}
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
 						if (result.status === "ACTIVE" || result.status === "TRIALING") {
@@ -1250,7 +1318,12 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							});
 						}
 
-						return ctx.json(result, { status: 201 });
+						return ctx.json(
+							createdSchedule
+								? { ...result, schedule: createdSchedule.result }
+								: result,
+							{ status: 201 },
+						);
 					},
 				);
 			} catch (error) {

@@ -55,6 +55,7 @@ console.log(subscription.id, subscription.status);
 - `payment_method_id` is required for `CHARGE_AUTOMATICALLY` unless the customer already has a default payment method (`400` `PAYMENT_METHOD_REQUIRED`). For `SEND_INVOICE`, omit `payment_method_id` and pass `days_until_due`.
 - The first invoice finalizes in the same request, takes its sequential [invoice number](/docs/invoices), and spends available [customer balance](/docs/customer-balance) first.
 - Omitting `trial_period_days` and `trial_end` inherits the longest `trial_period_days` configured on the item prices.
+- To bill a trial, an introductory price and then the regular price from one call, send `phases` instead of `items`. See [Phases on create](/docs/subscription-schedules#phases-on-create).
 
 Applications grant and revoke access from [Entitlements and Benefits](/docs/entitlements) (`billing.customers.state({ id })`) or verified [Webhooks](/docs/webhooks):
 
