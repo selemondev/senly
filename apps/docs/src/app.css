@@ -1801,8 +1801,9 @@ html:has(#nd-nav) {
 	color: var(--color-fd-muted-foreground);
 }
 
-[data-search-scopes] button:hover:not(:disabled) {
-	border-color: var(--senly-color-border-strong);
+[data-search-scopes] button:hover:not(:disabled, [aria-pressed="true"]) {
+	border-color: color-mix(in srgb, var(--color-brand) 30%, transparent);
+	background-color: color-mix(in srgb, var(--color-brand) 5%, transparent);
 }
 
 [data-search-scopes] button[aria-pressed="true"] {
