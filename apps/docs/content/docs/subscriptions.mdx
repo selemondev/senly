@@ -56,6 +56,7 @@ console.log(subscription.id, subscription.status);
 - The first invoice finalizes in the same request, takes its sequential [invoice number](/docs/invoices), and spends available [customer balance](/docs/customer-balance) first.
 - Omitting `trial_period_days` and `trial_end` inherits the longest `trial_period_days` configured on the item prices.
 - To bill a trial, an introductory price and then the regular price from one call, send `phases` instead of `items`. See [Phases on create](/docs/subscription-schedules#phases-on-create).
+- To bill on a fixed day of the month, such as payday on the 25th, send `billing_cycle_anchor_config: { day_of_month: 25 }` or a `billing_cycle_anchor` timestamp. The first, shorter period is prorated. See [Choosing the billing day](/docs/billing-periods#choosing-the-billing-day).
 
 Applications grant and revoke access from [Entitlements and Benefits](/docs/entitlements) (`billing.customers.state({ id })`) or verified [Webhooks](/docs/webhooks):
 
