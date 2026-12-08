@@ -32,7 +32,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -47,7 +47,7 @@
 	border-bottom-right-radius: calc(var(--senly-radius-control, 0.375rem) - 1px);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-toggle-group__item:hover:not(:disabled)) {
 		background-color: var(--senly-color-muted, #f0f0f2);
 		color: var(--senly-color-foreground, #131316);

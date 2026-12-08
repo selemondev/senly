@@ -36,11 +36,13 @@ type DialogContentProps = ComponentPropsWithoutRef<
 	typeof DialogPrimitive.Popup
 > & {
 	showClose?: boolean;
+	/** Opens and closes with no animation, for surfaces summoned from the keyboard. */
+	instant?: boolean;
 };
 
 const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 	function DialogContent(
-		{ className, children, showClose = true, ...props },
+		{ className, children, showClose = true, instant = false, ...props },
 		ref,
 	) {
 		return (
@@ -48,11 +50,13 @@ const DialogContent = forwardRef<HTMLDivElement, DialogContentProps>(
 				<DialogPrimitive.Backdrop
 					data-slot="dialog-backdrop"
 					className="senly-dialog__backdrop"
+					data-instant={instant ? "" : undefined}
 				/>
 				<DialogPrimitive.Popup
 					ref={ref}
 					data-slot="dialog-content"
 					className={cn("senly-dialog", className)}
+					data-instant={instant ? "" : undefined}
 					{...props}
 				>
 					{children}
