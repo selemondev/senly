@@ -43,7 +43,6 @@ import {
 	type ResolvedPriceAmount,
 } from "@/core/prices/currency-options";
 import type {
-	SubscriptionCreateRequest,
 	SubscriptionListResponse,
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
@@ -54,7 +53,11 @@ import {
 	addZonedDays,
 	resolveBillingTimeZone,
 } from "@/core/subscriptions/zoned-time";
-import type { AdapterList, InternalAdapter } from "@/core/types/context";
+import type {
+	AdapterList,
+	InternalAdapter,
+	SubscriptionCreateInput,
+} from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbPaymentMethod,
@@ -117,7 +120,7 @@ export const createSubscriptionsMethods = (
 
 	return {
 		createSubscription: async (
-			subscription: SubscriptionCreateRequest,
+			subscription: SubscriptionCreateInput,
 		): Promise<SubscriptionResponse> => {
 			return runWithTransaction(adapter, async () => {
 				const now = currentClock().now();

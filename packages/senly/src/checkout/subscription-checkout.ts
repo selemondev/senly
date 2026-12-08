@@ -44,11 +44,14 @@ import type {
 	CheckoutSessionResponse,
 	EventResponse,
 	InvoiceResponse,
-	SubscriptionCreateRequest,
 	SubscriptionResponse,
 } from "@/core/schemas";
 import { SUBSCRIPTION_EXPIRE_SOURCES } from "@/core/subscriptions/lifecycle";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	SubscriptionCreateInput,
+} from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
 export const STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES = [
@@ -186,7 +189,7 @@ export const startCheckoutSubscription = async (
 		paymentMethodId = paymentMethod.id;
 	}
 
-	const createInput: SubscriptionCreateRequest = {
+	const createInput: SubscriptionCreateInput = {
 		customer_id: session.customer_id,
 		currency: session.currency,
 		items: session.line_items.map((item) => ({
