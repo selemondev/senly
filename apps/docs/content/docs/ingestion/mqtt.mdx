@@ -79,10 +79,10 @@ Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counte
 | `topic`    | `string`                                                            | required                                 | Topic filter with `{name}` levels, `+`, trailing `#`, or `$share/<group>/` prefix.                                                                    |
 | `pipeline` | `IngestionPipeline<ReadingClient>`                                  | required                                 | A hardware pipeline created with `.strategy(...).ingest(...)`.                                                                                        |
 | `value`    | `MessageField<number \| undefined>`                                 | bare JSON number (e.g. `1234.5`)         | Numeric reading extracted from the message.                                                                                                           |
-| `at`       | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading (epoch ms, ISO 8601 string, or `Date`).                                                                                      |
+| `at`       | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading (epoch ms, **ISO 8601** string, or `Date`).                                                                                  |
 | `customer` | `MessageField<string \| undefined \| Promise<string \| undefined>>` | `message.params.customer`                | Senly `external_customer_id`. May be async to look up a device-to-customer binding in your database.                                                  |
 | `device`   | `MessageField<string \| undefined>`                                 | `message.params.device ?? message.topic` | Device identifier stored on the event and checkpoint key.                                                                                             |
-| `id`       | `MessageField<string \| undefined>`                                 | SHA-256 of `topic + payload`             | Deduplication ID for `DeltaStrategy`. Return `undefined` from a function if identical payloads (such as a pulse count of `1`) should bill every time. |
+| `id`       | `MessageField<string \| undefined>`                                 | **SHA-256** of `topic + payload`         | Deduplication ID for `DeltaStrategy`. Return `undefined` from a function if identical payloads (such as a pulse count of `1`) should bill every time. |
 | `qos`      | `0 \| 1 \| 2`                                                       | `1`                                      | MQTT quality of service requested from the broker.                                                                                                    |
 
 ### Dot paths vs. reader functions
@@ -103,7 +103,7 @@ Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counte
 <Cards>
 	<Card
 		title="Hardware Meters"
-		description="Learn how CounterStrategy, GaugeStrategy, and DeltaStrategy handle rollovers, reboots, and gaps."
+		description="Learn how CounterStrategy, GaugeStrategy, and DeltaStrategy account for rollovers, reboots, and gaps."
 		href="/docs/ingestion/hardware"
 	/>
 	<Card

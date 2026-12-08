@@ -11,7 +11,7 @@ If you are used to Drizzle ORM (`pgTable` / `mysqlTable`), Senly Schema follows 
 | ----------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
 | Table builder     | `pgTable("name", cols, extra)`                     | `defineTable("name", cols, extra)`                                          |
 | Surrogate auto ID | `bigserial("id", { mode: "bigint" }).primaryKey()` | `column.id()`                                                               |
-| UUIDv7 key        | `uuid("id").primaryKey()`                          | `column.uuid("id").runtimeDefaultUuidV7().primaryKey()`                     |
+| **UUIDv7** key    | `uuid("id").primaryKey()`                          | `column.uuid("id").runtimeDefaultUuidV7().primaryKey()`                     |
 | Bounded string    | `varchar("email", { length: 320 })`                | `column.string("email", { length: 320 })`                                   |
 | Enum column       | `pgEnum("status", [...])`                          | `column.enum("status", [...] as const, { enumName: "status" })`             |
 | Timestamp         | `timestamp("created_at", { withTimezone: true })`  | `column.timestamptz("created_at")`                                          |

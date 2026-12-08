@@ -28,7 +28,7 @@ declare function uuid(
 
 ## Usage
 
-Most resource tables pair `column.uuid("id")` with `.runtimeDefaultUuidV7().primaryKey()` so application adapters supply time-ordered UUIDv7 IDs at insert time without a database-level default.
+Most resource tables pair `column.uuid("id")` with `.runtimeDefaultUuidV7().primaryKey()` so application adapters supply time-ordered **UUIDv7** IDs at insert time without a database-level default.
 
 ```ts title="src/schema.ts"
 import { column, defineTable } from "@senly/schema";

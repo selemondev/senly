@@ -3,17 +3,24 @@ title: "Payouts"
 description: "Send payouts to a customer's phone with per-currency limits, authorization checks, and balance queries."
 ---
 
-A payout (`po_...`) sends funds from your disbursement account to the `phone_number` on a customer record. Each payout is created first, then processed, so it can be checked or canceled before money moves.
+A payout (`po_...`) sends funds from the merchant's disbursement account to the `phone_number` on a customer record. For example, a marketplace can pay out KES 2,500 (`250_000` minor units) of seller earnings to a customer's mobile money phone number, either directly or from their [customer balance](/docs/customer-balance).
 
-## Requirements
+Disbursements settle asynchronously through the payment provider and move money out of the merchant's disbursement float. Splitting each payout into create and process lets an application perform authorization checks, enforce single and rolling 24-hour limits, verify float balance, and cancel before money moves.
 
-- A payment provider supporting payouts is active. See [Payment Providers](/docs/providers) and [Manual Setup](/docs/manual-setup).
-- Disbursement initiator credentials are configured in your environment.
-- The customer has a `phone_number`. Without one, create fails with **`PAYOUT_RECIPIENT_MISSING`**.
+Every payout amount, fee, and per-currency limit (`maxAmount`, `dailyLimit`) is an integer in minor units paired with an **ISO 4217** currency code, never converted across currencies. Creating a payout requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`), and whole-unit currencies require amounts in multiples of `100` minor units (`400` `PAYOUT_AMOUNT_OFF_STEP`).
 
-## Configure
+## Payout lifecycle
 
-The `payouts` option in `createSenly` sets the fee, size limits, and an authorization check. Every amount is an integer in minor units paired with a currency, one entry per currency:
+1. `billing.payouts.create()` validates the recipient, limits, and `authorize`, then creates the payout in `PENDING` (`payout.created`).
+2. `billing.payouts.process()` checks disbursement credentials, provider float, and `authorize`, then moves the payout to `PROCESSING` (`payout.processing`) and queues the provider request.
+3. Provider confirmation moves the payout to `SUCCEEDED` (a final state, `payout.succeeded`). Provider rejection or failure moves it to `FAILED` (`payout.failed`), though a late confirmation can still move `FAILED` to `SUCCEEDED`.
+4. A `FAILED` payout is never retried (create a new payout instead). A `PENDING` or `FAILED` payout can move to `CANCELED` (a final state, `payout.canceled`).
+
+## Configuration
+
+Payouts require an active payout provider (see [Payment Providers](/docs/providers) and [Manual Setup](/docs/manual-setup)), disbursement initiator credentials in the environment, and a `phone_number` on the customer record (`400` `PAYOUT_RECIPIENT_MISSING`).
+
+The `payouts` option in `createSenly()` sets the fee, per-currency limits, and an authorization check:
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senly/core";
@@ -29,18 +36,18 @@ export const billing = createSenly({
 });
 ```
 
-| Option       | Type                                       | Default    | Meaning                                                                                                                     |
-| ------------ | ------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `fee`        | `(amount) => number`                       | No fee     | The provider charge for a payout of `amount`, in minor units.                                                               |
-| `maxAmount`  | `{ amount, currency }[]`                   | No limit   | The largest single payout. A larger request fails with **`PAYOUT_AMOUNT_ABOVE_LIMIT`**.                                     |
-| `dailyLimit` | `{ amount, currency }[]`                   | No limit   | The largest total of payouts created in a rolling 24 hours. A request over it fails with **`PAYOUT_DAILY_LIMIT_EXCEEDED`**. |
-| `authorize`  | `(request) => boolean \| Promise<boolean>` | Allows all | Runs before create, process, and cancel. A falsy result fails with `403` **`PAYOUT_NOT_AUTHORIZED`**.                       |
+| Option       | Type                                       | Default    | Meaning                                                                                                                               |
+| ------------ | ------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `fee`        | `(amount) => number`                       | No fee     | The provider charge for a payout of `amount`, in minor units.                                                                         |
+| `maxAmount`  | `{ amount, currency }[]`                   | No limit   | The largest single payout per currency. A larger request fails with `400` `PAYOUT_AMOUNT_ABOVE_LIMIT`.                                |
+| `dailyLimit` | `{ amount, currency }[]`                   | No limit   | The largest total of payouts created in a rolling 24 hours per currency. Exceeding it fails with `409` `PAYOUT_DAILY_LIMIT_EXCEEDED`. |
+| `authorize`  | `(request) => boolean \| Promise<boolean>` | Allows all | Called before create, process, and cancel. A falsy result fails with `403` `PAYOUT_NOT_AUTHORIZED`.                                   |
 
 `authorize` receives `action` (`create`, `process`, or `cancel`), `customerId`, `amount` as `{ amount, currency }`, `payoutId` for process and cancel, and `actor`.
 
-## Create a payout
+## Create, process, and cancel
 
-Create requires an idempotency key. Whole-unit currencies require amounts in multiples of `100` minor units:
+Create a `PENDING` payout with an `idempotencyKey`:
 
 ```ts title="src/payouts.ts"
 import { billing } from "./billing";
@@ -59,25 +66,23 @@ const payout = await billing.payouts.create(
 | Field          | Required | Meaning                                                                      |
 | -------------- | -------- | ---------------------------------------------------------------------------- |
 | `customer_id`  | Yes      | The customer whose `phone_number` receives the money.                        |
-| `amount`       | Yes      | Minor units, a positive multiple of `100`.                                   |
-| `currency`     | Yes      | `KES`.                                                                       |
+| `amount`       | Yes      | Minor units, a positive multiple of `100` on whole-unit currencies.          |
+| `currency`     | Yes      | Three-letter **ISO 4217** currency code (`KES`).                             |
 | `from_balance` | No       | `true` pays out funds from the customer's [balance](/docs/customer-balance). |
 | `description`  | No       | 2 to 100 characters.                                                         |
 | `metadata`     | No       | Key-value pairs stored on the payout.                                        |
 
-With `from_balance: true`, create debits the customer balance immediately and fails with **`CUSTOMER_BALANCE_INSUFFICIENT`** when the balance is lower than the amount. A failed or canceled payout returns the amount to the balance.
+With `from_balance: true`, create debits the customer balance immediately and fails with `409` `CUSTOMER_BALANCE_INSUFFICIENT` when the balance is lower than the amount. A failed or canceled payout returns the amount to the balance.
 
-## Process a payout
+Process a `PENDING` payout to move it to `PROCESSING` and submit it to the provider:
 
 ```ts title="src/payouts.ts"
 await billing.payouts.process({ id: payout.id });
 ```
 
-Process moves a **`PENDING`** payout to **`PROCESSING`** and submits it to the payment provider. The result arrives later as `payout.succeeded` or `payout.failed`; a failed payout is never retried, so create a new one instead.
+Process fails with `409` `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT` when the latest balance check of the disbursement account holds less than the payout. The error `context` carries `account`, `available_amount`, and `balance_read_at`.
 
-Process fails with **`PAYOUT_PROVIDER_BALANCE_INSUFFICIENT`** when the latest balance check of the disbursement account has less than the payout. The error `context` carries `account`, `available_amount`, and `balance_read_at`.
-
-## Cancel a payout
+Cancel a `PENDING` or `FAILED` payout with an optional `cancellation_reason`:
 
 ```ts title="src/payouts.ts"
 await billing.payouts.cancel({
@@ -86,15 +91,13 @@ await billing.payouts.cancel({
 });
 ```
 
-Cancel accepts a **`PENDING`** or **`FAILED`** payout. A **`PROCESSING`** payout fails with **`PAYOUT_ALREADY_PROCESSING`**.
+Canceling a `PROCESSING` payout fails with `409` `PAYOUT_ALREADY_PROCESSING`.
 
-## Retrieve and list payouts
-
-`billing.payouts.retrieve({ id })` returns one payout. `billing.payouts.list()` returns payouts newest first and filters by `customer_id`, `status`, and `created[gt]`, `created[gte]`, `created[lt]`, or `created[lte]` in Unix seconds (`limit` is `1` to `100`, `10` by default).
+`billing.payouts.retrieve({ id })` returns one payout. `billing.payouts.list()` returns payouts newest first and filters by `customer_id`, `status`, and `created[gt]`, `created[gte]`, `created[lt]`, or `created[lte]` in Unix seconds (`limit` is `1` to `100`, default `10`).
 
 ## Provider account balance
 
-`billing.accountBalance()` queries the provider for the balance of the `b2c` disbursement account (the default) or the `primary` account. The provider answers asynchronously and emits `account_balance.updated`:
+`billing.accountBalance()` queries the provider for the balance of the `b2c` disbursement account (default) or the `primary` account. The provider answers asynchronously and emits `account_balance.updated`:
 
 ```ts title="src/payouts.ts"
 await billing.accountBalance({ app: "b2c" });
@@ -102,11 +105,11 @@ await billing.accountBalance({ app: "b2c" });
 const balance = await billing.latestAccountBalance({ app: "b2c" });
 ```
 
-`latestAccountBalance` returns `read_at`, `completed_at`, and `accounts`, each with `name`, `currency`, and `available` in minor units. Before any response, `accounts` is empty and both timestamps are `null`.
+`latestAccountBalance()` returns `read_at`, `completed_at`, and `accounts`, each with `name`, `currency`, and `available` in minor units. Before any response, `accounts` is empty and both timestamps are `null`.
 
-## Statuses and events
+## Events and errors
 
-A payout moves through **`PENDING`**, **`PROCESSING`**, **`SUCCEEDED`**, **`FAILED`**, and **`CANCELED`**.
+Payout transitions emit [webhook](/docs/webhooks) events:
 
 | Event                    | Sent when                                                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -117,20 +120,13 @@ A payout moves through **`PENDING`**, **`PROCESSING`**, **`SUCCEEDED`**, **`FAIL
 | `payout.canceled`        | The payout is canceled.                                                                                                               |
 | `payout.review_required` | The provider reports a result that needs a decision from a team member, such as a paid amount that differs or a payment after cancel. |
 
-## Errors
-
-| Code                                       | Status | Cause                                            |
-| ------------------------------------------ | ------ | ------------------------------------------------ |
-| **`PAYOUT_AMOUNT_OFF_STEP`**               | `400`  | The amount is not a multiple of `100`.           |
-| **`PAYOUT_AMOUNT_ABOVE_LIMIT`**            | `400`  | The amount is above `maxAmount`.                 |
-| **`PAYOUT_RECIPIENT_MISSING`**             | `400`  | The customer has no phone number.                |
-| **`PAYOUT_NOT_AUTHORIZED`**                | `403`  | `authorize` returned a falsy value.              |
-| **`PAYOUT_DAILY_LIMIT_EXCEEDED`**          | `409`  | The payout would pass `dailyLimit`.              |
-| **`PAYMENT_CAPABILITY_UNSUPPORTED`**       | `409`  | No payout initiator is configured.               |
-| **`PAYOUT_PROVIDER_BALANCE_INSUFFICIENT`** | `409`  | The last balance check is lower than the payout. |
-
-## Next steps
-
-- [Payment Providers](/docs/providers)
-- [Customer balance](/docs/customer-balance)
-- [Webhooks](/docs/webhooks)
+| Code                                   | Status | Cause                                            |
+| -------------------------------------- | ------ | ------------------------------------------------ |
+| `PAYOUT_AMOUNT_OFF_STEP`               | `400`  | The amount is not a multiple of `100`.           |
+| `PAYOUT_AMOUNT_ABOVE_LIMIT`            | `400`  | The amount is above `maxAmount`.                 |
+| `PAYOUT_RECIPIENT_MISSING`             | `400`  | The customer has no phone number.                |
+| `PAYOUT_NOT_AUTHORIZED`                | `403`  | `authorize` returned a falsy value.              |
+| `PAYOUT_DAILY_LIMIT_EXCEEDED`          | `409`  | The payout exceeds `dailyLimit`.                 |
+| `PAYOUT_ALREADY_PROCESSING`            | `409`  | The payout is already processing.                |
+| `PAYMENT_CAPABILITY_UNSUPPORTED`       | `409`  | No payout initiator is configured.               |
+| `PAYOUT_PROVIDER_BALANCE_INSUFFICIENT` | `409`  | The last balance check is lower than the payout. |

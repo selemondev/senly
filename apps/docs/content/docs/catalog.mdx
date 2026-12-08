@@ -1,19 +1,24 @@
 ---
 title: Products & Prices
-description: Create the products, prices, and customers every checkout and subscription requires.
+description: Create products and immutable prices to sell one-time, recurring, and metered items.
 ---
 
-Before charging a buyer, create three records in Senly:
+The catalog separates what a merchant sells from how it is billed. A **Product** (`prod_...`) describes an item or service (such as `"Pro plan"`), and a **Price** (`price_...`) sets the amount, currency, pricing model, and billing cadence (such as `KES 1,500.00` every `MONTH`).
 
-1. A **Product** (`prod_...`): what you sell (for example, `"Pro plan"`).
-2. A **Price** (`price_...`): how much and how often you charge (for example, `1,500.00 KES / month`).
-3. A **Customer** (`cus_...`): who is paying you.
+Prices keep their amount and currency immutable after creation so active subscriptions, invoices, and ledger entries never change unexpectedly. Products hold tax rates, optional dunning overrides, and attached [benefits](/docs/benefits) or [entitlements](/docs/entitlements) that activate when payment settles.
 
-Every amount is an integer in the currency's [minor unit](/docs/concepts#3-money-and-currencies): `150000` with `KES` is KES 1,500.00, and `1500` with `USD` is $15.00.
+Price amounts are integer minor units paired with an **ISO 4217** currency code (`unit_amount` and optional per-currency `currency_options`, with no cross-currency conversion; see [Money & currencies](/docs/basics/money)). Product and price IDs use prefixed **UUIDv7** strings (`prod_...`, `price_...`).
 
-## Quick start: create all three from server code
+## Catalog lifecycle
 
-Import `billing` from the file [`init`](/docs/cli#init) created. Each call returns an object whose `id` you pass to the next step:
+1. The merchant creates a product (`active: true` by default) with a unique name, type (`service` or `good`), and optional tax rate.
+2. One or more prices attach to an active product with a `type` (`ONE_TIME`, `RECURRING`, or `METERED`) and `pricing_model` (`FLAT`, `PER_UNIT`, `TIERED`, `VOLUME`, or `PACKAGE`). Creating a price on an inactive product fails with **`400`** **`PRODUCT_NOT_ACTIVE`**.
+3. [Checkout sessions](/docs/checkout), payment links, subscriptions, and invoices reference `price_...` IDs alongside a [customer](/docs/basics/customers) (`cus_...`).
+4. When pricing changes, the merchant creates a new price and archives the old one (`DELETE /prices/:id`, setting `archived_at`). Archived prices refuse updates with **`409`** **`PRICE_ALREADY_ARCHIVED`** and cannot start new purchases, while existing subscriptions continue billing. Deleting a product requires deactivating the product or all of its active prices first (**`409`** **`PRODUCT_HAS_ACTIVE_PRICES`**).
+
+## Creating catalog records
+
+`billing` is imported from the file [`init`](/docs/cli#init) created. Each call returns an object whose `id` feeds the next step:
 
 ```ts title="scripts/catalog.ts"
 import { billing } from "../src/billing";
@@ -42,13 +47,13 @@ const customer = await billing.customers.create({
 console.log(product.id, monthly.id, customer.id);
 ```
 
-- Store your `price_...` IDs in your app config, or look them up in [Studio](/docs/studio).
-- Save each customer's `cus_...` ID on your user record, or pass your user ID as `external_id` for direct lookup.
-- **Prices are immutable:** a price's amount and currency never change after creation. To change a price, create a new one and archive the old one.
+- `price_...` IDs live in application configuration or are inspected in [Studio](/docs/studio).
+- Each customer's `cus_...` ID maps to the application's user record, or `external_id` supports direct lookup.
+- `PUT /prices/:id` updates only `active`, `currency_options`, and `metadata`. Changing `unit_amount` or `currency` requires creating a new price and archiving the old one.
 
 ## Over HTTP or in Studio
 
-With Senly mounted at `/api/billing`, you can create the same objects via `POST /products`, `POST /prices`, and `POST /customers`:
+With Senly mounted at `/api/billing`, `POST /products`, `POST /prices`, and `POST /customers` create the same records:
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/products \
@@ -56,47 +61,33 @@ curl -X POST http://localhost:3000/api/billing/products \
  -d '{ "name": "Pro plan" }'
 ```
 
-Open [Studio](/docs/studio) (`NODE_ENV=development npx @senly/studio ./src/billing.ts`) to create products, prices, and customers in a visual dashboard.
+[Studio](/docs/studio) (`NODE_ENV=development npx @senly/studio ./src/billing.ts`) creates and inspects products, prices, and customers in a browser dashboard.
 
-## Reference: fields
+## Product fields
 
-### Products
+| Field         | Value                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `name`        | Required, 1 to 255 characters. Unique across products (**`409`** **`PRODUCT_NAME_TAKEN`**). |
+| `description` | Description shown to buyers at checkout.                                                    |
+| `type`        | `service` (default) or `good`.                                                              |
+| `active`      | `false` creates the product inactive. Default `true`.                                       |
+| `tax`         | Tax rate in percent from `0` to `100` (at most two decimals, such as `7.5`).                |
+| `metadata`    | Arbitrary key-value pairs stored on the product.                                            |
 
-| Field         | Value                                                          |
-| ------------- | -------------------------------------------------------------- |
-| `name`        | 1 to 255 characters. Must be unique among products. Required.  |
-| `description` | Description shown to buyers at checkout.                       |
-| `type`        | `service` (default) or `good`.                                 |
-| `active`      | `false` creates the product inactive. Default `true`.          |
-| `tax`         | Whole-percent VAT rate from `0` to `100` (up to two decimals). |
-| `metadata`    | Arbitrary key-value pairs stored on the product.               |
+## Price fields
 
-### Prices
+| Field                    | Value                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `product_id`             | The product (`prod_...`) this price belongs to. Required.                                                                   |
+| `unit_amount`            | Amount in minor units (non-negative integer). Omitted for `TIERED` and `VOLUME` ([price tiers](/docs/billing/price-tiers)). |
+| `currency`               | Three-letter **ISO 4217** currency code such as `KES` or `USD`. Required.                                                   |
+| `currency_options`       | Explicit per-currency `unit_amount` and optional `billing_thresholds`. Cannot repeat `currency`.                            |
+| `type`                   | `ONE_TIME` (default), `RECURRING`, or `METERED`.                                                                            |
+| `pricing_model`          | `FLAT` (default), `PER_UNIT`, `TIERED`, `VOLUME`, or `PACKAGE`.                                                             |
+| `billing_interval`       | `DAY`, `WEEK`, `MONTH`, or `YEAR`. Required for `RECURRING` and `METERED` prices.                                           |
+| `billing_interval_count` | Number of intervals per period (such as `3` with `MONTH` for quarterly). Required with `billing_interval`.                  |
+| `trial_period_days`      | Free trial days (`0` to `730`).                                                                                             |
+| `meter_id`               | Meter (`mtr_...`) billed by a `METERED` price. Required only for `METERED`. See [Metering](/docs/metering).                 |
+| `tax_behavior`           | `exclusive` (default, adds product tax on top) or `inclusive` (extracts tax from `unit_amount`).                            |
 
-| Field                    | Value                                                                                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `product_id`             | The product (`prod_...`) this price belongs to. Required.                                                |
-| `unit_amount`            | Amount in minor units (integer).                                                                         |
-| `currency`               | Three-letter ISO currency code such as `KES` or `USD`. Required.                                         |
-| `type`                   | `ONE_TIME` (default), `RECURRING`, or `METERED`.                                                         |
-| `billing_interval`       | `DAY`, `WEEK`, `MONTH`, or `YEAR`. Required for `RECURRING` and `METERED` prices.                        |
-| `billing_interval_count` | Number of intervals per period (e.g., `3` with `MONTH` for quarterly). Required with `billing_interval`. |
-| `trial_period_days`      | Free trial days (`0` to `730`).                                                                          |
-| `meter_id`               | Meter (`mtr_...`) billed by a `METERED` price. See [Metering](/docs/metering).                           |
-
-### Customers
-
-| Field          | Value                                                                   |
-| -------------- | ----------------------------------------------------------------------- |
-| `email`        | Customer email (used for receipts, invoices, and benefit portal links). |
-| `first_name`   | Buyer's first name.                                                     |
-| `last_name`    | Buyer's last name.                                                      |
-| `phone_number` | E.164 phone number (e.g., `+254711000001`).                             |
-| `external_id`  | Your own app's user or organization ID for lookup.                      |
-| `time_zone`    | Optional IANA time zone for [billing periods](/docs/billing-periods).   |
-| `metadata`     | Arbitrary key-value pairs stored on the customer.                       |
-
-## Next steps
-
-- Send your customer to [Checkout](/docs/checkout) to collect a one-time payment or start a subscription.
-- Attach [Benefits](/docs/benefits) or [Entitlements](/docs/entitlements) to your product so features activate automatically on payment.
+See [Customers](/docs/basics/customers) for customer fields and lookup rules.

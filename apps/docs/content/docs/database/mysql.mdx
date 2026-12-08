@@ -58,7 +58,7 @@ export const billing = createSenly({
 </Step>
 <Step>
 
-### Run migrations
+### Apply migrations
 
 Create Senly's tables before starting the server:
 
@@ -92,7 +92,7 @@ Senly applies two session variables on every connection the pool opens or checks
 
 Startup stops with an error if either setting fails to persist across queries. Two configurations cause this failure:
 
-- `resetOnRelease` is enabled on the `mysql2` pool, which clears session variables after each query. Remove `resetOnRelease` from `createPool()`.
+- `resetOnRelease` is set on the `mysql2` pool, which clears session variables after each query. Remove `resetOnRelease` from `createPool()`.
 - A MySQL proxy drops session state between queries. Connect Senly directly to MySQL, or configure your proxy to pin session state.
 
 ## Limits on MySQL
@@ -106,10 +106,10 @@ Startup stops with an error if either setting fails to persist across queries. T
 
 ## Accepted values
 
-| `database` value            | Notes                                                       |
-| --------------------------- | ----------------------------------------------------------- |
-| A `mysql2` pool             | Recommended. Enables the schema version and decimal checks. |
-| An adapter factory function | Starts without the schema version check and logs a warning. |
+| `database` value            | Notes                                                         |
+| --------------------------- | ------------------------------------------------------------- |
+| A `mysql2` pool             | Recommended. Activates the schema version and decimal checks. |
+| An adapter factory function | Starts without the schema version check and logs a warning.   |
 
 ## Next steps
 

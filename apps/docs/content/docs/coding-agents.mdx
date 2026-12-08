@@ -12,7 +12,7 @@ When building with AI coding agents, `senly init` writes secret-protection guard
 - Never inspect, print, copy, or edit `.env`, `.env.*`, or `.env.keys` files, except `.env.example`.
 - Add every new environment variable name to `.env.example` without a value.
 - Never write secret values into code, tests, logs, commits, or chat messages.
-- Run commands that need `encrypted:` values through `dotenvx run --` without decrypting them directly.
+- Execute commands that need `encrypted:` values through `dotenvx run --` without decrypting them directly.
 
 ## Tool-specific `.env` deny rules
 
@@ -35,7 +35,7 @@ When building with AI coding agents, `senly init` writes secret-protection guard
 
 ## Billing rules and skills (`senly agents`)
 
-`senly init` and `senly agents add` install Senly billing conventions (calling the flat SDK, supplying `idempotencyKey` on money-moving calls, avoiding direct SQL or ORM writes to Senly tables, using integer minor units, and running `migrate` and `doctor`) and store your chosen agents in `senly.json`:
+`senly init` and `senly agents add` install Senly billing conventions (calling the flat SDK, supplying `idempotencyKey` on money-moving calls, avoiding direct SQL or ORM writes to Senly tables, using integer minor units, and invoking `migrate` and `doctor`) and store your chosen agents in `senly.json`:
 
 | Agent          | ID         | Files written                                |
 | -------------- | ---------- | -------------------------------------------- |
@@ -66,7 +66,7 @@ bunx @senly/cli agents add --agent claude,codex --yes
 
 ## Verify deny rules with `doctor`
 
-`senly doctor` reports **`agent_deny_rules_missing`** (**`warn`**) when it detects Claude Code or Cursor in the repository without their `.env` deny entries. Re-run `senly init` with `--agent` to add them:
+`senly doctor` reports **`agent_deny_rules_missing`** (**`warn`**) when it detects Claude Code or Cursor in the repository without their `.env` deny entries. Invoke `senly init` again with `--agent` to add them:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init --agent claude
@@ -84,7 +84,7 @@ yarn dlx @senly/cli init --agent claude
 bunx @senly/cli init --agent claude
 ```
 
-`senly init` prompts before editing existing files. Pass `--yes` in non-interactive runs, or the command exits with code `2` (**`confirmation_required`**). If a hand-edited file has a start marker without a matching end marker, the CLI exits with code `1` (**`broken_markers`**).
+`senly init` prompts before editing existing files. Pass `--yes` in non-interactive mode, or the command exits with code `2` (**`confirmation_required`**). If a hand-edited file has a start marker without a matching end marker, the CLI exits with code `1` (**`broken_markers`**).
 
 ## Related pages
 

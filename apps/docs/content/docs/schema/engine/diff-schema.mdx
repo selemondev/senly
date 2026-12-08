@@ -29,7 +29,7 @@ declare function diffSchema(input: {
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `statements` | Ordered `{ sql, table, kind }` statements (`kind`: `"create"`, `"add-column"`, `"add-index"`, `"alter"`, `"drop"`, or `"registry"`). |
 | `refusals`   | Blocked changes, each with `{ table, column?, reason }`.                                                                             |
-| `session`    | Required session SQL statements to run before `statements` on the same connection. Empty when no statements are planned.             |
+| `session`    | Required session SQL statements to execute before `statements` on the same connection. Empty when no statements are planned.         |
 | `upToDate`   | `true` when both `statements` and `refusals` are empty.                                                                              |
 
 ## Usage

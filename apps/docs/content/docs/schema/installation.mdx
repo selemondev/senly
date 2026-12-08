@@ -43,7 +43,7 @@ Both entry points emit pure ESM with `sideEffects: false` and zero Node.js built
 
 - **Node.js 24+** or **Bun 1.4.3+**.
 - **TypeScript 5.5+** with `"moduleResolution": "bundler"` or `"nodenext"` in `tsconfig.json`.
-- **Database driver** (`pg`, `mysql2`, or Kysely) only when you run `introspect` or execute generated migration SQL.
+- **Database driver** (`pg`, `mysql2`, or Kysely) only when you call `introspect` or execute generated migration SQL.
 
 <Callout type="info">
 	If you already use `@senly/core`, `@senly/schema` is already included as a

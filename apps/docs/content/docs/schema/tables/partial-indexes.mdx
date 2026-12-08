@@ -65,7 +65,7 @@ Notice two details in the MySQL output:
 - **Self-referential foreign keys:** On a self-referential table, `onDelete("cascade" | "set_null")` or `onUpdate("cascade" | "set_null")` cannot target a column used in a partial-unique predicate (**`unportable_self_referential_check_action`**).
 
 <Callout type="info">
-	Since `senly_` column names are reserved for generated emulation columns,
-	`diffSchema` ignores them when comparing table definitions and drops them if
-	you remove the partial unique index.
+	`diffSchema` ignores `senly_` columns when comparing table definitions and
+	drops them if you remove the partial unique index, since `senly_` column names
+	are reserved for generated emulation columns.
 </Callout>

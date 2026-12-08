@@ -3,7 +3,7 @@ title: "Overview"
 description: "Build portable SQL predicates for checks and partial unique indexes using structured expression helpers."
 ---
 
-Expressions in Senly Schema construct `ExpressionIR` trees for `check()` constraints, `requiredWhen()` helpers, and partial `unique().where(...)` predicates. Since every node is structured rather than raw SQL, `buildSchema()` validates column references, operand types, and cross-dialect semantics before SQL is generated.
+Expressions in Senly Schema construct `ExpressionIR` trees for `check()` constraints, `requiredWhen()` helpers, and partial `unique().where(...)` predicates. `buildSchema()` validates column references, operand types, and cross-dialect semantics before SQL is generated, since every node is structured rather than raw SQL.
 
 ## Two ways to write expressions
 

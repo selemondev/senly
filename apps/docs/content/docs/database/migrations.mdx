@@ -5,7 +5,7 @@ description: "Create and apply Senly schema updates with senly migrate or senly 
 
 Senly's tables evolve with each release. Run `senly migrate` to align your database with the installed build before starting the server, as Senly refuses requests when the stored schema version mismatches.
 
-## Run migrate
+## Apply migrations
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate
@@ -66,9 +66,9 @@ Each Senly build requires a matching schema version. **`SENLY_SCHEMA_VERSION`** 
 | ------------------------------------------------------------ | -------------------------------------------------- |
 | Stored version matches the build                             | Serves requests normally.                          |
 | Missing version, version mismatch, or missing tables/columns | Responds with `503` **`SCHEMA_VERSION_MISMATCH`**. |
-| A `migrate` run is still in progress                         | Responds with `503` **`SCHEMA_MIGRATING`**.        |
+| A migration is still in progress                             | Responds with `503` **`SCHEMA_MIGRATING`**.        |
 
-A running server rechecks the stored version every 20 seconds. If the database moves to another version, the server stops serving requests and logs the mismatch. `GET /api/billing/ready` returns `503` with `{"status":"not_ready","reasons":["schema_version_mismatch"]}` or `["migrating"]` so load balancers can drain traffic.
+An active server rechecks the stored version every 20 seconds. If the database moves to another version, the server stops serving requests and logs the mismatch. `GET /api/billing/ready` returns `503` with `{"status":"not_ready","reasons":["schema_version_mismatch"]}` or `["migrating"]` so load balancers can drain traffic.
 
 The schema version check requires a `pg` pool, a `mysql2` pool, or a Kysely configuration as `database`. Adapter factory functions start without it.
 
@@ -79,11 +79,11 @@ The schema version check requires a `pg` pool, a `mysql2` pool, or a Kysely conf
 3. Start the new release instances.
 4. Drain and stop the old release instances.
 
-Old instances return `503` **`SCHEMA_VERSION_MISMATCH`** within 20 seconds of the migration. Point your readiness probe at `/api/billing/ready` so traffic routes only to servers running the matching build.
+Old instances return `503` **`SCHEMA_VERSION_MISMATCH`** within 20 seconds of the migration. Point your readiness probe at `/api/billing/ready` so traffic routes only to servers on the matching build.
 
 When a release drops a column, ship in three steps so inbound payment provider callbacks are preserved during the change:
 
-1. Restart all running instances on the current build with `SENLY_INTAKE=1`.
+1. Restart all active instances on the current build with `SENLY_INTAKE=1`.
 2. Run `migrate`.
 3. Start the new build without **`SENLY_INTAKE`**.
 

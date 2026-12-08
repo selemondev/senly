@@ -48,7 +48,7 @@ export const currencies = defineTable(
 PostgreSQL and MySQL use different regex engines, so `buildSchema()` accepts only two portable pattern shapes in `matches()`:
 
 1. **Literal substring with optional start anchor:** Patterns such as `"senly"` or `"^cus_"` lower to `LIKE` with `!` escaping on both databases (`col like 'cus!_%' escape '!'`).
-2. **Fully anchored ASCII character class run:** Patterns matching `^([A-Za-z0-9-]+{min,max})+$` with `1 <= min <= max <= 255` (such as `"^[A-Z]{3}$"` or `"^[a-z0-9]{4,16}$"`) render as `col ~ pattern` on PostgreSQL and `regexp_like(col, '...(?! (?s:.))', 'c')` on MySQL.
+2. **Fully anchored ASCII character class sequence:** Patterns matching `^([A-Za-z0-9-]+{min,max})+$` with `1 <= min <= max <= 255` (such as `"^[A-Z]{3}$"` or `"^[a-z0-9]{4,16}$"`) render as `col ~ pattern` on PostgreSQL and `regexp_like(col, '...(?! (?s:.))', 'c')` on MySQL.
 
 Any regex outside this subset (such as alternation `|`, open repetition `*` or `+`, negated classes `[^...]`, or lookarounds) is rejected with **`unportable_regex_pattern`**.
 

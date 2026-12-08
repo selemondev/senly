@@ -90,7 +90,7 @@ export async function receiveWebhook(request: Request, secret: string) {
 }
 ```
 
-Webhooks can arrive more than once and out of order. Key your app's work on `grant.id`, and fetch the current grant with `billing.benefitGrants.retrieve({ id })` when ordering matters; see [Webhooks](/docs/webhooks) for retry and duplicate handling.
+Webhooks can arrive more than once and out of order. Key your application's work on `grant.id`, and fetch the current grant with `billing.benefitGrants.retrieve({ id })` when ordering matters; see [Webhooks](/docs/webhooks) for retries and duplicate deliveries.
 
 ## Check access on demand
 
@@ -128,5 +128,5 @@ Call `billing.benefitGrants.create({ benefit_id, customer_id, expires_at })` to 
 ## Next steps
 
 - [Webhooks](/docs/webhooks): register an endpoint and verify deliveries.
-- [Plugins](/docs/plugins): run custom logic inside Senly on every grant.
+- [Plugins](/docs/plugins): execute custom logic inside Senly on every grant.
 - [Feature Flags](/docs/benefit-types/feature-flags): boolean feature checks in code.

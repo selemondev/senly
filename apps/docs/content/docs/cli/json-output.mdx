@@ -96,11 +96,11 @@ When a command fails with `--json`, it writes one JSON error object to stderr:
 | `userActionRequired` | `true` when customer action is needed before retrying.                                                 |
 | `agent`              | Same [agent guidance block](/docs/logging-and-errors#action-and-agent-block) used by Senly API errors. |
 
-When an error originates from a running Senly server, the CLI forwards the server's `agent` block unchanged. For [`doctor --json`](/docs/cli/doctor), a failing run prints the full check report on stdout and writes the **`checks_failed`** error envelope on stderr before exiting with `1`.
+When an error originates from an active Senly server, the CLI forwards the server's `agent` block unchanged. For [`doctor --json`](/docs/cli/doctor), a failing invocation prints the full check report on stdout and writes the **`checks_failed`** error envelope on stderr before exiting with `1`.
 
 ## Streaming JSON (`listen --json`)
 
-`senly listen --json` runs continuously and writes newline-delimited JSON (NDJSON) to stdout, one object per line:
+`senly listen --json` stays connected and writes newline-delimited JSON (**NDJSON**) to stdout, one object per line:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli listen --json --timeout 30s

@@ -1,6 +1,6 @@
 ---
 title: "Drizzle"
-description: "Run Senly alongside Drizzle ORM by sharing a PostgreSQL or MySQL connection pool."
+description: "Use Senly alongside Drizzle ORM by sharing a PostgreSQL or MySQL connection pool."
 ---
 
 An application using Drizzle ORM can share its PostgreSQL or MySQL pool with Senly. Your app queries its own tables through Drizzle while Senly queries its billing tables through the same underlying pool.
@@ -90,7 +90,7 @@ If you apply every schema change through a single migration pipeline, run `senly
 
 Sharing the pool keeps every startup check active: the schema version check, the decimal check, and MySQL session verification. See [PostgreSQL](/docs/database/postgresql#startup-checks) and [MySQL](/docs/database/mysql#session-settings).
 
-On MySQL, pools configured with `resetOnRelease` or `decimalNumbers` stop Senly at startup, even if Drizzle itself runs without errors.
+On MySQL, pools configured with `resetOnRelease` or `decimalNumbers` stop Senly at startup, even if Drizzle itself works without errors.
 
 ## Next steps
 

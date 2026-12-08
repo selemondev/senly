@@ -47,7 +47,7 @@ A digital asset or capability attached to a [product](/docs/catalog), such as a 
 
 ### Billing cycle anchor
 
-The reference timestamp (`billing_cycle_anchor`) and IANA time zone (`billing_time_zone`) that determine a subscription's renewal dates. Short months clamp to their last day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/billing-periods).
+The reference timestamp (`billing_cycle_anchor`) and **IANA** time zone (`billing_time_zone`) that determine a subscription's renewal dates. Short months clamp to their last day and snap back on longer months without drifting future renewals. See [Billing Cycles & Time Zones](/docs/billing-periods).
 
 ### Checkout session
 
@@ -75,7 +75,7 @@ A configurable delay (`finalizationGraceMinutes`, default `60`) after a metered 
 
 ### Idempotency key
 
-A client-generated unique string (`idempotencyKey` / `Idempotency-Key` header) ensuring a retried write request returns the original response instead of creating a duplicate charge, invoice, or refund. Reusing a key with a different request body returns **`422`** **`IDEMPOTENCY_KEY_REUSE`**. See [Idempotency](/docs/basics/idempotency).
+A client-generated unique string (`idempotencyKey` / `Idempotency-Key` header) so a retried write request returns the original response instead of creating a duplicate charge, invoice, or refund. Reusing a key with a different request body returns **`422`** **`IDEMPOTENCY_KEY_REUSE`**. See [Idempotency](/docs/basics/idempotency).
 
 ### Invoice
 
@@ -107,4 +107,4 @@ A simulated clock (`clock_...`, available only in `development` mode) that advan
 
 ### Webhook
 
-A signed HTTP `POST` delivery sent by Senly to your server when billing state changes (`invoice.paid`, `checkout_session.completed`, `subscription.canceled`). Verified using Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). See [Webhooks](/docs/webhooks).
+A signed HTTP `POST` delivery sent by Senly to your server when billing state changes (`invoice.paid`, `checkout_session.completed`, `subscription.canceled`). Verified using **Standard Webhooks** headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). See [Webhooks](/docs/webhooks).
