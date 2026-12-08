@@ -33,7 +33,7 @@ Run `init` in an empty directory without a `package.json` to scaffold a new appl
 | `--dialect <DIALECT>`      | `postgres` \| `mysql`  | Database dialect for the billing file.                                                     |
 | `--redis <REDIS>`          | `ioredis` \| `upstash` | Redis client for the billing file.                                                         |
 | `--tunnel`                 | boolean                | Activate the dev tunnel plugin for local payment callbacks.                                |
-| `--agent <AGENT>`          | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `windsurf`). |
+| `--agent <AGENT>`          | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`).      |
 | `--package-manager <NAME>` | runner                 | Package manager used to install dependencies (`npm`, `pnpm`, `yarn`, `bun`).               |
 | `--name <NAME>`            | string                 | Folder and package name when creating a new app (default `my-app`).                        |
 | `--no-install`             | boolean                | Write files without installing packages and print the install command instead.             |
@@ -50,7 +50,7 @@ Run `init` in an empty directory without a `package.json` to scaffold a new appl
 - **`.env` and `.env.example`**: Adds **`DATABASE_URL`**, Redis keys, a generated **`SENLY_SECRET`**, **`SENLY_URL`** (matching your framework's local dev URL), and optional tunnel keys, plus commented-out blocks for each payment provider. Existing values are never overwritten, and diff previews mask values as `•••`.
 - **`.gitignore` and secrets guardrails**: Appends `.env*`, `!.env.example`, `.env.keys*`, and `.senly/` to `.gitignore`, adds a `## Secrets (Senly)` section to `AGENTS.md`, and writes deny rules for Claude Code (`.claude/settings.json`) and Cursor (`.cursorignore`) when selected.
 - **Coding agent rules**: Writes the same rule and skill files as [`senly agents add`](/docs/cli/agents) and stores your selection in `senly.json`.
-- **Packages**: Installs `@senly/core`, `@senly/schema`, `bullmq`, and the adapter packages imported by your billing file.
+- **Packages**: Installs **`@senly/core`**, **`@senly/schema`**, `bullmq`, and the adapter packages imported by your billing file.
 
 ## Redis environment keys
 

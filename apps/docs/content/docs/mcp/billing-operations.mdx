@@ -1,0 +1,56 @@
+---
+title: Billing & operational tools
+description: Correlated entity diagnostics, double-entry ledger auditing, test clocks, webhooks, background jobs, and strictly read-only redacted SQL.
+---
+
+Beyond dynamic OpenAPI discovery, **`@senly/mcp`** provides six purpose-built tools for high-signal billing investigation and safe operational recovery.
+
+## `senly_diagnose`
+
+Accepts `customerId`, `subscriptionId`, or `invoiceId` and fetches correlated customer, subscription, invoice, and payment state through `CredentialProxy`. Returns one unified, redacted snapshot along with detected anomalies (`past_due` or `unpaid` subscriptions, `open` or `uncollectible` invoices, and `failed` payments).
+
+## `senly_ledger_audit`
+
+Verifies double-entry debit/credit invariants strictly per ISO-4217 currency in integer minor units (zero currency conversion).
+
+- Audits either live entries from `/ledger/entries` (with optional `currency`, `accountId`, and `limit` filters) or inline `entries` for offline verification.
+- Reports per-currency totals (`totalDebitsMinorUnits`, `totalCreditsMinorUnits`, `netImbalanceMinorUnits`, `isBalanced`), lists every unbalanced journal entry, and flags any invalid currency codes or non-integer amounts.
+
+## `senly_test_clock`
+
+Lists, inspects, creates, or advances Senly test clocks via `/test-clocks`.
+
+- `list` and `get` work in `read-only` mode.
+- `create` and `advance` are gated by `PolicyGate` and support `dryRun: true`.
+
+## `senly_webhooks`
+
+- `list_endpoints`: Lists webhook endpoints with all signing secrets scrubbed to `[REDACTED]`.
+- `list_deliveries`: Inspects delivery attempts filtered by `endpointId` or `status` (`pending`, `succeeded`, `failed`).
+- `replay_delivery`: Replays a failed delivery by `deliveryId`, gated by `PolicyGate` and `dryRun: true`.
+
+## `senly_jobs`
+
+- `list_queues`: Inspects background queue depths and statuses.
+- `list_failed`: Lists failed jobs, optionally filtered by `queueName`.
+- `retry_job`: Retries a failed job by `jobId`, gated by `PolicyGate` and `dryRun: true`.
+
+## `senly_query_sql`
+
+Executes a single read-only SQL statement through a host-supplied `sqlExecutor` backed by a read-only database role:
+
+- `ReadOnlySqlGuard` strips line and block comments plus string literals before validating tokens.
+- Only `SELECT`, `WITH`, `EXPLAIN`, and `SHOW` are permitted; multi-statement queries, `INSERT`/`UPDATE`/`DELETE`/`DROP`/`ALTER`/`COPY`/`INTO OUTFILE`, and procedural blocks are rejected.
+- Enforces `maxRows` (default `100`, max `500`) and passes every returned row through `SecretRedactor` so sensitive columns (`signing_secret`, `api_key`, `password_hash`, `token`) are always redacted.
+
+## `senly_audit_log`
+
+Returns recent hash-chained MCP tool invocations (filterable by `toolName`, `policyStatus`, and `limit`) together with cryptographic chain integrity verification (`intact`, `verifiedCount`).
+
+## `senly_trigger_event`
+
+Simulates canonical billing lifecycle events (`checkout.session.completed`, `invoice.created`, `invoice.paid`, `invoice.payment_failed`, `payment.succeeded`, `payment.failed`, `subscription.created`, `subscription.updated`, `subscription.past_due`, `subscription.canceled`, `refund.succeeded`) against `/test-events/trigger`. Gated by `PolicyGate` (`dev` or `operate` mode) and supports `dryRun: true`.
+
+## `senly_schema_diff`
+
+Previews pending database schema changes without applying them, either through a host-supplied `schemaDiffProvider` or live `/schema/diff`. Any destructive operation (`DROP TABLE`, `DROP COLUMN`, `TRUNCATE`) is flagged with `refusedDestructive: true`.
