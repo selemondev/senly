@@ -53,7 +53,6 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { PayoutBalanceStrip } from "./balance";
 import { PAYOUT_STATUS_LABELS, PAYOUT_STATUS_TONES } from "./format";
 import { payoutQueryFromSearch } from "./search";
 import type { PayoutsSearch } from "./search";
@@ -299,8 +298,6 @@ export const PayoutsListPage = (): ReactElement => {
 					</Button>
 				</div>
 			</div>
-
-			<PayoutBalanceStrip />
 
 			<DataTableToolbar
 				search={

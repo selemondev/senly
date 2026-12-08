@@ -2186,7 +2186,7 @@ const AGENT_SPECS = [
 		metadata: {
 			owner: "operations@acme.test",
 			runtime: "openai-agents",
-			region: "nairobi",
+			region: "us-east",
 		},
 	},
 	{
@@ -2196,7 +2196,7 @@ const AGENT_SPECS = [
 		metadata: {
 			owner: "people@acme.test",
 			runtime: "langgraph",
-			region: "nairobi",
+			region: "us-east",
 		},
 	},
 	{
@@ -2206,7 +2206,7 @@ const AGENT_SPECS = [
 		metadata: {
 			owner: "branches@acme.test",
 			runtime: "openai-agents",
-			region: "mombasa",
+			region: "eu-west",
 		},
 	},
 	{
@@ -2287,16 +2287,16 @@ const QUOTE_SPECS: QuoteSpec[] = [
 		policy: 4,
 		items: [["reader", 1]],
 		status: "EXPIRED",
-		purpose: "Pilot: one spare reader for the CBD branch",
-		branch: "Nairobi CBD",
+		purpose: "Pilot: one spare reader for the Downtown branch",
+		branch: "Downtown",
 	},
 	{
 		agent: 0,
 		policy: 0,
 		items: [["reader", 4]],
 		status: "CANCELED",
-		purpose: "Readers for the Karen branch opening",
-		branch: "Karen",
+		purpose: "Readers for the Midtown branch opening",
+		branch: "Midtown",
 	},
 	{
 		agent: 0,
@@ -2304,8 +2304,8 @@ const QUOTE_SPECS: QuoteSpec[] = [
 		items: [["reader", 3]],
 		status: "ACCEPTED",
 		order: "CANCELED",
-		purpose: "Replace three readers at Westlands",
-		branch: "Westlands",
+		purpose: "Replace three readers at North Hub",
+		branch: "North Hub",
 	},
 	{
 		agent: 2,
@@ -2313,8 +2313,8 @@ const QUOTE_SPECS: QuoteSpec[] = [
 		items: [["reader", 1]],
 		status: "ACCEPTED",
 		order: "EXPIRED",
-		purpose: "Spare reader for the Nyali branch",
-		branch: "Nyali",
+		purpose: "Spare reader for the Harbor branch",
+		branch: "Harbor",
 	},
 	{
 		agent: 1,
@@ -2349,8 +2349,8 @@ const QUOTE_SPECS: QuoteSpec[] = [
 		items: [["reader", 12]],
 		status: "ACCEPTED",
 		order: "CHECKOUT_CREATED",
-		purpose: "Readers for the Kisumu and Nakuru branches",
-		branch: "Kisumu",
+		purpose: "Readers for the East and West branches",
+		branch: "East",
 	},
 	{
 		agent: 0,
@@ -2388,7 +2388,7 @@ const QUOTE_SPECS: QuoteSpec[] = [
 	},
 ];
 
-const APPROVERS = ["wanjiru.kamau@acme.test", "otieno.mark@acme.test"];
+const APPROVERS = ["clara.bennett@acme.test", "mark.ellis@acme.test"];
 
 interface LineItem {
 	price_id: string;
@@ -3110,12 +3110,12 @@ const seedSubscriptionSchedules = async (core: Core) => {
 };
 
 const MIDDLE_NAMES = [
-	"Wanjiku",
-	"Atieno",
-	"Kiprono",
-	"Nafula",
-	"Mutua",
-	"Chepkoech",
+	"Marie",
+	"James",
+	"Claire",
+	"Alan",
+	"Rose",
+	"Lee",
 ];
 
 const PAYMENT_RECEIPT_COLUMNS = [

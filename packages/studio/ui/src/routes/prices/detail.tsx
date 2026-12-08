@@ -4,21 +4,12 @@ import { CopyPlus, Pencil } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import type {
-	PriceFull,
-	PriceTier,
-} from "../../../../src/lanes/domain/contract";
+import type { PriceTier } from "../../../../src/lanes/domain/contract";
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import { CountCell, EmptyCell } from "../../components/cells";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGroup } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-	RecordLink,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -55,18 +46,9 @@ import { CheckoutSessionStatusBadge } from "../checkout-sessions/detail";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
-import {
-	formatBilling,
-	PRICING_MODEL_LABELS,
-	priceHeadline,
-} from "../products/detail";
+import { priceHeadline } from "../products/detail";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
-import {
-	duplicatePriceForm,
-	QUANTITY_ROUNDINGS,
-	TAX_BEHAVIORS,
-	USAGE_AGGREGATIONS,
-} from "./price-form";
+import { duplicatePriceForm } from "./price-form";
 import type { PriceFormValues } from "./price-form";
 import { initialPricesSearch } from "./search";
 import { priceStatus, PriceStatusBadge } from "./status";
@@ -89,27 +71,11 @@ const COUNT = new Intl.NumberFormat("en-US");
 const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 6 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Subscriptions", rows: 2 },
 		{ kind: "table", title: "Checkout sessions", rows: 2 },
 		{ kind: "table", title: "Events", rows: 3 },
 	],
-};
-
-const packageRule = (price: PriceFull): string | null => {
-	const { divideBy, round } = price.transformQuantity;
-	if (divideBy === null) return null;
-	const rounding = QUANTITY_ROUNDINGS.find(
-		(option) => option.rounding === round,
-	)?.label;
-	const size = `Every ${COUNT.format(divideBy)} ${divideBy === 1 ? "unit" : "units"}`;
-	return rounding === undefined
-		? size
-		: `${size}, ${rounding.toLocaleLowerCase()}`;
 };
 
 type TierRow = PriceTier & {
@@ -395,18 +361,12 @@ export const PriceDetailPage = (): ReactElement => {
 	}
 
 	const loaded = detail.data;
-	const { price, tiers, product, meter } = loaded;
+	const { price, tiers, product } = loaded;
 	const archived = priceStatus(price) === "archived";
 	const tiered = price.model === "TIERED" || price.model === "VOLUME";
-	const metered = price.type === "METERED";
+
 	const headline = priceHeadline(price);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
-	const aggregation =
-		price.usageAggregation === null
-			? null
-			: (USAGE_AGGREGATIONS.find(
-					(option) => option.aggregation === price.usageAggregation,
-				)?.label ?? price.usageAggregation);
 
 	return (
 		<DetailPage
@@ -489,79 +449,6 @@ export const PriceDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Product",
-								value:
-									product === null ? null : (
-										<RecordLink
-											link={{ to: "/products/$id", params: { id: product.id } }}
-											id={product.id}
-											label={product.name}
-										/>
-									),
-							},
-							{
-								label: "Pricing model",
-								value: PRICING_MODEL_LABELS[price.model],
-							},
-							{ label: "Billing interval", value: formatBilling(price) },
-							{
-								label: "Currency",
-								value: (
-									<span translate="no">{price.currency.toUpperCase()}</span>
-								),
-							},
-							{
-								label: "VAT",
-								value:
-									TAX_BEHAVIORS.find(
-										(option) => option.taxBehavior === price.taxBehavior,
-									)?.label ?? null,
-							},
-							{
-								label: "Trial",
-								hideWhenNull: true,
-								value:
-									price.trialPeriodDays === null
-										? null
-										: `${COUNT.format(price.trialPeriodDays)} ${price.trialPeriodDays === 1 ? "day" : "days"}`,
-							},
-							{
-								label: "Package",
-								hideWhenNull: true,
-								value: price.model === "PACKAGE" ? packageRule(price) : null,
-							},
-						]}
-					>
-						{metered ? (
-							<FieldGroup title="Meter">
-								<Field
-									label="Meter"
-									mono={meter === null}
-									value={
-										meter === null ? (
-											price.meterId
-										) : (
-											<RecordLink
-												link={{ to: "/meters/$id", params: { id: meter.id } }}
-												id={meter.id}
-												label={meter.name}
-											/>
-										)
-									}
-								/>
-								<Field label="Usage aggregation" value={aggregation} />
-							</FieldGroup>
-						) : null}
-					</KeyFacts>
-
-					<MetadataCard metadata={price.metadata} />
-				</>
 			}
 			main={
 				<>

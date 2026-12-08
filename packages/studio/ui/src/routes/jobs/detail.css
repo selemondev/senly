@@ -197,7 +197,7 @@
 	text-decoration-color: currentColor;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.jobs-stack__link:hover {
 		text-decoration-color: currentColor;
 	}

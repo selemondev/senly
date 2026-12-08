@@ -10,12 +10,7 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { timeValue } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	CreatedStamp,
 	DetailBackLink,
@@ -30,7 +25,6 @@ import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
 import { RelatedPagedTable } from "../../components/related-table";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { shortId } from "../../lib/domain-format";
-import { sentenceCase } from "../../lib/domain-labels";
 import {
 	useMakeDefaultPaymentMethod,
 	usePaymentMethod,
@@ -45,11 +39,7 @@ import { encodeFilter, initialTableSearch } from "../database/search";
 import type { TableSearch } from "../database/search";
 import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
 import { initialPaymentMethodsSearch } from "./search";
-import {
-	DefaultBadge,
-	PaymentMethodStateBadge,
-	paymentMethodProviderLabel,
-} from "./state";
+import { DefaultBadge, PaymentMethodStateBadge } from "./state";
 import {
 	PaymentMethodAttachSheet,
 	PaymentMethodDeleteDialog,
@@ -77,10 +67,6 @@ const DETACH_FIRST = "Payment method is attached";
 const CHARGED_BY_ACTIVE = "An active subscription charges this payment method.";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 6 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Subscriptions", rows: 2 },
 		{ kind: "table", title: "Invoices", rows: 2 },
@@ -346,56 +332,6 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Type",
-								value: sentenceCase(paymentMethod.payerType),
-							},
-							{
-								label: "Network",
-								mono: true,
-								hideWhenNull: true,
-								value: paymentMethod.network,
-							},
-							{
-								label: "Provider",
-								value: paymentMethodProviderLabel(paymentMethod.provider),
-							},
-							{
-								label: "Customer",
-								mono:
-									paymentMethod.customerId !== null &&
-									paymentMethod.customerName === null,
-								value: customerLink,
-							},
-							{ label: "Default", value: isDefault ? "Yes" : "No" },
-							{
-								label: "Last used",
-								value:
-									paymentMethod.lastUsedAt === null
-										? "Never"
-										: timeValue(paymentMethod.lastUsedAt),
-							},
-							{ label: "Created", value: timeValue(paymentMethod.createdAt) },
-							{
-								label: "Updated",
-								value: timeValue(paymentMethod.updatedAt),
-								hideWhenNull: true,
-							},
-							{
-								label: "Deleted",
-								value: timeValue(paymentMethod.deletedAt),
-								hideWhenNull: true,
-							},
-						]}
-					/>
-
-					<MetadataCard metadata={paymentMethod.metadata} />
-				</>
 			}
 			main={
 				<>

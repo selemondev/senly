@@ -23,7 +23,6 @@ import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import {
 	ActivityCard,
-	KeyFacts,
 	RawDataCard,
 	RelatedRecords,
 } from "../../components/detail-layout";
@@ -52,7 +51,6 @@ import type { ActivityRow } from "../../lib/detail-activity";
 import { disabledActionLabel } from "../../lib/detail-copy";
 import { formatDateTime, handshakeTimeZone } from "../../lib/domain-format";
 import { useAdvanceTestClock, useTestClock } from "../../lib/queries";
-import { useNow } from "../../lib/use-now";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -69,7 +67,6 @@ import {
 } from "./advance-card";
 import type { AdvanceMutation } from "./advance-card";
 import { TestClockStatusBadge } from "./list";
-import { offsetLabel } from "./offset";
 import { TestClockDeleteDialog } from "./write";
 
 const route = getRouteApi("/test-clocks/$id");
@@ -327,7 +324,6 @@ const upcomingColumns = (
 ];
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 6 }],
 	main: [
 		{ kind: "fields", title: "Advance", count: 2 },
 		{ kind: "table", title: "Coming up", rows: 2 },
@@ -343,7 +339,7 @@ export const TestClockDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const navigate = useNavigate();
 	const { handshake } = useConnection();
-	const now = useNow();
+
 	const [deleted, setDeleted] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const detail = useTestClock(client, id, !deleted);
@@ -372,15 +368,14 @@ export const TestClockDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { clock, customers, timeline, subscriptions, advances, upcoming } =
-		detail.data;
+	const { clock, timeline, advances, upcoming } = detail.data;
 	const readOnly = handshake.readOnly;
 	const blocked = testClockBlockReason(clock, readOnly, advance.isPending);
 	const failedAdvance =
 		clock.status === "FAILED"
 			? advances.find((record) => record.outcome === "failed")
 			: undefined;
-	const offset = offsetLabel(clock.frozenTime, now.getTime());
+
 	const activity: ActivityRow[] = [
 		...timeline.map((event) => eventActivityRow(event)),
 		...advances.map((record) => ({
@@ -465,33 +460,6 @@ export const TestClockDetailPage = (): ReactElement => {
 						}
 					/>
 				)
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Clock time",
-								value: <TimeCell iso={clock.frozenTime} />,
-							},
-							{
-								label: "Real time",
-								value: <TimeCell iso={now.toISOString()} />,
-							},
-							{ label: "Offset", value: offset },
-							{
-								label: "Advance target",
-								value:
-									clock.advanceTarget === null ? null : (
-										<TimeCell iso={clock.advanceTarget} />
-									),
-								hideWhenNull: true,
-							},
-							{ label: "Customers", value: String(customers.length) },
-							{ label: "Subscriptions", value: String(subscriptions.length) },
-						]}
-					/>
-				</>
 			}
 			main={
 				<>

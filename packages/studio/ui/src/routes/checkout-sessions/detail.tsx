@@ -1,4 +1,4 @@
-import { CopyButton, useCopy } from "@senly/ui/react/copy-button";
+import { useCopy } from "@senly/ui/react/copy-button";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Copy, ExternalLink } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -14,14 +14,7 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { timeValue } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-	RecordLink,
-	RelatedRecords,
-} from "../../components/detail-layout";
+import { RawDataCard, RelatedRecords } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -93,42 +86,6 @@ export const formatSessionAmount = (session: {
 		? "—"
 		: formatMoney(session.amount, session.currency);
 
-const CheckoutLinkValue = ({
-	linkUrl,
-	open,
-}: {
-	linkUrl: string | null;
-	open: boolean;
-}): ReactElement => {
-	if (linkUrl === null) {
-		return (
-			<span className="domain-field__value--empty">No shareable link</span>
-		);
-	}
-	if (!open) {
-		return (
-			<>
-				<span
-					className="domain-field__value--mono domain-field__value--empty"
-					translate="no"
-				>
-					{linkUrl}
-				</span>
-			</>
-		);
-	}
-	return (
-		<span className="checkout-link">
-			<span className="domain-field__value--mono" translate="no">
-				{linkUrl}
-			</span>
-			<CopyButton value={linkUrl} subject="checkout link">
-				Copy link
-			</CopyButton>
-		</span>
-	);
-};
-
 type LineItemRow = CheckoutSessionLineItem & { id: string };
 
 const LINE_ITEM_COLUMNS: ReadonlyArray<DomainColumn<LineItemRow>> = [
@@ -173,11 +130,6 @@ const LINE_ITEM_COLUMNS: ReadonlyArray<DomainColumn<LineItemRow>> = [
 ];
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Totals", count: 3 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Line items", rows: 2 },
 		{ kind: "table", title: "Payment intents", rows: 1 },
@@ -243,17 +195,8 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const {
-		session,
-		lineItems,
-		paymentIntent,
-		metadata,
-		totals,
-		invoice,
-		testClock,
-		raw,
-		discount,
-	} = detail.data;
+	const { session, lineItems, paymentIntent, totals, testClock, raw } =
+		detail.data;
 	const amount =
 		totals === null || totals.total === null
 			? formatSessionAmount(session)
@@ -337,171 +280,6 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{ label: "Mode", value: MODE_LABELS[session.mode] },
-							{
-								label: "Customer",
-								mono: session.customerName === null,
-								title: customerEmail ?? session.customerId,
-								value: (
-									<RecordLink
-										link={{
-											to: "/customers/$id",
-											params: { id: session.customerId },
-										}}
-										id={session.customerId}
-										label={session.customerName}
-									/>
-								),
-							},
-							{
-								label: "Invoice",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									invoice === null ? null : (
-										<RecordLink
-											link={{ to: "/invoices/$id", params: { id: invoice.id } }}
-											id={invoice.id}
-											label={invoice.number}
-										/>
-									),
-							},
-							{
-								label: "Subscription",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									session.subscriptionId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/subscriptions/$id",
-												params: { id: session.subscriptionId },
-											}}
-											id={session.subscriptionId}
-										/>
-									),
-							},
-							{
-								label: "Promotion code",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									discount === null ? null : (
-										<Link
-											className="domain-field__link"
-											to="/discounts/$id"
-											params={{ id: discount.id }}
-											title={discount.id}
-											translate="no"
-										>
-											{discount.code ?? shortId(discount.id)}
-										</Link>
-									),
-							},
-							{
-								label: "Payment link",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									detail.data.paymentLinkId === null ? null : (
-										<span translate="no" title={detail.data.paymentLinkId}>
-											{detail.data.paymentLinkId}
-										</span>
-									),
-							},
-							...(session.status === "COMPLETE"
-								? []
-								: [
-										{
-											label:
-												session.status === "EXPIRED" ? "Expired" : "Expires",
-											value: timeValue(session.expiresAt),
-										},
-									]),
-							{
-								label: "Completed",
-								value: timeValue(session.completedAt),
-								hideWhenNull: true,
-							},
-							{
-								label: "Success path",
-								mono: true,
-								value: detail.data.successPath,
-							},
-							{
-								label: "Success URL",
-								mono: true,
-								hideWhenNull: true,
-								value: detail.data.successUrl,
-							},
-							{
-								label: "Cancel path",
-								mono: true,
-								value: detail.data.cancelPath,
-							},
-							{
-								label: "Cancel URL",
-								mono: true,
-								hideWhenNull: true,
-								value: detail.data.cancelUrl,
-							},
-							{
-								label: "Checkout link",
-								value: (
-									<CheckoutLinkValue
-										linkUrl={session.linkUrl}
-										open={session.status === "OPEN"}
-									/>
-								),
-							},
-						]}
-					/>
-
-					{totals === null ? null : (
-						<KeyFacts
-							title="Totals"
-							facts={[
-								{
-									label: "Subtotal",
-									value: formatMoney(totals.subtotal, totals.currency),
-								},
-								{
-									label: "Discount",
-									hideWhenNull: true,
-									value:
-										totals.discount !== null && totals.discount > 0
-											? `−${formatMoney(totals.discount, totals.currency)}`
-											: !totals.fromInvoice && discount !== null
-												? `Code ${discount.code ?? shortId(discount.id)}`
-												: null,
-								},
-								{
-									label: "VAT",
-									hideWhenNull: true,
-									value:
-										totals.tax === null
-											? null
-											: formatMoney(totals.tax, totals.currency),
-								},
-								{
-									label: "Total",
-									hideWhenNull: true,
-									value:
-										totals.total === null
-											? null
-											: formatMoney(totals.total, totals.currency),
-								},
-							]}
-						/>
-					)}
-
-					<MetadataCard metadata={metadata} />
-				</>
 			}
 			main={
 				<>

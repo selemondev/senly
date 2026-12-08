@@ -215,26 +215,65 @@ body {
 	white-space: nowrap;
 }
 
+.studio-sidebar .senly-sidebar__menu-button[data-active="true"] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 13%,
+		transparent
+	);
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 600;
+}
+
 .studio-sidebar
-	[data-slot="sidebar-menu-button"][data-active="true"]
-	.studio-nav__icon,
-.studio-sidebar
-	[data-slot="sidebar-menu-button"]:hover:not(:disabled)
+	.senly-sidebar__menu-button[data-active="true"]
 	.studio-nav__icon {
+	color: var(--senly-color-brand-emphasis);
 	opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.studio-sidebar .senly-sidebar__menu-button:hover:not(:disabled) {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 8%,
+			transparent
+		);
+		color: var(--senly-color-brand-emphasis);
+	}
+
+	.studio-sidebar
+		.senly-sidebar__menu-button:hover:not(:disabled)
+		.studio-nav__icon {
+		color: var(--senly-color-brand-emphasis);
+		opacity: 1;
+	}
+
+	.senly-tabs__trigger:hover:not([data-disabled], [data-active]) {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 8%,
+			transparent
+		);
+		color: var(--senly-color-brand-emphasis);
+	}
+}
+
+.senly-tabs__trigger[data-active] {
+	color: var(--senly-color-brand-emphasis);
 }
 
 .studio-sidebar__header {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
+	gap: 2px;
 	padding-bottom: 10px;
 	border-bottom: 1px solid var(--senly-color-border);
 }
 
 .studio-sidebar__app {
 	font-size: var(--senly-text-base);
-	font-weight: 500;
+	font-weight: 600;
 	letter-spacing: var(--senly-tracking-lg);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -242,8 +281,9 @@ body {
 }
 
 .studio-sidebar__product {
-	color: var(--senly-color-muted-foreground);
+	color: var(--senly-color-brand-emphasis);
 	font-size: var(--senly-text-sm);
+	font-weight: 600;
 	line-height: var(--senly-leading-sm);
 	letter-spacing: var(--senly-tracking-caps);
 	text-transform: uppercase;
@@ -298,7 +338,7 @@ body {
 	cursor: pointer;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.studio-setting--link:hover {
 		background: var(--senly-color-accent);
 	}

@@ -112,6 +112,7 @@ export const CommandPalette = ({
 			}}
 		>
 			<DialogContent
+				instant
 				className="studio-palette"
 				showClose={false}
 				finalFocus={false}

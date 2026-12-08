@@ -18,7 +18,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
+import { HttpRoute, StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
@@ -62,7 +62,7 @@ export const X402_PAYMENT_COLUMNS: ReadonlyArray<
 				className="domain-rows__link domain-cell__clip"
 				translate="no"
 			>
-				{payment.method} {payment.resourceUrl}
+				<HttpRoute method={payment.method} url={payment.resourceUrl} />
 			</Link>
 		),
 	},

@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 import type { LogStreamQueryInput } from "../../../../src/lanes/system/contract";
 import { responseCodeTone } from "../../components/delivery-columns";
 import { JsonCode } from "../../components/json-code";
-import { StatusBadge } from "../../components/status-badge";
+import { HttpRoute, StatusBadge } from "../../components/status-badge";
 import {
 	formatDuration,
 	formatStreamTime,
@@ -257,7 +257,11 @@ export const LogsPage = (): ReactElement => {
 											title={requestText(row) ?? undefined}
 											translate="no"
 										>
-											{orDash(requestText(row))}
+											{row.route !== null && row.method !== null ? (
+												<HttpRoute method={row.method} url={row.route} />
+											) : (
+												orDash(requestText(row))
+											)}
 										</span>
 										<span className="log-row__number log-row__status">
 											{row.statusCode === null ? (

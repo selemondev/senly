@@ -1,4 +1,3 @@
-import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
@@ -10,14 +9,10 @@ import {
 	CALLBACK_TABLE_COLUMNS,
 } from "../../components/callback-columns";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	ActivityCard,
 	AttentionBanner,
-	KeyFacts,
-	MetadataCard,
 	RawDataCard,
-	RecordLink,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -32,14 +27,10 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import {
-	failureTitle,
-	PaymentErrorFields,
-} from "../../components/payment-error";
+import { failureTitle } from "../../components/payment-error";
 import { TRANSACTION_TABLE_COLUMNS } from "../../components/related-cards";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
 import {
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
@@ -50,25 +41,18 @@ import {
 	eventActivityRow,
 } from "../../lib/detail-activity";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatMoney,
 	PAYMENT_INTENT_STATUS_TONES,
 	shortId,
 } from "../../lib/domain-format";
-import { providerLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { RefundCreateSheet, RefundTransferSheet } from "../refunds/write";
-import {
-	PAYMENT_INTENT_STATUS_LABELS,
-	providerReferenceFields,
-} from "./format";
-import { intentProviderCode } from "./lifecycle";
+import { PAYMENT_INTENT_STATUS_LABELS } from "./format";
 import { AttemptTimelineCard } from "./lifecycle-card";
-import { ProviderReferences } from "./provider-references";
 import { ReconciliationCard } from "./reconciliation";
 import {
 	REFUND_TABLE_COLUMNS,
@@ -83,10 +67,6 @@ const SECTION = "Payment intents";
 const TABLE = "payment_intents";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "fields", title: "Attempt timeline", count: 3 },
 		{ kind: "table", title: "Callbacks", rows: 1 },
@@ -148,11 +128,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		refundable: intent.amount,
 	};
 	const amount = formatMoney(intent.amount, intent.currency);
-	const refs = providerReferenceFields(intent.providerMetadata);
+
 	const customerId = intent.customerId;
-	const customerLabel =
-		customerId === null ? null : (intent.customerName ?? shortId(customerId));
-	const providerCode = intentProviderCode(detail.data);
+
 	const failureReason =
 		intent.error?.message ?? intent.failureMessage ?? "No reason was recorded.";
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
@@ -249,132 +227,9 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					</AttentionBanner>
 				) : null
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Customer",
-								mono: intent.customerName === null,
-								value:
-									customerId === null ? null : (
-										<Link
-											className="domain-field__link"
-											to="/customers/$id"
-											params={{ id: customerId }}
-											title={
-												intent.customerName === null
-													? customerId
-													: `${intent.customerName} · ${customerId}`
-											}
-										>
-											{customerLabel}
-										</Link>
-									),
-							},
-							{
-								label: "Subscription",
-								hideWhenNull: true,
-								value:
-									intent.subscriptionId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/subscriptions/$id",
-												params: { id: intent.subscriptionId },
-											}}
-											id={intent.subscriptionId}
-										/>
-									),
-							},
-							{
-								label: "Invoice",
-								hideWhenNull: true,
-								value:
-									intent.invoiceId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/invoices/$id",
-												params: { id: intent.invoiceId },
-											}}
-											id={intent.invoiceId}
-										/>
-									),
-							},
-							{
-								label: "Checkout session",
-								hideWhenNull: true,
-								value:
-									checkoutSessionId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/checkout-sessions/$id",
-												params: { id: checkoutSessionId },
-											}}
-											id={checkoutSessionId}
-										/>
-									),
-							},
-							{ label: "Provider", value: providerLabel(intent.provider) },
-							{ label: "Description", value: intent.description },
-							{
-								label: DETAIL_LABELS.completed,
-								value:
-									intent.completedAt === null ? null : (
-										<TimeCell iso={intent.completedAt} />
-									),
-								hideWhenNull: true,
-							},
-							{
-								label: "Canceled",
-								value:
-									intent.canceledAt === null ? null : (
-										<TimeCell iso={intent.canceledAt} />
-									),
-								hideWhenNull: true,
-							},
-							{
-								label: "Idempotency key",
-								value: intent.idempotencyKey,
-								title: intent.idempotencyKey ?? undefined,
-								mono: true,
-								truncate: true,
-								hideWhenNull: true,
-							},
-						]}
-					>
-						<ProviderReferences detail={detail.data} />
-					</KeyFacts>
-
-					<MetadataCard metadata={intent.metadata} />
-				</>
-			}
 			main={
 				<>
 					<AttemptTimelineCard detail={detail.data} />
-
-					{intent.error === null &&
-					providerCode === null &&
-					refs.result === null ? null : (
-						<Card className="domain-card">
-							<h2 className="domain-card__title">Outcome</h2>
-							<FieldGrid>
-								<Field
-									label={DETAIL_LABELS.providerResult}
-									hideWhenNull
-									mono
-									value={providerCode}
-								/>
-								<Field
-									label="Provider description"
-									value={refs.result}
-									hideWhenNull
-								/>
-							</FieldGrid>
-							{intent.error === null ? null : (
-								<PaymentErrorFields error={intent.error} />
-							)}
-						</Card>
-					)}
 
 					<ReconciliationCard key={intent.id} intent={intent} />
 
