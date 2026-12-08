@@ -48,8 +48,8 @@ Senly enforces two rules for money:
 
 <Callout type="info">
 	Why no automatic FX conversion? Exchange rates change every second and differ
-	by source. Recording exact native amounts ensures your database and settled
-	account balances match to the last minor unit.
+	by source. Recording exact native amounts keeps your database and settled
+	account balances matching to the last minor unit.
 </Callout>
 
 ```ts title="src/pricing.ts"
@@ -129,7 +129,7 @@ Money arrives asynchronously, and provider callbacks can arrive late, twice, or 
 
 ## Next steps
 
-- **Run your first payment:** Follow the [Quickstart](/docs) to set up Senly and pay a simulated invoice locally.
+- **Complete your first payment:** Follow the [Quickstart](/docs) to set up Senly and pay a simulated invoice locally.
 - **Inspect your database visually:** Explore [Studio](/docs/studio).
 - **Test renewals in seconds:** Configure [Test Clocks](/docs/test-clocks).
-- **Accept live payments:** See [Payment Providers](/docs/providers) to enable only the providers you need.
+- **Accept live payments:** See [Payment Providers](/docs/providers) to turn on only the providers you need.

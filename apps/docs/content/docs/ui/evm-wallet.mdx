@@ -115,15 +115,15 @@ const wallets = [
 ## Wallet discovery
 
 - **EIP-6963 extensions:** `evmWallets` listens for `eip6963:announceProvider` events during a `400` ms discovery window.
-- **Legacy fallback:** If no EIP-6963 wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.
-- **Existing provider (wagmi):** Pass `evmWallets({ provider })` with a connected EIP-1193 provider to skip discovery and use that provider directly.
+- **Legacy fallback:** If no **EIP-6963** wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.
+- **Existing provider (wagmi):** Pass `evmWallets({ provider })` with a connected **EIP-1193** provider to skip discovery and use that provider directly.
 - **WalletConnect:** Shown only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project matching your checkout origin. `@walletconnect/universal-provider` loads lazily on first click.
 
 ## Chain switching and transfer flow
 
 1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and checks the active chain.
 2. If the wallet is on another chain, `evmWallets` calls `wallet_switchEthereumChain` (falling back to `wallet_addEthereumChain` when needed, and reporting `network_switch_unavailable` if the wallet cannot switch).
-3. `evmWallets` encodes the ERC-20 `transfer(address,uint256)` call for the attempt's exact recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
+3. `evmWallets` encodes the **ERC-20** `transfer(address,uint256)` call for the attempt's exact recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
 4. Senly only requests transfer approval and never asks the wallet to sign a personal or typed-data message.
 
 ## Error handling

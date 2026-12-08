@@ -27,7 +27,7 @@ Strict-Transport-Security: max-age=63072000; includeSubDomains
 - **`Referrer-Policy: no-referrer`:** Prevent outbound links or block-explorer links from leaking the checkout token in the `Referer` header.
 - **No `'unsafe-inline'`:** Require a fresh cryptographic nonce per HTTP response in both `script-src` and `style-src`.
 
-If you enable browser wallets or WalletConnect inside `Checkout`, allow your configured RPC endpoints and WalletConnect relay origins in `connect-src`, plus `data:` in `img-src` for inline wallet icons (`data:image/`).
+If you add browser wallets or WalletConnect inside `Checkout`, allow your configured RPC endpoints and WalletConnect relay origins in `connect-src`, plus `data:` in `img-src` for inline wallet icons (`data:image/`).
 
 ## Pass `nonce` to components
 
@@ -128,7 +128,7 @@ When `Checkout` receives a `client` store, it ignores bare `status="succeeded"` 
 	/>
 	<Card
 		title="Hardening the checkout route"
-		description="Server-side origin checks, token handling, and webhook verification."
+		description="Server-side origin checks, token redaction, and webhook verification."
 		href="/docs/checkout#hardening-the-checkout-route"
 	/>
 </Cards>

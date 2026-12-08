@@ -1,57 +1,24 @@
 ---
 title: Entitlements & Seats
-description: Enforce numeric limits, per-subscription overrides, and seat assignments across your backend and frontend.
+description: Enforce numeric limits, per-subscription overrides, and seat assignments across server and browser code.
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
+An entitlement is a numeric resource cap or assigned team seat that defines what a customer can use right now. For example, attaching a `LIMIT` [benefit](/docs/benefits) `{ key: "seats", limit: 5 }` caps a team at 5 seats, while a per-subscription override raises one customer to 50 seats without creating a custom product or price.
 
-<DocsHero
-	eyebrow="Entitlements & seats"
-	headline="Gate numeric caps and team seats in one line of code"
-	summary="Attach numeric `LIMIT` benefits to products or assign individual seats on a subscription. Senly merges active grants and custom overrides into one customer state you can query on your server or send safely to the browser."
-	pills={[
-		"Numeric LIMIT benefits",
-		"Per-subscription overrides",
-		"Seat assignment API",
-		"Browser-safe state",
-	]}
-/>
+Instead of querying subscriptions, invoice statuses, and billing dates on every request, an application reads one merged `customer_state` object that follows payment and subscription state automatically. `toBrowserState()` strips internal IDs so the same entitlement data can be sent safely to a React, Vue, or Svelte client.
 
-## What are entitlements?
+Assigning a subscription seat requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`) so retried requests return the original seat instead of consuming capacity twice.
 
-An **entitlement** answers a direct authorization question in your app: how many seats, projects, or workspaces can this customer use right now?
+## Entitlement and seat flow
 
-Instead of querying subscriptions, checking invoice statuses, and comparing dates across your codebase, attach `LIMIT` [benefits](/docs/benefits) to your products. Senly grants and revokes them automatically as customers subscribe, upgrade, or cancel.
+1. A `LIMIT` benefit attached to a product grants its numeric cap whenever the customer holds an `ACTIVE`, `TRIALING`, or `PAST_DUE` subscription or a completed one-time purchase.
+2. An optional override on an `ACTIVE`, `TRIALING`, or `PAST_DUE` subscription replaces every `LIMIT` grant for that `key` on that subscription, even when the override is lower. Across multiple live subscriptions or grants, Senly takes the highest remaining value per key.
+3. On seat-based subscriptions, `billing.subscriptionItems.seats.assign()` creates a seat in `ASSIGNED` (while the subscription is `ACTIVE` or `TRIALING`, up to the item's `quantity`). When `customer_id` is passed, that customer receives grants for each active non-`CREDITS` benefit on the item's product.
+4. `billing.subscriptionItems.seats.revoke()` moves the seat to `REVOKED` (a final state), freeing capacity before lowering `quantity` and revoking any seat-holder grants. Any grant or override change increments `state.version` and emits `customer.state_changed`.
 
-### Access patterns in Senly
+## Numeric limits
 
-<FeatureGrid>
-	<FeatureTile
-		icon="key"
-		title="Numeric limits (`LIMIT` benefits)"
-		description="Cap resources like 5 seats, 10 projects, or 100 webhooks per plan and check the enforced cap with limit(state, key)."
-	/>
-	<FeatureTile
-		icon="sliders"
-		title="Per-subscription overrides"
-		description="Give one enterprise customer 50 seats on a 5-seat plan without creating a custom product or price."
-	/>
-	<FeatureTile
-		icon="layers"
-		title="Per-seat assignments"
-		description="Track individual user IDs occupying paid seats on a subscription item with assign and revoke calls."
-	/>
-	<FeatureTile
-		icon="gauge"
-		title="Usage hard caps"
-		description="Combine entitlements with metered Usage Alerts & Caps to block API requests past a monthly quota."
-		href="/docs/usage-limits"
-	/>
-</FeatureGrid>
-
-## Create a limit and enforce it
-
-### 1. Create a `LIMIT` benefit and attach it to a product
+Create a `LIMIT` benefit and attach it to a product:
 
 ```ts title="scripts/entitlements.ts"
 import { billing } from "../src/billing";
@@ -69,12 +36,10 @@ await billing.products.benefits.attach({
 });
 ```
 
-- **`key`**: Lowercase letters and digits joined by single hyphens or underscores (up to 255 characters).
-- **`limit`**: Whole number from `0` to `2,147,483,647`. Invalid values return `400` **`VALIDATION_ERROR`**.
+- `key` accepts lowercase letters and digits joined by single hyphens or underscores (up to 255 characters).
+- `limit` accepts a whole number from `0` to `2,147,483,647`. Invalid values return `400` `VALIDATION_ERROR`.
 
-### 2. Check the limit on your server
-
-Fetch customer state with `billing.customers.state()` and pass it to `limit()` from `@senly/core`:
+Check the enforced limit on the server by passing customer state to `limit()` from `@senly/core`:
 
 ```ts title="src/routes/invite.ts"
 import { limit } from "@senly/core";
@@ -86,17 +51,16 @@ export async function inviteMember(customerId: string, currentSeats: number) {
 	const seats = limit(state, "seats");
 
 	if (currentSeats >= seats.limit) {
-		throw new Error("Upgrade your plan to add more team members.");
+		throw new Error("Plan seat limit reached.");
 	}
 }
 ```
 
-- `limit(state, key)` returns `{ limit, source }`, or `{ limit: 0, source: null }` when no grant exists for that key.
+- `limit(state, key)` returns `{ limit, used, remaining, source }`, or `{ limit: 0, used: 0, remaining: 0, source: null }` when no grant exists for that key.
 - `source` identifies where the winning value came from: `{ kind: "benefit", benefit_id }` or `{ kind: "override", subscription_id, override_id }`.
+- For metered hard caps past a monthly quota, see [Usage Alerts & Caps](/docs/usage-limits).
 
-### 3. Send safe state to your frontend
-
-Use `toBrowserState(state)` from `@senly/core` before returning entitlements to your React, Vue, or Svelte client. It strips internal IDs and keeps each limit as `{ key, limit, overridden }`:
+Pass `state` through `toBrowserState(state)` from `@senly/core` before sending entitlements to a React, Vue, or Svelte client. It strips internal IDs and keeps each limit as `{ key, limit, used, remaining, overridden }`:
 
 ```ts title="src/routes/me.ts"
 import { toBrowserState } from "@senly/core";
@@ -109,18 +73,18 @@ export async function getAccountEntitlements(customerId: string) {
 }
 ```
 
-## Assign and revoke individual team seats
+## Team seats
 
-For seat-based subscriptions where you track which specific users occupy paid seats, use `billing.subscriptionItems.seats`:
+For seat-based subscriptions that track which users occupy paid seats, call `billing.subscriptionItems.seats`:
 
 <include meta='twoslash title="src/seats.ts"'>../../snippets/seats.ts</include>
 
-- `billing.subscriptionItems.seats.assign()` binds an `external_seat_id` (your app's user ID) to a subscription item using an `idempotencyKey`.
-- `billing.subscriptionItems.seats.revoke()` frees a seat before lowering the item's `quantity`.
+- `billing.subscriptionItems.seats.assign()` binds an `external_seat_id` (the application's user ID) to a subscription item using an `idempotencyKey`. The subscription must be `ACTIVE` or `TRIALING` (`400` `SEAT_SUBSCRIPTION_NOT_ACTIVE`), and assigned seats never exceed the item's `quantity` (`409` `SEAT_LIMIT_REACHED`).
+- `billing.subscriptionItems.seats.revoke()` moves a seat from `ASSIGNED` to `REVOKED` so capacity is freed before lowering the item's `quantity`.
 
-## Seat holder benefits
+### Seat holder benefits
 
-A seat assigned with `customer_id` grants that customer each active benefit of the item's product.
+A seat assigned with `customer_id` grants that customer each active benefit of the item's product:
 
 ```ts title="src/seat-holder.ts"
 import { billing } from "./billing";
@@ -138,31 +102,26 @@ export async function addMemberWithAccess(
 }
 ```
 
-- Each seat grant names its seat in `subscription_seat_id`. `CREDITS` benefits stay with the subscription's customer.
-- Revoking the seat revokes the seat holder's grants. The grants also end while the subscription is not `ACTIVE`, `TRIALING` or `PAST_DUE`, and return when it is.
-- A customer holds at most one seat per subscription item; a second assign returns `409 SEAT_CUSTOMER_ALREADY_ASSIGNED`. Assigned seats never exceed the item's `quantity`.
+- Each seat grant records its seat in `subscription_seat_id`. `CREDITS` benefits stay with the subscription's customer.
+- Revoking the seat revokes the seat holder's grants. Seat grants also end when the subscription is not `ACTIVE`, `TRIALING`, or `PAST_DUE`, and return when it becomes entitled again.
+- A customer holds at most one seat per subscription item. A second assign returns `409` `SEAT_CUSTOMER_ALREADY_ASSIGNED`.
 
-## Override a limit for one subscription
+## Per-subscription overrides
 
-An override sets the limit for one key on one subscription, replacing all `LIMIT` benefits that subscription grants for that key (even when the override is lower). Deleting the override restores the product's default limits.
+An override sets the limit for one `key` on one subscription, replacing all `LIMIT` benefits that subscription grants for that key even when the override is lower. Deleting the override restores the product's default limits.
 
 | Route                                                  | Body             | Returns                                          |
 | ------------------------------------------------------ | ---------------- | ------------------------------------------------ |
 | `POST /subscriptions/:id/entitlement_overrides`        | `{ key, limit }` | The override (`201` on create, `200` on replace) |
-| `GET /subscriptions/:id/entitlement_overrides`         |                  | List of the subscription's overrides, by key     |
+| `GET /subscriptions/:id/entitlement_overrides`         |                  | The subscription's overrides, ordered by key     |
 | `DELETE /subscriptions/:id/entitlement_overrides/:key` |                  | `{ id, object, deleted: true }`                  |
 
-- Overrides apply to `ACTIVE`, `TRIALING`, **`PAST_DUE`**, and `PAUSED` subscriptions.
-- When a customer has multiple live subscriptions or grants for the same key, each subscription's override replaces its own grants, and the **highest remaining value across all live grants and overrides wins**.
+- Overrides apply to `ACTIVE`, `TRIALING`, and `PAST_DUE` subscriptions.
+- When a customer has multiple live subscriptions or grants for the same key, each subscription's override replaces its own grants, and the highest remaining value across all live grants and overrides wins.
 - Creating, updating, or deleting an override increments the customer's state `version` and emits `customer.state_changed`.
+- Studio displays `LIMIT` benefits in the Benefits screen and enforced limits (with an Override badge or Entitlement override row) on the customer's Current benefits card.
 
-## Inspect entitlements in Studio
-
-- Create and edit `LIMIT` benefits in the **Benefits** screen.
-- View each customer's enforced limits on their **Current benefits** card (with an **Override** badge when overridden).
-- Keys set solely through an override appear as an **Entitlement override** row linked to the subscription.
-
-## Reference: fields, events, and error codes
+## Reference
 
 ### Override object fields
 
@@ -178,31 +137,16 @@ An override sets the limit for one key on one subscription, replacing all `LIMIT
 
 ### Override webhook events
 
-| Event                          | Sent when                                                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------ |
-| `entitlement_override.created` | A key gets its first override.                                                       |
-| `entitlement_override.updated` | An override's limit is replaced; `previous_attributes.limit` contains the old value. |
-| `entitlement_override.deleted` | An override is deleted.                                                              |
+| Event                          | Sent when                                                                           |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `entitlement_override.created` | A key gets its first override.                                                      |
+| `entitlement_override.updated` | An override's limit is replaced. `previous_attributes.limit` holds the prior value. |
+| `entitlement_override.deleted` | An override is deleted.                                                             |
 
 ### Error codes
 
-| Code                                             | Status | Returned when                                                              |
-| ------------------------------------------------ | ------ | -------------------------------------------------------------------------- |
-| **`ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE`** | 409    | The subscription is not `ACTIVE`, `TRIALING`, **`PAST_DUE`**, or `PAUSED`. |
-| **`ENTITLEMENT_OVERRIDE_NOT_FOUND`**             | 404    | The subscription has no override for the key.                              |
-| **`SUBSCRIPTION_NOT_FOUND`**                     | 404    | No subscription has that ID.                                               |
-
-## Next steps
-
-<Cards>
-	<Card
-		title="Benefits & Fulfillment"
-		description="Grant feature flags, license keys, files, Discord, GitHub, and Slack access."
-		href="/docs/benefits"
-	/>
-	<Card
-		title="Usage Alerts & Caps"
-		description="Add hard usage limits and threshold webhooks to metered plans."
-		href="/docs/usage-limits"
-	/>
-</Cards>
+| Code                                         | Status | Returned when                                                |
+| -------------------------------------------- | ------ | ------------------------------------------------------------ |
+| `ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE` | `409`  | The subscription is not `ACTIVE`, `TRIALING`, or `PAST_DUE`. |
+| `ENTITLEMENT_OVERRIDE_NOT_FOUND`             | `404`  | The subscription has no override for the key.                |
+| `SUBSCRIPTION_NOT_FOUND`                     | `404`  | No subscription has that ID.                                 |

@@ -5,16 +5,16 @@ description: Deliver and revoke external access on onBenefitGranted and onBenefi
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-A benefit plugin connects Senly's grant lifecycle to an external system such as a repository host, community server, or SaaS workspace. Senly emits `onBenefitGranted` and `onBenefitRevoked` after grant state changes commit, and runs `validateBenefit` before saving a benefit create or properties update.
+A benefit plugin connects Senly's grant lifecycle to an external system such as a repository host, community server, or SaaS workspace. Senly emits `onBenefitGranted` and `onBenefitRevoked` after grant state changes commit, and calls `validateBenefit` before saving a benefit create or properties update.
 
 The built-in [GitHub](/docs/plugins/built-in/github), [Discord](/docs/plugins/built-in/discord), and [Slack](/docs/plugins/built-in/slack) plugins follow this pattern.
 
 ## Hook lifecycle and delivery guarantees
 
-| Hook               | When Senly calls it                                                                                                                                      | Payload                                                                   |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `onBenefitGranted` | Immediately after a benefit grant commits as **`GRANTED`**, and when the fulfillment sweep re-drives stale `PENDING` or retriable `FAILED` fulfillments. | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
-| `onBenefitRevoked` | Immediately after a benefit grant commits as **`REVOKED`**.                                                                                              | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
+| Hook               | When Senly calls it                                                                                                                                             | Payload                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `onBenefitGranted` | Immediately after a benefit grant commits as **`GRANTED`**, and when the fulfillment sweep dispatches stale `PENDING` or retriable `FAILED` fulfillments again. | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
+| `onBenefitRevoked` | Immediately after a benefit grant commits as **`REVOKED`**.                                                                                                     | `{ benefitGrantId, benefitId, customerId, benefitType, subscriptionId? }` |
 
 - Both hooks use direct dispatch rather than `plugin_hook_deliveries`, time out after `pluginHookTimeoutMs` (default `30000` ms), and are not retried inline.
 - Every hook must guard on `event.benefitType` so unrelated benefit types return immediately.
@@ -22,7 +22,7 @@ The built-in [GitHub](/docs/plugins/built-in/github), [Discord](/docs/plugins/bu
 
 ## Deliver and revoke access in background jobs
 
-Just like the built-in `github`, `discord`, and `slack` plugins, keep `onBenefitGranted` and `onBenefitRevoked` fast by enqueuing `deliver` and `revoke` jobs, and reload the benefit, grant, and customer inside each job handler before calling the external API:
+Like the built-in `github`, `discord`, and `slack` plugins, keep `onBenefitGranted` and `onBenefitRevoked` fast by enqueuing `deliver` and `revoke` jobs, and reload the benefit, grant, and customer inside each job handler before calling the external API:
 
 ```ts title="src/plugins/workspace-access.ts"
 // @filename: workspace-client.ts
@@ -140,15 +140,15 @@ export const workspaceAccess = defineSenlyPlugin({
 });
 ```
 
-- **Check grant status inside `deliver`:** A delayed retry can run after a grant has already been revoked. Exiting when `grant?.status !== "GRANTED"` prevents provisioning revoked access.
+- **Check grant status inside `deliver`:** A delayed retry can execute after a grant has already been revoked. Exiting when `grant?.status !== "GRANTED"` prevents provisioning revoked access.
 - **Deduplicate with `jobId`:** Keying delivery jobs on `benefitGrantId` prevents duplicate jobs if `onBenefitGranted` fires again during a sweep or reconnect flow.
-- **Handle `CUSTOM` properties and metadata:** Core enforces strict schemas on each benefit type's `properties` (for `CUSTOM`, only optional `note`). Store custom routing keys such as `workspace_id` in `benefit.metadata` or in a plugin-owned table.
+- **Keep `CUSTOM` routing keys out of `properties`:** Core enforces strict schemas on each benefit type's `properties` (for `CUSTOM`, only optional `note`). Store custom routing keys such as `workspace_id` in `benefit.metadata` or in a plugin-owned table.
 
 <Callout title="Fulfillment sweep">
-	For built-in providers (`GITHUB_REPOSITORY`, `DISCORD`, `SLACK_CONNECT`),
-	Senly runs a background sweep that re-drives `onBenefitGranted` when a
-	`PENDING` or retriable `FAILED` fulfillment row stays stale for 15 minutes, up
-	to 10 attempts or 30 days pending. Plugins reacting to `CUSTOM` grants rely on
+	For built-in providers (`GITHUB_REPOSITORY`, `DISCORD`, `SLACK_CONNECT`), a
+	background sweep dispatches `onBenefitGranted` again when a `PENDING` or
+	retriable `FAILED` fulfillment row stays stale for 15 minutes, up to 10
+	attempts or 30 days pending. Plugins reacting to `CUSTOM` grants rely on
 	BullMQ retries and `onFailed`.
 </Callout>
 

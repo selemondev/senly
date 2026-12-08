@@ -9,7 +9,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Go live & security"
 	headline="Verify every security and reliability boundary before taking live traffic"
-	summary="Run through this checklist once per production environment. Each check addresses a real billing failure mode, from spoofed proxy headers and leaked checkout tokens to misconfigured webhook secrets."
+	summary="Complete this checklist once per production environment. Each check addresses a real billing failure mode, from spoofed proxy headers and leaked checkout tokens to misconfigured webhook secrets."
 	pills={[
 		"Secret manager",
 		"HTTPS & CSP nonces",
@@ -27,9 +27,9 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## 2. Database and migrations
 
-- **Run migrations in CI/CD before deploying:** Run `npx @senly/cli migrate --dry-run` on pull requests and `npx @senly/cli migrate` during deployment so schema changes apply before new app containers receive traffic.
+- **Apply migrations in CI/CD before deploying:** Run `npx @senly/cli migrate --dry-run` on pull requests and `npx @senly/cli migrate` during deployment so schema changes apply before new application containers receive traffic.
 - **Verify the database mode lock:** Production databases lock to **`live`** mode so sandbox credentials can never write into live tables. See [Environments](/docs/environments).
-- **Enable Redis persistence and TLS:** Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
+- **Turn on Redis persistence and TLS:** Renewals, payment retries, metered usage totals, and webhook deliveries resume after a Redis restart only when Redis persists its data.
 
 ## 3. Network, reverse proxy, and checkout hardening
 

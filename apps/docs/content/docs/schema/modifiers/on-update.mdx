@@ -33,6 +33,6 @@ MySQL supports `ON UPDATE CURRENT_TIMESTAMP`, while PostgreSQL requires a separa
 - **Adapter responsibility:** Your query adapter or data-access layer inspects `column.onUpdate?.kind === "runtime_now"` and sets the field to the current timestamp whenever a row is updated.
 
 <Callout type="info">
-	If you run raw `UPDATE` statements outside an adapter that checks `onUpdate`,
-	set `updated_at` explicitly in your query.
+	If you execute raw `UPDATE` statements outside an adapter that checks
+	`onUpdate`, set `updated_at` explicitly in your query.
 </Callout>

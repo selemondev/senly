@@ -1,13 +1,13 @@
 ---
 title: "Installation"
-description: Run the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, and enable shell completions.
+description: Invoke the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, and configure shell completions.
 ---
 
-The Senly CLI runs on Node.js 24 or later and on Bun. Invoke it on demand with your package manager runner, add it to a repository as a dev dependency, or install it globally.
+The Senly CLI supports Node.js 24 or later and Bun. Invoke it on demand with your package manager runner, add it to a repository as a dev dependency, or install it globally.
 
-## Run without installing
+## Use without installing
 
-Running the CLI through your package manager runner uses the latest release without changing `package.json`:
+Invoking the CLI through your package manager runner uses the latest release without changing `package.json`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli --version
@@ -47,7 +47,7 @@ yarn add -D @senly/cli
 bun add -D @senly/cli
 ```
 
-Run local commands with `npx senly <command>` or `bunx senly <command>`, or add scripts to `package.json`:
+Invoke local commands with `npx senly <command>` or `bunx senly <command>`, or add scripts to `package.json`:
 
 ```json title="package.json"
 {
@@ -60,7 +60,7 @@ Run local commands with `npx senly <command>` or `bunx senly <command>`, or add 
 
 ## Install globally
 
-Install `@senly/cli` globally if you run `senly` across multiple repositories:
+Install `@senly/cli` globally if you use `senly` across multiple repositories:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -g @senly/cli
@@ -86,7 +86,7 @@ senly --version
 
 ## Runtime selection
 
-Commands that load your billing file run in the same JavaScript runtime as your app (`node` or `bun`). The CLI resolves the target runtime in this order:
+Commands that load your billing file execute in the same JavaScript runtime as your application (`node` or `bun`). The CLI resolves the target runtime in this order:
 
 | Priority | Source                          | Behavior                                              |
 | -------- | ------------------------------- | ----------------------------------------------------- |

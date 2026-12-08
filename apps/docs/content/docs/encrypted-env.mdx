@@ -31,7 +31,7 @@ yarn add @dotenvx/dotenvx
 bun add @dotenvx/dotenvx
 ```
 
-## Run through dotenvx
+## Decrypt with dotenvx
 
 `dotenvx run` decrypts environment values in memory before the CLI starts:
 
@@ -60,7 +60,7 @@ Store private keys in `.env.keys` (outside Git) or in your deployment platform. 
 | Code                            | Status | Meaning                                                                             |
 | ------------------------------- | ------ | ----------------------------------------------------------------------------------- |
 | **`no_key_source`**             | fail   | Encrypted values exist with no key source or no `@dotenvx/dotenvx` installed.       |
-| **`decryption_failed`**         | fail   | Values remain encrypted after `@dotenvx/dotenvx` runs.                              |
+| **`decryption_failed`**         | fail   | Values remain encrypted after `@dotenvx/dotenvx` finishes.                          |
 | **`private_key_in_env_file`**   | fail   | An env file contains a `DOTENV_PRIVATE_KEY*` line.                                  |
 | **`ciphertext_in_process_env`** | fail   | The process environment contains `encrypted:`, `op://`, or `bw://` values.          |
 | **`public_key_missing`**        | warn   | An env file contains encrypted values without a **`DOTENV_PUBLIC_KEY`** line.       |

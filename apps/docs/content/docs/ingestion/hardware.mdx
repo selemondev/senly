@@ -45,7 +45,7 @@ Configure a matching meter in Senly with `event_name: "water.liters"`, `aggregat
 
 ## Counter
 
-`CounterStrategy` tracks a cumulative register and bills only the **growth** since the previous reading. It scales units, carries fractional remainders, handles counter rollovers and device reboots, and splits values above the integer limit.
+`CounterStrategy` tracks a cumulative register and bills only the **growth** since the previous reading. It scales units, carries fractional remainders, resolves counter rollovers and device reboots, and splits values above the integer limit.
 
 ```ts title="src/solar-counter.ts"
 import { CounterStrategy } from "@senly/ingestion";
@@ -138,7 +138,7 @@ const closedSessions = new DeltaStrategy({
 
 ### Idempotency and remainders
 
-- **With `id`:** The idempotency key is derived from `${device}:${id}` (SHA-256 hashed if longer than 255 characters), so redelivering the same session record bills once. Each reading floors to its own whole units so redelivery stays deterministic.
+- **With `id`:** The idempotency key is derived from `${device}:${id}` (**SHA-256** hashed if longer than 255 characters), so redelivering the same session record bills once. Each reading floors to its own whole units so redelivery stays deterministic.
 - **Without `id`:** Each call receives a fresh UUID idempotency key, and fractional remainders below one whole unit carry forward to the next reading in process memory.
 
 <Callout type="warn" title="One writer per device for counters and gauges">

@@ -110,7 +110,7 @@ const guards = generateTriggers({ dialect: "postgres", schema });
 ```
 
 <Callout type="info">
-	Always run every statement from `generateSQL` before applying trigger
+	Always execute every statement from `generateSQL` before applying trigger
 	statements from `generateTriggers`. Neither function opens a database
 	connection.
 </Callout>
@@ -163,8 +163,8 @@ Destructive changes (such as dropping a column or narrowing a column type) produ
 
 ## Request, webhook, and OpenAPI schemas
 
-- **`@senly/core/schemas`:** Exports Zod schemas and TypeScript types for every API request, response, and webhook payload (`customerCreateSchema`, `SenlyWebhookEvent<"invoice.paid">`). Runs in both server and browser bundles.
-- **`@senly/core/openapi`:** Exports `buildOpenApiDocument` to generate the OpenAPI spec for your running Senly instance, including plugin routes.
+- **`@senly/core/schemas`:** Exports Zod schemas and TypeScript types for every API request, response, and webhook payload (`customerCreateSchema`, `SenlyWebhookEvent<"invoice.paid">`). Works in both server and browser bundles.
+- **`@senly/core/openapi`:** Exports `buildOpenApiDocument` to generate the **OpenAPI** spec for your configured Senly instance, including plugin routes.
 
 ## Explore the Schema docs
 

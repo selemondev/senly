@@ -141,7 +141,7 @@ async function build(): Promise<CliMediaNodes> {
 		terminal(
 			[captures.agents, captures.ai],
 			colors,
-			"Rule files for coding agents, then a coding agent run",
+			"Rule files for coding agents, then a coding agent session",
 		),
 	]);
 	return {

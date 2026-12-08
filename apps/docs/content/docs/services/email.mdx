@@ -110,7 +110,7 @@ export const billing = createSenly({
 });
 ```
 
-Writers must return non-empty `subject`, `html`, and `text` strings; returning an empty string fails delivery permanently without retries. Senly prepends the brand header after the writer runs, and you must escape any customer-supplied values inserted into `html`.
+Writers must return non-empty `subject`, `html`, and `text` strings; returning an empty string fails delivery permanently without retries. Senly prepends the brand header after the writer returns, and you must escape any customer-supplied values inserted into `html`.
 
 ## Custom adapter
 

@@ -9,7 +9,7 @@ import { ArrowLink } from "@/components/studio/window";
 export const CLI_PACKAGE = "@senly/cli";
 export const CLI_DOCS_URL = "/docs/cli";
 export const CLI_LEDE =
-	"The CLI sets up billing in an application, migrates its database, checks the setup and runs test payments.";
+	"The CLI sets up billing in an application, migrates its database, checks the setup and triggers test payments.";
 
 export async function CliHero({ media }: { media: ReactNode }) {
 	const commands = await highlightRunCommands(CLI_PACKAGE, "init");
