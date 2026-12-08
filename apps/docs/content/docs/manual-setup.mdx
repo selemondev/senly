@@ -34,13 +34,14 @@ bun add -d @senly/schema @senly/studio
 
 No `@senly/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
 
-Senly publishes these 20 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli#doctor) command warns about installed packages that look like Senly but are not on this list.
+Senly publishes these 21 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli#doctor) command warns about installed packages that look like Senly but are not on this list.
 
 | Package               | Contents                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------- |
 | **`@senly/core`**         | Billing server, API routes, schema tools, and webhooks                                |
 | **`@senly/cli`**          | Setup, migrations, checks, and debugging from the terminal                            |
 | **`@senly/mcp`**          | Zero-secret Model Context Protocol server for AI editors and operational agents       |
+| **`@senly/sandbox`**      | Local, stateful payment sandbox with test scenarios, control API, and real callbacks  |
 | **`@senly/studio`**       | Local Studio dashboard and its connector                                              |
 | **`@senly/ingestion`**    | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams |
 | **`@senly/react`**        | React billing components                                    |
