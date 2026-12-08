@@ -250,7 +250,6 @@ function Highlighted({ children }: { children: string }) {
 
 function Row({
 	icon: Icon,
-	tone,
 	parent,
 	title,
 	group,
@@ -258,7 +257,6 @@ function Row({
 	variant = "page",
 }: {
 	icon: LucideIcon;
-	tone?: ScopeId;
 	parent?: ReactNode;
 	title: ReactNode;
 	group?: string;
@@ -273,7 +271,7 @@ function Row({
 					{action}
 				</span>
 			) : null}
-			<span data-result-row="" data-variant={variant} data-tone={tone}>
+			<span data-result-row="" data-variant={variant}>
 				<Icon aria-hidden="true" data-result-icon="" />
 				<span data-result-text="">
 					{parent ? <span data-result-parent="">{parent}</span> : null}
@@ -309,7 +307,6 @@ function ResultItem({
 			<SearchDialogListItem item={item} onClick={onClick} data-result="">
 				<Row
 					icon={scope.icon}
-					tone={scope.id}
 					parent={item.breadcrumbs?.at(-1)}
 					title={<Highlighted>{text}</Highlighted>}
 				/>
@@ -320,7 +317,6 @@ function ResultItem({
 		<SearchDialogListItem item={item} onClick={onClick} data-result="">
 			<Row
 				icon={item.type === "heading" ? Hash : TextQuote}
-				tone={scope.id}
 				variant={item.type === "heading" ? "child" : "text"}
 				title={
 					<Highlighted>
@@ -420,7 +416,6 @@ export function SenlySearchDialog(props: SharedProps) {
 			node: (
 				<Row
 					icon={scopeFor(entry.url).icon}
-					tone={scopeFor(entry.url).id}
 					parent={entry.parent}
 					title={entry.title}
 					group={index === 0 ? "Popular" : undefined}
@@ -478,7 +473,6 @@ export function SenlySearchDialog(props: SharedProps) {
 							<button
 								key={id}
 								type="button"
-								data-tone={id}
 								title={hint}
 								aria-pressed={scope === id}
 								disabled={ready && id !== "all" && count === 0}
