@@ -12,6 +12,7 @@ import { BookTextIcon } from "../icons/book-text";
 import { BotIcon } from "../icons/bot";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
+import { ChartColumnIcon } from "../icons/chart-column";
 import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
@@ -53,12 +54,29 @@ export type NavItem = {
 	alsoOwns?: readonly string[];
 };
 
-export type NavGroup = { id: string; label?: string; items: NavItem[] };
+export type NavGroup = {
+	id: string;
+	label?: string;
+	pinned?: boolean;
+	items: NavItem[];
+};
 
 export const NAV_GROUPS: NavGroup[] = [
 	{
-		id: "api",
-		label: "API",
+		id: "home",
+		items: [
+			{
+				id: "overview",
+				label: "Overview",
+				icon: ChartColumnIcon,
+				to: "/",
+				goKey: "H",
+			},
+		],
+	},
+	{
+		id: "billing",
+		label: "Billing",
 		items: [
 			{
 				id: "customers",
@@ -68,26 +86,40 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "C",
 			},
 			{
-				id: "products",
-				label: "Products",
-				icon: BoxIcon,
-				to: "/products",
-				goKey: "P",
+				id: "subscriptions",
+				label: "Subscriptions",
+				icon: RefreshCWIcon,
+				to: "/subscriptions",
+				goKey: "S",
 			},
 			{
-				id: "prices",
-				label: "Prices",
-				icon: DollarSignIcon,
-				to: "/prices",
-				goKey: "R",
+				id: "invoices",
+				label: "Invoices",
+				icon: FileTextIcon,
+				to: "/invoices",
+				goKey: "I",
 			},
 			{
-				id: "discounts",
-				label: "Discounts",
-				icon: BadgePercentIcon,
-				to: "/discounts",
-				goKey: "D",
+				id: "credit-notes",
+				label: "Credit notes",
+				icon: FileMinusIcon,
+				to: "/credit-notes",
+				goKey: "X",
 			},
+			{
+				id: "usage",
+				label: "Usage",
+				icon: GaugeIcon,
+				to: "/meters",
+				goKey: "U",
+				alsoOwns: ["/usage-events"],
+			},
+		],
+	},
+	{
+		id: "payments",
+		label: "Payments",
+		items: [
 			{
 				id: "payment-intents",
 				label: "Payment intents",
@@ -118,27 +150,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "M",
 			},
 			{
-				id: "subscriptions",
-				label: "Subscriptions",
-				icon: RefreshCWIcon,
-				to: "/subscriptions",
-				goKey: "S",
-			},
-			{
-				id: "invoices",
-				label: "Invoices",
-				icon: FileTextIcon,
-				to: "/invoices",
-				goKey: "I",
-			},
-			{
-				id: "credit-notes",
-				label: "Credit notes",
-				icon: FileMinusIcon,
-				to: "/credit-notes",
-				goKey: "X",
-			},
-			{
 				id: "payouts",
 				label: "Payouts",
 				icon: BanknoteArrowUpIcon,
@@ -152,6 +163,33 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/x402-payments",
 				goKey: "4",
 			},
+		],
+	},
+	{
+		id: "catalog",
+		label: "Catalog",
+		items: [
+			{
+				id: "products",
+				label: "Products",
+				icon: BoxIcon,
+				to: "/products",
+				goKey: "P",
+			},
+			{
+				id: "prices",
+				label: "Prices",
+				icon: DollarSignIcon,
+				to: "/prices",
+				goKey: "R",
+			},
+			{
+				id: "discounts",
+				label: "Discounts",
+				icon: BadgePercentIcon,
+				to: "/discounts",
+				goKey: "D",
+			},
 			{
 				id: "checkout",
 				label: "Checkout",
@@ -161,14 +199,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				alsoOwns: ["/payment-links", "/promotion-codes"],
 			},
 			{
-				id: "usage",
-				label: "Usage",
-				icon: GaugeIcon,
-				to: "/meters",
-				goKey: "U",
-				alsoOwns: ["/usage-events"],
-			},
-			{
 				id: "benefits",
 				label: "Benefits",
 				icon: TicketIcon,
@@ -176,6 +206,12 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "N",
 				alsoOwns: ["/benefit-grants"],
 			},
+		],
+	},
+	{
+		id: "developers",
+		label: "Developers",
+		items: [
 			{
 				id: "events",
 				label: "Events",
@@ -191,13 +227,8 @@ export const NAV_GROUPS: NavGroup[] = [
 				goKey: "W",
 				alsoOwns: ["/webhook-deliveries"],
 			},
-		],
-	},
-	{
-		id: "system",
-		label: "System",
-		items: [
 			{ id: "logs", label: "Logs", icon: HistoryIcon, to: "/logs", goKey: "L" },
+			{ id: "jobs", label: "Jobs", icon: TimerIcon, to: "/jobs", goKey: "J" },
 			{
 				id: "test-clocks",
 				label: "Test clocks",
@@ -205,7 +236,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				to: "/test-clocks",
 				goKey: "K",
 			},
-			{ id: "jobs", label: "Jobs", icon: TimerIcon, to: "/jobs", goKey: "J" },
 		],
 	},
 	{
@@ -230,6 +260,7 @@ export const NAV_GROUPS: NavGroup[] = [
 	},
 	{
 		id: "reference",
+		pinned: true,
 		items: [
 			{
 				id: "api-reference",

@@ -161,8 +161,9 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.domain-rows__table[data-fit="3"] [data-priority="3"],
+.domain-rows__table[data-fit="4"] [data-priority="4"],
+.domain-rows__table[data-fit="3"] :is([data-priority="3"], [data-priority="4"]),
 .domain-rows__table[data-fit="2"]
-	:is([data-priority="2"], [data-priority="3"]) {
+	:is([data-priority="2"], [data-priority="3"], [data-priority="4"]) {
 	display: none;
 }

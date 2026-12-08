@@ -89,7 +89,6 @@ export const expiresText = (
 const sessionColumns = (
 	now: Date,
 ): ReadonlyArray<DomainColumn<CheckoutSessionSummary>> => [
-	idColumn((session) => session.id),
 	{
 		id: "amount",
 		header: "Amount",
@@ -271,6 +270,7 @@ const sessionColumns = (
 			/>
 		),
 	},
+	idColumn((session) => session.id),
 ];
 
 export const CheckoutSessionsListPage = (): ReactElement => {

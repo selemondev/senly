@@ -39,7 +39,11 @@ import type {
 	CustomerListQueryInput,
 	CustomerSummary,
 } from "../src/lanes/domain/contract";
-import { customerListQuerySchema } from "../src/lanes/domain/contract";
+import {
+	customerListQuerySchema,
+	OVERVIEW_MONEY_WINDOW_MS,
+	OVERVIEW_STUCK_AFTER_MS,
+} from "../src/lanes/domain/contract";
 import { DOMAIN_ERROR_STATUS, toDomainError } from "../src/lanes/domain/errors";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { generatePairingToken } from "../src/server/security";
@@ -277,6 +281,25 @@ describe.skipIf(skip !== null)("studio domain lane (real PostgreSQL)", () => {
 			failedWebhooks24h: 2,
 		});
 		expect(overview.generatedAt).toBe(now.toISOString());
+	});
+
+	it("totals money per currency for the 30-day window and the stuck checks", async () => {
+		expect(await lane.money()).toEqual({
+			since: new Date(now.getTime() - OVERVIEW_MONEY_WINDOW_MS).toISOString(),
+			stuckBefore: new Date(
+				now.getTime() - OVERVIEW_STUCK_AFTER_MS,
+			).toISOString(),
+			received: [{ currency: "KES", amount: 12_500, count: 5 }],
+			refunded: [],
+			stuck: [
+				"unfinished_payment_intents",
+				"payment_intents_to_reconcile",
+				"unmatched_receipts",
+				"pending_payouts",
+				"failed_payouts",
+				"past_due_invoices",
+			].map((kind) => ({ kind, count: 0, capped: false, totals: [] })),
+		});
 	});
 
 	it("counts one list's unfiltered rows, excluding deleted rows", async () => {
@@ -1039,6 +1062,7 @@ describe("domain lane writes without an instance", () => {
 				.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
+			`GET ${DOMAIN_LANE_BASE}/money money.read`,
 			`GET ${DOMAIN_LANE_BASE}/counts counts.read`,
 			`GET ${DOMAIN_LANE_BASE}/facets facets.read`,
 			`GET ${DOMAIN_LANE_BASE}/provider_report provider_report.get`,

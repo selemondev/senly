@@ -173,7 +173,6 @@ const FULFILLMENT_FILTER_LABELS = { status: BENEFIT_DELIVERY_LABELS };
 const FULFILLMENT_COLUMNS: ReadonlyArray<RelatedColumn<FulfillmentRow>> =
 	withSortKeys<FulfillmentRow>(
 		[
-			{ ...idColumn((row: FulfillmentRow) => row.id), required: true },
 			{
 				id: "provider",
 				header: "Provider",
@@ -224,6 +223,7 @@ const FULFILLMENT_COLUMNS: ReadonlyArray<RelatedColumn<FulfillmentRow>> =
 				hiddenByDefault: true,
 				cell: (row) => <TimeCell iso={row.createdAt} />,
 			},
+			idColumn((row: FulfillmentRow) => row.id),
 		],
 		{ status: "status", attempts: "attempts", created: "created" },
 	);

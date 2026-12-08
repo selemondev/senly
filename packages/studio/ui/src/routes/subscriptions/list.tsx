@@ -105,7 +105,6 @@ const planAmountHint = (
 };
 
 const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
-	idColumn((row) => row.id),
 	{
 		id: "customer",
 		header: "Customer",
@@ -255,6 +254,7 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
 		sortable: true,
 		cell: (row) => <TimeCell iso={row.createdAt} testClock={row.testClock} />,
 	},
+	idColumn((row) => row.id),
 ];
 
 export const SubscriptionsListPage = (): ReactElement => {

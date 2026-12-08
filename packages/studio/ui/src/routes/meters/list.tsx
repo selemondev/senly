@@ -61,7 +61,6 @@ export const meterAggregation = (
 			};
 
 const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterRow>> = [
-	idColumn((meter) => meter.id),
 	{
 		id: "name",
 		header: "Name",
@@ -185,6 +184,7 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterRow>> = [
 		sortable: true,
 		cell: (meter) => <TimeCell iso={meter.createdAt} />,
 	},
+	idColumn((meter) => meter.id),
 ];
 export const MetersListPage = (): ReactElement => {
 	const search = route.useSearch();

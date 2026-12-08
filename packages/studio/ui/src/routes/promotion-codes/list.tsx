@@ -55,7 +55,6 @@ const route = getRouteApi("/promotion-codes");
 const CODE_MAX_LENGTH = 50;
 
 const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
-	{ ...idColumn((discount) => discount.id), hiddenByDefault: true },
 	{
 		id: "code",
 		header: "Code",
@@ -139,6 +138,7 @@ const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
 		sortable: true,
 		cell: (discount) => <TimeCell iso={discount.createdAt} />,
 	},
+	{ ...idColumn((discount) => discount.id), hiddenByDefault: true },
 ];
 
 export const PromotionCodesListPage = (): ReactElement => {
