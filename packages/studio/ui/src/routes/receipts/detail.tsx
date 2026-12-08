@@ -10,7 +10,6 @@ import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	AttentionBanner,
-	KeyFacts,
 	RawDataCard,
 	RecordLink,
 } from "../../components/detail-layout";
@@ -28,9 +27,8 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { StatusBadge } from "../../components/status-badge";
-import { StreamTimeCell, TimeCell } from "../../components/time-cell";
+import { StreamTimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatAssetAmount,
 	formatMoney,
@@ -47,7 +45,6 @@ import {
 	blockTimeDeltaText,
 	PAYER_CLAIM_TEXT,
 } from "../payment-intents/lifecycle";
-import { receiptAssetAmount } from "./format";
 import { ReceiptMatchBadge } from "./list";
 import {
 	ReceiptReassignCard,
@@ -65,33 +62,7 @@ const SECTION = "Receipts";
 const TABLE = "payment_receipts";
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 8 }],
-	main: [
-		{ kind: "fields", title: "Match", count: 2 },
-		{ kind: "fields", title: "Payer", count: 3 },
-		{ kind: "fields", title: "Matched to", count: 3 },
-		{ kind: "json", title: "Raw data" },
-	],
-};
-
-const formatProviderTime = (raw: string): string => {
-	const parts = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(raw);
-	if (parts === null) return raw;
-	const [, year, month, day, hour, minute, second] = parts;
-	return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
-};
-
-const formatBalance = (raw: string, currency: string): string => {
-	const amount = Number(raw.replaceAll(",", "").trim());
-	if (raw.trim() === "" || !Number.isFinite(amount)) return raw;
-	try {
-		return new Intl.NumberFormat("en-US", {
-			style: "currency",
-			currency: currency.toUpperCase(),
-		}).format(amount);
-	} catch {
-		return raw;
-	}
+	main: [{ kind: "json", title: "Raw data" }],
 };
 
 interface ReceiptChainFacts {
@@ -322,14 +293,12 @@ export const ReceiptDetailPage = (): ReactElement => {
 		receipt,
 		hintingAttempts,
 		suggestedMatches,
-		resolution,
 		canReassignCredit,
 		unresolvedOver7Days,
 		raw,
 	} = detail.data;
 	const amount = formatMoney(receipt.amount, receipt.currency);
-	const { customerId, invoiceId, paymentIntentId, transactionId, callbackId } =
-		receipt;
+
 	const reviewable =
 		receipt.status === "UNMATCHED" ||
 		receipt.status === "NEEDS_REVIEW" ||
@@ -341,8 +310,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 		receipt.match !== "matched" &&
 		receipt.match !== "credited" &&
 		receipt.match !== "ignored";
-	const fullSender =
-		receipt.payerIdentifier ?? receipt.payer?.display ?? receipt.payerPhone;
+
 	const chainFacts: ReceiptChainFacts = {
 		sender: receipt.payerIdentifier,
 		blockTime: receipt.occurredAt,
@@ -428,198 +396,8 @@ export const ReceiptDetailPage = (): ReactElement => {
 					) : null}
 				</>
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: DETAIL_LABELS.providerReceipt,
-								value: receipt.receiptNumber,
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Provider status",
-								value: sentenceCase(receipt.status),
-							},
-							{
-								label: "Network",
-								value: receipt.networkName ?? receipt.network,
-								hideWhenNull: true,
-							},
-							{
-								label: "Asset amount",
-								value: receiptAssetAmount(receipt),
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Review reason",
-								value:
-									receipt.reviewReason === null
-										? null
-										: receiptReviewReasonLabel(receipt.reviewReason),
-								hideWhenNull: true,
-							},
-							{
-								label: "Screening result",
-								value:
-									receipt.screening === null
-										? null
-										: receipt.screening.reason === null
-											? sentenceCase(receipt.screening.status)
-											: `${sentenceCase(receipt.screening.status)} · ${receipt.screening.reason}`,
-								hideWhenNull: true,
-							},
-							{
-								label: "Account number",
-								value: receipt.accountReference,
-								title: receipt.accountReference,
-								mono: true,
-								truncate: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Payment line",
-								value:
-									receipt.paymentLine === null ? (
-										receipt.paybill || null
-									) : receipt.paymentLine.explorerUrl === null ? (
-										receipt.paymentLine.text
-									) : (
-										<a
-											className="domain-field__link"
-											href={receipt.paymentLine.explorerUrl}
-											target="_blank"
-											rel="noreferrer"
-										>
-											{receipt.paymentLine.text}
-										</a>
-									),
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Received at",
-								value: <TimeCell iso={receipt.receivedAt} />,
-							},
-							{
-								label: "Provider time",
-								value: formatProviderTime(receipt.providerTime),
-								title: receipt.providerTime,
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Balance after",
-								value:
-									receipt.balanceAfter === null
-										? null
-										: formatBalance(receipt.balanceAfter, receipt.currency),
-								title: receipt.balanceAfter ?? undefined,
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "External reference",
-								value: receipt.externalReference,
-								title: receipt.externalReference ?? undefined,
-								mono: true,
-								truncate: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Receiver reference",
-								value: receipt.receiverReference,
-								title: receipt.receiverReference ?? undefined,
-								mono: true,
-								truncate: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Callback",
-								hideWhenNull: true,
-								value: callbackId,
-								title: callbackId ?? undefined,
-								mono: true,
-								truncate: true,
-							},
-						]}
-					/>
-				</>
-			}
 			main={
 				<>
-					<Card className="domain-card">
-						<h2 className="domain-card__title">Match</h2>
-						<FieldGrid>
-							<Field
-								label="Result"
-								value={<ReceiptMatchBadge match={receipt.match} />}
-							/>
-							<Field
-								label="Reason"
-								value={
-									receipt.matchReason === null
-										? null
-										: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]
-								}
-							/>
-						</FieldGrid>
-					</Card>
-
-					<Card className="domain-card">
-						<h2 className="domain-card__title">Payer</h2>
-						<FieldGrid>
-							<Field label="Name" value={receipt.payerName} />
-							<Field
-								label="Sender"
-								mono
-								value={
-									fullSender === "" ? null : receipt.payerPhoneMasked &&
-									  (receipt.payer === null ||
-											receipt.payer.type === "phone") ? (
-										<>
-											<IdCell
-												value={fullSender}
-												subject="sender"
-												shorten={(sender) => sender}
-											/>
-											<span className="domain-note">Masked</span>
-										</>
-									) : (
-										<IdCell
-											value={fullSender}
-											subject="sender"
-											shorten={(sender) => sender}
-										/>
-									)
-								}
-							/>
-							<Field
-								label="Customer"
-								mono={receipt.customerName === null}
-								hideWhenNull
-								value={
-									customerId === null ? null : (
-										<Link
-											className="domain-field__link"
-											to="/customers/$id"
-											params={{ id: customerId }}
-											title={
-												receipt.customerName === null
-													? customerId
-													: `${receipt.customerName} · ${customerId}`
-											}
-										>
-											{receipt.customerName ?? shortId(customerId)}
-										</Link>
-									)
-								}
-							/>
-						</FieldGrid>
-					</Card>
-
 					{hintingAttempts.length > 0 ? (
 						<Card
 							className="domain-card"
@@ -692,24 +470,6 @@ export const ReceiptDetailPage = (): ReactElement => {
 						</Card>
 					) : null}
 
-					{resolution !== null ? (
-						<Card
-							className="domain-card"
-							data-testid="receipt-resolution-summary"
-						>
-							<h2 className="domain-card__title">Resolution</h2>
-							<FieldGrid>
-								<Field label="Action" value={sentenceCase(resolution.action)} />
-								<Field label="Actor" mono value={resolution.actor} />
-								<Field label="Note" value={resolution.note} />
-								<Field
-									label="Resolved at"
-									value={<TimeCell iso={resolution.resolvedAt} />}
-								/>
-							</FieldGrid>
-						</Card>
-					) : null}
-
 					{open ? (
 						<ReceiptResolveCard
 							key={receipt.id}
@@ -718,61 +478,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 							onSelectAttempt={setSelectedAttemptId}
 							readOnly={handshake.readOnly ? READ_ONLY_REASON : null}
 						/>
-					) : (
-						<Card className="domain-card">
-							<h2 className="domain-card__title">
-								{receipt.match === "credited" ? "Credited to" : "Matched to"}
-							</h2>
-							<FieldGrid>
-								<Field
-									label="Invoice"
-									hideWhenNull
-									value={
-										invoiceId === null ? null : (
-											<RecordLink
-												link={{
-													to: "/invoices/$id",
-													params: { id: invoiceId },
-												}}
-												id={invoiceId}
-												label={receipt.invoiceNumber}
-											/>
-										)
-									}
-								/>
-								<Field
-									label="Payment intent"
-									hideWhenNull
-									value={
-										paymentIntentId === null ? null : (
-											<RecordLink
-												link={{
-													to: "/payment-intents/$id",
-													params: { id: paymentIntentId },
-												}}
-												id={paymentIntentId}
-											/>
-										)
-									}
-								/>
-								<Field
-									label="Transaction"
-									hideWhenNull
-									value={
-										transactionId === null ? null : (
-											<RecordLink
-												link={{
-													to: "/transactions/$id",
-													params: { id: transactionId },
-												}}
-												id={transactionId}
-											/>
-										)
-									}
-								/>
-							</FieldGrid>
-						</Card>
-					)}
+					) : null}
 
 					{canReassignCredit ? (
 						<ReceiptReassignCard

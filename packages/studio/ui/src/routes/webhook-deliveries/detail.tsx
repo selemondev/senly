@@ -12,7 +12,7 @@ import { Card } from "@senly/ui/react/card";
 import { useCopy } from "@senly/ui/react/copy-button";
 import { toast } from "@senly/ui/react/toast";
 import type { UseMutationResult } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
@@ -21,11 +21,9 @@ import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
 import { DeliveryStatusBadge } from "../../components/delivery-columns";
 import { DetailActions } from "../../components/detail-actions";
 import type { DetailAction } from "../../components/detail-actions";
-import { timeValue } from "../../components/detail-fields";
 import {
 	ActivityCard,
 	AttentionBanner,
-	KeyFacts,
 	RawDataCard,
 } from "../../components/detail-layout";
 import {
@@ -53,7 +51,6 @@ import {
 	formatDate,
 	formatDateTime,
 	formatDuration,
-	shortId,
 	toneOf,
 } from "../../lib/domain-format";
 import {
@@ -71,12 +68,9 @@ import { canRetryDelivery, RETRY_WARNING } from "./retry";
 
 const route = getRouteApi("/webhook-deliveries/$id");
 
-const COUNT = new Intl.NumberFormat("en-US");
-
 const TABLE = "webhook_deliveries";
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 8 }],
 	main: [
 		{ kind: "table", title: "Request headers", rows: 4 },
 		{ kind: "table", title: "Activity", rows: 3 },
@@ -233,7 +227,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { delivery, event, endpoint } = detail.data;
+	const { delivery, event } = detail.data;
 	const title = delivery.eventType ?? "Webhook delivery";
 	const host = hostOf(delivery.url);
 	const removedNote =
@@ -367,72 +361,6 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 						{failure.reason}
 					</AttentionBanner>
 				)
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Event",
-								mono: true,
-								title: delivery.eventId,
-								value:
-									event === null ? (
-										(delivery.eventType ?? shortId(delivery.eventId))
-									) : (
-										<Link
-											to="/events/$id"
-											params={{ id: event.id }}
-											className="domain-field__link"
-										>
-											{delivery.eventType ?? shortId(delivery.eventId)}
-										</Link>
-									),
-							},
-							{
-								label: "Endpoint",
-								title: delivery.endpointId,
-								value:
-									endpoint === null ? (
-										host
-									) : (
-										<Link
-											to="/webhooks/$id"
-											params={{ id: endpoint.id }}
-											className="domain-field__link"
-										>
-											{host}
-										</Link>
-									),
-							},
-							{
-								label: "Triggered by",
-								value: DELIVERY_TRIGGER_LABELS[delivery.trigger],
-							},
-							{ label: "Attempts", value: COUNT.format(delivery.attempts) },
-							{
-								label: "Duration",
-								value: formatDuration(delivery.responseTimeMs),
-							},
-							{
-								label: "Next retry",
-								value: timeValue(delivery.nextRetryAt),
-								hideWhenNull: true,
-							},
-							{
-								label: "Delivered",
-								value: timeValue(delivery.deliveredAt),
-								hideWhenNull: true,
-							},
-							{ label: "URL", value: delivery.url, mono: true },
-							{
-								label: DETAIL_LABELS.error,
-								value: delivery.error,
-								hideWhenNull: true,
-							},
-						]}
-					/>
-				</>
 			}
 			main={
 				<>

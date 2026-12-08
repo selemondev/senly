@@ -103,9 +103,18 @@ const customersListRoute = createRoute({
 	),
 });
 
+const CUSTOMER_TABS = new Set(["overview", "payments", "benefits", "activity"]);
+export type CustomerDetailTab = "overview" | "payments" | "benefits" | "activity";
+
 const customerDetailRoute = createRoute({
 	getParentRoute: () => customersRoute,
 	path: "$id",
+	validateSearch: (search: Record<string, unknown>): { tab?: CustomerDetailTab } => {
+		const raw = typeof search.tab === "string" ? search.tab : undefined;
+		return raw !== undefined && CUSTOMER_TABS.has(raw)
+			? { tab: raw as CustomerDetailTab }
+			: {};
+	},
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CustomerDetailPage",

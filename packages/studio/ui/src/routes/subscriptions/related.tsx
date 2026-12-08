@@ -4,10 +4,7 @@ import type { ReactElement } from "react";
 
 import type {
 	DiscountSummary,
-	PendingSubscriptionChange,
-	SubscriptionFull,
 	SubscriptionMeterUsage,
-	SubscriptionPastDue,
 	SubscriptionUpcomingInvoice,
 } from "../../../../src/lanes/domain/contract";
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
@@ -25,125 +22,9 @@ import {
 	BenefitGrantStatusBadge,
 } from "../benefits/state";
 import { discountValueLabel, durationLabel } from "../discounts/write-form";
-import { attemptOf, nextAttempt } from "../invoices/format";
 import { ZonedTime } from "../invoices/related";
-import { cancelsAtPeriodEnd } from "./actions";
 
 const COUNT = new Intl.NumberFormat();
-
-type Step = { key: string; at: string | null; label: string; detail?: string };
-
-const nextSteps = ({
-	subscription,
-	pastDue,
-	pendingChange,
-	upcoming,
-}: {
-	subscription: SubscriptionFull;
-	pastDue: SubscriptionPastDue | null;
-	pendingChange: PendingSubscriptionChange | null;
-	upcoming: SubscriptionUpcomingInvoice | null;
-}): Step[] => {
-	const steps: Step[] = [];
-	if (subscription.status === "PAST_DUE" && pastDue !== null) {
-		const { collection } = pastDue;
-		if (collection.nextPromptAt !== null) {
-			steps.push({
-				key: "prompt",
-				at: collection.nextPromptAt,
-				label: "Next payment prompt",
-				detail: `Invoice ${pastDue.invoiceNumber} · attempt ${attemptOf(
-					nextAttempt(collection),
-					collection.maxAttempts,
-				)}`,
-			});
-		}
-		if (collection.endsUnpaidBy !== null) {
-			steps.push({
-				key: "unpaid",
-				at: collection.endsUnpaidBy,
-				label: "Collection stops",
-				detail: `Invoice ${pastDue.invoiceNumber}`,
-			});
-		}
-	}
-	if (subscription.status === "PAUSED") {
-		steps.push({ key: "resume", at: subscription.resumesAt, label: "Resumes" });
-	}
-	if (cancelsAtPeriodEnd(subscription)) {
-		steps.push({
-			key: "ends",
-			at: subscription.currentPeriodEnd,
-			label: "Ends",
-		});
-	} else if (upcoming !== null) {
-		steps.push({
-			key: "upcoming",
-			at: upcoming.at,
-			label: upcoming.reason === "trial_end" ? "Trial ends" : "Period renews",
-		});
-	}
-	if (pendingChange !== null) {
-		const target = pendingChange.phases
-			.at(-1)
-			?.items.map(
-				(item) => `${item.productName} × ${COUNT.format(item.quantity)}`,
-			)
-			.join(", ");
-		steps.push({
-			key: "change",
-			at: pendingChange.nextPhaseAt,
-			label: "Plan change",
-			...(target === undefined || target === "" ? {} : { detail: target }),
-		});
-	}
-	if (subscription.endedAt !== null) {
-		steps.push({ key: "ended", at: subscription.endedAt, label: "Ended" });
-	}
-	return steps.sort((a, b) =>
-		a.at === null ? 1 : b.at === null ? -1 : a.at.localeCompare(b.at),
-	);
-};
-
-export const SubscriptionNextCard = (props: {
-	subscription: SubscriptionFull;
-	pastDue: SubscriptionPastDue | null;
-	pendingChange: PendingSubscriptionChange | null;
-	upcoming: SubscriptionUpcomingInvoice | null;
-}): ReactElement => {
-	const steps = nextSteps(props);
-	const zone = props.subscription.billingTimeZone;
-	return (
-		<Card className="domain-card">
-			<h2 className="domain-card__title">Schedule</h2>
-			{steps.length === 0 ? (
-				<p className="domain-related__empty">Nothing scheduled.</p>
-			) : (
-				<FieldGrid>
-					{steps.map((step) => (
-						<Field
-							key={step.key}
-							label={step.label}
-							value={
-								step.at === null && step.detail === undefined ? null : (
-									<>
-										{step.at === null ? null : (
-											<ZonedTime iso={step.at} zone={zone} />
-										)}
-										{step.at === null || step.detail === undefined
-											? null
-											: " · "}
-										{step.detail}
-									</>
-								)
-							}
-						/>
-					))}
-				</FieldGrid>
-			)}
-		</Card>
-	);
-};
 
 type UpcomingLine = SubscriptionUpcomingInvoice["lines"][number] & {
 	id: string;

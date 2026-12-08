@@ -133,7 +133,7 @@
 	}
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	@container (width < 30rem) {
 		.domain-rows__table:has(.schedulers__run)
 			.senly-table__body

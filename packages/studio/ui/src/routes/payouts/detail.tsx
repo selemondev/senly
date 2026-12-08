@@ -1,6 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from "@senly/ui/react/alert";
-import { Card } from "@senly/ui/react/card";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -14,12 +13,9 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	ActivityCard,
 	AttentionBanner,
-	KeyFacts,
-	MetadataCard,
 	RawDataCard,
 } from "../../components/detail-layout";
 import {
@@ -35,7 +31,6 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { PaymentErrorFields } from "../../components/payment-error";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import {
@@ -46,8 +41,7 @@ import {
 import { callbackActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { shortId } from "../../lib/domain-format";
 import { usePayout } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -73,10 +67,6 @@ const SECTION = "Payouts";
 const TABLE = "payouts";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Callbacks", rows: 1 },
 		{ kind: "table", title: "Activity", rows: 2 },
@@ -140,11 +130,7 @@ export const PayoutDetailPage = (): ReactElement => {
 		disabledReason: readOnly ?? cancelReason,
 		onSelect: () => setCanceling(true),
 	};
-	const customerLabel = payout.customerName ?? shortId(payout.customerId);
-	const resultCallback = callbacks.find(
-		(callback) => callback.providerCode !== null,
-	);
-	const providerCode = resultCallback?.providerCode ?? payout.providerCode;
+
 	const failed = payout.status === "FAILED" && !outcomeUnknown;
 	const reason = failed
 		? (payout.failureMessage ?? "No reason was recorded.")
@@ -230,106 +216,8 @@ export const PayoutDetailPage = (): ReactElement => {
 					))}
 				</>
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Customer",
-								mono: payout.customerName === null,
-								value: (
-									<Link
-										className="domain-field__link"
-										to="/customers/$id"
-										params={{ id: payout.customerId }}
-										title={payout.customerId}
-									>
-										{customerLabel}
-									</Link>
-								),
-							},
-							{
-								label: "Account",
-								value: payout.account,
-								hideWhenNull: true,
-							},
-							{
-								label: "Send status",
-								mono: true,
-								value: payout.sendStatus,
-								hideWhenNull: true,
-							},
-							{
-								label: DETAIL_LABELS.phone,
-								mono: true,
-								value: payout.phoneNumber,
-							},
-							{
-								label: "Recipient name",
-								value: payout.receiverName,
-								hideWhenNull: true,
-							},
-							{
-								label: "Funded from",
-								value: payout.fromBalance ? "Customer balance" : null,
-								hideWhenNull: true,
-							},
-							{
-								label: DETAIL_LABELS.providerReceipt,
-								mono: true,
-								value: payout.providerReference,
-								hideWhenNull: true,
-							},
-							{
-								label: "Fee",
-								value:
-									payout.fee === null
-										? null
-										: formatMoney(payout.fee, payout.currency),
-								hideWhenNull: true,
-							},
-							{
-								label: "Description",
-								value: payout.description,
-								hideWhenNull: true,
-							},
-							{
-								label: "Request reference",
-								mono: true,
-								value: payout.originatorConversationId,
-							},
-							{
-								label: "Provider reference",
-								mono: true,
-								value: payout.conversationId,
-								hideWhenNull: true,
-							},
-						]}
-					/>
-
-					<MetadataCard metadata={payout.metadata} />
-				</>
-			}
 			main={
 				<>
-					{(payout.error === null || payout.status === "SUCCEEDED") &&
-					providerCode === null ? null : (
-						<Card className="domain-card">
-							<h2 className="domain-card__title">Outcome</h2>
-							<FieldGrid>
-								<Field
-									label={DETAIL_LABELS.providerResult}
-									hideWhenNull
-									mono
-									value={providerCode}
-								/>
-							</FieldGrid>
-							{payout.error === null || payout.status === "SUCCEEDED" ? null : (
-								<PaymentErrorFields error={payout.error} />
-							)}
-						</Card>
-					)}
-
 					<RelatedPagedTable
 						relation="payouts.callbacks"
 						parentId={payout.id}

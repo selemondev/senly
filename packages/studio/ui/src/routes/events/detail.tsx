@@ -1,11 +1,10 @@
 import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useRef } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import type {
 	DeliverySummary,
-	EventFull,
 	EventSkippedEndpoint,
 } from "../../../../src/lanes/domain/contract";
 import { DeliveryStatusBadge } from "../../components/delivery-columns";
@@ -13,7 +12,6 @@ import { DetailActions } from "../../components/detail-actions";
 import {
 	ActivityCard,
 	AttentionBanner,
-	KeyFacts,
 	RawDataCard,
 	RelatedRecords,
 } from "../../components/detail-layout";
@@ -32,7 +30,6 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { RelatedPagedTable } from "../../components/related-table";
-import { StreamTimeCell } from "../../components/time-cell";
 import {
 	deliveryActivityRow,
 	eventActivityRow,
@@ -45,14 +42,14 @@ import {
 	toneOf,
 } from "../../lib/domain-format";
 import { deliveryStatusLabel } from "../../lib/domain-labels";
-import { useEvent, useEventList } from "../../lib/queries";
+import { useEvent } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import {
 	DELIVERY_FILTER_LABELS,
 	EVENT_DELIVERY_TABLE_COLUMNS,
 } from "../webhooks/related-columns";
 import { hostOf } from "../webhooks/search";
-import { initialEventsSearch, objectRoute } from "./search";
+import { initialEventsSearch } from "./search";
 
 const route = getRouteApi("/events/$id");
 
@@ -93,92 +90,12 @@ const SKIPPED_COLUMNS: ReadonlyArray<DomainColumn<EventSkippedEndpoint>> = [
 ];
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 6 }],
 	main: [
 		{ kind: "table", title: "Deliveries", rows: 2 },
 		{ kind: "table", title: "Endpoints without a delivery", rows: 1 },
 		{ kind: "table", title: "Activity", rows: 3 },
 		{ kind: "json", title: "Payload" },
 	],
-};
-
-const objectValue = (
-	objectType: string | null,
-	objectId: string | null,
-): ReactNode => {
-	if (objectId === null) return null;
-	const ref = objectRoute(objectType, objectId);
-	const id =
-		ref === null ? (
-			<span className="domain-field__value--mono" translate="no">
-				{objectId}
-			</span>
-		) : (
-			<Link
-				to={ref.to}
-				params={{ id: ref.id }}
-				className="domain-field__link domain-field__value--mono"
-				translate="no"
-			>
-				{ref.id}
-			</Link>
-		);
-	return objectType === null ? (
-		id
-	) : (
-		<>
-			{objectType} {id}
-		</>
-	);
-};
-
-const causedByValue = (causedBy: EventFull["causedBy"]): ReactNode => {
-	if (causedBy.kind === "test_clock") return "Test clock advance";
-	if (causedBy.kind === "system") return "Senly background work";
-	const request = [causedBy.method, causedBy.route]
-		.filter((part) => part !== null)
-		.join(" ");
-	return request === "" ? "API request" : `API request ${request}`;
-};
-
-const AdjacentEvents = ({ event }: { event: EventFull }): ReactElement => {
-	const client = useDomainClient();
-	const list = useEventList(client, {
-		limit: 100,
-		objectType: event.objectType ?? undefined,
-		objectId: event.objectId ?? undefined,
-	});
-	const rows = list.data?.data ?? [];
-	const index = rows.findIndex((row) => row.id === event.id);
-	const newer = index > 0 ? rows[index - 1] : undefined;
-	const older = index === -1 ? undefined : rows[index + 1];
-	if (newer === undefined && older === undefined) {
-		return <span className="domain-cell--muted">—</span>;
-	}
-	return (
-		<span className="domain-chip-group">
-			{older === undefined ? null : (
-				<Link
-					to="/events/$id"
-					params={{ id: older.id }}
-					className="domain-field__link"
-					title={older.id}
-				>
-					Previous: {older.type}
-				</Link>
-			)}
-			{newer === undefined ? null : (
-				<Link
-					to="/events/$id"
-					params={{ id: newer.id }}
-					className="domain-field__link"
-					title={newer.id}
-				>
-					Next: {newer.type}
-				</Link>
-			)}
-		</span>
-	);
 };
 
 const failureReason = (deliveries: ReadonlyArray<DeliverySummary>): string => {
@@ -276,48 +193,6 @@ export const EventDetailPage = (): ReactElement => {
 						{failureReason(deliveries)}
 					</AttentionBanner>
 				)
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Object",
-								value: objectValue(event.objectType, event.objectId),
-							},
-							{
-								label: "Caused by",
-								value: causedByValue(event.causedBy),
-							},
-							{
-								label: "Request ID",
-								value: event.requestId,
-								mono: true,
-							},
-							{ label: "API version", value: event.apiVersion, mono: true },
-							{
-								label: "Idempotency key",
-								value: event.idempotencyKey,
-								mono: true,
-							},
-							{
-								label: "Last delivered",
-								value:
-									event.lastDeliveredAt === null ? null : (
-										<StreamTimeCell iso={event.lastDeliveredAt} />
-									),
-							},
-							...(event.objectType === null || event.objectId === null
-								? []
-								: [
-										{
-											label: "Same object",
-											value: <AdjacentEvents event={event} />,
-										},
-									]),
-						]}
-					/>
-				</>
 			}
 			main={
 				<>

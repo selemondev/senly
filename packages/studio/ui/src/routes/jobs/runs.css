@@ -238,7 +238,11 @@
 }
 
 .domain-rows__row[data-selected="true"] > td:first-child {
-	box-shadow: inset 2px 0 0 var(--senly-color-brand-emphasis);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 10%,
+		transparent
+	);
 }
 
 .job-runs__foot {

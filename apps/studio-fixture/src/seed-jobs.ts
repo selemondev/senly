@@ -1306,7 +1306,7 @@ const planSubscriptions = (rows: SubscriptionRow[], invoices: InvoiceRow[]) => {
 				data: {
 					subscription_id: ids.subscription(row.id),
 					trial_end: trialEnd,
-					time_zone: "Africa/Nairobi",
+					time_zone: "UTC",
 				},
 			},
 			delayMs: Math.max(HOUR_MS, delayMs - 3 * DAY_MS),

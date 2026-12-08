@@ -8,7 +8,7 @@ import {
 } from "@senly/ui/react/tooltip";
 import { createLink } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
-import { forwardRef, useEffect, useLayoutEffect, useRef } from "react";
+import { forwardRef, useEffect, useRef } from "react";
 import type {
 	AnchorHTMLAttributes,
 	ReactElement,
@@ -154,9 +154,6 @@ export const DetailHeader = ({
 		<div className="domain-detail__header">
 			{back}
 			<div className="domain-detail__heading">
-				{recordType === undefined ? null : (
-					<span className="domain-detail__type">{recordType}</span>
-				)}
 				<div className="domain-detail__head">
 					<div className="domain-detail__title-row">
 						<h1
@@ -200,64 +197,26 @@ export const DetailHeader = ({
 	);
 };
 
-const useStickyWhenFits = (): RefObject<HTMLDivElement | null> => {
-	const asideRef = useRef<HTMLDivElement>(null);
-	useLayoutEffect(() => {
-		const aside = asideRef.current;
-		if (aside === null) return;
-		const scroller = aside.closest("main");
-		if (scroller === null) return;
-		const update = (): void => {
-			const frame = getComputedStyle(scroller);
-			const inset =
-				Number.parseFloat(getComputedStyle(aside).top) * 2 +
-				Number.parseFloat(frame.paddingTop) +
-				Number.parseFloat(frame.paddingBottom);
-			aside.toggleAttribute(
-				"data-sticky",
-				aside.offsetHeight + inset <= scroller.clientHeight,
-			);
-		};
-		const observer = new ResizeObserver(update);
-		observer.observe(aside);
-		observer.observe(scroller);
-		return () => observer.disconnect();
-	}, []);
-	return asideRef;
-};
-
-const DetailColumns = ({
-	main,
-	aside,
-}: {
-	main: ReactNode;
-	aside: ReactNode;
-}): ReactElement => {
-	const asideRef = useStickyWhenFits();
-	return (
-		<div className="domain-detail__body">
-			<div className="domain-detail__aside" ref={asideRef}>
-				{aside}
-			</div>
-			<div className="domain-detail__main">{main}</div>
-		</div>
-	);
-};
+const DetailColumns = ({ main }: { main: ReactNode }): ReactElement => (
+	<div className="domain-detail__body">
+		<div className="domain-detail__main">{main}</div>
+	</div>
+);
 
 export const DetailPage = ({
 	title,
 	section,
 	header,
 	attention,
+	summary,
 	main,
-	aside,
 }: {
 	title: string;
 	section: string;
 	header: ReactNode;
 	attention?: ReactNode;
+	summary?: ReactNode;
 	main: ReactNode;
-	aside: ReactNode;
 }): ReactElement => {
 	useDocumentTitle(title, section);
 	return (
@@ -266,7 +225,8 @@ export const DetailPage = ({
 			{attention === undefined ? null : (
 				<div className="domain-detail__attention">{attention}</div>
 			)}
-			<DetailColumns main={main} aside={aside} />
+			{summary === undefined || summary === null ? null : summary}
+			<DetailColumns main={main} />
 		</div>
 	);
 };
@@ -313,7 +273,6 @@ const SkeletonCards = ({
 
 export type SkeletonLayout = {
 	main: ReadonlyArray<SkeletonCard>;
-	aside: ReadonlyArray<SkeletonCard>;
 };
 
 export const DetailSkeleton = ({
@@ -335,10 +294,7 @@ export const DetailSkeleton = ({
 				</div>
 			</div>
 		</div>
-		<DetailColumns
-			main={<SkeletonCards cards={cards.main} />}
-			aside={<SkeletonCards cards={cards.aside} />}
-		/>
+		<DetailColumns main={<SkeletonCards cards={cards.main} />} />
 	</div>
 );
 

@@ -33,12 +33,7 @@ import {
 	runMenuMutation,
 } from "../../components/detail-actions";
 import type { MenuMutation } from "../../components/detail-actions";
-import { Field, FieldGrid } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -100,8 +95,6 @@ import { productDeleteBlock } from "./write-form";
 const route = getRouteApi("/products/$id");
 
 const TABLE = "products";
-
-const COUNT = new Intl.NumberFormat("en-US");
 
 const EDIT_HOTKEY: RawHotkeyChord = { key: "E" };
 const CREATE_PRICE_HOTKEY: RawHotkeyChord = { key: "P" };
@@ -166,10 +159,6 @@ export const formatPriceMoney = (price: PriceSummary): string => {
 };
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Prices", rows: 3 },
 		{ kind: "table", title: "Benefits", rows: 2 },
@@ -736,15 +725,10 @@ export const ProductDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { product, prices, benefits, subscriptionCount } = detail.data;
-	const hasListing =
-		product.url !== null ||
-		product.marketingFeatures.length > 0 ||
-		product.images.length > 0 ||
-		product.shippable !== null ||
-		product.packageDimensions !== null;
+	const { product, prices, benefits } = detail.data;
+
 	const deleteBlock = productDeleteBlock(product, prices);
-	const good = product.type === "good";
+
 	const landingPartial =
 		landing.pricePartial === undefined
 			? null
@@ -846,118 +830,6 @@ export const ProductDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{ label: "Description", value: product.description },
-							{
-								label: "Type",
-								value: product.type === null ? null : good ? "Good" : "Service",
-							},
-							{
-								label: "Subscriptions",
-								value: COUNT.format(subscriptionCount),
-							},
-							{
-								label: "VAT rate",
-								value:
-									product.tax === null || product.tax === 0
-										? "None"
-										: `${product.tax}%`,
-							},
-						]}
-					>
-						<details className="product-extras" open={hasListing}>
-							<summary className="product-extras__summary">
-								{hasListing
-									? "Listing and shipping"
-									: "Listing and shipping (empty)"}
-							</summary>
-							<FieldGrid>
-								<Field
-									label="URL"
-									truncate
-									title={product.url ?? undefined}
-									value={
-										product.url === null ? null : (
-											<a
-												className="domain-field__link"
-												href={product.url}
-												target="_blank"
-												rel="noreferrer"
-											>
-												{product.url}
-											</a>
-										)
-									}
-								/>
-								{good ? (
-									<>
-										<Field
-											label="Shippable"
-											value={
-												product.shippable === null
-													? null
-													: product.shippable
-														? "Yes"
-														: "No"
-											}
-										/>
-										<Field
-											label="Package dimensions"
-											value={
-												product.packageDimensions === null
-													? null
-													: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
-											}
-										/>
-									</>
-								) : null}
-								<Field
-									label="Marketing features"
-									value={
-										product.marketingFeatures.length === 0 ? null : (
-											<ul className="domain-field__list">
-												{product.marketingFeatures.map((feature, index) => (
-													<li key={index}>{feature.name}</li>
-												))}
-											</ul>
-										)
-									}
-								/>
-								<Field
-									label="Images"
-									value={
-										product.images.length === 0 ? null : (
-											<ul className="domain-field__list">
-												{product.images.map((image) => (
-													<li
-														key={image}
-														className="domain-field__value--truncate"
-													>
-														<a
-															className="domain-field__link"
-															href={image}
-															title={image}
-															target="_blank"
-															rel="noreferrer"
-														>
-															{image}
-														</a>
-													</li>
-												))}
-											</ul>
-										)
-									}
-								/>
-							</FieldGrid>
-						</details>
-					</KeyFacts>
-
-					<MetadataCard metadata={product.metadata} />
-				</>
 			}
 			main={
 				<>

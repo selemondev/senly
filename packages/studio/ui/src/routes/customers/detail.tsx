@@ -1,3 +1,4 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus, Scale } from "lucide-react";
@@ -5,12 +6,7 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -32,7 +28,6 @@ import {
 import { RelatedPagedTable } from "../../components/related-table";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { handshakeTimeZone } from "../../lib/domain-format";
 import {
 	TRANSACTION_STATUS_LABELS,
 	TRANSACTION_TYPE_LABELS,
@@ -56,7 +51,7 @@ import { useDomainClient } from "./client";
 import "../domain.css";
 import "./customer-detail.css";
 import { BenefitsCard } from "./current-benefits";
-import { customerName, defaultTimeZoneLabel } from "./format";
+import { customerName } from "./format";
 import {
 	CREDIT_NOTE_TABLE_COLUMNS,
 	INVOICE_TABLE_COLUMNS,
@@ -67,7 +62,6 @@ import {
 	SUBSCRIPTION_LIST_TABLE_COLUMNS,
 } from "./related-table-columns";
 import { initialCustomersSearch } from "./search";
-import { summaryFacts } from "./summary";
 import { UsageLimitsCard } from "./usage-limits";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
@@ -98,10 +92,6 @@ const PAYOUT_FILTER_LABELS = {
 };
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 9 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Balance", rows: 2 },
 		{ kind: "table", title: "Benefits", rows: 2 },
@@ -120,6 +110,7 @@ const SKELETON: SkeletonLayout = {
 
 export const CustomerDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
+	const { tab } = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
@@ -198,9 +189,16 @@ export const CustomerDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { customer, usageAlerts, summary, counts, testClock } = detail.data;
+	const { customer, usageAlerts, counts, testClock } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const name = customerName(customer);
+
+	const paymentsCount =
+		counts.paymentIntents +
+		counts.transactions +
+		counts.creditNotes +
+		counts.payouts;
+	const benefitsCount = counts.benefitGrants + usageAlerts.length;
 
 	return (
 		<DetailPage
@@ -212,7 +210,6 @@ export const CustomerDetailPage = (): ReactElement => {
 					headingRef={heading}
 					recordType="Customer"
 					title={name}
-					createdAt={customer.createdAt}
 					testClock={
 						testClock === null
 							? null
@@ -276,185 +273,182 @@ export const CustomerDetailPage = (): ReactElement => {
 					}
 				/>
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Email",
-								value:
-									customer.email === null || customer.email === "" ? null : (
-										<a
-											className="domain-field__link"
-											href={`mailto:${customer.email}`}
-										>
-											{customer.email}
-										</a>
-									),
-								title: customer.email ?? undefined,
-							},
-							{
-								label: "Phone",
-								value:
-									customer.phoneNumber === null ||
-									customer.phoneNumber === "" ? null : (
-										<a
-											className="domain-field__link"
-											href={`tel:${customer.phoneNumber}`}
-											translate="no"
-										>
-											{customer.phoneNumber}
-										</a>
-									),
-							},
-							{
-								label: "External ID",
-								value: customer.externalId,
-								mono: true,
-							},
-							{
-								label: "Time zone",
-								value:
-									customer.timeZone ??
-									defaultTimeZoneLabel(handshakeTimeZone(handshake)),
-								mono: customer.timeZone !== null,
-							},
-							{ label: "Created", value: timeValue(customer.createdAt) },
-						]}
-					>
-						<FieldGroup title="Billing summary">
-							{summaryFacts(summary, counts.subscriptions).map(
-								({ key, ...fact }) => (
-									<Field key={key} {...fact} />
-								),
-							)}
-						</FieldGroup>
-					</KeyFacts>
-
-					<MetadataCard metadata={customer.metadata} />
-				</>
-			}
 			main={
 				<>
-					<BalanceHistoryCard
-						client={client}
-						customerId={customer.id}
-						balances={customer.balances}
-						enabled={!deleted}
-						actions={
-							<DetailActions
-								menuLabel="More balance actions"
-								secondary={[
-									{
-										id: "adjust-balance",
-										label: "Grant or debit",
-										name: "Grant or debit balance",
-										icon: <Scale aria-hidden="true" data-icon="inline-start" />,
-										disabledReason: readOnly,
-										onSelect: () => setAdjusting(true),
-									},
-								]}
+					<Tabs
+						value={tab ?? "overview"}
+						onValueChange={(next) => {
+							const value = String(next);
+							void navigate({
+								search:
+									value === "payments" ||
+									value === "benefits" ||
+									value === "activity"
+										? { tab: value }
+										: {},
+								replace: true,
+							});
+						}}
+						className="domain-tabs"
+					>
+						<TabsList className="domain-tabs__list">
+							<TabsTrigger value="overview">Overview</TabsTrigger>
+							<TabsTrigger value="payments">
+								Payments
+								{paymentsCount > 0 ? (
+									<span className="domain-tabs__count">{paymentsCount}</span>
+								) : null}
+							</TabsTrigger>
+							<TabsTrigger value="benefits">
+								Benefits & usage
+								{benefitsCount > 0 ? (
+									<span className="domain-tabs__count">{benefitsCount}</span>
+								) : null}
+							</TabsTrigger>
+							<TabsTrigger value="activity">
+								Activity
+								{counts.events > 0 ? (
+									<span className="domain-tabs__count">{counts.events}</span>
+								) : null}
+							</TabsTrigger>
+						</TabsList>
+
+						<TabsContent value="overview" className="domain-tabs__panel">
+							<RelatedPagedTable
+								relation="customers.subscriptions"
+								parentId={customer.id}
+								title="Subscriptions"
+								noun="subscriptions"
+								columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
+								filterLabels={SUBSCRIPTION_FILTER_LABELS}
 							/>
-						}
-					/>
 
-					<BenefitsCard
-						client={client}
-						customerId={customer.id}
-						enabled={!deleted}
-					/>
-
-					<UsageLimitsCard
-						client={client}
-						customerId={customer.id}
-						alerts={usageAlerts}
-						enabled={!deleted}
-					/>
-
-					<RelatedPagedTable
-						relation="customers.subscriptions"
-						parentId={customer.id}
-						title="Subscriptions"
-						noun="subscriptions"
-						columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
-						filterLabels={SUBSCRIPTION_FILTER_LABELS}
-					/>
-
-					<RelatedPagedTable
-						relation="customers.invoices"
-						parentId={customer.id}
-						title="Invoices"
-						noun="invoices"
-						columns={INVOICE_TABLE_COLUMNS}
-					/>
-
-					<RelatedPagedTable
-						relation="customers.credit-notes"
-						parentId={customer.id}
-						title="Credit notes"
-						noun="credit notes"
-						columns={CREDIT_NOTE_TABLE_COLUMNS}
-						filterLabels={CREDIT_NOTE_FILTER_LABELS}
-					/>
-
-					<RelatedPagedTable
-						relation="customers.payment-intents"
-						parentId={customer.id}
-						title="Payment intents"
-						noun="payment intents"
-						columns={PAYMENT_INTENT_TABLE_COLUMNS}
-						filterLabels={PAYMENT_INTENT_FILTER_LABELS}
-					/>
-
-					<RelatedPagedTable
-						relation="customers.payment-methods"
-						parentId={customer.id}
-						title="Payment methods"
-						noun="payment methods"
-						columns={PAYMENT_METHOD_LIST_TABLE_COLUMNS}
-						actions={
-							<DetailActions
-								menuLabel="More payment method actions"
-								secondary={[
-									{
-										id: "add-payment-method",
-										label: "Add payment method",
-										icon: <Plus aria-hidden="true" data-icon="inline-start" />,
-										disabledReason: readOnly,
-										onSelect: () => setAddingMethod(true),
-									},
-								]}
+							<RelatedPagedTable
+								relation="customers.invoices"
+								parentId={customer.id}
+								title="Invoices"
+								noun="invoices"
+								columns={INVOICE_TABLE_COLUMNS}
 							/>
-						}
-					/>
 
-					<RelatedPagedTable
-						relation="customers.transactions"
-						parentId={customer.id}
-						title="Transactions"
-						noun="transactions"
-						columns={TRANSACTION_TABLE_COLUMNS}
-						filterLabels={TRANSACTION_FILTER_LABELS}
-					/>
+							<RelatedPagedTable
+								relation="customers.payment-methods"
+								parentId={customer.id}
+								title="Payment methods"
+								noun="payment methods"
+								columns={PAYMENT_METHOD_LIST_TABLE_COLUMNS}
+								actions={
+									<DetailActions
+										menuLabel="More payment method actions"
+										secondary={[
+											{
+												id: "add-payment-method",
+												label: "Add payment method",
+												icon: (
+													<Plus aria-hidden="true" data-icon="inline-start" />
+												),
+												disabledReason: readOnly,
+												onSelect: () => setAddingMethod(true),
+											},
+										]}
+									/>
+								}
+							/>
 
-					<RelatedPagedTable
-						relation="customers.payouts"
-						parentId={customer.id}
-						title="Payouts"
-						noun="payouts"
-						columns={PAYOUT_TABLE_COLUMNS}
-						filterLabels={PAYOUT_FILTER_LABELS}
-					/>
+							<BalanceHistoryCard
+								client={client}
+								customerId={customer.id}
+								balances={customer.balances}
+								enabled={!deleted}
+								actions={
+									<DetailActions
+										menuLabel="More balance actions"
+										secondary={[
+											{
+												id: "adjust-balance",
+												label: "Grant or debit",
+												name: "Grant or debit balance",
+												icon: (
+													<Scale aria-hidden="true" data-icon="inline-start" />
+												),
+												disabledReason: readOnly,
+												onSelect: () => setAdjusting(true),
+											},
+										]}
+									/>
+								}
+							/>
+						</TabsContent>
 
-					<RelatedPagedTable
-						relation="customers.events"
-						parentId={customer.id}
-						title="Events"
-						noun="events"
-						columns={EVENT_TABLE_COLUMNS}
-					/>
+						<TabsContent value="payments" className="domain-tabs__panel">
+							<RelatedPagedTable
+								relation="customers.payment-intents"
+								parentId={customer.id}
+								title="Payment intents"
+								noun="payment intents"
+								columns={PAYMENT_INTENT_TABLE_COLUMNS}
+								filterLabels={PAYMENT_INTENT_FILTER_LABELS}
+							/>
 
-					<RawDataCard record={customer} table="customers" id={customer.id} />
+							<RelatedPagedTable
+								relation="customers.transactions"
+								parentId={customer.id}
+								title="Transactions"
+								noun="transactions"
+								columns={TRANSACTION_TABLE_COLUMNS}
+								filterLabels={TRANSACTION_FILTER_LABELS}
+							/>
+
+							<RelatedPagedTable
+								relation="customers.credit-notes"
+								parentId={customer.id}
+								title="Credit notes"
+								noun="credit notes"
+								columns={CREDIT_NOTE_TABLE_COLUMNS}
+								filterLabels={CREDIT_NOTE_FILTER_LABELS}
+							/>
+
+							<RelatedPagedTable
+								relation="customers.payouts"
+								parentId={customer.id}
+								title="Payouts"
+								noun="payouts"
+								columns={PAYOUT_TABLE_COLUMNS}
+								filterLabels={PAYOUT_FILTER_LABELS}
+							/>
+						</TabsContent>
+
+						<TabsContent value="benefits" className="domain-tabs__panel">
+							<BenefitsCard
+								client={client}
+								customerId={customer.id}
+								enabled={!deleted}
+							/>
+
+							<UsageLimitsCard
+								client={client}
+								customerId={customer.id}
+								alerts={usageAlerts}
+								enabled={!deleted}
+							/>
+						</TabsContent>
+
+						<TabsContent value="activity" className="domain-tabs__panel">
+							<RelatedPagedTable
+								relation="customers.events"
+								parentId={customer.id}
+								title="Events"
+								noun="events"
+								columns={EVENT_TABLE_COLUMNS}
+							/>
+
+							<RawDataCard
+								record={customer}
+								table="customers"
+								id={customer.id}
+							/>
+						</TabsContent>
+					</Tabs>
 
 					<CustomerEditDialog
 						customer={customer}

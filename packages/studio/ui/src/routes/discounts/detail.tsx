@@ -4,24 +4,17 @@ import type { RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Power, PowerOff } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import type {
-	DiscountFull,
 	DiscountState,
 	DiscountSummary,
-	DiscountTargets,
 } from "../../../../src/lanes/domain/contract";
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import { EmptyCell, MoneyCell } from "../../components/cells";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -42,20 +35,17 @@ import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { shortId } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { useDiscount, useUpdateDiscount } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { customerName } from "../customers/format";
 
 import "../domain.css";
-import { formatBilling, formatPriceAmount } from "../products/detail";
 import { initialDiscountsSearch } from "./search";
 import { DiscountDeleteDialog, DiscountEditSheet } from "./write";
-import { discountValueLabel, durationLabel } from "./write-form";
 
 const route = getRouteApi("/discounts/$id");
 
@@ -92,104 +82,6 @@ export const redemptionsLabel = (
 	discount.maxUses === null
 		? COUNT.format(discount.timesRedeemed)
 		: `${COUNT.format(discount.timesRedeemed)} / ${COUNT.format(discount.maxUses)}`;
-
-const targetValue = (
-	all: boolean,
-	allLabel: string,
-	count: number,
-	items: ReactElement[],
-): ReactNode => {
-	if (all) return allLabel;
-	if (count === 0 && items.length === 0) return null;
-	const hidden = count - items.length;
-	return (
-		<ul className="domain-field__list">
-			{items}
-			{hidden > 0 ? (
-				<li className="domain-cell--muted">{`${COUNT.format(hidden)} more`}</li>
-			) : null}
-		</ul>
-	);
-};
-
-const AppliesTo = ({
-	discount,
-	targets,
-}: {
-	discount: DiscountFull;
-	targets: DiscountTargets;
-}): ReactElement => (
-	<FieldGroup title="Applies to">
-		<Field
-			label="Products"
-			value={targetValue(
-				discount.appliesToAllProducts,
-				"All products",
-				targets.productCount,
-				targets.products.map((product) => (
-					<li key={product.id}>
-						<Link
-							to="/products/$id"
-							params={{ id: product.id }}
-							className="domain-field__link"
-						>
-							{product.name}
-						</Link>
-					</li>
-				)),
-			)}
-		/>
-		<Field
-			label="Prices"
-			value={targetValue(
-				discount.appliesToAllPrices,
-				"All prices",
-				targets.priceCount,
-				targets.prices.map((price) => (
-					<li key={price.id}>
-						<Link
-							to="/prices/$id"
-							params={{ id: price.id }}
-							className="domain-field__link"
-						>
-							{`${price.productName ?? "Deleted product"} · ${formatPriceAmount(price)} · ${formatBilling(price)}`}
-						</Link>
-					</li>
-				)),
-			)}
-		/>
-		<Field
-			label="Customers"
-			value={targetValue(
-				discount.appliesToAllCustomers,
-				"All customers",
-				targets.customerCount,
-				targets.customers.map((customer) => (
-					<li key={customer.id}>
-						<Link
-							to="/customers/$id"
-							params={{ id: customer.id }}
-							className="domain-field__link"
-						>
-							{customerName(customer)}
-						</Link>
-					</li>
-				)),
-			)}
-		/>
-	</FieldGroup>
-);
-
-const amountOr = (
-	minorUnits: number,
-	currency: string | null,
-	none: string,
-): string =>
-	minorUnits === 0
-		? none
-		: currency === null
-			? String(minorUnits)
-			: formatMoney(minorUnits, currency);
 
 type RedemptionRow = RelatedRow<"discounts.redemptions">;
 
@@ -286,10 +178,6 @@ const redemptionColumnsFor = (
 	);
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 5 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Redemptions", rows: 3 },
 		{ kind: "table", title: "Events", rows: 3 },
@@ -442,110 +330,6 @@ export const DiscountDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Discount",
-								value: `${discountValueLabel(discount)} off`,
-							},
-							{ label: "Duration", value: durationLabel(discount) },
-							{
-								label: "Maximum discount",
-								value: amountOr(
-									discount.maximumDiscountAmount,
-									discount.currency,
-									"No cap",
-								),
-							},
-							{
-								label: "Currency",
-								value: discount.currency,
-								hideWhenNull: true,
-							},
-							{ label: "Name", value: discount.name },
-							{ label: "Description", value: discount.description },
-						]}
-					>
-						{Object.keys(discount.currencyOptions ?? {}).length === 0 ? null : (
-							<FieldGroup title="Currency options">
-								{Object.entries(discount.currencyOptions ?? {}).map(
-									([code, option]) => (
-										<Field
-											key={code}
-											label={code}
-											value={
-												[
-													option.amountOff !== undefined &&
-													option.amountOff !== null
-														? `${formatMoney(option.amountOff, code)} off`
-														: null,
-													option.minimumAmount !== undefined &&
-													option.minimumAmount !== null
-														? `Min ${formatMoney(option.minimumAmount, code)}`
-														: null,
-													option.maximumDiscountAmount !== undefined &&
-													option.maximumDiscountAmount !== null
-														? `Cap ${formatMoney(option.maximumDiscountAmount, code)}`
-														: null,
-												]
-													.filter((part): part is string => part !== null)
-													.join(" · ") || "Configured"
-											}
-										/>
-									),
-								)}
-							</FieldGroup>
-						)}
-						<FieldGroup title="Availability">
-							<Field
-								label="Starts"
-								value={
-									discount.startsAt === null
-										? "On creation"
-										: timeValue(discount.startsAt)
-								}
-							/>
-							<Field
-								label="Expires"
-								value={
-									discount.expiresAt === null
-										? "Never"
-										: timeValue(discount.expiresAt)
-								}
-							/>
-							<Field
-								label="Redemptions"
-								value={
-									discount.maxUses === null
-										? `${redemptionsLabel(discount)}, no limit`
-										: redemptionsLabel(discount)
-								}
-							/>
-							<Field
-								label="Minimum spend"
-								value={amountOr(
-									discount.minimumAmount,
-									discount.currency,
-									"None",
-								)}
-							/>
-							<Field
-								label="First-time only"
-								value={discount.firstTimeCustomerOnly ? "Yes" : "No"}
-							/>
-							<Field
-								label="Per-customer limit"
-								value={COUNT.format(discount.maxUsesPerCustomer)}
-							/>
-						</FieldGroup>
-						<AppliesTo discount={discount} targets={targets} />
-					</KeyFacts>
-
-					<MetadataCard metadata={discount.metadata} />
-				</>
 			}
 			main={
 				<>

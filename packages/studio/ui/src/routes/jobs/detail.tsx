@@ -12,7 +12,6 @@ import { Badge } from "@senly/ui/react/badge";
 import { Button } from "@senly/ui/react/button";
 import { Card } from "@senly/ui/react/card";
 import { CopyButton } from "@senly/ui/react/copy-button";
-import { Progress } from "@senly/ui/react/progress";
 import { Skeleton } from "@senly/ui/react/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senly/ui/react/tabs";
 import { toast } from "@senly/ui/react/toast";
@@ -27,12 +26,7 @@ import * as z from "zod";
 import type { JobDetail } from "../../../../src/lanes/jobs/contract";
 import { jobActionRefusal } from "../../../../src/lanes/jobs/contract";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
-import {
-	AttentionBanner,
-	KeyFacts,
-	RawDataCard,
-} from "../../components/detail-layout";
+import { AttentionBanner, RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -45,7 +39,6 @@ import type { SkeletonLayout } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
 import { StatusBadge } from "../../components/status-badge";
 import { jsonText, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import type { StatusTone } from "../../lib/domain-format";
 import { download } from "../../lib/download";
 import {
@@ -64,7 +57,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import { LiveControl } from "../live-control";
 import { useEnqueueSheet } from "./enqueue-context";
 import type { JobDraft } from "./enqueue-context";
-import { formatDurationMs, queueLabel } from "./format";
+import { queueLabel } from "./format";
 import { JobTimeline } from "./job-timeline";
 import { RelatedRecords } from "./related-records";
 import { initialJobRunsSearch, JOB_DETAIL_TABS } from "./search";
@@ -94,7 +87,6 @@ const EXPORT_HOTKEY: RawHotkeyChord = { key: "E" };
 const COUNT = new Intl.NumberFormat("en-US");
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 6 }],
 	main: [{ kind: "json", title: "Payload" }],
 };
 
@@ -120,8 +112,6 @@ export const jobExportFileName = (queue: string, id: string): string =>
 	`job-${queue}-${id}.json`.replace(/[^\w.-]+/g, "-");
 
 const payloadObjectSchema = z.record(z.string(), z.unknown());
-
-const progressSchema = z.number();
 
 export const cloneDraft = (
 	job: Pick<JobDetail, "queue" | "name" | "data" | "maxAttempts" | "priority">,
@@ -572,18 +562,7 @@ export const JobDetailPage = (): ReactElement => {
 	const tab: JobDetailTab =
 		search.tab ?? (job.state === "failed" ? "error" : "payload");
 	const attempts = attemptHistory(job);
-	const delayed = job.state === "delayed";
-	const progress = progressSchema.safeParse(job.progress);
-	const queueLink = (
-		<Link
-			to="/jobs/runs"
-			search={{ queue: job.queue }}
-			className="domain-field__link"
-			title={job.queue}
-		>
-			{queueLabel(job.queue)}
-		</Link>
-	);
+
 	const failureText = (() => {
 		const headline = errorHeadline(
 			job.stacktrace.at(-1) ?? null,
@@ -694,112 +673,6 @@ export const JobDetailPage = (): ReactElement => {
 						{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}`}
 					</AttentionBanner>
 				) : null
-			}
-			aside={
-				<KeyFacts
-					facts={[
-						{ label: "Queue", value: queueLink, title: job.queue },
-						{ label: "Type", value: job.type, mono: true, hideWhenNull: true },
-						{
-							label: "Attempts",
-							value: `${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)}`,
-						},
-						{
-							label: "Progress",
-							value:
-								job.state === "active" && progress.success ? (
-									<span className="jobs-details__progress">
-										<Progress
-											value={Math.min(Math.max(progress.data, 0), 100)}
-											aria-label="Job progress"
-										/>
-										{`${String(Math.round(progress.data))}%`}
-									</span>
-								) : null,
-							hideWhenNull: true,
-						},
-						{
-							label: "Priority",
-							value:
-								job.priority === null || job.priority === 0
-									? null
-									: COUNT.format(job.priority),
-							hideWhenNull: true,
-						},
-						{
-							label: "Scheduler",
-							mono: true,
-							truncate: true,
-							title: job.repeatJobKey ?? undefined,
-							value:
-								job.repeatJobKey === null ? null : (
-									<Link to="/jobs/schedulers" className="domain-field__link">
-										{job.repeatJobKey}
-									</Link>
-								),
-							hideWhenNull: true,
-						},
-						{
-							label: "Parent job",
-							mono: true,
-							truncate: true,
-							title: job.parent?.id,
-							value:
-								job.parent === null ? null : (
-									<Link
-										to="/jobs/runs/$queue/$id"
-										params={{ queue: job.parent.queue, id: job.parent.id }}
-										className="domain-field__link"
-									>
-										{job.parent.id}
-									</Link>
-								),
-							hideWhenNull: true,
-						},
-					]}
-				>
-					<FieldGroup title="Timing">
-						<Field label="Created" value={timeValue(job.createdAt)} />
-						<Field
-							label="Runs at"
-							value={delayed ? timeValue(job.runAt) : null}
-							hideWhenNull
-						/>
-						<Field
-							label="Started"
-							value={timeValue(job.processedAt)}
-							hideWhenNull
-						/>
-						<Field
-							label={DETAIL_LABELS.completed}
-							value={timeValue(job.finishedAt)}
-							hideWhenNull
-						/>
-						<Field
-							label="Delay"
-							value={
-								delayed && job.delayMs !== null
-									? formatDurationMs(job.delayMs)
-									: null
-							}
-							hideWhenNull
-						/>
-						<Field
-							label="Queue wait"
-							value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
-							hideWhenNull
-						/>
-						<Field
-							label="Duration"
-							value={
-								job.durationMs === null
-									? null
-									: formatDurationMs(job.durationMs)
-							}
-							hideWhenNull
-						/>
-					</FieldGroup>
-				</KeyFacts>
 			}
 			main={
 				<>

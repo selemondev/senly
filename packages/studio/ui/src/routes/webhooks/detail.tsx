@@ -1,4 +1,3 @@
-import { Badge } from "@senly/ui/react/badge";
 import { toast } from "@senly/ui/react/toast";
 import { getRouteApi } from "@tanstack/react-router";
 import { KeyRound, Power, Send } from "lucide-react";
@@ -6,12 +5,9 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { DetailActions } from "../../components/detail-actions";
-import { timeValue } from "../../components/detail-fields";
 import {
 	ActivityCard,
 	AttentionBanner,
-	KeyFacts,
-	MetadataCard,
 	RawDataCard,
 } from "../../components/detail-layout";
 import {
@@ -31,7 +27,7 @@ import { TimeCell } from "../../components/time-cell";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatDate } from "../../lib/domain-format";
-import { deliveryStatusLabel, sentenceCase } from "../../lib/domain-labels";
+import { deliveryStatusLabel } from "../../lib/domain-labels";
 import {
 	useEnableWebhookEndpoint,
 	useSendWebhookEndpointTest,
@@ -42,11 +38,7 @@ import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import {
-	EndpointStatusBadge,
-	RotateSecretDialog,
-	SigningSecretValue,
-} from "./endpoint";
+import { EndpointStatusBadge, RotateSecretDialog } from "./endpoint";
 import {
 	DELIVERY_FILTER_LABELS,
 	ENDPOINT_DELIVERY_TABLE_COLUMNS,
@@ -58,10 +50,6 @@ const route = getRouteApi("/webhooks/$id");
 const TABLE = "webhook_endpoints";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [{ kind: "table", title: "Deliveries", rows: 5 }],
 };
 
@@ -141,11 +129,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const { endpoint } = detail.data;
 	const host = hostOf(endpoint.url);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
-	const previousSecretExpires =
-		endpoint.previousSecretExpiresAt !== null &&
-		Date.parse(endpoint.previousSecretExpiresAt) > now.getTime()
-			? endpoint.previousSecretExpiresAt
-			: null;
+
 	const throttledUntil =
 		endpoint.throttledUntil !== null &&
 		Date.parse(endpoint.throttledUntil) > now.getTime()
@@ -275,55 +259,6 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 						Throttled until <TimeCell iso={throttledUntil} />
 					</AttentionBanner>
 				)
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{ label: "URL", value: endpoint.url, mono: true },
-							{ label: "Description", value: endpoint.description },
-							{
-								label: "Event shape",
-								value: sentenceCase(endpoint.eventShape),
-							},
-							{ label: "API version", value: endpoint.apiVersion, mono: true },
-							{
-								label: "Signing secret",
-								value: (
-									<SigningSecretValue client={client} endpoint={endpoint} />
-								),
-							},
-							{
-								label: "Previous secret expires",
-								value: timeValue(previousSecretExpires),
-								hideWhenNull: true,
-							},
-							{
-								label: "Enabled events",
-								value:
-									endpoint.enabledEvents.length === 0 ? (
-										"None"
-									) : (
-										<span className="domain-chip-group">
-											{endpoint.enabledEvents.map((eventType) => (
-												<Badge
-													key={eventType}
-													variant="outline"
-													className="domain-chip"
-												>
-													<span className="domain-chip__value" translate="no">
-														{eventType}
-													</span>
-												</Badge>
-											))}
-										</span>
-									),
-							},
-						]}
-					/>
-
-					<MetadataCard metadata={endpoint.metadata} />
-				</>
 			}
 			main={
 				<>

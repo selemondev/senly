@@ -15,7 +15,6 @@ import type {
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
-import { Field, FieldGrid } from "../../components/detail-fields";
 import type { DomainClient } from "../../lib/domain-client";
 import { handshakeTimeZone } from "../../lib/domain-format";
 import { useCustomer, useMeterUsage } from "../../lib/queries";
@@ -97,17 +96,19 @@ export const useUsageSeries = (
 const Stat = ({
 	label,
 	value,
+	context,
 	series = false,
 }: {
 	label: string;
 	value: ReactNode;
+	context?: ReactNode;
 	series?: boolean;
 }): ReactElement => (
-	<Field
-		label={label}
-		value={
-			value === undefined ? (
-				<Skeleton className="domain-line meter-usage__stat-skeleton" />
+	<div className="meter-stat">
+		<span className="meter-stat__label">{label}</span>
+		<p className="meter-stat__value">
+			{value === undefined ? (
+				<Skeleton className="meter-stat__value-skeleton" />
 			) : series ? (
 				<span className="meter-usage__series">
 					<span className="meter-usage__swatch" aria-hidden="true" />
@@ -115,9 +116,12 @@ const Stat = ({
 				</span>
 			) : (
 				value
-			)
-		}
-	/>
+			)}
+		</p>
+		{context === undefined ? null : (
+			<p className="meter-stat__context">{context}</p>
+		)}
+	</div>
 );
 
 const count = (value: number | undefined): string | undefined =>
@@ -261,6 +265,7 @@ export const MeterUsagePanel = ({
 		setDraft(null);
 	};
 
+	const dayCount = periodDays(period.from, period.to);
 	const stats =
 		customer === null ? (
 			<>
@@ -270,15 +275,40 @@ export const MeterUsagePanel = ({
 					value={count(
 						events === undefined ? undefined : usageFigure(events, meter),
 					)}
+					context={
+						dayCount > 0 ? `${COUNT.format(dayCount)}-day total` : undefined
+					}
 				/>
 				{meter.aggregation === "COUNT" ? null : (
-					<Stat label="Events" value={count(events?.length)} />
+					<Stat
+						label="Events"
+						value={count(events?.length)}
+						context={
+							events === undefined || events.length === 0 ? (
+								"in selected range"
+							) : (
+								<Link
+									to="/usage-events"
+									search={{
+										...initialUsageEventsSearch,
+										event_name: meter.eventName,
+										from: period.from,
+										to: period.to,
+									}}
+									className="meter-stat__link"
+								>
+									{eventsLink(events.length, series.data?.complete !== false)}
+								</Link>
+							)
+						}
+					/>
 				)}
 				<Stat
 					label="Customers"
 					value={count(
 						events === undefined ? undefined : distinctCustomers(events),
 					)}
+					context="active in period"
 				/>
 				<Stat
 					label="Busiest day"
@@ -287,7 +317,12 @@ export const MeterUsagePanel = ({
 							? undefined
 							: busiest === null
 								? "—"
-								: `${dayLabel(busiest.day, "short", timeZone)} · ${COUNT.format(busiest.value)}`
+								: COUNT.format(busiest.value)
+					}
+					context={
+						busiest === undefined || busiest === null
+							? "peak daily volume"
+							: dayLabel(busiest.day, "short", timeZone)
 					}
 				/>
 			</>
@@ -297,10 +332,41 @@ export const MeterUsagePanel = ({
 					series={charted}
 					label="Measured"
 					value={count(billed.data?.measured)}
+					context="raw meter total"
 				/>
-				<Stat label="Credited" value={count(billed.data?.credited)} />
-				<Stat label="Billable" value={count(billed.data?.billable)} />
-				<Stat label="Events" value={count(events?.length)} />
+				<Stat
+					label="Credited"
+					value={count(billed.data?.credited)}
+					context="covered by credits"
+				/>
+				<Stat
+					label="Billable"
+					value={count(billed.data?.billable)}
+					context="invoiced quantity"
+				/>
+				<Stat
+					label="Events"
+					value={count(events?.length)}
+					context={
+						events === undefined || events.length === 0 ? (
+							"in selected range"
+						) : (
+							<Link
+								to="/usage-events"
+								search={{
+									...initialUsageEventsSearch,
+									event_name: meter.eventName,
+									customer,
+									from: period.from,
+									to: period.to,
+								}}
+								className="meter-stat__link"
+							>
+								{eventsLink(events.length, series.data?.complete !== false)}
+							</Link>
+						)
+					}
+				/>
 			</>
 		);
 
@@ -363,91 +429,85 @@ export const MeterUsagePanel = ({
 			</Suspense>
 		);
 
+	const statColumns =
+		customer === null && meter.aggregation === "COUNT" ? 3 : 4;
+
 	return (
-		<Card
-			className="domain-card meter-usage"
-			aria-busy={series.isFetching || owner.isFetching}
-		>
-			<div className="meter-usage__head">
-				<div className="meter-usage__heading">
-					<h2 className="domain-card__title">Usage</h2>
-					<p className="meter-usage__caption">
-						{label} per day, {range} ({timeZone})
-					</p>
-				</div>
-				<div className="meter-usage__filters">
-					<div className="domain-list__group meter-usage__customer">
-						<CustomerSelect
-							name="usage-customer"
-							label="Filter by customer"
-							placeholder="Filter by customer"
-							className="meter-usage__customer-box"
-							value={picked?.id ?? null}
-							invalid={false}
-							disabled={false}
-							onValueChange={(id, name) => {
-								setPicked(id === null ? null : { id, label: name });
-								setBoxText(null);
-							}}
-							onInputValueChange={setBoxText}
-						/>
-						{picked === null ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={clearCustomer}
-							>
-								<X aria-hidden="true" />
-							</Button>
-						)}
-					</div>
-					<div className="meter-usage__period">
-						<DateFilter
-							label="From"
-							text={boxes.from}
-							onText={(text) => setDay("from", text)}
-						/>
-						<DateFilter
-							label="To"
-							text={boxes.to}
-							errorId={periodError === undefined ? undefined : errorId}
-							onText={(text) => setDay("to", text)}
-						/>
-					</div>
-				</div>
-			</div>
-			{periodError === undefined ? null : (
-				<p id={errorId} className="usage-date-error">
-					{periodError}
-				</p>
-			)}
+		<div className="meter-usage-stack">
 			{periodError === undefined && !(neverUsed && events?.length === 0) ? (
-				<div aria-busy={series.isPending}>
-					<FieldGrid>{stats}</FieldGrid>
-				</div>
+				<Card className="meter-stats-card" aria-busy={series.isPending}>
+					<div className="meter-stats" data-columns={statColumns}>
+						{stats}
+					</div>
+				</Card>
 			) : null}
-			{body}
-			{events === undefined || events.length === 0 ? null : (
-				<p className="domain-related__cap">
-					{series.data?.complete === false
-						? `Charting the newest ${COUNT.format(SERIES_EVENTS_MAX)} events in this period · `
-						: null}
-					<Link
-						to="/usage-events"
-						search={{
-							...initialUsageEventsSearch,
-							event_name: meter.eventName,
-							customer: customer ?? undefined,
-							from: period.from,
-							to: period.to,
-						}}
-						className="domain-field__link"
-					>
-						{eventsLink(events.length, series.data?.complete !== false)}
-					</Link>
-				</p>
-			)}
-		</Card>
+			<Card
+				className="domain-card meter-usage"
+				aria-busy={series.isFetching || owner.isFetching}
+			>
+				<div className="meter-usage__head">
+					<div className="meter-usage__heading">
+						<h2 className="domain-card__title">Usage</h2>
+						<p className="meter-usage__caption">
+							{label} per day, {range} ({timeZone})
+						</p>
+					</div>
+					<div className="meter-usage__filters">
+						<div className="domain-list__group meter-usage__customer">
+							<CustomerSelect
+								name="usage-customer"
+								label="Filter by customer"
+								placeholder="Filter by customer"
+								className="meter-usage__customer-box"
+								value={picked?.id ?? null}
+								invalid={false}
+								disabled={false}
+								onValueChange={(id, name) => {
+									setPicked(id === null ? null : { id, label: name });
+									setBoxText(null);
+								}}
+								onInputValueChange={setBoxText}
+							/>
+							{picked === null ? null : (
+								<Button
+									variant="ghost"
+									size="icon-xs"
+									aria-label="Clear customer filter"
+									onClick={clearCustomer}
+								>
+									<X aria-hidden="true" />
+								</Button>
+							)}
+						</div>
+						<div className="meter-usage__period">
+							<DateFilter
+								label="From"
+								text={boxes.from}
+								onText={(text) => setDay("from", text)}
+							/>
+							<DateFilter
+								label="To"
+								text={boxes.to}
+								errorId={periodError === undefined ? undefined : errorId}
+								onText={(text) => setDay("to", text)}
+							/>
+						</div>
+					</div>
+				</div>
+				{periodError === undefined ? null : (
+					<p id={errorId} className="usage-date-error">
+						{periodError}
+					</p>
+				)}
+				{body}
+				{events === undefined ||
+				events.length === 0 ||
+				series.data?.complete !== false ? null : (
+					<p className="domain-related__cap">
+						{`Charting the newest ${COUNT.format(SERIES_EVENTS_MAX)} events in this period`}
+					</p>
+				)}
+			</Card>
+		</div>
 	);
 };
