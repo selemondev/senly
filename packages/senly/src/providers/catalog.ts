@@ -127,11 +127,59 @@ const isValidCallbackSourceIpList = (addresses: readonly string[]) =>
 	addresses.length <= MAX_CALLBACK_SOURCE_IPS &&
 	addresses.every(isCanonicalIpv4);
 
+const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
+
+const LOCAL_SANDBOX_SOURCE_IPS = ["127.0.0.1", "::1"] as const;
+
+export const darajaApiUrlOverride = (env: EnvSnapshot): string | undefined => {
+	const value = text(env, "DARAJA_API_URL");
+	if (value === undefined || !URL.canParse(value)) return undefined;
+	const url = new URL(value);
+	if (
+		!/^https?:$/.test(url.protocol) ||
+		url.username !== "" ||
+		url.password !== "" ||
+		url.search !== "" ||
+		url.hash !== ""
+	) {
+		return undefined;
+	}
+	return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+};
+
+const isLocalApiUrl = (apiUrl: string): boolean => {
+	const url = new URL(apiUrl);
+	return url.protocol === "http:" || LOOPBACK_HOST.test(url.hostname);
+};
+
+export const darajaUsesLocalSandbox = (env: EnvSnapshot): boolean => {
+	const apiUrl = darajaApiUrlOverride(env);
+	return (
+		apiUrl !== undefined &&
+		darajaMode(env) !== "live" &&
+		LOOPBACK_HOST.test(new URL(apiUrl).hostname)
+	);
+};
+
 export const darajaCallbackSourceIps = (
 	env: EnvSnapshot,
 ): readonly string[] => {
-	const addresses = listedCallbackSourceIps(env);
-	return isValidCallbackSourceIpList(addresses) ? addresses : [];
+	const listed = listedCallbackSourceIps(env);
+	const addresses = isValidCallbackSourceIpList(listed) ? listed : [];
+	return darajaUsesLocalSandbox(env)
+		? [...addresses, ...LOCAL_SANDBOX_SOURCE_IPS]
+		: addresses;
+};
+
+const apiUrlIssues = (env: EnvSnapshot): VariableIssue[] => {
+	if (text(env, "DARAJA_API_URL") === undefined) return [];
+	const apiUrl = darajaApiUrlOverride(env);
+	if (apiUrl === undefined) {
+		return [invalidVariable("DARAJA_API_URL", "DARAJA_API_URL_INVALID")];
+	}
+	return darajaMode(env) === "live" && isLocalApiUrl(apiUrl)
+		? [invalidVariable("DARAJA_API_URL", "DARAJA_API_URL_LOCAL_IN_PRODUCTION")]
+		: [];
 };
 
 const stkSettingIssues = (env: EnvSnapshot): VariableIssue[] => {
@@ -171,7 +219,10 @@ const validateDaraja = (
 	env: EnvSnapshot,
 	context: ValidationContext,
 ): VariableIssue[] => {
-	const issues: VariableIssue[] = stkSettingIssues(env);
+	const issues: VariableIssue[] = [
+		...stkSettingIssues(env),
+		...apiUrlIssues(env),
+	];
 	const environment = configuredEnvironment(env);
 	if (text(env, "DARAJA_ENVIRONMENT") !== undefined && !environment) {
 		issues.push(
@@ -230,6 +281,7 @@ const PUBLIC_VARIABLES = [
 	"DARAJA_B2C_SHORT_CODE",
 	"DARAJA_PULL_LOOKBACK_HOURS",
 	"DARAJA_ENVIRONMENT",
+	"DARAJA_API_URL",
 	"DARAJA_TRANSACTION_TYPE",
 	"DARAJA_TILL_NUMBER",
 	"DARAJA_CALLBACK_SOURCE_IPS",

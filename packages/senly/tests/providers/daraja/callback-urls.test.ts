@@ -61,6 +61,20 @@ describe("resolveCallbackUrl", () => {
 			/the development tunnel is not connected/,
 		);
 	});
+
+	it("sends callbacks straight to the app when DARAJA_API_URL is a local sandbox", () => {
+		process.env.NODE_ENV = "development";
+		process.env.DARAJA_API_URL = "http://127.0.0.1:8989";
+		expect(
+			resolveCallbackUrl(
+				"http://localhost:3000/api/billing",
+				"https://t.acme.test",
+			),
+		).toBe("http://localhost:3000/api/billing/payment_intents/callback");
+		expect(resolveCallbackUrl("http://localhost:3000/api/billing", "")).toBe(
+			"http://localhost:3000/api/billing/payment_intents/callback",
+		);
+	});
 });
 
 describe("resolvePublicBaseUrl", () => {

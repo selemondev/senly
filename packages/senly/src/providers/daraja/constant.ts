@@ -20,11 +20,6 @@ import { requireDarajaSettings } from "./settings";
 import type { TokenConfig, TokenData } from "./types";
 export const DARAJA_CALL_TIMEOUT_MS = 30_000;
 
-export const BASE_URLS = {
-	sandbox: "https://sandbox.safaricom.co.ke",
-	production: "https://api.safaricom.co.ke",
-} as const;
-
 const config: TokenConfig = {
 	ttl: 60 * 60 * 1000,
 	refreshThreshold: 10 * 60 * 1000,

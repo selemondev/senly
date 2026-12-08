@@ -24,7 +24,6 @@ import type { SenlyWrappedEndpointTree } from "../plugins/types";
 import { darajaCatalogEntry, loadCatalogPeer } from "../providers/catalog";
 import { type NetworkCheckRow, runNetworkChecks } from "../providers/check";
 import {
-	BASE_URLS,
 	getToken,
 	invalidateToken,
 	shareDarajaTokenThrough,
@@ -33,7 +32,7 @@ import {
 	installDarajaSettings,
 	parseDarajaSettings,
 	requireDarajaSettings,
-	resolveDarajaEnvironment,
+	resolveDarajaApiUrl,
 } from "../providers/daraja/settings";
 import { deliverToSenly } from "../providers/daraja/simulator";
 import {
@@ -298,7 +297,7 @@ const startSenly = async <Options extends SenlyOptions>(
 
 	shareDarajaTokenThrough(redisConnection);
 	initFetch({
-		baseURL: BASE_URLS[resolveDarajaEnvironment()],
+		baseURL: resolveDarajaApiUrl(),
 		getToken,
 		invalidateToken,
 	});

@@ -7,7 +7,7 @@ import {
 	paymentErrorDefinitionFor,
 } from "@senly/errors";
 
-import { envText } from "@/core/providers/catalog";
+import { darajaUsesLocalSandbox, envText } from "@/core/providers/catalog";
 import {
 	C2B_CONFIRMATION_PATH,
 	C2B_VALIDATION_PATH,
@@ -149,8 +149,13 @@ const resolveDarajaPathUrl = (
 	);
 };
 
+const tunnelCarriesCallbacks = (): boolean => {
+	const env = providerEnvironment();
+	return isDevelopmentEnvironment(env) && !darajaUsesLocalSandbox(env);
+};
+
 export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
-	if (!isDevelopmentEnvironment(providerEnvironment()) || !tunnelURL) {
+	if (!tunnelCarriesCallbacks() || !tunnelURL) {
 		return baseUrl;
 	}
 
@@ -159,7 +164,7 @@ export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
 };
 
 export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
-	if (isDevelopmentEnvironment(providerEnvironment()) && !tunnelURL) {
+	if (tunnelCarriesCallbacks() && !tunnelURL) {
 		throw new Error(
 			"Unable to resolve Daraja callback URL: the development tunnel is not connected. Check the tunnel status at GET /tunnel/status.",
 		);
