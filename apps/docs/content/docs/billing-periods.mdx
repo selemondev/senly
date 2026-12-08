@@ -11,8 +11,8 @@ Time zones follow the **IANA** Time Zone Database (fixed UTC offsets such as `+0
 
 ## Period calculation
 
-1. When a subscription starts, Senly sets `billing_cycle_anchor` to the creation time (or to the trial end time when starting with a trial) and resolves `billing_time_zone` from `customer.time_zone`, then `billingTimeZone` in `createSenly()`, then `Africa/Nairobi`.
-2. Both `billing_cycle_anchor` and `billing_time_zone` remain immutable on the subscription.
+1. When a subscription starts, Senly sets `billing_cycle_anchor` to the creation time (or to the trial end time when starting with a trial), unless the create request chooses a [billing day](#choosing-the-billing-day). Senly resolves `billing_time_zone` from `customer.time_zone`, then `billingTimeZone` in `createSenly()`, then `Africa/Nairobi`.
+2. After creation, `billing_cycle_anchor` and `billing_time_zone` stay fixed on the subscription.
 3. For each renewal on an `ACTIVE`, `PAST_DUE`, or `UNPAID` subscription, Senly advances from the anchor by `billing_interval` (`DAY`, `WEEK`, `MONTH`, or `YEAR`) times `billing_interval_count` in `billing_time_zone`.
 4. Across short months and daylight saving transitions, Senly clamps to the month's last day without drifting and preserves the anchor's local wall-clock time.
 
@@ -27,6 +27,39 @@ When a month is shorter than the anchor day, Senly bills on that month's last da
 | 3rd renewal                                | 30 Apr 2027, 00:30 EAT    |
 
 Leap years renew on 29 February, then return to 31 March.
+
+## Choosing the billing day
+
+A create request sets the billing day with one of two fields:
+
+- `billing_cycle_anchor_config: { day_of_month: 25 }` bills on the 25th of each month, at the local clock time the period starts. It works with `MONTH` and `YEAR` prices. Days 29 to 31 move to the last day of shorter months in `billing_time_zone`, as in [month-end clamping](#month-end-clamping).
+- `billing_cycle_anchor` takes a Unix timestamp in seconds. The timestamp must come after the start (or after `trial_end`) and no later than one billing interval after it; otherwise the request returns **`400`** **`VALIDATION_ERROR`**.
+
+The two fields cannot be sent together or with `phases` (**`400`** **`VALIDATION_ERROR`**). The billing day cannot change after creation.
+
+The first period is shorter than a full one and ends on the chosen day. By default, the customer pays a prorated amount for it, rounded in minor units of the subscription currency. With `proration_behavior: "NONE"`, the first period costs nothing. Every later charge lands on the chosen day.
+
+For example, a customer paid on the 25th subscribes to a KES 1,500 monthly plan on 10 March 2027:
+
+```ts title="scripts/subscribe-payday.ts"
+const subscription = await billing.subscriptions.create(
+	{
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		items: [{ price_id: proPrice.id, quantity: 1 }],
+		payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000030",
+		billing_cycle_anchor_config: { day_of_month: 25 },
+	},
+	{ idempotencyKey: "subscribe-payday-cus-0001" },
+);
+```
+
+| Charge date | Period               | Amount                     |
+| ----------- | -------------------- | -------------------------- |
+| 10 March    | 10 to 25 March       | KES 803.57 (15 of 28 days) |
+| 25 March    | 25 March to 25 April | KES 1,500.00               |
+| 25 April    | 25 April to 25 May   | KES 1,500.00               |
+
+With a trial, the trial lasts until `trial_end` first. The customer then pays the prorated amount from `trial_end` to the chosen day, and every later charge lands on that day. A free first period after a trial is not supported: `proration_behavior: "NONE"` with a trial returns **`400`** **`VALIDATION_ERROR`**.
 
 ## Default and customer time zones
 

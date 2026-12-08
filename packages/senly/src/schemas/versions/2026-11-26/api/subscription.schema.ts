@@ -114,6 +114,30 @@ export const subscriptionCreateRequestSchema = z
 			"Unix timestamp in seconds when the trial ends. Must be in the future. Cannot be sent with trial_period_days.",
 		),
 		trial_settings: TrialSettingsSchema.optional(),
+		billing_cycle_anchor: TimestampSchema.optional().describe(
+			"Unix timestamp in seconds of the first full billing period's start. Later charges land on the same day of the period. Must be after the start (or after trial_end) and no later than one billing interval after it. Cannot be sent with billing_cycle_anchor_config or phases.",
+		),
+		billing_cycle_anchor_config: z
+			.object({
+				day_of_month: z
+					.number()
+					.int()
+					.min(1)
+					.max(31)
+					.describe(
+						"Day of the month that charges land on. Days 29 to 31 move to the last day of shorter months in the billing time zone.",
+					),
+			})
+			.optional()
+			.describe(
+				"Sets the billing day by day of month for monthly and yearly prices. Cannot be sent with billing_cycle_anchor or phases.",
+			),
+		proration_behavior: z
+			.enum([ProrationBehavior.CREATE_PRORATIONS, ProrationBehavior.NONE])
+			.optional()
+			.describe(
+				"How the short first period up to the billing cycle anchor is billed. CREATE_PRORATIONS (default) charges the prorated amount; NONE makes it free and is not accepted with a trial.",
+			),
 		cancel_at_period_end: z
 			.boolean()
 			.default(false)
@@ -172,6 +196,27 @@ export const subscriptionCreateRequestSchema = z
 		{
 			message: "trial_end and trial_period_days cannot be sent together",
 			path: ["trial_end"],
+		},
+	)
+	.refine(
+		(data) =>
+			data.billing_cycle_anchor === undefined ||
+			data.billing_cycle_anchor_config === undefined,
+		{
+			message:
+				"billing_cycle_anchor and billing_cycle_anchor_config cannot be sent together",
+			path: ["billing_cycle_anchor_config"],
+		},
+	)
+	.refine(
+		(data) =>
+			data.phases === undefined ||
+			(data.billing_cycle_anchor === undefined &&
+				data.billing_cycle_anchor_config === undefined),
+		{
+			message:
+				"billing_cycle_anchor and billing_cycle_anchor_config cannot be sent with phases",
+			path: ["phases"],
 		},
 	)
 	.refine(

@@ -54,6 +54,7 @@ import { checkoutCodeForSubscriptionDiscount } from "@/core/discounts/trial-hold
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
+import { billingPeriodStartBefore } from "@/core/subscriptions/billing-period";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -474,12 +475,31 @@ export const createProrationHelpers = (
 								quantity,
 								subscription.currency,
 							);
+							const anchor = subscription.billing_cycle_anchor;
+							const trialStub =
+								anchor !== null &&
+								subscription.trial_end?.getTime() ===
+									subscription.current_period_start.getTime() &&
+								subscription.current_period_end.getTime() <= anchor.getTime();
 							lineItemsData.push({
 								price_id: price.id,
 								description: `${price.id} × ${quantity}`,
 								quantity: licensed.quantity,
 								unit_amount: licensed.unitAmount,
-								amount: licensed.amount,
+								amount: trialStub
+									? prorateRemainingPeriod(
+											licensed.amount,
+											billingPeriodStartBefore(
+												anchor,
+												subscription.current_period_end,
+												price.billing_interval,
+												price.billing_interval_count ?? 1,
+												subscription.billing_time_zone,
+											),
+											subscription.current_period_end,
+											subscription.current_period_start,
+										)
+									: licensed.amount,
 								period_start: subscription.current_period_start,
 								period_end: subscription.current_period_end,
 							});

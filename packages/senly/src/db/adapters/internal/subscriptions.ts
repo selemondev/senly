@@ -23,6 +23,7 @@ import {
 	checkedInvoiceTotals,
 	invoiceLineTaxSubject,
 	priceInvoiceLines,
+	prorateRemainingPeriod,
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
 import {
@@ -46,7 +47,10 @@ import type {
 	SubscriptionListResponse,
 	SubscriptionUpdateRequest,
 } from "@/core/schemas";
-import { addBillingPeriods } from "@/core/subscriptions/billing-period";
+import {
+	addBillingPeriods,
+	firstBillingPeriod,
+} from "@/core/subscriptions/billing-period";
 import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import { SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
@@ -327,15 +331,38 @@ export const createSubscriptionsMethods = (
 					);
 				}
 
-				const periodStart = now;
-				const periodEnd =
-					trialEnd ??
-					addBillingPeriods(
-						periodStart,
-						billingInterval,
-						billingIntervalCount!,
-						zone,
+				const anchored =
+					subscription.billing_cycle_anchor !== undefined ||
+					subscription.billing_cycle_anchor_config !== undefined;
+				if (
+					anchored &&
+					trialEnd &&
+					subscription.proration_behavior === ProrationBehavior.NONE
+				) {
+					throw new ApiError(
+						"proration_behavior NONE with a trial is not supported: a free first period after a trial is not available, so the period from trial end to the billing cycle anchor is prorated",
+						"VALIDATION_ERROR",
+						400,
+						{ param: "proration_behavior" },
 					);
+				}
+				const first = firstBillingPeriod({
+					start: now,
+					trialEnd,
+					anchor:
+						subscription.billing_cycle_anchor !== undefined
+							? new Date(subscription.billing_cycle_anchor * 1000)
+							: null,
+					dayOfMonth:
+						subscription.billing_cycle_anchor_config?.day_of_month ?? null,
+					interval: billingInterval,
+					intervalCount: billingIntervalCount!,
+					zone,
+				});
+				const periodEnd = trialEnd ?? first.periodEnd;
+				const freeStub =
+					anchored &&
+					subscription.proration_behavior === ProrationBehavior.NONE;
 
 				let initialStatus: SubscriptionStatus;
 				if (trialEnd) {
@@ -359,7 +386,7 @@ export const createSubscriptionsMethods = (
 					status: initialStatus,
 					current_period_start: now,
 					current_period_end: periodEnd,
-					billing_cycle_anchor: trialEnd ?? periodStart,
+					billing_cycle_anchor: first.anchor,
 					billing_time_zone: zone,
 					trial_start: trialEnd ? now : null,
 					trial_end: trialEnd,
@@ -413,7 +440,14 @@ export const createSubscriptionsMethods = (
 								: await licensedLineAmount(price, item.quantity, sub.currency);
 						resolvedUnitAmounts.push(licensed.unitAmount);
 						pricingLines.push({
-							amount: licensed.amount,
+							amount: freeStub
+								? 0
+								: prorateRemainingPeriod(
+										licensed.amount,
+										first.fullPeriodStart,
+										first.periodEnd,
+										now,
+									),
 							taxRate: productTaxPercent(productMap.get(price.product_id)),
 							taxBehavior: price.tax_behavior,
 							discountable: true,
