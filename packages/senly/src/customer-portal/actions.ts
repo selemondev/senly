@@ -110,6 +110,8 @@ const portalSubscriptionView = (
 	id: subscription.id,
 	object: "subscription",
 	status: subscription.status,
+	collection_method: subscription.collection_method,
+	payment_method_id: subscription.payment_method_id,
 	items: subscription.items.map((item) => ({
 		id: item.id,
 		price_id: item.price.id,

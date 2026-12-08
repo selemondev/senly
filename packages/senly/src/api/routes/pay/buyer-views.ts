@@ -65,6 +65,12 @@ const receiptMetadataSchema = z
 	})
 	.catch({});
 
+const chainReceiptSchema = z
+	.looseObject({
+		transaction: z.string().min(1).optional().catch(undefined),
+	})
+	.catch({});
+
 const rateLimitStore = new RateLimitStore();
 
 export type BuyerRouteContext = {
@@ -393,7 +399,9 @@ export const buildBuyerAttemptView = async (
 		expires_at: (attempt.expires_at ?? currentTime).toISOString(),
 		server_time: currentTime.toISOString(),
 		tx_id:
-			receipt?.provider_transaction_id ?? attempt.provider_reference ?? null,
+			(receipt && chainReceiptSchema.parse(receipt.raw).transaction) ??
+			attempt.provider_reference ??
+			null,
 		network_delayed: networkDelayed,
 	};
 };

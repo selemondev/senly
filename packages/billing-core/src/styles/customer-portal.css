@@ -39,7 +39,7 @@
 	container: senly-portal / inline-size;
 	width: 100%;
 	/* Fixed so switching sections never moves the page; taller sections scroll inside. */
-	height: var(--senly-portal-height, 35rem);
+	height: var(--senly-portal-height, min(44rem, calc(100dvh - 2rem)));
 	overflow: hidden;
 	border-radius: var(--senly-radius-surface, 0.75rem);
 	background-color: var(--senly-portal-panel);
@@ -117,9 +117,7 @@
 	color: var(--senly-color-muted-foreground, #5f5f6f);
 	font-size: var(--senly-text-sm, 0.75rem);
 	line-height: 1rem;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	text-wrap: pretty;
 }
 
 :where(.senly-customer-portal__nav-wrap) {
@@ -362,10 +360,6 @@
 	padding: 1.25rem 0;
 }
 
-:where(.senly-customer-portal__section + .senly-customer-portal__section) {
-	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
-}
-
 :where(.senly-customer-portal__section:last-child) {
 	padding-bottom: 0;
 }
@@ -531,7 +525,8 @@
 :where(.senly-customer-portal)
 	.senly-customer-portal__danger
 	:where(.senly-hold__button) {
-	background-color: var(--senly-portal-danger);
+	background-color: transparent;
+	box-shadow: inset 0 0 0 1px var(--senly-color-border, rgb(19 19 22 / 8%));
 }
 
 :where(.senly-customer-portal)
@@ -551,7 +546,7 @@
 	:where(.senly-customer-portal)
 		.senly-customer-portal__danger
 		:where(.senly-hold__button:hover:not(:disabled)) {
-		background-color: var(--senly-portal-danger-hover);
+		background-color: var(--senly-portal-danger);
 	}
 
 	:where(.senly-customer-portal)
@@ -1082,7 +1077,7 @@
 
 :where(.senly-customer-portal__minis) {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
 	gap: 1.5rem;
 	margin: 0;
 	padding: 0;
@@ -1967,4 +1962,367 @@
 	from {
 		opacity: 0;
 	}
+}
+
+:where(.senly-customer-portal__add-method) {
+	margin-top: 0.75rem;
+}
+
+:where(.senly-customer-portal__add-method-form) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+:where(.senly-customer-portal__add-method-form > label) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+}
+
+:where(.senly-customer-portal__add-method-input) {
+	width: 100%;
+	min-width: 0;
+	height: 2.25rem;
+	padding: 0 0.75rem;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	outline: none;
+	background-color: var(--senly-color-background, #fff);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	color: var(--senly-color-foreground, #131316);
+	font: inherit;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-customer-portal__add-method-input)::placeholder {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	opacity: 1;
+}
+
+:where(.senly-customer-portal__add-method-input:focus) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-ring, #c94600);
+	outline: 1px solid var(--senly-color-ring, #c94600);
+	outline-offset: -2px;
+}
+
+:where(.senly-customer-portal__add-method-input[aria-invalid="true"]) {
+	box-shadow: inset 0 0 0 1px var(--senly-color-destructive, #d02334);
+}
+
+:where(.senly-customer-portal__add-method-error) {
+	margin: 0;
+	color: var(--senly-color-destructive, #d02334);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+:where(.senly-customer-portal__add-method-status) {
+	margin: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(
+	.senly-customer-portal__add-method-form .senly-customer-portal__method-actions
+) {
+	display: flex;
+	gap: 0.5rem;
+}
+
+:where(.senly-customer-portal__key) {
+	font-family: var(
+		--senly-font-mono,
+		ui-monospace,
+		"SF Mono",
+		Menlo,
+		monospace
+	);
+	font-size: var(--senly-text-sm, 0.75rem);
+	letter-spacing: 0;
+}
+
+:where(.senly-customer-portal__row-amount) {
+	min-width: 6rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+
+:where(
+	.senly-customer-portal__method-icon:has(> .senly-customer-portal__initials)
+) {
+	width: 2.25rem;
+	border-radius: 999px;
+}
+
+:where(.senly-customer-portal__initials) {
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 600;
+}
+
+:where(.senly-customer-portal__approvals) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+:where(.senly-customer-portal__approval) {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	padding: 1rem;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-portal-tint);
+	box-shadow: var(--senly-portal-shadow);
+}
+
+:where(.senly-customer-portal__approval-main) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0.25rem 1rem;
+	align-items: baseline;
+}
+
+:where(.senly-customer-portal__approval-amount) {
+	font-size: var(--senly-text-lg, 1rem);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-customer-portal__approval-detail) {
+	grid-column: 1 / -1;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-wrap: pretty;
+}
+
+:where(.senly-customer-portal__inline-form) {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
+:where(.senly-customer-portal__fields) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+	gap: 0.75rem;
+}
+
+:where(.senly-customer-portal__field) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+:where(.senly-customer-portal__form-actions) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+
+:where(.senly-customer-portal__form-card) {
+	padding: 1rem;
+}
+
+:where(.senly-customer-portal__account) {
+	gap: 1rem;
+}
+
+:where(.senly-customer-portal__readonly) {
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-customer-portal) .senly-customer-portal__danger-text {
+	color: var(--senly-color-destructive, #d02334);
+}
+
+@container senly-portal-main (max-width: 32rem) {
+	:where(
+		.senly-customer-portal__method:has(.senly-customer-portal__row-amount)
+			> .senly-customer-portal__method-actions
+	) {
+		flex-basis: 100%;
+		justify-content: space-between;
+		padding-left: 4.375rem;
+	}
+}
+
+:where(.senly-customer-portal__hero) {
+	display: flex;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 1.5rem;
+	padding: 1.5rem 0;
+}
+
+:where(.senly-customer-portal__hero-main) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+:where(.senly-customer-portal__hero-amount) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.375rem;
+	margin: 0;
+}
+
+:where(.senly-customer-portal__hero-figure) {
+	font-size: 1.75rem;
+	font-weight: 600;
+	line-height: 2.25rem;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-customer-portal__hero-note) {
+	max-width: 36rem;
+	margin: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	text-wrap: pretty;
+}
+
+:where(.senly-customer-portal__facts) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+	row-gap: 1rem;
+	margin: 0;
+	padding: 1rem 0;
+	box-shadow:
+		inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%)),
+		inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-customer-portal__facts:empty) {
+	display: none;
+}
+
+:where(.senly-customer-portal__fact) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-width: 0;
+	padding-inline: 1.25rem;
+	box-shadow: inset 1px 0 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-customer-portal__fact:first-child) {
+	padding-left: 0;
+	box-shadow: none;
+}
+
+:where(.senly-customer-portal__fact > dt) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+	line-height: 1rem;
+}
+
+:where(.senly-customer-portal__fact > dd) {
+	margin: 0;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-customer-portal__fact > dd.senly-customer-portal__muted) {
+	font-weight: 400;
+	white-space: normal;
+	text-wrap: pretty;
+}
+
+:where(.senly-customer-portal__fact > dd:has(> button)) {
+	margin-top: 0.25rem;
+}
+
+:where(
+		.senly-customer-portal__panel[data-section="overview"],
+		.senly-customer-portal__panel[data-section="payment-methods"]
+	)
+	:where(.senly-customer-portal__methods, .senly-customer-portal__card) {
+	overflow: visible;
+	border-radius: 0;
+	background-color: transparent;
+	box-shadow: none;
+}
+
+:where(
+		.senly-customer-portal__panel[data-section="overview"],
+		.senly-customer-portal__panel[data-section="payment-methods"]
+	)
+	:where(.senly-customer-portal__method) {
+	min-height: 3.5rem;
+	padding-inline: 0;
+	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+:where(.senly-customer-portal__group-title) {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	margin: 0;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 600;
+	line-height: 1.25rem;
+}
+
+:where(.senly-customer-portal__group-title > .senly-customer-portal__muted) {
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 500;
+}
+
+:where(.senly-customer-portal__method-label) {
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-customer-portal__panel[data-section="overview"])
+	:where(
+		.senly-customer-portal__invoice > td:first-child,
+		.senly-customer-portal__invoice-head th:first-child
+	) {
+	padding-left: 0;
+}
+
+:where(.senly-customer-portal__panel[data-section="overview"])
+	:where(
+		.senly-customer-portal__invoice > td:last-child,
+		.senly-customer-portal__invoice-head th:last-child
+	) {
+	padding-right: 0;
+}
+
+:where(.senly-customer-portal__panel[data-section="overview"])
+	:where(.senly-customer-portal__invoice:first-child > td) {
+	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+}
+
+@container senly-portal-main (max-width: 32rem) {
+	:where(.senly-customer-portal__hero) {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 1rem;
+	}
+
+	:where(.senly-customer-portal__fact) {
+		padding-left: 0;
+		box-shadow: none;
+	}
+}
+
+:where(.senly-customer-portal__panel[data-section="payment-methods"])
+	:where(.senly-customer-portal__section > .senly-customer-portal__add-method) {
+	margin-top: 0;
 }

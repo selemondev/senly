@@ -2,6 +2,8 @@ import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { subscriptionResponseSchema } from "./subscription.schema";
+
 const CustomerIdSchema = publicIdSchema("cus");
 const InvoiceIdSchema = publicIdSchema("in");
 const SubscriptionIdSchema = publicIdSchema("sub");
@@ -118,6 +120,8 @@ export const customerPortalPaymentMethodConfirmationResponseSchema = z.object({
 	status: z.literal("pending"),
 	phone_number: z.string(),
 	payment_intent_id: PaymentIntentIdSchema,
+	amount: z.number().int(),
+	currency: z.string(),
 });
 
 export const customerPortalSummaryResponseSchema = z.object({
@@ -183,6 +187,8 @@ const CustomerPortalSubscriptionSchema = z.object({
 	id: SubscriptionIdSchema,
 	object: z.literal("subscription"),
 	status: z.string(),
+	collection_method: subscriptionResponseSchema.shape.collection_method,
+	payment_method_id: PaymentMethodIdSchema.nullable(),
 	items: z.array(
 		z.object({
 			id: SubscriptionItemIdSchema,

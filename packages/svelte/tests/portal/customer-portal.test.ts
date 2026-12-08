@@ -1,5 +1,7 @@
 import {
+	CHECKOUT_DEFAULTS,
 	createCheckoutClient,
+	fill,
 	type CustomerPortalClient,
 	type CustomerPortalClientSnapshot,
 	defaultCustomerPortalLabels,
@@ -442,8 +444,8 @@ describe("CustomerPortal behaviour", () => {
 				?.textContent,
 		}));
 		expect(balanceRows).toEqual([
-			{ currency: "KES", amount: "KES 1,500.00" },
-			{ currency: "USD", amount: "USD 25.00" },
+			{ currency: "Kenyan Shilling", amount: "KES 1,500.00" },
+			{ currency: "US Dollar", amount: "USD 25.00" },
 		]);
 
 		await fireEvent.click(
@@ -496,6 +498,8 @@ function fakePortalClient(initial: CustomerPortalClientSnapshot) {
 		cancelSubscription: vi.fn(async () => {}),
 		resumeSubscription: vi.fn(async () => {}),
 		makeDefaultPaymentMethod: vi.fn(async () => {}),
+		addPaymentMethod: vi.fn(async () => {}),
+		dismissMethodConfirmation: vi.fn(),
 		destroy: () => {},
 	};
 	return {
@@ -509,6 +513,7 @@ function fakePortalClient(initial: CustomerPortalClientSnapshot) {
 }
 
 const portalData: NonNullable<CustomerPortalClientSnapshot["data"]> = {
+	merchantName: null,
 	customer,
 	subscription: {
 		id: "sub_1",
@@ -517,6 +522,8 @@ const portalData: NonNullable<CustomerPortalClientSnapshot["data"]> = {
 		amount: "KES 1,000.00",
 		interval: "month",
 		intervalCount: 3,
+		collection: "automatic",
+		paymentMethodId: null,
 	},
 	paymentMethods: [
 		{ id: "pm_1", label: "M-Pesa", isDefault: true },
@@ -526,7 +533,11 @@ const portalData: NonNullable<CustomerPortalClientSnapshot["data"]> = {
 	balances: [],
 };
 
-const idleSnapshot = { pending: null, actionError: null };
+const idleSnapshot = {
+	pending: null,
+	actionError: null,
+	methodConfirmation: null,
+};
 
 describe("CustomerPortal with a client", () => {
 	it("shows the loading message, then the session data", async () => {
@@ -597,6 +608,95 @@ describe("CustomerPortal with a client", () => {
 		expect(button.getAttribute("aria-busy")).toBe("true");
 		expect(screen.getByRole("alert").textContent).toBe(
 			"The payment method could not be updated.",
+		);
+	});
+
+	it("uses the merchant name as the title when the host passes none", () => {
+		const fake = fakePortalClient({
+			status: "ready",
+			data: { ...portalData, merchantName: "Acme Ltd" },
+			...idleSnapshot,
+		});
+		render(CustomerPortal, { client: fake.client });
+		expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+			"Acme Ltd",
+		);
+	});
+
+	it("shows the next charge sentence in place of the renewal line", () => {
+		const fake = fakePortalClient({
+			status: "ready",
+			data: {
+				...portalData,
+				subscription: {
+					...portalData.subscription!,
+					nextChargeOn: "Feb 1, 2027",
+					collection: "invoice",
+				},
+			},
+			...idleSnapshot,
+		});
+		render(CustomerPortal, { client: fake.client });
+		expect(
+			screen.getByText(
+				fill(defaultCustomerPortalLabels.nextChargeInvoice, {
+					date: "Feb 1, 2027",
+					amount: "KES 1,000.00",
+				}),
+			),
+		).toBeTruthy();
+	});
+
+	it("adds an M-Pesa number through the client", async () => {
+		const fake = fakePortalClient({
+			status: "ready",
+			data: portalData,
+			...idleSnapshot,
+		});
+		render(CustomerPortal, {
+			client: fake.client,
+			defaultSection: "payment-methods",
+		});
+		await fireEvent.click(
+			screen.getByRole("button", {
+				name: defaultCustomerPortalLabels.addNumber,
+			}),
+		);
+		await tick();
+		const input = screen.getByLabelText(
+			defaultCustomerPortalLabels.phoneNumberLabel,
+		);
+		expect(document.activeElement).toBe(input);
+		const send = screen.getByRole("button", {
+			name: defaultCustomerPortalLabels.sendPromptLabel,
+		});
+		await fireEvent.input(input, { target: { value: "123" } });
+		await fireEvent.click(send);
+		await tick();
+		expect(input.getAttribute("aria-invalid")).toBe("true");
+		const errorId = input.getAttribute("aria-describedby");
+		expect(
+			errorId && document.getElementById(errorId)?.textContent?.trim(),
+		).toBe(CHECKOUT_DEFAULTS.kenyanPhoneMessage);
+		expect(fake.client.addPaymentMethod).not.toHaveBeenCalled();
+
+		await fireEvent.input(input, { target: { value: "0712345678" } });
+		await fireEvent.click(send);
+		expect(fake.client.addPaymentMethod).toHaveBeenCalledWith("0712345678");
+
+		fake.set({
+			methodConfirmation: {
+				status: "awaiting_approval",
+				phone: "0712345678",
+				amount: "KES 1.00",
+			},
+		});
+		await tick();
+		expect(screen.getByRole("status").textContent?.trim()).toBe(
+			fill(defaultCustomerPortalLabels.methodAwaitingApproval, {
+				amount: "KES 1.00",
+				phone: "0712345678",
+			}),
 		);
 	});
 });

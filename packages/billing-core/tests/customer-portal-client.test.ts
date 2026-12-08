@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	CUSTOMER_PORTAL_ACTION_ERRORS,
@@ -21,10 +21,17 @@ const SUMMARY = {
 		email: "amina@example.com",
 		phone_number: "+2547****678",
 	},
+	merchant: { name: "Kilimo Supplies" },
 	balances: { KES: 50_000, USD: 1_250 },
 };
 
-const subscription = (cancelAtPeriodEnd: boolean) => ({
+const subscription = (
+	cancelAtPeriodEnd: boolean,
+	collection: {
+		collection_method?: string;
+		payment_method_id?: string | null;
+	} = { collection_method: "CHARGE_AUTOMATICALLY", payment_method_id: "pm_1" },
+) => ({
 	id: "sub_1",
 	object: "subscription",
 	status: "ACTIVE",
@@ -42,6 +49,15 @@ const subscription = (cancelAtPeriodEnd: boolean) => ({
 	current_period_end: 1_801_440_000,
 	trial_end: null,
 	cancel_at_period_end: cancelAtPeriodEnd,
+	...collection,
+});
+
+const method = (id: string, phone: string, isDefault: boolean) => ({
+	id,
+	object: "payment_method",
+	provider: "DARAJA",
+	phone_number: phone,
+	is_default: isDefault,
 });
 
 const list = (data: object[]) => ({ object: "list", data, has_more: false });
@@ -88,15 +104,7 @@ function portalRoutes(overrides: readonly [string, Route][] = []) {
 			`GET ${PREFIX}/payment_methods`,
 			{
 				status: 200,
-				body: list([
-					{
-						id: "pm_1",
-						object: "payment_method",
-						provider: "DARAJA",
-						phone_number: "+2547****678",
-						is_default: true,
-					},
-				]),
+				body: list([method("pm_1", "+2547****678", true)]),
 			},
 		],
 		[
@@ -145,6 +153,10 @@ const settled = (portal: CustomerPortalClient) =>
 	vi.waitFor(() => expect(portal.getSnapshot().status).not.toBe("loading"));
 
 describe("createCustomerPortalClient", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it("maps every portal route into CustomerPortal props", async () => {
 		const { fetch, calls } = portalRoutes();
 		const portal = client(fetch);
@@ -155,8 +167,10 @@ describe("createCustomerPortalClient", () => {
 			status: "ready",
 			pending: null,
 			actionError: null,
+			methodConfirmation: null,
 			data: {
 				customer: { name: "Amina Otieno", email: "amina@example.com" },
+				merchantName: "Kilimo Supplies",
 				subscription: {
 					id: "sub_1",
 					planName: "Pro",
@@ -165,7 +179,10 @@ describe("createCustomerPortalClient", () => {
 					interval: "month",
 					intervalCount: 1,
 					cancelAtPeriodEnd: false,
+					collection: "automatic",
+					paymentMethodId: "pm_1",
 					renewsOn: "Feb 1, 2027",
+					nextChargeOn: "Feb 1, 2027",
 				},
 				paymentMethods: [
 					{
@@ -205,7 +222,7 @@ describe("createCustomerPortalClient", () => {
 						name: "API calls",
 						used: 420,
 						limit: 1_000,
-						unit: "units",
+						unit: "",
 						resetsOn: "Feb 1, 2027",
 					},
 				],
@@ -213,6 +230,53 @@ describe("createCustomerPortalClient", () => {
 		});
 		expect(calls.every((call) => call.init?.credentials === "omit")).toBe(true);
 		expect(portal.invoicePdfUrl("in_1")).toBe(`${PREFIX}/invoices/in_1/pdf`);
+	});
+
+	it("maps invoiced plans, a missing collection method and a missing merchant name", async () => {
+		const invoiced = portalRoutes([
+			[
+				`GET ${PREFIX}`,
+				{ status: 200, body: { ...SUMMARY, merchant: undefined } },
+			],
+			[
+				`GET ${PREFIX}/subscriptions`,
+				{
+					status: 200,
+					body: list([
+						subscription(true, {
+							collection_method: "SEND_INVOICE",
+							payment_method_id: null,
+						}),
+					]),
+				},
+			],
+		]);
+		const portal = client(invoiced.fetch);
+		await settled(portal);
+
+		expect(portal.getSnapshot().data?.merchantName).toBeNull();
+		const invoicedPlan = portal.getSnapshot().data?.subscription;
+		expect(invoicedPlan).toMatchObject({
+			collection: "invoice",
+			paymentMethodId: null,
+			renewsOn: "Feb 1, 2027",
+		});
+		expect(invoicedPlan).not.toHaveProperty("nextChargeOn");
+
+		const older = portalRoutes([
+			[
+				`GET ${PREFIX}/subscriptions`,
+				{ status: 200, body: list([subscription(false, {})]) },
+			],
+		]);
+		const olderPortal = client(older.fetch);
+		await settled(olderPortal);
+
+		expect(olderPortal.getSnapshot().data?.subscription).toMatchObject({
+			collection: "automatic",
+			paymentMethodId: null,
+			nextChargeOn: "Feb 1, 2027",
+		});
 	});
 
 	it.each([401, 404])(
@@ -277,6 +341,7 @@ describe("createCustomerPortalClient", () => {
 			data: before,
 			pending: null,
 			actionError: CUSTOMER_PORTAL_ACTION_ERRORS.make_default,
+			methodConfirmation: null,
 		});
 	});
 
@@ -301,5 +366,125 @@ describe("createCustomerPortalClient", () => {
 		);
 		expect(portal.getSnapshot().pending).toBeNull();
 		checkout.destroy();
+	});
+
+	it("adds a number that needs no prompt and reloads the methods", async () => {
+		const { fetch, routes, calls } = portalRoutes();
+		const portal = client(fetch);
+		await settled(portal);
+		const added = method("pm_2", "+2547****321", false);
+		routes.set(`POST ${PREFIX}/payment_methods`, { status: 201, body: added });
+		routes.set(`GET ${PREFIX}/payment_methods`, {
+			status: 200,
+			body: list([method("pm_1", "+2547****678", true), added]),
+		});
+
+		const pending: CustomerPortalClientSnapshot["pending"][] = [];
+		portal.subscribe(() => pending.push(portal.getSnapshot().pending));
+		await portal.addPaymentMethod("0712 345 321");
+
+		const post = calls.find((call) => call.init?.method === "POST");
+		expect(JSON.parse(String(post?.init?.body))).toEqual({
+			phone_number: "0712 345 321",
+		});
+		expect(pending).toContainEqual({
+			action: "add_method",
+			id: "0712 345 321",
+		});
+		expect(portal.getSnapshot()).toMatchObject({
+			pending: null,
+			actionError: null,
+			methodConfirmation: null,
+		});
+		expect(
+			portal.getSnapshot().data?.paymentMethods.map((entry) => entry.id),
+		).toEqual(["pm_1", "pm_2"]);
+	});
+
+	it("waits for the confirmation prompt and reloads once the new method appears", async () => {
+		const { fetch, routes } = portalRoutes();
+		const portal = client(fetch);
+		await settled(portal);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		routes.set(`POST ${PREFIX}/payment_methods`, {
+			status: 202,
+			body: {
+				object: "payment_method_confirmation",
+				status: "pending",
+				phone_number: "+2547****321",
+				payment_intent_id: "pi_1",
+				amount: 100,
+				currency: "KES",
+			},
+		});
+
+		await portal.addPaymentMethod("0712 345 321");
+		expect(portal.getSnapshot()).toMatchObject({
+			pending: null,
+			methodConfirmation: {
+				status: "awaiting_approval",
+				phone: "+2547****321",
+				amount: "KES 1.00",
+			},
+		});
+
+		await vi.advanceTimersByTimeAsync(3_000);
+		expect(portal.getSnapshot().methodConfirmation?.status).toBe(
+			"awaiting_approval",
+		);
+
+		routes.set(`GET ${PREFIX}/payment_methods`, {
+			status: 200,
+			body: list([
+				method("pm_1", "+2547****678", true),
+				method("pm_2", "+2547****321", false),
+			]),
+		});
+		await vi.advanceTimersByTimeAsync(3_000);
+		await vi.waitFor(() =>
+			expect(portal.getSnapshot().methodConfirmation).toBeNull(),
+		);
+		expect(
+			portal.getSnapshot().data?.paymentMethods.map((entry) => entry.id),
+		).toEqual(["pm_1", "pm_2"]);
+		portal.destroy();
+	});
+
+	it("reports the prompt as not approved after 120 seconds", async () => {
+		const { fetch, routes } = portalRoutes();
+		const portal = client(fetch);
+		await settled(portal);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		routes.set(`POST ${PREFIX}/payment_methods`, {
+			status: 202,
+			body: {
+				object: "payment_method_confirmation",
+				status: "pending",
+				phone_number: "+2547****321",
+				payment_intent_id: "pi_1",
+			},
+		});
+
+		await portal.addPaymentMethod("0712 345 321");
+		expect(portal.getSnapshot().methodConfirmation).toEqual({
+			status: "awaiting_approval",
+			phone: "+2547****321",
+			amount: null,
+		});
+
+		for (let elapsed = 3_000; elapsed < 120_000; elapsed += 3_000) {
+			await vi.advanceTimersByTimeAsync(3_000);
+		}
+		expect(portal.getSnapshot().methodConfirmation?.status).toBe(
+			"awaiting_approval",
+		);
+		await vi.advanceTimersByTimeAsync(3_000);
+		await vi.waitFor(() =>
+			expect(portal.getSnapshot().methodConfirmation).toEqual({
+				status: "not_approved",
+				phone: "+2547****321",
+			}),
+		);
+		portal.destroy();
 	});
 });

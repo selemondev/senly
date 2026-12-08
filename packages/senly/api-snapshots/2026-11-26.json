@@ -8605,6 +8605,14 @@
 	"customerPortalPaymentMethodConfirmationResponseSchema": {
 		"additionalProperties": false,
 		"properties": {
+			"amount": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"currency": {
+				"type": "string"
+			},
 			"object": {
 				"const": "payment_method_confirmation",
 				"type": "string"
@@ -8625,7 +8633,9 @@
 			"object",
 			"status",
 			"phone_number",
-			"payment_intent_id"
+			"payment_intent_id",
+			"amount",
+			"currency"
 		],
 		"type": "object"
 	},
@@ -8817,6 +8827,13 @@
 					}
 				]
 			},
+			"collection_method": {
+				"enum": [
+					"CHARGE_AUTOMATICALLY",
+					"SEND_INVOICE"
+				],
+				"type": "string"
+			},
 			"current_period_end": {
 				"maximum": 9007199254740991,
 				"minimum": -9007199254740991,
@@ -8933,6 +8950,17 @@
 					}
 				]
 			},
+			"payment_method_id": {
+				"anyOf": [
+					{
+						"pattern": "^pm_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+						"type": "string"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
 			"status": {
 				"type": "string"
 			},
@@ -8953,6 +8981,8 @@
 			"id",
 			"object",
 			"status",
+			"collection_method",
+			"payment_method_id",
 			"items",
 			"current_period_start",
 			"current_period_end",

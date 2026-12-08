@@ -11,9 +11,11 @@ import {
 	simulatedEip1193,
 } from "@senly/billing-core/test-support/eip1193";
 import { evmWallets } from "@senly/billing-core/wallets/evm";
+import { tronWallets } from "@senly/billing-core/wallets/tron";
 import { walletConnect } from "@senly/billing-core/wallets/walletconnect";
 
 import { ANVIL_SENDER, type AnvilParam, anvilRpc } from "./anvil";
+import { announceServerTronLink } from "./tronlink";
 
 const ICON =
 	"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
@@ -149,6 +151,10 @@ export function createFixtureWallets(search: string): FixtureWallets {
 		openWalletListeners: () => 0,
 	};
 	if (params.get("wallets") === "none") return { wallets: [], log };
+	if (params.get("tron") === "nile") {
+		announceServerTronLink(log);
+		return { wallets: [tronWallets()], log };
+	}
 
 	const failure = sendFailure(params.get("send"));
 	const injected = Math.min(
