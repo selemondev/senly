@@ -17,6 +17,10 @@ import { t } from "../../framework/schema";
 import { runChecks, TONES } from "../doctor";
 import { senlyBlock, senlySkill } from "./block";
 import {
+	createTemporaryMcpConfig,
+	sanitizeAgentEnvironment,
+} from "./mcp";
+import {
 	AGENT_LABELS,
 	type AgentId,
 	findBillingPath,
@@ -24,7 +28,7 @@ import {
 	readSavedAgents,
 } from "./targets";
 
-type HeadlessAgent = Exclude<AgentId, "windsurf">;
+type HeadlessAgent = Exclude<AgentId, "zed">;
 
 export const HEADLESS_AGENTS: readonly HeadlessAgent[] = [
 	"claude",
@@ -35,7 +39,7 @@ export const HEADLESS_AGENTS: readonly HeadlessAgent[] = [
 ];
 
 const isHeadless = (agent: AgentId): agent is HeadlessAgent =>
-	agent !== "windsurf";
+	agent !== "zed";
 
 const BINARIES: Record<HeadlessAgent, string> = {
 	claude: "claude",
@@ -61,20 +65,31 @@ export interface AgentCommand {
 export function agentCommand(
 	agent: HeadlessAgent,
 	prompt: string,
+	mcpConfigPath?: string,
 ): AgentCommand;
 export function agentCommand(
 	agent: AgentId,
 	prompt: string,
+	mcpConfigPath?: string,
 ): AgentCommand | null;
 export function agentCommand(
 	agent: AgentId,
 	prompt: string,
+	mcpConfigPath?: string,
 ): AgentCommand | null {
 	switch (agent) {
 		case "claude":
 			return {
 				bin: BINARIES.claude,
-				args: ["-p", prompt, "--permission-mode", "acceptEdits"],
+				args: [
+					"-p",
+					prompt,
+					"--permission-mode",
+					"acceptEdits",
+					...(mcpConfigPath !== undefined
+						? ["--mcp-config", mcpConfigPath]
+						: []),
+				],
 			};
 		case "codex":
 			return {
@@ -93,7 +108,7 @@ export function agentCommand(
 				bin: BINARIES.copilot,
 				args: ["-p", prompt, "--allow-tool=write"],
 			};
-		case "windsurf":
+		case "zed":
 			return null;
 	}
 }
@@ -190,13 +205,18 @@ export const agentLaunch = (
 	prompt: string,
 	platform: NodeJS.Platform = process.platform,
 	task?: string,
+	mcpConfigPath?: string,
 ): AgentLaunch => {
 	const { agent, path } = installed;
 	if (platform !== "win32" || !/\.(cmd|bat)$/i.test(path)) {
-		return { cmd: path, args: agentCommand(agent, prompt).args, shell: false };
+		return {
+			cmd: path,
+			args: agentCommand(agent, prompt, mcpConfigPath).args,
+			shell: false,
+		};
 	}
-	const args = STDIN_ARGS[agent];
-	if (args === null) {
+	const baseArgs = STDIN_ARGS[agent];
+	if (baseArgs === null) {
 		throw new CliError({
 			reason: "agent_shim_unsupported",
 			message: `Can't start ${AGENT_LABELS[agent]} from here. It's a script Windows only runs through cmd.exe.`,
@@ -208,6 +228,10 @@ export const agentLaunch = (
 			},
 		});
 	}
+	const args =
+		agent === "claude" && mcpConfigPath !== undefined
+			? [...baseArgs, "--mcp-config", mcpConfigPath]
+			: baseArgs;
 	return { cmd: `"${path}"`, args, shell: true, input: prompt };
 };
 
@@ -487,7 +511,7 @@ export default defineCommand({
 		const installed = await ensureInstalled(picked, process.env, task);
 		const { agent } = installed;
 
-		const agentEnv = { ...process.env };
+		const agentEnv = sanitizeAgentEnvironment(process.env);
 		let loaded: LoadedConfig | CliError;
 		try {
 			loaded = await discoverConfig({ cwd, config: options.config });
@@ -509,16 +533,38 @@ export default defineCommand({
 			rules: senlyBlock(packageManager, billingPath),
 			skill: await senlySkill(packageManager, billingPath),
 		});
-		const launch = agentLaunch(installed, prompt, process.platform, task);
+
+		const baseUrl = loaded instanceof CliError ? undefined : loaded.baseURL;
+		const mcpHandle =
+			agent === "claude"
+				? await createTemporaryMcpConfig(packageManager, {
+						cwd,
+						baseUrl,
+						sourceEnv: process.env,
+					})
+				: null;
+
+		const launch = agentLaunch(
+			installed,
+			prompt,
+			process.platform,
+			task,
+			mcpHandle?.path,
+		);
 
 		output.progress(`${AGENT_LABELS[agent]} is working…`);
-		const agentRun = await forwarded(launch.cmd, launch.args, {
-			cwd,
-			env: agentEnv,
-			stdin: mode.stdin.tty,
-			shell: launch.shell,
-			input: launch.input,
-		});
+		let agentRun: RunResult;
+		try {
+			agentRun = await forwarded(launch.cmd, launch.args, {
+				cwd,
+				env: agentEnv,
+				stdin: mode.stdin.tty,
+				shell: launch.shell,
+				input: launch.input,
+			});
+		} finally {
+			await mcpHandle?.cleanup();
+		}
 
 		const changes = await showChanges(cwd, output);
 

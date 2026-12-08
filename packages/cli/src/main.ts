@@ -67,6 +67,11 @@ export const main = defineCommand({
 			group: "Coding agents",
 			load: () => import("./commands/agents").then((m) => m.default),
 		},
+		mcp: {
+			summary: "Start @senly/mcp auto-configured for this project",
+			group: "Coding agents",
+			load: () => import("./commands/mcp").then((m) => m.default),
+		},
 		paybill: {
 			summary: "Set up paybill payments",
 			group: "Set up",

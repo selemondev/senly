@@ -58,7 +58,7 @@ const put = async (path: string, content: string): Promise<void> => {
 	await writeFile(join(dir, path), content);
 };
 
-const ALL = "claude,codex,cursor,gemini,copilot,windsurf";
+const ALL = "claude,codex,cursor,gemini,copilot,zed";
 const PATHS = [
 	"CLAUDE.md",
 	".claude/skills/senly/SKILL.md",
@@ -66,7 +66,7 @@ const PATHS = [
 	".cursor/rules/senly.mdc",
 	"GEMINI.md",
 	".github/copilot-instructions.md",
-	".windsurf/rules/senly.md",
+	".rules",
 ];
 
 const snapshot = async (): Promise<Record<string, string>> =>
@@ -91,12 +91,11 @@ describe("agents", () => {
 		const cursor = await read(".cursor/rules/senly.mdc");
 		expect(cursor).toMatch(/^---\ndescription: .+\nalwaysApply: false\n---\n/);
 		expect(cursor.endsWith(block)).toBe(true);
-		const windsurf = await read(".windsurf/rules/senly.md");
-		expect(windsurf).toMatch(/^---\ntrigger: model_decision\n/);
-		expect(windsurf.endsWith(block)).toBe(true);
+		const zed = await read(".rules");
+		expect(zed).toBe(block);
 
 		expect(JSON.parse(await read("senly.json"))).toEqual({
-			agents: ["claude", "codex", "cursor", "gemini", "copilot", "windsurf"],
+			agents: ["claude", "codex", "cursor", "gemini", "copilot", "zed"],
 		});
 	});
 
@@ -114,7 +113,7 @@ describe("agents", () => {
 	});
 
 	it("skips the ai suggestion when no chosen agent can run headless", async () => {
-		const result = await run("--agent", "windsurf", "--yes");
+		const result = await run("--agent", "zed", "--yes");
 		expect(result.code).toBe(0);
 		expect(result.stderr).not.toContain("@senly/cli ai");
 	});
@@ -359,7 +358,7 @@ describe("parseAgentList", () => {
 		expect(error.exit).toBe(2);
 		expect(error.message).toContain("vim");
 		expect(error.rows).toEqual([
-			["Agents", "claude, codex, cursor, gemini, copilot, windsurf"],
+			["Agents", "claude, codex, cursor, gemini, copilot, zed"],
 		]);
 		expect(error.fix).toEqual({ text: "Run:", command: "pick claude" });
 	});
@@ -387,9 +386,9 @@ describe("defaultAgentSelection", () => {
 	it("uses the saved order over the agents found in the project", async () => {
 		await put("CLAUDE.md", "# Notes\n");
 		await put("AGENTS.md", "# Notes\n");
-		await put("senly.json", JSON.stringify({ agents: ["windsurf", "gemini"] }));
+		await put("senly.json", JSON.stringify({ agents: ["zed", "gemini"] }));
 
-		expect(await defaultAgentSelection(dir)).toEqual(["windsurf", "gemini"]);
+		expect(await defaultAgentSelection(dir)).toEqual(["zed", "gemini"]);
 	});
 
 	it("falls back to the detected agents when nothing is saved", async () => {
