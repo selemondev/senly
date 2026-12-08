@@ -28,12 +28,12 @@
 	user-select: none;
 	-webkit-tap-highlight-color: transparent;
 	transition-property:
-		color, background-color, border-color, box-shadow, translate,
+		color, background-color, border-color, box-shadow, scale,
 		-webkit-text-fill-color;
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -49,7 +49,7 @@
 }
 
 :where(.senly-button:active:not(:disabled, [data-disabled], [aria-haspopup])) {
-	translate: 0 1px;
+	scale: 0.97;
 }
 
 :where(.senly-button[aria-invalid="true"]) {
@@ -115,7 +115,7 @@
 	text-underline-offset: 0.25rem;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	:where(.senly-button--default:hover:not(:disabled, [data-disabled])) {
 		background-color: var(--senly-color-primary-hover, #bc4100);
 	}
@@ -302,7 +302,7 @@
 	transition-duration: var(--senly-duration-control, 150ms);
 	transition-timing-function: var(
 		--senly-ease-control,
-		cubic-bezier(0.33, 1, 0.68, 1)
+		cubic-bezier(0.23, 1, 0.32, 1)
 	);
 }
 
@@ -422,7 +422,7 @@
 	}
 
 	:where(.senly-button:active) {
-		translate: none;
+		scale: none;
 	}
 
 	:where(
