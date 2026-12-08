@@ -78,6 +78,9 @@ A page written by hand creates a `CustomerPortalClient` for the token and passes
 With `client`, `CustomerPortal` loads the routes above and needs no data props:
 
 - **States:** A loading message shows until the data arrives. An expired or revoked token shows `portalExpiredMessage`. Other failures show `portalLoadErrorMessage` with a **Try again** button.
+- **Title:** The portal shows the merchant name from the session summary. A `title` prop replaces it.
+- **Next charge:** The plan card states the next charge. An automatic M-PESA plan reads "On 4 Feb 2027, M-Pesa sends a payment prompt for KES 4,500.00 to +254 7\*\* \*\*\* 678". A plan with `collection_method: SEND_INVOICE` reads "On 4 Feb 2027, an invoice for KES 4,500.00 is issued".
+- **Add an M-PESA number:** **Add M-Pesa number** opens a phone field. A new number gets a confirmation prompt (KES 1.00 by default) and becomes the default once approved. The portal shows the pending approval and lists the number when it arrives. An `onAddPaymentMethod` prop replaces this form.
 - **Actions:** **Cancel plan**, **Resume plan**, and **Set default** call the portal routes and reload the data. **Pay now** opens `Checkout` in a drawer for the invoice pay token. **View** opens the invoice PDF. A callback prop such as `onPayInvoice` replaces the matching default.
 - **Money and dates:** `createCustomerPortalClient` formats them with its `locales` and `timeZone` options and keeps each currency's amounts separate.
 

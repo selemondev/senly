@@ -50,7 +50,7 @@ Senly signs every delivery with the endpoint secret, never `SENLY_SECRET`.
 - A passing call returns `{ ok: true, event, body, headers, id, timestamp, signature }`. A failing call returns `{ ok: false, error }` with a `WebhookVerificationError`.
 - `error.code` is `MISSING_HEADERS`, `INVALID_TIMESTAMP`, `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW`, `SIGNATURE_MISMATCH`, or `INVALID_SECRET`.
 - Frameworks that expose a raw body string and lowercase headers object call `webhooks.verify(body, headers, secret, tolerance?)`. That helper throws `WebhookVerificationError` on failure.
-- Receiver services without `@senly/core` import `verifyWebhookFromRequest` and `verify` from `@senly/webhooks`.
+- Receiver services without **`@senly/core`** import `verifyWebhookFromRequest` and `verify` from **`@senly/webhooks`**.
 
 ## Event processing
 
@@ -60,7 +60,7 @@ Network retries and manual replays can deliver the same event more than once or 
 - Each event carries `created_at` (Unix seconds) and `sequence` (a per-object counter, or `null` when no object applies). When an older event comes in after a newer one, the handler fetches the latest record with `object_type` and `object_id`.
 - Nested arrays in `event.data` (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` flag such as `has_more_lines`. The handler fetches the full record when that flag is `true`.
 
-`SenlyWebhookEvent<T>` from `@senly/core/schemas` narrows core event payloads. `SenlyThinWebhookEvent<T>` types endpoints created with `event_shape: "thin"`, which omit `data` when `object_type` and `object_id` are present. When an application uses [plugins](/docs/plugins) that declare `webhook: true` events, `InferWebhookEvents<typeof billing>` narrows both core and plugin events:
+`SenlyWebhookEvent<T>` from **`@senly/core/schemas`** narrows core event payloads. `SenlyThinWebhookEvent<T>` types endpoints created with `event_shape: "thin"`, which omit `data` when `object_type` and `object_id` are present. When an application uses [plugins](/docs/plugins) that declare `webhook: true` events, `InferWebhookEvents<typeof billing>` narrows both core and plugin events:
 
 ```ts title="src/senly-events.ts"
 import type { InferWebhookEvents } from "@senly/core";

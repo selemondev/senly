@@ -89,7 +89,7 @@ export const action = ({ request }: ActionFunctionArgs) =>
 
 `billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
-The CLI also creates `app/routes/checkout.$token.tsx` rendering `Checkout` from `@senly/react` for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles.
+The CLI also creates `app/routes/checkout.$token.tsx` rendering `Checkout` from **`@senly/react`** for `session.url`, and adds the React and Senly UI packages to `ssr.noExternal` in `vite.config.ts` so server rendering bundles the page styles.
 
 ## Set the environment
 

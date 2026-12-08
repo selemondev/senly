@@ -27,7 +27,7 @@ bun add @senly/ui bits-ui
 
 ## Load tokens once
 
-Import `@senly/ui/tokens.css` once in your root layout (`src/routes/+layout.svelte` in SvelteKit, or `src/main.ts` in Vite):
+Import **`@senly/ui/tokens.css`** once in your root layout (`src/routes/+layout.svelte` in SvelteKit, or `src/main.ts` in Vite):
 
 ```ts title="src/routes/+layout.ts"
 import "@senly/ui/tokens.css";
@@ -83,7 +83,7 @@ Import each component from `@senly/ui/svelte/<component>`. Each subpath loads it
 
 - **Runes and bindings:** Controlled props such as `open`, `value`, `checked`, and `ref` use `$bindable()`, so you can write `bind:open` or `bind:ref`.
 - **Composition with `child` snippets:** Triggers and close wrappers follow `bits-ui` and accept a `{#snippet child({ props })}` snippet to pass ARIA and event attributes onto your own element.
-- **Class merging:** Pass extra classes through `class`, or import `cn` from `@senly/ui/svelte`.
+- **Class merging:** Pass extra classes through `class`, or import `cn` from **`@senly/ui/svelte`**.
 - **Optional component peers:** Install `@internationalized/date` for calendars and date pickers, `embla-carousel` plus `embla-carousel-svelte` for `Carousel`, and `paneforge` for `Resizable`.
 
 ## Next steps

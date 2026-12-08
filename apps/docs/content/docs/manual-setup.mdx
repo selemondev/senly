@@ -34,28 +34,30 @@ bun add -d @senly/schema @senly/studio
 
 No `@senly/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
 
-Senly publishes these 18 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli#doctor) command warns about installed packages that look like Senly but are not on this list.
+Senly publishes these 20 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli#doctor) command warns about installed packages that look like Senly but are not on this list.
 
-| Package               | Contents                                                    |
-| --------------------- | ----------------------------------------------------------- |
-| `@senly/core`         | Billing server, API routes, schema tools, and webhooks      |
-| `@senly/cli`          | Setup, migrations, checks, and debugging from the terminal  |
-| `@senly/studio`       | Local Studio dashboard and its connector                    |
-| `@senly/react`        | React billing components                                    |
-| `@senly/vue`          | Vue billing components                                      |
-| `@senly/svelte`       | Svelte 5 billing components                                 |
-| `@senly/ui`           | React primitives for Senly UI used by `@senly/react`        |
-| `@senly/billing-core` | Labels, formatting, and styles shared by billing components |
-| `@senly/redis`        | Redis adapters for ioredis and Upstash                      |
-| `@senly/schema`       | Database schemas and DDL for PostgreSQL and MySQL           |
-| `@senly/email`        | Email contracts and provider adapters                       |
-| `@senly/webhooks`     | Webhook signing, verification, and delivery headers         |
-| `@senly/errors`       | Error classes, error codes, and the provider error registry |
-| `@senly/logger`       | Structured logging with redaction and sampling              |
-| `@senly/machines`     | Payment, subscription, and invoice status rules             |
-| `@senly/telemetry`    | Anonymous usage telemetry with opt-out                      |
-| `@senly/std-env`      | Environment, configuration, and terminal helpers            |
-| `@senly/shared`       | Types and utilities shared across Senly packages            |
+| Package               | Contents                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| **`@senly/core`**         | Billing server, API routes, schema tools, and webhooks                                |
+| **`@senly/cli`**          | Setup, migrations, checks, and debugging from the terminal                            |
+| **`@senly/mcp`**          | Zero-secret Model Context Protocol server for AI editors and operational agents       |
+| **`@senly/studio`**       | Local Studio dashboard and its connector                                              |
+| **`@senly/ingestion`**    | Usage metering collectors for LLM, storage, OpenTelemetry, hardware, and MQTT streams |
+| **`@senly/react`**        | React billing components                                    |
+| **`@senly/vue`**          | Vue billing components                                      |
+| **`@senly/svelte`**       | Svelte 5 billing components                                 |
+| **`@senly/ui`**           | React primitives for Senly UI used by **`@senly/react`**        |
+| **`@senly/billing-core`** | Labels, formatting, and styles shared by billing components |
+| **`@senly/redis`**        | Redis adapters for ioredis and Upstash                      |
+| **`@senly/schema`**       | Database schemas and DDL for PostgreSQL and MySQL           |
+| **`@senly/email`**        | Email contracts and provider adapters                       |
+| **`@senly/webhooks`**     | Webhook signing, verification, and delivery headers         |
+| **`@senly/errors`**       | Error classes, error codes, and the provider error registry |
+| **`@senly/logger`**       | Structured logging with redaction and sampling              |
+| **`@senly/machines`**     | Payment, subscription, and invoice status rules             |
+| **`@senly/telemetry`**    | Anonymous usage telemetry with opt-out                      |
+| **`@senly/std-env`**      | Environment, configuration, and terminal helpers            |
+| **`@senly/shared`**       | Types and utilities shared across Senly packages            |
 
 Add these variables to `.env`. Generate the instance secret with `openssl rand -hex 32`, and add your payment provider credentials alongside them.
 
@@ -64,6 +66,8 @@ DATABASE_URL=postgres://localhost:5432/acme
 REDIS_URL=redis://localhost:6379
 SENLY_SECRET=
 ```
+
+<SecretGenerator />
 
 **`SENLY_SECRET`** is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or **base64url** (with or without `whsec_`); `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with **`INVALID_INSTANCE_SECRET`**.
 

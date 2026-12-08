@@ -7,10 +7,10 @@ A plugin that needs persistent storage beyond invoice `external_references` can 
 
 ## Declare tables with `defineTable`
 
-Build each table with `defineTable` and `column` from `@senly/schema`, then expose the map on `schema.tables`.
+Build each table with `defineTable` and `column` from **`@senly/schema`**, then expose the map on `schema.tables`.
 
 - **Prefix physical SQL names:** Start every physical table name with the plugin name (for example, `erp_sync_links`) and never start a table name with `senly_`. Colliding with a core table or another plugin's table fails schema compilation (`conflicting_table_definition`) and plugin startup validation.
-- **Tables only on `SenlyPlugin.schema`:** `createSenly()` bridges `schema.tables` into `buildSchema()`. Extending core tables or declaring schema-level plugin dependencies lives in `@senly/schema` directly; see the Schema guides below.
+- **Tables only on `SenlyPlugin.schema`:** `createSenly()` bridges `schema.tables` into `buildSchema()`. Extending core tables or declaring schema-level plugin dependencies lives in **`@senly/schema`** directly; see the Schema guides below.
 
 ```ts title="src/plugins/erp-links/schema.ts"
 import { column, defineTable, index, unique } from "@senly/schema";

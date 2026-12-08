@@ -5,7 +5,7 @@ description: "Organize table definitions, plugins, compiled schemas, and migrati
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Keep schema authoring (`@senly/schema`) separate from compilation and SQL generation (`@senly/schema/engine`).
+Keep schema authoring (**`@senly/schema`**) separate from compilation and SQL generation (**`@senly/schema/engine`**).
 
 ## Recommended layout
 
@@ -25,7 +25,7 @@ scripts/
 
 ### Keep authoring files free of engine imports
 
-Files in `src/db/tables/` and `src/db/plugins/` only import from `@senly/schema`. Any module that needs row types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`) can import from those files without pulling the SQL compiler or migration planner into application bundles.
+Files in `src/db/tables/` and `src/db/plugins/` only import from **`@senly/schema`**. Any module that needs row types (`InferSelect`, `InferInsert`, `InferPhysicalSelect`) can import from those files without pulling the SQL compiler or migration planner into application bundles.
 
 ### Compile once in a central module
 

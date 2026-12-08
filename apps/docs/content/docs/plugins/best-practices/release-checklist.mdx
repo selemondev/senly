@@ -30,7 +30,7 @@ Complete every check below against a plugin before releasing it or deploying it 
 ## Money and currencies
 
 - **Amounts stay integer minor units:** Every amount read, stored, or passed by the plugin is a safe integer paired with its ISO currency code, with zero floating-point arithmetic on totals.
-- **No currency conversion or cross-currency sums:** A code scan confirms no hardcoded FX rates, no currency conversion, and no summing across different currencies (multi-currency totals use `totalsByCurrency` from `@senly/shared`).
+- **No currency conversion or cross-currency sums:** A code scan confirms no hardcoded FX rates, no currency conversion, and no summing across different currencies (multi-currency totals use `totalsByCurrency` from **`@senly/shared`**).
 - **Second-currency equivalents use `ctx.reporting.set()`:** Any reporting equivalent is written through `ctx.reporting.set(resource, id, value)` and never alters invoice or payment totals.
 
 ## Events, references, and errors
