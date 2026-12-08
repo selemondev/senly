@@ -15,12 +15,18 @@ const { values } = parseArgs({
 const server = await serve({ port: Number(values.port), host: values.host });
 
 const lines = [
-	`Daraja sandbox listening on ${server.url}`,
+	`@senly/sandbox listening on ${server.url}`,
 	"",
-	`  DARAJA_API_URL=${server.url}`,
-	"  DARAJA_CONSUMER_KEY / DARAJA_CONSUMER_SECRET: any non-empty pair",
-	`  DARAJA_BUSINESS_SHORT_CODE=${SANDBOX_SHORTCODE}`,
-	`  DARAJA_PASS_KEY=${SANDBOX_PASSKEY}`,
+	"  M-PESA Daraja:",
+	`    DARAJA_API_URL=${server.url}`,
+	"    DARAJA_CONSUMER_KEY / DARAJA_CONSUMER_SECRET: any non-empty pair",
+	`    DARAJA_BUSINESS_SHORT_CODE=${SANDBOX_SHORTCODE}`,
+	`    DARAJA_PASS_KEY=${SANDBOX_PASSKEY}`,
+	"",
+	"  Stablecoins (zero-dependency local RPC):",
+	`    SENLY_EVM_LOCAL_RPC_URLS=${server.url}/evm`,
+	`    SENLY_SOLANA_LOCAL_RPC_URLS=${server.url}/solana`,
+	`    SENLY_TRON_NILE_API_URL=${server.url}/tron`,
 	"",
 	`  Pending prompts: GET ${server.url}/sandbox/prompts`,
 	`  Request log:     GET ${server.url}/sandbox/requests`,
