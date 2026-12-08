@@ -11,6 +11,7 @@ export const storedSchedulePhaseSchema = z.object({
 	items: z.array(
 		z.object({ price_id: z.string(), quantity: z.number().int().min(1) }),
 	),
+	discount_ids: z.array(z.string()).default([]),
 	applied_at: z.number().int().nullable(),
 });
 
@@ -115,3 +116,12 @@ export const schedulePhaseStarts = (
 	}
 	return starts;
 };
+
+export const phaseDiscountStack = (
+	stack: readonly string[],
+	ending: readonly string[],
+	starting: readonly string[],
+): string[] => [
+	...stack.filter((discountId) => !ending.includes(discountId)),
+	...starting,
+];
