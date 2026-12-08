@@ -1,4 +1,4 @@
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -11,7 +11,7 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { KeyFacts, RawDataCard } from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -25,10 +25,10 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { StatusBadge } from "../../components/status-badge";
+import { HttpRoute, StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
-import { formatDateTime, formatMoney } from "../../lib/domain-format";
+import { formatMoney } from "../../lib/domain-format";
 import { usePaymentIntent, useX402Payment } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -47,7 +47,6 @@ const SECTION = "x402 payments";
 const TABLE = "x402_payments";
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 8 }],
 	main: [{ kind: "json", title: "Raw data" }],
 };
 
@@ -207,9 +206,7 @@ export const X402PaymentDetailPage = (): ReactElement => {
 					}
 					meta={[
 						<DetailStamp key="resource">
-							<span translate="no">
-								{payment.method} {payment.resourceUrl}
-							</span>
+							<HttpRoute method={payment.method} url={payment.resourceUrl} />
 						</DetailStamp>,
 						<DetailStamp key="payer">
 							<span translate="no">{payment.payer}</span>
@@ -235,90 +232,6 @@ export const X402PaymentDetailPage = (): ReactElement => {
 						)
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Resource",
-								mono: true,
-								value: `${payment.method} ${payment.resourceUrl}`,
-							},
-							{ label: "Payer", mono: true, value: payment.payer },
-							{ label: "Network", value: payment.networkName },
-							{
-								label: "Transaction",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									payment.transaction ===
-									null ? null : payment.transactionUrl === null ? (
-										payment.transaction
-									) : (
-										<a
-											className="domain-field__link"
-											href={payment.transactionUrl}
-											target="_blank"
-											rel="noreferrer"
-										>
-											{payment.transaction}
-										</a>
-									),
-							},
-							{
-								label: "Payment intent",
-								mono: true,
-								value: (
-									<Link
-										className="domain-field__link"
-										to="/payment-intents/$id"
-										params={{ id: payment.paymentIntentId }}
-									>
-										{payment.paymentIntentId}
-									</Link>
-								),
-							},
-							{
-								label: "Agent identity",
-								mono: true,
-								hideWhenNull: true,
-								value: payment.agentIdentityId,
-							},
-							{
-								label: "Customer",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									payment.customerId === null ? null : (
-										<Link
-											className="domain-field__link"
-											to="/customers/$id"
-											params={{ id: payment.customerId }}
-										>
-											{payment.customerId}
-										</Link>
-									),
-							},
-							{
-								label: "Delivered",
-								hideWhenNull: true,
-								value:
-									payment.deliveredAt === null
-										? null
-										: formatDateTime(payment.deliveredAt),
-							},
-							{
-								label: "Kept",
-								hideWhenNull: true,
-								value:
-									payment.keptAt === null
-										? null
-										: formatDateTime(payment.keptAt),
-							},
-						]}
-					/>
-				</>
 			}
 			main={
 				<>

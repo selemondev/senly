@@ -5,18 +5,12 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
-	MeterDetail,
 	MeterEventStatus,
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
 import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import { DetailActions } from "../../components/detail-actions";
-import {
-	KeyFacts,
-	RawDataCard,
-	RelatedRecords,
-} from "../../components/detail-layout";
-import type { KeyFact } from "../../components/detail-layout";
+import { RawDataCard, RelatedRecords } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -27,7 +21,6 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonLayout } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCode } from "../../components/json-code";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
@@ -78,39 +71,6 @@ export const MeterStatusBadge = ({
 		{active ? "Active" : "Inactive"}
 	</StatusBadge>
 );
-
-const meterFacts = (detail: MeterDetail): KeyFact[] => {
-	const { meter, filter } = detail;
-	const aggregation = meterAggregation(meter);
-	return [
-		{ label: "Slug", value: meter.slug, mono: true },
-		{ label: "Event name", value: meter.eventName, mono: true },
-		{
-			label: "Aggregation",
-			value:
-				aggregation.property === null ? (
-					aggregation.label
-				) : (
-					<>
-						{aggregation.label}{" "}
-						<span className="domain-field__value--mono" translate="no">
-							{aggregation.property}
-						</span>
-					</>
-				),
-		},
-		{
-			label: "Filter",
-			hideWhenNull: true,
-			value:
-				filter === null || filter === undefined ? null : (
-					<pre className="domain-metadata__json">
-						<JsonCode value={JSON.stringify(filter, null, 2)} />
-					</pre>
-				),
-		},
-	];
-};
 
 type MeterPriceRow = RelatedRow<"meters.prices">;
 
@@ -233,7 +193,6 @@ const rejectedColumns = (
 ];
 
 const SKELETON: SkeletonLayout = {
-	aside: [{ kind: "fields", title: "Details", count: 4 }],
 	main: [
 		{ kind: "json", title: "Usage" },
 		{ kind: "table", title: "Usage per customer", rows: 3 },
@@ -422,11 +381,6 @@ export const MeterDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts facts={meterFacts(detail.data)} />
-				</>
 			}
 			main={
 				<>

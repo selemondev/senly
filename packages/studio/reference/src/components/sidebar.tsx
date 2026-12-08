@@ -32,10 +32,10 @@ const OperationLink = (props: {
 			})}
 			aria-current={props.selected ? "page" : undefined}
 			onClick={props.onFollow}
-			className={`flex items-baseline gap-2 rounded-md px-2 py-1 text-sm transition-colors pointer-coarse:py-3 ${
+			className={`flex items-baseline gap-2 rounded-md px-2 py-1.5 text-sm transition-colors pointer-coarse:py-3 ${
 				props.selected
-					? "bg-fd-primary/10 text-fd-primary"
-					: "text-fd-muted-foreground hover:bg-fd-accent hover:text-fd-accent-foreground"
+					? "bg-(--senly-brand)/13 font-medium text-(--senly-brand-emphasis)"
+					: "text-fd-muted-foreground hover:bg-(--senly-brand)/8 hover:text-(--senly-brand-emphasis)"
 			}`}
 		>
 			<span
@@ -84,7 +84,7 @@ export const Sidebar = (props: {
 		<nav
 			aria-label="API reference"
 			data-open={open ? "" : undefined}
-			className="peer flex shrink-0 flex-col border-b border-fd-border bg-fd-card max-md:data-open:min-h-0 max-md:data-open:flex-1 md:h-full md:w-80 md:border-e md:border-b-0"
+			className="peer flex shrink-0 flex-col border-b border-fd-border bg-fd-background max-md:data-open:min-h-0 max-md:data-open:flex-1 md:h-full md:w-80 md:border-e md:border-b-0"
 			onKeyDown={(event) => {
 				if (!open || event.key !== "Escape") return;
 				setOpen(false);

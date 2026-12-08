@@ -1212,7 +1212,7 @@ const seedStackedDiscounts = async () => {
 	const codeSpecs = [
 		{
 			discount: welcome,
-			code: "WELCOME20-NAIROBI",
+			code: "WELCOME20-LAUNCH",
 			maxUses: 100,
 			customerIndex: null,
 		},
@@ -1269,7 +1269,7 @@ const seedStackedDiscounts = async () => {
 	const stacks = [
 		{
 			primary: welcome,
-			code: "WELCOME20-NAIROBI",
+			code: "WELCOME20-LAUNCH",
 			additional: [{ discount: flat, code: null }],
 		},
 		{

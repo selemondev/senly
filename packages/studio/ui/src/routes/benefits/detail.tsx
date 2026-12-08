@@ -13,11 +13,7 @@ import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -53,7 +49,6 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import type { TableSearch } from "../database/search";
-import { BenefitPropertiesList } from "./properties";
 import { initialBenefitsSearch } from "./search";
 import {
 	BENEFIT_GRANT_STATUS_LABELS,
@@ -61,7 +56,6 @@ import {
 	BenefitGrantStatusBadge,
 	BenefitStateBadge,
 	BenefitTypeBadge,
-	benefitTypeLabel,
 } from "./state";
 import {
 	BenefitAttachProductSheet,
@@ -85,10 +79,6 @@ const HELD_WHILE_ACTIVE = "customers still hold this benefit";
 const HELD_WHILE_INACTIVE = "customers still hold this benefit";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 6 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Products", rows: 2 },
 		{ kind: "table", title: "Grants", rows: 3 },
@@ -104,8 +94,6 @@ const databaseSearch = (id: string): TableSearch => ({
 });
 
 const muted = <span className="domain-cell--muted">—</span>;
-
-const COUNT = new Intl.NumberFormat("en-US");
 
 const fileTypeLabel = (file: BenefitFile): string | null => {
 	const dot = file.filename.lastIndexOf(".");
@@ -492,7 +480,7 @@ export const BenefitDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { products, grantCounts } = detail.data;
+	const { products } = detail.data;
 	const current = detail.data.benefit;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 
@@ -614,29 +602,6 @@ export const BenefitDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{ label: "Type", value: benefitTypeLabel(current.type) },
-							{ label: "Slug", value: current.slug, mono: true },
-							{
-								label: "Active grants",
-								value: COUNT.format(grantCounts.GRANTED),
-							},
-							{ label: "Description", value: current.description },
-						]}
-					>
-						<h3 className="domain-card__subtitle">Properties</h3>
-						<BenefitPropertiesList
-							type={current.type}
-							properties={current.properties}
-						/>
-					</KeyFacts>
-
-					<MetadataCard metadata={current.metadata} />
-				</>
 			}
 			main={
 				<>

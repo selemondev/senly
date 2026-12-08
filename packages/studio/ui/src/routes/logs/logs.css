@@ -61,7 +61,7 @@
 	display: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.log-row__summary:hover {
 		background: var(--senly-color-muted);
 	}

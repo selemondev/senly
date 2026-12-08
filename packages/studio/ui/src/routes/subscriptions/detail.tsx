@@ -16,13 +16,7 @@ import type {
 	DetailMenuItem,
 } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
-import {
-	AttentionBanner,
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-	RecordLink,
-} from "../../components/detail-layout";
+import { AttentionBanner, RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -49,7 +43,6 @@ import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatDate,
-	formatDateTime,
 	formatMoney,
 	shortId,
 	SUBSCRIPTION_STATUS_TONES,
@@ -59,7 +52,6 @@ import { useSubscription } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { BALANCE_HISTORY_ANCHOR } from "../customers/balance";
 
 import "../domain.css";
 import { useDomainClient } from "../customers/client";
@@ -70,8 +62,7 @@ import {
 	PAYMENT_INTENT_FILTER_LABELS,
 	ZonedTime,
 } from "../invoices/related";
-import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
-import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
+import { subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
 import {
 	formatBilledAmount,
@@ -84,7 +75,6 @@ import {
 	BENEFIT_GRANT_FILTER_LABELS,
 	SUBSCRIPTION_BENEFIT_GRANT_COLUMNS,
 	SubscriptionDiscountsCard,
-	SubscriptionNextCard,
 	SubscriptionUpcomingCard,
 	SubscriptionUsageCard,
 } from "./related";
@@ -103,12 +93,7 @@ const route = getRouteApi("/subscriptions/$id");
 const COUNT = new Intl.NumberFormat();
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 6 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
-		{ kind: "fields", title: "Schedule", count: 2 },
 		{ kind: "table", title: "Items", rows: 2 },
 		{ kind: "table", title: "Seats", rows: 2 },
 		{ kind: "table", title: "Invoices", rows: 3 },
@@ -178,15 +163,6 @@ const PALETTE_ACTIONS: Record<
 		keywords: ["usage", "threshold", "progressive", "billing_thresholds"],
 	},
 };
-
-const periodLabel = (
-	start: string | null,
-	end: string | null,
-	timeZone: string,
-): string | null =>
-	start === null && end === null
-		? null
-		: `${formatDate(start, timeZone)}–${formatDate(end, timeZone)}`;
 
 const muted = <span className="domain-cell--muted">—</span>;
 
@@ -407,13 +383,10 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		items,
 		pendingChange,
 		pastDue,
-		balanceCredit,
-		metadata,
 		updatedAt,
 		testClock,
 		raw,
 		discounts,
-		paymentMethod,
 		usage,
 		upcomingInvoice,
 		invoices,
@@ -571,160 +544,8 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					</AttentionBanner>
 				)
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Customer",
-								mono: subscription.customerName === null,
-								value: (
-									<RecordLink
-										link={{
-											to: "/customers/$id",
-											params: { id: subscription.customerId },
-										}}
-										id={subscription.customerId}
-										label={subscription.customerName}
-									/>
-								),
-							},
-							{
-								label: "Collection method",
-								value: COLLECTION_METHOD_LABELS[subscription.collectionMethod],
-							},
-							{
-								label: "Current period",
-								value: periodLabel(
-									subscription.currentPeriodStart,
-									subscription.currentPeriodEnd,
-									subscription.billingTimeZone,
-								),
-							},
-							{
-								label: "Billing anchor",
-								hideWhenNull: true,
-								title: subscription.billingCycleAnchor ?? undefined,
-								value:
-									subscription.billingCycleAnchor === null
-										? null
-										: formatDateTime(
-												subscription.billingCycleAnchor,
-												subscription.billingTimeZone,
-											),
-							},
-							{
-								label: "Time zone",
-								mono: true,
-								value: subscription.billingTimeZone,
-							},
-							{
-								label: "Days until due",
-								hideWhenNull: true,
-								value:
-									subscription.daysUntilDue === null
-										? null
-										: COUNT.format(subscription.daysUntilDue),
-							},
-							{
-								label: "Billing threshold",
-								hideWhenNull: true,
-								value:
-									subscription.billingThresholdAmountGte === null
-										? null
-										: subscription.plan?.currency !== undefined
-											? formatMoney(
-													subscription.billingThresholdAmountGte,
-													subscription.plan.currency,
-												)
-											: items[0]?.currency !== undefined
-												? formatMoney(
-														subscription.billingThresholdAmountGte,
-														items[0].currency,
-													)
-												: COUNT.format(subscription.billingThresholdAmountGte),
-							},
-							{
-								label: "Trial",
-								hideWhenNull: true,
-								value: periodLabel(
-									subscription.trialStart,
-									subscription.trialEnd,
-									subscription.billingTimeZone,
-								),
-							},
-							{
-								label: "Cancellation requested",
-								hideWhenNull: true,
-								value: timeValue(subscription.canceledAt),
-							},
-							{
-								label: "Ends",
-								hideWhenNull: true,
-								value: cancelsAtPeriodEnd(subscription)
-									? timeValue(subscription.currentPeriodEnd)
-									: null,
-							},
-							{
-								label: "Ended",
-								hideWhenNull: true,
-								value: timeValue(subscription.endedAt),
-							},
-							{
-								label: "Payment method",
-								mono: true,
-								hideWhenNull: true,
-								value:
-									paymentMethod === null ? null : (
-										<RecordLink
-											link={{
-												to: "/payment-methods/$id",
-												params: { id: paymentMethod.id },
-											}}
-											id={paymentMethod.id}
-											label={`${paymentMethod.phoneNumber}${paymentMethod.isDefault ? " · Default" : ""}${paymentMethod.deleted ? " · Deleted" : ""}`}
-										/>
-									),
-							},
-							{
-								label: "Paused",
-								hideWhenNull: true,
-								value: timeValue(subscription.pausedAt),
-							},
-							{
-								label: "Credit moved to balance",
-								hideWhenNull: true,
-								value:
-									balanceCredit === null ? null : (
-										<Link
-											className="domain-field__link"
-											to="/customers/$id"
-											params={{ id: subscription.customerId }}
-											hash={BALANCE_HISTORY_ANCHOR}
-											title={balanceCredit.id}
-										>
-											{formatMoney(
-												balanceCredit.amount,
-												balanceCredit.currency,
-											)}
-										</Link>
-									),
-							},
-						]}
-					/>
-
-					<MetadataCard metadata={metadata} />
-				</>
-			}
 			main={
 				<>
-					<SubscriptionNextCard
-						subscription={subscription}
-						pastDue={pastDue}
-						pendingChange={pendingChange}
-						upcoming={upcomingInvoice}
-					/>
-
 					{pendingChange === null ? null : (
 						<Card
 							className="domain-card"

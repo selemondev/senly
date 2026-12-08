@@ -6,14 +6,7 @@ import type { ReactElement } from "react";
 import type { CreditNoteLine } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type { DetailMenuItem } from "../../components/detail-actions";
-import { timeValue } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-	RecordLink,
-	RelatedRecords,
-} from "../../components/detail-layout";
+import { RawDataCard, RelatedRecords } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -32,18 +25,12 @@ import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	formatMoney,
-	REFUND_STATUS_TONES,
-	toneOf,
-} from "../../lib/domain-format";
-import { sentenceCase } from "../../lib/domain-labels";
+import { formatMoney } from "../../lib/domain-format";
 import { useCreditNote, useDownloadCreditNotePdf } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
-	CREDIT_NOTE_REASON_LABELS,
 	CREDIT_NOTE_STATUS_LABELS,
 	CREDIT_NOTE_STATUS_TONES,
 	canVoidCreditNote,
@@ -58,10 +45,6 @@ const SECTION = "Credit notes";
 const TABLE = "credit_notes";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Lines", rows: 2 },
 		{ kind: "table", title: "Events", rows: 3 },
@@ -140,7 +123,7 @@ export const CreditNoteDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { creditNote, refund, testClock, raw } = detail.data;
+	const { creditNote, testClock, raw } = detail.data;
 	const amount = creditNoteAmount(creditNote);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const menu: DetailMenuItem[] = [openInDatabaseMenuItem({ table: TABLE, id })];
@@ -206,114 +189,6 @@ export const CreditNoteDetailPage = (): ReactElement => {
 						/>
 					}
 				/>
-			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Invoice",
-								mono: true,
-								value: (
-									<RecordLink
-										link={{
-											to: "/invoices/$id",
-											params: { id: creditNote.invoiceId },
-										}}
-										id={creditNote.invoiceId}
-										label={creditNote.invoiceNumber}
-									/>
-								),
-							},
-							{
-								label: "Customer",
-								mono: creditNote.customerName === null,
-								value: (
-									<RecordLink
-										link={{
-											to: "/customers/$id",
-											params: { id: creditNote.customerId },
-										}}
-										id={creditNote.customerId}
-										label={creditNote.customerName}
-									/>
-								),
-							},
-							{
-								label: "Credited to",
-								value: CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome],
-							},
-							{
-								label: "Reason",
-								value: CREDIT_NOTE_REASON_LABELS[creditNote.reason],
-							},
-							{
-								label: "VAT",
-								value: formatMoney(creditNote.tax, creditNote.currency),
-							},
-							{
-								label: "Refund",
-								hideWhenNull: true,
-								value:
-									refund === null ? (
-										creditNote.refundId
-									) : (
-										<span className="domain-field__inline">
-											<span translate="no" title={refund.id}>
-												{refund.id}
-											</span>
-											<StatusBadge
-												tone={toneOf(REFUND_STATUS_TONES, refund.status)}
-											>
-												{sentenceCase(refund.status)}
-											</StatusBadge>
-										</span>
-									),
-								mono: refund === null,
-							},
-							{
-								label: "Payment intent",
-								hideWhenNull: true,
-								value:
-									refund === null ? null : (
-										<RecordLink
-											link={{
-												to: "/payment-intents/$id",
-												params: { id: refund.paymentIntentId },
-											}}
-											id={refund.paymentIntentId}
-										/>
-									),
-							},
-							{
-								label: "Refund transaction",
-								hideWhenNull: true,
-								value:
-									refund === null || refund.transactionId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/transactions/$id",
-												params: { id: refund.transactionId },
-											}}
-											id={refund.transactionId}
-										/>
-									),
-							},
-							{
-								label: "Voided",
-								value: timeValue(creditNote.voidedAt),
-								hideWhenNull: true,
-							},
-							{
-								label: "Memo",
-								value: creditNote.memo,
-								hideWhenNull: true,
-							},
-						]}
-					/>
-
-					<MetadataCard metadata={creditNote.metadata} />
-				</>
 			}
 			main={
 				<>

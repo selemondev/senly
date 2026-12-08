@@ -132,10 +132,15 @@
 	outline: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.db-tables__item:hover,
 	.db-blank__link:hover {
-		background: var(--senly-color-muted);
+		background: color-mix(in srgb, var(--senly-color-brand) 8%, transparent);
+		color: var(--senly-color-brand-emphasis);
+	}
+
+	.db-tables__item:hover .db-tables__icon {
+		color: var(--senly-color-brand-emphasis);
 	}
 }
 
@@ -150,8 +155,9 @@
 }
 
 .db-tables__item[data-active="true"] {
-	background: var(--senly-color-raised);
-	font-weight: 500;
+	background: color-mix(in srgb, var(--senly-color-brand) 13%, transparent);
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 600;
 }
 
 .db-tables__icon {
@@ -160,7 +166,7 @@
 }
 
 .db-tables__item[data-active="true"] .db-tables__icon {
-	color: var(--senly-color-foreground);
+	color: var(--senly-color-brand-emphasis);
 }
 
 .db-tables__name {

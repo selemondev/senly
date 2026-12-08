@@ -248,7 +248,9 @@ describe("provider-neutral per-currency Studio views", () => {
 		);
 
 		expect(host.textContent).toContain("Waiting for a second operator");
-		expect(host.textContent).toContain("Held for review");
+		expect(host.textContent).toContain(
+			"Destination screening held this refund for review",
+		);
 		const approval = [...host.querySelectorAll("a")].find(
 			(link) => link.textContent?.trim() === "Open approval",
 		);
@@ -296,8 +298,7 @@ describe("provider-neutral per-currency Studio views", () => {
 			/>,
 		);
 		expect(checking.textContent).toContain("Checking the transfer");
-		expect(checking.textContent).toContain("Fails if not found");
-		expect(checking.textContent).toContain("Review required");
+		expect(checking.textContent).toMatch(/refund fails at/);
 		expect(checking.textContent).toContain("screening_review");
 
 		const rejected = await mount(
@@ -313,7 +314,7 @@ describe("provider-neutral per-currency Studio views", () => {
 				showRelated={false}
 			/>,
 		);
-		expect(rejected.textContent).toContain("Failed check");
+		expect(rejected.textContent).toContain("check failed");
 		expect(rejected.textContent).toContain("destination");
 	});
 

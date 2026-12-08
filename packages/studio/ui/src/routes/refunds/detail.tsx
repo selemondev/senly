@@ -1,27 +1,21 @@
-import { Card } from "@senly/ui/react/card";
 import { toast } from "@senly/ui/react/toast";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
 	ProviderCallbackOutcome,
 	RefundFull,
-	RefundTransferStatus,
 } from "../../../../src/lanes/domain/contract";
 import {
 	CALLBACK_FILTER_LABELS,
 	CALLBACK_TABLE_COLUMNS,
 } from "../../components/callback-columns";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	ActivityCard,
 	AttentionBanner,
-	KeyFacts,
-	MetadataCard,
 	RawDataCard,
-	RecordLink,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -35,7 +29,6 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { PaymentErrorFields } from "../../components/payment-error";
 import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import {
@@ -49,15 +42,9 @@ import {
 } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
-import { formatDateTime, formatMoney, shortId } from "../../lib/domain-format";
+import { formatDateTime, formatMoney } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
-import {
-	providerLabel,
-	refundReasonLabel,
-	refundReviewLabel,
-	sentenceCase,
-} from "../../lib/domain-labels";
+import { refundReviewLabel, sentenceCase } from "../../lib/domain-labels";
 import {
 	useCancelRefund,
 	useProcessRefund,
@@ -67,8 +54,6 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import {
-	REFUND_SCREENING_LABELS,
-	REFUND_TRANSFER_STATUS_LABELS,
 	RefundApprovalLink,
 	refundApprovalText,
 	RefundTransferSheet,
@@ -81,10 +66,6 @@ const SECTION = "Refunds";
 const TABLE = "refunds";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Callbacks", rows: 1 },
 		{ kind: "table", title: "Activity", rows: 2 },
@@ -108,15 +89,6 @@ const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
 	FAILED: "negative",
 	CANCELED: "neutral",
 	OUTCOME_UNKNOWN: "warning",
-};
-
-const TRANSFER_STATUS_TONES: Record<RefundTransferStatus, StatusTone> = {
-	awaiting_approval: "warning",
-	awaiting_transfer: "warning",
-	checking: "info",
-	verified: "positive",
-	rejected: "negative",
-	missing: "negative",
 };
 
 export const isRefundOutcomeUnknown = (
@@ -189,20 +161,23 @@ export const RefundDetailView = ({
 		</DetailBackLink>
 	);
 	const amount = `\u2212${formatMoney(refund.amount, refund.currency)}`;
-	const providerCode =
-		callbacks.find((callback) => callback.providerCode !== null)
-			?.providerCode ??
-		refund.error?.providerCode ??
-		null;
+
 	const outcomeUnknown = isRefundOutcomeUnknown(refund);
 	const canResend = refundAllowsResend(refund);
 	const canAttach = refundAllowsAttachTransaction(refund);
 	const failed = refund.status === "FAILED" && !outcomeUnknown;
 	const reason = failed
-		? (refund.error?.message ?? "No reason was recorded.")
+		? (refund.error?.message ??
+			(refund.errorField === null
+				? "No reason was recorded."
+				: `The ${refund.errorField} check failed.`))
 		: null;
 	const review =
-		refund.review === null ? null : refundReviewLabel(refund.review.reason);
+		refund.review !== null
+			? refundReviewLabel(refund.review.reason)
+			: refund.reviewReason === null
+				? null
+				: `Review required (${refund.reviewReason}).`;
 	const readOnlyReason = readOnly ? READ_ONLY_REASON : null;
 
 	const displayStatus = outcomeUnknown
@@ -349,200 +324,8 @@ export const RefundDetailView = ({
 					)}
 				</>
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Payment intent",
-								value: (
-									<RecordLink
-										link={{
-											to: "/payment-intents/$id",
-											params: { id: refund.paymentIntentId },
-										}}
-										id={refund.paymentIntentId}
-									/>
-								),
-							},
-							{
-								label: "Customer",
-								mono: refund.customerName === null,
-								value: (
-									<Link
-										className="domain-field__link"
-										to="/customers/$id"
-										params={{ id: refund.customerId }}
-										title={refund.customerId}
-									>
-										{refund.customerName ?? shortId(refund.customerId)}
-									</Link>
-								),
-							},
-							{
-								label: "Transaction",
-								hideWhenNull: true,
-								value:
-									refund.transactionId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/transactions/$id",
-												params: { id: refund.transactionId },
-											}}
-											id={refund.transactionId}
-										/>
-									),
-							},
-							{ label: "Mode", value: sentenceCase(refund.mode) },
-							{
-								label: "Send status",
-								mono: true,
-								hideWhenNull: true,
-								value: refund.sendStatus,
-							},
-							{ label: "Reason", value: refundReasonLabel(refund.reason) },
-							{
-								label: "Refunded via",
-								value: refund.fromBalance
-									? "Customer balance"
-									: refund.provider === null
-										? "Provider"
-										: providerLabel(refund.provider),
-							},
-							{
-								label: "Reference",
-								value: refund.reference,
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: DETAIL_LABELS.providerReceipt,
-								value: refund.providerReference,
-								mono: true,
-								hideWhenNull: true,
-							},
-							{ label: "Description", value: refund.description },
-							...(refund.transferStatus === null
-								? []
-								: [
-										{
-											label: "Transfer status",
-											title: refund.transferStatus,
-											value: (
-												<StatusBadge
-													tone={TRANSFER_STATUS_TONES[refund.transferStatus]}
-													data-testid="refund-transfer-status"
-												>
-													{REFUND_TRANSFER_STATUS_LABELS[refund.transferStatus]}
-												</StatusBadge>
-											),
-										},
-										{
-											label: "Network",
-											value: refund.network,
-											mono: true,
-											hideWhenNull: true,
-										},
-										{
-											label: "Destination",
-											value: refund.destination,
-											mono: true,
-											hideWhenNull: true,
-										},
-										{
-											label: "Destination override",
-											value: refund.destinationOverride ? "Yes" : "No",
-										},
-										{
-											label: "Sent from",
-											value: refund.sentFrom,
-											mono: true,
-											hideWhenNull: true,
-										},
-										{
-											label: "Transfer reference",
-											value: refund.providerReceipt,
-											mono: true,
-											hideWhenNull: true,
-										},
-										{
-											label: "Screening",
-											title: refund.screeningResult ?? undefined,
-											value:
-												refund.screeningResult === null
-													? "Not screened"
-													: REFUND_SCREENING_LABELS[refund.screeningResult],
-										},
-										{
-											label: "Screened",
-											value:
-												refund.screenedAt === null
-													? null
-													: formatDateTime(refund.screenedAt),
-											hideWhenNull: true,
-										},
-										{
-											label: "Fails if not found",
-											value:
-												refund.transferFailsAt === null
-													? null
-													: formatDateTime(refund.transferFailsAt),
-											hideWhenNull: true,
-										},
-										{
-											label: "Failed check",
-											value: refund.errorField,
-											mono: true,
-											hideWhenNull: true,
-										},
-									]),
-							{
-								label: "Review required",
-								value:
-									refund.reviewRequiredAt === null
-										? null
-										: formatDateTime(refund.reviewRequiredAt),
-								hideWhenNull: true,
-							},
-							{
-								label: "Review reason",
-								value: refund.reviewReason,
-								mono: true,
-								hideWhenNull: true,
-							},
-							{
-								label: "Idempotency key",
-								value: refund.idempotencyKey,
-								title: refund.idempotencyKey ?? undefined,
-								mono: true,
-								truncate: true,
-								hideWhenNull: true,
-							},
-						]}
-					/>
-
-					<MetadataCard metadata={refund.metadata} />
-				</>
-			}
 			main={
 				<>
-					{refund.error === null && providerCode === null ? null : (
-						<Card className="domain-card">
-							<h2 className="domain-card__title">Outcome</h2>
-							<FieldGrid>
-								<Field
-									label={DETAIL_LABELS.providerResult}
-									hideWhenNull
-									mono
-									value={providerCode}
-								/>
-							</FieldGrid>
-							{refund.error === null ? null : (
-								<PaymentErrorFields error={refund.error} />
-							)}
-						</Card>
-					)}
-
 					{showRelated ? (
 						<RelatedPagedTable
 							relation="refunds.callbacks"

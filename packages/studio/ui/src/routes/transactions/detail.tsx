@@ -1,18 +1,12 @@
 import { Badge } from "@senly/ui/react/badge";
 import { Card } from "@senly/ui/react/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Fragment, useRef } from "react";
+import { useRef } from "react";
 import type { ReactElement } from "react";
 
 import type { LedgerEntry } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid } from "../../components/detail-fields";
-import {
-	KeyFacts,
-	MetadataCard,
-	RawDataCard,
-	RecordLink,
-} from "../../components/detail-layout";
+import { RawDataCard } from "../../components/detail-layout";
 import {
 	DetailBackLink,
 	DetailError,
@@ -29,7 +23,6 @@ import {
 } from "../../components/open-in-database";
 import { RelatedTable } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
-import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatMoney,
 	shortId,
@@ -38,15 +31,13 @@ import {
 import {
 	ledgerAccountLabel,
 	ledgerSourceLabel,
-	providerLabel,
 	TRANSACTION_STATUS_LABELS,
 	TRANSACTION_TYPE_LABELS,
 } from "../../lib/domain-labels";
 import { useTransaction } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { objectRoute } from "../events/search";
-import { transactionReceipt } from "../payment-intents/format";
-import { ledgerTotals, refundSourceId } from "./ledger";
+import { refundSourceId } from "./ledger";
 import { groupLedgerEntries, initialTransactionsSearch } from "./search";
 
 const route = getRouteApi("/transactions/$id");
@@ -56,10 +47,6 @@ const SECTION = "Transactions";
 const TABLE = "transactions";
 
 const SKELETON: SkeletonLayout = {
-	aside: [
-		{ kind: "fields", title: "Details", count: 8 },
-		{ kind: "fields", title: "Metadata", count: 2 },
-	],
 	main: [
 		{ kind: "table", title: "Ledger entries", rows: 2 },
 		{ kind: "json", title: "Raw data" },
@@ -179,12 +166,11 @@ export const TransactionDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { transaction, ledger, paybillReceiptId } = detail.data;
+	const { transaction, ledger } = detail.data;
 	const groups = groupLedgerEntries(ledger);
-	const totals = ledgerTotals(ledger);
+
 	const amount = formatMoney(transaction.amount, transaction.currency);
-	const receiptNumber = transactionReceipt(transaction.providerMetadata);
-	const customerId = transaction.customerId;
+
 	return (
 		<DetailPage
 			title={amount}
@@ -218,97 +204,6 @@ export const TransactionDetailPage = (): ReactElement => {
 					}
 				/>
 			}
-			aside={
-				<>
-					<KeyFacts
-						facts={[
-							{
-								label: "Source",
-								value: (
-									<RecordLink
-										link={{
-											to: "/payment-intents/$id",
-											params: { id: transaction.paymentIntentId },
-										}}
-										id={transaction.paymentIntentId}
-									/>
-								),
-							},
-							{
-								label: "Customer",
-								mono: transaction.customerName === null,
-								value:
-									customerId === null ? null : (
-										<Link
-											className="domain-field__link"
-											to="/customers/$id"
-											params={{ id: customerId }}
-											title={
-												transaction.customerName === null
-													? customerId
-													: `${transaction.customerName} · ${customerId}`
-											}
-										>
-											{transaction.customerName ?? shortId(customerId)}
-										</Link>
-									),
-							},
-							{
-								label: "Invoice",
-								hideWhenNull: true,
-								value:
-									transaction.invoiceId === null ? null : (
-										<RecordLink
-											link={{
-												to: "/invoices/$id",
-												params: { id: transaction.invoiceId },
-											}}
-											id={transaction.invoiceId}
-											label={transaction.invoiceNumber}
-										/>
-									),
-							},
-							{
-								label: "Callback",
-								hideWhenNull: true,
-								value: transaction.callbackId,
-								title: transaction.callbackId ?? undefined,
-								mono: true,
-								truncate: true,
-							},
-							{ label: "Provider", value: providerLabel(transaction.provider) },
-							{
-								label: "Provider reference",
-								value: transaction.providerReference,
-								title: transaction.providerReference,
-								mono: true,
-								truncate: true,
-							},
-							{
-								label: DETAIL_LABELS.providerReceipt,
-								mono: true,
-								hideWhenNull: true,
-								value:
-									paybillReceiptId === null ? (
-										receiptNumber
-									) : (
-										<RecordLink
-											link={{
-												to: "/receipts/$id",
-												params: { id: paybillReceiptId },
-											}}
-											id={paybillReceiptId}
-											label={receiptNumber}
-										/>
-									),
-							},
-							{ label: "Description", value: transaction.description },
-						]}
-					/>
-
-					<MetadataCard metadata={transaction.metadata} />
-				</>
-			}
 			main={
 				<>
 					<Card className="domain-card">
@@ -316,32 +211,6 @@ export const TransactionDetailPage = (): ReactElement => {
 							Ledger entries
 							<Badge variant="secondary">{ledger.length}</Badge>
 						</h2>
-						{totals.length === 0 ? null : (
-							<FieldGrid>
-								{totals.map((total) => (
-									<Fragment key={total.currency}>
-										<Field
-											label={`Debits ${total.currency}`}
-											value={formatMoney(total.debit, total.currency)}
-										/>
-										<Field
-											label={`Credits ${total.currency}`}
-											value={formatMoney(total.credit, total.currency)}
-										/>
-										<Field
-											label={`Balance ${total.currency}`}
-											value={
-												<StatusBadge
-													tone={total.balanced ? "positive" : "negative"}
-												>
-													{total.balanced ? "Balanced" : "Unbalanced"}
-												</StatusBadge>
-											}
-										/>
-									</Fragment>
-								))}
-							</FieldGrid>
-						)}
 						{groups.length === 0 ? (
 							<p className="domain-related__empty">No ledger entries.</p>
 						) : (

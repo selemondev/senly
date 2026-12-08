@@ -62,7 +62,7 @@
 	cursor: pointer;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.senly-cell--json:hover {
 		text-decoration-style: solid;
 	}

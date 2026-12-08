@@ -138,7 +138,7 @@
 	color: var(--senly-color-destructive-subtle-foreground);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.jobs-overview__count:hover {
 		color: var(--senly-color-foreground);
 		text-decoration: underline;

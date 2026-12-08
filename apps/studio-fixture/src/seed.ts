@@ -3,6 +3,7 @@ import {
 	migrateDatabase,
 	type Queryable,
 } from "./database";
+import { SEEDED_COMPLETE_TABLES, seedComplete } from "./seed-complete";
 import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
 import { SEEDED_OPS_TABLES, seedOps } from "./seed-ops";
 import {
@@ -132,6 +133,7 @@ export const SEEDED_TABLES = [
 	"ledger_entries",
 	...SEEDED_EXTRA_TABLES,
 	...SEEDED_OPS_TABLES,
+	...SEEDED_COMPLETE_TABLES,
 ];
 
 const CURRENCY_TABLES = new Set([
@@ -201,56 +203,56 @@ const insertRows = async (
 };
 
 const FIRST_NAMES = [
-	"Amina",
-	"Brian",
-	"Cynthia",
-	"David",
-	"Esther",
+	"Alice",
+	"Lucas",
+	"Clara",
+	"Mateo",
+	"Hannah",
 	"Felix",
-	"Grace",
-	"Hassan",
-	"Irene",
-	"James",
-	"Kevin",
-	"Lydia",
-	"Mercy",
-	"Nathan",
-	"Otieno",
-	"Purity",
-	"Quincy",
-	"Ruth",
-	"Samuel",
-	"Terry",
+	"Sofia",
+	"Liam",
+	"Nora",
+	"Daniel",
+	"Maya",
+	"Owen",
+	"Elena",
+	"Noah",
+	"Chloe",
+	"Julian",
+	"Mina",
+	"Theo",
+	"Ruby",
+	"Sam",
 ];
 
 const LAST_NAMES = [
-	"Achieng",
-	"Barasa",
-	"Chebet",
-	"Daniels",
-	"Ekiru",
-	"Fundi",
-	"Githinji",
-	"Hamisi",
-	"Ilako",
-	"Juma",
-	"Kariuki",
-	"Lelei",
-	"Mwangi",
-	"Njoroge",
-	"Omondi",
-	"Pkemoi",
-	"Quarcoo",
-	"Rotich",
-	"Sifuna",
-	"Tumbo",
+	"Alder",
+	"Bennett",
+	"Castillo",
+	"Dalton",
+	"Ellis",
+	"Fischer",
+	"Graham",
+	"Hayes",
+	"Ito",
+	"Jensen",
+	"Keller",
+	"Lawson",
+	"Moreau",
+	"Novak",
+	"Ortega",
+	"Park",
+	"Quinn",
+	"Reed",
+	"Silva",
+	"Turner",
 ];
 
 const EMAIL_DOMAINS = [
 	"acme.test",
 	"mailbox.test",
-	"dukalink.test",
-	"jamiipay.test",
+	"northstar.test",
+	"vervecloud.test",
 ];
 
 const customerLastName = (index: number) =>
@@ -312,7 +314,7 @@ const seedCustomers = async () => {
 				source: i % 3 === 0 ? "checkout" : "dashboard",
 				lifetimeValueMinor: 25_000 + i * 4_150,
 				preferences: {
-					locale: i % 4 === 0 ? "sw-KE" : "en-KE",
+					locale: i % 4 === 0 ? "en-GB" : "en-US",
 					channels: i % 2 === 0 ? ["sms", "email"] : ["email"],
 					quietHours: { from: "21:00", to: "07:00" },
 				},
@@ -377,7 +379,7 @@ const seedProducts = async () => {
 			mintId(PRODUCT, i, createdAt),
 			name,
 			name.toLowerCase(),
-			`${name} for Kenyan mobile-money merchants.`,
+			`${name} for modern billing teams.`,
 			physical ? "good" : "service",
 			JSON.stringify([
 				`https://cdn.acme.test/products/${slug}-1.png`,
@@ -1304,7 +1306,7 @@ type UsageSpec = {
 
 const USAGE_ROUTES = ["/v1/payment_intents", "/v1/customers", "/v1/invoices"];
 const REPORT_FORMATS = ["csv", "pdf", "xlsx"];
-const BRANCHES = ["Westlands", "Mombasa Road", "Kisumu CBD"];
+const BRANCHES = ["North Hub", "Central", "Westside"];
 const SMS_TEMPLATES = ["otp", "receipt", "payment-reminder"];
 
 const USAGE_SPECS: UsageSpec[] = [
@@ -1332,7 +1334,7 @@ const USAGE_SPECS: UsageSpec[] = [
 		perDay: null,
 		properties: ({ day, slot, noise }) => ({
 			gb: 40 + slot * 35 + Math.floor(day * 0.6 + noise * 2),
-			region: "nairobi-1",
+			region: "us-east-1",
 		}),
 	},
 	{
@@ -1727,7 +1729,7 @@ const MANUAL_INVOICES: Array<{
 		lines: [
 			{ price: READER_PRICE, quantity: 2 },
 			{
-				description: "Courier delivery, Mombasa",
+				description: "Courier delivery, Central",
 				quantity: 1,
 				unitAmount: 60_000,
 			},
@@ -1773,7 +1775,7 @@ const MANUAL_INVOICES: Array<{
 		lines: [
 			{ price: READER_PRICE, quantity: 1 },
 			{
-				description: "Courier delivery, Kisumu",
+				description: "Courier delivery, Westside",
 				quantity: 1,
 				unitAmount: 45_000,
 			},
@@ -3808,6 +3810,7 @@ const seedAll = async (): Promise<void> => {
 
 	await seedExtra({ pool, mintId, insertRows });
 	await seedOps({ pool, mintId, insertRows });
+	await seedComplete({ pool, mintId, insertRows });
 
 	for (const table of [
 		"price_tiers",

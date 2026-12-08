@@ -32,8 +32,6 @@ import {
 	viewAllLabel,
 } from "../lib/detail-vocabulary";
 import { shortId } from "../lib/domain-format";
-import { Field, FieldGrid } from "./detail-fields";
-import type { FieldProps } from "./detail-fields";
 import type { DomainColumn } from "./domain-columns";
 import { JsonCard } from "./json-card";
 import { OpenInDatabaseLink } from "./open-in-database";
@@ -67,28 +65,6 @@ export const AttentionBanner = ({
 			<div className="domain-attention__action">{action}</div>
 		)}
 	</Alert>
-);
-
-export type KeyFact = FieldProps & { key?: string };
-
-export const KeyFacts = ({
-	title = "Details",
-	facts,
-	children,
-}: {
-	title?: string;
-	facts: ReadonlyArray<KeyFact>;
-	children?: ReactNode;
-}): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">{title}</h2>
-		<FieldGrid>
-			{facts.map(({ key, ...fact }) => (
-				<Field key={key ?? fact.label} {...fact} />
-			))}
-		</FieldGrid>
-		{children}
-	</Card>
 );
 
 export const RecordLink = ({
@@ -183,45 +159,6 @@ export const RelatedRecords = <T extends { id: string }>({
 				</>
 			}
 		/>
-	);
-};
-
-export const MetadataCard = ({
-	metadata,
-	title = DETAIL_LABELS.metadata,
-	empty = "No metadata.",
-}: {
-	metadata: unknown;
-	title?: string;
-	empty?: string;
-}): ReactElement => {
-	const entries =
-		typeof metadata === "object" &&
-		metadata !== null &&
-		!Array.isArray(metadata)
-			? Object.entries(metadata)
-			: [];
-	return (
-		<Card className="domain-card">
-			<h2 className="domain-card__title">
-				{title}
-				<Badge variant="secondary">{entries.length}</Badge>
-			</h2>
-			{entries.length === 0 ? (
-				<p className="domain-related__empty">{empty}</p>
-			) : (
-				<FieldGrid>
-					{entries.map(([key, value]) => (
-						<Field
-							key={key}
-							label={key}
-							mono
-							value={typeof value === "string" ? value : JSON.stringify(value)}
-						/>
-					))}
-				</FieldGrid>
-			)}
-		</Card>
 	);
 };
 

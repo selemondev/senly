@@ -119,7 +119,7 @@
 	outline: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.sql-console__divider:hover {
 		background-color: var(--senly-color-ring);
 	}

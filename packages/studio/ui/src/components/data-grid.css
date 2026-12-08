@@ -96,15 +96,23 @@
 	outline-offset: -2px;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.senly-grid__row:hover {
-		background-color: var(--senly-color-muted);
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 5%,
+			transparent
+		);
 	}
 }
 
 .senly-grid__row[data-active="true"] {
-	background-color: var(--senly-color-accent);
-	color: var(--senly-color-accent-foreground);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 11%,
+		transparent
+	);
+	color: var(--senly-color-foreground);
 }
 
 .senly-grid__head-button {
@@ -165,7 +173,7 @@
 }
 
 .senly-grid__sort[data-active="true"] {
-	color: var(--senly-color-foreground);
+	color: var(--senly-color-brand-emphasis);
 }
 
 .senly-grid__icon {
@@ -204,7 +212,7 @@
 	box-shadow: inset -2px 0 0 0 var(--senly-color-ring);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
 	.senly-grid__resizer:hover {
 		box-shadow: inset -2px 0 0 0 var(--senly-color-ring);
 	}

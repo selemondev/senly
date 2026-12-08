@@ -26,11 +26,6 @@
 	white-space: nowrap;
 }
 
-.domain-detail__type {
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-}
-
 .domain-activity {
 	gap: 12px;
 }
