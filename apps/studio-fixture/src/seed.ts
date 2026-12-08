@@ -169,8 +169,8 @@ const CURRENCY_TABLES = new Set([
 
 const insertRows = async (
 	table: string,
-	columns: string[],
-	rows: unknown[][],
+	columns: readonly string[],
+	rows: readonly unknown[][],
 ): Promise<void> => {
 	if (rows.length === 0) {
 		return;
