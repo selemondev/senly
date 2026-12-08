@@ -458,11 +458,18 @@ export const setPriceCurrencyOption = async (
 		);
 		const at = realClock.now();
 		if (existing) {
+			if (existing.unit_amount !== (input.unit_amount ?? null)) {
+				throw new ApiError(
+					`Price '${addPrefix("prices", price.id)}' already charges ${existing.unit_amount ?? "tiered amounts"} in '${input.currency}'; create a new price to charge a different amount`,
+					"PRICE_AMOUNT_IMMUTABLE",
+					409,
+					{ param: `currency_options.${input.currency}.unit_amount` },
+				);
+			}
 			const updated = await update(
 				"price_currency_options",
 				[{ field: "id", value: existing.id }],
 				{
-					unit_amount: input.unit_amount ?? null,
 					billing_threshold_amount_gte:
 						input.billing_threshold_amount_gte ?? null,
 					updated_at: at,
