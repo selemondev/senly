@@ -11,7 +11,7 @@ export type ColumnKind =
 	| "date"
 	| "datetime";
 
-export type ColumnPriority = 1 | 2 | 3;
+export type ColumnPriority = 1 | 2 | 3 | 4;
 
 export type DomainColumn<T> = {
 	id: string;
@@ -109,7 +109,7 @@ export const idColumn = <T>(getId: (row: T) => string): DomainColumn<T> => ({
 	id: "id",
 	header: "ID",
 	kind: "id",
-	priority: 1,
+	priority: 4,
 	className: "domain-cell--muted domain-cell--id",
 	cell: (row) => createElement(IdCell, { value: getId(row) }),
 });

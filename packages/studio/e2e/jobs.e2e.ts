@@ -21,10 +21,10 @@ describe("jobs", { tags: ["jobs"] }, () => {
 	}) => {
 		await app.open(`/${pairingFragment()}`);
 		const sidebar = screen.getByRole("complementary");
-		const system = sidebar.getByRole("button", "System");
-		await expect(system).toBeVisible({ timeout: 15_000 });
-		if ((await system.getAttribute("aria-expanded")) !== "true") {
-			await system.tap();
+		const section = sidebar.getByRole("button", "Developers");
+		await expect(section).toBeVisible({ timeout: 15_000 });
+		if ((await section.getAttribute("aria-expanded")) !== "true") {
+			await section.tap();
 		}
 		await sidebar.getByRole("link", "Jobs").tap();
 		await expect(browser).toHaveURL("/jobs");

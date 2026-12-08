@@ -47,7 +47,6 @@ const STATUS_OPTIONS = x402PaymentStatusSchema.options.map((status) => ({
 export const X402_PAYMENT_COLUMNS: ReadonlyArray<
 	DomainColumn<X402PaymentSummary>
 > = [
-	idColumn((payment) => payment.id),
 	{
 		id: "resource",
 		header: "Resource",
@@ -140,6 +139,7 @@ export const X402_PAYMENT_COLUMNS: ReadonlyArray<
 		priority: 2,
 		cell: (payment) => <TimeCell iso={payment.createdAt} />,
 	},
+	idColumn((payment) => payment.id),
 ];
 
 export const X402PaymentsListPage = (): ReactElement => {

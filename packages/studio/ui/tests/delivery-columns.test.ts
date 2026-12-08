@@ -77,9 +77,9 @@ describe("deliveryColumns", () => {
 			deliveryColumns(scope)
 				.filter((c) => c.priority === 1)
 				.map((c) => c.id);
-		expect(p1("all")).toEqual(["created", "status", "event", "id"]);
-		expect(p1("endpoint")).toEqual(["created", "status", "event", "id"]);
-		expect(p1("event")).toEqual(["created", "status", "endpoint", "id"]);
+		expect(p1("all")).toEqual(["created", "status", "event"]);
+		expect(p1("endpoint")).toEqual(["created", "status", "event"]);
+		expect(p1("event")).toEqual(["created", "status", "endpoint"]);
 	});
 
 	it("shows the response code as a plain number, a dash when no response came back", () => {

@@ -74,7 +74,6 @@ const CREATE_LABEL = "Add payment method";
 const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 	DomainColumn<PaymentMethodSummary>
 > = [
-	idColumn((method) => method.id),
 	{
 		id: "phoneNumber",
 		header: "Identifier",
@@ -168,6 +167,7 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 		sortable: true,
 		cell: (method) => <TimeCell iso={method.createdAt} />,
 	},
+	idColumn((method) => method.id),
 ];
 
 export const PaymentMethodsListPage = (): ReactElement => {

@@ -62,7 +62,6 @@ const COUNT = new Intl.NumberFormat("en-US");
 const SEARCH_MAX_LENGTH = 100;
 
 const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
-	idColumn((product) => product.id),
 	{
 		id: "name",
 		header: "Name",
@@ -168,6 +167,7 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		sortable: true,
 		cell: (product) => <TimeCell iso={product.createdAt} />,
 	},
+	idColumn((product) => product.id),
 ];
 
 export const ProductsListPage = (): ReactElement => {
