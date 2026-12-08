@@ -1,0 +1,50 @@
+---
+title: "mcp"
+description: Start @senly/mcp auto-configured from your project billing file or print ready-to-paste editor configs for Zed, Grok Build, and Claude Code.
+---
+
+Use `senly mcp` as a zero-config shortcut to launch **`@senly/mcp`** with your project's discovered `baseURL` and workspace path, or print a ready-to-paste MCP configuration for your editor.
+
+## Usage
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli mcp
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli mcp
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli mcp
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli mcp
+```
+
+## Print ready-to-paste editor configs
+
+Generate an editor config pre-filled with your project's package manager and discovered `baseURL`:
+
+```bash
+npx @senly/cli mcp --print-config zed
+npx @senly/cli mcp --print-config cursor
+npx @senly/cli mcp --print-config claude
+```
+
+## Flags
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--mode <MODE>` | `read-only` | Execution mode: `read-only`, `dev`, or `operate`. |
+| `--transport <TRANSPORT>` | `stdio` | Transport: `stdio` or `http`. |
+| `--base-url <URL>` | Auto | Override the `baseURL` discovered from your billing file. |
+| `--host <HOST>` | `127.0.0.1` | Bind host in HTTP mode. |
+| `--port <PORT>` | `3845` | Bind port in HTTP mode. |
+| `--path <PATH>` | `/mcp` | Endpoint path in HTTP mode. |
+| `--stateful` | `false` | Enable `mcp-session-id` session tracking in HTTP mode. |
+| `--audit-log <FILE>` | None | Append SHA-256 hash-chained JSONL audit entries to a file. |
+| `--print-config <EDITOR>` | None | Print copyable MCP JSON for `zed`, `cursor`, or `claude`. |
+
+See the [MCP documentation](/docs/mcp) for the full 18-tool reference, Varlock env auditing, and interactive human approvals.
