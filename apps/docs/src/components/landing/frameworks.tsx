@@ -137,8 +137,8 @@ export async function Frameworks() {
 		<Section
 			id="frameworks"
 			label="Frameworks"
-			title="Works with the stack you already chose"
-			lede="Add billing to 15 frameworks. Pick yours to see the code."
+			title="Built for the TypeScript stack you already use"
+			lede="Mount /api/billing in 15 frameworks and runtimes, from Next.js, Nuxt, and SvelteKit to Hono, Express, and Bun."
 			action={{
 				label: "Add Senly to your app",
 				href: "/docs/cli#init",

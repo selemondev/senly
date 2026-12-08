@@ -18,11 +18,11 @@ export function Closing() {
 						id="get-started-title"
 						className="font-display text-4xl leading-[1.05] font-semibold tracking-[-0.03em] text-balance text-fd-foreground sm:text-5xl lg:text-6xl"
 					>
-						Open-source billing for mobile money
+						Own your billing stack
 					</h2>
 					<p className="max-w-[36rem] text-base leading-relaxed text-balance text-fd-muted-foreground md:text-lg">
-						Add checkout, subscriptions, and invoices in one command. Your data
-						stays in your database, and Senly takes no cut.
+						One command adds checkout, subscriptions, metering, and invoices to
+						your app.
 					</p>
 				</div>
 				<InstallTabs kind="run" surface="band" />

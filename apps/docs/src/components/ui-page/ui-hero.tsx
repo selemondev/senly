@@ -45,7 +45,6 @@ export async function UiHero() {
 		>
 			<HeroBackdrop />
 			<div className="mx-auto flex max-w-3xl flex-col items-center gap-5 px-4 text-center">
-				<p className="text-sm font-medium text-brand-text">{UI_HERO.label}</p>
 				<h1
 					id="hero-title"
 					className="font-display text-[clamp(2.25rem,7vw,4rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-fd-foreground"

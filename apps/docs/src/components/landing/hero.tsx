@@ -29,8 +29,9 @@ export function Hero() {
 							<span className="block">for mobile money</span>
 						</h1>
 						<p className="max-w-[36rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Add checkout, subscriptions, and invoices to your TypeScript app.
-							Senly saves every payment in your own database.
+							Embed checkout, subscriptions, usage metering, and invoices in
+							your TypeScript app, with every record stored in your own
+							database.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

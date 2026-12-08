@@ -35,8 +35,8 @@ export async function StudioHero() {
 							The devtool for billing data
 						</h1>
 						<p className="max-w-[38rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
-							Studio shows customers, invoices, webhook deliveries, usage meters
-							and database tables, and executes SQL.
+							Inspect customers, invoices, webhook deliveries, BullMQ queues,
+							usage meters and database tables, or query PostgreSQL directly.
 						</p>
 					</div>
 					<div className="flex flex-wrap items-center justify-center gap-3">

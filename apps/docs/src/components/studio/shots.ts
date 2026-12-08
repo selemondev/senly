@@ -24,7 +24,11 @@ export const SHOTS = {
 	),
 	customers: shot(
 		"customers",
-		"Studio customer page for Esther Ilako with an active subscription, three invoices, one past due, and a succeeded payment intent.",
+		"Studio customer page for Hannah Ito with an active subscription, invoices, payment methods and balance history.",
+	),
+	jobs: shot(
+		"jobs",
+		"Studio Jobs overview showing active, waiting, delayed, failed and completed counts, a 24-hour throughput chart and per-queue status rows.",
 	),
 	database: shot(
 		"database",

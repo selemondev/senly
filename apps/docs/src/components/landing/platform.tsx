@@ -32,7 +32,7 @@ const cards: Card[] = [
 	},
 	{
 		title: "Entitlements",
-		body: "Grant features, credits, license keys, and files when a payment clears.",
+		body: "Grant features, credits, license keys and files the moment a payment clears.",
 		art: <EntitlementArt />,
 		textAt: "bottom",
 		place: "lg:col-start-2 lg:row-start-1",
@@ -46,7 +46,7 @@ const cards: Card[] = [
 	},
 	{
 		title: "Emails",
-		body: "Send invoices, reminders, and failed-payment notices through your email provider.",
+		body: "Send invoices, reminders and failed-payment notices through your email provider.",
 		art: <EmailArt />,
 		tall: true,
 		place: "lg:col-start-3 lg:row-span-2 lg:row-start-1",
@@ -60,7 +60,7 @@ const cards: Card[] = [
 	},
 	{
 		title: "Invoices and reminders",
-		body: "Send invoices on time and remind customers before, on, and after the due date.",
+		body: "Send invoices on time and remind customers before, on and after the due date.",
 		art: <InvoiceArt />,
 		tall: true,
 		place: "lg:col-start-2 lg:row-span-2 lg:row-start-3",
@@ -86,8 +86,8 @@ export function Platform() {
 				<ChapterHeader
 					id="platform"
 					label="Platform"
-					title="Record every payment once"
-					lede="Senly also sends invoices and emails, issues refunds, and grants feature access."
+					title="Complete billing, not just a checkout button"
+					lede="Every payment is recorded once in your own database, with invoices, refunds, dunning emails, webhooks, and entitlements included."
 					action={{
 						label: "Set up billing",
 						href: "/docs/manual-setup#create-billing",

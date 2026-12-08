@@ -152,6 +152,28 @@ const INITIAL_SUBSCRIPTION: CustomerPortalSubscription = {
 	renewsOn: "Nov 1, 2026",
 };
 
+const ACCESS = {
+	licenseKeys: [
+		{
+			id: "lk_1",
+			name: "SDK Pro License",
+			key: "SNLY-PRO-••••-9A4F",
+			copyValue: "SNLY-PRO-83K2-9A4F",
+			activations: 2,
+			activationLimit: 5,
+		},
+	],
+	communities: [
+		{
+			id: "com_1",
+			provider: "github" as const,
+			name: "acme/private-sdk",
+			detail: "Repository access granted",
+			account: "@adalovelace",
+		},
+	],
+};
+
 export function PortalDemo() {
 	const [methods, setMethods] = useState(INITIAL_METHODS);
 	const [subscription, setSubscription] = useState(INITIAL_SUBSCRIPTION);
@@ -202,11 +224,12 @@ export function PortalDemo() {
 				series: [{ key: "calls", label: "API calls" }],
 			}}
 			usageCharges={480}
+			access={ACCESS}
 			invoices={INVOICES}
 			invoiceSummary={{ paidThisYear: 12500, paidCount: 9, outstanding: 1000 }}
 			format={KES_FORMAT}
 			locales="en-KE"
-			defaultSection="payment-methods"
+			defaultSection="overview"
 			checkoutPlanId={checkoutPlanId}
 			onCheckoutPlanIdChange={setCheckoutPlanId}
 			onSubscribe={subscribe}
