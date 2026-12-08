@@ -393,6 +393,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment method is the default payment method on an active subscription and cannot be detached",
 	PRODUCT_NOT_ACTIVE: "Product is not active",
 	PRICE_ALREADY_ARCHIVED: "Price is already archived",
+	PRICE_AMOUNT_IMMUTABLE:
+		"A price keeps the amount it holds in each currency once it is set",
 	PRODUCT_NAME_TAKEN: "A product with this name already exists",
 	PRODUCT_HAS_ACTIVE_PRICES:
 		"Cannot delete an active product with active prices. Deactivate the product or all its prices first.",
@@ -454,6 +456,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SEAT_SUBSCRIPTION_NOT_ACTIVE:
 		"Subscription is not active and cannot have seats assigned",
 	SEAT_ALREADY_ASSIGNED: "Seat is already assigned to this subscription item",
+	SEAT_CUSTOMER_ALREADY_ASSIGNED:
+		"Customer already holds a seat on this subscription item",
 	SEAT_NOT_FOUND: "Seat not found on this subscription item",
 	SEAT_ALREADY_REVOKED: "Seat is already revoked",
 	VALIDATION_ERROR: "The request failed validation",
