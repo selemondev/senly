@@ -535,7 +535,7 @@ function PortalDemo({ open }: { open: boolean }) {
 				address: "4 Riverside Drive",
 			}}
 			plans={PORTAL_PLANS}
-			plansNote="Changes apply right away. We credit unused time to your next invoice."
+			plansNote="Changes apply right away. Unused time is credited to your next invoice."
 			usage={METERS}
 			usagePeriod="Oct 1 to Oct 31"
 			usageHistory={{
@@ -578,7 +578,7 @@ const VIEWS: readonly TabbedStageView[] = [
 		id: "checkout",
 		label: "Checkout",
 		description:
-			"Customers pay with a phone number and see confirmation as soon as they approve it.",
+			"Lets customers pay with a phone number and see the payment confirmed the moment they approve it.",
 		items: ["<Checkout />"],
 		cardClassName: "w-[min(50rem,100%)]",
 		ms: CHECKOUT_LOOP_MS,
@@ -588,7 +588,7 @@ const VIEWS: readonly TabbedStageView[] = [
 		id: "pricing",
 		label: "Pricing table",
 		description:
-			"Show your plans side by side with a monthly and yearly switch.",
+			"Shows your plans side by side, with a monthly or yearly switch and one button to subscribe.",
 		items: ["<PricingTable />"],
 		cardClassName: "w-[min(64rem,100%)]",
 		render: () => (
@@ -607,7 +607,7 @@ const VIEWS: readonly TabbedStageView[] = [
 		id: "portal",
 		label: "Customer portal",
 		description:
-			"Customers change their plan, update payment methods, and view past invoices.",
+			"Lets customers change their plan, update how they pay and find past invoices.",
 		items: ["<CustomerPortal />"],
 		cardClassName: "w-[min(56.25rem,100%)] lg:w-[88%]",
 		render: (open) => <PortalDemo open={open} />,
@@ -616,7 +616,7 @@ const VIEWS: readonly TabbedStageView[] = [
 		id: "invoices",
 		label: "Invoices",
 		description:
-			"List every invoice and open each one to read, pay, or download as a PDF.",
+			"Shows every invoice and opens each one to read, pay or download as a PDF.",
 		items: ["<InvoiceDetail />", "<InvoiceList />"],
 		cardClassName: "w-[min(36rem,100%)]",
 		render: () => (
@@ -644,7 +644,7 @@ const VIEWS: readonly TabbedStageView[] = [
 		id: "usage",
 		label: "Usage",
 		description:
-			"Show customers how much they used this period and how much remains.",
+			"Shows customers how much they used this period and how much is left, as meters and a chart.",
 		items: ["<UsageMeters />", "<UsageChart />"],
 		cardClassName: "w-[min(64rem,100%)]",
 		render: () => (
@@ -667,9 +667,9 @@ export function ComponentsShowcase() {
 			id="components"
 			wide
 			label="Components"
-			title="Add ready-made billing screens"
-			lede="Checkout, pricing, customer portal, invoice, and usage screens for React, Vue, and Svelte. Every screen uses your brand colors in light and dark mode."
-			action={{ label: "Read the quickstart", href: "/docs" }}
+			title="Prebuilt billing components for React, Vue, and Svelte"
+			lede="Embed checkout, pricing tables, customer portals, invoices, and usage charts that match your brand in light and dark mode."
+			action={{ label: "Explore UI components", href: "/docs/ui" }}
 		>
 			<TabbedStage views={VIEWS} />
 		</Section>

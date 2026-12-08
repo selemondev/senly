@@ -22,7 +22,7 @@ export interface CompareContent {
 export const COMPARE: CompareContent = {
 	eyebrow: "Compare",
 	title: "Keep your revenue, your data, and your code",
-	lede: "Compare Senly with Paystack, Flutterwave, and billing you build yourself.",
+	lede: "See how Senly compares to hosted payment gateways and building billing from scratch.",
 	columns: [
 		{ id: "senly", label: "Senly" },
 		{ id: "psp", label: "Paystack or Flutterwave" },

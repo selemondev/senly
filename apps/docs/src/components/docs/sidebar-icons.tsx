@@ -286,6 +286,7 @@ const SECTION_DESCRIPTIONS = new Map([
 	["Billing components", "Checkout, pricing and portal screens"],
 	["Senly UI", "Components for React, Vue and Svelte"],
 	["Schema", "Every table Senly adds to your database"],
+	["MCP", "Zero-secret MCP server for AI agents"],
 	["Agentic commerce", "Let AI agents buy within limits"],
 	["API reference", "Every HTTP endpoint and error"],
 ]);

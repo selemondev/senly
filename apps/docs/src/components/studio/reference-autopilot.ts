@@ -3,9 +3,9 @@ export const FRAME_HEIGHT = 640;
 
 const API_URL = "https://billing.example.com/api/billing";
 const CUSTOMER = {
-	email: "wanjiku.kamau@example.co.ke",
-	first_name: "Wanjiku",
-	last_name: "Kamau",
+	email: "clara.bennett@acme.test",
+	first_name: "Clara",
+	last_name: "Bennett",
 };
 
 const SPEED = 1.1;

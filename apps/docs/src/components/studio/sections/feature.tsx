@@ -13,7 +13,7 @@ import {
 export interface FeatureShot {
 	shot: Shot;
 	title: string;
-	crop: ShotCrop;
+	crop?: ShotCrop;
 }
 
 export type FeatureSectionProps = {

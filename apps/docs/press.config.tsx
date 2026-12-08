@@ -23,6 +23,7 @@ import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
 import { flexsearchPlugin } from "fumapress/plugins/flexsearch";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
+import { llmsPlugin } from "fumapress/plugins/llms.txt";
 import { takumiPlugin } from "fumapress/plugins/takumi";
 import takumiWasm from "fumapress/plugins/takumi.wasm";
 import {
@@ -64,6 +65,7 @@ import {
 	PreviewTile,
 } from "./src/components/docs/component-preview";
 import { FrameworkPicker } from "./src/components/docs/framework-picker";
+import { SecretGenerator } from "./src/components/docs/secret-generator";
 import { SectionNav } from "./src/components/docs/section-nav";
 import {
 	docsSections,
@@ -366,6 +368,7 @@ export default defineConfig({
 					FeatureGrid,
 					FeatureTile,
 					FrameworkPicker,
+					SecretGenerator,
 					RailCard,
 					RailCardGrid,
 					StepItem,
@@ -387,6 +390,7 @@ export default defineConfig({
 	)
 	.plugins(
 		linkValidationPlugin(),
+		llmsPlugin(),
 		flexsearchPlugin({
 			async buildIndex(page) {
 				const loader = await this.getLoader();

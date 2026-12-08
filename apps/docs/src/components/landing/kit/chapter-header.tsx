@@ -4,7 +4,7 @@ import { cn } from "./cn";
 
 interface ChapterHeaderBaseProps {
 	id?: string;
-	label: string;
+	label?: string;
 	title: string;
 	continuation?: string;
 	lede?: string;
@@ -19,7 +19,6 @@ export type ChapterHeaderProps = ChapterHeaderBaseProps &
 
 export function ChapterHeader({
 	id,
-	label,
 	title,
 	continuation,
 	lede,
@@ -36,7 +35,6 @@ export function ChapterHeader({
 				center ? "mx-auto items-center text-center" : "items-start",
 			)}
 		>
-			<p className="text-sm font-medium text-brand-text">{label}</p>
 			<h2
 				id={id ? `${id}-title` : undefined}
 				className="font-display text-3xl font-semibold tracking-tight text-balance text-fd-foreground sm:text-4xl lg:text-5xl"
