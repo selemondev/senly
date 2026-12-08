@@ -34,6 +34,9 @@ export const CUSTOMERS_LIMIT_MAX = 100;
 export const CUSTOMER_DETAIL_RELATED_LIMIT = 5;
 
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const OVERVIEW_MONEY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const OVERVIEW_STUCK_AFTER_MS = 60 * 60 * 1000;
+export const OVERVIEW_SCAN_CAP = 1000;
 
 export const DOMAIN_LIST_LIMIT_DEFAULT = 50;
 export const DOMAIN_LIST_LIMIT_MAX = 100;
@@ -180,6 +183,40 @@ export const domainCountersSchema = z.object({
 });
 export type DomainCounters = z.infer<typeof domainCountersSchema>;
 
+export const overviewMoneyTotalSchema = z.object({
+	currency: z.string(),
+	amount: z.number().int(),
+	count: z.number().int(),
+});
+export type OverviewMoneyTotal = z.infer<typeof overviewMoneyTotalSchema>;
+
+export const overviewStuckKindSchema = z.enum([
+	"unfinished_payment_intents",
+	"payment_intents_to_reconcile",
+	"unmatched_receipts",
+	"pending_payouts",
+	"failed_payouts",
+	"past_due_invoices",
+]);
+export type OverviewStuckKind = z.infer<typeof overviewStuckKindSchema>;
+
+export const overviewStuckSchema = z.object({
+	kind: overviewStuckKindSchema,
+	count: z.number().int(),
+	capped: z.boolean(),
+	totals: z.array(overviewMoneyTotalSchema),
+});
+export type OverviewStuck = z.infer<typeof overviewStuckSchema>;
+
+export const overviewMoneySchema = z.object({
+	since: z.string(),
+	stuckBefore: z.string(),
+	received: z.array(overviewMoneyTotalSchema),
+	refunded: z.array(overviewMoneyTotalSchema),
+	stuck: z.array(overviewStuckSchema),
+});
+export type OverviewMoney = z.infer<typeof overviewMoneySchema>;
+
 export const domainOverviewSchema = z.object({
 	counters: domainCountersSchema,
 	generatedAt: z.string(),
@@ -246,6 +283,11 @@ export const paymentIntentStatusSchema = z.enum([
 	"CANCELED",
 ]);
 export type PaymentIntentStatus = z.infer<typeof paymentIntentStatusSchema>;
+export const UNFINISHED_PAYMENT_INTENT_STATUSES = [
+	"REQUIRES_CONFIRMATION",
+	"PROCESSING",
+	"REQUIRES_ACTION",
+] as const satisfies readonly PaymentIntentStatus[];
 
 export const transactionTypeSchema = z.enum(["PAYMENT"]);
 export type TransactionType = z.infer<typeof transactionTypeSchema>;
@@ -2261,6 +2303,7 @@ export const paymentIntentListQuerySchema = z
 		customer: customerIdSchema.optional(),
 		status: anyOf(paymentIntentStatusSchema),
 		reconciliation: z.boolean().optional(),
+		createdBefore: z.iso.datetime().optional(),
 		search: z.string().trim().min(1).max(100).optional(),
 		order: listOrderField,
 	})
@@ -2291,6 +2334,9 @@ export const encodePaymentIntentListQuery = (
 	if (query.customer !== undefined) params.set("customer", query.customer);
 	appendEach(params, "status", query.status);
 	if (query.reconciliation === true) params.set("reconciliation", "true");
+	if (query.createdBefore !== undefined) {
+		params.set("created_before", query.createdBefore);
+	}
 	if (query.search !== undefined && query.search.trim() !== "") {
 		params.set("search", query.search);
 	}
@@ -2309,6 +2355,7 @@ export const decodePaymentIntentListQuery = (
 		customer: params.get("customer") ?? undefined,
 		status: getEach(params, "status"),
 		reconciliation: params.get("reconciliation") === "true" ? true : undefined,
+		createdBefore: params.get("created_before") ?? undefined,
 		search: params.get("search") ?? undefined,
 		order: getOrder(params),
 	});
@@ -3556,6 +3603,10 @@ export const payoutStatusSchema = z.enum([
 	"CANCELED",
 ]);
 export type PayoutStatus = z.infer<typeof payoutStatusSchema>;
+export const PENDING_PAYOUT_STATUSES = [
+	"PENDING",
+	"PROCESSING",
+] as const satisfies readonly PayoutStatus[];
 
 export const PAYOUT_DESCRIPTION_MIN = 2;
 export const PAYOUT_DESCRIPTION_MAX = 100;
@@ -3647,6 +3698,7 @@ export const payoutListQuerySchema = z
 		search: z.string().trim().min(1).max(100).optional(),
 		status: anyOf(payoutStatusSchema),
 		customer: customerIdSchema.optional(),
+		createdBefore: z.iso.datetime().optional(),
 		order: listOrderField,
 	})
 	.refine(
@@ -3669,6 +3721,9 @@ export const encodePayoutListQuery = (query: PayoutListQueryInput): string => {
 	if (query.search !== undefined) params.set("search", query.search);
 	appendEach(params, "status", query.status);
 	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.createdBefore !== undefined) {
+		params.set("created_before", query.createdBefore);
+	}
 	setOrder(params, query.order);
 	return params.toString();
 };
@@ -3684,6 +3739,7 @@ export const decodePayoutListQuery = (
 		search: params.get("search") ?? undefined,
 		status: getEach(params, "status"),
 		customer: params.get("customer") ?? undefined,
+		createdBefore: params.get("created_before") ?? undefined,
 		order: getOrder(params),
 	});
 };
@@ -5095,6 +5151,7 @@ export type FacetCounts = z.infer<typeof facetCountsSchema>;
 
 export const domainOpSchema = z.enum([
 	"overview.read",
+	"money.read",
 	"counts.read",
 	"facets.read",
 	"provider_report.get",

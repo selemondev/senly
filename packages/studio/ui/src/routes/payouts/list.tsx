@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 import { payoutStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
 import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
+import { CreatedBeforeChip } from "../../components/created-before-chip";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
@@ -40,6 +41,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { formatListTime } from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useFacetCounts, useListTotal, usePayoutList } from "../../lib/queries";
@@ -65,7 +67,6 @@ const STATUS_OPTIONS = payoutStatusSchema.options.map((status) => ({
 }));
 
 const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
-	idColumn((payout) => payout.id),
 	{
 		id: "amount",
 		header: "Amount",
@@ -187,6 +188,7 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		sortable: true,
 		cell: (payout) => <TimeCell iso={payout.createdAt} />,
 	},
+	idColumn((payout) => payout.id),
 ];
 
 export const PayoutsListPage = (): ReactElement => {
@@ -250,6 +252,13 @@ export const PayoutsListPage = (): ReactElement => {
 	if (customerLabel !== null) {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
+	if (search.created_before !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "created before",
+			value: formatListTime(search.created_before),
+		});
+	}
 	const filtered = emptyFilterCopy("payouts", filters);
 	const total = listTotal(
 		useListTotal(client, "payouts", filtered === null),
@@ -258,7 +267,12 @@ export const PayoutsListPage = (): ReactElement => {
 	);
 	const clearFilters = (): void => {
 		box.clear();
-		setSearch({ status: undefined, customer: undefined, ...firstPage });
+		setSearch({
+			status: undefined,
+			customer: undefined,
+			created_before: undefined,
+			...firstPage,
+		});
 	};
 
 	return (
@@ -363,25 +377,38 @@ export const PayoutsListPage = (): ReactElement => {
 				}
 			/>
 
-			{search.customer !== undefined && customerLabel !== null ? (
-				<div className="domain-chip-group domain-chip-group--filter">
-					<Badge
-						variant="outline"
-						className="domain-chip"
-						title={search.customer}
-					>
-						<span className="domain-chip__value domain-chip__value--name">
-							customer <span translate="no">{customerLabel}</span>
-						</span>
-					</Badge>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label="Clear customer filter"
-						onClick={() => setSearch({ customer: undefined, ...firstPage })}
-					>
-						<X aria-hidden="true" />
-					</Button>
+			{(search.customer !== undefined && customerLabel !== null) ||
+			search.created_before !== undefined ? (
+				<div className="domain-chip-group">
+					{search.customer !== undefined && customerLabel !== null ? (
+						<div className="domain-chip-group domain-chip-group--filter">
+							<Badge
+								variant="outline"
+								className="domain-chip"
+								title={search.customer}
+							>
+								<span className="domain-chip__value domain-chip__value--name">
+									customer <span translate="no">{customerLabel}</span>
+								</span>
+							</Badge>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label="Clear customer filter"
+								onClick={() => setSearch({ customer: undefined, ...firstPage })}
+							>
+								<X aria-hidden="true" />
+							</Button>
+						</div>
+					) : null}
+					{search.created_before === undefined ? null : (
+						<CreatedBeforeChip
+							iso={search.created_before}
+							onClear={() =>
+								setSearch({ created_before: undefined, ...firstPage })
+							}
+						/>
+					)}
 				</div>
 			) : null}
 

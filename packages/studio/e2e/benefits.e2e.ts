@@ -46,10 +46,10 @@ describe("benefits", { tags: ["benefits"] }, () => {
 	}) => {
 		await app.open(`/${pairingFragment()}`);
 		const sidebar = screen.getByRole("complementary");
-		const api = sidebar.getByRole("button", "API");
-		await expect(api).toBeVisible({ timeout: 15_000 });
-		if ((await api.getAttribute("aria-expanded")) !== "true") {
-			await api.tap();
+		const section = sidebar.getByRole("button", "Catalog");
+		await expect(section).toBeVisible({ timeout: 15_000 });
+		if ((await section.getAttribute("aria-expanded")) !== "true") {
+			await section.tap();
 		}
 		await sidebar.getByRole("link", "Benefits").tap();
 		await expect(browser).toHaveURL(/\/benefits(\?[^/]*)?$/);

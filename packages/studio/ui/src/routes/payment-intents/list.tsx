@@ -14,6 +14,7 @@ import {
 	MoneyCell,
 	TextCell,
 } from "../../components/cells";
+import { CreatedBeforeChip } from "../../components/created-before-chip";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { DataTableToolbar } from "../../components/data-table/data-table-toolbar";
 import { FacetFilter } from "../../components/data-table/facet-filter";
@@ -43,7 +44,10 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
+import {
+	formatListTime,
+	PAYMENT_INTENT_STATUS_TONES,
+} from "../../lib/domain-format";
 import { emptyFilterCopy, facetValueText } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
@@ -99,7 +103,6 @@ const SourceCell = ({
 };
 
 const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
-	idColumn((intent) => intent.id),
 	{
 		id: "amount",
 		header: "Amount",
@@ -227,6 +230,7 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		sortable: true,
 		cell: (intent) => <TimeCell iso={intent.createdAt} />,
 	},
+	idColumn((intent) => intent.id),
 ];
 
 export const PaymentIntentsListPage = (): ReactElement => {
@@ -308,6 +312,13 @@ export const PaymentIntentsListPage = (): ReactElement => {
 	if (customerLabel !== null) {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
+	if (search.created_before !== undefined) {
+		filters.push({
+			kind: "value",
+			label: "created before",
+			value: formatListTime(search.created_before),
+		});
+	}
 	const filtered = emptyFilterCopy("payment intents", filters);
 	const total = listTotal(
 		useListTotal(client, "payment_intents", filtered === null),
@@ -320,6 +331,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 			status: undefined,
 			customer: undefined,
 			reconciliation: undefined,
+			created_before: undefined,
 			...firstPage,
 		});
 	};
@@ -401,25 +413,38 @@ export const PaymentIntentsListPage = (): ReactElement => {
 				}
 			/>
 
-			{search.customer === undefined ? null : (
-				<div className="domain-chip-group domain-chip-group--filter">
-					<Badge
-						variant="outline"
-						className="domain-chip"
-						title={search.customer}
-					>
-						<span className="domain-chip__value domain-chip__value--name">
-							customer <span translate="no">{customerLabel}</span>
-						</span>
-					</Badge>
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						aria-label="Clear customer filter"
-						onClick={() => setSearch({ customer: undefined, ...firstPage })}
-					>
-						<X aria-hidden="true" />
-					</Button>
+			{search.customer === undefined &&
+			search.created_before === undefined ? null : (
+				<div className="domain-chip-group">
+					{search.customer === undefined ? null : (
+						<div className="domain-chip-group domain-chip-group--filter">
+							<Badge
+								variant="outline"
+								className="domain-chip"
+								title={search.customer}
+							>
+								<span className="domain-chip__value domain-chip__value--name">
+									customer <span translate="no">{customerLabel}</span>
+								</span>
+							</Badge>
+							<Button
+								variant="ghost"
+								size="icon-xs"
+								aria-label="Clear customer filter"
+								onClick={() => setSearch({ customer: undefined, ...firstPage })}
+							>
+								<X aria-hidden="true" />
+							</Button>
+						</div>
+					)}
+					{search.created_before === undefined ? null : (
+						<CreatedBeforeChip
+							iso={search.created_before}
+							onClear={() =>
+								setSearch({ created_before: undefined, ...firstPage })
+							}
+						/>
+					)}
 				</div>
 			)}
 

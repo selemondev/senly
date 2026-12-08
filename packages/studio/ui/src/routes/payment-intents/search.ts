@@ -17,7 +17,11 @@ export const paymentIntentsSearchSchema = z.object({
 	status: facetSearchField(paymentIntentStatusSchema),
 	order: orderSearchField,
 	customer: z.string().min(1).optional().catch(undefined),
-	reconciliation: z.literal(true).optional().catch(undefined),
+	reconciliation: z
+		.union([z.literal(true), z.literal("true").transform(() => true as const)])
+		.optional()
+		.catch(undefined),
+	created_before: z.iso.datetime().optional().catch(undefined),
 	q: z.string().optional().catch(undefined),
 });
 
@@ -38,6 +42,9 @@ export const paymentIntentQueryFromSearch = (
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
 	if (search.reconciliation === true) query.reconciliation = true;
+	if (search.created_before !== undefined) {
+		query.createdBefore = search.created_before;
+	}
 	const term = (search.q ?? "").trim();
 	if (term !== "") query.search = term;
 	if (search.order !== undefined) query.order = search.order;

@@ -19,6 +19,7 @@ export const payoutsSearchSchema = z.object({
 	order: orderSearchField,
 	q: z.string().optional().catch(undefined),
 	customer: customerIdSchema.optional().catch(undefined),
+	created_before: z.iso.datetime().optional().catch(undefined),
 });
 
 export type PayoutsSearch = z.infer<typeof payoutsSearchSchema>;
@@ -37,6 +38,9 @@ export const payoutQueryFromSearch = (
 	};
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
+	if (search.created_before !== undefined) {
+		query.createdBefore = search.created_before;
+	}
 	const term = (search.q ?? "").trim();
 	if (term !== "") query.search = term;
 	if (search.order !== undefined) query.order = search.order;
