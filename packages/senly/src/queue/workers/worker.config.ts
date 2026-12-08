@@ -2353,6 +2353,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 										resolvedJob.data,
 										timeZone,
 									),
+									emailAdapter.brand,
 								),
 								emailAdapter.brand,
 							);

@@ -1,3 +1,5 @@
+import type { EmailBrand } from "@senly/email";
+
 import type { EmailJobData } from "../types/queues.interface";
 import type { EmailContent } from "./brand";
 
@@ -13,6 +15,7 @@ export interface EmailWriterContext {
 	to: string;
 	timeZone: string;
 	defaults: EmailContent;
+	brand?: EmailBrand;
 }
 
 /** Returns the subject, HTML and text of one email type from the same data as the default text. */
@@ -33,6 +36,7 @@ export const writeEmailContent = async (
 	job: EmailJobData,
 	timeZone: string,
 	defaults: EmailContent,
+	brand?: EmailBrand,
 ): Promise<EmailContent> => {
 	const writer = writers?.[job.type] as
 		| ((
@@ -41,12 +45,16 @@ export const writeEmailContent = async (
 		  ) => EmailContent | Promise<EmailContent>)
 		| undefined;
 	if (!writer) return defaults;
-	const written = await writer(job.data, {
+	const context: EmailWriterContext = {
 		customerId: job.customer_id,
 		to: job.to,
 		timeZone,
 		defaults,
-	});
+	};
+	if (brand) {
+		context.brand = brand;
+	}
+	const written = await writer(job.data, context);
 	for (const field of FIELDS) {
 		if (typeof written?.[field] !== "string" || written[field].trim() === "") {
 			throw new EmailWriterOutputError(
