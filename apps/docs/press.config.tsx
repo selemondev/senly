@@ -1,7 +1,9 @@
+import { readFile } from "node:fs/promises";
+
 import geistMonoFont from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url";
 import geistFont from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
-import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
+import { rehypeCodeDefaultOptions, structure } from "fumadocs-core/mdx-plugins";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { transformerTwoslash } from "fumadocs-twoslash";
@@ -31,6 +33,7 @@ import {
 	isValidElement,
 	type ReactNode,
 } from "react";
+import remarkMdx from "remark-mdx";
 import { siGithub } from "simple-icons";
 
 import {
@@ -387,25 +390,36 @@ export default defineConfig({
 		flexsearchPlugin({
 			async buildIndex(page) {
 				const loader = await this.getLoader();
+				const placement = placementOf(
+					loader.getPageTree(page.locale),
+					page.url,
+				);
+				const entry = {
+					id: page.url,
+					title: page.data.title ?? page.path,
+					description: page.data.description,
+					url: page.url,
+					breadcrumbs: [placement?.group || placement?.section].filter(
+						(name): name is string => Boolean(name),
+					),
+				};
+				if (page.absolutePath?.endsWith(".mdx")) {
+					const source = await readFile(page.absolutePath, "utf8");
+					return {
+						...entry,
+						structuredData: structure(
+							source
+								.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+								.replaceAll(/<include\b[\s\S]*?<\/include>/g, ""),
+							[remarkMdx],
+						),
+					};
+				}
 				for (const adapter of this.adapters) {
 					const structuredData = await adapter[
 						"core:get-structured-data"
 					]?.call(this, page);
-					if (structuredData === undefined) continue;
-					const placement = placementOf(
-						loader.getPageTree(page.locale),
-						page.url,
-					);
-					return {
-						id: page.url,
-						title: page.data.title ?? page.path,
-						description: page.data.description,
-						url: page.url,
-						structuredData,
-						breadcrumbs: [placement?.group || placement?.section].filter(
-							(name): name is string => Boolean(name),
-						),
-					};
+					if (structuredData !== undefined) return { ...entry, structuredData };
 				}
 				throw new Error(`No search content for ${page.path}`);
 			},
