@@ -55,12 +55,12 @@ SENLY_BASE_RPC_URLS=https://base-mainnet.example-rpc.com/v2/KEY,https://base.oth
 SENLY_BASE_ASSETS=USDC
 ```
 
-| Variable                      | Secret | Meaning                                                                                           |
-| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------- |
-| `SENLY_<SLUG>_ADDRESS`        | No     | The EIP-55 checksummed address that receives payments. Lower-case and zero addresses are refused. |
-| `SENLY_<SLUG>_RPC_URLS`       | Yes    | `http` or `https` RPC URLs separated by commas, with no duplicates.                               |
-| `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Unset accepts every asset the network supports.                          |
-| `SENLY_<SLUG>_REFUND_SOURCES` | No     | Extra checksummed addresses that send [recorded refunds](/docs/refunds), separated by commas.     |
+| Variable                      | Secret | Meaning                                                                                               |
+| ----------------------------- | ------ | ----------------------------------------------------------------------------------------------------- |
+| `SENLY_<SLUG>_ADDRESS`        | No     | The **EIP-55** checksummed address that receives payments. Lower-case and zero addresses are refused. |
+| `SENLY_<SLUG>_RPC_URLS`       | Yes    | `http` or `https` RPC URLs separated by commas, with no duplicates.                                   |
+| `SENLY_<SLUG>_ASSETS`         | No     | `USDC`, `USDT`, or both. Unset accepts every asset the network supports.                              |
+| `SENLY_<SLUG>_REFUND_SOURCES` | No     | Extra checksummed addresses that send [recorded refunds](/docs/refunds), separated by commas.         |
 
 Senly loads token contracts from its registry, so contract addresses are not environment variables.
 
@@ -141,13 +141,13 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 );
 ```
 
-- **Wallet list:** Shows the wallets the browser announces through EIP-6963, or `window.ethereum` as "Browser wallet".
-- **`provider`:** An already-connected EIP-1193 provider (such as wagmi's) replaces the wallet list.
+- **Wallet list:** Shows the wallets the browser announces through **EIP-6963**, or `window.ethereum` as "Browser wallet".
+- **`provider`:** An already-connected **EIP-1193** provider (such as wagmi's) replaces the wallet list.
 - **WalletConnect:** Optional. Its row appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` from a [Reown Dashboard](https://dashboard.reown.com) project.
 
 ## Doctor checks
 
-[`doctor`](/docs/cli#doctor) runs each active network's check:
+[`doctor`](/docs/cli#doctor) checks each active network:
 
 | Code                                       | Meaning                                                  |
 | ------------------------------------------ | -------------------------------------------------------- |
@@ -164,7 +164,7 @@ export const CheckoutPage = ({ client }: { client: CheckoutClient }) => (
 
 - **No keys:** Senly stores no private key and never moves funds. Payments land on the merchant's address.
 - **Refunds:** The merchant sends each refund from a wallet. Senly records the refund and verifies the transfer on-chain.
-- **Payouts:** Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) run on M-PESA B2C only.
+- **Payouts:** Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) use M-PESA B2C only.
 - **Screening and licensing:** Sanctions screening, tax, and money-transmission licences belong to the merchant.
 
 ## Next steps

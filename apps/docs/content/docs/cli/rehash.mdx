@@ -3,7 +3,7 @@ title: "rehash"
 description: "Recompute stored payment method payer hashes after rotating your instance secret."
 ---
 
-Every saved payment method stores a one-way hash of its payer identifier keyed by **`SENLY_SECRET`**. When you rotate **`SENLY_SECRET`**, run `rehash` once all application servers are running with the new secret.
+Every saved payment method stores a one-way hash of its payer identifier keyed by **`SENLY_SECRET`**. When you rotate **`SENLY_SECRET`**, run `rehash` once all application servers are using the new secret.
 
 ## Usage
 
@@ -32,7 +32,7 @@ bunx @senly/cli rehash
 3. Scans `payment_methods` in batches of 1,000 rows under `READ COMMITTED` isolation.
 4. Rewrites only rows whose stored hash differs from the hash computed with the active **`SENLY_SECRET`**.
 
-Each batch saves progress as it goes, so interrupting `rehash` and running it again resumes from the remaining rows.
+Each batch saves progress as it goes, so interrupting `rehash` and invoking it again resumes from the remaining rows.
 
 ## Output and errors
 

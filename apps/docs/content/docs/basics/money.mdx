@@ -3,11 +3,27 @@ title: "Money & Currencies"
 description: "Represent amounts in minor units, enforce per-currency totals, follow payment step limits, and use money helpers."
 ---
 
-Every monetary amount in Senly is an integer in minor units paired with its ISO currency code. Senly never converts between currencies and never sums amounts across different currencies.
+Money in Senly is an integer amount in a currency's minor units paired with its three-letter currency code. For example, `150000` with `KES` represents `KES 1,500.00`, and `2500` with `USD` represents `USD 25.00`.
 
-## Minor units
+Senly never converts currencies, fetches exchange rates, or sums amounts across different currencies. Totals, invoice amounts, customer balances, payout limits, and reports stay separate per currency, and payments settled in `USDC` or `USDT` record as `USD` at 1:1 as an asset property with no exchange rate.
 
-An integer amount of `150000` with currency `KES` represents `KES 1,500.00`, and `2500` with `USD` represents `USD 25.00`. Decimals and floating-point numbers are rejected.
+Amounts follow the integer minor-unit model paired with **ISO 4217** currency codes. Every amount must be a JavaScript safe integer (`Number.isSafeInteger`); decimals and floating-point values are rejected.
+
+## Amount flow
+
+1. Prices and configuration options declare explicit minor-unit amounts per currency (`unit_amount`, `currency_options`, and `{ amount, currency }` limits).
+2. One-time prices validate against the currency's payment step at creation time.
+3. Checkout sessions, invoices, and payment intents total lines strictly within one currency, enforcing payment step increments (**`400`** **`INVALID_AMOUNT`**) and per-payment ceilings (**`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**).
+4. Settled payments book to per-currency ledger entries and [customer balances](/docs/customer-balance) without currency conversion.
+
+## Supported currencies
+
+| Code  | Minor units per unit | Notes                                                               |
+| ----- | -------------------- | ------------------------------------------------------------------- |
+| `KES` | 100                  | Kenyan Shilling minor units (`100` = `KES 1.00`). Default currency. |
+| `USD` | 100                  | US Dollar minor units (`100` = `USD 1.00`, 1:1 with USDC and USDT). |
+
+Unsupported currency codes fail validation. Amounts pass as minor-unit integers on prices and every other billing object:
 
 ```ts title="src/prices.ts"
 await billing.prices.create({
@@ -20,26 +36,18 @@ await billing.prices.create({
 });
 ```
 
-## Supported currencies
-
-| Code  | Minor units per unit | Notes                                                               |
-| ----- | -------------------- | ------------------------------------------------------------------- |
-| `KES` | 100                  | Kenyan Shilling minor units (`100` = `KES 1.00`).                   |
-| `USD` | 100                  | US Dollar minor units (`100` = `USD 1.00`, 1:1 with USDC and USDT). |
-
-Unsupported currency codes fail validation. Payments settled in `USDC` or `USDT` are recorded in `USD` at 1:1 as an asset property, with no exchange rate applied.
-
-## One currency per total
+## Per-currency totals
 
 Customer balances, invoice totals, payout limits, and usage caps are tracked strictly per currency. A customer with credit in two currencies stores two separate balances:
 
-```json
+```json title="Customer balances"
 { "balances": { "KES": 50000, "USD": 1200 } }
 ```
 
-Configuration options such as `invoices.minimumPartialPayment` and `payouts.maxAmount` accept one `{ amount, currency }` object per currency. Prices can define `currency_options` with an explicit `unit_amount` per currency; Senly never derives one currency's price from another.
+- Configuration options such as `invoices.minimumPartialPayment` and `payouts.maxAmount` accept one `{ amount, currency }` entry per currency.
+- [Prices](/docs/catalog) define `currency_options` with an explicit `unit_amount` per currency; Senly never derives one currency's price from another.
 
-## Amount steps
+## Amount steps and limits
 
 Payment methods enforce fixed amount steps and per-payment limits. Amounts off the step fail with **`400`** **`INVALID_AMOUNT`**, naming the required increment in `step`.
 
@@ -48,11 +56,12 @@ Payment methods enforce fixed amount steps and per-payment limits. Amounts off t
 | `KES`    | 100 (whole KES) | At least KES 1.00, at most KES 250,000.00 |
 | `USD`    | 1 (one cent)    | At least USD 1.00, at most USD 10,000.00  |
 
-One-time prices validate steps at creation time, so a `KES` price of `150050` fails immediately. Payments exceeding a method's maximum fail with **`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**.
+- A one-time `KES` price of `150050` fails at creation time with **`400`** **`INVALID_AMOUNT`**.
+- Payments above a method's ceiling fail with **`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**.
 
 ## Money helpers
 
-`@senly/shared` exports the same `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.
+`@senly/shared` exports the `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senly/shared
@@ -98,9 +107,4 @@ const totals = totalsByCurrency([
 | `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` (defaults to `en-KE` locale).                                |
 | `currencyExponent(currency)`                          | Minor-unit decimal digits: `2` for `KES` and `USD`.                                                  |
 
-These helpers are also exported under `shared` from `@senly/core` (such as `shared.formatMoney(...)`).
-
-## Next steps
-
-- [Products & prices](/docs/catalog) configures price amounts and `currency_options`.
-- [Customer balance](/docs/customer-balance) manages per-currency customer credit.
+`@senly/core` also re-exports these helpers under `shared` (such as `shared.formatMoney(...)`).

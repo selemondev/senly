@@ -97,7 +97,7 @@ bunx @senly/cli dev --only solana
 
 ## Doctor checks
 
-[`doctor`](/docs/cli#doctor) lists each provider as active or names its missing variables, and runs each active network's check. On Solana the check verifies:
+[`doctor`](/docs/cli#doctor) lists each provider as active or names its missing variables, and performs each active network's check. On Solana the check verifies:
 
 | Code                                         | Meaning                                                                   |
 | -------------------------------------------- | ------------------------------------------------------------------------- |
@@ -166,7 +166,7 @@ Checkout hides Solana when any of these applies:
 - `@solana/kit` or `@solana-program/token` is missing on the server: **`missing_package`**.
 - `SENLY_SOLANA_ADDRESS` or `SENLY_SOLANA_RPC_URLS` is unset: **`missing_variable`**.
 - A variable fails its rule: **`invalid_variable`**, such as **`STABLECOIN_RPC_URL_PUBLIC`**.
-- A test network runs on a live instance: **`test_network_on_live_instance`**.
+- A test network is configured on a live instance: **`test_network_on_live_instance`**.
 - The address changed and waits for confirmation: **`receiving_account_changed`**.
 - A doctor check fails, such as **`STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`**.
 - The price has no USD amount, or the amount is under USD 1.00 or over USD 10,000.
@@ -175,7 +175,7 @@ Checkout hides Solana when any of these applies:
 
 - **No keys:** Senly stores no private key and never moves funds. Payments land in the merchant's wallet.
 - **Refunds:** The merchant sends each refund from a wallet. Senly records the refund and verifies the transfer on-chain.
-- **Payouts:** Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) run on M-PESA B2C only.
+- **Payouts:** Senly sends no USDC or USDT payouts. [Payouts](/docs/payments/payouts) use M-PESA B2C only.
 - **Screening and licensing:** Sanctions screening, tax, and money-transmission licences belong to the merchant.
 
 ## Going live

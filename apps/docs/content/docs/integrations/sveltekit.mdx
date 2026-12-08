@@ -95,13 +95,13 @@ export const fallback: RequestHandler = async ({
 
 Importing `billing` dynamically inside `fallback` lets `vite build` complete without **`SENLY_SECRET`** present at build time (missing secrets fail on the first runtime request instead). SvelteKit 3 projects import `#lib/server/billing` rather than `$lib/server/billing`.
 
-`billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations run only from server code and return `404` over HTTP.
+`billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
 
 The CLI also generates `src/routes/checkout/[token]/+page.svelte`, rendering `Checkout` from `@senly/svelte` for `session.url`.
 
 ## Set the environment
 
-Running `init` writes to `.env` (or `.env.local` if only that file exists) and generates **`SENLY_SECRET`** with `openssl rand -hex 32`. SvelteKit also supports **`PUBLIC_SENLY_URL`** in place of **`SENLY_URL`**.
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates **`SENLY_SECRET`** with `openssl rand -hex 32`. SvelteKit also supports **`PUBLIC_SENLY_URL`** in place of **`SENLY_URL`**.
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/app
@@ -114,13 +114,13 @@ With `--redis upstash`, `.env` also includes **`UPSTASH_REDIS_REST_URL`** and **
 
 The Vite dev server sets `NODE_ENV=development` automatically. Startup checks depend on **`NODE_ENV`**:
 
-| **`NODE_ENV`**            | Behavior                                                                                                                                                 |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `development`             | Enables test clocks and the local payment simulator via `testClocks`. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request. |
-| `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                 |
-| Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                         |
+| **`NODE_ENV`**            | Behavior                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `development`             | Turns on test clocks and the local payment simulator via `testClocks`. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                  |
+| Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                          |
 
-Once environment variables are set, run [`senly migrate`](/docs/cli#migrate) to create the billing tables. The CLI runs this automatically during `init` when **`DATABASE_URL`** is present.
+Once environment variables are set, run [`senly migrate`](/docs/cli#migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
 
 ## Call Senly from server code
 

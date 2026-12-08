@@ -134,7 +134,7 @@ export function createSchemaEngine(
 		}
 		fail(
 			running.ready
-				? "The schema took longer than 5 seconds to run."
+				? "The schema took longer than 5 seconds to evaluate."
 				: "The schema engine took too long to load.",
 		);
 	}

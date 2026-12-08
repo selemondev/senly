@@ -111,12 +111,12 @@ In addition to standard adapter methods, `memoryStorageAdapter` exposes `storage
 
 Pass any object implementing `put`, `getSignedUrl`, and `delete` as `storage`. Import `StorageAdapter` from `@senly/core/storage` for full TypeScript typing.
 
-| Method                                                      | Behavior                                                           |
-| ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| `put({ key, body, contentType, contentLength })`            | Stores object bytes. `body` is a `Uint8Array` or `ReadableStream`. |
-| `getSignedUrl(key, { expiresInSeconds, downloadFilename })` | Returns an expiring download URL.                                  |
-| `delete(key)`                                               | Deletes the object.                                                |
-| `preload()`                                                 | Optional. Runs during startup to load required dependencies early. |
+| Method                                                      | Behavior                                                             |
+| ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| `put({ key, body, contentType, contentLength })`            | Stores object bytes. `body` is a `Uint8Array` or `ReadableStream`.   |
+| `getSignedUrl(key, { expiresInSeconds, downloadFilename })` | Returns an expiring download URL.                                    |
+| `delete(key)`                                               | Deletes the object.                                                  |
+| `preload()`                                                 | Optional. Called during startup to load required dependencies early. |
 
 ## Next steps
 

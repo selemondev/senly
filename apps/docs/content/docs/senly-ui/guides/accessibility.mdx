@@ -3,7 +3,7 @@ title: Accessibility
 description: Keyboard navigation, focus management, contrast tokens, and ARIA practices in Senly UI.
 ---
 
-Senly UI builds every interactive component on headless primitives (`@base-ui/react` for React, `reka-ui` for Vue, and `bits-ui` for Svelte 5) so focus trapping, roving tabindex, escape handling, and ARIA attributes work consistently across frameworks.
+Senly UI builds every interactive component on headless primitives (`@base-ui/react` for React, `reka-ui` for Vue, and `bits-ui` for Svelte 5) so focus trapping, roving tabindex, Escape-key dismissal, and ARIA attributes work consistently across frameworks.
 
 ## Keyboard patterns
 
@@ -23,7 +23,7 @@ If you customize **`--senly-ring`** or **`--senly-surface`**, keep at least a 3:
 
 ## Reduced motion
 
-Animations in `Dialog`, `Sheet`, `Drawer`, `Popover`, `Tooltip`, `Accordion`, `Collapsible`, `Toast`, and `Skeleton` respect `@media (prefers-reduced-motion: reduce)`. When a user enables reduced motion in their OS settings, transitions shorten or disable automatically.
+Animations in `Dialog`, `Sheet`, `Drawer`, `Popover`, `Tooltip`, `Accordion`, `Collapsible`, `Toast`, and `Skeleton` respect `@media (prefers-reduced-motion: reduce)`. When a user turns on reduced motion in their OS settings, transitions shorten or disable automatically.
 
 ## Checklist when composing pages
 

@@ -16,9 +16,9 @@ Filter the list by status (**`ACTIVE`**, **`TRIALING`**, **`PAST_DUE`**, **`PAUS
 
 ## Lifecycle actions
 
-Depending on the subscription's current state (and provided Studio is not running with `--read-only`), the detail page and row menu expose these controls:
+Depending on the subscription's current state (and provided Studio was not launched with `--read-only`), the detail page and row menu expose these controls:
 
-- **Pause subscription:** Freezes billing until resumed. Choose how to handle open invoices while paused: leave them as draft, void them (cannot be undone), or mark them uncollectible (cannot be undone).
+- **Pause subscription:** Freezes billing until resumed. Choose what to do with open invoices while paused: leave them as draft, void them (cannot be undone), or mark them uncollectible (cannot be undone).
 - **Resume subscription:** Reactivates a **`PAUSED`** subscription. Optionally check **Add the rest of this period to the next invoice** to bill the remaining period days.
 - **Cancel subscription:** Choose **At period end** (stays active until the period ends and can be kept before then) or **Now** (ends immediately). When canceling immediately, you can optionally credit unused time to the latest unpaid invoice and refund unused paid time to the payment provider.
 - **Keep subscription:** Removes a pending end-of-period cancellation so the subscription renews normally.
@@ -29,7 +29,7 @@ Depending on the subscription's current state (and provided Studio is not runnin
 
 | Error code                           | Cause and next step                                                                            |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| **`subscription_status_changed`**    | The subscription changed state before your action ran. Studio reloads the current state.       |
+| **`subscription_status_changed`**    | The subscription changed state before your action executed. Studio reloads the current state.  |
 | **`subscription_already_canceled`**  | The subscription was already canceled before the request arrived.                              |
 | **`payment_in_progress`**            | A payment has not settled yet. Wait for the payment intent to finish before changing the plan. |
 | **`proration_credit_not_supported`** | This subscription cannot credit unused time; uncheck the proration credit option and retry.    |

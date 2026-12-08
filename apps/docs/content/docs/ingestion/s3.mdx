@@ -39,7 +39,7 @@ bun add @senly/ingestion @aws-sdk/client-s3
 
 - **Isolated clone:** `.client({ externalCustomerId })` clones the `S3Client` and its middleware stack, leaving the original `s3Client` untracked.
 - **Upload commands only:** Only successful `PutObjectCommand` and `UploadPartCommand` requests emit events. Reads (`GetObject`), deletes, and failed uploads send nothing.
-- **Multipart uploads:** Because `UploadPartCommand` is metered, multipart uploads (including `@aws-sdk/lib-storage` `Upload`) record the exact byte count of every completed part.
+- **Multipart uploads:** Multipart uploads (including `@aws-sdk/lib-storage` `Upload`) record the exact byte count of every completed part, because `UploadPartCommand` is metered.
 - **Large objects:** Uploads exceeding Senly's `2,147,483,647` integer property cap are split across multiple idempotent events.
 - **Request metadata:** `bucket`, `key`, and `content_type` are attached to `properties` whenever present on the command input.
 

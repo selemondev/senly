@@ -61,8 +61,8 @@ With `ioredis`, `queueConnection` inherits the client's host, port, credentials,
 ## Production requirements
 
 - Set `maxmemory-policy noeviction` so Redis never evicts Senly's queued jobs.
-- Run **Standalone** or **Sentinel** mode (Redis Cluster is not supported).
-- Enable persistence (`appendonly yes` or RDB `save` rules) and verify with `npx @senly/cli doctor`.
+- Use **Standalone** or **Sentinel** mode (Redis Cluster is not supported).
+- Turn on persistence (`appendonly yes` or RDB `save` rules) and verify with `npx @senly/cli doctor`.
 
 ## Next steps
 

@@ -9,7 +9,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Architecture"
 	headline="How to design a production integration with Senly"
-	summary="Senly runs inside your TypeScript application and stores billing state in your database. Following these contracts prevents duplicate charges, stale entitlements, proxy spoofing, and currency mismatches."
+	summary="Senly lives inside your TypeScript application and stores billing state in your database. Following these contracts prevents duplicate charges, stale entitlements, proxy spoofing, and currency mismatches."
 	pills={[
 		"Single instance per process",
 		"Async settlement",
@@ -66,7 +66,7 @@ const session = await billing.checkout.sessions.create(
 ```
 
 - **Key design:** Derive the key from your own business record ID (such as `checkout-order-${orderId}` or `refund-${ticketId}`). Generating a random UUID on every retry defeats idempotency.
-- **Conflict behavior:** Repeating the same key with the same body returns the original response. Reusing a key with a different body returns `422` **`IDEMPOTENCY_KEY_REUSE`**, and repeating while the first request is running returns `409` **`IDEMPOTENCY_IN_PROGRESS`**.
+- **Conflict behavior:** Repeating the same key with the same body returns the original response. Reusing a key with a different body returns `422` **`IDEMPOTENCY_KEY_REUSE`**, and repeating while the first request is in progress returns `409` **`IDEMPOTENCY_IN_PROGRESS`**.
 - **Webhook receivers:** Deduplicate incoming webhooks by storing `event.id` (`evt_...`) and returning `2xx` if already processed.
 
 ## 4. Respect currency and immutability contracts
@@ -129,11 +129,11 @@ Senly enforces strict network boundaries that you configure in `createSenly()`:
 | `trustSocketAddress` | `false`                                                                               | Set `true` only if your server receives direct TCP connections with no reverse proxy in front of it.                                          |
 | `rateLimit`          | 60s sliding windows (`read: 500`, `create: 200`, `update: 200`, `delete: 100` per IP) | Tune for high-volume server-to-server traffic or stricter public checkout protection.                                                         |
 
-## 8. Scale horizontally and handle outages
+## 8. Scale horizontally and recover from outages
 
-- **Multiple app replicas:** Run multiple app instances behind a load balancer against the same PostgreSQL or MySQL database and Redis cluster. Senly coordinates concurrent renewals, callbacks, and idempotency keys across instances automatically.
+- **Multiple application replicas:** Deploy multiple application instances behind a load balancer against the same PostgreSQL or MySQL database and Redis cluster. Senly coordinates concurrent renewals, callbacks, and idempotency keys across instances automatically.
 - **Transient outages (`503`):** If the database or Redis is temporarily unreachable, Senly returns `503` **`DATABASE_UNAVAILABLE`** with a `Retry-After` header. Honor `Retry-After` and retry with the same `Idempotency-Key`.
-- **Test before shipping:** Run the local simulator in `development`, validate multi-month renewals and dunning with [Test Clocks](/docs/test-clocks), and gate every production release on `npx @senly/cli doctor`.
+- **Test before shipping:** Use the local simulator in `development`, validate multi-month renewals and dunning with [Test Clocks](/docs/test-clocks), and gate every production release on `npx @senly/cli doctor`.
 
 ## Next steps
 

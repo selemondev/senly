@@ -3,7 +3,7 @@ title: Release checklist
 description: Pre-release checks to verify a plugin before deploying to production.
 ---
 
-Run every check below against a plugin before releasing it or deploying it to production. Each item maps to a verifiable test or startup behavior.
+Complete every check below against a plugin before releasing it or deploying it to production. Each item maps to a verifiable test or startup behavior.
 
 ## Identity and startup
 
@@ -17,14 +17,14 @@ Run every check below against a plugin before releasing it or deploying it to pr
 - **No network calls inside hooks:** Every hook completes locally well within `pluginHookTimeoutMs` (default `30000` ms) and offloads external I/O to a declared job.
 - **Replaying a hook is a no-op:** Calling the same hook twice with identical event data produces the same external state and passes a deterministic `jobId` (derived from `invoiceId`, `refundId`, or `benefitGrantId`) to `ctx.jobs.enqueue()`.
 - **Nullable payload fields are guarded:** Tests pass `customer: null` to invoice and refund hooks and `invoice: null` to `onRefundSucceeded` without throwing.
-- **Zero-total finalized invoices work:** A test for `onInvoiceFinalized` handles an invoice arriving with `status: "PAID"` and does not double-process when `onInvoicePaid` fires immediately after.
+- **Zero-total finalized invoices work:** A test verifies that `onInvoiceFinalized` accepts an invoice arriving with `status: "PAID"` and does not double-process when `onInvoicePaid` fires immediately after.
 
 ## Jobs and queues
 
 - **Every enqueued job is declared:** Every job name passed to `ctx.jobs.enqueue()` exists as a key returned by `jobs(ctx)`.
 - **Retries, backoff, and `onFailed` are configured:** Every job calling an external service sets `attempts > 1`, exponential `backoff`, and an `onFailed` handler that records or logs final failure.
 - **Permanent failures stop retries:** A test confirms non-retryable responses throw an error with `name = "UnrecoverableError"`, invoking `onFailed` immediately without burning remaining attempts.
-- **Job handlers reload mutable state:** A retry test voids an invoice (or revokes a benefit grant) before the retry runs and confirms the handler exits without calling the external API.
+- **Job handlers reload mutable state:** A retry test voids an invoice (or revokes a benefit grant) before the retry executes and confirms the handler exits without calling the external API.
 - **Queue dependencies are configured:** `bullmq` is installed and the application uses `ioRedisAdapter` or passes a TCP `queueConnection` to `createSenly()`.
 
 ## Money and currencies
@@ -44,14 +44,14 @@ Run every check below against a plugin before releasing it or deploying it to pr
 
 - **Endpoint scopes are minimal:** Internal helper routes use `scope: "server"`, browser or webhook callbacks use `scope: "http"`, and only server-SDK methods use the default `scope: "rpc"`.
 - **Public HTTP routes verify callers and rate-limit:** Every endpoint with `metadata: { public: true }` checks a session, signed token, or HMAC webhook signature (with `cloneRequest: true` when reading raw bodies) and includes `ctx.rateLimit(...)` in `use`.
-- **Middleware boundaries match call paths:** Guards that must run on SDK calls live in the endpoint's `use` array, not only in `plugin.middlewares`.
+- **Middleware boundaries match call paths:** Guards that must apply to SDK calls live in the endpoint's `use` array, not only in `plugin.middlewares`.
 - **Route paths are prefixed:** Every HTTP route starts with `/<plugin-id>/` and does not collide with core routes.
 - **Plugin tables migrate cleanly:** If the plugin defines `schema.tables`, SQL table names are prefixed, and `@senly/cli migrate` succeeds on a clean database.
 
 ## Answer calls
 
 - **`validateBenefit` scopes to its benefit type:** Unit tests confirm `validateBenefit` returns immediately for unrelated `input.type` values, makes no database writes, enforces an explicit timeout on any external request, and throws a `SenlyPluginError` (`422` or `400`) on invalid `properties`.
-- **`calculateLineTax` is synchronous and pure (if used):** A unit test verifies `calculateLineTax` returns a plain `{ amount, taxAmount }` object (not a Promise), performs zero network or database calls, and handles positive, zero, and negative (credit or proration) amounts for both `exclusive` and `inclusive` `taxBehavior`.
+- **`calculateLineTax` is synchronous and pure (if used):** A unit test verifies `calculateLineTax` returns a plain `{ amount, taxAmount }` object (not a Promise), performs zero network or database calls, and computes tax for positive, zero, and negative (credit or proration) amounts for both `exclusive` and `inclusive` `taxBehavior`.
 - **Line-tax invariants hold on edge amounts (if used):** Unit tests verify `Number.isSafeInteger(amount)`, `Number.isSafeInteger(taxAmount)`, matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount` on odd amounts (such as `1`, `999`, `-999`, and `0`).
 - **Only one tax plugin is registered:** Startup tests confirm no second plugin in the application declares `calculateLineTax`.
 

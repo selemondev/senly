@@ -7,7 +7,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 The **Test clocks** view (`G` then `K`) lets you move billing time forward for isolated test customers so multi-month renewals, trial endings, and dunning retries finish in seconds.
 
-## Enable test clocks
+## Turn on test clocks
 
 Test clocks require `testClocks: true` in `createSenly` and **`NODE_ENV`** set to `development`:
 
@@ -39,11 +39,11 @@ Open a clock to inspect its attached **Customers**, **Subscriptions**, upcoming 
 On a clock's detail page, use the **Advance** card to move `frozenTime` forward:
 
 - Click a quick step button or select a specific date and time with the picker.
-- While the background advance runs, the clock switches to **`ADVANCING`** and blocks concurrent advances with **`test_clock_advancing`**.
+- While the background advance is in progress, the clock switches to **`ADVANCING`** and blocks concurrent advances with **`test_clock_advancing`**.
 - Once complete, the clock returns to **`READY`** and displays newly created invoices, payment intents, and events in the timeline.
 
 <Callout type="info">
-	Studio disables clock advancement when running with `--read-only`. Restart
+	Studio disables clock advancement when launched with `--read-only`. Restart
 	without `--read-only` to advance time from the UI.
 </Callout>
 

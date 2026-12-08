@@ -13,10 +13,10 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Environment variables
 
-| Variable                       | Required       | Rules                                                                                                                                                                               |
-| ------------------------------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SENLY_X402_FACILITATOR_URL`   | To enable x402 | Must be an `http://` or `https://` URL with no credentials, query string, or hash fragment. Must use `https://` outside `development`, `dev`, and `test`, and on any live instance. |
-| `SENLY_X402_FACILITATOR_TOKEN` | Optional       | Sent as `Authorization: Bearer <token>`. Must contain printable ASCII characters with no spaces.                                                                                    |
+| Variable                       | Required        | Rules                                                                                                                                                                               |
+| ------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SENLY_X402_FACILITATOR_URL`   | To turn on x402 | Must be an `http://` or `https://` URL with no credentials, query string, or hash fragment. Must use `https://` outside `development`, `dev`, and `test`, and on any live instance. |
+| `SENLY_X402_FACILITATOR_TOKEN` | Optional        | Sent as `Authorization: Bearer <token>`. Must contain printable ASCII characters with no spaces.                                                                                    |
 
 Leave `SENLY_X402_FACILITATOR_URL` unset to keep x402 disabled. While unset, protected routes respond with `503` `PAYMENT_NETWORK_UNAVAILABLE`.
 
@@ -49,7 +49,7 @@ When `SENLY_X402_FACILITATOR_URL` is set, the `x402` check validates:
 <Cards>
 	<Card
 		title="CLI doctor"
-		description="See all startup, database, and environment checks run by senly doctor."
+		description="See all startup, database, and environment checks performed by senly doctor."
 		href="/docs/cli/doctor"
 	/>
 	<Card

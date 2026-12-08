@@ -49,10 +49,10 @@ Each client IP has its own bucket, and IPv6 addresses within the same `/64` shar
 
 In production, `createSenly()` refuses to start without a client IP source unless `rateLimit.enabled` is `false`:
 
-| Option               | Use when                                                                                                              |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `trustedIpHeaders`   | A reverse proxy writes the client IP to a header, such as `["x-real-ip"]` or `["cf-connecting-ip"]`.                  |
-| `trustSocketAddress` | The server handles traffic directly without a proxy and passes its connection to `billing.handler` (default `false`). |
+| Option               | Use when                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `trustedIpHeaders`   | A reverse proxy writes the client IP to a header, such as `["x-real-ip"]` or `["cf-connecting-ip"]`.                   |
+| `trustSocketAddress` | The server receives traffic directly without a proxy and passes its connection to `billing.handler` (default `false`). |
 
 Senly inspects `trustedIpHeaders` in order and takes the first populated value. For `x-forwarded-for`, it takes the rightmost address added by the nearest proxy; every other header is used as written, so your proxy must overwrite it on every request.
 
