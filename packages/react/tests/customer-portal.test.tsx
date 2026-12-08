@@ -84,18 +84,18 @@ describe("CustomerPortal balances and invoiceCheckout", () => {
 			);
 		});
 
-		const balanceRows = [
-			...host.querySelectorAll(".senly-customer-portal__balance-row"),
-		].map((row) => ({
-			currency: row.querySelector(".senly-customer-portal__balance-currency")
-				?.textContent,
-			amount: row.querySelector(".senly-customer-portal__balance-amount")
-				?.textContent,
-		}));
-		expect(balanceRows).toEqual([
-			{ currency: "KES", amount: "KES 1,500.00" },
-			{ currency: "USD", amount: "USD 25.00" },
-		]);
+		const balanceFact = [
+			...host.querySelectorAll(".senly-customer-portal__fact"),
+		].find(
+			(fact) =>
+				fact.querySelector("dt")?.textContent ===
+				defaultCustomerPortalLabels.balances,
+		);
+		expect(
+			[...(balanceFact?.querySelectorAll("dd") ?? [])].map(
+				(line) => line.textContent,
+			),
+		).toEqual(["KES 1,500.00", "USD 25.00"]);
 
 		const payButton = host.querySelector<HTMLButtonElement>(
 			'[aria-label="Pay now, invoice INV-001"]',
@@ -142,8 +142,13 @@ describe("CustomerPortal balances and invoiceCheckout", () => {
 	});
 });
 
-function fakePortalClient(initial: CustomerPortalClientSnapshot) {
-	let snapshot = initial;
+function fakePortalClient(
+	initial: Omit<CustomerPortalClientSnapshot, "methodConfirmation">,
+) {
+	let snapshot: CustomerPortalClientSnapshot = {
+		...initial,
+		methodConfirmation: null,
+	};
 	const listeners = new Set<() => void>();
 	const client: CustomerPortalClient = {
 		getSnapshot: () => snapshot,
@@ -167,6 +172,8 @@ function fakePortalClient(initial: CustomerPortalClientSnapshot) {
 		cancelSubscription: vi.fn(async () => {}),
 		resumeSubscription: vi.fn(async () => {}),
 		makeDefaultPaymentMethod: vi.fn(async () => {}),
+		addPaymentMethod: vi.fn(async () => {}),
+		dismissMethodConfirmation: vi.fn(),
 		destroy: () => listeners.clear(),
 	};
 	const emit = (next: Partial<CustomerPortalClientSnapshot>) => {
@@ -177,9 +184,12 @@ function fakePortalClient(initial: CustomerPortalClientSnapshot) {
 }
 
 const portalData: CustomerPortalData = {
+	merchantName: null,
 	customer: { name: "Amina Wanjiru", email: "amina@example.test" },
 	subscription: {
 		id: "sub_1",
+		collection: "automatic",
+		paymentMethodId: "pm_1",
 		planName: "Growth",
 		status: "active",
 		amount: "KES 4,500",
@@ -219,6 +229,103 @@ function renderPortal(node: ReactNode) {
 	act(() => root?.render(node));
 	return host;
 }
+
+describe("CustomerPortal client features", () => {
+	const ready = (data: CustomerPortalData = portalData) =>
+		fakePortalClient({
+			status: "ready",
+			data,
+			pending: null,
+			actionError: null,
+		});
+	const button = (host: HTMLElement, text: string) =>
+		[...host.querySelectorAll("button")].find(
+			(candidate) => candidate.textContent === text,
+		);
+
+	it("titles the portal with the merchant name unless the host passes one", () => {
+		const { client } = ready({ ...portalData, merchantName: "Duka Coffee" });
+		const host = renderPortal(<CustomerPortal client={client} />);
+		expect(
+			host.querySelector(".senly-customer-portal__title")?.textContent,
+		).toBe("Duka Coffee");
+		act(() => root?.render(<CustomerPortal client={client} title="Billing" />));
+		expect(
+			host.querySelector(".senly-customer-portal__title")?.textContent,
+		).toBe("Billing");
+	});
+
+	it("shows the next charge sentence in place of the renewal line", () => {
+		const { client } = ready({
+			...portalData,
+			subscription: {
+				...portalData.subscription!,
+				cancelAtPeriodEnd: false,
+				nextChargeOn: "Feb 1, 2027",
+				paymentMethodId: "pm_1",
+			},
+			paymentMethods: [
+				{ ...portalData.paymentMethods[0]!, detail: "+2547****678" },
+			],
+		});
+		const host = renderPortal(<CustomerPortal client={client} />);
+		const text = host.querySelector(
+			".senly-customer-portal__hero",
+		)?.textContent;
+		expect(text).toContain("Feb 1, 2027");
+		expect(text).toContain("+2547****678");
+		expect(text).toContain("KES 4,500");
+	});
+
+	it("adds an M-Pesa number through the client", () => {
+		const { client, emit } = ready();
+		const labels = defaultCustomerPortalLabels;
+		const host = renderPortal(
+			<CustomerPortal client={client} defaultSection="payment-methods" />,
+		);
+		act(() => button(host, labels.addNumber)?.click());
+		const input = host.querySelector<HTMLInputElement>('input[type="tel"]');
+		expect(document.activeElement).toBe(input);
+
+		const type = (value: string) =>
+			act(() => {
+				const setter = Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)?.set;
+				setter?.call(input, value);
+				input?.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+		const send = () => act(() => button(host, labels.sendPromptLabel)?.click());
+
+		type("123");
+		send();
+		expect(input?.getAttribute("aria-invalid")).toBe("true");
+		const errorId = input?.getAttribute("aria-describedby") ?? "";
+		expect(document.getElementById(errorId)?.textContent).toBeTruthy();
+		expect(client.addPaymentMethod).not.toHaveBeenCalled();
+
+		type("0712345678");
+		send();
+		expect(client.addPaymentMethod).toHaveBeenCalledWith("0712345678");
+
+		act(() =>
+			emit({
+				methodConfirmation: {
+					status: "awaiting_approval",
+					phone: "0712345678",
+					amount: null,
+				},
+			}),
+		);
+		expect(
+			host.querySelector(".senly-customer-portal__add-method-status")
+				?.textContent,
+		).toBe(
+			labels.methodAwaitingApprovalNoAmount.replace("{phone}", "0712345678"),
+		);
+	});
+});
 
 describe("CustomerPortal with a client", () => {
 	it("renders the loading state on the server", () => {
@@ -368,5 +475,371 @@ describe("CustomerPortal with a client", () => {
 		expect(portal?.id).toBe("billing");
 		expect(portal?.getAttribute("data-testid")).toBe("portal");
 		expect(portal?.getAttribute("aria-label")).toBe("Billing");
+	});
+});
+
+describe("CustomerPortal sections from props", () => {
+	const labels = defaultCustomerPortalLabels;
+	const customer = { name: "Wanjiku Kamau", email: "wanjiku@example.com" };
+	const button = (host: HTMLElement, text: string) =>
+		[...host.querySelectorAll("button")].find(
+			(candidate) => candidate.textContent === text,
+		);
+	const navLabels = (host: HTMLElement) =>
+		[...host.querySelectorAll(".senly-customer-portal__nav-item")].map(
+			(item) => item.textContent,
+		);
+	const type = (input: HTMLInputElement | null, value: string) =>
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, value);
+			input?.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	const settle = () => act(async () => {});
+
+	it("shows Access, Agents and Account only when their data is passed", () => {
+		const host = renderPortal(
+			<CustomerPortal customer={customer} access={{}} agentOrders={[]} />,
+		);
+		expect(navLabels(host)).not.toContain(labels.access);
+		expect(navLabels(host)).not.toContain(labels.agents);
+		expect(navLabels(host)).not.toContain(labels.account);
+
+		act(() =>
+			root?.render(
+				<CustomerPortal
+					customer={customer}
+					access={{
+						downloads: [{ id: "f", name: "App", href: "/app.dmg" }],
+					}}
+					agentOrders={[
+						{
+							id: "o",
+							agentName: "Bot",
+							description: "1 seat",
+							amount: "KES 900.00",
+							status: "completed",
+							date: "1 Dec 2026",
+						},
+					]}
+					account={{ firstName: "Wanjiku", lastName: "Kamau", email: "w@x.co" }}
+				/>,
+			),
+		);
+		expect(navLabels(host)).toEqual(
+			expect.arrayContaining([labels.access, labels.agents, labels.account]),
+		);
+	});
+
+	it("approves an order and rejects another only with a reason", async () => {
+		const onApprove = vi.fn(async () => {});
+		const onReject = vi.fn(async () => {});
+		const waiting = (id: string) => ({
+			id,
+			agentName: "Procurement bot",
+			description: "3 seats",
+			amount: "KES 2,700.00",
+			status: "requires_approval" as const,
+			date: "6 Dec 2026",
+			limit: "KES 2,000.00",
+		});
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				defaultSection="agents"
+				agentOrders={[waiting("a"), waiting("b")]}
+				onApproveAgentOrder={onApprove}
+				onRejectAgentOrder={onReject}
+			/>,
+		);
+		expect(host.textContent).toContain("Over the KES 2,000.00 limit");
+
+		act(() => button(host, labels.approve)?.click());
+		await settle();
+		expect(onApprove).toHaveBeenCalledWith("a");
+
+		act(() => button(host, labels.reject)?.click());
+		const reason = host.querySelector<HTMLInputElement>(
+			".senly-customer-portal__approval input",
+		);
+		expect(document.activeElement).toBe(reason);
+		expect(button(host, labels.rejectOrder)?.disabled).toBe(true);
+		type(reason, "Not this quarter");
+		act(() => button(host, labels.rejectOrder)?.click());
+		await settle();
+		expect(onReject).toHaveBeenCalledWith("a", "Not this quarter");
+	});
+
+	it("adds a usage alert only for a whole percent from 1 to 100", async () => {
+		const onAdd = vi.fn(async () => {});
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				defaultSection="usage"
+				usage={[
+					{ id: "api", name: "API calls", used: 10, limit: 100, unit: "calls" },
+					{ id: "gb", name: "Storage", used: 2, unit: "GB" },
+				]}
+				usageAlerts={[]}
+				onAddUsageAlert={onAdd}
+			/>,
+		);
+		expect(host.textContent).toContain(labels.noAlerts);
+		act(() => button(host, labels.addAlert)?.click());
+		const options = [...host.querySelectorAll("option")].map(
+			(option) => option.value,
+		);
+		expect(options).toEqual(["api"]);
+
+		const percent = host.querySelector<HTMLInputElement>(
+			'input[inputmode="numeric"]',
+		);
+		type(percent, "120");
+		act(() => button(host, labels.saveAlert)?.click());
+		expect(percent?.getAttribute("aria-invalid")).toBe("true");
+		expect(onAdd).not.toHaveBeenCalled();
+
+		type(percent, "90");
+		act(() => button(host, labels.saveAlert)?.click());
+		await settle();
+		expect(onAdd).toHaveBeenCalledWith({ meterId: "api", percent: 90 });
+	});
+
+	it("saves account details after validation and keeps the email read-only", async () => {
+		const onSave = vi.fn(async () => {});
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				defaultSection="account"
+				account={{
+					firstName: "Wanjiku",
+					lastName: "Kamau",
+					email: "wanjiku@example.com",
+				}}
+				onSaveAccount={onSave}
+			/>,
+		);
+		expect(host.querySelector('input[type="email"]')).toBeNull();
+		expect(button(host, labels.saveDetails)?.disabled).toBe(true);
+
+		const first = host.querySelector<HTMLInputElement>(
+			'input[autocomplete="given-name"]',
+		);
+		type(first, " ");
+		act(() => button(host, labels.saveDetails)?.click());
+		expect(first?.getAttribute("aria-invalid")).toBe("true");
+		expect(onSave).not.toHaveBeenCalled();
+
+		type(first, "Wanjiru");
+		type(
+			host.querySelector<HTMLInputElement>('input[autocomplete="tel"]'),
+			"+254 712 000 111",
+		);
+		act(() => button(host, labels.saveDetails)?.click());
+		await settle();
+		expect(onSave).toHaveBeenCalledWith({
+			firstName: "Wanjiru",
+			lastName: "Kamau",
+			phone: "+254 712 000 111",
+		});
+	});
+});
+
+describe("CustomerPortal for a stablecoin customer", () => {
+	const labels = defaultCustomerPortalLabels;
+	const stablecoins = { assets: ["USDC", "USDT"], networks: ["Base", "Tron"] };
+	const customer = { name: "Wanjiku Kamau", email: "wanjiku@example.com" };
+	const invoicePlan = {
+		planName: "Pro Plan",
+		status: "active" as const,
+		amount: "USD 34.80",
+		interval: "month" as const,
+		collection: "invoice" as const,
+		nextChargeOn: "4 Feb 2027",
+	};
+
+	it("shows how invoices are paid instead of an M-Pesa prompt", () => {
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				subscription={invoicePlan}
+				stablecoins={stablecoins}
+				onAddPaymentMethod={() => {}}
+			/>,
+		);
+		const paysWith = [
+			...host.querySelectorAll(".senly-customer-portal__fact"),
+		].find((fact) => fact.querySelector("dt")?.textContent === labels.paysWith);
+		expect(paysWith?.textContent).toContain("USDC or USDT");
+		expect(host.textContent).not.toContain(labels.addPaymentMethod);
+
+		act(() =>
+			root?.render(
+				<CustomerPortal
+					customer={customer}
+					subscription={invoicePlan}
+					stablecoins={stablecoins}
+					onAddPaymentMethod={() => {}}
+					section="payment-methods"
+				/>,
+			),
+		);
+		expect(host.textContent).toContain(labels.stablecoins);
+		expect(host.textContent).toContain(
+			"Invoices are paid from a wallet on Base or Tron",
+		);
+		expect(host.textContent).not.toContain(labels.noPaymentMethod);
+		expect(host.textContent).not.toContain(labels.addPaymentMethod);
+	});
+
+	it("keeps saved M-Pesa numbers next to the stablecoin line", () => {
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				defaultSection="payment-methods"
+				stablecoins={stablecoins}
+				paymentMethods={[
+					{ id: "pm_1", label: "M-Pesa", detail: "+254 7** *** 678" },
+				]}
+			/>,
+		);
+		expect(host.textContent).toContain("+254 7** *** 678");
+		expect(host.textContent).toContain("USDC or USDT");
+	});
+
+	it("renders sidebar items in order: Overview, Subscriptions, Invoices, Payment methods, Usage, Access", () => {
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				plans={[
+					{
+						id: "pro",
+						name: "Pro",
+						price: { monthly: 2500 },
+						features: ["Invoices"],
+					},
+				]}
+				usage={[{ id: "calls", name: "API calls", used: 100, limit: 1000 }]}
+				access={{
+					licenseKeys: [
+						{ id: "lk_1", name: "Pro Key", key: "SNLY-1234", activations: 1 },
+					],
+				}}
+			/>,
+		);
+		const buttons = Array.from(
+			host.querySelectorAll("nav button"),
+			(el) => el.textContent?.trim(),
+		);
+		expect(buttons).toEqual([
+			"Overview",
+			"Subscriptions",
+			"Invoices",
+			"Payment methods",
+			"Usage",
+			"Access",
+		]);
+	});
+
+	it("hides Usage and Access when the buyer has no meters or benefits", () => {
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				plans={[
+					{
+						id: "pro",
+						name: "Pro",
+						price: { monthly: 2500 },
+						features: ["Invoices"],
+					},
+				]}
+			/>,
+		);
+		const buttons = Array.from(
+			host.querySelectorAll("nav button"),
+			(el) => el.textContent?.trim(),
+		);
+		expect(buttons).toEqual([
+			"Overview",
+			"Subscriptions",
+			"Invoices",
+			"Payment methods",
+		]);
+	});
+
+	it("labels higher plans Upgrade, lower plans Downgrade, and same-plan interval changes Switch plan", () => {
+		const plans = [
+			{
+				id: "starter",
+				name: "Starter",
+				price: { monthly: 1000, yearly: 10000 },
+				features: ["Hosted checkout"],
+			},
+			{
+				id: "pro",
+				name: "Pro",
+				price: { monthly: 2500, yearly: 25000 },
+				features: ["Hosted checkout", "Customer portal"],
+			},
+			{
+				id: "scale",
+				name: "Scale",
+				price: { monthly: 7500, yearly: 75000 },
+				features: ["Hosted checkout", "Customer portal", "Priority support"],
+			},
+		];
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				defaultSection="plans"
+				subscription={{
+					planName: "Pro",
+					status: "active",
+					amount: 2500,
+					interval: "month",
+				}}
+				plans={plans}
+				onSubscribe={() => {}}
+			/>,
+		);
+		const actionButtons = Array.from(
+			host.querySelectorAll(".senly-customer-portal__plan-row-button"),
+			(el) => ({
+				text: el.textContent?.trim(),
+				aria: el.getAttribute("aria-label"),
+			}),
+		);
+		expect(actionButtons).toEqual([
+			{ text: "Downgrade", aria: "Downgrade to Starter" },
+			{ text: "Upgrade", aria: "Upgrade to Scale" },
+		]);
+	});
+
+	it("calls onCancelSubscription directly on click without hold-to-cancel", () => {
+		let canceled = 0;
+		const host = renderPortal(
+			<CustomerPortal
+				customer={customer}
+				subscription={{
+					planName: "Pro",
+					status: "active",
+					amount: 2500,
+					interval: "month",
+				}}
+				onCancelSubscription={() => {
+					canceled += 1;
+				}}
+			/>,
+		);
+		const cancelButton = Array.from(host.querySelectorAll("button")).find(
+			(el) => el.textContent?.trim() === "Cancel plan",
+		);
+		expect(cancelButton).toBeDefined();
+		act(() => {
+			cancelButton?.click();
+		});
+		expect(canceled).toBe(1);
 	});
 });

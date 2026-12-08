@@ -66,7 +66,7 @@ function mountPortal(
 ): () => void {
 	if (framework === "vue") return mountVuePortal(stage, client);
 	if (framework === "svelte") return mountSveltePortal(stage, client);
-	return mountReactPortal(stage, client);
+	return mountReactPortal(stage, client, fixtureWallets.wallets);
 }
 
 const fixtureWallets = createFixtureWallets(window.location.search);

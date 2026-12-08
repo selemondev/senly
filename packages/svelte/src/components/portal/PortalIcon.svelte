@@ -11,7 +11,10 @@
 		| "chevron"
 		| "chevron-right"
 		| "check"
-		| "minus";
+		| "minus"
+		| "key"
+		| "agent"
+		| "account";
 </script>
 
 <script lang="ts">
@@ -57,6 +60,15 @@
 		<path d="m6.25 4.5 3.5 3.5-3.5 3.5" />
 	{:else if name === "check"}
 		<path d="m3.5 8.25 3 3 6-6.5" />
+	{:else if name === "key"}
+		<circle cx="5.25" cy="10.75" r="2.75" />
+		<path d="m7.25 8.75 6-6M11 5l1.75 1.75M9.5 6.5l1.25 1.25" />
+	{:else if name === "agent"}
+		<rect x="2.5" y="4.5" width="11" height="8.5" rx="2" />
+		<path d="M8 2v2.5M6 8.5v.5M10 8.5v.5" />
+	{:else if name === "account"}
+		<circle cx="8" cy="5.5" r="2.75" />
+		<path d="M2.75 14c.6-2.6 2.75-4.25 5.25-4.25S12.65 11.4 13.25 14" />
 	{:else}
 		<path d="M5 8h6" />
 	{/if}

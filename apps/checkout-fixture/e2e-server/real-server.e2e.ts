@@ -69,6 +69,16 @@ describe("Checkout wallet path against a real Senly server on anvil", () => {
 					amount: "1035",
 				},
 			]);
+
+			const view: { payment_attempt: { tx_id: string | null } } = await (
+				await fetch(
+					new URL(
+						`/api/billing/checkout/sessions/public/${seeded.token}/attempt`,
+						app.baseUrl,
+					),
+				)
+			).json();
+			expect(view.payment_attempt.tx_id).toMatch(/^0x[0-9a-f]{64}$/);
 		});
 	}
 });

@@ -36,13 +36,15 @@ export type PortalAddPaymentMethodResult =
 	| { status: 202; body: CustomerPortalPaymentMethodConfirmation };
 
 const confirmationBody = (
-	paymentIntentId: string,
+	intent: { id: string; amount: number; currency: string },
 	phoneNumber: string,
 ): CustomerPortalPaymentMethodConfirmation => ({
 	object: "payment_method_confirmation",
 	status: "pending",
 	phone_number: maskPhoneNumber(phoneNumber),
-	payment_intent_id: paymentIntentId,
+	payment_intent_id: intent.id,
+	amount: intent.amount,
+	currency: intent.currency,
 });
 
 const requestPhoneConfirmation = async (
@@ -78,7 +80,7 @@ const requestPhoneConfirmation = async (
 			payer?.phone_number === phoneNumber &&
 			(await isPaymentAttemptOpen(internalAdapter, intent, now().getTime()))
 		) {
-			return confirmationBody(intent.id, phoneNumber);
+			return confirmationBody(intent, phoneNumber);
 		}
 	}
 
@@ -166,7 +168,7 @@ const requestPhoneConfirmation = async (
 			}),
 	});
 
-	return confirmationBody(result.confirmed.id, phoneNumber);
+	return confirmationBody(result.confirmed, phoneNumber);
 };
 
 export const addPortalPaymentMethod = async (
