@@ -71,11 +71,108 @@ export const billing = createSenly({
 
 Writers must return non-empty `subject`, `html`, and `text` strings; returning an empty string fails delivery permanently without retries.
 
-For HTML fragments (such as `<p>...</p>`), Senly prepends the configured brand header after the writer returns. When a writer returns a full HTML document starting with `<!DOCTYPE html>` or `<html>`, Senly sends the document as-is without prepending a header, so full-document template engines like React Email and Maizzle work out of the box. You can read `context.brand` inside your writer to render your logo and brand name inside your own template layout. Always escape any customer-supplied values inserted into `html`.
+For HTML fragments (such as `<p>...</p>`), Senly prepends the configured brand header after the writer returns. When a writer returns a full HTML document starting with `<!DOCTYPE html>` or `<html>`, Senly sends the document as-is without prepending a header, so full-document template engines work out of the box. You can read `context.brand` inside your writer to render your logo and brand name inside your own template layout. Always escape any customer-supplied values inserted into `html`.
 
-### React Email
+| Framework      | Template engine                                    | How it renders                                                        |
+| -------------- | -------------------------------------------------- | --------------------------------------------------------------------- |
+| React          | [React Email](https://react.email/)                | `@react-email/render` turns React components into HTML and plain text |
+| Vue / Tailwind | [Maizzle](https://maizzle.com/)                    | Compiles Tailwind email templates at build time into inlined HTML     |
+| Svelte         | [Mailemon](https://github.com/selemondev/mailemon) | `render()` turns Svelte 5 components into inlined HTML and plain text |
 
-Render your React Email components to HTML and plain text inside an async writer using `@react-email/render`:
+### React Email (React)
+
+Build an invoice receipt component with `@react-email/components`, then render both HTML and plain text inside an async writer using `@react-email/render`:
+
+```tsx title="src/emails/invoice-paid.tsx"
+import {
+	Body,
+	Button,
+	Container,
+	Head,
+	Heading,
+	Hr,
+	Html,
+	Img,
+	Preview,
+	Section,
+	Text,
+} from "@react-email/components";
+import type { EmailBrand } from "@senly/email";
+
+interface InvoicePaidEmailProps {
+	invoiceNumber: string;
+	amountPaid: string;
+	receiptLink: string | null;
+	paymentLines?: readonly string[];
+	brand?: EmailBrand;
+}
+
+export function InvoicePaidEmail({
+	invoiceNumber,
+	amountPaid,
+	receiptLink,
+	paymentLines,
+	brand,
+}: InvoicePaidEmailProps) {
+	const brandName = brand?.name ?? "Billing";
+	return (
+		<Html>
+			<Head />
+			<Preview>
+				Payment received for invoice {invoiceNumber} ({amountPaid})
+			</Preview>
+			<Body style={{ backgroundColor: "#f6f7f9", fontFamily: "sans-serif" }}>
+				<Container
+					style={{
+						backgroundColor: "#ffffff",
+						margin: "32px auto",
+						padding: "32px",
+						maxWidth: "560px",
+						borderRadius: "8px",
+					}}
+				>
+					{brand?.logoUrl && (
+						<Img src={brand.logoUrl} alt={brandName} height={36} />
+					)}
+					<Heading as="h2">Receipt from {brandName}</Heading>
+					<Text>
+						Invoice <strong>{invoiceNumber}</strong> has been paid in full.
+					</Text>
+					<Text style={{ fontSize: "24px", fontWeight: 700 }}>
+						{amountPaid}
+					</Text>
+					{paymentLines && paymentLines.length > 0 && (
+						<Section>
+							{paymentLines.map((line) => (
+								<Text key={line} style={{ color: "#4b5563", margin: "4px 0" }}>
+									{line}
+								</Text>
+							))}
+						</Section>
+					)}
+					{receiptLink && (
+						<Button
+							href={receiptLink}
+							style={{
+								backgroundColor: "#111827",
+								color: "#ffffff",
+								padding: "12px 20px",
+								borderRadius: "6px",
+							}}
+						>
+							View receipt
+						</Button>
+					)}
+					<Hr style={{ margin: "24px 0" }} />
+					<Text style={{ color: "#6b7280", fontSize: "12px" }}>
+						Questions? Reply to {brand?.supportEmail ?? "our billing team"}.
+					</Text>
+				</Container>
+			</Body>
+		</Html>
+	);
+}
+```
 
 ```tsx title="src/billing.tsx"
 import { render } from "@react-email/render";
@@ -103,7 +200,8 @@ export const billing = createSenly({
 				<InvoicePaidEmail
 					invoiceNumber={data.invoice_number}
 					amountPaid={amountPaid}
-					receiptUrl={data.receipt_url}
+					receiptLink={data.receipt_link}
+					paymentLines={data.payment_lines}
 					brand={brand}
 				/>
 			);
@@ -123,9 +221,37 @@ export const billing = createSenly({
 });
 ```
 
-### Maizzle
+### Maizzle (Vue & Tailwind)
 
-Pre-compile your Maizzle Tailwind templates at build time and interpolate values at send time inside `emailWriters`:
+Author a Tailwind email template in Maizzle, compile it at build time into inlined HTML, and interpolate escaped invoice fields inside `emailWriters`:
+
+```html title="src/emails/invoice-paid.html"
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Receipt for {{invoiceNumber}}</title>
+	</head>
+	<body class="bg-slate-100 font-sans text-slate-900">
+		<div class="mx-auto my-8 max-w-xl rounded-lg bg-white p-8">
+			<p class="m-0 text-sm font-semibold text-slate-500">{{brandName}}</p>
+			<h1 class="mt-2 text-2xl font-bold">Payment received</h1>
+			<p class="mt-3 text-base text-slate-600">
+				Invoice <strong>{{invoiceNumber}}</strong> has been paid in full.
+			</p>
+			<p class="mt-4 text-3xl font-bold text-slate-900">{{amountPaid}}</p>
+			<div class="mt-6">
+				<a
+					href="{{receiptLink}}"
+					class="inline-block rounded-md bg-slate-900 px-5 py-3 text-sm font-semibold text-white no-underline"
+				>
+					View receipt
+				</a>
+			</div>
+		</div>
+	</body>
+</html>
+```
 
 ```ts title="src/billing.ts"
 import { readFileSync } from "node:fs";
@@ -164,12 +290,143 @@ export const billing = createSenly({
 				.replaceAll("{{brandName}}", escapeHtml(brand?.name ?? ""))
 				.replaceAll("{{invoiceNumber}}", escapeHtml(data.invoice_number))
 				.replaceAll("{{amountPaid}}", escapeHtml(amountPaid))
-				.replaceAll("{{receiptUrl}}", escapeHtml(data.receipt_url ?? ""));
+				.replaceAll("{{receiptLink}}", escapeHtml(data.receipt_link ?? ""));
 
 			return {
 				subject: `Payment received: ${data.invoice_number}`,
 				html,
 				text: defaults.text,
+			};
+		},
+	},
+});
+```
+
+### Mailemon (Svelte)
+
+Build Svelte 5 email templates with [Mailemon](https://github.com/selemondev/mailemon). Mailemon inlines CSS with Juice and LightningCSS, emits Outlook MSO/VML fallbacks, and generates both HTML and plain text from a single `render()` call:
+
+```svelte title="src/emails/invoice-paid.svelte"
+<script module lang="ts">
+	export const previewProps = {
+		brandName: "Acme Ltd",
+		logoUrl: "https://acme.example/logo.png",
+		supportEmail: "support@acme.example",
+		invoiceNumber: "INV-2026-0142",
+		amountPaid: "KES 1,500.00",
+		receiptLink: "https://acme.example/receipts/INV-2026-0142",
+		paymentLines: ["M-Pesa receipt QK71ABC234"],
+	};
+</script>
+
+<script lang="ts">
+	import {
+		Body,
+		Button,
+		Container,
+		Heading,
+		Hr,
+		Img,
+		Preview,
+		Section,
+		Spacer,
+		Text,
+	} from "mailemon";
+
+	interface Props {
+		brandName: string;
+		logoUrl?: string;
+		supportEmail?: string;
+		invoiceNumber: string;
+		amountPaid: string;
+		receiptLink: string | null;
+		paymentLines?: readonly string[];
+	}
+
+	let {
+		brandName,
+		logoUrl,
+		supportEmail,
+		invoiceNumber,
+		amountPaid,
+		receiptLink,
+		paymentLines = [],
+	}: Props = $props();
+</script>
+
+<svelte:head>
+	<title>Receipt {invoiceNumber} from {brandName}</title>
+</svelte:head>
+
+<Preview text={`${brandName} received ${amountPaid} for invoice ${invoiceNumber}.`} />
+
+<Body label={`Receipt ${invoiceNumber} from ${brandName}`}>
+	<Section padding="32px 12px">
+		<Container padding="40px 36px">
+			{#if logoUrl}
+				<Img src={logoUrl} alt={brandName} height={36} />
+				<Spacer height={16} />
+			{/if}
+			<Heading>Receipt from {brandName}</Heading>
+			<Text>Invoice {invoiceNumber} has been paid in full.</Text>
+			<Text style="font-size:28px;font-weight:700">{amountPaid}</Text>
+			{#each paymentLines as line (line)}
+				<Text style="color:#4b5563">{line}</Text>
+			{/each}
+			{#if receiptLink}
+				<Spacer height={12} />
+				<Button href={receiptLink} paddingX={24} radius={8}>
+					View receipt
+				</Button>
+			{/if}
+			<Hr />
+			<Text style="font-size:12px;color:#6b7280">
+				Replies to this email reach {supportEmail ?? `the ${brandName} billing team`}.
+			</Text>
+		</Container>
+	</Section>
+</Body>
+```
+
+```ts title="src/billing.ts"
+import { createSenly, shared } from "@senly/core";
+import { resendAdapter } from "@senly/email/resend-adapter";
+import { render } from "mailemon";
+import InvoicePaid from "./emails/invoice-paid.svelte";
+
+export const billing = createSenly({
+	email: resendAdapter({
+		apiKey: process.env.RESEND_API_KEY!,
+		from: "billing@acme.example",
+		brand: {
+			name: "Acme Ltd",
+			logoUrl: "https://acme.example/logo.png",
+			supportEmail: "support@acme.example",
+		},
+	}),
+	emailWriters: {
+		"invoice.paid": async (data, { brand, defaults }) => {
+			const amountPaid = data.currency
+				? shared.formatMoney(shared.money(data.amount_paid, data.currency))
+				: String(data.amount_paid);
+
+			const { html, text } = await render(InvoicePaid, {
+				props: {
+					brandName: brand?.name ?? "Billing",
+					logoUrl: brand?.logoUrl,
+					supportEmail: brand?.supportEmail,
+					invoiceNumber: data.invoice_number,
+					amountPaid,
+					receiptLink: data.receipt_link,
+					paymentLines: data.payment_lines,
+				},
+				plainText: true,
+			});
+
+			return {
+				subject: `Payment received: ${data.invoice_number}`,
+				html,
+				text: text ?? defaults.text,
 			};
 		},
 	},
