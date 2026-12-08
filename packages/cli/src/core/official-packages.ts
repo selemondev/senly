@@ -10,6 +10,7 @@ export const OFFICIAL_PACKAGES = [
 	"@senly/mcp",
 	"@senly/react",
 	"@senly/redis",
+	"@senly/sandbox",
 	"@senly/schema",
 	"@senly/shared",
 	"@senly/std-env",
