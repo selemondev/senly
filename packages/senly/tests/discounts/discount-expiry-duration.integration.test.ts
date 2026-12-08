@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
-import type { SubscriptionCreateRequest } from "@/core/schemas";
+import type { SubscriptionCreateInput } from "@/core/types/context";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 
 import {
@@ -193,7 +193,7 @@ describeLive(
 					days_until_due: 7,
 					discount_id: discountId,
 					cancel_at_period_end: false,
-				} as SubscriptionCreateRequest),
+				} as SubscriptionCreateInput),
 			);
 			return {
 				total: (await invoicesOf(subscription.id))[0]?.total,

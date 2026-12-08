@@ -196,6 +196,7 @@ import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
 	SubscriptionItemListResponse,
+	SubscriptionItemRequest,
 	SubscriptionItemsResponse,
 	SubscriptionItemUpdateRequest,
 	SubscriptionListResponse,
@@ -315,7 +316,13 @@ export type TestClockFailure = {
 export type SubscriptionSchedulePhasePlan = {
 	iterations: number | null;
 	items: { price_id: string; quantity: number }[];
+	discount_ids?: string[];
 };
+
+export type SubscriptionCreateInput = Omit<
+	SubscriptionCreateRequest,
+	"items" | "phases"
+> & { items: SubscriptionItemRequest[] };
 
 /** What applying a due schedule phase at a renewal boundary did. */
 export type SubscriptionScheduleTransition = {
@@ -2319,7 +2326,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findActiveProducts(): Promise<ProductResponse[]>;
 
 	createSubscription(
-		subscription: SubscriptionCreateRequest,
+		subscription: SubscriptionCreateInput,
 	): Promise<SubscriptionResponse>;
 	findSubscriptionById(
 		subscription_id: string,
@@ -2533,6 +2540,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	createSubscriptionSchedule(schedule: {
 		subscription_id: string;
 		customer_id: string;
+		current?: SubscriptionSchedulePhasePlan;
 		phases: SubscriptionSchedulePhasePlan[];
 		metadata?: Metadata;
 	}): Promise<SubscriptionScheduleResponse>;

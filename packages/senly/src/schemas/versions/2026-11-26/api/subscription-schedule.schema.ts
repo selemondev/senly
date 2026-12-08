@@ -1,6 +1,7 @@
 import { SubscriptionScheduleStatus } from "@senly/shared";
 import * as z from "zod";
 
+import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
@@ -9,6 +10,7 @@ const SubscriptionScheduleIdSchema = publicIdSchema("ss");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const CustomerIdSchema = publicIdSchema("cus");
 const PriceIdSchema = publicIdSchema("price");
+const DiscountIdSchema = publicIdSchema("di");
 const TimestampSchema = z.number().int();
 
 export const SUBSCRIPTION_SCHEDULE_MAX_PHASES = 10;
@@ -16,6 +18,10 @@ export const SUBSCRIPTION_SCHEDULE_MAX_PHASES = 10;
 export const subscriptionSchedulePhaseItemSchema = z.object({
 	price_id: PriceIdSchema,
 	quantity: z.number().int().min(1).default(1),
+});
+
+const SchedulePhaseDiscountSchema = z.object({
+	discount_id: DiscountIdSchema,
 });
 
 export const subscriptionSchedulePhaseRequestSchema = z.object({
@@ -32,6 +38,13 @@ export const subscriptionSchedulePhaseRequestSchema = z.object({
 		.optional()
 		.describe(
 			"Billing periods the phase lasts. Required on every phase except the last; the last phase runs until the subscription changes again.",
+		),
+	discounts: z
+		.array(SchedulePhaseDiscountSchema)
+		.max(MAX_STACKED_DISCOUNTS_LIMIT)
+		.optional()
+		.describe(
+			"Discounts that apply while the phase lasts, in the order they apply. When the phase starts they replace the discounts of the phase before it, and they end when the phase ends. Each one needs an amount in the subscription currency.",
 		),
 });
 
@@ -106,6 +119,7 @@ export const subscriptionSchedulePhaseResponseSchema = z.object({
 			quantity: z.number().int(),
 		}),
 	),
+	discounts: z.array(SchedulePhaseDiscountSchema),
 	applied_at: TimestampSchema.nullable(),
 });
 
