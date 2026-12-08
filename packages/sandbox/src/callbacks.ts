@@ -13,19 +13,21 @@ export interface CallbackAttempt {
 	error: string | null;
 }
 
+export type CallbackPayload = StkCallbackBody | Readonly<Record<string, unknown>>;
+
 /** One callback the sandbox owes a merchant, with every delivery attempt. */
 export interface CallbackRecord {
 	id: number;
 	checkoutRequestId: string;
 	url: string;
-	body: StkCallbackBody;
+	body: CallbackPayload;
 	state: CallbackState;
 	attempts: CallbackAttempt[];
 }
 
 export interface CallbackQueue {
-	send(checkoutRequestId: string, url: string, body: StkCallbackBody): void;
-	drop(checkoutRequestId: string, url: string, body: StkCallbackBody): void;
+	send(checkoutRequestId: string, url: string, body: CallbackPayload): void;
+	drop(checkoutRequestId: string, url: string, body: CallbackPayload): void;
 	list(): readonly CallbackRecord[];
 	idle(): Promise<void>;
 	reset(): void;
@@ -85,7 +87,7 @@ export const createCallbackQueue = (config: {
 	const record = (
 		checkoutRequestId: string,
 		url: string,
-		body: StkCallbackBody,
+		body: CallbackPayload,
 		state: CallbackState,
 	): CallbackRecord => {
 		const entry: CallbackRecord = {

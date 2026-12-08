@@ -13,6 +13,15 @@ export type {
 	StkCallbackItem,
 } from "./prompt";
 export {
+	createDarajaEcosystem,
+	type C2BRegistration,
+	type C2BResponseType,
+	type DarajaEcosystem,
+	type DarajaLedgerKind,
+	type DarajaLedgerTransaction,
+	type WalletAccount,
+} from "./rails/daraja-ecosystem";
+export {
 	createEvmSandboxRail,
 	DEFAULT_EVM_BUYER_ADDRESS,
 	DEFAULT_EVM_CHAIN_ID,
