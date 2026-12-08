@@ -1,9 +1,9 @@
 ---
 title: "dev"
-description: Run local EVM and Solana test chains in the foreground, mint test tokens, and settle local payment attempts.
+description: Start local EVM and Solana test chains in the foreground, mint test tokens, and settle local payment attempts.
 ---
 
-The `dev` command runs local blockchain nodes for offline testing without Docker, external faucets, or public testnets. It launches `anvil` (from Foundry) and `solana-test-validator` (from the Agave CLI) using binaries on your **`PATH`**, deploys 6-decimal test USDC contracts, and funds deterministic buyer accounts.
+The `dev` command starts local blockchain nodes for offline testing without Docker, external faucets, or public testnets. It launches `anvil` (from Foundry) and `solana-test-validator` (from the Agave CLI) using binaries on your **`PATH`**, deploys 6-decimal test USDC contracts, and funds deterministic buyer accounts.
 
 ## Start local chains
 
@@ -84,7 +84,7 @@ With `--json`, `dev fund` outputs `address`, `token`, `amountBaseUnits`, `amount
 
 ## Settle a payment attempt (`dev pay`)
 
-Load an open `pat_…` payment attempt from your running local app and submit the matching test USDC transfer on `evm_local` or `solana_local` (with its attempt reference attached on Solana):
+Load an open `pat_…` payment attempt from your local application and submit the matching test USDC transfer on `evm_local` or `solana_local` (with its attempt reference attached on Solana):
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
@@ -126,7 +126,7 @@ Sample `--json` output:
 }
 ```
 
-`dev pay` only runs against a local app host (`localhost`, `.localhost`, `127.0.0.0/8`, or `[::1]`) and exits `1` with **`app_not_local`** for remote hosts. The Solana local test USDC mint and mint authority are public development keys; `solana_local` remains inactive in live mode.
+`dev pay` only targets a local application host (`localhost`, `.localhost`, `127.0.0.0/8`, or `[::1]`) and exits `1` with **`app_not_local`** for remote hosts. The Solana local test USDC mint and mint authority are public development keys; `solana_local` remains inactive in live mode.
 
 ## Common errors
 

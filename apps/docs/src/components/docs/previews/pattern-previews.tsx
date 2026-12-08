@@ -211,7 +211,7 @@ function PatternBillingSettings() {
 								<Switch
 									checked={autoRetry}
 									onCheckedChange={(v) => setAutoRetry(Boolean(v))}
-									aria-label="Enable smart retries"
+									aria-label="Turn on smart retries"
 								/>
 							</div>
 						</TabsContent>

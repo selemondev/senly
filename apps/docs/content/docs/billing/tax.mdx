@@ -79,7 +79,7 @@ export const kenyaTax = defineSenlyPlugin({
 
 ### Rates from a tax service
 
-`calculateLineTax` runs inside the database transaction that writes the line, so it answers at once and makes no network calls. A plugin that uses an online tax service copies the rates when the app starts, refreshes the copy on a timer, and answers from it. Invoices keep working while the service is down, with the last copied rates.
+`calculateLineTax` executes inside the database transaction that writes the line, so it answers at once and makes no network calls. A plugin that uses an online tax service copies the rates when the app starts, refreshes the copy on a timer, and answers from it. Invoices keep working while the service is down, with the last copied rates.
 
 ```ts title="src/plugins/tax-service.ts"
 import { defineSenlyPlugin } from "@senly/core";
@@ -204,11 +204,11 @@ await billing.invoices.reporting.set({
 
 | Field      | Rule                                          |
 | ---------- | --------------------------------------------- |
-| `currency` | ISO 4217 code                                 |
+| `currency` | **ISO 4217** code                             |
 | `amount`   | Integer in that currency's minor unit         |
 | `rate`     | Positive decimal string, up to 64 characters  |
 | `source`   | Where the rate came from, 1 to 255 characters |
-| `date`     | ISO 8601 date or timestamp                    |
+| `date`     | **ISO 8601** date or timestamp                |
 
 The same `reporting.set` and `reporting.delete` methods exist on `invoices`, `creditNotes`, `paymentIntents`, `refunds`, and `payouts`. Each object returns its value in `reporting`, or `null`.
 

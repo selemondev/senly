@@ -5,7 +5,7 @@ description: "Create a new application from an empty folder and wire Senly billi
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Running `senly init` inside an empty folder without a `package.json` creates the application first and then installs Senly billing, API routes, checkout pages, and database tables inside the new project directory.
+Invoking `senly init` inside an empty folder without a `package.json` creates the application first and then installs Senly billing, API routes, checkout pages, and database tables inside the new project directory.
 
 <Steps>
 <Step>
@@ -55,7 +55,7 @@ For `express` and `elysia` (outside Bun), `init` writes a minimal TypeScript sta
 
 ### Configure database, Redis, and billing
 
-Once the new folder contains `package.json`, `init` switches into it and completes billing setup: writing your billing file, mounting `/api/billing`, adding checkout pages on supported full-stack frameworks, writing `.env` and `.env.example` (including **`SENLY_SECRET`**, **`DATABASE_URL`**, and Redis keys), installing `@senly/*` packages, and running [`migrate`](/docs/cli/migrate) if **`DATABASE_URL`** is set.
+Once the new folder contains `package.json`, `init` switches into it and completes billing setup: writing your billing file, mounting `/api/billing`, adding checkout pages on supported full-stack frameworks, writing `.env` and `.env.example` (including **`SENLY_SECRET`**, **`DATABASE_URL`**, and Redis keys), installing `@senly/*` packages, and invoking [`migrate`](/docs/cli/migrate) if **`DATABASE_URL`** is set.
 
 </Step>
 </Steps>
@@ -69,10 +69,10 @@ Once the new folder contains `package.json`, `init` switches into it and complet
 | `--package-manager <NAME>` | runner                 | Package manager to use (`npm`, `pnpm`, `yarn`, `bun`).                                     |
 | `--dialect <DIALECT>`      | `postgres` \| `mysql`  | Database dialect wired into the billing file (defaults to `postgres`).                     |
 | `--redis <REDIS>`          | `ioredis` \| `upstash` | Redis client wired into the billing file (defaults to `ioredis`).                          |
-| `--tunnel`                 | boolean                | Enable the dev tunnel plugin for local payment provider callbacks.                         |
+| `--tunnel`                 | boolean                | Activate the dev tunnel plugin for local payment provider callbacks.                       |
 | `--agent <AGENT>`          | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `windsurf`). |
 | `--no-install`             | boolean                | Skip package installation and pass the framework CLI's skip-install flag when supported.   |
-| `--no-migrate`             | boolean                | Skip running initial database migrations even when **`DATABASE_URL`** is set.              |
+| `--no-migrate`             | boolean                | Skip initial database migrations even when **`DATABASE_URL`** is set.                      |
 | `--yes`, `-y`              | boolean                | Create the project and write all files without confirmation prompts.                       |
 
 ## Non-interactive usage and JSON output

@@ -49,7 +49,7 @@ Your portal page calls the endpoints under `/customer_portal/:token`:
 | `POST /invoices/:id/pay`            | Returns a pay token (`token`) and pay link (`pay_url`) for the amount due              |
 | `GET /subscriptions`                | Subscriptions with product, price, and cancellation state                              |
 | `POST /subscriptions/:id/cancel`    | Schedules cancellation at the end of the current period                                |
-| `POST /subscriptions/:id/resume`    | Re-enables renewal after a scheduled cancellation                                      |
+| `POST /subscriptions/:id/resume`    | Reactivates renewal after a scheduled cancellation                                     |
 | `GET /payment_methods`              | Masked saved payment methods with the default marked                                   |
 | `POST /payment_methods`             | Saves a new payment method as the default                                              |
 | `POST /payment_methods/:id/default` | Sets a saved payment method as the default                                             |

@@ -9,7 +9,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Opt-in rails"
 	headline="Build your entire billing flow first. Turn on payment rails when you're ready"
-	summary="Senly separates billing logic from payment providers. Every provider stays inactive until you add its environment variables, and a built-in simulator runs the full pipeline locally with zero external accounts."
+	summary="Senly separates billing logic from payment providers. Every provider stays inactive until you add its environment variables, and a built-in simulator processes the full pipeline locally with zero external accounts."
 	pills={[
 		"Dormant by default",
 		"Optional peer deps",
@@ -47,7 +47,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## Available providers
 
-Enable one provider or combine several in the same application. Senly keeps every currency separate automatically and never converts between them.
+Activate one provider or combine several in the same application. Senly keeps every currency separate automatically and never converts between them.
 
 <RailCardGrid>
 	<RailCard
@@ -60,7 +60,7 @@ Enable one provider or combine several in the same application. Senly keeps ever
 	<RailCard
 		title="Mobile Money"
 		badge="Opt-in · KES"
-		description="Push-prompt checkout and pay-with-reference collection with callback verification, replay protection, and conflict handling."
+		description="Push-prompt checkout and pay-with-reference collection with callback verification, replay protection, and conflict detection."
 		href="/docs/manual-setup#mobile-money-variables"
 	/>
 	<RailCard
@@ -123,7 +123,7 @@ npx @senly/cli doctor
 	/>
 	<Card
 		title="Environment Checks"
-		description="See every startup check Senly runs on your provider configuration."
+		description="See every startup check Senly performs on your provider configuration."
 		href="/docs/env-checks"
 	/>
 	<Card

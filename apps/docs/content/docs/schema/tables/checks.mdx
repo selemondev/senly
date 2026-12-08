@@ -42,7 +42,7 @@ export const coupons = defineTable(
 - **Same-table columns only:** A check constraint can reference only columns of its own table (**`cross_table_expression_reference`**).
 - **Boolean result required:** The top-level expression must evaluate to a boolean predicate.
 - **No duplicate checks:** Two check constraints on the same table with identical expressions fail with **`duplicate_check_constraint`**.
-- **Null handling:** Just like SQL `CHECK`, a check passes when its expression evaluates to `NULL` (SQL three-valued logic). Add `.notNull()` or `.isNotNull()` when `NULL` should fail.
+- **Null values:** Like SQL `CHECK`, a check passes when its expression evaluates to `NULL` (SQL three-valued logic). Add `.notNull()` or `.isNotNull()` when `NULL` should fail.
 
 ## Automatic domain checks
 

@@ -1,6 +1,6 @@
 ---
 title: Build a plugin
-description: Build a Senly plugin that reacts to paid invoices, runs retried background jobs, and stores external invoice references.
+description: Build a Senly plugin that reacts to paid invoices, queues retried background jobs, and stores external invoice references.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ This walkthrough builds an `erp-sync` plugin that pushes paid invoices to an ext
 
 ## Prerequisites
 
-Plugin background jobs run on BullMQ over a TCP Redis connection. Install `bullmq` alongside `@senly/core`:
+Plugin background jobs use BullMQ over a TCP Redis connection. Install `bullmq` alongside `@senly/core`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install bullmq
@@ -31,7 +31,7 @@ bun add bullmq
 
 ## Step 1: Define the retried job
 
-`defineSenlyJob()` declares a typed job with retry options (`attempts`, `backoff`), a `handler`, and an `onFailed` callback. `onFailed` runs once after the final attempt fails, or immediately when the handler throws an error with `name === "UnrecoverableError"`.
+`defineSenlyJob()` declares a typed job with retry options (`attempts`, `backoff`), a `handler`, and an `onFailed` callback. `onFailed` is called once after the final attempt fails, or immediately when the handler throws an error with `name === "UnrecoverableError"`.
 
 ```ts title="src/erp-sync/jobs.ts"
 // @filename: erp-client.ts
@@ -98,7 +98,7 @@ export const syncPaidInvoice = defineSenlyJob<{ invoiceId: string }>({
 });
 ```
 
-- **Reload the invoice inside the handler:** Loading the current invoice before calling `erpClient.pushPaidInvoice()` prevents retries from pushing an invoice that was already marked **`synced`** or changed state. Because `ctx.invoices` does not expose a read method yet, this example calls `ctx.internalAdapter.findInvoiceById()`; see [Stability](/docs/plugins/best-practices/rules#stability).
+- **Reload the invoice inside the handler:** Loading the current invoice before calling `erpClient.pushPaidInvoice()` prevents retries from pushing an invoice that was already marked **`synced`** or changed state. This example calls `ctx.internalAdapter.findInvoiceById()`, since `ctx.invoices` does not expose a read method yet; see [Stability](/docs/plugins/best-practices/rules#stability).
 - **Queue connection requirement:** `createSenly()` requires a BullMQ-compatible TCP Redis connection at startup. When a plugin is linked without a queue connection (such as in an isolated unit test), `ctx.jobs.enqueue()` logs a warning and returns `null`.
 - **Failure callback:** `onFailed` receives `(payload, error, ctx)`. If `onFailed` throws, Senly logs the error without retrying it.
 
@@ -139,7 +139,7 @@ export const erpSync = defineSenlyPlugin({
 <Callout title="Hooks after a restart">
 	Senly records each event-backed hook call in `plugin_hook_deliveries` inside
 	the same database transaction as the state change. If the process stops before
-	the hook finishes, the next startup runs it again after its lease expires. Key
+	the hook finishes, the next startup replays it after its lease expires. Key
 	queued jobs and external writes on `invoiceId` so replayed hooks remain
 	idempotent.
 </Callout>

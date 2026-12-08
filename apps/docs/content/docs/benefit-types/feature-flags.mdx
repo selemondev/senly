@@ -47,7 +47,7 @@ Purchases grant and revoke the benefit as described in [Benefits](/docs/benefits
 | Revoke                        | The flag leaves the customer state.                            |
 | `flag` changes on the benefit | Every live grant reports the new flag on the next state check. |
 
-To enable a flag without a purchase, such as for a beta tester, grant it manually. Pass `expires_at` in Unix seconds to end the grant on a specific date:
+To turn on a flag without a purchase, such as for a beta tester, grant it manually. Pass `expires_at` in Unix seconds to end the grant on a specific date:
 
 ```ts title="scripts/beta.ts"
 import { billing } from "../src/billing";

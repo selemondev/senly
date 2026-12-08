@@ -1,6 +1,6 @@
 ---
 title: Logging and errors
-description: Configure structured logging, redaction, sampling, and OpenTelemetry tracing, and handle ApiError and HTTP error envelopes.
+description: Configure structured logging, redaction, sampling, and OpenTelemetry tracing, and inspect ApiError and HTTP error envelopes.
 ---
 
 The billing instance writes structured log records to your configured drains, and server-side SDK calls reject with an `ApiError` carrying a stable error code.
@@ -78,7 +78,7 @@ Each function in `drains` receives one record per call with the same retry polic
 
 ### Redaction
 
-Redaction is enabled by default and masks these values in every record:
+Redaction is active by default and masks these values in every record:
 
 | Masked                                                                                                              | Replaced with |
 | ------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -161,14 +161,14 @@ Payment and refund errors use lowercase codes such as **`insufficient_funds`**, 
 
 Webhook endpoints and deliveries add these codes:
 
-| Code                                     | Status | Meaning                                                                     | Fix                                                                                                  |
-| ---------------------------------------- | ------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| **`WEBHOOK_ENDPOINT_SECRET_UNREADABLE`** | `409`  | The endpoint secret cannot decrypt with the current **`SENLY_SECRET`**.     | Rotate the secret with `POST /webhook-endpoints/:id/rotate_secret`.                                  |
-| **`INVALID_WEBHOOK_SECRET`**             | `400`  | `secret` is not `whsec_` followed by base64 of 24 to 64 bytes.              | Pass a valid `whsec_...` secret, omit `secret`, or pass `secret: "generate"` on create.              |
-| **`WEBHOOK_ENDPOINT_DISABLED`**          | `409`  | A replay targets a disabled endpoint.                                       | Enable the endpoint with `PUT /webhook-endpoints/:id` (`is_active: true`), then replay the delivery. |
-| **`WEBHOOK_DELIVERY_PAYLOAD_REDACTED`**  | `409`  | The delivery payload was removed after `retention.webhookPayloadDays` days. | Fetch the current resource with `GET` using the delivery's `object_type` and `object_id`.            |
+| Code                                     | Status | Meaning                                                                     | Fix                                                                                                      |
+| ---------------------------------------- | ------ | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **`WEBHOOK_ENDPOINT_SECRET_UNREADABLE`** | `409`  | The endpoint secret cannot decrypt with the current **`SENLY_SECRET`**.     | Rotate the secret with `POST /webhook-endpoints/:id/rotate_secret`.                                      |
+| **`INVALID_WEBHOOK_SECRET`**             | `400`  | `secret` is not `whsec_` followed by base64 of 24 to 64 bytes.              | Pass a valid `whsec_...` secret, omit `secret`, or pass `secret: "generate"` on create.                  |
+| **`WEBHOOK_ENDPOINT_DISABLED`**          | `409`  | A replay targets a disabled endpoint.                                       | Reactivate the endpoint with `PUT /webhook-endpoints/:id` (`is_active: true`), then replay the delivery. |
+| **`WEBHOOK_DELIVERY_PAYLOAD_REDACTED`**  | `409`  | The delivery payload was removed after `retention.webhookPayloadDays` days. | Fetch the current resource with `GET` using the delivery's `object_type` and `object_id`.                |
 
-Missing tables or columns (typically when `senly migrate` has not run after a schema change) return **`SCHEMA_NOT_MIGRATED`** instead of **`INTERNAL_SERVER_ERROR`**, and the server log records the underlying driver error.
+Missing tables or columns (typically before `senly migrate` applies a schema change) return **`SCHEMA_NOT_MIGRATED`** instead of **`INTERNAL_SERVER_ERROR`**, and the server log records the underlying driver error.
 
 | Code                      | Status | Meaning                                                                                             | Fix                                                                         |
 | ------------------------- | ------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
@@ -203,14 +203,14 @@ A request sent with an `Idempotency-Key` header executes once; repeats with the 
 - First requests that fail with `409` or with `agent.retry` set to `same_request` or `after_wait` release their key; all other failures cache and replay the error.
 - Each key is scoped to one operation and accepts up to 255 characters.
 
-| Code                             | Status | Meaning                                                                           |
-| -------------------------------- | ------ | --------------------------------------------------------------------------------- |
-| **`IDEMPOTENCY_KEY_REQUIRED`**   | `400`  | The operation requires an `Idempotency-Key` header, or the header is empty.       |
-| **`IDEMPOTENCY_KEY_TOO_LONG`**   | `400`  | The key exceeds 255 characters.                                                   |
-| **`IDEMPOTENCY_KEY_REUSE`**      | `422`  | The key was already used with a different request body.                           |
-| **`IDEMPOTENCY_IN_PROGRESS`**    | `409`  | A request with the same key started less than 5 minutes ago and is still running. |
-| **`IDEMPOTENCY_OWNERSHIP_LOST`** | `409`  | A repeat took over the key after 5 minutes, so this request aborted.              |
-| **`IDEMPOTENCY_RECORD_EXPIRED`** | `409`  | The key is older than 24 hours; send a new key to run the operation.              |
+| Code                             | Status | Meaning                                                                               |
+| -------------------------------- | ------ | ------------------------------------------------------------------------------------- |
+| **`IDEMPOTENCY_KEY_REQUIRED`**   | `400`  | The operation requires an `Idempotency-Key` header, or the header is empty.           |
+| **`IDEMPOTENCY_KEY_TOO_LONG`**   | `400`  | The key exceeds 255 characters.                                                       |
+| **`IDEMPOTENCY_KEY_REUSE`**      | `422`  | The key was already used with a different request body.                               |
+| **`IDEMPOTENCY_IN_PROGRESS`**    | `409`  | A request with the same key started less than 5 minutes ago and is still in progress. |
+| **`IDEMPOTENCY_OWNERSHIP_LOST`** | `409`  | A repeat took over the key after 5 minutes, so this request aborted.                  |
+| **`IDEMPOTENCY_RECORD_EXPIRED`** | `409`  | The key is older than 24 hours; send a new key to execute the operation.              |
 
 ## HTTP error body
 
@@ -382,11 +382,11 @@ The billing instance emits these internal log records through the same drains as
 | `webhook.endpoint_disabled` | `error` | A `410` response or the auto-disable rule disables a webhook endpoint.                                                    |
 | `webhook.secret_unreadable` | `error` | An endpoint signing secret fails to decrypt after **`SENLY_SECRET`** changed.                                             |
 | `webhook.secret_unreadable` | `warn`  | A delivery inside a rotation window signs with the current secret only because the previous secret no longer decrypts.    |
-| `retention.purge`           | `info`  | The hourly retention run logs counts of removed payloads, event data entries, delivery rows, and failed plugin hook rows. |
+| `retention.purge`           | `info`  | The hourly retention job logs counts of removed payloads, event data entries, delivery rows, and failed plugin hook rows. |
 
 ## Tracing
 
-Senly creates OpenTelemetry spans when `@opentelemetry/api` is installed and your app registers a tracer provider. Pass `tracing.tracer` directly, or set `tracing.enabled: false` to disable spans.
+Senly creates **OpenTelemetry** spans when `@opentelemetry/api` is installed and your app registers a tracer provider. Pass `tracing.tracer` directly, or set `tracing.enabled: false` to disable spans.
 
 ```ts title="src/billing.ts"
 import { trace } from "@opentelemetry/api";

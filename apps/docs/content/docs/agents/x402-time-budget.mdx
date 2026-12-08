@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Time budget"
 	headline="Bound handler execution before EIP-3009 authorizations expire"
-	summary="Every paid x402 request runs under a claim deadline and settlement margin so your route either settles in time or releases the payment without charging the caller."
+	summary="Every paid x402 request executes under a claim deadline and settlement margin so your route either settles in time or releases the payment without charging the caller."
 />
 
 ## Handler deadline
@@ -40,13 +40,13 @@ export const GET = senly.x402.protect({
 });
 ```
 
-Forward `signal` to upstream `fetch` calls, database queries, and model runs so aborted handlers stop work immediately.
+Forward `signal` to upstream `fetch` calls, database queries, and model calls so aborted handlers stop work immediately.
 
 ## Settlement claim renewal and retries
 
 Once the handler returns a status below `400`, Senly moves the payment to `SETTLING`, renews `claimed_until` for another 30 seconds, and sends `/settle` to the facilitator.
 
-- While a claim is active, duplicate requests with the same payment receive `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "claimed"`) without running the handler again.
+- While a claim is active, duplicate requests with the same payment receive `503` `X402_SETTLEMENT_UNCONFIRMED` (`reason: "claimed"`) without invoking the handler again.
 - Once `/settle` has been sent, retries skip the `validBefore` margin check and are bounded only by the 30-second claim, since the facilitator already received the authorization.
 - If `/settle` returns no transaction hash (`reason: "no_transaction"`) or RPC lookups miss the transfer within 4 seconds (`reason: "not_detected"`), Senly moves the payment to `UNCONFIRMED` and clears `claimed_until` so the caller can retry.
 
@@ -66,7 +66,7 @@ Payments whose authorization was used on chain or whose transfer receipt exists 
 <Cards>
 	<Card
 		title="Undelivered payments"
-		description="Handle transfers that settle after a response was withheld."
+		description="Resolve transfers that settle after a response was withheld."
 		href="/docs/agents/x402-undelivered"
 	/>
 	<Card

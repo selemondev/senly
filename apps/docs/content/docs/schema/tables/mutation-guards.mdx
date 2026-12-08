@@ -82,7 +82,7 @@ export const invoices = defineTable(
 - **Table name length limit:** Guarded tables must have names of at most **42 characters** for `immutable()` / `undeletable()` (or **44 characters** for `freezeWhen()`), so derived trigger names (`senly_guard_<table>_truncate`) never exceed PostgreSQL's 63-byte identifier limit (**`derived_identifier_too_long`**).
 
 <Callout type="warn">
-	Always run every statement from `generateSQL` before running
-	`generateTriggers`. Note that MySQL row-based replication and privileged DDL
-	(`DROP TRIGGER`, `ALTER TABLE`) bypass row triggers.
+	Always execute every statement from `generateSQL` before applying statements
+	from `generateTriggers`. Note that MySQL row-based replication and privileged
+	DDL (`DROP TRIGGER`, `ALTER TABLE`) bypass row triggers.
 </Callout>

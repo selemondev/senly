@@ -32,12 +32,12 @@ Run `init` in an empty directory without a `package.json` to scaffold a new appl
 | `--framework <FRAMEWORK>`  | framework              | Framework to configure when detection cannot infer it.                                     |
 | `--dialect <DIALECT>`      | `postgres` \| `mysql`  | Database dialect for the billing file.                                                     |
 | `--redis <REDIS>`          | `ioredis` \| `upstash` | Redis client for the billing file.                                                         |
-| `--tunnel`                 | boolean                | Enable the dev tunnel plugin for local payment callbacks.                                  |
+| `--tunnel`                 | boolean                | Activate the dev tunnel plugin for local payment callbacks.                                |
 | `--agent <AGENT>`          | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `windsurf`). |
 | `--package-manager <NAME>` | runner                 | Package manager used to install dependencies (`npm`, `pnpm`, `yarn`, `bun`).               |
 | `--name <NAME>`            | string                 | Folder and package name when creating a new app (default `my-app`).                        |
 | `--no-install`             | boolean                | Write files without installing packages and print the install command instead.             |
-| `--no-migrate`             | boolean                | Skip running the initial database migration after file creation.                           |
+| `--no-migrate`             | boolean                | Skip the initial database migration after file creation.                                   |
 | `--yes`, `-y`              | boolean                | Accept defaults and write files without interactive prompts.                               |
 | `--dry-run`                | boolean                | Print the plan and file diffs without writing anything to disk.                            |
 
@@ -87,13 +87,13 @@ In projects with a `src/` directory, Next.js and server frameworks place the bil
 
 In an interactive terminal, `init` prints what it detected and prompts only for missing values: framework, database dialect, **`DATABASE_URL`** (masked input), Redis client, dev tunnel, and coding agents. Leaving **`DATABASE_URL`** empty skips the initial migration and reports the missing variable at the end.
 
-If a target file already exists with custom code, `init` skips overwriting it, marks it for manual edit, and prints the snippet to add by hand. Re-running `init` applies only the missing pieces.
+If a target file already exists with custom code, `init` skips overwriting it, marks it for manual edit, and prints the snippet to add by hand. Invoking `init` again applies only the missing pieces.
 
-With `--yes`, `init` applies detected values, defaults to PostgreSQL and `ioredis`, keeps detected coding agents, and runs the database migration if **`DATABASE_URL`** is set.
+With `--yes`, `init` applies detected values, defaults to PostgreSQL and `ioredis`, keeps detected coding agents, and applies the database migration if **`DATABASE_URL`** is set.
 
 ## Non-interactive execution and exit codes
 
-Pass every required choice alongside `--yes` when running from a script or CI pipeline:
+Pass every required choice alongside `--yes` when invoking from a script or CI pipeline:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init --framework hono --dialect mysql --redis upstash --agent claude --tunnel --yes

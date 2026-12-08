@@ -1,14 +1,24 @@
 ---
 title: Billing Cycles & Time Zones
-description: Learn how Senly calculates subscription renewal dates, month-end anchors, IANA time zones, and daylight saving transitions.
+description: How Senly calculates subscription renewal dates, month-end anchors, IANA time zones, and daylight saving transitions.
 ---
 
-Every subscription renews on a predictable **billing anchor** in one **IANA time zone** (such as `Africa/Nairobi` or `America/New_York`). Short months like February never permanently drift a customer's billing date, and renewals keep the same local time of day.
+A billing period is the time window between two renewal dates on a subscription, anchored to a fixed date and local clock time in one time zone. For example, a monthly subscription anchored on 31 January at `00:30` in `Africa/Nairobi` renews on 28 February, 31 March, and 30 April at `00:30`.
 
-## How billing anchors work
+Short months and daylight saving changes never drift a customer's renewal date permanently. Locking `billing_cycle_anchor` and `billing_time_zone` on each subscription keeps renewal schedules predictable across time zones.
 
-- **Anchor date:** A subscription's anchor (`billing_cycle_anchor`, Unix seconds) is its sign-up time, or its trial end time when starting with a trial.
-- **Month-end clamping:** When a month is shorter than the anchor day, Senly bills on that month's last day and snaps back on longer months:
+Time zones follow the **IANA** Time Zone Database (fixed UTC offsets such as `+03:00` are rejected). Anchors and period boundaries store as Unix timestamps in seconds, and cadences use `BillingInterval` values (`DAY`, `WEEK`, `MONTH`, `YEAR`).
+
+## Period calculation
+
+1. When a subscription starts, Senly sets `billing_cycle_anchor` to the creation time (or to the trial end time when starting with a trial) and resolves `billing_time_zone` from `customer.time_zone`, then `billingTimeZone` in `createSenly()`, then `Africa/Nairobi`.
+2. Both `billing_cycle_anchor` and `billing_time_zone` remain immutable on the subscription.
+3. For each renewal on an `ACTIVE`, `PAST_DUE`, or `UNPAID` subscription, Senly advances from the anchor by `billing_interval` (`DAY`, `WEEK`, `MONTH`, or `YEAR`) times `billing_interval_count` in `billing_time_zone`.
+4. Across short months and daylight saving transitions, Senly clamps to the month's last day without drifting and preserves the anchor's local wall-clock time.
+
+## Month-end clamping
+
+When a month is shorter than the anchor day, Senly bills on that month's last day and snaps back on longer months:
 
 | Renewal _(anchor: 31 Jan 2027, 00:30 EAT)_ | Local renewal date & time |
 | ------------------------------------------ | ------------------------- |
@@ -18,9 +28,9 @@ Every subscription renews on a predictable **billing anchor** in one **IANA time
 
 Leap years renew on 29 February, then return to 31 March.
 
-## Setting your default time zone
+## Default and customer time zones
 
-Billing periods default to `Africa/Nairobi`. Set `billingTimeZone` in `createSenly()` to change the instance default (invalid IANA names stop startup):
+`billingTimeZone` in `createSenly()` overrides the `Africa/Nairobi` instance default (an invalid **IANA** name stops startup):
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senly/core";
@@ -32,9 +42,7 @@ export const billing = createSenly({
 });
 ```
 
-## Per-customer time zones
-
-Set an IANA `time_zone` on individual customers so each customer renews on their own local calendar:
+Setting `time_zone` on a customer renews that customer's new subscriptions on their local calendar:
 
 ```ts title="src/customers.ts"
 const customer = await billing.customers.create({
@@ -45,9 +53,8 @@ const customer = await billing.customers.create({
 });
 ```
 
-- **Fallback order:** New subscriptions resolve `billing_time_zone` from `customer.time_zone`, then `billingTimeZone`, then `Africa/Nairobi`.
-- **Validation:** Pass an IANA name (`Africa/Nairobi`, `America/New_York`); fixed offsets such as `+03:00` return **`INVALID_TIME_ZONE`**. Pass `null` on `PUT /customers/:id` to clear it.
-- **Existing subscriptions:** Changing a customer's time zone affects new subscriptions only. Existing subscriptions keep their original `billing_time_zone` (both `billing_time_zone` and `billing_cycle_anchor` are immutable on subscription responses).
+- Only **IANA** names (`Africa/Nairobi`, `America/New_York`) are accepted; fixed offsets such as `+03:00` return **`400`** **`INVALID_TIME_ZONE`**. Passing `null` on `PUT /customers/:id` clears `time_zone`.
+- Changing a customer's time zone affects new subscriptions only; existing subscriptions keep their original `billing_time_zone` and `billing_cycle_anchor`.
 
 ## Daylight saving
 
@@ -56,4 +63,4 @@ In zones that observe daylight saving time, every renewal keeps the anchor's loc
 - Daily or weekly periods crossing a clock change last 23 or 25 real hours.
 - Spring-forward gaps shift forward by the gap (a `02:30` New York anchor renews at `03:30` on 14 March 2027, then returns to `02:30` in April).
 - Fall-back ambiguous times select the earlier instant.
-- Use the [daylight saving test clock recipe](/docs/test-clocks#daylight-saving) to verify DST boundaries locally.
+- The [daylight saving test clock recipe](/docs/test-clocks#daylight-saving) verifies DST boundaries locally.

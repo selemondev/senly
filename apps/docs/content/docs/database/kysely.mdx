@@ -91,7 +91,7 @@ database: {
 </Step>
 <Step>
 
-### Run migrations
+### Apply migrations
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate
@@ -137,7 +137,7 @@ On MySQL, pass the `mysql2` pool to `createSenly()` as shown in [MySQL](/docs/da
 
 ## Startup checks
 
-With Kysely, Senly verifies the stored schema version and decimal handling at startup just as it does with a `pg` pool. See [PostgreSQL](/docs/database/postgresql#startup-checks).
+With Kysely, Senly verifies the stored schema version and decimal parsing at startup as it does with a `pg` pool. See [PostgreSQL](/docs/database/postgresql#startup-checks).
 
 ## Next steps
 

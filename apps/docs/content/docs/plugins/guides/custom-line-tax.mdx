@@ -19,11 +19,11 @@ For worked multi-levy and remote rate-refresh examples, read [Tax plugins](/docs
 | `productId`   | `string`                     | Product identifier.                                               |
 | `priceId`     | `string \| undefined`        | Price identifier when present.                                    |
 | `customerId`  | `string \| undefined`        | Customer identifier when present.                                 |
-| `currency`    | `string`                     | ISO 4217 currency code of the line.                               |
+| `currency`    | `string`                     | **ISO 4217** currency code of the line.                           |
 
 ## Rules enforced by Senly
 
-- **Synchronous, pure, and local:** `calculateLineTax` runs inside the pricing database transaction. Perform no network calls or database writes inside it; pre-load external rates in `init(ctx)` and refresh them on an `.unref()` timer (see [Rates from a tax service](/docs/billing/tax#rates-from-a-tax-service)).
+- **Synchronous, pure, and local:** `calculateLineTax` executes inside the pricing database transaction. Perform no network calls or database writes inside it; pre-load external rates in `init(ctx)` and refresh them on an `.unref()` timer (see [Rates from a tax service](/docs/billing/tax#rates-from-a-tax-service)).
 - **One plugin per application:** At most one plugin may declare `calculateLineTax`. Registering a second plugin with `calculateLineTax` aborts `createSenly()` at startup; combine every tax or levy into one plugin.
 - **Strict line-tax invariants:** Senly validates every return value before writing the line and rejects any violation or thrown error with `500` **`INVALID_LINE_TAX`**:
   - Both `amount` and `taxAmount` must be safe integers (`Number.isSafeInteger`).

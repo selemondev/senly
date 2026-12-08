@@ -10,8 +10,8 @@ When integrating a push-prompt payment provider that sends confirmation prompts 
 
 ## Prerequisites
 
-- Your dev server running with **`NODE_ENV`** set to `development`
-- The dev tunnel plugin enabled (`npx @senly/cli init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`
+- Your dev server started with **`NODE_ENV`** set to `development`
+- The dev tunnel plugin configured (`npx @senly/cli init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`
 - A push-prompt payment provider configured in `.env`
 - Matching **`SENLY_SECRET`** set in `.env`
 
@@ -79,7 +79,7 @@ This creates a test payment of `100` minor units in the chosen currency for a re
 ### Test approval, failure, and cancellation
 
 - **`payment.succeeded`**: Approve the prompt on the phone (for example, by entering your PIN) to complete settlement.
-- **`payment.failed`**: Dismiss or cancel the prompt on the phone to test failure callback handling.
+- **`payment.failed`**: Dismiss or cancel the prompt on the phone to test failure callbacks.
 - **`payment.cancelled`**: Creates and immediately cancels a payment intent without sending a phone prompt (`--phone` is not required):
 
 ```bash tab="npm" tab-group="senly-pm"
@@ -103,14 +103,14 @@ bunx @senly/cli trigger payment.cancelled
 
 ## Flags
 
-| Flag                    | Value   | Description                                                                        |
-| ----------------------- | ------- | ---------------------------------------------------------------------------------- |
-| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `KES` or `USD`).                               |
-| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payments.            |
-| `--network <NETWORK>`   | slug    | Target payment network instead of the first active or simulated option.            |
-| `--url <URL>`           | URL     | Running app URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**). |
-| `--allow-remote`        | boolean | Allow sending test payment records to a non-local app host.                        |
-| `--json`                | boolean | Print the triggered payment intent summary as JSON on stdout.                      |
+| Flag                    | Value   | Description                                                                               |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `KES` or `USD`).                                      |
+| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payments.                   |
+| `--network <NETWORK>`   | slug    | Target payment network instead of the first active or simulated option.                   |
+| `--url <URL>`           | URL     | Active application URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**). |
+| `--allow-remote`        | boolean | Allow sending test payment records to a non-local app host.                               |
+| `--json`                | boolean | Print the triggered payment intent summary as JSON on stdout.                             |
 
 Sample `trigger payment.succeeded --json` output:
 
@@ -132,21 +132,21 @@ Sample `trigger payment.succeeded --json` output:
 ## Safety guards and error codes
 
 <Callout type="warn">
-	`trigger` refuses to run unless **`NODE_ENV`** is `development`, `dev`, or
-	`test` (**`production_app`**), and refuses non-local app URLs unless
+	`trigger` refuses to execute unless **`NODE_ENV`** is `development`, `dev`, or
+	`test` (**`production_app`**), and refuses non-local application URLs unless
 	`--allow-remote` is passed (**`app_not_local`**).
 </Callout>
 
-| Code                     | Exit | Cause                                                                                              |
-| ------------------------ | ---- | -------------------------------------------------------------------------------------------------- |
-| **`missing_phone`**      | `2`  | `payment.succeeded` or `payment.failed` was run on a push-prompt payment method without `--phone`. |
-| **`app_secret_missing`** | `2`  | **`SENLY_SECRET`** is missing from `.env`.                                                         |
-| **`production_app`**     | `1`  | **`NODE_ENV`** is unset or not `development`, `dev`, or `test`.                                    |
-| **`app_not_local`**      | `1`  | Target app URL is not localhost and `--allow-remote` was omitted.                                  |
-| **`tunnel_disabled`**    | `1`  | Dev tunnel plugin is not enabled or tunnel keys are missing.                                       |
-| **`tunnel_connecting`**  | `1`  | Tunnel is still connecting; retry once `listen` shows it connected.                                |
-| **`secret_rejected`**    | `1`  | **`SENLY_SECRET`** in `.env` does not match the running app.                                       |
-| **`events_unavailable`** | `1`  | Running app is not streaming `/tunnel/events` (**`NODE_ENV=development`** required).               |
+| Code                     | Exit | Cause                                                                                                  |
+| ------------------------ | ---- | ------------------------------------------------------------------------------------------------------ |
+| **`missing_phone`**      | `2`  | `payment.succeeded` or `payment.failed` was invoked on a push-prompt payment method without `--phone`. |
+| **`app_secret_missing`** | `2`  | **`SENLY_SECRET`** is missing from `.env`.                                                             |
+| **`production_app`**     | `1`  | **`NODE_ENV`** is unset or not `development`, `dev`, or `test`.                                        |
+| **`app_not_local`**      | `1`  | Target app URL is not localhost and `--allow-remote` was omitted.                                      |
+| **`tunnel_disabled`**    | `1`  | Dev tunnel plugin is not active or tunnel keys are missing.                                            |
+| **`tunnel_connecting`**  | `1`  | Tunnel is still connecting; retry once `listen` shows it connected.                                    |
+| **`secret_rejected`**    | `1`  | **`SENLY_SECRET`** in `.env` does not match the active application.                                    |
+| **`events_unavailable`** | `1`  | Active application is not streaming `/tunnel/events` (**`NODE_ENV=development`** required).            |
 
 ## Related pages
 

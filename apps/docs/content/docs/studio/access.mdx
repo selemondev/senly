@@ -19,14 +19,14 @@ Hosted UI pairing: https://studio.senly.dev/#token=<token>&port=4983
 The `#token=...&port=...` pair sits in the URL hash fragment, so browsers never send the token in HTTP `Referer` headers or server access logs when loading the UI.
 
 - **Local UI (`http://127.0.0.1:<port>/...`):** Served straight from your local connector with zero external network requests.
-- **Hosted UI (`https://studio.senly.dev/...`):** Runs in your browser and sends requests directly to `127.0.0.1:<port>`.
+- **Hosted UI (`https://studio.senly.dev/...`):** Loads in your browser and sends requests directly to `127.0.0.1:<port>`.
 - **Dev UI (`http://localhost:4400/...`):** Printed when `--dev-ui` is passed during Studio UI development.
 
 ## Request authorization
 
 Every API call from the browser to the connector must pass two checks:
 
-1. **Pairing token (`x-studio-token`):** The browser sends the token in the `x-studio-token` request header. The connector checks it using constant-time comparison and returns `401` if the header is missing or does not match the current run.
+1. **Pairing token (`x-studio-token`):** The browser sends the token in the `x-studio-token` request header. The connector checks it using constant-time comparison and returns `401` if the header is missing or does not match the current connector process.
 2. **Origin allowlist (`Origin`):** Browser requests carrying an `Origin` header must match one of the allowed origins: `https://studio.senly.dev`, `http://127.0.0.1:<port>`, `http://localhost:<port>`, or the connector's bound host URL. Other origins are rejected with `403`.
 
 <Callout type="info">

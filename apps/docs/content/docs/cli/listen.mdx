@@ -3,7 +3,7 @@ title: "listen"
 description: Stream live payment events from your dev server or forward signed webhooks to a local endpoint.
 ---
 
-The `listen` command connects to your running dev server to watch payment callbacks arrive through the dev tunnel or to forward recorded billing events to a local webhook handler.
+The `listen` command connects to your active dev server to watch payment callbacks arrive through the dev tunnel or to forward recorded billing events to a local webhook handler.
 
 ## Usage
 
@@ -27,20 +27,20 @@ bunx @senly/cli listen
 
 ## Flags
 
-| Flag                   | Value    | Description                                                                                                            |
-| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `--url <URL>`          | URL      | Running app URL (defaults to `baseURL` in your billing file, then **`SENLY_URL`** and framework-prefixed equivalents). |
-| `--forward-to <URL>`   | URL      | Forward each new billing event to this `http` or `https` URL as a signed webhook. Requires no tunnel.                  |
-| `--secret <VALUE>`     | `whsec_` | Sign forwarded events with this secret instead of the derived CLI signing secret.                                      |
-| `--timeout <DURATION>` | duration | Stop listening after this window (`30s`, `2m`) and exit `0`. Required when **`CI`** is set.                            |
+| Flag                   | Value    | Description                                                                                                                   |
+| ---------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--url <URL>`          | URL      | Active application URL (defaults to `baseURL` in your billing file, then **`SENLY_URL`** and framework-prefixed equivalents). |
+| `--forward-to <URL>`   | URL      | Forward each new billing event to this `http` or `https` URL as a signed webhook. Requires no tunnel.                         |
+| `--secret <VALUE>`     | `whsec_` | Sign forwarded events with this secret instead of the derived CLI signing secret.                                             |
+| `--timeout <DURATION>` | duration | Stop listening after this window (`30s`, `2m`) and exit `0`. Required when **`CI`** is set.                                   |
 
 ## Stream payment events
 
 Without `--forward-to`, `listen` connects to your app's `/tunnel/events` stream. This mode requires:
 
-- Your dev server running with **`NODE_ENV`** set to `development`.
-- The dev tunnel enabled (`npx @senly/cli init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`.
-- **`SENLY_SECRET`** set in `.env` and matching your running app.
+- Your dev server started with **`NODE_ENV`** set to `development`.
+- The dev tunnel configured (`npx @senly/cli init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`.
+- **`SENLY_SECRET`** set in `.env` and matching your active application.
 
 `listen` prints the public callback URL and streams each tunnel and payment lifecycle event:
 
@@ -54,7 +54,7 @@ Listening for payments. Press Ctrl+C to stop.
 
 The tunnel serves only configured payment callback routes under your app's `basePath`. All other paths, including test-clock routes, return `404` on the public tunnel URL.
 
-When `cloudflared` (version `2026.11.0`) is not on **`PATH`** or pointed to by **`SENLY_TUNNEL_CLOUDFLARED_PATH`**, Senly downloads the pinned binary into `~/.cache/senly/bin` and verifies its SHA-256 digest before starting.
+When `cloudflared` (version `2026.11.0`) is not on **`PATH`** or pointed to by **`SENLY_TUNNEL_CLOUDFLARED_PATH`**, Senly downloads the pinned binary into `~/.cache/senly/bin` and verifies its **SHA-256** digest before starting.
 
 ## Forward events to a local route
 
@@ -115,7 +115,7 @@ Payment events include `amount` (integer minor units), `currency`, `reference`, 
 | **`invalid_url`**        | `2`  | `--forward-to` is not an `http` or `https` URL.                               |
 | **`missing_secret`**     | `2`  | **`SENLY_SECRET`** (and `--secret` when forwarding) is not set.               |
 | **`invalid_secret`**     | `2`  | Signing secret failed validation or uses the same key as **`SENLY_SECRET`**.  |
-| **`secret_rejected`**    | `1`  | Running app returned `401` for **`SENLY_SECRET`**.                            |
+| **`secret_rejected`**    | `1`  | Active application returned `401` for **`SENLY_SECRET`**.                     |
 | **`events_unavailable`** | `1`  | App returned `404` on `/tunnel/events` (**`NODE_ENV`** is not `development`). |
 | **`tunnel_disabled`**    | `1`  | Tunnel route is missing or tunnel environment variables are unset.            |
 | **`tunnel_connecting`**  | `1`  | Tunnel is still connecting; retry after a few seconds.                        |

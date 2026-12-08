@@ -67,7 +67,7 @@ export const billing = createSenly({
 | --------- | -------- | ------------------------------------------------------------------------ |
 | `host`    | Yes      | SMTP server hostname.                                                    |
 | `port`    | No       | SMTP port (typically `465` for implicit TLS or `587` for STARTTLS).      |
-| `secure`  | No       | Enables implicit TLS (`true` for port `465`).                            |
+| `secure`  | No       | Turns on implicit TLS (`true` for port `465`).                           |
 | `auth`    | No       | `{ user, pass }` SMTP credentials.                                       |
 | `from`    | Yes      | Sender address.                                                          |
 | `replyTo` | No       | Reply-to address. Defaults to `brand.supportEmail` when set.             |

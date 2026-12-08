@@ -63,7 +63,7 @@ export default async function CliPage() {
 				id="payments"
 				label="trigger and listen"
 				title="Test payments"
-				lede="The trigger command runs a test payment, and listen shows each payment event live."
+				lede="The trigger command sends a test payment, and listen shows each payment event live."
 				media={media.payments}
 				link={{
 					label: "Read the trigger reference",
@@ -85,7 +85,7 @@ export default async function CliPage() {
 				id="scripts"
 				label="--json and --yes"
 				title="Scripts and CI"
-				lede="Every command runs unattended with --json and --yes."
+				lede="Every command executes unattended with --json and --yes."
 				media={media.scripts}
 				link={{
 					label: "Read about JSON output",

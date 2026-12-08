@@ -9,7 +9,7 @@ Each entry below describes a real failure enforced by Senly's startup validator,
 
 **Symptom:** After a server crash or restart during traffic, the plugin submits duplicate invoices, sends duplicate invites, or queues multiple copies of the same background job.
 
-**Cause:** Event-backed hooks are persisted in `plugin_hook_deliveries` inside the same database transaction as the billing write. On startup, `startPluginHookReplay` re-runs any pending delivery that was unclaimed or whose lease expired (`max(30000, pluginHookTimeoutMs) + 30000` ms). Similarly, `benefit_fulfillment_sweep` re-drives `onBenefitGranted` for stale pending or retriable failed fulfillments.
+**Cause:** Event-backed hooks are persisted in `plugin_hook_deliveries` inside the same database transaction as the billing write. On startup, `startPluginHookReplay` replays any pending delivery that was unclaimed or whose lease expired (`max(30000, pluginHookTimeoutMs) + 30000` ms). Similarly, `benefit_fulfillment_sweep` dispatches `onBenefitGranted` again for stale pending or retriable failed fulfillments.
 
 **Fix:** Pass a deterministic `jobId` derived from the billing record ID (such as `sync-${invoiceId}` or `credit-${refund.id}`) to `ctx.jobs.enqueue()`, and re-check stored status inside the job handler before calling an external API.
 
@@ -42,11 +42,11 @@ export const erpSync = defineSenlyPlugin({
 
 ## Slow or network work directly in a lifecycle hook
 
-**Symptom:** Other plugins' hooks fall behind, logs report `Plugin lifecycle hook '<name>' timed out after 30000ms.`, the `plugin_hook_deliveries` row flips to **`FAILED`** with no retries, and the hung promise continues running in memory.
+**Symptom:** Other plugins' hooks fall behind, logs report `Plugin lifecycle hook '<name>' timed out after 30000ms.`, the `plugin_hook_deliveries` row flips to **`FAILED`** with no retries, and the hung promise remains pending in memory.
 
-**Cause:** Event-backed hooks run one at a time in commit order on a single process-wide promise chain. Timing out logs the failure and starts the next hook without cancelling the stalled promise or retrying the failed hook.
+**Cause:** Event-backed hooks execute one at a time in commit order on a single process-wide promise chain. Timing out logs the failure and starts the next hook without cancelling the stalled promise or retrying the failed hook.
 
-**Fix:** Keep lifecycle hooks to fast local writes and `ctx.jobs.enqueue()`, and run all external HTTP calls inside a declared BullMQ job with `attempts`, exponential `backoff`, and `onFailed`.
+**Fix:** Keep lifecycle hooks to fast local writes and `ctx.jobs.enqueue()`, and make all external HTTP calls inside a declared BullMQ job with `attempts`, exponential `backoff`, and `onFailed`.
 
 ## Enqueuing an undeclared job or missing a queue connection
 
@@ -86,11 +86,11 @@ When using a REST-only Redis client (such as Upstash) without `queueConnection`,
 
 ## Misconfigured endpoint visibility or middleware scope
 
-**Symptom:** Either a plugin HTTP endpoint returns `404` on `billing.handler` in production, a public route accepts unauthenticated requests, or a guard placed in `plugin.middlewares` never runs when the application calls `billing.<namespace>.<method>()`.
+**Symptom:** Either a plugin HTTP endpoint returns `404` on `billing.handler` in production, a public route accepts unauthenticated requests, or a guard placed in `plugin.middlewares` never executes when the application calls `billing.<namespace>.<method>()`.
 
 **Cause:** `createSenlyEndpoint()` sets `SERVER_ONLY: true` unless `metadata: { public: true }` is set. `plugin.middlewares` wraps only HTTP-routed endpoints (`rpc` and `http` scopes); SDK calls and `server`-scoped calls bypass `plugin.middlewares`.
 
-**Fix:** Set `metadata: { scope: "http", public: true }` only on HTTP routes that verify their own caller (session, signed token, or HMAC signature with `cloneRequest: true`) and attach `ctx.rateLimit(...)`. Keep internal cross-plugin methods on `scope: "server"`, and put middleware that must run on SDK calls inside the endpoint's `use` array.
+**Fix:** Set `metadata: { scope: "http", public: true }` only on HTTP routes that verify their own caller (session, signed token, or HMAC signature with `cloneRequest: true`) and attach `ctx.rateLimit(...)`. Keep internal cross-plugin methods on `scope: "server"`, and put middleware that must apply to SDK calls inside the endpoint's `use` array.
 
 ## Colliding plugin ID, namespace, table name, or route
 
@@ -112,7 +112,7 @@ When using a REST-only Redis client (such as Upstash) without `queueConnection`,
 
 **Symptom:** Making `calculateLineTax` `async` fails TypeScript type checking because the signature requires a synchronous `{ amount: number; taxAmount: number }` return value. Returning a `Promise` at runtime (via a type cast), returning decimals, or returning values that do not add up throws `500` **`INVALID_LINE_TAX`** before the invoice or checkout line is written.
 
-**Cause:** `calculateLineTax` runs inside the database transaction that prices invoice and checkout lines. Senly checks that `amount` and `taxAmount` are safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`.
+**Cause:** `calculateLineTax` executes inside the database transaction that prices invoice and checkout lines. Senly checks that `amount` and `taxAmount` are safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`.
 
 **Fix:** Pre-load external rates during `init(ctx)` into an in-memory map, refresh them on an `.unref()` interval, and keep `calculateLineTax` synchronous and integer-only. See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/billing/tax#tax-plugins).
 

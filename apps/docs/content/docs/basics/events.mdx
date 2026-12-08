@@ -3,11 +3,22 @@ title: "Events"
 description: "Query the stored event log, filter event types, and subscribe to the live Server-Sent Events stream."
 ---
 
-Senly records an event whenever a billing object changes, such as `invoice.paid` or `subscription.created`. Events persist in your database, dispatch to [webhooks](/docs/webhooks), and can be queried via `billing.events`.
+An event (`evt_...`) is a stored record written whenever a billing object changes, such as `invoice.paid` when a payment settles or `subscription.created` when a plan starts.
+
+Events provide both an audit log and the source for [webhook deliveries](/docs/webhooks), since mobile money prompts, stablecoin transfers, renewals, and retries complete asynchronously. Each event writes in the same database transaction as the state change so recorded history matches the database tables.
+
+Live streaming follows the **Server-Sent Events** (`text/event-stream`) protocol with 5-second keep-alive comments. Every stored event carries a unique `idempotency_key` to prevent duplicate rows, and webhook dispatch follows [**Standard Webhooks**](/docs/webhooks).
+
+## Event lifecycle
+
+1. A billing change commits inside a database transaction alongside a new `event` row containing its `type`, per-object `sequence`, `api_version`, and `idempotency_key`.
+2. After commit, Senly queues webhook deliveries for subscribed endpoints and emits the event to live in-process **SSE** subscribers.
+3. Applications query stored history with `billing.events` or subscribe to live process events with `billing.events.stream()`.
+4. After `retention.webhookPayloadDays` (default `30` days in `createSenly()`, see [Data retention](/docs/operate/data-retention)), Senly redacts `data` and sets `redacted_at` while keeping the event metadata row.
 
 ## Event object
 
-```json
+```json title="Event"
 {
 	"id": "evt_01923f3a-7c2e-7000-8000-000000000020",
 	"object": "event",
@@ -39,11 +50,9 @@ Senly records an event whenever a billing object changes, such as `invoice.paid`
 | `request_id`                                                   | Triggering API request ID, when initiated by an HTTP request.                  |
 | `redacted_at`                                                  | Timestamp when `data` was removed; `null` while retained.                      |
 
-Event payloads are retained for 30 days by default before redaction. Configure the window via `retention` in `createSenly()`; see [Data retention](/docs/operate/data-retention).
-
 ## Event types
 
-Senly defines over 140 core event types, and plugins can register additional types:
+Senly defines 146 core event types, and plugins can register additional types:
 
 | Object             | Examples                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
@@ -55,7 +64,7 @@ Senly defines over 140 core event types, and plugins can register additional typ
 
 Refunds, payouts, credit notes, discounts, benefits, payment receipts, and test clocks emit their own types. See the [webhook events reference](/docs/api/webhook-events) for every type and payload shape.
 
-## Query events
+## Querying events
 
 ```ts title="src/audit.ts"
 const event = await billing.events.retrieve({
@@ -69,13 +78,13 @@ const { data, has_more } = await billing.events.list({
 });
 ```
 
-`events.list` returns events newest first and filters by `type`, `object_type`, and `object_id`. An unknown `type` fails with **`400`** **`INVALID_EVENT_TYPE`**, and an unknown ID in `events.retrieve` fails with **`404`** **`EVENT_NOT_FOUND`**; see [Lists & pagination](/docs/basics/pagination) for paging.
+- `events.list` returns events newest first (default `limit` `10`, maximum `100`) and filters by `type`, `object_type`, and `object_id`. See [Lists & pagination](/docs/basics/pagination) for paging.
+- An unknown `type` fails with **`400`** **`INVALID_EVENT_TYPE`**, and an unknown ID in `events.retrieve` fails with **`404`** **`EVENT_NOT_FOUND`**.
+- `events.list` serves as an audit log and backfills events missed by a webhook endpoint. See [Idempotency](/docs/basics/idempotency) and the [Events API](/docs/api/events).
 
-Use `events.list` as an audit log or to backfill events missed by a webhook endpoint.
+## Live event stream
 
-## Stream live events
-
-`events.stream` returns a `Response` carrying a Server-Sent Events stream of events emitted inside the current server process. The initial event has type `stream.connected`, followed by a keep-alive comment every 5 seconds.
+`events.stream` returns a `Response` carrying a **Server-Sent Events** stream of runtime events emitted inside the current server process. The initial event has type `stream.connected`, followed by a keep-alive comment every 5 seconds.
 
 ```ts title="app/api/admin/events/route.ts"
 import { billing } from "@/billing";
@@ -93,10 +102,4 @@ export async function GET() {
 | `object_type`, `object_id` | Event targets this object.                                              |
 | `payment_intent_id`        | Event belongs to this payment intent.                                   |
 
-The stream emits only live events produced by that process after connection and does not replay history; use `events.list` for past events. Guard any streaming route behind your application's admin authentication.
-
-## Next steps
-
-- [Webhooks](/docs/webhooks) delivers signed events to your endpoints.
-- [Idempotency](/docs/basics/idempotency) prevents duplicate event processing.
-- [Events API](/docs/api/events) lists every route and field.
+The stream emits only live events produced by that process after connection and does not replay history; past events come from `events.list`. Streaming routes must sit behind the application's admin authentication.
