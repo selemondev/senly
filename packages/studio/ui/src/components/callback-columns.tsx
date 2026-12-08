@@ -189,7 +189,6 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackListRow>> = [
 	},
 	{
 		...idColumn((callback: ProviderCallbackListRow) => callback.id),
-		priority: 3,
 		hiddenByDefault: true,
 	},
 ];

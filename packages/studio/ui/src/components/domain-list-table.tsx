@@ -91,7 +91,7 @@ export type DomainListTableProps<T extends { id: string }> = {
 	rowActions?: (row: T) => RowActions;
 };
 
-const HIDDEN_FIRST = ["3", "2"] as const;
+const HIDDEN_FIRST = ["4", "3", "2"] as const;
 
 export const DomainListTable = <T extends { id: string }>({
 	label,

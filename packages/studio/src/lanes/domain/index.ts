@@ -103,6 +103,7 @@ import type {
 	DiscountSummary,
 	DomainOp,
 	DomainOverview,
+	OverviewMoney,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -203,6 +204,7 @@ import {
 	readListTotal,
 	readFacetCounts,
 	readCounters,
+	readMoneyOverview,
 	readCreditNoteDetail,
 	readCreditNotes,
 	readCustomerBalanceTransactions,
@@ -380,6 +382,7 @@ export {
 
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
+	money(): Promise<OverviewMoney>;
 	readListTotal(query: ListTotalQuery): Promise<ListTotal>;
 	readFacetCounts(query: FacetQuery): Promise<FacetCounts>;
 	getProviderReport(): Promise<ProvidersReportView>;
@@ -716,6 +719,10 @@ export const createDomainLane = (input: {
 				counters: await run((ctx) => readCounters(ctx, at)),
 				generatedAt: at.toISOString(),
 			};
+		},
+		money: () => {
+			const at = now();
+			return run((ctx) => readMoneyOverview(ctx, at));
 		},
 		readListTotal: (query) => {
 			const parsed = listTotalQuerySchema.safeParse(query);
@@ -1534,6 +1541,12 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "overview.read",
 		path: `${DOMAIN_LANE_BASE}/overview`,
 		handle: () => answer(() => lane.overview()),
+	},
+	{
+		method: "GET",
+		op: "money.read",
+		path: `${DOMAIN_LANE_BASE}/money`,
+		handle: () => answer(() => lane.money()),
 	},
 	{
 		method: "GET",

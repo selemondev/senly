@@ -69,7 +69,6 @@ const STATUS_OPTIONS = creditNoteStatusSchema.options.map((status) => ({
 }));
 
 const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
-	idColumn((note) => note.id),
 	{
 		id: "number",
 		header: "Number",
@@ -188,6 +187,7 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 		sortable: true,
 		cell: (note) => <TimeCell iso={note.createdAt} />,
 	},
+	idColumn((note) => note.id),
 ];
 
 export const CreditNotesListPage = (): ReactElement => {

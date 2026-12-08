@@ -43,7 +43,12 @@ import {
 	meterIdSchema,
 	subscriptionIdSchema,
 	subscriptionStatusSchema,
+	OVERVIEW_MONEY_WINDOW_MS,
+	OVERVIEW_SCAN_CAP,
+	OVERVIEW_STUCK_AFTER_MS,
 	OVERVIEW_WINDOW_MS,
+	PENDING_PAYOUT_STATUSES,
+	UNFINISHED_PAYMENT_INTENT_STATUSES,
 	packageDimensionsSchema,
 	paymentIntentIdSchema,
 	paymentMethodIdSchema,
@@ -153,6 +158,10 @@ import type {
 	MeterListQuery,
 	MeterSummary,
 	MoneyLine,
+	OverviewMoney,
+	OverviewMoneyTotal,
+	OverviewStuck,
+	OverviewStuckKind,
 	PayerMatchesSender,
 	PaymentAttemptDisputeFacts,
 	PaymentAttemptSummary,
@@ -1362,6 +1371,7 @@ export type DomainContext = {
 			model: "payment_receipts";
 			where?: DomainWhere[];
 			limit?: number;
+			select?: string[];
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PaymentReceiptRow>>>;
 		findMany(data: {
@@ -1457,16 +1467,17 @@ export type DomainContext = {
 				| "prices"
 				| "webhook_deliveries"
 				| "benefit_grants"
-				| "usage_events";
+				| "usage_events"
+				| OverviewMoneyModel;
 			groupBy: string;
 			where?: DomainWhere[];
 		}): Promise<Array<{ key: string | number; count: number }>>;
 		sumBy(data: {
-			model: "transactions" | "invoices";
+			model: "transactions" | OverviewMoneyModel;
 			groupBy: string;
 			field: string;
 			where?: DomainWhere[];
-		}): Promise<Array<{ key: string | number; sum: number }>>;
+		}): Promise<Array<{ key: string | number; sum: number | string | null }>>;
 		findMany(data: {
 			model: "subscriptions";
 			where?: DomainWhere[];
@@ -2669,6 +2680,160 @@ export const readCounters = async (
 	};
 };
 
+type OverviewMoneyModel =
+	| "payment_intents"
+	| "refunds"
+	| "payouts"
+	| "invoices";
+
+const byCurrency = (a: OverviewMoneyTotal, b: OverviewMoneyTotal): number =>
+	a.currency.localeCompare(b.currency);
+
+const readTotalsByCurrency = async (
+	ctx: DomainContext,
+	model: OverviewMoneyModel,
+	field: string,
+	where: DomainWhere[],
+): Promise<OverviewMoneyTotal[]> => {
+	const [counts, sums] = await Promise.all([
+		ctx.adapter.countBy({ model, groupBy: "currency", where }),
+		ctx.adapter.sumBy({ model, groupBy: "currency", field, where }),
+	]);
+	const amounts = new Map(
+		sums.map((group) => [String(group.key), Number(group.sum ?? 0)]),
+	);
+	return counts
+		.map((group) => ({
+			currency: String(group.key),
+			amount: amounts.get(String(group.key)) ?? 0,
+			count: group.count,
+		}))
+		.sort(byCurrency);
+};
+
+const stuckOf = (
+	kind: OverviewStuckKind,
+	totals: OverviewMoneyTotal[],
+	capped = false,
+): OverviewStuck => ({
+	kind,
+	count: totals.reduce((sum, total) => sum + total.count, 0),
+	capped,
+	totals,
+});
+
+const readUnmatchedReceipts = async (
+	ctx: DomainContext,
+): Promise<OverviewStuck> => {
+	// SAFETY: the select lists amount, currency and raw, so each payment_receipts row carries them.
+	const rows = (await ctx.adapter.findMany({
+		model: "payment_receipts",
+		where: [
+			...UNLINKED_RECEIPT,
+			{ field: "status", value: "HELD", operator: "ne" },
+			{ field: "status", value: "IGNORED", operator: "ne" },
+			{ field: "status", value: "NEEDS_REVIEW", operator: "ne" },
+		],
+		select: ["id", "amount", "currency", "raw"],
+		limit: OVERVIEW_SCAN_CAP + 1,
+		sortBy: { field: "id", direction: "asc" },
+	})) as Array<Pick<PaymentReceiptRow, "amount" | "currency" | "raw">>;
+	const totals = new Map<string, OverviewMoneyTotal>();
+	for (const row of rows.slice(0, OVERVIEW_SCAN_CAP)) {
+		if (isUnverifiedReceipt(row)) continue;
+		const total = totals.get(row.currency) ?? {
+			currency: row.currency,
+			amount: 0,
+			count: 0,
+		};
+		total.amount += row.amount;
+		total.count += 1;
+		totals.set(row.currency, total);
+	}
+	return stuckOf(
+		"unmatched_receipts",
+		[...totals.values()].sort(byCurrency),
+		rows.length > OVERVIEW_SCAN_CAP,
+	);
+};
+
+export const readMoneyOverview = async (
+	ctx: DomainContext,
+	now: Date,
+): Promise<OverviewMoney> => {
+	const since = new Date(now.getTime() - OVERVIEW_MONEY_WINDOW_MS);
+	const stuckBefore = new Date(now.getTime() - OVERVIEW_STUCK_AFTER_MS);
+	const createdBefore: DomainWhere = {
+		field: "created_at",
+		value: stuckBefore,
+		operator: "lt",
+	};
+
+	const [
+		received,
+		refunded,
+		unfinishedIntents,
+		intentsToReconcile,
+		unmatchedReceipts,
+		pendingPayouts,
+		failedPayouts,
+		pastDueInvoices,
+	] = await Promise.all([
+		readTotalsByCurrency(ctx, "payment_intents", "amount", [
+			{ field: "status", value: "SUCCEEDED" },
+			{ field: "completed_at", value: since, operator: "gte" },
+		]),
+		readTotalsByCurrency(ctx, "refunds", "amount", [
+			{ field: "status", value: "SUCCEEDED" },
+			{ field: "succeeded_at", value: since, operator: "gte" },
+		]),
+		readTotalsByCurrency(ctx, "payment_intents", "amount", [
+			{
+				field: "status",
+				value: [...UNFINISHED_PAYMENT_INTENT_STATUSES],
+				operator: "in",
+			},
+			createdBefore,
+		]),
+		readTotalsByCurrency(ctx, "payment_intents", "amount", [
+			{ field: "reconciliation_required_at", value: null, operator: "ne" },
+		]),
+		readUnmatchedReceipts(ctx),
+		readTotalsByCurrency(ctx, "payouts", "amount", [
+			{
+				field: "status",
+				value: [...PENDING_PAYOUT_STATUSES],
+				operator: "in",
+			},
+			createdBefore,
+		]),
+		readTotalsByCurrency(ctx, "payouts", "amount", [
+			{ field: "status", value: "FAILED" },
+		]),
+		readTotalsByCurrency(
+			ctx,
+			"invoices",
+			"amount_due",
+			openInvoiceDue("past", now),
+		),
+	]);
+
+	return {
+		since: since.toISOString(),
+		stuckBefore: stuckBefore.toISOString(),
+		received,
+		refunded,
+		stuck: [
+			stuckOf("unfinished_payment_intents", unfinishedIntents),
+			stuckOf("payment_intents_to_reconcile", intentsToReconcile),
+			unmatchedReceipts,
+			stuckOf("pending_payouts", pendingPayouts),
+			stuckOf("failed_payouts", failedPayouts),
+			stuckOf("past_due_invoices", pastDueInvoices),
+		],
+	};
+};
+
 export const CUSTOMER_ID_PREFIX = "cus_";
 
 const SEARCH_SCAN_BATCH = 200;
@@ -3516,7 +3681,14 @@ const searchPaymentIntents = async (
 		});
 	}
 	if (or.length === 0) return { data: [], hasMore: false };
+	return readPaymentIntentRows(ctx, query, or);
+};
 
+const readPaymentIntentRows = async (
+	ctx: DomainContext,
+	query: PaymentIntentListQuery,
+	or: DomainWhere[],
+): Promise<PaymentIntentList> => {
 	const { direction, backward, bound } = cursorWindow(query, INTENT_ID_PREFIX);
 	const where: DomainWhere[] = whereIn("status", query.status);
 	if (query.customer !== undefined) {
@@ -3530,6 +3702,13 @@ const searchPaymentIntents = async (
 			field: "reconciliation_required_at",
 			value: null,
 			operator: "ne",
+		});
+	}
+	if (query.createdBefore !== undefined) {
+		where.push({
+			field: "created_at",
+			value: new Date(query.createdBefore),
+			operator: "lt",
 		});
 	}
 	if (bound !== null) where.push(pastBound(direction, bound));
@@ -3567,6 +3746,9 @@ export const readPaymentIntents = async (
 ): Promise<PaymentIntentList> => {
 	if (query.search !== undefined) {
 		return searchPaymentIntents(ctx, query, query.search);
+	}
+	if (query.createdBefore !== undefined) {
+		return readPaymentIntentRows(ctx, query, []);
 	}
 
 	const where: PaymentIntentFilter = {};
@@ -9728,6 +9910,13 @@ export const readPayouts = async (
 		where.push({
 			field: "customer_id",
 			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	if (query.createdBefore !== undefined) {
+		where.push({
+			field: "created_at",
+			value: new Date(query.createdBefore),
+			operator: "lt",
 		});
 	}
 	if (bound !== null) where.push(pastBound(direction, bound));

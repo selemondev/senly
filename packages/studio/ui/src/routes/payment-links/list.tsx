@@ -57,7 +57,6 @@ export const itemsText = (
 const COUNT = new Intl.NumberFormat("en-US");
 
 const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkListRow>> = [
-	{ ...idColumn((link) => link.id), hiddenByDefault: true },
 	{
 		id: "url",
 		header: "URL",
@@ -139,6 +138,7 @@ const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkListRow>> = [
 		sortable: true,
 		cell: (link) => <TimeCell iso={link.createdAt} />,
 	},
+	{ ...idColumn((link) => link.id), hiddenByDefault: true },
 ];
 
 export const PaymentLinksListPage = (): ReactElement => {

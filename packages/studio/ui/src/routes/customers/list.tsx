@@ -64,7 +64,6 @@ const HELD = "held";
 const BALANCE_OPTIONS = [{ value: HELD, label: "Has balance" }];
 
 const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
-	idColumn((customer) => customer.id),
 	{
 		id: "name",
 		header: "Name",
@@ -222,6 +221,7 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 			<TimeCell iso={customer.createdAt} testClock={customer.testClock} />
 		),
 	},
+	idColumn((customer) => customer.id),
 ];
 
 export const CustomersListPage = (): ReactElement => {
