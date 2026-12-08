@@ -21,7 +21,7 @@ export const AGENT_IDS = [
 	"cursor",
 	"gemini",
 	"copilot",
-	"windsurf",
+	"zed",
 ] as const;
 
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -29,10 +29,10 @@ export type AgentId = (typeof AGENT_IDS)[number];
 export const AGENT_LABELS: Record<AgentId, string> = {
 	claude: "Claude Code",
 	codex: "Codex",
-	cursor: "Cursor",
+	cursor: "Grok Build (Cursor)",
 	gemini: "Gemini CLI",
 	copilot: "GitHub Copilot",
-	windsurf: "Windsurf",
+	zed: "Zed",
 };
 
 export const isAgentId = (value: unknown): value is AgentId =>
@@ -65,13 +65,7 @@ const TARGETS: Record<AgentId, Target[]> = {
 	],
 	gemini: [{ path: "GEMINI.md", kind: "block" }],
 	copilot: [{ path: ".github/copilot-instructions.md", kind: "block" }],
-	windsurf: [
-		{
-			path: ".windsurf/rules/senly.md",
-			kind: "block",
-			frontmatter: ["trigger: model_decision", `description: ${DESCRIPTION}`],
-		},
-	],
+	zed: [{ path: ".rules", kind: "block" }],
 };
 
 const readIfExists = async (path: string): Promise<string | null> => {
@@ -126,7 +120,7 @@ const SIGNS: Record<AgentId, string[]> = {
 	cursor: [".cursor", ".cursorrules"],
 	gemini: ["GEMINI.md", ".gemini"],
 	copilot: [".github/copilot-instructions.md"],
-	windsurf: [".windsurf", ".windsurfrules"],
+	zed: [".zed", ".rules"],
 };
 
 const signals = (cwd: string, path: string): boolean => {

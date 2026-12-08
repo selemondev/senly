@@ -7,6 +7,7 @@ export const OFFICIAL_PACKAGES = [
 	"@senly/ingestion",
 	"@senly/logger",
 	"@senly/machines",
+	"@senly/mcp",
 	"@senly/react",
 	"@senly/redis",
 	"@senly/schema",

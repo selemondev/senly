@@ -30,6 +30,7 @@ This project bills through Senly. The instance is exported as \`billing\` from \
 - Amounts are integers in the currency's minor unit (cents).
 - After changing the billing file, run \`${CLI} migrate\`.
 - Verify the setup with \`${CLI} doctor\`.
+- When \`@senly/mcp\` is connected, use its tools (\`senly_env_check\`, \`senly_search_docs\`, \`senly_search_api\`, \`senly_lookup_error\`, \`senly_diagnose\`) instead of inspecting \`.env\` files or guessing routes.
 - Docs: https://senly.dev/docs`,
 		pm,
 	);

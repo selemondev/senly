@@ -65,8 +65,8 @@ describe("agentCommand", () => {
 		expect(agentCommand(agent, "PROMPT")).toEqual({ bin, args });
 	});
 
-	it("has no command for windsurf", () => {
-		expect(agentCommand("windsurf", "PROMPT")).toBeNull();
+	it("has no command for zed", () => {
+		expect(agentCommand("zed", "PROMPT")).toBeNull();
 	});
 });
 
@@ -192,9 +192,9 @@ describe("ensureInstalled", () => {
 		});
 	});
 
-	it("explains that windsurf has no command-line agent", async () => {
+	it("explains that zed has no command-line agent", async () => {
 		const error = await captureError(
-			ensureInstalled("windsurf", { PATH: await tempDir() }),
+			ensureInstalled("zed", { PATH: await tempDir() }),
 		);
 		expect(error.reason).toBe("agent_no_cli");
 		expect(error.exit).toBe(1);
@@ -203,9 +203,9 @@ describe("ensureInstalled", () => {
 		);
 	});
 
-	it("names the task in the windsurf fix when it has one", async () => {
+	it("names the task in the zed fix when it has one", async () => {
 		const error = await captureError(
-			ensureInstalled("windsurf", { PATH: await tempDir() }, "add a plan"),
+			ensureInstalled("zed", { PATH: await tempDir() }, "add a plan"),
 		);
 		expect(error.fix?.command).toBe(
 			`npx @senly/cli agents run 'add a plan' --agent claude`,
@@ -256,7 +256,7 @@ describe("pickAgent", () => {
 	it("prompts among the saved agents that have a command line", async () => {
 		const offered: string[][] = [];
 		const agent = await pickAgent({
-			saved: ["windsurf", "codex", "claude"],
+			saved: ["zed", "codex", "claude"],
 			interactive: true,
 			task: "t",
 			select: async (ids) => {
@@ -271,7 +271,7 @@ describe("pickAgent", () => {
 	it("runs the first saved agent when several are saved and prompts are off", async () => {
 		await expect(
 			pickAgent({
-				saved: ["windsurf", "gemini", "codex"],
+				saved: ["zed", "gemini", "codex"],
 				interactive: false,
 				task: "t",
 				select,
@@ -279,10 +279,10 @@ describe("pickAgent", () => {
 		).resolves.toBe("gemini");
 	});
 
-	it("offers every agent with a command line when only windsurf is saved", async () => {
+	it("offers every agent with a command line when only zed is saved", async () => {
 		const offered: string[][] = [];
 		await pickAgent({
-			saved: ["windsurf"],
+			saved: ["zed"],
 			interactive: true,
 			task: "t",
 			select: async (ids) => {

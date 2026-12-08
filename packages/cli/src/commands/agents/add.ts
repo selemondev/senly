@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { canceled, CliError, nextStep } from "../../core/errors";
@@ -6,6 +6,7 @@ import { detectProject, runCommand } from "../../core/project";
 import { noteRun } from "../../core/telemetry";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
+import { mergeMcpJsonConfig, mergeZedSettingsConfig } from "./mcp";
 import { HEADLESS_AGENTS } from "./run";
 import {
 	AGENT_IDS,
@@ -25,6 +26,11 @@ export default defineCommand({
 			type: "string",
 			hint: "<AGENT>",
 			summary: `Set up these agents, comma-separated (${AGENT_IDS.join(", ")})`,
+		},
+		mcp: {
+			type: "boolean",
+			summary:
+				"Also configure @senly/mcp in .mcp.json, .cursor/mcp.json, and .zed/settings.json",
 		},
 		yes: {
 			type: "boolean",
@@ -89,14 +95,47 @@ export default defineCommand({
 		noteRun({ agents });
 
 		output.progress("Reading the agent files…");
-		const changes = (
-			await planAgentFiles(
-				cwd,
-				agents,
-				packageManager,
-				await findBillingPath(cwd, options.config),
-			)
-		).filter((change) => change.before !== change.after);
+		const plannedChanges = await planAgentFiles(
+			cwd,
+			agents,
+			packageManager,
+			await findBillingPath(cwd, options.config),
+		);
+
+		if (options.mcp) {
+			const mcpTargets = new Set<string>();
+			if (agents.some((id) => id !== "cursor" && id !== "zed")) {
+				mcpTargets.add(".mcp.json");
+			}
+			if (agents.includes("cursor")) {
+				mcpTargets.add(".cursor/mcp.json");
+			}
+			for (const relPath of mcpTargets) {
+				let before: string | null = null;
+				try {
+					before = await readFile(join(cwd, relPath), "utf8");
+				} catch {
+					before = null;
+				}
+				const after = mergeMcpJsonConfig(before, packageManager);
+				plannedChanges.push({ path: relPath, before, after });
+			}
+			if (agents.includes("zed")) {
+				const zedPath = ".zed/settings.json";
+				let before: string | null = null;
+				try {
+					before = await readFile(join(cwd, zedPath), "utf8");
+				} catch {
+					before = null;
+				}
+				const after = mergeZedSettingsConfig(before, packageManager);
+				plannedChanges.push({ path: zedPath, before, after });
+			}
+		}
+
+		const changes = plannedChanges.filter(
+			(change) => change.before !== change.after,
+		);
 		if (changes.length === 0) {
 			output.success("Agent files are up to date.");
 			return { json: { agents, files: [], outcome: "unchanged" } };
