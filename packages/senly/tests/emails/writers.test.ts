@@ -83,6 +83,28 @@ describe("writeEmailContent", () => {
 		expect(content.subject).toBe("Habari");
 	});
 
+	test("passes the configured brand into the writer context", async () => {
+		const brand = {
+			name: "Acme Ltd",
+			logoUrl: "https://acme.test/logo.png",
+			supportEmail: "support@acme.test",
+		};
+		let receivedBrand: unknown;
+		await writeEmailContent(
+			{
+				"invoice.finalized": (_data, context) => {
+					receivedBrand = context.brand;
+					return defaults;
+				},
+			},
+			invoice,
+			"Africa/Nairobi",
+			defaults,
+			brand,
+		);
+		expect(receivedBrand).toEqual(brand);
+	});
+
 	test("rejects a writer result with an empty field", async () => {
 		await expect(
 			writeEmailContent(
