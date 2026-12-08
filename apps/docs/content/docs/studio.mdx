@@ -44,8 +44,8 @@ NODE_ENV=development bunx @senly/studio ./src/billing.ts
 Studio loads your database connection from your billing file, starts a local connector server, and opens the dashboard in your browser. See [Launch Studio](/docs/studio/launch) for all CLI flags and auto-discovery paths.
 
 <Callout type="warn">
-	Studio runs only in local development when **`NODE_ENV`** is `development` or
-	`dev`. Never expose Studio directly on the public internet.
+	Studio starts only in local development when **`NODE_ENV`** is `development`
+	or `dev`. Never expose Studio directly on the public internet.
 </Callout>
 
 ## What you can do in Studio
@@ -84,7 +84,7 @@ Studio loads your database connection from your billing file, starts a local con
 	<FeatureTile
 		icon="clock"
 		title="Test Clocks"
-		description="Advance billing time from the UI (+1 day, +1 month, or a custom timestamp) to watch renewals and dunning run immediately."
+		description="Advance billing time from the UI (+1 day, +1 month, or a custom timestamp) to trigger renewals and dunning immediately."
 		href="/docs/studio/test-clocks"
 	/>
 </FeatureGrid>
@@ -95,7 +95,7 @@ Studio pairs with the CLI during day-to-day development:
 
 <StepRail>
 	<StepItem number="01" title="Start your app">
-		Run your dev server in Terminal 1:{" "}
+		Start your dev server in Terminal 1:{" "}
 		<code>NODE_ENV=development npm run dev</code>.
 	</StepItem>
 	<StepItem number="02" title="Launch Studio">
@@ -115,4 +115,4 @@ Studio pairs with the CLI during day-to-day development:
 - [Launch Studio](/docs/studio/launch): Flags, ports, and billing file discovery.
 - [Access tokens](/docs/studio/access): Pairing URLs, origin checks, and read-only mode.
 - [Local workflow](/docs/studio/local-workflow): Keyboard shortcuts, SQL console, and jobs.
-- [CLI](/docs/cli): Trigger test events, run migrations, and check your setup with `doctor`.
+- [CLI](/docs/cli): Trigger test events, apply migrations, and check your setup with `doctor`.

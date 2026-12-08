@@ -1,6 +1,6 @@
 ---
 title: "Pay an approved order"
-description: "Create a checkout session for an approved agent order and handle completion or expired session retries."
+description: "Create a checkout session for an approved agent order, complete payment, and retry expired sessions."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -55,7 +55,7 @@ Creating the session moves the order to `CHECKOUT_CREATED` and populates `checko
 <Cards>
 	<Card
 		title="Checkout sessions"
-		description="Handle buyer confirmation and checkout_session.completed webhooks."
+		description="Confirm buyer payment and process checkout_session.completed webhooks."
 		href="/docs/checkout"
 	/>
 	<Card

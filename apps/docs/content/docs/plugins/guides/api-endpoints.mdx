@@ -30,7 +30,7 @@ Set `metadata: { public: true }` only on routes that verify their own caller (a 
 ## Middlewares
 
 - **`plugin.middlewares`:** An array of `{ path, middleware }` entries matching an exact route path or a `/*` prefix (for example, `"/erp-sync/webhooks/*"`). It wraps HTTP-routed endpoints (`rpc` and `http`) only; in-process SDK calls and `server` endpoints bypass it.
-- **Per-endpoint `use`:** Middleware entries passed in `createSenlyEndpoint(path, { use: [...] }, handler)` run on both HTTP requests and SDK calls.
+- **Per-endpoint `use`:** Middleware entries passed in `createSenlyEndpoint(path, { use: [...] }, handler)` execute on both HTTP requests and SDK calls.
 
 ## Rate limits
 

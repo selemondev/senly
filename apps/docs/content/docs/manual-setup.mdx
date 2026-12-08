@@ -32,7 +32,7 @@ bun add @senly/core @senly/redis pg ioredis better-auth
 bun add -d @senly/schema @senly/studio
 ```
 
-No `@senly/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never runs dependency scripts without explicit trust.
+No `@senly/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
 
 Senly publishes these 18 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli#doctor) command warns about installed packages that look like Senly but are not on this list.
 
@@ -65,7 +65,7 @@ REDIS_URL=redis://localhost:6379
 SENLY_SECRET=
 ```
 
-**`SENLY_SECRET`** is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or base64url (with or without `whsec_`); `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with **`INVALID_INSTANCE_SECRET`**.
+**`SENLY_SECRET`** is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or **base64url** (with or without `whsec_`); `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with **`INVALID_INSTANCE_SECRET`**.
 
 Changing **`SENLY_SECRET`** requires rotating every webhook endpoint secret, and [`senly doctor`](/docs/cli#doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, run [`senly rehash`](/docs/cli#rehash) to rewrite payer hashes on stored payment methods.
 
@@ -96,9 +96,9 @@ The `betterAuth` plugin links each signed-in user to a billing customer:
 	../../snippets/billing.ts
 </include>
 
-`billingTimeZone` sets the default IANA time zone for billing periods; `Africa/Nairobi` applies when unset.
+`billingTimeZone` sets the default **IANA** time zone for billing periods; `Africa/Nairobi` applies when unset.
 
-Run the Senly and Better Auth migrations once:
+Apply the Senly and Better Auth migrations once:
 
 ```ts twoslash title="src/migrate.ts"
 import { generateSQL } from "@senly/schema/engine";
@@ -181,7 +181,7 @@ The handler serves browser, payment provider callback, and software routes, each
 | Plugin routes          | Better Auth, GitHub, Discord, and tunnel plugin routes                                                                                                                            |
 | Test clocks            | `/test_clocks` routes, in development only                                                                                                                                        |
 
-All other operations run from server code (such as `billing.refunds.create(...)`) and return **`404`** over HTTP. In development, `senly trigger` and Studio's API reference call those operations over HTTP using a token derived from **`SENLY_SECRET`**.
+All other operations execute from server code (such as `billing.refunds.create(...)`) and return **`404`** over HTTP. In development, `senly trigger` and Studio's API reference call those operations over HTTP using a token derived from **`SENLY_SECRET`**.
 
 </Step>
 <Step>
@@ -199,7 +199,7 @@ Call `billing` from your server code and redirect the buyer to the returned URL:
 
 ### Open Studio
 
-Studio runs only when **`NODE_ENV`** is `development` or `dev`:
+Studio starts only when **`NODE_ENV`** is `development` or `dev`:
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senly/studio ./src/billing.ts
@@ -347,7 +347,7 @@ bunx @dotenvx/dotenvx run -- bun src/server.ts
 
 ## Reference payments
 
-A reference payment includes an invoice identifier in its account reference. With provider validation enabled, the payment provider rejects payments that do not match an **`OPEN`** invoice's exact amount due.
+A reference payment includes an invoice identifier in its account reference. With provider validation on, the payment provider rejects payments that do not match an **`OPEN`** invoice's exact amount due.
 
 With validation off, payments differing from an **`OPEN`** or **`UNCOLLECTIBLE`** invoice's amount due are credited to the customer's balance and then applied to that invoice, leaving any surplus as balance. Payments referencing a **`PAID`** or **`VOID`** invoice are refunded automatically, and unmatched references emit `payment_receipt.unmatched`. See [Customer balance](/docs/customer-balance#credit-an-unmatched-payment-to-a-customer) to resolve unmatched payments.
 

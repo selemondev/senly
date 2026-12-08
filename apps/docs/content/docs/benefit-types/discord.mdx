@@ -3,7 +3,7 @@ title: "Discord"
 description: "Add paying customers to a Discord server with a role, and remove the role when access ends."
 ---
 
-A `DISCORD` benefit adds the customer to a Discord server and assigns them a role. The customer links their Discord account once from the [Customer Portal](/docs/customer-portal), and the `discord` plugin handles invites and role updates.
+A `DISCORD` benefit adds the customer to a Discord server and assigns them a role. The customer links their Discord account once from the [Customer Portal](/docs/customer-portal), and the `discord` plugin sends invites and updates roles.
 
 ## What the customer gets
 
@@ -18,7 +18,7 @@ A `DISCORD` benefit adds the customer to a Discord server and assigns them a rol
 3. On the same page, add this redirect URL: your app's billing URL followed by `/discord/oauth/callback` (for example, `https://acme.com/api/billing/discord/oauth/callback` with the default `basePath`).
 4. On the **Bot** page, copy the bot token.
 5. Invite the bot to your server with the **Manage Roles** and **Create Instant Invite** permissions. In Discord, position the bot's own role above the role it assigns.
-6. Enable **Developer Mode** in Discord, then right-click the server and role to copy their IDs.
+6. Turn on **Developer Mode** in Discord, then right-click the server and role to copy their IDs.
 
 ## Configure the plugin
 
@@ -49,11 +49,11 @@ DISCORD_BOT_TOKEN=
 SENLY_SECRET=
 ```
 
-| Option         | Required | Meaning                                      |
-| -------------- | -------- | -------------------------------------------- |
-| `clientId`     | Yes      | OAuth2 client ID of the Discord application. |
-| `clientSecret` | Yes      | OAuth2 client secret.                        |
-| `botToken`     | Yes      | Token of the application's bot.              |
+| Option         | Required | Meaning                                          |
+| -------------- | -------- | ------------------------------------------------ |
+| `clientId`     | Yes      | **OAuth2** client ID of the Discord application. |
+| `clientSecret` | Yes      | **OAuth2** client secret.                        |
+| `botToken`     | Yes      | Token of the application's bot.                  |
 
 - Senly throws an error at startup if any of the three options is empty.
 - Senly signs the connect flow and seals stored Discord tokens with **`SENLY_SECRET`**. Rotating that secret requires customers to connect Discord again.
@@ -93,14 +93,14 @@ await billing.products.benefits.attach({
 
 | Event                          | Result                                                                                   |
 | ------------------------------ | ---------------------------------------------------------------------------------------- |
-| Customer already connected     | Delivery runs immediately after the grant.                                               |
+| Customer already connected     | Delivery starts immediately after the grant.                                             |
 | Customer already in the server | The plugin assigns the role.                                                             |
 | Revoke with `role_id`          | The role is removed; the customer remains in the server.                                 |
 | Revoke without `role_id`       | Nothing changes in Discord.                                                              |
 | Delivery fails                 | Status turns `FAILED`, `benefit_fulfillment.failed` is sent, and Senly retries delivery. |
 | Customer never connects        | Status stays `PENDING` for 30 days, then turns `FAILED`.                                 |
 
-When a customer's Discord login expires and cannot be refreshed, delivery fails with **`DISCORD_LINK_EXPIRED`**. Since the portal hides the connect link once linked, route the customer to `/api/billing/discord/connect?token=<token>` using their portal token; after consent, pending deliveries run again.
+When a customer's Discord login expires and cannot be refreshed, delivery fails with **`DISCORD_LINK_EXPIRED`**. Route the customer to `/api/billing/discord/connect?token=<token>` using their portal token, since the portal hides the connect link once linked; after consent, pending deliveries retry automatically.
 
 ## Check delivery status
 

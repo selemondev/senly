@@ -1,6 +1,6 @@
 ---
 title: Store plugin data in tables
-description: Declare plugin-owned SQL tables with Senly Schema, run migrations, and query plugin rows through the database adapter.
+description: Declare plugin-owned SQL tables with Senly Schema, apply migrations, and query plugin rows through the database adapter.
 ---
 
 A plugin that needs persistent storage beyond invoice `external_references` can declare its own database tables under `schema.tables`. `createSenly()` bridges those tables into `billing.$schema` and the database adapter so migrations and queries include them automatically.
@@ -89,9 +89,9 @@ export const erpLinks = defineSenlyPlugin({
 
 `ctx.adapter` is an internal database surface with no backward-compatibility promise across core releases; keep queries isolated in small repository helpers inside the plugin. See [Stability](/docs/plugins/best-practices/rules#stability).
 
-## Run migrations
+## Apply migrations
 
-Run the CLI migration command whenever a plugin adds, alters, or removes tables:
+Apply migrations with the CLI whenever a plugin adds, alters, or removes tables:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate

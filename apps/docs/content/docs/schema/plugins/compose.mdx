@@ -59,12 +59,12 @@ export type DirectCompose = ComposePlugins<
 
 ## Compilation order
 
-`buildSchema` runs four deterministic phases when composing plugins:
+`buildSchema` executes four deterministic phases when composing plugins:
 
 1. **Validate and sort plugins:** Checks identifier rules and duplicate names, then sorts plugins topologically using `dependsOn`.
 2. **Register app tables:** Registers `tables` with owner `app`.
-3. **Register plugin tables:** Runs each plugin's `tables` callback in dependency order and registers tables with owner `plugin:<name>`.
-4. **Apply plugin extensions:** Runs each plugin's `extend` callback in dependency order, merging new columns and constraints onto existing tables before resolving foreign keys and validating the complete graph.
+3. **Register plugin tables:** Calls each plugin's `tables` callback in dependency order and registers tables with owner `plugin:<name>`.
+4. **Apply plugin extensions:** Calls each plugin's `extend` callback in dependency order, merging new columns and constraints onto existing tables before resolving foreign keys and validating the complete graph.
 
 ## Removing a plugin safely
 

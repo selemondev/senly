@@ -3,12 +3,12 @@ title: "clock"
 description: Create, inspect, advance, and simulate payment outcomes on Senly test clocks from the terminal.
 ---
 
-The `clocks` command (also available via the `clock` alias) manages [test clocks](/docs/test-clocks) on a running dev server so you can test trials, renewals, dunning retries, and simulated payment failures without waiting in real time.
+The `clocks` command (also available via the `clock` alias) manages [test clocks](/docs/test-clocks) on an active dev server so you can test trials, renewals, dunning retries, and simulated payment failures without waiting in real time.
 
 ## Prerequisites
 
-- `testClocks: true` enabled in `createSenly(...)`
-- Running dev server with **`NODE_ENV`** set to `development` (or `dev`)
+- `testClocks: true` set in `createSenly(...)`
+- Active dev server with **`NODE_ENV`** set to `development` (or `dev`)
 - Matching **`SENLY_SECRET`** in `.env`
 
 All `clocks` subcommands accept `--url <URL>` to override `baseURL` in your billing file and **`SENLY_URL`**, plus [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
@@ -187,14 +187,14 @@ yarn dlx @senly/cli clock delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --ye
 bunx @senly/cli clock delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
 ```
 
-Non-interactive runs require `--yes` (`-y`); otherwise `clock delete` exits with code `2` and **`confirmation_required`**.
+Non-interactive invocations require `--yes` (`-y`); otherwise `clock delete` exits with code `2` and **`confirmation_required`**.
 
 ## Common errors
 
 | Code                                  | Exit | Cause                                                                   |
 | ------------------------------------- | ---- | ----------------------------------------------------------------------- |
 | **`production_app`**                  | `1`  | **`NODE_ENV`** is not `development` or `dev`.                           |
-| **`test_clocks_disabled`**            | `1`  | `testClocks: true` is not enabled in `createSenly`.                     |
+| **`test_clocks_disabled`**            | `1`  | `testClocks: true` is not set in `createSenly`.                         |
 | **`test_clock_not_found`**            | `1`  | Test clock ID does not exist.                                           |
 | **`test_clock_advancing`**            | `1`  | Test clock is currently **`ADVANCING`**.                                |
 | **`test_clock_time_backwards`**       | `1`  | `--to` timestamp is not after the clock's frozen time.                  |

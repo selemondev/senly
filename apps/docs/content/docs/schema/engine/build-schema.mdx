@@ -3,7 +3,7 @@ title: "buildSchema"
 description: "Compile tables and plugins into a validated, immutable SchemaIR with buildSchema()."
 ---
 
-`buildSchema()` composes application tables and plugins, resolves deferred foreign-key references, runs structural and cross-dialect portability checks, and returns a frozen `SchemaIR`. If any error-level issue is found, `buildSchema()` throws [**`SchemaError`**](/docs/schema/engine/errors).
+`buildSchema()` composes application tables and plugins, resolves deferred foreign-key references, checks structure and cross-dialect portability, and returns a frozen `SchemaIR`. If any error-level issue is found, `buildSchema()` throws [**`SchemaError`**](/docs/schema/engine/errors).
 
 ## Signature
 
@@ -75,7 +75,7 @@ export const schema = buildSchema({
 2. **Order plugins:** Topologically sorts `plugins` using `dependsOn`, rejecting missing dependencies (**`missing_plugin_dependency`**) and cycles (**`cyclic_plugin_dependency`**).
 3. **Collect plugin tables and extensions:** Calls each plugin's `tables` callback, then applies `extend` callbacks in dependency order without allowing column overrides (**`unsafe_column_override`**) or external mutation guards (**`plugin_mutation_guard_unsupported`**).
 4. **Resolve foreign keys:** Evaluates `.references((schema) => ...)` resolvers against the complete schema graph and verifies column compatibility.
-5. **Validate and freeze:** Runs identifier, domain, expression, and MySQL/PostgreSQL portability checks, filters versioned refusals against `schemaVersion`, throws **`SchemaError`** if errors remain, and freezes the returned `SchemaIR`.
+5. **Validate and freeze:** Checks identifiers, domains, expressions, and MySQL/PostgreSQL portability, filters versioned refusals against `schemaVersion`, throws **`SchemaError`** if errors remain, and freezes the returned `SchemaIR`.
 
 ## Versioned refusals with `schemaVersion`
 

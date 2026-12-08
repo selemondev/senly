@@ -70,8 +70,8 @@ The WalletConnect library loads lazily on first click rather than at page load.
 
 ## Chain-specific notes
 
-- **EVM:** Discovers EIP-6963 wallets, falls back to `window.ethereum` as `"Browser wallet"`, or accepts an already connected EIP-1193 `provider` (such as wagmi). See [Pay from an EVM wallet](/docs/ui/evm-wallet).
-- **Solana:** Discovers Wallet Standard wallets and registers Mobile Wallet Adapter on Android. Mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) requires a browser-safe RPC URL in `rpcUrls` to fetch a recent blockhash (without it, `send` fails with `wallet_unavailable` before prompting the wallet); Devnet and Localnet default to `https://api.devnet.solana.com` and `http://127.0.0.1:8899`. Also provides a Phantom browse deep link on mobile.
+- **EVM:** Discovers **EIP-6963** wallets, falls back to `window.ethereum` as `"Browser wallet"`, or accepts an already connected **EIP-1193** `provider` (such as wagmi). See [Pay from an EVM wallet](/docs/ui/evm-wallet).
+- **Solana:** Discovers Wallet Standard wallets and registers Mobile Wallet Adapter on Android. Mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) requires a browser-safe RPC URL in `rpcUrls` to fetch a recent blockhash (without it, `send` fails with `wallet_unavailable` before prompting the wallet); Devnet and Localnet default to `https://api.devnet.solana.com` and `http://127.0.0.1:8899`. The adapter provides a Phantom browse deep link on mobile.
 - **Tron:** Discovers TronLink via TIP-6963, `window.tron`, or legacy `window.tronLink` on desktop, and shows `"Open in TronLink"` on phones. WalletConnect is not offered on Tron.
 
 ## Transfer-only approval and error codes

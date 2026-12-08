@@ -10,7 +10,7 @@ The Senly CLI loads process environment variables first, then `.env`, `.env.loca
 | Variable                       | Used by                                                      | Purpose                                                                             |
 | ------------------------------ | ------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
 | **`SENLY_SECRET`**             | `doctor`, `rehash`, `listen`, `trigger`, `clocks`, `dev pay` | 24-to-64-byte instance secret used to derive keys, verify streams, and hash payers. |
-| **`SENLY_URL`**                | `doctor`, `listen`, `trigger`, `clocks`, `dev pay`           | Running app URL fallback when `baseURL` and `--url` are omitted.                    |
+| **`SENLY_URL`**                | `doctor`, `listen`, `trigger`, `clocks`, `dev pay`           | Active application URL fallback when `baseURL` and `--url` are omitted.             |
 | **`NEXT_PUBLIC_SENLY_URL`**    | `listen`, `trigger`, `clocks`, `dev pay`                     | Framework-prefixed app URL fallback checked after **`SENLY_URL`**.                  |
 | **`PUBLIC_SENLY_URL`**         | `listen`, `trigger`, `clocks`, `dev pay`                     | Framework-prefixed app URL fallback checked after **`SENLY_URL`**.                  |
 | **`NUXT_PUBLIC_SENLY_URL`**    | `listen`, `trigger`, `clocks`, `dev pay`                     | Framework-prefixed app URL fallback checked after **`SENLY_URL`**.                  |
@@ -22,17 +22,17 @@ The Senly CLI loads process environment variables first, then `.env`, `.env.loca
 
 ## CLI runtime and behavior
 
-| Variable               | Values                       | Purpose                                                                                |
-| ---------------------- | ---------------------------- | -------------------------------------------------------------------------------------- |
-| **`SENLY_RUNTIME`**    | `node` \| `bun`              | Overrides `senly.json` and lockfile detection for commands that load the billing file. |
-| **`SENLY_TELEMETRY`**  | `0` \| `1`                   | Disables or enables anonymous CLI usage telemetry.                                     |
-| **`DO_NOT_TRACK`**     | `1`                          | Standard opt-out respected alongside **`SENLY_TELEMETRY`**.                            |
-| **`SENLY_INTAKE`**     | `1`                          | Enables zero-downtime callback intake mode on the app server during migrations.        |
-| **`SENLY_INTROSPECT`** | `1`                          | Set internally by the CLI while importing your billing file to inspect its schema.     |
-| **`NODE_ENV`**         | `development`, `dev`, `test` | Required to be non-production for `trigger`, `clocks`, and `listen`.                   |
-| **`CI`**               | `1` \| `true`                | Switches the CLI to non-interactive mode and requires `--timeout` on `listen`.         |
-| **`NO_COLOR`**         | `1`                          | Disables ANSI colors in terminal output.                                               |
-| **`FORCE_COLOR`**      | `1`                          | Forces ANSI colors even when stdout or stderr is not a TTY.                            |
+| Variable               | Values                       | Purpose                                                                                   |
+| ---------------------- | ---------------------------- | ----------------------------------------------------------------------------------------- |
+| **`SENLY_RUNTIME`**    | `node` \| `bun`              | Overrides `senly.json` and lockfile detection for commands that load the billing file.    |
+| **`SENLY_TELEMETRY`**  | `0` \| `1`                   | Turns anonymous CLI usage telemetry off or on.                                            |
+| **`DO_NOT_TRACK`**     | `1`                          | Standard opt-out respected alongside **`SENLY_TELEMETRY`**.                               |
+| **`SENLY_INTAKE`**     | `1`                          | Activates zero-downtime callback intake mode on the application server during migrations. |
+| **`SENLY_INTROSPECT`** | `1`                          | Set internally by the CLI while importing your billing file to inspect its schema.        |
+| **`NODE_ENV`**         | `development`, `dev`, `test` | Required to be non-production for `trigger`, `clocks`, and `listen`.                      |
+| **`CI`**               | `1` \| `true`                | Switches the CLI to non-interactive mode and requires `--timeout` on `listen`.            |
+| **`NO_COLOR`**         | `1`                          | Disables ANSI colors in terminal output.                                                  |
+| **`FORCE_COLOR`**      | `1`                          | Forces ANSI colors even when stdout or stderr is not a TTY.                               |
 
 ## Dev tunnel and local test chains
 

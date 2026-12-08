@@ -539,7 +539,8 @@ const SCRIPTS: readonly Script[] = [
 		planned: [],
 		steps: [],
 		reply: { input: 420, output: 60 },
-		answer: () => "This demo runs three sample trips. Pick one to see it work.",
+		answer: () =>
+			"This demo includes three sample trips. Pick one to see it work.",
 	},
 ];
 

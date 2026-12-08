@@ -1,6 +1,6 @@
 ---
 title: "trigger"
-description: Generate test billing API events or initiate test payments against your running dev server.
+description: Generate test billing API events or initiate test payments against your local dev server.
 ---
 
 The `trigger` command creates test billing objects in your local dev server and waits until the resulting event is recorded, or initiates a test payment through your configured payment provider and dev tunnel.
@@ -27,13 +27,13 @@ Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another
 
 ## Flags
 
-| Flag                    | Value   | Description                                                                                                            |
-| ----------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `--network <NETWORK>`   | slug    | Payment network to target instead of the first active or simulated option.                                             |
-| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `USD` or `KES`).                                                                   |
-| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payment methods.                                         |
-| `--url <URL>`           | URL     | Running app URL (defaults to `baseURL` in your billing file, then **`SENLY_URL`** and framework-prefixed equivalents). |
-| `--allow-remote`        | boolean | Allow sending test records to a non-local app host.                                                                    |
+| Flag                    | Value   | Description                                                                                                                   |
+| ----------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--network <NETWORK>`   | slug    | Payment network to target instead of the first active or simulated option.                                                    |
+| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `USD` or `KES`).                                                                          |
+| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payment methods.                                                |
+| `--url <URL>`           | URL     | Active application URL (defaults to `baseURL` in your billing file, then **`SENLY_URL`** and framework-prefixed equivalents). |
+| `--allow-remote`        | boolean | Allow sending test records to a non-local app host.                                                                           |
 
 ## API fixture events
 
@@ -48,7 +48,7 @@ Pair `trigger` with [`listen --forward-to`](/docs/cli/local-webhooks) in another
 | `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed` | Creates a daily subscription on a new test clock and advances past its first renewal.           |
 | `refund.created`, `refund.succeeded`                                             | Confirms a payment on a new test clock, waits for settlement, and creates a refund.             |
 
-Fixtures that use test clocks require `testClocks: true` in `createSenly`. Each run creates a clock named `trigger <event>` that you can inspect or remove later with [`senly clock delete`](/docs/cli/clock). `trigger` waits up to 60 seconds for the event and exits `1` with **`timeout`** if it does not arrive.
+Fixtures that use test clocks require `testClocks: true` in `createSenly`. Each invocation creates a clock named `trigger <event>` that you can inspect or remove later with [`senly clock delete`](/docs/cli/clock). `trigger` waits up to 60 seconds for the event and exits `1` with **`timeout`** if it does not arrive.
 
 With `--json`, `trigger` prints the recorded event summary and **`accepted`** outcome:
 

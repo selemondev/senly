@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install Senly, mount billing routes in your framework, run a simulated payment locally, and inspect records in Studio.
+description: Install Senly, mount billing routes in your framework, simulate a payment locally, and inspect records in Studio.
 ---
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -10,7 +10,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 <DocsHero
 	eyebrow="Quickstart"
-	headline="Self-hosted billing running locally in minutes"
+	headline="Self-hosted billing working locally in minutes"
 	summary="Scaffold your billing config and database tables with the CLI, mount /api/billing in your framework, simulate a full checkout and invoice cycle, and inspect every record in Studio. No payment provider account required locally."
 	ctaHref="/docs/manual-setup"
 	ctaLabel="Manual setup"
@@ -32,7 +32,7 @@ Senly mounts on 15 TypeScript frameworks and runtimes. Select your stack to insp
 
 <FrameworkPicker />
 
-## Run your first local payment
+## Complete your first local payment
 
 <Steps>
 <Step>
@@ -59,15 +59,15 @@ bunx @senly/cli init
 
 `init` detects your framework, package manager, database, and Redis client, previews every file before writing, and sets up:
 
-- `src/billing.ts` with [Test Clocks](/docs/test-clocks) enabled only in development
+- `src/billing.ts` with [Test Clocks](/docs/test-clocks) active only in development
 - Your framework route mounting `/api/billing`
 - `.env` with a generated **`SENLY_SECRET`** and **`SENLY_URL`**
 - Database tables via [`migrate`](/docs/cli#migrate)
 
 <Callout type="info">
 	Leave payment provider prompts blank during local setup. Senly's built-in
-	simulator runs checkout, payment confirmation, invoicing, and webhooks without
-	live provider credentials.
+	simulator processes checkout, payment confirmation, invoicing, and webhooks
+	without live provider credentials.
 </Callout>
 
 </Step>
@@ -98,7 +98,7 @@ NODE_ENV=development bun run dev
 
 ### Trigger a simulated payment
 
-In a second terminal, run a full subscription and renewal cycle through the local simulator:
+In a second terminal, trigger a full subscription and renewal cycle through the local simulator:
 
 ```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senly/cli trigger invoice.paid

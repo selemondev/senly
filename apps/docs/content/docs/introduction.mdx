@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: Learn how Senly runs billing inside your TypeScript application and database without revenue fees or external sync delays.
+description: Learn how Senly embeds billing inside your TypeScript application and database without revenue fees or external sync delays.
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Start here"
 	headline="Billing infrastructure inside your app and database"
-	summary="Senly gives TypeScript applications products, prices, checkout, subscriptions, usage metering, invoices, entitlements, and a customer portal with zero revenue cut. Enable only the features and payment providers your product needs."
+	summary="Senly gives TypeScript applications products, prices, checkout, subscriptions, usage metering, invoices, entitlements, and a customer portal with zero revenue cut. Turn on only the features and payment providers your product needs."
 	pills={[
 		"PostgreSQL & MySQL",
 		"Drizzle & Kysely",
@@ -23,9 +23,9 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 
 ## How Senly works
 
-Most billing platforms run as separate cloud services. Your server calls their API, waits for webhooks, and tries to keep a local billing copy in sync with your users table.
+Most billing platforms operate as separate cloud services. Your server calls their API, waits for webhooks, and tries to keep a local billing copy in sync with your users table.
 
-Senly runs inside your own stack instead:
+Senly lives inside your own stack instead:
 
 <FeatureGrid>
 	<FeatureTile
@@ -40,12 +40,12 @@ Senly runs inside your own stack instead:
 	/>
 	<FeatureTile
 		icon="zap"
-		title="Runs billing on schedule"
+		title="Bills on schedule"
 		description="Renews subscriptions, retries failed payments, totals metered usage, and delivers webhooks. Late or duplicate callbacks never corrupt billing state."
 	/>
 	<FeatureTile
 		icon="sliders"
-		title="Enable only what you need"
+		title="Turn on only what you need"
 		description="Start with one-time checkout and turn on subscriptions, metering, Studio, plugins, or payment providers when your product requires them."
 	/>
 </FeatureGrid>
@@ -97,7 +97,7 @@ Senly runs inside your own stack instead:
 - **PostgreSQL or MySQL** for billing tables.
 - **Redis** (local Docker or Upstash).
 
-You do not need a payment provider account to start. In development mode, Senly includes a built-in simulator that runs checkout, payment confirmation, invoicing, and webhooks locally.
+You do not need a payment provider account to start. In development mode, Senly includes a built-in simulator that processes checkout, payment confirmation, invoicing, and webhooks locally.
 
 ## Senly in code
 
@@ -133,11 +133,11 @@ Every Senly integration follows five steps:
 	</StepItem>
 	<StepItem number="04" title="Grant access automatically">
 		Check <a href="/docs/entitlements">entitlements</a> (<code>check</code>,{" "}
-		<code>checkUsage</code>, <code>limit</code>) in your app, attach{" "}
+		<code>checkUsage</code>, <code>limit</code>) in your application, attach{" "}
 		<a href="/docs/plugins">plugins</a> (Better Auth, GitHub, Discord, Slack),
-		or handle <a href="/docs/webhooks">webhooks</a> when an invoice is paid.
+		or process <a href="/docs/webhooks">webhooks</a> when an invoice is paid.
 	</StepItem>
-	<StepItem number="05" title="Enable a live payment provider">
+	<StepItem number="05" title="Activate a live payment provider">
 		Once everything works locally, add your{" "}
 		<a href="/docs/providers">payment provider</a> credentials to{" "}
 		<code>.env</code> and run <code>npx @senly/cli doctor</code> before
@@ -151,7 +151,7 @@ Every Senly integration follows five steps:
 <Cards>
 	<Card
 		title="Quickstart"
-		description="Set up Senly, run your first simulated payment, and inspect your data in Studio."
+		description="Set up Senly, complete your first simulated payment, and inspect your data in Studio."
 		href="/docs"
 	/>
 	<Card
@@ -166,7 +166,7 @@ Every Senly integration follows five steps:
 	/>
 	<Card
 		title="Payment Providers"
-		description="Enable opt-in payment providers when you are ready to accept live payments."
+		description="Activate opt-in payment providers when you are ready to accept live payments."
 		href="/docs/providers"
 	/>
 </Cards>

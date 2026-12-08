@@ -1,13 +1,13 @@
 ---
 title: Overview
-description: Register webhook endpoints, verify deliveries, handle events, and rotate signing secrets.
+description: Register webhook endpoints, verify deliveries, process events, and rotate signing secrets.
 ---
 
 A webhook is an HTTP `POST` request that Senly sends to a URL the merchant controls when a billing event occurs. For example, when an invoice is paid or a subscription is canceled, the merchant's server receives the event without polling.
 
 Payments such as mobile money prompts and stablecoin transfers settle asynchronously after the initial request. A verified webhook is the signal to fulfill orders, grant access, and sync other systems.
 
-Senly follows the [Standard Webhooks](https://www.standardwebhooks.com/) specification. Each delivery carries the `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers, and `webhook-signature` contains a `v1,<base64>` HMAC-SHA256 signature over `<webhook-id>.<webhook-timestamp>.<body>`. Receivers can verify deliveries with Senly's own helpers or with any Standard Webhooks library in any language.
+Senly follows the [**Standard Webhooks**](https://www.standardwebhooks.com/) specification. Each delivery carries the `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers, and `webhook-signature` contains a `v1,<base64>` **HMAC-SHA256** signature over `<webhook-id>.<webhook-timestamp>.<body>`. Receivers can verify deliveries with Senly's own helpers or with any **Standard Webhooks** library in any language.
 
 ## Delivery flow
 
@@ -52,7 +52,7 @@ Senly signs every delivery with the endpoint secret, never `SENLY_SECRET`.
 - Frameworks that expose a raw body string and lowercase headers object call `webhooks.verify(body, headers, secret, tolerance?)`. That helper throws `WebhookVerificationError` on failure.
 - Receiver services without `@senly/core` import `verifyWebhookFromRequest` and `verify` from `@senly/webhooks`.
 
-## Event handling
+## Event processing
 
 Network retries and manual replays can deliver the same event more than once or out of order.
 
@@ -93,7 +93,7 @@ Each wait varies by ±25% jitter. A `Retry-After` header on `429` or `5xx` exten
 - A `410 Gone` response disables the endpoint immediately (`disabled_reason: "gone"`).
 - Continuous failures for `120` hours with at least `10` consecutive failed attempts disable the endpoint (`disabled_reason: "failing"`). `webhooks.autoDisable` in `createSenly()` takes `{ afterHours, minFailures }` to override those thresholds, or `false` to turn off the rule.
 - Automatic disabling fails queued deliveries immediately and emits `webhook_endpoint.disabled`.
-- `billing.webhooks.update({ id, is_active: false })` disables an endpoint manually (`disabled_reason: "manual"`) and fails queued deliveries. `billing.webhooks.update({ id, is_active: true })` re-enables it without re-sending missed deliveries.
+- `billing.webhooks.update({ id, is_active: false })` disables an endpoint manually (`disabled_reason: "manual"`) and fails queued deliveries. `billing.webhooks.update({ id, is_active: true })` reactivates it without re-sending missed deliveries.
 - `billing.webhookDeliveries.replay({ id })` replays one delivery, and `billing.webhooks.replayFailed({ id })` replays all failed deliveries on an active endpoint (disabled endpoints return `409` `WEBHOOK_ENDPOINT_DISABLED`).
 - Delivery payloads are redacted after 30 days (`retention.webhookPayloadDays`), and replaying a redacted delivery returns `409` `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`. Finished delivery rows are deleted after 90 days (`retention.webhookDeliveryDays`). See [Data Retention](/docs/operate/data-retention).
 

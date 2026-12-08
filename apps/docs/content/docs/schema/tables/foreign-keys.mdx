@@ -9,7 +9,7 @@ Use `foreignKey(name).columns(...local).references(resolver)` inside `defineTabl
 
 ## Single-column and composite foreign keys
 
-Foreign keys resolve against the complete schema graph when `buildSchema` runs, so tables can reference tables defined later or contributed by plugins:
+Foreign keys resolve against the complete schema graph when `buildSchema` compiles the schema, so tables can reference tables defined later or contributed by plugins:
 
 ```ts title="src/schema.ts"
 import { column, defineTable, foreignKey, unique } from "@senly/schema";

@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="SSR"
 	headline="Server-render Senly billing components"
-	summary="Billing components render HTML on the server and hydrate without layout shift. Because they import `.css` files from JavaScript modules, your SSR bundler must process those CSS imports instead of passing them to plain Node."
+	summary="Billing components render HTML on the server and hydrate without layout shift. Your SSR bundler must process their CSS imports instead of passing them to plain Node, because they import `.css` files from JavaScript modules."
 />
 
 ## Vite-based frameworks
@@ -67,7 +67,7 @@ Register `@senly/vue/styles.css` in `nuxt.config.ts` and initialize `createCheck
 
 ### SvelteKit
 
-Import `@senly/svelte/styles.css` in `src/routes/+layout.ts` (or `src/routes/+layout.svelte`). Use `$derived` and `$effect` in Svelte 5 components so `client.destroy()` runs on route transitions and unmount.
+Import `@senly/svelte/styles.css` in `src/routes/+layout.ts` (or `src/routes/+layout.svelte`). Use `$derived` and `$effect` in Svelte 5 components so `client.destroy()` executes on route transitions and unmount.
 
 ## Strict CSP and SSR style tags
 

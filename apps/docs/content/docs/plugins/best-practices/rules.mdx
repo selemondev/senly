@@ -11,11 +11,11 @@ Every rule on this page reflects checks enforced in Senly's plugin runtime, queu
 
 Lifecycle hooks under `hooks` react to billing events after data is saved.
 
-- **Never try to alter or roll back the triggering write in a hook** because every hook runs after the database commit succeeds.
+- **Never try to alter or roll back the triggering write in a hook** because every hook executes after the database commit succeeds.
 - **Move slow or network work out of hooks into jobs** because event-backed hooks execute sequentially on one process-wide chain in commit order, so one slow hook delays every later hook until `pluginHookTimeoutMs` (default `30000` ms) expires.
 - **Configure `pluginHookTimeoutMs` as a positive integer when hooks need a shorter or longer budget** because `createSenly()` rejects `0`, negative numbers, and non-integers at startup.
-- **Do not rely on hook cancellation or automatic retries** because a timed-out hook logs an error, marks its event-backed delivery **`FAILED`**, and lets the next hook start while the unfinished promise keeps running; a throwing hook is logged, marked **`FAILED`**, never retried, and kept in `plugin_hook_deliveries` for `retention.pluginHookFailureDays` (default `90` days).
-- **Make every hook idempotent and pass a deterministic `jobId`** because event-backed hooks are stored in `plugin_hook_deliveries` inside the same transaction as the state change and replayed on startup if the process stopped before completion (once the lease of `max(30000, pluginHookTimeoutMs) + 30000` ms expires), and `onBenefitGranted` can be re-driven by the fulfillment sweep.
+- **Do not rely on hook cancellation or automatic retries** because a timed-out hook logs an error, marks its event-backed delivery **`FAILED`**, and lets the next hook start while the unfinished promise remains pending; a throwing hook is logged, marked **`FAILED`**, never retried, and kept in `plugin_hook_deliveries` for `retention.pluginHookFailureDays` (default `90` days).
+- **Make every hook idempotent and pass a deterministic `jobId`** because event-backed hooks are stored in `plugin_hook_deliveries` inside the same transaction as the state change and replayed on startup if the process stopped before completion (once the lease of `max(30000, pluginHookTimeoutMs) + 30000` ms expires), and `onBenefitGranted` can be dispatched again by the fulfillment sweep.
 - **Guard nullable payload fields and zero-total invoices** because `customer` is `null` if the customer was deleted, `invoice` is `null` on `onRefundSucceeded` when the payment had no invoice, and `onInvoiceFinalized` receives `status: "PAID"` on zero-total or balance-covered invoices right before `onInvoicePaid` fires.
 
 ```ts title="src/plugins/sync-incorrect.ts"
@@ -87,7 +87,7 @@ Each plugin that declares `jobs` gets its own BullMQ queue (`senly-plugin-<names
 - **Configure a BullMQ-compatible TCP Redis connection and install `bullmq`** because `createSenly()` requires a queue connection at startup (`ioRedisAdapter` reuses its TCP connection; REST-only clients such as Upstash require `queueConnection`). When linked without a queue connection in isolated unit tests, `ctx.jobs.enqueue()` logs a warning and returns `null`.
 - **Set `attempts`, exponential `backoff`, and `onFailed` on every external job** because BullMQ defaults to `1` attempt. Call-site options passed to `ctx.jobs.enqueue(name, payload, jobOptions)` override defaults defined on `defineSenlyJob({ options })`.
 - **Throw an error with `name = "UnrecoverableError"` for permanent failures** because BullMQ stops retrying immediately and invokes `onFailed(payload, error, ctx)` once. If `onFailed` throws, Senly logs the error without retrying it.
-- **Reload mutable records inside the job handler** because delayed retries can run after an invoice is voided or a benefit grant is revoked.
+- **Reload mutable records inside the job handler** because delayed retries can execute after an invoice is voided or a benefit grant is revoked.
 
 ```ts title="src/plugins/jobs-incorrect.ts"
 import { defineSenlyPlugin } from "@senly/core";
@@ -369,7 +369,7 @@ export const erpSync = defineSenlyPlugin({
 
 - **Define plugin tables with `defineTable` from `@senly/schema` under `schema.tables`** because `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
 - **Prefix SQL table names with the plugin name** because colliding with a core table or another plugin's table fails both schema compilation (`conflicting_table_definition`) and plugin startup validation.
-- **Run migrations whenever a plugin adds or changes tables**:
+- **Apply migrations whenever a plugin adds or changes tables**:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli migrate
@@ -397,9 +397,9 @@ bunx @senly/cli migrate
 
 Answer calls are callbacks whose return value or thrown error decides whether a billing write succeeds. Senly has two answer calls: `validateBenefit` and `calculateLineTax`.
 
-- **Keep `validateBenefit` read-only and return early for other benefit types** because Senly runs every plugin's `validateBenefit` in registration order before creating a benefit or updating its `properties`, and a later check can still reject the request.
+- **Keep `validateBenefit` read-only and return early for other benefit types** because Senly calls every plugin's `validateBenefit` in registration order before creating a benefit or updating its `properties`, and a later check can still reject the request.
 - **Set explicit timeouts inside `validateBenefit` when checking external APIs** because Senly awaits `validateBenefit` with no built-in timeout, so an unbounded request stalls the HTTP call. Throw a `SenlyPluginError` with a `4xx` status (such as `422`) when properties are invalid. See [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits).
-- **Keep `calculateLineTax` synchronous, pure, and local** because it runs inside the database transaction that prices invoice and checkout lines. Pre-load external rates in `init` and refresh them on an `.unref()` timer.
+- **Keep `calculateLineTax` synchronous, pure, and local** because it executes inside the database transaction that prices invoice and checkout lines. Pre-load external rates in `init` and refresh them on an `.unref()` timer.
 - **Return safe integers that satisfy line-tax invariants and register at most one `calculateLineTax` plugin** because `createSenly()` rejects a second tax calculator at startup, and any invalid result or throw fails the request with `500` **`INVALID_LINE_TAX`** (`amount` and `taxAmount` must be safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`). See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/billing/tax#tax-plugins).
 
 ## Testing a plugin
@@ -407,7 +407,7 @@ Answer calls are callbacks whose return value or thrown error decides whether a 
 Test plugins at two levels, matching Senly's own test suite:
 
 1. **Unit tests (no database or Redis):** Inject a fake external client into the plugin factory and invoke `hooks.*`, `jobs(ctx).<name>.handler`, `validateBenefit`, or `calculateLineTax` directly with a stub `SenlyPluginContext` that captures `ctx.jobs.enqueue`, `ctx.invoices.setExternalReference`, and `ctx.events.emit` calls.
-2. **Integration tests (PostgreSQL, Redis, and Test Clocks):** Boot `createSenly({ plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development`, await `billing.$context`, run real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. See [Test clocks](/docs/test-clocks).
+2. **Integration tests (PostgreSQL, Redis, and Test Clocks):** Boot `createSenly({ plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development`, await `billing.$context`, execute real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. See [Test clocks](/docs/test-clocks).
 
 ```ts title="tests/erp-sync.unit.test.ts"
 // @filename: erp-sync.ts
@@ -616,7 +616,7 @@ describe("erpSync integration (NODE_ENV=development)", () => {
 <Callout type="warn" title="Set NODE_ENV to development for test clocks">
 	`createSenly({ testClocks: true })` throws
 	`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` unless `NODE_ENV` is `development` or
-	`dev`. Set `NODE_ENV=development` in the test runner configuration when running
+	`dev`. Set `NODE_ENV=development` in the test runner configuration when executing
 	test-clock integration tests.
 </Callout>
 

@@ -29,7 +29,7 @@ const VIEWS: readonly (Omit<ShowcaseView, "render"> & {
 		id: "sql",
 		label: "SQL console",
 		description:
-			"Run queries on your billing tables. Studio asks before it runs a query that changes data.",
+			"Execute queries on your billing tables. Studio asks before applying a query that changes data.",
 		shot: SHOTS.sql,
 		title: "SQL",
 	},

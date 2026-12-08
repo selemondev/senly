@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="x402"
 	headline="Charge agents per HTTP request with USDC on Base"
-	summary="`senly.x402.protect` wraps a route handler so agents pay per call with a signed EIP-3009 USDC authorization, and your handler runs once per settled payment."
+	summary="`senly.x402.protect` wraps a route handler so agents pay per call with a signed EIP-3009 USDC authorization, and your handler executes once per settled payment."
 />
 
 ## Try an x402 request
@@ -61,13 +61,13 @@ The policy must include `EVM` in `allowed_providers` and a `USD` limit that fits
 2. Senly validates the payment against the price. A new payment must be valid now, with `validBefore` more than 5 seconds and at most 120 seconds away.
 3. Senly enforces the agent's policy and rate limits: 300 requests per minute per IP on each route, and 60 paid requests per minute per payer.
 4. The facilitator's `/verify` endpoint checks the signature. Senly then records a payment intent, a payment attempt, and the x402 payment in one transaction.
-5. The handler runs. Responses with status `400` or above return unchanged, and the payment is not settled.
-6. The facilitator's `/settle` endpoint runs once. Senly checks for the transfer on its own RPC at 0, 1, 2, and 4 seconds.
+5. The handler executes. Responses with status `400` or above return unchanged, and the payment is not settled.
+6. Senly calls the facilitator's `/settle` endpoint once, then checks for the transfer on its own RPC at 0, 1, 2, and 4 seconds.
 7. The response returns with a `PAYMENT-RESPONSE` header only when that transaction moves the exact USDC amount to your address and carries the payment nonce.
 
 If the transfer is not detected in time, the route answers `503` `X402_SETTLEMENT_UNCONFIRMED`. The agent retries the same request with the same payment, and Senly never charges a payment twice.
 
-Retries for a recorded payment skip the expiry window check, even after `validBefore`. When `/settle` already ran, Senly checks the transaction first and keeps answering `503` until the transfer lands, so the handler never runs for an unconfirmed payment. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
+Retries for a recorded payment skip the expiry window check, even after `validBefore`. When `/settle` was already called, Senly checks the transaction first and keeps answering `503` until the transfer lands, so the handler never executes for an unconfirmed payment. Delivered or voided payments answer `409` `X402_PAYMENT_ALREADY_USED`.
 
 ## Payment identifier
 
@@ -95,7 +95,7 @@ Senly accepts the `payment-identifier` extension, forwards it to the facilitator
 	/>
 	<Card
 		title="Time budget"
-		description="Handle abort signals, claim renewal, and voiding unsettled payments."
+		description="See how abort signals, claim renewal, and unsettled payment voiding work."
 		href="/docs/agents/x402-time-budget"
 	/>
 	<Card

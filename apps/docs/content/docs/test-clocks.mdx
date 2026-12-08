@@ -5,13 +5,13 @@ description: Advance billing time in development to test renewals, trials, dunni
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-A test clock moves billing time forward for a group of customers so renewals, trial ends, dunning retries, and invoice reminders run in minutes instead of months. Payments for customers on a clock run through the local simulator, so checkout, renewals, invoices, and webhooks behave like production without live provider credentials.
+A test clock moves billing time forward for a group of customers so renewals, trial ends, dunning retries, and invoice reminders occur in minutes instead of months. Payments for customers on a clock use the local simulator, so checkout, renewals, invoices, and webhooks behave like production without live provider credentials.
 
 Customers assigned to a clock live at the clock's frozen time. All other customers stay on real time.
 
 ## Turn on test clocks
 
-Set `testClocks: true` when creating the Senly instance. Test clocks only run when **`NODE_ENV`** is `development`.
+Set `testClocks: true` when creating the Senly instance. Test clocks work only when **`NODE_ENV`** is `development`.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senly/core";
@@ -24,14 +24,14 @@ export const billing = createSenly({
 });
 ```
 
-<Callout type="warn" title="Only development runs test clocks">
+<Callout type="warn" title="Test clocks work only in development">
 	When `testClocks` is `true` and **`NODE_ENV`** is not `development`,
 	`createSenly` throws **`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION`** at startup.
 	That includes `test`, `staging`, `production`, and an unset **`NODE_ENV`**,
 	keeping simulated payments separated from real money.
 </Callout>
 
-Vitest sets **`NODE_ENV`** to `test`. Configure `test.env` in Vitest to run test-clock suites with `NODE_ENV=development`:
+Vitest sets **`NODE_ENV`** to `test`. Configure `test.env` in Vitest to execute test-clock suites with `NODE_ENV=development`:
 
 ```ts title="vitest.config.ts"
 import { defineConfig } from "vitest/config";
@@ -90,7 +90,7 @@ curl -X POST http://localhost:3000/api/billing/test_clocks \
 
 ## Advance a clock
 
-Advancing moves a clock forward to `to` (Unix seconds) or to the next billing event. The clock switches to **`ADVANCING`** immediately while work runs in the background, then returns to **`READY`**.
+Advancing moves a clock forward to `to` (Unix seconds) or to the next billing event. The clock switches to **`ADVANCING`** immediately while events execute in the background, then returns to **`READY`**.
 
 ### Server API
 
@@ -132,7 +132,7 @@ curl -X POST http://localhost:3000/api/billing/test_clocks/clock_0192a7c4-5b1e-7
 
 ### CLI
 
-`senly clocks` runs against the local dev server. `--to` accepts an ISO date or a relative duration from the clock's current time (`12h`, `30d`, `2w`, `1m`). `--wait` blocks until the clock turns **`READY`** or **`FAILED`** (up to `--timeout`).
+`senly clocks` connects to the local dev server. `--to` accepts an ISO date or a relative duration from the clock's current time (`12h`, `30d`, `2w`, `1m`). `--wait` blocks until the clock turns **`READY`** or **`FAILED`** (up to `--timeout`).
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
@@ -166,7 +166,7 @@ Every subcommand also accepts `--json`, `--url`, `--cwd`, and `--config`, as doc
 
 The **Test clocks** page lists every clock with its frozen time, status, and assigned customers. From a clock's detail page you can step forward by a day, week, month, or custom date and inspect the timeline of triggered events.
 
-### What an advance runs
+### What an advance executes
 
 Each advance locates the earliest billing event due before `to`, updates the clock to that time, executes the event, waits for started payments to settle, and repeats in chronological order across all customers on the clock:
 
@@ -238,7 +238,7 @@ const payment = await billing.testClocks.simulateTransfer({
 
 ## Simulate an outbound transfer
 
-Networks running a local twin on test clocks let you script outbound transfers (such as recorded refunds) from your merchant account. Pass `direction: "outbound"` with a `destination` to `simulateTransfer` or `POST /test_clocks/:id/transfers`, with `amount` in minor units:
+Networks with a local twin on test clocks let you script outbound transfers (such as recorded refunds) from your merchant account. Pass `direction: "outbound"` with a `destination` to `simulateTransfer` or `POST /test_clocks/:id/transfers`, with `amount` in minor units:
 
 ```ts title="tests/refund.test.ts"
 declare const clock: Awaited<ReturnType<typeof billing.testClocks.create>>;
@@ -301,8 +301,8 @@ Test clock errors use the standard Senly error envelope. `message` explains what
 
 | Code                                        | Status  | Meaning                                                                                    | Fix                                                                                              |
 | ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| **`TEST_CLOCKS_DISABLED`**                  | `404`   | `testClocks` is not enabled.                                                               | Add `testClocks: true` to `createSenly` and restart with `NODE_ENV=development`.                 |
-| **`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION`** | Startup | `testClocks` is enabled while **`NODE_ENV`** is not `development`.                         | Run with `NODE_ENV=development` or disable `testClocks`.                                         |
+| **`TEST_CLOCKS_DISABLED`**                  | `404`   | `testClocks` is off.                                                                       | Add `testClocks: true` to `createSenly` and restart with `NODE_ENV=development`.                 |
+| **`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION`** | Startup | `testClocks` is `true` while **`NODE_ENV`** is not `development`.                          | Start with `NODE_ENV=development` or turn off `testClocks`.                                      |
 | **`TEST_CLOCK_NOT_FOUND`**                  | `404`   | No clock matches this ID.                                                                  | List clocks to find the valid ID.                                                                |
 | **`TEST_CLOCK_TIME_BACKWARDS`**             | `400`   | `to` is not after the clock's `frozen_time`.                                               | Pass a later timestamp; clocks only move forward.                                                |
 | **`TEST_CLOCK_ADVANCING`**                  | `409`   | The clock is already **`ADVANCING`**, or is being deleted mid-advance.                     | Wait for `test_clock.ready`, then retry.                                                         |
@@ -484,7 +484,7 @@ Moving to a cheaper price with `proration_behavior: "CREATE_PRORATIONS"` credits
 
 Switching an **`ACTIVE`** monthly subscription to a yearly price with `proration_behavior: "CREATE_PRORATIONS"` starts a new yearly period immediately and deducts the unused portion of the paid month (capped at the amount paid net of refunds; `proration_behavior: "NONE"` skips credit). Usage from the ended month remains open through the finalization grace period before invoicing separately.
 
-Senly rejects interval switches with **`SUBSCRIPTION_PERIOD_NOT_PAID`** when an invoice in the current period is unpaid, **`SUBSCRIPTION_PERIOD_PENDING_RENEWAL`** after period end before renewal runs, **`SUBSCRIPTION_USAGE_INVOICE_PENDING`** while prior switch usage is unbilled, and **`SUBSCRIPTION_CANCELLATION_SCHEDULED`** until `cancel_at_period_end: false` clears a scheduled cancellation.
+Senly rejects interval switches with **`SUBSCRIPTION_PERIOD_NOT_PAID`** when an invoice in the current period is unpaid, **`SUBSCRIPTION_PERIOD_PENDING_RENEWAL`** after period end before renewal completes, **`SUBSCRIPTION_USAGE_INVOICE_PENDING`** while prior switch usage is unbilled, and **`SUBSCRIPTION_CANCELLATION_SCHEDULED`** until `cancel_at_period_end: false` clears a scheduled cancellation.
 
 ### Cancel refund
 
