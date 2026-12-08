@@ -20,7 +20,15 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 A **payment sandbox** is a simulated payment provider server that lets you test checkouts, callbacks, failures, retries, and edge cases without moving real money.
 
-Remote provider sandboxes (such as Safaricom's hosted Daraja sandbox) often cannot deliver STK prompts to real phones, cannot be reset between tests, and require a public tunnel to receive callbacks. **`@senly/sandbox`** operates locally in memory on your machine, answers the exact same endpoints, JSON payloads, and error codes as the live provider, and posts callbacks straight to `localhost`.
+Remote provider sandboxes (such as Safaricom's hosted Daraja sandbox) are often inconsistent, go down unpredictably, cannot be reset between tests, and require a public tunnel just to receive callbacks. **`@senly/sandbox`** is the recommended default for day-to-day local development and automated testing: it reproduces Safaricom's exact endpoints, JSON payloads, error codes, and callback delivery locally in memory, and posts callbacks straight to `localhost`.
+
+### Local sandbox vs. Cloudflare Tunnel
+
+| Workflow | Use | Why |
+| --- | --- | --- |
+| Day-to-day local dev & automated tests | **`@senly/sandbox`** | Faithful Daraja behavior, instant deterministic outcomes, works offline, no tunnel needed. |
+| Remote Studio access (Drizzle Studio style) | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Exposes your local Senly server so a hosted Studio session can connect to it. |
+| Final pre-launch check against a real provider | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) | Forwards real callbacks from Safaricom's hosted servers or other external providers to `localhost`. |
 
 ## Quick start
 
