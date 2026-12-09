@@ -13,7 +13,17 @@ export interface CallbackAttempt {
 	error: string | null;
 }
 
-export type CallbackPayload = StkCallbackBody | Readonly<Record<string, unknown>>;
+export type CallbackJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly CallbackJsonValue[]
+	| { readonly [key: string]: CallbackJsonValue | undefined };
+
+export type CallbackPayload =
+	| StkCallbackBody
+	| { readonly [key: string]: CallbackJsonValue | undefined };
 
 /** One callback the sandbox owes a merchant, with every delivery attempt. */
 export interface CallbackRecord {

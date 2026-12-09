@@ -3109,14 +3109,7 @@ const seedSubscriptionSchedules = async (core: Core) => {
 	);
 };
 
-const MIDDLE_NAMES = [
-	"Marie",
-	"James",
-	"Claire",
-	"Alan",
-	"Rose",
-	"Lee",
-];
+const MIDDLE_NAMES = ["Marie", "James", "Claire", "Alan", "Rose", "Lee"];
 
 const PAYMENT_RECEIPT_COLUMNS = [
 	"id",

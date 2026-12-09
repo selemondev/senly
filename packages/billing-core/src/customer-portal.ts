@@ -837,7 +837,10 @@ export function portalPlanAction<Node>(
 				? "monthly"
 				: null;
 	const samePlan = plan.id === currentId;
-	if (samePlan && (currentInterval === null || currentInterval === targetInterval)) {
+	if (
+		samePlan &&
+		(currentInterval === null || currentInterval === targetInterval)
+	) {
 		return { kind: "subscribe", isCurrent: true };
 	}
 	if (samePlan) {

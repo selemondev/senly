@@ -125,7 +125,10 @@ export const createDarajaEcosystem = (
 				if (!response.ok) {
 					return { ok: false, accepted: false };
 				}
-				const json = (await response.json()) as { ResultCode?: number | string };
+				// SAFETY: Daraja ValidationURL endpoints answer a JSON object with an optional ResultCode.
+				const json = (await response.json()) as {
+					ResultCode?: number | string;
+				};
 				const accepted =
 					json.ResultCode === undefined ||
 					json.ResultCode === 0 ||
@@ -360,7 +363,11 @@ export const createDarajaEcosystem = (
 		const resultUrl = String(payload.ResultURL ?? "").trim();
 		const amountMinorUnits = parseWholeShillingAmountToMinor(payload.Amount);
 
-		if (recipientPhone === "" || resultUrl === "" || amountMinorUnits === null) {
+		if (
+			recipientPhone === "" ||
+			resultUrl === "" ||
+			amountMinorUnits === null
+		) {
 			return {
 				status: 400,
 				body: {
@@ -471,7 +478,8 @@ export const createDarajaEcosystem = (
 				status: 400,
 				body: {
 					errorCode: "400.002.02",
-					errorMessage: "Bad Request - TransactionID and ResultURL are required",
+					errorMessage:
+						"Bad Request - TransactionID and ResultURL are required",
 				},
 				reason: "Missing reversal fields.",
 			};
@@ -583,7 +591,8 @@ export const createDarajaEcosystem = (
 				status: 400,
 				body: {
 					errorCode: "400.002.02",
-					errorMessage: "Bad Request - TransactionID and ResultURL are required",
+					errorMessage:
+						"Bad Request - TransactionID and ResultURL are required",
 				},
 				reason: "Missing transaction status query fields.",
 			};
@@ -715,7 +724,8 @@ export const createDarajaEcosystem = (
 		queryTransactionStatus,
 		queryAccountBalance,
 		fundWallet,
-		listWallets: () => Array.from(wallets.values(), (wallet) => ({ ...wallet })),
+		listWallets: () =>
+			Array.from(wallets.values(), (wallet) => ({ ...wallet })),
 		listLedger: () => [...ledger],
 		listC2BRegistrations: () => Array.from(c2bRegistrations.values()),
 		reset: seedDefaults,

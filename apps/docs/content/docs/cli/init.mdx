@@ -27,19 +27,19 @@ Run `init` in an empty directory without a `package.json` to scaffold a new appl
 
 ## Flags
 
-| Flag                       | Value                  | Description                                                                                |
-| -------------------------- | ---------------------- | ------------------------------------------------------------------------------------------ |
-| `--framework <FRAMEWORK>`  | framework              | Framework to configure when detection cannot infer it.                                     |
-| `--dialect <DIALECT>`      | `postgres` \| `mysql`  | Database dialect for the billing file.                                                     |
-| `--redis <REDIS>`          | `ioredis` \| `upstash` | Redis client for the billing file.                                                         |
-| `--tunnel`                 | boolean                | Activate the dev tunnel plugin for local payment callbacks.                                |
-| `--agent <AGENT>`          | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`).      |
-| `--package-manager <NAME>` | runner                 | Package manager used to install dependencies (`npm`, `pnpm`, `yarn`, `bun`).               |
-| `--name <NAME>`            | string                 | Folder and package name when creating a new app (default `my-app`).                        |
-| `--no-install`             | boolean                | Write files without installing packages and print the install command instead.             |
-| `--no-migrate`             | boolean                | Skip the initial database migration after file creation.                                   |
-| `--yes`, `-y`              | boolean                | Accept defaults and write files without interactive prompts.                               |
-| `--dry-run`                | boolean                | Print the plan and file diffs without writing anything to disk.                            |
+| Flag                       | Value                  | Description                                                                           |
+| -------------------------- | ---------------------- | ------------------------------------------------------------------------------------- |
+| `--framework <FRAMEWORK>`  | framework              | Framework to configure when detection cannot infer it.                                |
+| `--dialect <DIALECT>`      | `postgres` \| `mysql`  | Database dialect for the billing file.                                                |
+| `--redis <REDIS>`          | `ioredis` \| `upstash` | Redis client for the billing file.                                                    |
+| `--tunnel`                 | boolean                | Activate the dev tunnel plugin for local payment callbacks.                           |
+| `--agent <AGENT>`          | comma list             | Coding agents to configure (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). |
+| `--package-manager <NAME>` | runner                 | Package manager used to install dependencies (`npm`, `pnpm`, `yarn`, `bun`).          |
+| `--name <NAME>`            | string                 | Folder and package name when creating a new app (default `my-app`).                   |
+| `--no-install`             | boolean                | Write files without installing packages and print the install command instead.        |
+| `--no-migrate`             | boolean                | Skip the initial database migration after file creation.                              |
+| `--yes`, `-y`              | boolean                | Accept defaults and write files without interactive prompts.                          |
+| `--dry-run`                | boolean                | Print the plan and file diffs without writing anything to disk.                       |
 
 ## What `init` creates
 

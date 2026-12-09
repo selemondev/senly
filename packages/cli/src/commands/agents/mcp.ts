@@ -82,31 +82,51 @@ export const buildSenlyMcpEntry = (
 	};
 };
 
+type JsonConfigValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonConfigValue[]
+	| { readonly [key: string]: JsonConfigValue };
+
+type JsonConfigObject = Readonly<Record<string, JsonConfigValue>>;
+
+const parseJsonObject = (existingText: string | null): JsonConfigObject => {
+	if (existingText === null || existingText.trim() === "") {
+		return {};
+	}
+	try {
+		const parsed = JSON.parse(existingText);
+		if (parsed instanceof Object && !Array.isArray(parsed)) {
+			// SAFETY: verified non-null non-array JSON object above.
+			return parsed as JsonConfigObject;
+		}
+	} catch {
+		return {};
+	}
+	return {};
+};
+
+const readNestedObject = (
+	root: JsonConfigObject,
+	key: string,
+): JsonConfigObject => {
+	const value = root[key];
+	if (value instanceof Object && !Array.isArray(value)) {
+		// SAFETY: verified non-null non-array JSON object above.
+		return value as JsonConfigObject;
+	}
+	return {};
+};
+
 export const mergeMcpJsonConfig = (
 	existingText: string | null,
 	pm: PackageManager,
 	baseUrl?: string,
 ): string => {
-	let rootObject: Record<string, unknown> = {};
-	if (existingText !== null && existingText.trim() !== "") {
-		try {
-			const parsed: unknown = JSON.parse(existingText);
-			if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-				// SAFETY: verified non-null non-array object above.
-				rootObject = parsed as Record<string, unknown>;
-			}
-		} catch {
-			rootObject = {};
-		}
-	}
-
-	const existingServers =
-		typeof rootObject.mcpServers === "object" &&
-		rootObject.mcpServers !== null &&
-		!Array.isArray(rootObject.mcpServers)
-			? // SAFETY: verified non-null non-array object above.
-				(rootObject.mcpServers as Record<string, unknown>)
-			: {};
+	const rootObject = parseJsonObject(existingText);
+	const existingServers = readNestedObject(rootObject, "mcpServers");
 
 	const updated = {
 		...rootObject,
@@ -123,26 +143,8 @@ export const mergeZedSettingsConfig = (
 	pm: PackageManager,
 	baseUrl?: string,
 ): string => {
-	let rootObject: Record<string, unknown> = {};
-	if (existingText !== null && existingText.trim() !== "") {
-		try {
-			const parsed: unknown = JSON.parse(existingText);
-			if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-				// SAFETY: verified non-null non-array object above.
-				rootObject = parsed as Record<string, unknown>;
-			}
-		} catch {
-			rootObject = {};
-		}
-	}
-
-	const existingServers =
-		typeof rootObject.context_servers === "object" &&
-		rootObject.context_servers !== null &&
-		!Array.isArray(rootObject.context_servers)
-			? // SAFETY: verified non-null non-array object above.
-				(rootObject.context_servers as Record<string, unknown>)
-			: {};
+	const rootObject = parseJsonObject(existingText);
+	const existingServers = readNestedObject(rootObject, "context_servers");
 
 	const updated = {
 		...rootObject,

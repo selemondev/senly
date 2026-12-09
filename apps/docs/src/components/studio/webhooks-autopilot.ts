@@ -69,12 +69,27 @@ function waitForElement<T extends Element>(
 	});
 }
 
-function stagePoint(el: Element, parts: WebhooksDemoParts): { x: number; y: number } {
+function stagePoint(
+	el: Element,
+	parts: WebhooksDemoParts,
+): { x: number; y: number } {
 	const rect = el.getBoundingClientRect();
 	const scale = parts.stage.clientWidth / WEBHOOKS_FRAME_WIDTH;
 	return {
-		x: Math.max(EDGE, Math.min(parts.stage.clientWidth - EDGE, (rect.left + rect.width / 2) * scale)),
-		y: Math.max(EDGE, Math.min(parts.stage.clientHeight - EDGE, (rect.top + rect.height / 2) * scale)),
+		x: Math.max(
+			EDGE,
+			Math.min(
+				parts.stage.clientWidth - EDGE,
+				(rect.left + rect.width / 2) * scale,
+			),
+		),
+		y: Math.max(
+			EDGE,
+			Math.min(
+				parts.stage.clientHeight - EDGE,
+				(rect.top + rect.height / 2) * scale,
+			),
+		),
 	};
 }
 
@@ -105,7 +120,12 @@ async function clickTarget(
 	pos: { x: number; y: number },
 	signal: AbortSignal,
 ): Promise<{ x: number; y: number }> {
-	const next = await moveCursor(parts.cursor, pos, stagePoint(el, parts), signal);
+	const next = await moveCursor(
+		parts.cursor,
+		pos,
+		stagePoint(el, parts),
+		signal,
+	);
 	parts.cursor.dataset.pressed = "";
 	await sleep(PRESS_MS, signal);
 	el.click();
@@ -118,12 +138,19 @@ function findExpandButtons(doc: Document): HTMLButtonElement[] {
 	return [...doc.querySelectorAll<HTMLButtonElement>("tbody tr button")].filter(
 		(btn) => {
 			const label = (btn.getAttribute("aria-label") ?? "").toLowerCase();
-			return label.includes("expand") || label.includes("collapse") || btn.hasAttribute("aria-expanded");
+			return (
+				label.includes("expand") ||
+				label.includes("collapse") ||
+				btn.hasAttribute("aria-expanded")
+			);
 		},
 	);
 }
 
-function findButtonByText(doc: Document, text: string): HTMLButtonElement | null {
+function findButtonByText(
+	doc: Document,
+	text: string,
+): HTMLButtonElement | null {
 	const target = text.toLowerCase();
 	for (const btn of doc.querySelectorAll<HTMLButtonElement>("button")) {
 		if ((btn.textContent ?? "").trim().toLowerCase() === target) return btn;
@@ -166,13 +193,16 @@ export async function playWebhooks(
 			if (statusBtn) {
 				pos = await clickTarget(statusBtn, parts, pos, signal);
 				await sleep(450, signal);
-				const retryingOption = [...doc.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"], [role="option"], label, button')].find(
-					(el) => (el.textContent ?? "").trim() === "Retrying",
-				);
+				const retryingOption = [
+					...doc.querySelectorAll<HTMLElement>(
+						'[role="menuitemcheckbox"], [role="option"], label, button',
+					),
+				].find((el) => (el.textContent ?? "").trim() === "Retrying");
 				if (retryingOption) {
 					pos = await clickTarget(retryingOption, parts, pos, signal);
 					await sleep(READ_MS, signal);
-					const resetBtn = findButtonByText(doc, "Reset") ?? findButtonByText(doc, "Clear");
+					const resetBtn =
+						findButtonByText(doc, "Reset") ?? findButtonByText(doc, "Clear");
 					if (resetBtn) {
 						pos = await clickTarget(resetBtn, parts, pos, signal);
 					} else if (retryingOption.isConnected) {

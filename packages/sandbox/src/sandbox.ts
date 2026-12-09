@@ -20,18 +20,12 @@ import {
 	createDarajaEcosystem,
 	type DarajaEcosystem,
 } from "./rails/daraja-ecosystem";
-import {
-	createEvmSandboxRail,
-	type EvmSandboxRail,
-} from "./rails/evm";
+import { createEvmSandboxRail, type EvmSandboxRail } from "./rails/evm";
 import {
 	createSolanaSandboxRail,
 	type SolanaSandboxRail,
 } from "./rails/solana";
-import {
-	createTronSandboxRail,
-	type TronSandboxRail,
-} from "./rails/tron";
+import { createTronSandboxRail, type TronSandboxRail } from "./rails/tron";
 import {
 	behaviourForPhone,
 	behaviourForScenario,
@@ -557,6 +551,46 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 		daraja.reset();
 	};
 
+	const jsonObjectSchema = z.object({}).passthrough();
+	const fundWalletBodySchema = z.object({
+		accountId: z.string().default(""),
+		amountMinorUnits: z.coerce.number(),
+		kind: z.enum(["shortcode", "customer"]).optional(),
+	});
+	const amountBaseUnitsSchema = z.union([z.string(), z.number()]);
+	const evmTransferBodySchema = z.object({
+		to: z.string().default(""),
+		amountBaseUnits: amountBaseUnitsSchema,
+		from: z.string().optional(),
+		tokenAddress: z.string().optional(),
+		finalized: z.boolean().optional(),
+	});
+	const solanaTransferBodySchema = z.object({
+		to: z.string().default(""),
+		amountBaseUnits: amountBaseUnitsSchema,
+		from: z.string().optional(),
+		mint: z.string().optional(),
+		reference: z.string().optional(),
+		finalized: z.boolean().optional(),
+	});
+	const tronTransferBodySchema = z.object({
+		to: z.string().default(""),
+		amountBaseUnits: amountBaseUnitsSchema,
+		from: z.string().optional(),
+		contract: z.string().optional(),
+		finalized: z.boolean().optional(),
+	});
+	const advanceBodySchema = z.object({
+		count: z.number().optional(),
+		finalize: z.boolean().optional(),
+	});
+
+	const parseJsonRecord = (body: JsonBody) => {
+		if (body.kind !== "json") return null;
+		const parsed = jsonObjectSchema.safeParse(body.value);
+		return parsed.success ? parsed.data : null;
+	};
+
 	const routes: readonly Route[] = [
 		{
 			method: "GET",
@@ -580,37 +614,45 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			method: "POST",
 			path: ["mpesa", "c2b", "v1", "registerurl"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.registerC2BUrls(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.registerC2BUrls(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["mpesa", "c2b", "v2", "registerurl"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.registerC2BUrls(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.registerC2BUrls(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["mpesa", "c2b", "v1", "simulate"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.simulateC2B(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.simulateC2B(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["sandbox", "c2b", "simulate"],
 			auth: "none",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.simulateC2B(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.simulateC2B(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "GET",
@@ -622,46 +664,56 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			method: "POST",
 			path: ["mpesa", "b2c", "v1", "paymentrequest"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.initiateB2C(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.initiateB2C(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["mpesa", "b2c", "v3", "paymentrequest"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.initiateB2C(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.initiateB2C(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["mpesa", "reversal", "v1", "request"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.requestReversal(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.requestReversal(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["mpesa", "transactionstatus", "v1", "query"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.queryTransactionStatus(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.queryTransactionStatus(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "POST",
 			path: ["mpesa", "accountbalance", "v1", "query"],
 			auth: "bearer",
-			handle: ({ body }) =>
-				body.kind === "json" && typeof body.value === "object" && body.value !== null
-					? daraja.queryAccountBalance(body.value as Record<string, unknown>)
-					: sandboxError(400, "Expected JSON object."),
+			handle: ({ body }) => {
+				const payload = parseJsonRecord(body);
+				return payload !== null
+					? daraja.queryAccountBalance(payload)
+					: sandboxError(400, "Expected JSON object.");
+			},
 		},
 		{
 			method: "GET",
@@ -674,15 +726,21 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "wallets", "fund"],
 			auth: "none",
 			handle: ({ body }) => {
-				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
-					return sandboxError(400, "Expected JSON object with accountId and amountMinorUnits.");
+				const parsed =
+					body.kind === "json"
+						? fundWalletBodySchema.safeParse(body.value)
+						: null;
+				if (parsed === null || !parsed.success) {
+					return sandboxError(
+						400,
+						"Expected JSON object with accountId and amountMinorUnits.",
+					);
 				}
-				const payload = body.value as Record<string, unknown>;
 				try {
 					const wallet = daraja.fundWallet(
-						String(payload.accountId ?? ""),
-						Number(payload.amountMinorUnits),
-						payload.kind === "shortcode" ? "shortcode" : "customer",
+						parsed.data.accountId,
+						parsed.data.amountMinorUnits,
+						parsed.data.kind ?? "customer",
 					);
 					return ok(wallet);
 				} catch (error) {
@@ -770,25 +828,18 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "evm", "transfer"],
 			auth: "none",
 			handle: ({ body }) => {
-				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
-					return sandboxError(400, "Expected JSON object with to and amountBaseUnits.");
+				const parsed =
+					body.kind === "json"
+						? evmTransferBodySchema.safeParse(body.value)
+						: null;
+				if (parsed === null || !parsed.success) {
+					return sandboxError(
+						400,
+						"Expected JSON object with to and amountBaseUnits.",
+					);
 				}
-				const payload = body.value as Record<string, unknown>;
 				try {
-					const transfer = evm.recordTransfer({
-						to: String(payload.to ?? ""),
-						amountBaseUnits: payload.amountBaseUnits as string | number,
-						from: typeof payload.from === "string" ? payload.from : undefined,
-						tokenAddress:
-							typeof payload.tokenAddress === "string"
-								? payload.tokenAddress
-								: undefined,
-						finalized:
-							typeof payload.finalized === "boolean"
-								? payload.finalized
-								: undefined,
-					});
-					return ok(transfer);
+					return ok(evm.recordTransfer(parsed.data));
 				} catch (error) {
 					return sandboxError(
 						400,
@@ -802,16 +853,10 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "evm", "advance-blocks"],
 			auth: "none",
 			handle: ({ body }) => {
-				const payload =
-					body.kind === "json" && typeof body.value === "object" && body.value !== null
-						? (body.value as Record<string, unknown>)
-						: {};
-				return ok(
-					evm.advanceBlocks(
-						typeof payload.count === "number" ? payload.count : 1,
-						typeof payload.finalize === "boolean" ? payload.finalize : true,
-					),
-				);
+				const parsed =
+					body.kind === "json" ? advanceBodySchema.safeParse(body.value) : null;
+				const data = parsed?.success ? parsed.data : {};
+				return ok(evm.advanceBlocks(data.count ?? 1, data.finalize ?? true));
 			},
 		},
 		{
@@ -834,26 +879,18 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "solana", "transfer"],
 			auth: "none",
 			handle: ({ body }) => {
-				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
-					return sandboxError(400, "Expected JSON object with to and amountBaseUnits.");
+				const parsed =
+					body.kind === "json"
+						? solanaTransferBodySchema.safeParse(body.value)
+						: null;
+				if (parsed === null || !parsed.success) {
+					return sandboxError(
+						400,
+						"Expected JSON object with to and amountBaseUnits.",
+					);
 				}
-				const payload = body.value as Record<string, unknown>;
 				try {
-					const transfer = solana.recordTransfer({
-						to: String(payload.to ?? ""),
-						amountBaseUnits: payload.amountBaseUnits as string | number,
-						from: typeof payload.from === "string" ? payload.from : undefined,
-						mint: typeof payload.mint === "string" ? payload.mint : undefined,
-						reference:
-							typeof payload.reference === "string"
-								? payload.reference
-								: undefined,
-						finalized:
-							typeof payload.finalized === "boolean"
-								? payload.finalized
-								: undefined,
-					});
-					return ok(transfer);
+					return ok(solana.recordTransfer(parsed.data));
 				} catch (error) {
 					return sandboxError(
 						400,
@@ -867,16 +904,10 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "solana", "advance-slots"],
 			auth: "none",
 			handle: ({ body }) => {
-				const payload =
-					body.kind === "json" && typeof body.value === "object" && body.value !== null
-						? (body.value as Record<string, unknown>)
-						: {};
-				return ok(
-					solana.advanceSlots(
-						typeof payload.count === "number" ? payload.count : 1,
-						typeof payload.finalize === "boolean" ? payload.finalize : true,
-					),
-				);
+				const parsed =
+					body.kind === "json" ? advanceBodySchema.safeParse(body.value) : null;
+				const data = parsed?.success ? parsed.data : {};
+				return ok(solana.advanceSlots(data.count ?? 1, data.finalize ?? true));
 			},
 		},
 		{
@@ -890,25 +921,18 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "tron", "transfer"],
 			auth: "none",
 			handle: ({ body }) => {
-				if (body.kind !== "json" || typeof body.value !== "object" || body.value === null) {
-					return sandboxError(400, "Expected JSON object with to and amountBaseUnits.");
+				const parsed =
+					body.kind === "json"
+						? tronTransferBodySchema.safeParse(body.value)
+						: null;
+				if (parsed === null || !parsed.success) {
+					return sandboxError(
+						400,
+						"Expected JSON object with to and amountBaseUnits.",
+					);
 				}
-				const payload = body.value as Record<string, unknown>;
 				try {
-					const transfer = tron.recordTransfer({
-						to: String(payload.to ?? ""),
-						amountBaseUnits: payload.amountBaseUnits as string | number,
-						from: typeof payload.from === "string" ? payload.from : undefined,
-						contract:
-							typeof payload.contract === "string"
-								? payload.contract
-								: undefined,
-						finalized:
-							typeof payload.finalized === "boolean"
-								? payload.finalized
-								: undefined,
-					});
-					return ok(transfer);
+					return ok(tron.recordTransfer(parsed.data));
 				} catch (error) {
 					return sandboxError(
 						400,
@@ -922,16 +946,10 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 			path: ["sandbox", "tron", "advance-blocks"],
 			auth: "none",
 			handle: ({ body }) => {
-				const payload =
-					body.kind === "json" && typeof body.value === "object" && body.value !== null
-						? (body.value as Record<string, unknown>)
-						: {};
-				return ok(
-					tron.advanceBlocks(
-						typeof payload.count === "number" ? payload.count : 1,
-						typeof payload.finalize === "boolean" ? payload.finalize : true,
-					),
-				);
+				const parsed =
+					body.kind === "json" ? advanceBodySchema.safeParse(body.value) : null;
+				const data = parsed?.success ? parsed.data : {};
+				return ok(tron.advanceBlocks(data.count ?? 1, data.finalize ?? true));
 			},
 		},
 	];

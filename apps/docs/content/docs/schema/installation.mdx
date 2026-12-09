@@ -32,8 +32,8 @@ If you only generate SQL during builds or migrations and do not import row types
 
 Senly Schema splits schema authoring from compilation and DDL generation so application code never bundles compiler internals:
 
-| Entry point            | Use in                                | Exports                                                                                                                    |
-| ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Entry point                | Use in                                | Exports                                                                                                                    |
+| -------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | **`@senly/schema`**        | App tables, plugins, shared types     | `column`, `defineTable`, `definePlugin`, constraints, expressions, `InferSelect`, `InferInsert`                            |
 | **`@senly/schema/engine`** | Build scripts, migration runners, CLI | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL`, `SchemaError` |
 
@@ -46,8 +46,8 @@ Both entry points emit pure ESM with `sideEffects: false` and zero Node.js built
 - **Database driver** (`pg`, `mysql2`, or Kysely) only when you call `introspect` or execute generated migration SQL.
 
 <Callout type="info">
-	If you already use **`@senly/core`**, **`@senly/schema`** is already included as a
-	dependency and exposed through `billing.$schema`.
+	If you already use **`@senly/core`**, **`@senly/schema`** is already included
+	as a dependency and exposed through `billing.$schema`.
 </Callout>
 
 ## Next steps

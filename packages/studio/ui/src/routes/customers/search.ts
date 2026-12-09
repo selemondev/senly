@@ -15,6 +15,19 @@ export const customersSearchSchema = z.object({
 
 export type CustomersSearch = z.infer<typeof customersSearchSchema>;
 
+export const customerDetailTabSchema = z.enum([
+	"overview",
+	"payments",
+	"benefits",
+	"activity",
+]);
+
+export type CustomerDetailTab = z.infer<typeof customerDetailTabSchema>;
+
+export const customerDetailSearchSchema = z.object({
+	tab: customerDetailTabSchema.optional().catch(undefined),
+});
+
 export const initialCustomersSearch: CustomersSearch = {
 	limit: CUSTOMERS_LIMIT_DEFAULT,
 };

@@ -60,8 +60,13 @@ export interface SolanaTransferInput {
 export interface SolanaSandboxRail {
 	readonly genesisHash: string;
 	readonly defaultMint: string;
-	readonly recordTransfer: (input: SolanaTransferInput) => SolanaSandboxTransfer;
-	readonly advanceSlots: (count?: number, finalize?: boolean) => {
+	readonly recordTransfer: (
+		input: SolanaTransferInput,
+	) => SolanaSandboxTransfer;
+	readonly advanceSlots: (
+		count?: number,
+		finalize?: boolean,
+	) => {
 		readonly slot: number;
 		readonly finalizedSlot: number;
 	};

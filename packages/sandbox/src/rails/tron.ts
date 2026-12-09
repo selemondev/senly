@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 
 export const DEFAULT_TRON_NILE_USDT_CONTRACT =
 	"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf";
-export const DEFAULT_TRON_BUYER_ADDRESS =
-	"TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL";
+export const DEFAULT_TRON_BUYER_ADDRESS = "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL";
 const TRON_TRANSFER_TOPIC =
 	"ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -29,7 +28,10 @@ export interface TronTransferInput {
 export interface TronSandboxRail {
 	readonly defaultContract: string;
 	readonly recordTransfer: (input: TronTransferInput) => TronSandboxTransfer;
-	readonly advanceBlocks: (count?: number, finalize?: boolean) => {
+	readonly advanceBlocks: (
+		count?: number,
+		finalize?: boolean,
+	) => {
 		readonly blockNumber: number;
 		readonly solidBlockNumber: number;
 	};
@@ -209,8 +211,7 @@ export const createTronSandboxRail = (options?: {
 			const isSolid = subPath.startsWith("/walletsolidity/");
 			const txId = typeof payload.value === "string" ? payload.value : "";
 			const found = transfers.find(
-				(entry) =>
-					entry.txId === txId && (!isSolid || entry.finalized),
+				(entry) => entry.txId === txId && (!isSolid || entry.finalized),
 			);
 			if (found === undefined) {
 				return { status: 200, body: {} };

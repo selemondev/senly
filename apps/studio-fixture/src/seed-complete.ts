@@ -169,8 +169,7 @@ export const seedComplete = async ({
 				: status === "SETTLING" || status === "UNCONFIRMED"
 					? "sent"
 					: "not_sent";
-		const deliveredAt =
-			status === "DELIVERED" ? iso(createdAt + 45_000) : null;
+		const deliveredAt = status === "DELIVERED" ? iso(createdAt + 45_000) : null;
 		const claimedUntil =
 			status === "CLAIMED" ? iso(createdAt + 5 * 60_000) : null;
 		const keptAt = status === "DELIVERED" ? iso(createdAt + 90_000) : null;
@@ -341,7 +340,11 @@ export const seedComplete = async ({
 	);
 
 	// 3. payment_receipt_allocations
-	const allocationCount = Math.min(receiptsRes.rows.length, attempts.length, 10);
+	const allocationCount = Math.min(
+		receiptsRes.rows.length,
+		attempts.length,
+		10,
+	);
 	const allocationRows: unknown[][] = [];
 	for (let i = 0; i < allocationCount; i += 1) {
 		const receipt = receiptsRes.rows[i];
@@ -592,13 +595,7 @@ export const seedComplete = async ({
 				iso(EPOCH - 20 * DAY_MS),
 				"ops_lead_clara",
 			],
-			[
-				"mpesa",
-				"mpesa",
-				"600987",
-				iso(EPOCH - 45 * DAY_MS),
-				"ops_lead_clara",
-			],
+			["mpesa", "mpesa", "600987", iso(EPOCH - 45 * DAY_MS), "ops_lead_clara"],
 		],
 	);
 
@@ -899,10 +896,30 @@ export const seedComplete = async ({
 
 		// Add 4 extra invoices per featured customer
 		const invSpecs = [
-			{ status: "PAID", daysAgo: 45, amount: 450_000, desc: "Growth Plan · Monthly" },
-			{ status: "PAID", daysAgo: 15, amount: 450_000, desc: "Growth Plan · Monthly" },
-			{ status: "OPEN", daysAgo: 3, amount: 850_000, desc: "Scale Plan · Upgrade" },
-			{ status: "DRAFT", daysAgo: 1, amount: 250_000, desc: "Priority Support · Add-on" },
+			{
+				status: "PAID",
+				daysAgo: 45,
+				amount: 450_000,
+				desc: "Growth Plan · Monthly",
+			},
+			{
+				status: "PAID",
+				daysAgo: 15,
+				amount: 450_000,
+				desc: "Growth Plan · Monthly",
+			},
+			{
+				status: "OPEN",
+				daysAgo: 3,
+				amount: 850_000,
+				desc: "Scale Plan · Upgrade",
+			},
+			{
+				status: "DRAFT",
+				daysAgo: 1,
+				amount: 250_000,
+				desc: "Priority Support · Add-on",
+			},
 		];
 		for (const spec of invSpecs) {
 			const createdAt = EPOCH - spec.daysAgo * DAY_MS;
@@ -952,8 +969,18 @@ export const seedComplete = async ({
 
 		// Add 2 extra payment methods per featured customer
 		const pmSpecs = [
-			{ provider: "stripe", payerType: "card", identifier: "Visa •••• 4242", daysAgo: 60 },
-			{ provider: "evm", payerType: "wallet", identifier: "0x71C7...8976F", daysAgo: 20 },
+			{
+				provider: "stripe",
+				payerType: "card",
+				identifier: "Visa •••• 4242",
+				daysAgo: 60,
+			},
+			{
+				provider: "evm",
+				payerType: "wallet",
+				identifier: "0x71C7...8976F",
+				daysAgo: 20,
+			},
 		];
 		for (const spec of pmSpecs) {
 			const createdAt = EPOCH - spec.daysAgo * DAY_MS;
@@ -981,10 +1008,34 @@ export const seedComplete = async ({
 			[cust.id, iso(EPOCH - 2 * HOUR_MS)],
 		);
 		const balSpecs = [
-			{ amount: 250_000, ending: 250_000, type: "ADJUSTMENT", desc: "Prepaid credit top-up", daysAgo: 30 },
-			{ amount: -100_000, ending: 150_000, type: "INVOICE_APPLIED", desc: "Applied to monthly invoice", daysAgo: 20 },
-			{ amount: 50_000, ending: 200_000, type: "PRORATION_CREDIT", desc: "Mid-cycle plan proration credit", daysAgo: 10 },
-			{ amount: -75_000, ending: 125_000, type: "INVOICE_APPLIED", desc: "Applied to renewal invoice", daysAgo: 4 },
+			{
+				amount: 250_000,
+				ending: 250_000,
+				type: "ADJUSTMENT",
+				desc: "Prepaid credit top-up",
+				daysAgo: 30,
+			},
+			{
+				amount: -100_000,
+				ending: 150_000,
+				type: "INVOICE_APPLIED",
+				desc: "Applied to monthly invoice",
+				daysAgo: 20,
+			},
+			{
+				amount: 50_000,
+				ending: 200_000,
+				type: "PRORATION_CREDIT",
+				desc: "Mid-cycle plan proration credit",
+				daysAgo: 10,
+			},
+			{
+				amount: -75_000,
+				ending: 125_000,
+				type: "INVOICE_APPLIED",
+				desc: "Applied to renewal invoice",
+				daysAgo: 4,
+			},
 		];
 		for (const spec of balSpecs) {
 			const createdAt = EPOCH - spec.daysAgo * DAY_MS;

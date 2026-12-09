@@ -33,13 +33,13 @@ bunx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
 
 ## Supported agent CLIs
 
-| Agent          | ID        | Command invoked                                    |
-| -------------- | --------- | -------------------------------------------------- |
-| Claude Code    | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
-| Codex          | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
-| Grok Build (prev. Cursor) | `cursor` | `cursor-agent -p --force <prompt>`      |
-| Gemini CLI     | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
-| GitHub Copilot | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
+| Agent                     | ID        | Command invoked                                    |
+| ------------------------- | --------- | -------------------------------------------------- |
+| Claude Code               | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
+| Codex                     | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
+| Grok Build (prev. Cursor) | `cursor`  | `cursor-agent -p --force <prompt>`                 |
+| Gemini CLI                | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
+| GitHub Copilot            | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
 
 Zed operates inside its editor and has no headless terminal binary, so selecting `zed` stops with exit `1` (**`agent_no_cli`**). If the chosen agent binary is missing from **`PATH`**, `agents run` prints its install command and exits with code `1` (**`agent_not_installed`**).
 
