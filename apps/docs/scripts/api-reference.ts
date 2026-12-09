@@ -16,6 +16,14 @@ interface OpenApiSchema {
 	type?: string | string[];
 	format?: string;
 	description?: string;
+	const?: JsonValue;
+	nullable?: boolean;
+	pattern?: string;
+	minLength?: number;
+	maxLength?: number;
+	minimum?: number;
+	maximum?: number;
+	minItems?: number;
 	enum?: JsonValue[];
 	example?: JsonValue;
 	default?: JsonValue;
@@ -24,6 +32,8 @@ interface OpenApiSchema {
 	items?: OpenApiSchema;
 	properties?: Record<string, OpenApiSchema>;
 	required?: string[];
+	additionalProperties?: boolean | OpenApiSchema;
+	propertyNames?: OpenApiSchema;
 }
 
 interface OpenApiParameter {
@@ -55,9 +65,24 @@ type OpenApiMethod = (typeof METHOD_ORDER)[number];
 type OpenApiPathItem = Partial<Record<OpenApiMethod, OpenApiOperation>>;
 type OpenApiComponentSchemas = Record<string, OpenApiSchema>;
 
+interface PropertyRow {
+	name: string;
+	type: string;
+	required: boolean;
+	nullable: boolean;
+	description: string;
+}
+
+interface ResourceObjectLink {
+	schemaName: string;
+	slug: string;
+	anchor: string;
+	label: string;
+}
+
 const REFERENCE_DIR = "docs/api";
 const REFERENCE_URL = "/docs/api";
-const EXCLUDED_TAGS = new Set(["Provider Callbacks", "Webhooks"]);
+const EXCLUDED_TAGS = new Set(["Provider Callbacks"]);
 
 const METHOD_ORDER = ["get", "post", "put", "patch", "delete"] as const;
 
@@ -93,7 +118,7 @@ const TAG_DESCRIPTIONS = {
 		"Define usage meters with aggregation rules (sum, count, last, max) for metered billing.",
 	"Operator Approvals":
 		"Review, approve, or reject human-in-the-loop spend requests triggered when an agent exceeds its mandate.",
-	Pay: "Run direct one-step payment flows and provider handoffs under your billing mount.",
+	Pay: "Execute direct one-step payment flows and provider handoffs under the configured billing mount.",
 	"Payment Intents":
 		"Track the full lifecycle of a payment attempt from creation through authorization, capture, or cancellation.",
 	"Payment Links":
@@ -125,11 +150,13 @@ const TAG_DESCRIPTIONS = {
 	"Test Clocks":
 		"Advance simulated time in test environments to verify renewals, trials, dunning retries, and schedules.",
 	"Usage Alerts":
-		"Create per-meter threshold rules that notify your application when customer usage crosses a cap.",
+		"Create per-meter threshold rules that notify an application when customer usage crosses a cap.",
 	"Usage Records":
 		"Ingest metered usage events with idempotency keys for accurate end-of-cycle invoicing.",
 	"Webhook Deliveries":
 		"Inspect outbound webhook delivery attempts, HTTP status codes, and retry schedules.",
+	"Webhook Endpoints":
+		"Register, update, disable, test, replay, and rotate signing secrets on outbound webhook endpoints, including `api_version` and `event_shape` (`snapshot` or `thin`).",
 	"x402 Payments":
 		"Verify and settle HTTP 402 pay-per-request payments for APIs and agent endpoints.",
 } satisfies Record<string, string>;
@@ -191,10 +218,53 @@ const RESOURCE_CATEGORIES: Array<{ title: string; slugs: string[] }> = [
 			"events",
 			"logs",
 			"test-clocks",
+			"webhook-endpoints",
 			"webhook-deliveries",
 		],
 	},
 ];
+
+const SINGULAR_TITLE_OVERRIDES = {
+	"Checkout Sessions": "Checkout Session",
+	"Credit Notes": "Credit Note",
+	"Customer Balance Transactions": "Customer Balance Transaction",
+	"Customer Portal": "Customer Portal Session",
+	"Invoice Items": "Invoice Item",
+	"License Keys": "License Key",
+	"Operator Approvals": "Operator Approval",
+	"Payment Intents": "Payment Intent",
+	"Payment Links": "Payment Link",
+	"Payment Methods": "Payment Method",
+	"Payment Receipts": "Payment Receipt",
+	"Price Tiers": "Price Tier",
+	"Subscription Items": "Subscription Item",
+	"Subscription Schedules": "Subscription Schedule",
+	"Subscription Seats": "Subscription Seat",
+	"Test Clocks": "Test Clock",
+	"Usage Alerts": "Usage Alert",
+	"Usage Records": "Usage Record",
+	"Webhook Deliveries": "Webhook Delivery",
+	"Webhook Endpoints": "Webhook Endpoint",
+	"x402 Payments": "x402 Payment",
+	Customers: "Customer",
+	Products: "Product",
+	Prices: "Price",
+	Subscriptions: "Subscription",
+	Invoices: "Invoice",
+	Discounts: "Discount",
+	Refunds: "Refund",
+	Payouts: "Payout",
+	Meters: "Meter",
+	Benefits: "Benefit",
+	Agents: "Agent",
+	Events: "Event",
+	Logs: "Log Entry",
+} satisfies Record<string, string>;
+
+const singularTitleOf = (title: string): string =>
+	Object.entries(SINGULAR_TITLE_OVERRIDES).find(
+		([key]) => key === title,
+	)?.[1] ?? (title.endsWith("s") ? title.slice(0, -1) : title);
 
 const slugify = (value: string): string =>
 	value
@@ -245,25 +315,49 @@ const normalizeProse = (value: string): string =>
 		.replaceAll("example.co.ke", "example.com")
 		.replaceAll(/(^|\.\s+)Because\b/g, "$1Since");
 
-const escapeMdxText = (value: string): string =>
-	normalizeProse(value)
+const escapePlainSegment = (segment: string): string =>
+	segment
 		.replaceAll("\\", "\\\\")
 		.replaceAll("|", "\\|")
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
 		.replaceAll("{", "\\{")
 		.replaceAll("}", "\\}")
-		.replaceAll(/\r?\n+/g, " ")
-		.replaceAll(/\s+/g, " ")
 		.replaceAll(
 			/\b(4\d{2}|5\d{2})\s+([A-Z][A-Z0-9_]{2,})\b/g,
 			'<ApiStatusBadge status="$1" /> **`$2`**',
+		);
+
+const escapeMdxText = (value: string): string =>
+	normalizeProse(value)
+		.split(/(`[^`]+`)/g)
+		.map((part) =>
+			part.startsWith("`") && part.endsWith("`") && part.length >= 2
+				? part.replaceAll("|", "\\|")
+				: escapePlainSegment(part),
 		)
+		.join("")
+		.replaceAll(/\r?\n+/g, " ")
+		.replaceAll(/\s+/g, " ")
 		.trim();
 
+const escapeMdxCodeCell = (value: string): string =>
+	normalizeProse(value)
+		.replaceAll("|", "\\|")
+		.replaceAll(/\r?\n+/g, " ")
+		.replaceAll(/\s+/g, " ")
+		.trim();
+
+const headingAnchor = (text: string): string =>
+	text
+		.toLowerCase()
+		.replaceAll(/[`"'().,:/\\[\]{}?!*+@#$%^&=<>;|~]/g, "")
+		.trim()
+		.replaceAll(/\s+/g, "-");
 const formatTagTitle = (tag: string): string => {
 	if (tag === "Customer portal") return "Customer Portal";
 	if (tag === "Usage alerts") return "Usage Alerts";
+	if (tag === "Webhooks") return "Webhook Endpoints";
 	return tag;
 };
 
@@ -278,17 +372,71 @@ interface EndpointEntry {
 	responses: Record<string, OpenApiResponse>;
 }
 
+const schemaRefName = (
+	schema: OpenApiSchema | null | undefined,
+): string | null => {
+	if (!schema?.$ref?.startsWith("#/components/schemas/")) return null;
+	return schema.$ref.slice("#/components/schemas/".length);
+};
+
 const resolveSchema = (
 	schema: OpenApiSchema | null | undefined,
 	components: OpenApiComponentSchemas,
 	depth = 0,
 ): OpenApiSchema | null => {
-	if (!schema || depth > 5) return null;
-	if (schema.$ref?.startsWith("#/components/schemas/")) {
-		const name = schema.$ref.slice("#/components/schemas/".length);
-		return resolveSchema(components[name], components, depth + 1);
+	if (!schema || depth > 6) return null;
+	const refName = schemaRefName(schema);
+	if (refName !== null) {
+		return resolveSchema(components[refName], components, depth + 1);
 	}
 	return schema;
+};
+
+const isSchemaNullable = (
+	schema: OpenApiSchema | null | undefined,
+	components: OpenApiComponentSchemas,
+	depth = 0,
+): boolean => {
+	if (!schema || depth > 4) return false;
+	if (schema.nullable === true) return true;
+	const resolved = resolveSchema(schema, components, depth);
+	if (!resolved) return false;
+	if (resolved.nullable === true) return true;
+	if (Array.isArray(resolved.type) && resolved.type.includes("null"))
+		return true;
+	if (Array.isArray(resolved.anyOf)) {
+		return resolved.anyOf.some((branch) => {
+			const b = resolveSchema(branch, components, depth + 1);
+			return b?.type === "null";
+		});
+	}
+	if (Array.isArray(resolved.oneOf)) {
+		return resolved.oneOf.some((branch) => {
+			const b = resolveSchema(branch, components, depth + 1);
+			return b?.type === "null";
+		});
+	}
+	return false;
+};
+
+const unwrapNonNullBranch = (
+	schema: OpenApiSchema | null | undefined,
+	components: OpenApiComponentSchemas,
+	depth = 0,
+): OpenApiSchema | null => {
+	const resolved = resolveSchema(schema, components, depth);
+	if (!resolved) return null;
+	const branches = resolved.anyOf ?? resolved.oneOf;
+	if (Array.isArray(branches)) {
+		const nonNull = branches.filter((item) => {
+			const b = resolveSchema(item, components, depth + 1);
+			return b !== null && b.type !== "null";
+		});
+		if (nonNull.length === 1) {
+			return unwrapNonNullBranch(nonNull[0], components, depth + 1);
+		}
+	}
+	return resolved;
 };
 
 const describeType = (
@@ -296,45 +444,157 @@ const describeType = (
 	components: OpenApiComponentSchemas,
 	depth = 0,
 ): string => {
+	if (!schema || depth > 5) return "unknown";
+	const nullableFlag = schema.nullable === true;
 	const resolved = resolveSchema(schema, components, depth);
 	if (!resolved) return "unknown";
-	if (Array.isArray(resolved.enum)) {
-		const vals = resolved.enum.slice(0, 6).map((v) => String(v));
-		const suffix = resolved.enum.length > 6 ? ", ..." : "";
-		return `enum (${vals.join(" | ")}${suffix})`;
-	}
-	if (Array.isArray(resolved.anyOf)) {
+	const isNull = nullableFlag || resolved.nullable === true;
+
+	let base = "unknown";
+
+	if (resolved.const !== undefined) {
+		base = JSON.stringify(resolved.const);
+	} else if (Array.isArray(resolved.enum)) {
+		const vals = resolved.enum.slice(0, 8).map((v) => String(v));
+		const suffix = resolved.enum.length > 8 ? ", ..." : "";
+		base = `enum (${vals.join(" | ")}${suffix})`;
+	} else if (Array.isArray(resolved.anyOf)) {
 		const parts = resolved.anyOf
 			.map((item) => describeType(item, components, depth + 1))
 			.filter((part, idx, arr) => arr.indexOf(part) === idx);
-		return parts.slice(0, 3).join(" | ");
-	}
-	if (Array.isArray(resolved.oneOf)) {
+		base = parts.slice(0, 4).join(" | ");
+	} else if (Array.isArray(resolved.oneOf)) {
 		const parts = resolved.oneOf
 			.map((item) => describeType(item, components, depth + 1))
 			.filter((part, idx, arr) => arr.indexOf(part) === idx);
-		return parts.slice(0, 3).join(" | ");
-	}
-	if (resolved.type === "array") {
+		base = parts.slice(0, 4).join(" | ");
+	} else if (resolved.type === "array") {
 		const itemType = describeType(resolved.items, components, depth + 1);
-		return `${itemType}[]`;
+		base = `${itemType}[]`;
+	} else if (Array.isArray(resolved.type)) {
+		base = resolved.type.join(" | ");
+	} else if (
+		(resolved.type === "object" || resolved.additionalProperties) &&
+		!resolved.properties &&
+		resolved.additionalProperties &&
+		resolved.additionalProperties !== true
+	) {
+		const keyType = resolved.propertyNames
+			? describeType(resolved.propertyNames, components, depth + 1)
+			: "string";
+		const valType = describeType(
+			resolved.additionalProperties,
+			components,
+			depth + 1,
+		);
+		base = `Record<${keyType}, ${valType}>`;
+	} else if (resolved.type) {
+		base = resolved.type;
+	} else if (resolved.properties) {
+		base = "object";
 	}
-	if (Array.isArray(resolved.type)) {
-		return resolved.type.join(" | ");
+
+	if (isNull && !base.includes("null")) {
+		return `${base} | null`;
 	}
-	if (resolved.type) {
-		return resolved.type;
-	}
-	return "object";
+	return base;
 };
 
-const sampleStringForField = (name: string, format?: string): string => {
+const extractPrefixFromPattern = (pattern?: string): string | null => {
+	if (!pattern) return null;
+	const match = /^\^([a-z][a-z0-9_]*)_/.exec(pattern);
+	return match?.[1] ?? null;
+};
+
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const OBJECT_ID_PREFIXES = {
+	account_balance: "bal",
+	agent_authorization_policy: "agp",
+	agent_identity: "agi",
+	agent_order: "ago",
+	agent_quote: "agq",
+	audit_log: "aud",
+	benefit: "ben",
+	benefit_fulfillment: "bfu",
+	benefit_grant: "bg",
+	checkout_session: "cs",
+	credit_note: "cn",
+	customer: "cus",
+	customer_balance_transaction: "cbt",
+	customer_portal_session: "cps",
+	discount: "disc",
+	entitlement_override: "eo",
+	event: "evt",
+	invoice: "in",
+	invoice_item: "ii",
+	ledger_entry: "le",
+	ledger_finding: "lf",
+	license_key: "lk",
+	log: "log",
+	meter: "mtr",
+	operator_approval: "oa",
+	payment_attempt: "pa",
+	payment_intent: "pi",
+	payment_link: "plink",
+	payment_method: "pm",
+	payment_receipt: "pr",
+	payout: "po",
+	price: "price",
+	price_tier: "pt",
+	product: "prod",
+	refund: "ref",
+	subscription: "sub",
+	subscription_item: "si",
+	subscription_schedule: "sub_sched",
+	subscription_seat: "seat",
+	test_clock: "clock",
+	transaction: "txn",
+	usage_alert: "ua",
+	usage_record: "ur",
+	webhook_delivery: "whd",
+	webhook_endpoint: "we",
+	x402_payment: "x402",
+} satisfies Record<string, string>;
+
+const prefixForObject = (objectName: string): string =>
+	Object.entries(OBJECT_ID_PREFIXES).find(([key]) => key === objectName)?.[1] ??
+	"obj";
+
+const NULLABLE_INACTIVE_FIELDS = new Set([
+	"deleted_at",
+	"disabled_reason",
+	"disabled_at",
+	"failing_since",
+	"throttled_until",
+	"previous_secret_expires_at",
+	"canceled_at",
+	"ended_at",
+	"revoked_at",
+	"voided_at",
+	"paused_at",
+	"failure_code",
+	"failure_message",
+]);
+
+const sampleStringForField = (
+	name: string,
+	format?: string,
+	pattern?: string,
+	objectHint?: string,
+): string => {
+	const prefix = extractPrefixFromPattern(pattern);
+	if (prefix !== null) {
+		return `${prefix}_01923f3a-7c2e-7000-8000-000000000001`;
+	}
 	const key = name.toLowerCase();
 	if (format === "email" || key.includes("email")) return "elena@acme.test";
-	if (format === "date-time" || key.endsWith("_at"))
-		return "2026-06-01T09:00:00Z";
+	if (format === "date-time" || key === "timestamp")
+		return "2026-11-26T09:00:00Z";
 	if (format === "uri" || key.includes("url"))
-		return "https://app.example.com/billing";
+		return "https://hooks.example.com/senly";
+	if (key === "api_version") return "2026-11-26";
 	if (key === "currency") return "USD";
 	if (key === "first_name") return "Elena";
 	if (key === "last_name") return "Brooks";
@@ -343,22 +603,56 @@ const sampleStringForField = (name: string, format?: string): string => {
 	if (key.includes("time_zone")) return "UTC";
 	if (key === "interval") return "month";
 	if (key === "description" || key === "reason") return "Monthly subscription";
-	if (key === "customer_id") return "cus_01923f3a7c2e7000";
-	if (key === "price_id") return "price_01923f3a7c2e7001";
-	if (key === "product_id") return "prod_01923f3a7c2e7002";
-	if (key === "subscription_id") return "sub_01923f3a7c2e7003";
-	if (key === "invoice_id") return "inv_01923f3a7c2e7004";
+	if (key === "secret") return "whsec_c2VubHlfd2ViaG9va19zZWNyZXRfZXhhbXBsZQ==";
+	if (key === "enabled_events") return "invoice.paid";
+	if (key === "account_reference") return "ACC-7KQ4M2XD";
+	if (key === "default_payment_method" || key === "payment_method_id")
+		return "pm_01923f3a-7c2e-7000-8000-000000000001";
+	if (key === "test_clock_id")
+		return "clock_01923f3a-7c2e-7000-8000-000000000004";
+	if (key === "customer_id") return "cus_01923f3a-7c2e-7000-8000-000000000001";
+	if (key === "price_id") return "price_01923f3a-7c2e-7000-8000-000000000002";
+	if (key === "product_id") return "prod_01923f3a-7c2e-7000-8000-000000000003";
+	if (key === "subscription_id")
+		return "sub_01923f3a-7c2e-7000-8000-000000000004";
+	if (key === "invoice_id") return "in_01923f3a-7c2e-7000-8000-000000000005";
+	if (key === "payment_intent_id")
+		return "pi_01923f3a-7c2e-7000-8000-000000000006";
+	if (key === "object_type") return objectHint ?? "customer";
+	if (key === "object_id") {
+		const targetPrefix = prefixForObject(objectHint ?? "customer");
+		return `${targetPrefix}_01923f3a-7c2e-7000-8000-000000000001`;
+	}
+	if (key === "request_id") return "req_01923f3a-7c2e-7000-8000-000000000007";
 	if (key === "external_id") return "usr_42";
-	if (key === "id" || key.endsWith("_id")) return "obj_01923f3a7c2e7000";
+	if (key === "id") {
+		const idPrefix = objectHint ? prefixForObject(objectHint) : "id";
+		return `${idPrefix}_01923f3a-7c2e-7000-8000-000000000001`;
+	}
+	if (key.endsWith("_id")) {
+		const stem = key.slice(0, -3);
+		return `${prefixForObject(stem)}_01923f3a-7c2e-7000-8000-000000000001`;
+	}
 	if (key === "status") return "active";
-	if (key === "object") return "object";
+	if (key === "object") return objectHint ?? "object";
 	return "example";
 };
 
 const sampleNumberForField = (name: string): number => {
 	const key = name.toLowerCase();
+	if (
+		key.endsWith("_at") ||
+		key === "frozen_time" ||
+		key.includes("period_start") ||
+		key.includes("period_end") ||
+		key.includes("until") ||
+		key.includes("since")
+	) {
+		return 1_795_600_000;
+	}
+	if (key === "sequence") return 1;
 	if (key.includes("amount") || key.includes("price") || key.includes("cap"))
-		return 4900;
+		return 1200;
 	if (
 		key.includes("quantity") ||
 		key.includes("seats") ||
@@ -376,10 +670,20 @@ const synthesizeExample = (
 	fieldName = "",
 	depth = 0,
 	onlyRequired = false,
+	maxFields = 24,
+	objectHint?: string,
 ): JsonValue | undefined => {
 	const resolved = resolveSchema(schema, components, depth);
-	if (!resolved || depth > 3) return undefined;
+	if (!resolved || depth > 4) return undefined;
 
+	if (
+		NULLABLE_INACTIVE_FIELDS.has(fieldName) &&
+		isSchemaNullable(schema, components)
+	) {
+		return null;
+	}
+
+	if (resolved.const !== undefined) return resolved.const;
 	if (resolved.example !== undefined) return resolved.example;
 	if (resolved.default !== undefined) return resolved.default;
 	if (Array.isArray(resolved.enum) && resolved.enum.length > 0) {
@@ -396,6 +700,8 @@ const synthesizeExample = (
 			fieldName,
 			depth + 1,
 			onlyRequired,
+			maxFields,
+			objectHint,
 		);
 	}
 
@@ -406,6 +712,8 @@ const synthesizeExample = (
 			fieldName,
 			depth + 1,
 			onlyRequired,
+			maxFields,
+			objectHint,
 		);
 	}
 
@@ -414,13 +722,20 @@ const synthesizeExample = (
 		: resolved.type;
 
 	if (type === "string") {
-		return sampleStringForField(fieldName, resolved.format);
+		return sampleStringForField(
+			fieldName,
+			resolved.format,
+			resolved.pattern,
+			objectHint,
+		);
 	}
 	if (type === "integer" || type === "number") {
 		return sampleNumberForField(fieldName);
 	}
 	if (type === "boolean") {
-		return true;
+		return fieldName === "deleted" || fieldName.startsWith("has_more")
+			? false
+			: true;
 	}
 	if (type === "array") {
 		const item = synthesizeExample(
@@ -429,21 +744,47 @@ const synthesizeExample = (
 			fieldName,
 			depth + 1,
 			onlyRequired,
+			Math.min(maxFields, 10),
+			objectHint,
 		);
 		return item === undefined ? [] : [item];
 	}
 	if (type === "object" || resolved.properties) {
-		if (!resolved.properties) return {};
+		if (!resolved.properties) {
+			if (fieldName === "balances") return { USD: 1200, KES: 150000 };
+			return {};
+		}
+		const objProp = resolveSchema(resolved.properties.object, components);
+		const detectedObject = isStringValue(objProp?.const)
+			? objProp.const
+			: Array.isArray(objProp?.enum) && isStringValue(objProp.enum[0])
+				? objProp.enum[0]
+				: undefined;
+		const localHint =
+			detectedObject && detectedObject !== "event"
+				? detectedObject
+				: objectHint;
 		const required = new Set(resolved.required ?? []);
 		const entries = Object.entries(resolved.properties);
 		const picked = onlyRequired
 			? entries.filter(([k]) => required.has(k))
 			: entries;
+		const limit = onlyRequired ? Math.min(maxFields, 8) : maxFields;
 		const finalEntries =
-			picked.length > 0 ? picked.slice(0, 6) : entries.slice(0, 4);
+			picked.length > 0 ? picked.slice(0, limit) : entries.slice(0, 6);
 		const obj: Record<string, JsonValue> = {};
 		for (const [k, prop] of finalEntries) {
-			const val = synthesizeExample(prop, components, k, depth + 1, false);
+			const childHint =
+				k === "id" && detectedObject === "event" ? "event" : localHint;
+			const val = synthesizeExample(
+				prop,
+				components,
+				k,
+				depth + 1,
+				false,
+				Math.min(maxFields, 12),
+				childHint,
+			);
 			if (val !== undefined) obj[k] = val;
 		}
 		return obj;
@@ -452,34 +793,182 @@ const synthesizeExample = (
 	return undefined;
 };
 
-const extractBodyProperties = (
-	schema: OpenApiSchema | null,
-	components: OpenApiComponentSchemas,
-): Array<{
-	name: string;
-	type: string;
-	required: boolean;
-	description: string;
-}> => {
-	const resolved = resolveSchema(schema, components);
-	if (!resolved) return [];
+const formatPropertyDescription = (
+	prop: OpenApiSchema,
+	resolved: OpenApiSchema | null,
+): string => {
+	const baseDesc = prop.description ?? resolved?.description ?? "";
+	const notes: string[] = [];
+	if (baseDesc) notes.push(baseDesc);
 
-	const requiredSet = new Set(resolved.required ?? []);
-
-	if (resolved.properties) {
-		return Object.entries(resolved.properties).map(([name, prop]) => {
-			const propResolved = resolveSchema(prop, components);
-			const desc = propResolved?.description ?? "";
-			return {
-				name,
-				type: describeType(prop, components),
-				required: requiredSet.has(name),
-				description: desc,
-			};
-		});
+	const defaultVal = prop.default ?? resolved?.default;
+	if (defaultVal !== undefined) {
+		notes.push(`Default: \`${JSON.stringify(defaultVal)}\`.`);
 	}
 
-	return [];
+	if (resolved && Array.isArray(resolved.enum) && resolved.enum.length > 8) {
+		const allValues = resolved.enum.map((v) => `\`${String(v)}\``).join(", ");
+		notes.push(`Values: ${allValues}.`);
+	}
+
+	if (
+		resolved?.maxLength !== undefined &&
+		!baseDesc.includes(String(resolved.maxLength))
+	) {
+		notes.push(`Max length: \`${resolved.maxLength}\`.`);
+	}
+
+	return notes.join(" ");
+};
+
+const extractSchemaProperties = (
+	schema: OpenApiSchema | null | undefined,
+	components: OpenApiComponentSchemas,
+	options: {
+		prefix?: string;
+		maxDepth?: number;
+		depth?: number;
+		visitedRefs?: Set<string>;
+		stopAtLinkedSchemas?: Map<string, ResourceObjectLink>;
+	} = {},
+): PropertyRow[] => {
+	const prefix = options.prefix ?? "";
+	const maxDepth = options.maxDepth ?? 2;
+	const depth = options.depth ?? 0;
+	const visitedRefs = options.visitedRefs ?? new Set<string>();
+	const stopAtLinkedSchemas = options.stopAtLinkedSchemas;
+
+	const resolved = unwrapNonNullBranch(schema, components);
+	if (!resolved?.properties) return [];
+
+	const requiredSet = new Set(resolved.required ?? []);
+	const rows: PropertyRow[] = [];
+
+	for (const [name, prop] of Object.entries(resolved.properties)) {
+		const fullName = prefix ? `${prefix}.${name}` : name;
+		const propRef = schemaRefName(prop);
+		const propResolved = unwrapNonNullBranch(prop, components);
+		const nullable = isSchemaNullable(prop, components);
+		const linked =
+			propRef !== null && stopAtLinkedSchemas
+				? stopAtLinkedSchemas.get(propRef)
+				: undefined;
+
+		let typeText = describeType(prop, components);
+		let desc = formatPropertyDescription(prop, propResolved);
+
+		if (linked) {
+			typeText = linked.label;
+			const linkNote = `See [${linked.label}](${REFERENCE_URL}/${linked.slug}#${linked.anchor}).`;
+			desc = desc ? `${desc} ${linkNote}` : linkNote;
+		}
+
+		rows.push({
+			name: fullName,
+			type: typeText,
+			required: requiredSet.has(name),
+			nullable,
+			description: desc,
+		});
+
+		if (linked || depth >= maxDepth) continue;
+		if (propRef !== null && visitedRefs.has(propRef)) continue;
+
+		const nextVisited = new Set(visitedRefs);
+		if (propRef !== null) nextVisited.add(propRef);
+
+		if (propResolved?.properties) {
+			rows.push(
+				...extractSchemaProperties(propResolved, components, {
+					prefix: fullName,
+					maxDepth,
+					depth: depth + 1,
+					visitedRefs: nextVisited,
+					stopAtLinkedSchemas,
+				}),
+			);
+		} else if (propResolved?.type === "array" && propResolved.items) {
+			const itemRef = schemaRefName(propResolved.items);
+			const itemResolved = unwrapNonNullBranch(propResolved.items, components);
+			const itemLinked =
+				itemRef !== null && stopAtLinkedSchemas
+					? stopAtLinkedSchemas.get(itemRef)
+					: undefined;
+			if (itemLinked) {
+				const last = rows[rows.length - 1];
+				if (last) {
+					const linkNote = `Items: [${itemLinked.label}](${REFERENCE_URL}/${itemLinked.slug}#${itemLinked.anchor}).`;
+					last.description = last.description
+						? `${last.description} ${linkNote}`
+						: linkNote;
+				}
+			} else if (
+				itemResolved?.properties &&
+				(itemRef === null || !nextVisited.has(itemRef))
+			) {
+				const arrVisited = new Set(nextVisited);
+				if (itemRef !== null) arrVisited.add(itemRef);
+				rows.push(
+					...extractSchemaProperties(itemResolved, components, {
+						prefix: `${fullName}[]`,
+						maxDepth,
+						depth: depth + 1,
+						visitedRefs: arrVisited,
+						stopAtLinkedSchemas,
+					}),
+				);
+			}
+		}
+	}
+
+	return rows;
+};
+
+const renderPropertyTable = (
+	rows: PropertyRow[],
+	mode: "request" | "response",
+): string[] => {
+	if (rows.length === 0) return [];
+	if (mode === "request") {
+		const lines = [
+			"| Field | Type | Required | Description |",
+			"| --- | --- | --- | --- |",
+		];
+		for (const row of rows) {
+			lines.push(
+				`| \`${row.name}\` | \`${escapeMdxCodeCell(row.type)}\` | ${row.required ? "**Required**" : "Optional"} | ${escapeMdxText(row.description)} |`,
+			);
+		}
+		return lines;
+	}
+
+	const lines = [
+		"| Field | Type | Nullable | Description |",
+		"| --- | --- | --- | --- |",
+	];
+	for (const row of rows) {
+		lines.push(
+			`| \`${row.name}\` | \`${escapeMdxCodeCell(row.type)}\` | ${row.nullable ? "Yes" : "No"} | ${escapeMdxText(row.description)} |`,
+		);
+	}
+	return lines;
+};
+
+const renderWebhookDataTable = (rows: PropertyRow[]): string[] => {
+	if (rows.length === 0) return [];
+	const lines = [
+		"| Field | Type | Required | Description |",
+		"| --- | --- | --- | --- |",
+	];
+	for (const row of rows) {
+		const desc = row.description.includes("](/docs/api/")
+			? row.description
+			: escapeMdxText(row.description);
+		lines.push(
+			`| \`${row.name}\` | \`${escapeMdxCodeCell(row.type)}\` | ${row.required ? "**Required**" : "Optional"} | ${desc} |`,
+		);
+	}
+	return lines;
 };
 
 const extractSuccessResponseSchema = (
@@ -491,6 +980,72 @@ const extractSuccessResponseSchema = (
 			return { status, schema };
 		}
 	}
+	return null;
+};
+
+const schemaIdentity = (
+	schema: OpenApiSchema | null | undefined,
+	components: OpenApiComponentSchemas,
+): string | null => {
+	const ref = schemaRefName(schema);
+	if (ref !== null) return ref;
+	const resolved = resolveSchema(schema, components);
+	if (!resolved?.properties) return null;
+	return Object.keys(resolved.properties).sort().join(",");
+};
+
+const findPrimaryResourceSchema = (
+	endpoints: EndpointEntry[],
+	components: OpenApiComponentSchemas,
+): { schema: OpenApiSchema; refName: string | null } | null => {
+	const retrieve = endpoints.find(
+		(e) =>
+			e.method === "get" &&
+			e.path.endsWith("/{id}") &&
+			extractSuccessResponseSchema(e.responses) !== null,
+	);
+	if (retrieve) {
+		const res = extractSuccessResponseSchema(retrieve.responses);
+		if (res) {
+			const resolved = resolveSchema(res.schema, components);
+			if (resolved?.properties) {
+				return { schema: res.schema, refName: schemaRefName(res.schema) };
+			}
+		}
+	}
+
+	const create = endpoints.find(
+		(e) =>
+			e.method === "post" &&
+			!e.path.includes("/{") &&
+			extractSuccessResponseSchema(e.responses) !== null,
+	);
+	if (create) {
+		const res = extractSuccessResponseSchema(create.responses);
+		if (res) {
+			const resolved = resolveSchema(res.schema, components);
+			if (resolved?.properties) {
+				return { schema: res.schema, refName: schemaRefName(res.schema) };
+			}
+		}
+	}
+
+	const list = endpoints.find(
+		(e) =>
+			e.method === "get" &&
+			!e.path.includes("/{") &&
+			extractSuccessResponseSchema(e.responses) !== null,
+	);
+	if (list) {
+		const res = extractSuccessResponseSchema(list.responses);
+		const resolved = res ? resolveSchema(res.schema, components) : null;
+		const dataItems = resolved?.properties?.data?.items;
+		const itemResolved = resolveSchema(dataItems, components);
+		if (dataItems && itemResolved?.properties) {
+			return { schema: dataItems, refName: schemaRefName(dataItems) };
+		}
+	}
+
 	return null;
 };
 
@@ -509,7 +1064,6 @@ const renderRequestExamples = (
 	const hasBody = sampleBody !== undefined;
 	const bodyJson = hasBody ? JSON.stringify(sampleBody, null, 2) : "";
 
-	// cURL
 	const curlLines: string[] = [];
 	if (hasBody || isWrite) {
 		curlLines.push(`curl -X ${upper} ${url} \\`);
@@ -526,7 +1080,6 @@ const renderRequestExamples = (
 		curlLines.push(`curl -X ${upper} ${url}`);
 	}
 
-	// TypeScript fetch
 	const tsLines: string[] = [];
 	if (!hasBody && upper === "GET") {
 		tsLines.push(`const response = await fetch("${url}");`);
@@ -583,6 +1136,11 @@ const renderRequestExamples = (
 const renderEndpointSection = (
 	entry: EndpointEntry,
 	components: OpenApiComponentSchemas,
+	primaryObjectInfo: {
+		identity: string | null;
+		heading: string;
+		anchor: string;
+	} | null,
 ): string => {
 	const upper = entry.method.toUpperCase();
 	const heading = entry.summary || `${upper} ${entry.path}`;
@@ -615,25 +1173,23 @@ const renderEndpointSection = (
 			const required = param.required === true ? "**Required**" : "Optional";
 			const desc = param.description ? escapeMdxText(param.description) : "";
 			parts.push(
-				`| \`${name}\` | \`${location}\` | \`${escapeMdxText(type)}\` | ${required} | ${desc} |`,
+				`| \`${name}\` | \`${location}\` | \`${escapeMdxCodeCell(type)}\` | ${required} | ${desc} |`,
 			);
 		}
 	}
 
-	const bodyFields = extractBodyProperties(entry.requestBodySchema, components);
+	const bodyFields = extractSchemaProperties(
+		entry.requestBodySchema,
+		components,
+		{ maxDepth: 2 },
+	);
 	if (bodyFields.length > 0) {
 		parts.push(
 			"",
 			"### Request body",
 			"",
-			"| Field | Type | Required | Description |",
-			"| --- | --- | --- | --- |",
+			...renderPropertyTable(bodyFields, "request"),
 		);
-		for (const field of bodyFields) {
-			parts.push(
-				`| \`${field.name}\` | \`${escapeMdxText(field.type)}\` | ${field.required ? "**Required**" : "Optional"} | ${escapeMdxText(field.description)} |`,
-			);
-		}
 	}
 
 	parts.push(
@@ -645,7 +1201,40 @@ const renderEndpointSection = (
 
 	const successRes = extractSuccessResponseSchema(entry.responses);
 	if (successRes) {
-		const sampleRes = synthesizeExample(successRes.schema, components);
+		const resIdentity = schemaIdentity(successRes.schema, components);
+		if (
+			primaryObjectInfo?.identity !== null &&
+			primaryObjectInfo !== null &&
+			resIdentity === primaryObjectInfo.identity
+		) {
+			parts.push(
+				"",
+				`### Response (\`${successRes.status}\`)`,
+				"",
+				`Returns [${primaryObjectInfo.heading}](#${primaryObjectInfo.anchor}).`,
+			);
+		} else {
+			const resFields = extractSchemaProperties(successRes.schema, components, {
+				maxDepth: 2,
+			});
+			if (resFields.length > 0) {
+				parts.push(
+					"",
+					`### Response fields (\`${successRes.status}\`)`,
+					"",
+					...renderPropertyTable(resFields, "response"),
+				);
+			}
+		}
+
+		const sampleRes = synthesizeExample(
+			successRes.schema,
+			components,
+			"",
+			0,
+			false,
+			24,
+		);
 		if (sampleRes !== undefined) {
 			parts.push(
 				"",
@@ -682,10 +1271,16 @@ const renderTagPage = (
 	title: string,
 	endpoints: EndpointEntry[],
 	components: OpenApiComponentSchemas,
+	primaryObject: {
+		schema: OpenApiSchema;
+		refName: string | null;
+		heading: string;
+		anchor: string;
+	} | null,
 ): string => {
 	const overview =
 		describeTag(title) ??
-		`HTTP endpoints for ${title}, mounted under your configured base path (default \`/api/billing\`).`;
+		`HTTP endpoints for ${title}, mounted under the configured base path (default \`/api/billing\`).`;
 
 	const frontmatter = [
 		"---",
@@ -697,12 +1292,53 @@ const renderTagPage = (
 	const summaryRows = endpoints.map((entry) => {
 		const upper = entry.method.toUpperCase();
 		const heading = escapeMdxText(entry.summary || `${upper} ${entry.path}`);
-		const anchor = slugify(heading);
+		const anchor = headingAnchor(entry.summary || `${upper} ${entry.path}`);
 		return `| <ApiMethodBadge method="${upper}" /> | \`${entry.path}\` | [${heading}](#${anchor}) |`;
 	});
 
+	const objectSection: string[] = [];
+	const primaryObjectInfo = primaryObject
+		? {
+				identity: schemaIdentity(primaryObject.schema, components),
+				heading: primaryObject.heading,
+				anchor: primaryObject.anchor,
+			}
+		: null;
+
+	if (primaryObject) {
+		const objFields = extractSchemaProperties(
+			primaryObject.schema,
+			components,
+			{ maxDepth: 2 },
+		);
+		if (objFields.length > 0) {
+			objectSection.push(
+				`## ${primaryObject.heading}`,
+				"",
+				...renderPropertyTable(objFields, "response"),
+				"",
+			);
+			const exampleObj = synthesizeExample(
+				primaryObject.schema,
+				components,
+				"",
+				0,
+				false,
+				28,
+			);
+			if (exampleObj !== undefined) {
+				objectSection.push(
+					"```json",
+					JSON.stringify(exampleObj, null, 2),
+					"```",
+					"",
+				);
+			}
+		}
+	}
+
 	const sections = endpoints.map((entry) =>
-		renderEndpointSection(entry, components),
+		renderEndpointSection(entry, components, primaryObjectInfo),
 	);
 
 	return [
@@ -710,52 +1346,285 @@ const renderTagPage = (
 		"",
 		overview,
 		"",
-		"All endpoints mount under your configured base path (default `/api/billing`).",
+		"All endpoints mount under the configured base path (default `/api/billing`).",
 		"",
 		"| Method | Path | Endpoint |",
 		"| --- | --- | --- |",
 		...summaryRows,
 		"",
+		...objectSection,
 		...sections.flatMap((section) => [section, ""]),
 	].join("\n");
 };
 
-const renderWebhooksCatalogPage = (doc: OpenApiDocument): string => {
-	const groups = new Map<string, Array<{ event: string; summary: string }>>();
+const humanizeEventDescription = (
+	eventName: string,
+	summary: string,
+): string => {
+	if (summary && summary.trim() !== eventName) {
+		return summary;
+	}
+	const [rawResource = "resource", rawAction = "updated"] =
+		eventName.split(".");
+	const resource = rawResource.replaceAll("_", " ");
+	const action = rawAction.replaceAll("_", " ");
+	const article = /^[aeiou]/i.test(resource) ? "an" : "a";
+	return `Emitted when ${article} ${resource} event occurs (${action}).`;
+};
 
-	for (const [eventName, webhook] of Object.entries(doc.webhooks).sort(
+const ENVELOPE_DESCRIPTIONS = {
+	id: "Prefixed event ID (`evt_...`), constant across every retry and replay of the event.",
+	object: 'Object discriminator (`"event"`).',
+	type: "Exact event type name such as `customer.created` or `invoice.paid`.",
+	api_version:
+		"API version that shaped the event payload (for example `2026-11-26`). Matches the `senly-version` header.",
+	created_at: "Unix timestamp in seconds when Senly recorded the event.",
+	timestamp: "ISO-8601 UTC timestamp string when Senly recorded the event.",
+	sequence:
+		"Monotonic per-object event counter for detecting out-of-order deliveries; `null` when no object applies.",
+	object_type:
+		"Primary resource type such as `customer`, `subscription`, or `invoice` (`null` when no single resource applies).",
+	object_id:
+		"Prefixed primary resource ID such as `cus_...`, `sub_...`, or `in_...` (`null` when no single resource applies).",
+	request_id:
+		"Request ID that initiated the change, or `null` for background worker events.",
+	data: 'Event payload object. Delivered on `event_shape: "snapshot"` endpoints and omitted on `event_shape: "thin"` endpoints when `object_type` and `object_id` are present.',
+} satisfies Record<string, string>;
+
+const describeEnvelopeField = (fieldName: string): string | undefined =>
+	Object.entries(ENVELOPE_DESCRIPTIONS).find(([key]) => key === fieldName)?.[1];
+
+interface WebhookEntry {
+	event: string;
+	summary: string;
+	parameters: OpenApiParameter[];
+	envelopeSchema: OpenApiSchema | null;
+	dataSchema: OpenApiSchema | null;
+}
+
+const renderWebhooksCatalogPage = (
+	doc: OpenApiDocument,
+	components: OpenApiComponentSchemas,
+	linkedSchemas: Map<string, ResourceObjectLink>,
+): string => {
+	// SAFETY: OpenAPI 3.1 webhooks map event names to PathItem-like objects with a post operation.
+	const rawWebhooks = doc.webhooks as Record<
+		string,
+		{ post?: OpenApiOperation } | undefined
+	>;
+
+	const entries: WebhookEntry[] = [];
+	for (const [eventName, webhook] of Object.entries(rawWebhooks).sort(
 		([a], [b]) => a.localeCompare(b),
 	)) {
-		const prefix = eventName.split(".")[0] ?? "other";
-		const list = groups.get(prefix) ?? [];
-		list.push({
+		const post = webhook?.post;
+		if (!post) continue;
+		const envelopeSchema =
+			post.requestBody?.content?.["application/json"]?.schema ?? null;
+		const resolvedEnvelope = resolveSchema(envelopeSchema, components);
+		const dataSchema = resolvedEnvelope?.properties?.data ?? null;
+		entries.push({
 			event: eventName,
-			summary: webhook.post.summary || "",
+			summary: post.summary ?? "",
+			parameters: post.parameters ?? [],
+			envelopeSchema,
+			dataSchema,
 		});
+	}
+
+	const firstEntry = entries[0];
+	const headerRows: string[] = [];
+	if (firstEntry) {
+		for (const param of firstEntry.parameters) {
+			const name = param.name ?? "";
+			const type = describeType(param.schema, components);
+			const required = param.required === true ? "**Required**" : "Optional";
+			const desc = param.description ? escapeMdxText(param.description) : "";
+			headerRows.push(
+				`| \`${name}\` | \`${escapeMdxCodeCell(type)}\` | ${required} | ${desc} |`,
+			);
+		}
+	}
+
+	const envelopeRows: string[] = [];
+	const resolvedFirstEnvelope = resolveSchema(
+		firstEntry?.envelopeSchema,
+		components,
+	);
+	if (resolvedFirstEnvelope?.properties) {
+		const requiredSet = new Set(resolvedFirstEnvelope.required ?? []);
+		for (const [fieldName, prop] of Object.entries(
+			resolvedFirstEnvelope.properties,
+		)) {
+			const type =
+				fieldName === "type" ? "string" : describeType(prop, components);
+			const required =
+				fieldName === "data"
+					? "Snapshot only"
+					: requiredSet.has(fieldName)
+						? "**Required**"
+						: "Optional";
+			const desc =
+				describeEnvelopeField(fieldName) ??
+				escapeMdxText(prop.description ?? "");
+			envelopeRows.push(
+				`| \`${fieldName}\` | \`${escapeMdxCodeCell(type)}\` | ${required} | ${desc} |`,
+			);
+		}
+	}
+
+	const sampleCustomerEntry =
+		entries.find((e) => e.event === "customer.created") ?? firstEntry;
+	const snapshotSample = sampleCustomerEntry?.envelopeSchema
+		? synthesizeExample(
+				sampleCustomerEntry.envelopeSchema,
+				components,
+				"",
+				0,
+				false,
+				20,
+			)
+		: undefined;
+	const thinSample: Record<string, JsonValue> = {};
+	if (
+		snapshotSample &&
+		snapshotSample instanceof Object &&
+		!Array.isArray(snapshotSample)
+	) {
+		for (const [k, v] of Object.entries(snapshotSample)) {
+			if (k !== "data") thinSample[k] = v;
+		}
+	}
+
+	const groups = new Map<string, WebhookEntry[]>();
+	for (const entry of entries) {
+		const prefix = entry.event.split(".")[0] ?? "other";
+		const list = groups.get(prefix) ?? [];
+		list.push(entry);
 		groups.set(prefix, list);
 	}
 
 	const sections: string[] = [];
-	for (const [prefix, events] of groups) {
+	for (const [prefix, groupEntries] of groups) {
+		sections.push(`## \`${prefix}.*\``, "");
+
 		sections.push(
-			`## \`${prefix}.*\``,
-			"",
-			"| Event | Description |",
-			"| --- | --- |",
-			...events.map(
-				({ event, summary }) => `| \`${event}\` | ${escapeMdxText(summary)} |`,
-			),
-			"",
+			"| Event | `data` keys | Description |",
+			"| --- | --- | --- |",
 		);
+		for (const entry of groupEntries) {
+			const resolvedData = resolveSchema(entry.dataSchema, components);
+			const dataKeys = resolvedData?.properties
+				? Object.keys(resolvedData.properties)
+						.map((k) => `\`${k}\``)
+						.join(", ")
+				: "—";
+			const desc = escapeMdxText(
+				humanizeEventDescription(entry.event, entry.summary),
+			);
+			sections.push(
+				`| [\`${entry.event}\`](#${headingAnchor(entry.event)}) | ${dataKeys} | ${desc} |`,
+			);
+		}
+		sections.push("");
+
+		const sampleEvent = groupEntries[0];
+		if (sampleEvent?.envelopeSchema) {
+			const sampleJson = synthesizeExample(
+				sampleEvent.envelopeSchema,
+				components,
+				"",
+				0,
+				false,
+				18,
+				prefix,
+			);
+			if (sampleJson !== undefined) {
+				sections.push(
+					`<details>`,
+					`<summary>Example snapshot payload (\`${sampleEvent.event}\`)</summary>`,
+					"",
+					"```json",
+					JSON.stringify(sampleJson, null, 2),
+					"```",
+					"",
+					`</details>`,
+					"",
+				);
+			}
+		}
+
+		for (const entry of groupEntries) {
+			sections.push(`### \`${entry.event}\``, "");
+			sections.push(
+				escapeMdxText(humanizeEventDescription(entry.event, entry.summary)),
+				"",
+			);
+
+			const dataRows = extractSchemaProperties(entry.dataSchema, components, {
+				prefix: "data",
+				maxDepth: 2,
+				stopAtLinkedSchemas: linkedSchemas,
+			});
+			if (dataRows.length > 0) {
+				sections.push(...renderWebhookDataTable(dataRows), "");
+			}
+		}
 	}
+
+	const payloadTabs =
+		snapshotSample !== undefined
+			? [
+					'<CodeBlockTabs groupId="webhook-shape" persist defaultValue="snapshot">',
+					"<CodeBlockTabsList>",
+					'\t<CodeBlockTabsTrigger value="snapshot">Snapshot payload</CodeBlockTabsTrigger>',
+					'\t<CodeBlockTabsTrigger value="thin">Thin payload</CodeBlockTabsTrigger>',
+					"</CodeBlockTabsList>",
+					'<CodeBlockTab value="snapshot">',
+					"",
+					"```json",
+					JSON.stringify(snapshotSample, null, 2),
+					"```",
+					"",
+					"</CodeBlockTab>",
+					'<CodeBlockTab value="thin">',
+					"",
+					"```json",
+					JSON.stringify(thinSample, null, 2),
+					"```",
+					"",
+					"</CodeBlockTab>",
+					"</CodeBlockTabs>",
+				]
+			: [];
 
 	return [
 		"---",
 		`title: "Webhook Events"`,
-		`description: ${JSON.stringify(`Catalog of all ${Object.keys(doc.webhooks).length} webhook events emitted by Senly.`)}`,
+		`description: ${JSON.stringify(`Catalog of all ${entries.length} webhook events, delivery headers, snapshot vs thin envelopes, and payload schemas emitted by Senly.`)}`,
 		"---",
 		"",
-		`Senly emits **${Object.keys(doc.webhooks).length} core webhook events** across billing resources. Verify every delivery signature as described in [Webhooks](/docs/webhooks).`,
+		`Senly emits **${entries.length} core webhook events** across **${groups.size} resource groups**. Configure endpoints, \`api_version\`, and \`event_shape\` (\`snapshot\` or \`thin\`) through the [Webhook Endpoints API](${REFERENCE_URL}/webhook-endpoints), and verify every delivery signature as described in [Webhooks](/docs/webhooks).`,
+		"",
+		"## Delivery headers",
+		"",
+		"Every outbound webhook HTTP `POST` carries these Standard Webhooks and Senly metadata headers:",
+		"",
+		"| Header | Type | Required | Description |",
+		"| --- | --- | --- | --- |",
+		...headerRows,
+		"",
+		"## Event envelope (`snapshot` vs `thin`)",
+		"",
+		'- **`event_shape: "snapshot"` (default):** Delivers the full `data` object with the event snapshot. Nested arrays (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` boolean flag.',
+		'- **`event_shape: "thin"`:** Omits `data` whenever `object_type` and `object_id` are present so receivers fetch the current resource state from the HTTP API.',
+		`- **\`api_version\`:** Endpoints store a shipped API version (such as \`${doc.info.version}\`). Deliveries carry the event's own \`api_version\` in the JSON body and in the \`senly-version\` header.`,
+		"",
+		"| Field | Type | Required | Description |",
+		"| --- | --- | --- | --- |",
+		...envelopeRows,
+		"",
+		...payloadTabs,
 		"",
 		...sections,
 	].join("\n");
@@ -783,7 +1652,7 @@ const renderIndexPage = (
 		}
 		if (cat.title === "Agents & Operations") {
 			rows.push(
-				`| [Webhook Events](${REFERENCE_URL}/webhook-events) | ${Object.keys(doc.webhooks).length} events | Catalog of all outbound webhook event types. |`,
+				`| [Webhook Events](${REFERENCE_URL}/webhook-events) | ${Object.keys(doc.webhooks).length} events | Complete catalog of outbound webhook event types, delivery headers, snapshot vs thin envelopes, and payload schemas. |`,
 			);
 		}
 		if (rows.length > 0) {
@@ -823,7 +1692,7 @@ const renderIndexPage = (
 		"",
 		"## Base URL and conventions",
 		"",
-		"- **Base path:** Mounted at `/api/billing` by default (`http://localhost:3000/api/billing` locally, `https://<your-domain>/api/billing` in production).",
+		"- **Base path:** Mounted at `/api/billing` by default (`http://localhost:3000/api/billing` locally, `https://<domain>/api/billing` in production).",
 		"- **Content type:** Send and receive JSON with `content-type: application/json`.",
 		'- **Idempotency:** Pass `Idempotency-Key: <unique-key>` on write requests (`POST`, `PUT`, `PATCH`) so retries return the original result. Reusing a key with a different body returns <ApiStatusBadge status="422" /> **`IDEMPOTENCY_KEY_REUSE`**.',
 		'- **Pagination:** List endpoints accept cursor parameters `limit`, `starting_after`, and `ending_before` and return `{ object: "list", data, has_more, url }`.',
@@ -938,6 +1807,42 @@ export const buildApiReference = async (): Promise<ApiReferenceFile[]> => {
 		})
 		.sort((a, b) => a.title.localeCompare(b.title));
 
+	const primaryObjects = new Map<
+		string,
+		{
+			schema: OpenApiSchema;
+			refName: string | null;
+			heading: string;
+			anchor: string;
+		} | null
+	>();
+	const linkedSchemas = new Map<string, ResourceObjectLink>();
+
+	for (const group of sortedTags) {
+		const found = findPrimaryResourceSchema(group.endpoints, componentSchemas);
+		if (found) {
+			const singular = singularTitleOf(group.title);
+			const heading = `The ${singular} object`;
+			const anchor = slugify(heading);
+			primaryObjects.set(group.slug, {
+				schema: found.schema,
+				refName: found.refName,
+				heading,
+				anchor,
+			});
+			if (found.refName !== null && !linkedSchemas.has(found.refName)) {
+				linkedSchemas.set(found.refName, {
+					schemaName: found.refName,
+					slug: group.slug,
+					anchor,
+					label: singular,
+				});
+			}
+		} else {
+			primaryObjects.set(group.slug, null);
+		}
+	}
+
 	const totalEndpoints = sortedTags.reduce(
 		(sum, group) => sum + group.endpoints.length,
 		0,
@@ -985,14 +1890,19 @@ export const buildApiReference = async (): Promise<ApiReferenceFile[]> => {
 		},
 		{
 			path: `${REFERENCE_DIR}/webhook-events.mdx`,
-			content: renderWebhooksCatalogPage(doc),
+			content: renderWebhooksCatalogPage(doc, componentSchemas, linkedSchemas),
 		},
 	];
 
 	for (const group of sortedTags) {
 		files.push({
 			path: `${REFERENCE_DIR}/${group.slug}.mdx`,
-			content: renderTagPage(group.title, group.endpoints, componentSchemas),
+			content: renderTagPage(
+				group.title,
+				group.endpoints,
+				componentSchemas,
+				primaryObjects.get(group.slug) ?? null,
+			),
 		});
 	}
 
