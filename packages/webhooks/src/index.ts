@@ -196,7 +196,7 @@ export const webhookDeliveryHeaders = async (
 
 const normalizeHeaders = (
 	headers: Headers | Record<string, string | undefined>,
-): Record<string, string | undefined> => {
+) => {
 	if (headers instanceof Headers) {
 		const normalized: Record<string, string> = {};
 		headers.forEach((value, key) => {
@@ -247,6 +247,7 @@ export const verifyWebhookFromRequest = async <T = unknown>(
 		);
 
 		const headers = extractVerifiedHeaders(normalizedHeaders);
+		// SAFETY: Signature verification succeeded on `body`; callers supply the expected payload type T (defaulting to unknown).
 		const event = JSON.parse(body) as T;
 
 		return {

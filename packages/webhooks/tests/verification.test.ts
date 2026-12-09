@@ -15,14 +15,27 @@ const body = JSON.stringify({
 	data: { id: "pi_123" },
 });
 
-const signedHeaders = async (
+async function signedHeaders(
+	overrides?: Record<string, string>,
+): Promise<Record<string, string>>;
+async function signedHeaders(
+	overrides: Record<string, string | undefined>,
+): Promise<Record<string, string | undefined>>;
+async function signedHeaders(
 	overrides: Record<string, string | undefined> = {},
-): Promise<Record<string, string | undefined>> => ({
-	[STANDARD_HEADERS.ID]: "whd_123",
-	[STANDARD_HEADERS.TIMESTAMP]: String(timestamp),
-	[STANDARD_HEADERS.SIGNATURE]: await sign("whd_123", timestamp, body, secret),
-	...overrides,
-});
+): Promise<Record<string, string | undefined>> {
+	return {
+		[STANDARD_HEADERS.ID]: "whd_123",
+		[STANDARD_HEADERS.TIMESTAMP]: String(timestamp),
+		[STANDARD_HEADERS.SIGNATURE]: await sign(
+			"whd_123",
+			timestamp,
+			body,
+			secret,
+		),
+		...overrides,
+	};
+}
 
 const expectVerificationError = async (
 	callback: () => Promise<void>,
@@ -143,7 +156,7 @@ describe("verifyWebhookFromRequest", () => {
 		const headers = await signedHeaders();
 		const request = new Request("https://receiver.example/webhooks", {
 			method: "POST",
-			headers: headers as Record<string, string>,
+			headers,
 			body,
 		});
 
@@ -170,7 +183,7 @@ describe("verifyWebhookFromRequest", () => {
 		const result = await verifyWebhookFromRequest(
 			new Request("https://receiver.example/webhooks", {
 				method: "POST",
-				headers: headers as Record<string, string>,
+				headers,
 				body,
 			}),
 			{ secret },
@@ -195,7 +208,7 @@ describe("verifyWebhookFromRequest", () => {
 		const result = await verifyWebhookFromRequest(
 			new Request("https://receiver.example/webhooks", {
 				method: "POST",
-				headers: headers as Record<string, string>,
+				headers,
 				body: invalidBody,
 			}),
 			{ secret },
