@@ -59,7 +59,7 @@ export const invoiceLines = defineTable(
 );
 ```
 
-Here `unitAmount` stores whole minor units (such as `150000n` for KES 1,500.00 or `2500n` for USD 25.00), while `taxRate` uses `column.decimal()` for a fractional percentage.
+Here `unitAmount` stores whole minor units (such as `150000n` for KES 1,500.00 or `2500n` for USD 25.00, covering 25.00 USDC or 25.00 USDT at 1:1), while `taxRate` uses `column.decimal()` for a fractional percentage.
 
 ## Decimals as strings
 

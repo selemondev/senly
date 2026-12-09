@@ -7,7 +7,7 @@ const schedule = [
 	{
 		id: "finalised",
 		label: "Invoice #1042 finalised",
-		note: "KES 2,500",
+		note: "KES 2,500 · 20 USDC",
 		state: "done",
 	},
 	{ id: "soon", label: "Due soon", note: "Reminder sent", state: "done" },
@@ -23,7 +23,7 @@ const fill =
 export function InvoiceArt() {
 	return (
 		<div className="flex w-full flex-1 items-center justify-center px-7 py-8 lg:px-8">
-			<div className="pf-invoices-mask -my-3 w-full max-w-xs py-3">
+			<div className="pf-invoices-mask -my-3 w-full max-w-sm py-3">
 				<ol className="pf-invoices relative isolate flex w-full flex-col gap-7">
 					<span className="absolute inset-y-5 left-[1.3125rem] -z-10 w-px bg-fd-foreground/15" />
 					<span

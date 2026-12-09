@@ -330,7 +330,7 @@ export function UsageScene({ active, onDone }: SceneProps) {
 							<dt>
 								<AnimatedNumber value={calls} locales={LOCALE} />
 								<span className="billing-usage__wide"> calls</span>
-								{" × KES 0.05"}
+								{" × KES 0.05 (0.0004 USDC)"}
 							</dt>
 							<dd>
 								<AnimatedNumber

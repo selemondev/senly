@@ -318,8 +318,8 @@ function CheckoutDemo({ open, playing }: { open: boolean; playing: boolean }) {
 				locales="en-KE"
 				status={current.status}
 				defaultEmail="ada@acme.dev"
-				defaultFirstName="Amani"
-				defaultLastName="Otieno"
+				defaultFirstName="Lucas"
+				defaultLastName="Meyer"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
 				onPay={() => {
@@ -383,7 +383,7 @@ const INVOICES = [
 		number: "ACME-0047",
 		date: "Oct 1",
 		dueDate: "Oct 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "open" as const,
 	},
 	{
@@ -391,7 +391,7 @@ const INVOICES = [
 		number: "ACME-0046",
 		date: "Sep 1",
 		dueDate: "Sep 15",
-		amount: "KES 1,500",
+		amount: "KES 1,500 / 12 USDC",
 		status: "overdue" as const,
 	},
 	{
@@ -399,7 +399,7 @@ const INVOICES = [
 		number: "ACME-0045",
 		date: "Aug 1",
 		dueDate: "Aug 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 	{
@@ -407,7 +407,7 @@ const INVOICES = [
 		number: "ACME-0044",
 		date: "Jul 14",
 		dueDate: "Jul 28",
-		amount: "KES 500",
+		amount: "KES 500 / 4 USDC",
 		status: "void" as const,
 	},
 	{
@@ -415,7 +415,7 @@ const INVOICES = [
 		number: "ACME-0043",
 		date: "Jul 1",
 		dueDate: "Jul 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 	{
@@ -423,7 +423,7 @@ const INVOICES = [
 		number: "ACME-0042",
 		date: "Jun 1",
 		dueDate: "Jun 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 ];
@@ -632,11 +632,11 @@ const VIEWS: readonly TabbedStageView[] = [
 					dueOn: "Oct 15, 2026",
 					billedTo: { name: "Ada Lovelace", email: "ada@acme.dev" },
 					lines: [
-						{ label: "Pro plan", quantity: 1, amount: "KES 2,500" },
-						{ label: "Extra seats", quantity: 2, amount: "KES 1,000" },
+						{ label: "Pro plan", quantity: 1, amount: "KES 2,500 / 20 USDC" },
+						{ label: "Extra seats", quantity: 2, amount: "KES 1,000 / 8 USDC" },
 					],
-					total: "KES 3,500",
-					amountDue: "KES 3,500",
+					total: "KES 3,500 / 28 USDC",
+					amountDue: "KES 3,500 / 28 USDC",
 				}}
 				onPay={ignore}
 				onDownload={ignore}

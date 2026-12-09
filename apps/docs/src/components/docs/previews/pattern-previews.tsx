@@ -52,7 +52,7 @@ function PatternInvoiceHeader() {
 				<CardHeader>
 					<div className="flex items-center gap-3">
 						<Avatar>
-							<AvatarFallback>AO</AvatarFallback>
+							<AvatarFallback>EB</AvatarFallback>
 						</Avatar>
 						<div>
 							<CardTitle className="flex items-center gap-2">
@@ -67,7 +67,7 @@ function PatternInvoiceHeader() {
 								</Badge>
 							</CardTitle>
 							<CardDescription>
-								Amina Okafor · Issued May 1, 2026
+								Elena Brooks · Issued May 1, 2026
 							</CardDescription>
 						</div>
 					</div>

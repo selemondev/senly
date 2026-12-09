@@ -63,27 +63,27 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 | `subscriptions`   | object   | See below          | Reminder lead times. See [Trial reminders](/docs/trial-reminders).                            |
 | `dunning`         | object   | See below          | Retry schedule for failed renewals. See [Dunning](/docs/dunning).                             |
 
-| Field                                    | Default                                                  | Allowed values                                      |
-| ---------------------------------------- | -------------------------------------------------------- | --------------------------------------------------- |
-| `discounts.maxStacked`                   | `1`                                                      | Whole number from 1 to 10                           |
-| `discounts.stacking`                     | `"add"`                                                  | **`"add"`** or **`"largest"`**                      |
-| `tax.vatBasis`                           | Set by existing invoices                                 | **`"cash"`** or **`"accrual"`**                     |
-| `metering.allowSharedMeterSubscriptions` | `false`                                                  | `boolean`                                           |
-| `metering.finalizationGraceMinutes`      | `60`                                                     | Whole minutes from 0 to 4,320                       |
-| `invoices.numberPrefix`                  | `"INV-"`                                                 | 1 to 12 uppercase letters, digits, or hyphens       |
-| `invoices.seller`                        | `{ name: appName }`                                      | `{ name, address?, taxPin?, email?, phone? }`       |
-| `invoices.partialPayments`               | `"allowed"`                                              | **`"allowed"`** or **`"disallowed"`**               |
-| `invoices.minimumPartialPayment`         | `[{ amount: 100, currency: "KES" }]`                     | One entry per currency                              |
-| `invoices.creditNoteEmail`               | `true`                                                   | `boolean`                                           |
-| `subscriptions.trialWillEndDays`         | `3`                                                      | 0.5 to 30 days                                      |
-| `subscriptions.upcomingRenewalDays`      | `3`                                                      | 0.5 to 30 days, or `false`                          |
-| `dunning.retryDelaysDays`                | `[1, 3, 5, 7]`                                           | 1 to 8 entries of 1 to 30 days                      |
-| `dunning.retryHours`                     | `{ start: 8, end: 20 }`                                  | Local hours, end exclusive                          |
-| `dunning.spreadMinutes`                  | `60`                                                     | Minutes                                             |
-| `dunning.paydayWindow`                   | `{ fromDay: 25, toDay: 5 }`                              | Days of the month, or `false`                       |
-| `dunning.emails`                         | All on, 24-hour retry notice                             | `{ paymentFailed?, retryUpcoming?, unpaid? }`       |
-| `dunning.invoiceReminders`               | `{ offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 7 }` | Days around the due date                            |
-| `dunning.endAction`                      | `"UNPAID"`                                               | **`"UNPAID"`**, **`"CANCEL"`**, or **`"PAST_DUE"`** |
+| Field                                    | Default                                                  | Allowed values                                                                                                                          |
+| ---------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `discounts.maxStacked`                   | `1`                                                      | Whole number from 1 to 10                                                                                                               |
+| `discounts.stacking`                     | `"add"`                                                  | **`"add"`** or **`"largest"`**                                                                                                          |
+| `tax.vatBasis`                           | Set by existing invoices                                 | **`"cash"`** or **`"accrual"`**                                                                                                         |
+| `metering.allowSharedMeterSubscriptions` | `false`                                                  | `boolean`                                                                                                                               |
+| `metering.finalizationGraceMinutes`      | `60`                                                     | Whole minutes from 0 to 4,320                                                                                                           |
+| `invoices.numberPrefix`                  | `"INV-"`                                                 | 1 to 12 uppercase letters, digits, or hyphens                                                                                           |
+| `invoices.seller`                        | `{ name: appName }`                                      | `{ name, address?, taxPin?, email?, phone? }`                                                                                           |
+| `invoices.partialPayments`               | `"allowed"`                                              | **`"allowed"`** or **`"disallowed"`**                                                                                                   |
+| `invoices.minimumPartialPayment`         | Currency step (`100` for `KES`, `1` for `USD`)           | One entry per currency, such as `[{ amount: 100, currency: "KES" }, { amount: 100, currency: "USD" }]` (`USD` covers `USDC`/`USDT` 1:1) |
+| `invoices.creditNoteEmail`               | `true`                                                   | `boolean`                                                                                                                               |
+| `subscriptions.trialWillEndDays`         | `3`                                                      | 0.5 to 30 days                                                                                                                          |
+| `subscriptions.upcomingRenewalDays`      | `3`                                                      | 0.5 to 30 days, or `false`                                                                                                              |
+| `dunning.retryDelaysDays`                | `[1, 3, 5, 7]`                                           | 1 to 8 entries of 1 to 30 days                                                                                                          |
+| `dunning.retryHours`                     | `{ start: 8, end: 20 }`                                  | Local hours, end exclusive                                                                                                              |
+| `dunning.spreadMinutes`                  | `60`                                                     | Minutes                                                                                                                                 |
+| `dunning.paydayWindow`                   | `{ fromDay: 25, toDay: 5 }`                              | Days of the month, or `false`                                                                                                           |
+| `dunning.emails`                         | All on, 24-hour retry notice                             | `{ paymentFailed?, retryUpcoming?, unpaid? }`                                                                                           |
+| `dunning.invoiceReminders`               | `{ offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 7 }` | Days around the due date                                                                                                                |
+| `dunning.endAction`                      | `"UNPAID"`                                               | **`"UNPAID"`**, **`"CANCEL"`**, or **`"PAST_DUE"`**                                                                                     |
 
 ## Payments
 

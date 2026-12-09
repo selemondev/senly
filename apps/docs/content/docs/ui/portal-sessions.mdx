@@ -18,7 +18,7 @@ Call `billing.customerPortal.sessions.create()` (or `POST /customer_portal/sessi
 ```ts title="src/portal.ts"
 const session = await billing.customerPortal.sessions.create({
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-	portal: { base_url: "https://shop.example.co.ke" },
+	portal: { base_url: "https://shop.example.com" },
 	expires_in: 3600, // 1 hour (300 to 86400 seconds)
 });
 ```
@@ -32,7 +32,7 @@ const session = await billing.customerPortal.sessions.create({
 	"revoked_at": null,
 	"created_at": 1762614000,
 	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n...",
-	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_..."
+	"url": "https://shop.example.com/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_..."
 }
 ```
 

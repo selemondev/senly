@@ -69,7 +69,7 @@ Send `POST /subscription_schedules` (or `billing.subscriptionSchedules.create()`
 
 ### Phases on create
 
-Send `phases` instead of `items` to `POST /subscriptions` (or `billing.subscriptions.create()`) to set the whole price ramp in one call. This example gives a 14-day trial, bills a KES 1,000 introductory price for 3 months, then bills the KES 2,000 regular price:
+Send `phases` instead of `items` to `POST /subscriptions` (or `billing.subscriptions.create()`) to set the whole price ramp in one call. This example gives a 14-day trial, bills a KES 1,000.00 (or 8.00 USDC) introductory price for 3 months, then bills the KES 2,000.00 (or 16.00 USDC) regular price:
 
 ```json title="POST /subscriptions"
 {
@@ -88,7 +88,7 @@ Send `phases` instead of `items` to `POST /subscriptions` (or `billing.subscript
 }
 ```
 
-Here `price_...021` is the monthly introductory price (`unit_amount: 100000`, `currency: "KES"`) and `price_...022` is the monthly regular price (`unit_amount: 200000`, `currency: "KES"`).
+Here `price_...021` is the monthly introductory price (`unit_amount: 100000`, `currency: "KES"`, or `800` in `USD` for `8.00 USDC`/`USDT` at 1:1) and `price_...022` is the monthly regular price (`unit_amount: 200000`, `currency: "KES"`, or `1600` in `USD` for `16.00 USDC`/`USDT` at 1:1).
 
 - The first phase takes the place of `items`. A request with both returns `400` `VALIDATION_ERROR` with `param: "phases"`.
 - The trial fields (`trial_period_days`, `trial_end`) apply to the first phase. Its `iterations` count the billing periods after the trial. For a subscription created on 1 January, the trial ends on 15 January, the introductory price bills on 15 January, 15 February and 15 March, and the regular price bills from 15 April.

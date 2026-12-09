@@ -3,11 +3,11 @@ title: Customer Credits & Balance
 description: Store per-currency credit balances for goodwill grants, proration credits, and overpayments applied to future invoices.
 ---
 
-A customer balance is store credit held on a customer record per currency in minor units. For example, granting KES 500 (`50000` minor units) of goodwill credit or keeping KES 200 of overpayment on a customer automatically lowers the next KES invoice by that amount.
+A customer balance is store credit held on a customer record per currency in minor units. For example, granting KES 500.00 (`50000` minor units) or 4.00 USDC (`400` `USD` minor units) of goodwill credit, or keeping an overpayment on a customer, automatically lowers the next invoice in that same currency by that amount.
 
 Asynchronous reference transfers, partial payments, downgrade prorations, and credit notes can leave funds that belong to a customer outside an active charge. Spending available balance first settles future invoices automatically without sending another payment prompt, and every movement appends an immutable balance transaction (`cbt_...`) while customer responses expose the current `balance`.
 
-Balances are stored as integer minor units per **ISO 4217** currency (`KES`, `USD`) and are never combined or converted across currencies. Creating manual adjustments, resolving unmatched transfers, and reassigning credited receipts require an `Idempotency-Key` header.
+Balances are stored as integer minor units per **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) and are never combined or converted across currencies. Creating manual adjustments, resolving unmatched transfers, and reassigning credited receipts require an `Idempotency-Key` header.
 
 ## Balance flow
 
@@ -24,7 +24,7 @@ Pass a positive `amount` to grant credit or a negative `amount` to debit it (max
 const transaction = await billing.customers.balanceTransactions.create(
 	{
 		id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-		amount: 50000,
+		amount: 50000, // KES 500.00 (use 400 with "USD" for 4.00 USDC/USDT)
 		currency: "KES",
 		description: "Goodwill credit",
 	},

@@ -29,15 +29,15 @@ const quote = await billing.agents.quotes.create({
 });
 ```
 
-| Field                     | Default               | Meaning                                                                        |
-| ------------------------- | --------------------- | ------------------------------------------------------------------------------ |
-| `agent_identity_id`       | Required              | The `ACTIVE` identity requesting the quote.                                    |
-| `authorization_policy_id` | Required              | An active policy belonging to `agent_identity_id`.                             |
-| `customer_id`             | Required              | Customer being billed.                                                         |
-| `line_items`              | Required              | 1 to 100 `{ price_id, quantity }` items.                                       |
-| `currency`                | First item's currency | Optional ISO currency (`KES` or `USD`) resolved from price `currency_options`. |
-| `provider`                | Default provider      | Payment provider used to evaluate `allowed_providers`.                         |
-| `expires_in_minutes`      | `30`                  | Quote lifetime in minutes, from `1` to `1440`.                                 |
+| Field                     | Default               | Meaning                                                                                                                     |
+| ------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `agent_identity_id`       | Required              | The `ACTIVE` identity requesting the quote.                                                                                 |
+| `authorization_policy_id` | Required              | An active policy belonging to `agent_identity_id`.                                                                          |
+| `customer_id`             | Required              | Customer being billed.                                                                                                      |
+| `line_items`              | Required              | 1 to 100 `{ price_id, quantity }` items.                                                                                    |
+| `currency`                | First item's currency | Optional ISO currency (`KES` or `USD`, where `USD` covers `USDC` and `USDT` at 1:1) resolved from price `currency_options`. |
+| `provider`                | Default provider      | Payment provider used to evaluate `allowed_providers`.                                                                      |
+| `expires_in_minutes`      | `30`                  | Quote lifetime in minutes, from `1` to `1440`.                                                                              |
 
 `total_amount` is stored in integer minor units of `currency` and includes calculated tax.
 

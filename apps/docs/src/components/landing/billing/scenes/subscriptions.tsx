@@ -158,7 +158,9 @@ function InvoiceCard({
 				<span className="billing-subs__invoice-id">
 					{INVOICE_IDS[invoice.month]}
 				</span>
-				<span className="billing-subs__invoice-amount">KES 2,500</span>
+				<span className="billing-subs__invoice-amount">
+					KES 2,500 · 20 USDC
+				</span>
 			</span>
 			<span className="billing-subs__invoice-row">
 				<span className="billing-subs__stamp" data-state={invoice.state}>
@@ -373,7 +375,7 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 					</div>
 					<p className="billing-subs__price">
 						<span className="billing-subs__amount">KES 2,500</span>
-						<span className="billing-subs__per">/ month</span>
+						<span className="billing-subs__per">· 20 USDC / month</span>
 					</p>
 					<p className="billing-subs__next">
 						<span>Next charge {dateOf(nextCharge)}</span>

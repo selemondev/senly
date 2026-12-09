@@ -174,9 +174,9 @@ function App() {
 				if (code.trim().toUpperCase() === "SAVE20") setDiscounted(true);
 			}}
 			onRemoveDiscount={() => setDiscounted(false)}
-			defaultEmail="amina@example.co.ke"
-			defaultFirstName="Amina"
-			defaultLastName="Wanjiru"
+			defaultEmail="elena@example.com"
+			defaultFirstName="Elena"
+			defaultLastName="Brooks"
 			defaultPhoneNumber="0712 345 678"
 		/>
 	);
@@ -299,9 +299,9 @@ beforeAll(async () => {
 			client: ssrClient,
 			onApplyDiscount: () => {},
 			onRemoveDiscount: () => {},
-			defaultEmail: "amina@example.co.ke",
-			defaultFirstName: "Amina",
-			defaultLastName: "Wanjiru",
+			defaultEmail: "elena@example.com",
+			defaultFirstName: "Elena",
+			defaultLastName: "Brooks",
 			defaultPhoneNumber: "0712 345 678",
 		}),
 	);

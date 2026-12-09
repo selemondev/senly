@@ -46,21 +46,21 @@ const policy = await billing.agents.policies.create({
 	agent_identity_id: agent.id,
 	name: "Default limits",
 	limits: [
-		{ currency: "KES", max_amount: 500000 },
-		{ currency: "USD", max_amount: 5000 },
+		{ currency: "KES", max_amount: 500000 }, // KES 5,000.00
+		{ currency: "USD", max_amount: 4000 }, // 40.00 USD (covers USDC and USDT at 1:1)
 	],
 	required_approvals: 1,
 	approval_window_minutes: 1440,
 });
 ```
 
-| Policy field              | Default            | Meaning                                                                                           |
-| ------------------------- | ------------------ | ------------------------------------------------------------------------------------------------- |
-| `limits`                  | Required           | One `{ currency, max_amount }` per currency, in minor units. A currency with no entry is refused. |
-| `allowed_providers`       | Configured methods | Payment providers the agent may use.                                                              |
-| `required_approvals`      | `1`                | Human approvals an order needs, `1` to `10`.                                                      |
-| `approval_window_minutes` | `1440`             | Minutes an order may wait for approval, `1` to `10,080`.                                          |
-| `active`                  | `true`             | An inactive policy refuses new quotes, orders, and payments.                                      |
+| Policy field              | Default            | Meaning                                                                                                                                   |
+| ------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `limits`                  | Required           | One `{ currency, max_amount }` per currency, in minor units (`USD` covers `USDC` and `USDT` at 1:1). A currency with no entry is refused. |
+| `allowed_providers`       | Configured methods | Payment providers the agent may use.                                                                                                      |
+| `required_approvals`      | `1`                | Human approvals an order needs, `1` to `10`.                                                                                              |
+| `approval_window_minutes` | `1440`             | Minutes an order may wait for approval, `1` to `10,080`.                                                                                  |
+| `active`                  | `true`             | An inactive policy refuses new quotes, orders, and payments.                                                                              |
 
 Each cap applies to one order in one currency. Caps in different currencies are never summed or converted. To stop an agent, update its identity to `status: "REVOKED"`.
 
@@ -90,13 +90,13 @@ Your app authenticates the reviewer before calling these methods, and Senly reco
 await billing.agents.orders.approve({
 	id: order.id,
 	approved_by_type: "human",
-	approved_by_id: "ops@acme.co.ke",
+	approved_by_id: "ops@acme.example",
 });
 
 await billing.agents.orders.reject({
 	id: order.id,
 	rejected_by_type: "human",
-	rejected_by_id: "ops@acme.co.ke",
+	rejected_by_id: "ops@acme.example",
 	reason: "Over the monthly budget.",
 });
 ```

@@ -3,7 +3,7 @@ title: "Money & Currencies"
 description: "Represent amounts in minor units, enforce per-currency totals, follow payment step limits, and use money helpers."
 ---
 
-Money in Senly is an integer amount in a currency's minor units paired with its three-letter currency code. For example, `150000` with `KES` represents `KES 1,500.00`, and `2500` with `USD` represents `USD 25.00`.
+Money in Senly is an integer amount in a currency's minor units paired with its three-letter currency code. For example, `150000` with `KES` represents `KES 1,500.00`, and `1200` with `USD` represents `USD 12.00` (`12.00 USDC` or `12.00 USDT` at 1:1).
 
 Senly never converts currencies, fetches exchange rates, or sums amounts across different currencies. Totals, invoice amounts, customer balances, payout limits, and reports stay separate per currency, and payments settled in `USDC` or `USDT` record as `USD` at 1:1 as an asset property with no exchange rate.
 
@@ -28,8 +28,11 @@ Unsupported currency codes fail validation. Amounts pass as minor-unit integers 
 ```ts title="src/prices.ts"
 await billing.prices.create({
 	product_id: product.id,
-	unit_amount: 150000,
+	unit_amount: 150000, // KES 1,500.00
 	currency: "KES",
+	currency_options: {
+		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
+	},
 	type: "RECURRING",
 	billing_interval: "MONTH",
 	billing_interval_count: 1,
@@ -94,7 +97,7 @@ const totals = totalsByCurrency([
 ]);
 ```
 
-`formatMoney(addMoney(subtotal, fee))` returns `KES 1,550.00`. `totals` contains one entry per currency: `KES` `200000` and `USD` `2500`.
+`formatMoney(addMoney(subtotal, fee))` returns `KES 1,550.00` (for a `USD` subtotal of `1200` plus a `40` fee, `formatMoney` returns `$12.40`, covering `12.40 USDC` or `12.40 USDT` at 1:1). `totals` contains one entry per currency: `KES` `200000` and `USD` `2500`.
 
 | Helper                                                | Returns                                                                                              |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -104,7 +107,7 @@ const totals = totalsByCurrency([
 | `sumMoney(currency, amounts)`                         | Total of one currency's amounts; zero for an empty list.                                             |
 | `totalsByCurrency(amounts)`                           | A `Map` with one total per currency, ordered by first appearance.                                    |
 | `applyRatio(value, numerator, denominator, rounding)` | Scaled minor-unit integer rounded with `floor`, `ceil`, `half_up`, or `half_away_from_zero`.         |
-| `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` (defaults to `en-KE` locale).                                |
+| `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` or `$12.00` (defaults to `en-KE` locale).                    |
 | `currencyExponent(currency)`                          | Minor-unit decimal digits: `2` for `KES` and `USD`.                                                  |
 
 **`@senly/core`** also re-exports these helpers under `shared` (such as `shared.formatMoney(...)`).

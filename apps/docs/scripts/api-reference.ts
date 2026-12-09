@@ -242,6 +242,7 @@ const normalizeProse = (value: string): string =>
 		.replaceAll(/\bhold\b/gi, "keep")
 		.replaceAll(/\breads\b/gi, "inspects")
 		.replaceAll(/\s*—\s*/g, ", ")
+		.replaceAll("example.co.ke", "example.com")
 		.replaceAll(/(^|\.\s+)Because\b/g, "$1Since");
 
 const escapeMdxText = (value: string): string =>
@@ -329,14 +330,14 @@ const describeType = (
 
 const sampleStringForField = (name: string, format?: string): string => {
 	const key = name.toLowerCase();
-	if (format === "email" || key.includes("email")) return "amina@acme.test";
+	if (format === "email" || key.includes("email")) return "elena@acme.test";
 	if (format === "date-time" || key.endsWith("_at"))
 		return "2026-06-01T09:00:00Z";
 	if (format === "uri" || key.includes("url"))
 		return "https://app.example.com/billing";
 	if (key === "currency") return "USD";
-	if (key === "first_name") return "Amina";
-	if (key === "last_name") return "Okafor";
+	if (key === "first_name") return "Elena";
+	if (key === "last_name") return "Brooks";
 	if (key === "name" || key === "display_name") return "Growth plan";
 	if (key.includes("phone")) return "+254712345678";
 	if (key.includes("time_zone")) return "UTC";
@@ -826,7 +827,7 @@ const renderIndexPage = (
 		"- **Content type:** Send and receive JSON with `content-type: application/json`.",
 		'- **Idempotency:** Pass `Idempotency-Key: <unique-key>` on write requests (`POST`, `PUT`, `PATCH`) so retries return the original result. Reusing a key with a different body returns <ApiStatusBadge status="422" /> **`IDEMPOTENCY_KEY_REUSE`**.',
 		'- **Pagination:** List endpoints accept cursor parameters `limit`, `starting_after`, and `ending_before` and return `{ object: "list", data, has_more, url }`.',
-		"- **Currency-native amounts:** Every amount is an integer in minor units paired with its ISO currency code (for example, `150000` with `KES` represents `1,500.00 KES`). Senly never converts currencies automatically.",
+		"- **Currency-native amounts:** Every amount is an integer in minor units paired with its ISO currency code (for example, `150000` with `KES` represents `KES 1,500.00`, and `1200` with `USD` represents `12.00 USDC/USDT`). Senly never converts currencies automatically.",
 		"- **Errors:** Every error returns a structured JSON envelope documented in [Errors](/docs/errors).",
 		"",
 		"## Quick example",
@@ -842,7 +843,7 @@ const renderIndexPage = (
 		"curl -X POST http://localhost:3000/api/billing/customers \\",
 		'  -H "Idempotency-Key: req_customer_01" \\',
 		'  -H "content-type: application/json" \\',
-		`  -d '{"first_name":"Amina","email":"amina@acme.test"}'`,
+		`  -d '{"first_name":"Elena","email":"elena@acme.test"}'`,
 		"```",
 		"",
 		"</CodeBlockTab>",
@@ -856,8 +857,8 @@ const renderIndexPage = (
 		'\t\t"Idempotency-Key": "req_customer_01",',
 		"\t},",
 		"\tbody: JSON.stringify({",
-		'\t\tfirst_name: "Amina",',
-		'\t\temail: "amina@acme.test",',
+		'\t\tfirst_name: "Elena",',
+		'\t\temail: "elena@acme.test",',
 		"\t}),",
 		"});",
 		"const customer = await response.json();",

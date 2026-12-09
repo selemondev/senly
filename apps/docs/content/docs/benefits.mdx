@@ -93,7 +93,7 @@ Desktop applications and CLIs validate a key through `POST /license_keys/validat
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/license_keys/validate \
   -H "content-type: application/json" \
-  -d '{ "key": "ACME-7KQ2MX-R4TB9H-WN3PZC", "activation_label": "wanjiku-laptop", "increment_usage": 1 }'
+  -d '{ "key": "ACME-7KQ2MX-R4TB9H-WN3PZC", "activation_label": "maya-laptop", "increment_usage": 1 }'
 ```
 
 - `activation_label` records a device. Repeating the same label returns the existing activation, and exceeding `limit_activations` returns `409` `LICENSE_KEY_ACTIVATION_LIMIT`.

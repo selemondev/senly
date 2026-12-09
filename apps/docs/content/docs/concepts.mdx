@@ -23,7 +23,7 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 ### 1. Products and Prices
 
-A **Product** is _what_ you sell (such as `"Pro Plan"` or `"API Credits"`). A **Price** is _how much_ and _how often_ you charge for it (such as `1,500.00 KES / month` or `15,000.00 KES / year`).
+A **Product** is _what_ you sell (such as `"Pro Plan"` or `"API Credits"`). A **Price** is _how much_ and _how often_ you charge for it (such as `KES 1,500.00` or `12.00 USDC` per month, or `KES 15,000.00` or `120.00 USDT` per year).
 
 Separating products and prices allows one product to have monthly, yearly, tiered, or usage-based prices without duplicating the product record.
 
@@ -42,7 +42,7 @@ Senly enforces two rules for money:
 
 1. **Every amount is an integer in minor units.** Never pass decimals or floating-point numbers. Always pair an integer with its ISO currency code:
    - `150000` with `KES` = `KES 1,500.00`
-   - `2500` with `USD` = `$25.00`
+   - `1200` with `USD` = `12.00 USD` (`12.00 USDC` or `12.00 USDT` at 1:1)
 
 2. **Senly never converts currencies.** Senly records money in the exact currency it moved in. It never fetches exchange rates, applies fixed conversion rates, or sums amounts across different currencies; totals, balances, refunds, and limits stay strictly per currency.
 
@@ -56,8 +56,11 @@ Senly enforces two rules for money:
 // Every amount is an integer in minor units paired with its currency
 const price = await billing.prices.create({
 	product_id: "prod_01923f3a-7c2e-7000-8000-000000000001",
-	unit_amount: 150000, // 1,500.00 KES
+	unit_amount: 150000, // KES 1,500.00
 	currency: "KES",
+	currency_options: {
+		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
+	},
 	type: "RECURRING",
 	billing_interval: "MONTH",
 	billing_interval_count: 1,

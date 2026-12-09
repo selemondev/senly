@@ -7,7 +7,7 @@ A discount (`di_...`) defines a `PERCENTAGE` or `FIXED_AMOUNT` reduction with a 
 
 Senly re-validates applied codes when payment starts and records redemptions only when the session completes, since mobile money and stablecoin checkouts can remain open, switch currencies, or expire before settling. Abandoned or expired sessions never burn limited uses, and fixed-amount reductions stay currency-native with no currency conversion.
 
-Fixed amounts (`amount_off`), minimums (`minimum_amount`), and caps (`maximum_discount_amount`) are minor-unit integers paired with an **ISO 4217** currency code (`currency` and optional `currency_options`). Percentage discounts (`percent_off`) accept `0.01` to `100` with at most two decimals.
+Fixed amounts (`amount_off`), minimums (`minimum_amount`), and caps (`maximum_discount_amount`) are minor-unit integers paired with an **ISO 4217** currency code (`currency` and optional `currency_options`, where `USD` covers `USDC` and `USDT` at 1:1). Percentage discounts (`percent_off`) accept `0.01` to `100` with at most two decimals.
 
 ## Redemption flow
 
@@ -26,7 +26,7 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9
   -d '{ "code": "SAVE10" }'
 ```
 
-The response returns the updated public session with `amount_discount`, `amount_total`, `discounts`, and `discount`:
+The response returns the updated public session with `amount_discount`, `amount_total`, `discounts`, and `discount` (for example, `30000` off `300000` in `KES` is KES 300.00 off KES 3,000.00; on a `USD` session priced for `USDC` or `USDT` at 1:1, `240` off `2400` is 2.40 USDC off 24.00 USDC):
 
 ```json title="Response"
 {

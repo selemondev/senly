@@ -28,15 +28,26 @@ import {
 
 export function PriceInputGroup() {
 	return (
-		<InputGroup>
-			<InputGroupAddon align="inline-start">
-				<InputGroupText>KES</InputGroupText>
-			</InputGroupAddon>
-			<InputGroupInput type="number" placeholder="1500" />
-			<InputGroupAddon align="inline-end">
-				<InputGroupButton>Apply</InputGroupButton>
-			</InputGroupAddon>
-		</InputGroup>
+		<div className="grid gap-3">
+			<InputGroup>
+				<InputGroupAddon align="inline-start">
+					<InputGroupText>KES</InputGroupText>
+				</InputGroupAddon>
+				<InputGroupInput type="number" placeholder="1500" />
+				<InputGroupAddon align="inline-end">
+					<InputGroupButton>Apply</InputGroupButton>
+				</InputGroupAddon>
+			</InputGroup>
+			<InputGroup>
+				<InputGroupAddon align="inline-start">
+					<InputGroupText>USDC</InputGroupText>
+				</InputGroupAddon>
+				<InputGroupInput type="number" placeholder="12.00" />
+				<InputGroupAddon align="inline-end">
+					<InputGroupButton>Apply</InputGroupButton>
+				</InputGroupAddon>
+			</InputGroup>
+		</div>
 	);
 }
 ```
@@ -56,15 +67,26 @@ import {
 </script>
 
 <template>
-	<InputGroup>
-		<InputGroupAddon align="inline-start">
-			<InputGroupText>KES</InputGroupText>
-		</InputGroupAddon>
-		<InputGroupInput type="number" placeholder="1500" />
-		<InputGroupAddon align="inline-end">
-			<InputGroupButton>Apply</InputGroupButton>
-		</InputGroupAddon>
-	</InputGroup>
+	<div class="grid gap-3">
+		<InputGroup>
+			<InputGroupAddon align="inline-start">
+				<InputGroupText>KES</InputGroupText>
+			</InputGroupAddon>
+			<InputGroupInput type="number" placeholder="1500" />
+			<InputGroupAddon align="inline-end">
+				<InputGroupButton>Apply</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
+		<InputGroup>
+			<InputGroupAddon align="inline-start">
+				<InputGroupText>USDC</InputGroupText>
+			</InputGroupAddon>
+			<InputGroupInput type="number" placeholder="12.00" />
+			<InputGroupAddon align="inline-end">
+				<InputGroupButton>Apply</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
+	</div>
 </template>
 ```
 
@@ -82,15 +104,26 @@ import {
 	} from "@senly/ui/svelte/input-group";
 </script>
 
-<InputGroup>
-	<InputGroupAddon align="inline-start">
-		<InputGroupText>KES</InputGroupText>
-	</InputGroupAddon>
-	<InputGroupInput type="number" placeholder="1500" />
-	<InputGroupAddon align="inline-end">
-		<InputGroupButton>Apply</InputGroupButton>
-	</InputGroupAddon>
-</InputGroup>
+<div class="grid gap-3">
+	<InputGroup>
+		<InputGroupAddon align="inline-start">
+			<InputGroupText>KES</InputGroupText>
+		</InputGroupAddon>
+		<InputGroupInput type="number" placeholder="1500" />
+		<InputGroupAddon align="inline-end">
+			<InputGroupButton>Apply</InputGroupButton>
+		</InputGroupAddon>
+	</InputGroup>
+	<InputGroup>
+		<InputGroupAddon align="inline-start">
+			<InputGroupText>USDC</InputGroupText>
+		</InputGroupAddon>
+		<InputGroupInput type="number" placeholder="12.00" />
+		<InputGroupAddon align="inline-end">
+			<InputGroupButton>Apply</InputGroupButton>
+		</InputGroupAddon>
+	</InputGroup>
+</div>
 ```
 
 </CodeBlockTab>

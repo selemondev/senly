@@ -694,6 +694,11 @@
 	white-space: nowrap;
 }
 
+.billing-agent__lines > li > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .billing-agent__days {
 	gap: 0.375rem;
 }

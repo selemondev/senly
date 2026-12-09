@@ -75,6 +75,7 @@ type Fare = {
 	duration: string;
 	stops: string;
 	price: number;
+	usdc: string;
 	best?: boolean;
 };
 
@@ -87,10 +88,16 @@ type Detail =
 			rating: string;
 			nights: number;
 			price: number;
+			usdc: string;
 	  }
 	| {
 			kind: "activities";
-			items: readonly { name: string; date: string; price: number }[];
+			items: readonly {
+				name: string;
+				date: string;
+				price: number;
+				usdc: string;
+			}[];
 	  }
 	| { kind: "itinerary"; days: readonly { date: string; plan: string }[] }
 	| { kind: "quote"; ref: string };
@@ -143,10 +150,11 @@ type Script = {
 
 const SCRIPTS: readonly Script[] = [
 	{
-		id: "zanzibar",
+		id: "lisbon",
 		trip: "#2041",
-		chip: "Plan a Zanzibar trip",
-		prompt: "Plan a 4-day Zanzibar trip for 2, Dec 12–16, under KES 180,000",
+		chip: "Plan a Lisbon trip",
+		prompt:
+			"Plan a 4-day Lisbon trip for 2, Dec 12–16, under KES 180,000 (1,400 USDC)",
 		budget: 180_000,
 		planned: [
 			{ id: "flights", amount: 54_800 },
@@ -157,36 +165,39 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Searching flights",
 				done: "Flights found",
-				args: "NBO → ZNZ · 2 adults · Dec 12–16",
-				summary: "18 fares · best KES 54,800",
+				args: "LHR → LIS · 2 adults · Dec 12–16",
+				summary: "18 fares · best KES 54,800 (425 USDC)",
 				input: 1240,
 				output: 180,
 				searches: 3,
 				detail: {
 					kind: "fares",
-					route: "NBO → ZNZ",
+					route: "LHR → LIS",
 					fares: [
 						{
 							depart: "06:10",
-							arrive: "07:25",
-							duration: "1h 15m",
+							arrive: "08:55",
+							duration: "2h 45m",
 							stops: "Direct",
 							price: 61_400,
+							usdc: "475 USDC",
 						},
 						{
 							depart: "09:30",
-							arrive: "10:45",
-							duration: "1h 15m",
+							arrive: "12:15",
+							duration: "2h 45m",
 							stops: "Direct",
 							price: 54_800,
+							usdc: "425 USDC",
 							best: true,
 						},
 						{
 							depart: "13:15",
-							arrive: "16:05",
-							duration: "2h 50m",
+							arrive: "17:35",
+							duration: "4h 20m",
 							stops: "1 stop",
 							price: 58_200,
+							usdc: "450 USDC",
 						},
 					],
 				},
@@ -194,20 +205,20 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Checking fare history",
 				done: "Fare looks good",
-				args: "NBO → ZNZ · last 30 days",
+				args: "LHR → LIS · last 30 days",
 				summary: "12% under the 30-day average",
 				input: 620,
 				output: 90,
 				searches: 1,
 				detail: {
 					kind: "trend",
-					note: "Average KES 62,300 · today KES 54,800",
+					note: "Average KES 62,300 · today KES 54,800 (425 USDC)",
 				},
 			},
 			{
 				running: "Holding the fare",
 				done: "Fare held",
-				args: "KES 54,800 · refundable",
+				args: "KES 54,800 (425 USDC) · refundable",
 				summary: "",
 				input: 220,
 				output: 60,
@@ -215,12 +226,12 @@ const SCRIPTS: readonly Script[] = [
 					id: "hold",
 					question: "Hold this fare for 24 hours?",
 					facts: [
-						["Flights", "NBO → ZNZ · 09:30"],
-						["Fare", "KES 54,800 · refundable"],
+						["Flights", "LHR → LIS · 09:30"],
+						["Fare", "KES 54,800 (425 USDC) · refundable"],
 					],
 					action: "Hold fare",
 					approvedTitle: "Fare held for 24h",
-					approvedSummary: "KES 54,800 · ref FH-7731",
+					approvedSummary: "KES 54,800 (425 USDC) · ref FH-7731",
 					declinedTitle: "Fare not held",
 					declinedSummary: "Watching the price instead",
 				},
@@ -228,32 +239,43 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Searching stays",
 				done: "Stay found",
-				args: "Stone Town + Nungwi · 4 nights",
-				summary: "46 stays · Beach villa",
+				args: "Baixa + Alfama · 4 nights",
+				summary: "46 stays · Boutique hotel",
 				input: 1480,
 				output: 210,
 				searches: 4,
 				detail: {
 					kind: "stay",
-					name: "Beach villa, Nungwi",
+					name: "Boutique hotel, Alfama",
 					rating: "4.7",
 					nights: 4,
 					price: 72_000,
+					usdc: "560 USDC",
 				},
 			},
 			{
 				running: "Finding activities",
 				done: "Activities found",
-				args: "Zanzibar · Dec 13–15",
-				summary: "Spice tour, dhow cruise",
+				args: "Lisbon · Dec 13–15",
+				summary: "Tram 28 food walk, Tagus sail",
 				input: 760,
 				output: 120,
 				searches: 2,
 				detail: {
 					kind: "activities",
 					items: [
-						{ name: "Spice tour", date: "Dec 13", price: 6_400 },
-						{ name: "Dhow sunset cruise", date: "Dec 14", price: 10_000 },
+						{
+							name: "Tram 28 food walk",
+							date: "Dec 13",
+							price: 6_400,
+							usdc: "50 USDC",
+						},
+						{
+							name: "Tagus sunset sail",
+							date: "Dec 14",
+							price: 10_000,
+							usdc: "78 USDC",
+						},
 					],
 				},
 			},
@@ -267,10 +289,10 @@ const SCRIPTS: readonly Script[] = [
 				detail: {
 					kind: "itinerary",
 					days: [
-						{ date: "Dec 12", plan: "Arrive, Stone Town walk" },
-						{ date: "Dec 13", plan: "Spice tour" },
-						{ date: "Dec 14", plan: "Nungwi beach, dhow sunset cruise" },
-						{ date: "Dec 15", plan: "Beach day" },
+						{ date: "Dec 12", plan: "Arrive, Alfama walk" },
+						{ date: "Dec 13", plan: "Tram 28 food walk" },
+						{ date: "Dec 14", plan: "Belém, Tagus sunset sail" },
+						{ date: "Dec 15", plan: "Sintra day trip" },
 						{ date: "Dec 16", plan: "Fly home" },
 					],
 				},
@@ -278,13 +300,13 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Booking flights",
 				done: "Flights booked",
-				args: "2 adults · NBO → ZNZ",
+				args: "2 adults · LHR → LIS",
 				summary: "",
 				input: 300,
 				output: 70,
 				approval: {
 					id: "flights",
-					question: "Book 2 tickets NBO → ZNZ?",
+					question: "Book 2 tickets LHR → LIS?",
 					facts: [
 						["Dates", "Dec 12 out · Dec 16 back"],
 						["Travellers", "2 adults"],
@@ -301,22 +323,22 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Booking the stay",
 				done: "Stay booked",
-				args: "Beach villa · 4 nights",
+				args: "Boutique hotel · 4 nights",
 				summary: "",
 				input: 280,
 				output: 60,
 				approval: {
 					id: "stay",
-					question: "Book Beach villa for 4 nights?",
+					question: "Book Boutique hotel for 4 nights?",
 					facts: [
-						["Stay", "Beach villa, Nungwi"],
+						["Stay", "Boutique hotel, Alfama"],
 						["Dates", "Dec 12 – Dec 16"],
 					],
 					amount: 72_000,
-					label: "the beach villa",
+					label: "the boutique hotel",
 					action: "Approve and book",
 					approvedTitle: "Stay booked",
-					approvedSummary: "Beach villa · ref HB-88213",
+					approvedSummary: "Boutique hotel · ref HB-88213",
 					declinedTitle: "Stay not booked",
 					declinedSummary: "Declined · not booked",
 				},
@@ -324,16 +346,16 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Booking activities",
 				done: "Activities booked",
-				args: "Spice tour + dhow cruise",
+				args: "Tram 28 food walk + Tagus sail",
 				summary: "",
 				input: 260,
 				output: 60,
 				approval: {
 					id: "activities",
-					question: "Book the spice tour and dhow cruise?",
+					question: "Book the food walk and Tagus sail?",
 					facts: [
-						["Spice tour", "Dec 13"],
-						["Dhow cruise", "Dec 14"],
+						["Tram 28 food walk", "Dec 13"],
+						["Tagus sunset sail", "Dec 14"],
 					],
 					amount: 16_400,
 					label: "both activities",
@@ -399,13 +421,13 @@ const SCRIPTS: readonly Script[] = [
 				running: "Searching flights",
 				done: "Flights found",
 				args: "Trip #2033 · 2 adults",
-				summary: "22 fares · best KES 48,200",
+				summary: "22 fares · best KES 48,200 (375 USDC)",
 				input: 1180,
 				output: 170,
 				searches: 3,
 				detail: {
 					kind: "fares",
-					route: "NBO → ZNZ",
+					route: "LHR → AMS",
 					fares: [
 						{
 							depart: "07:05",
@@ -413,6 +435,7 @@ const SCRIPTS: readonly Script[] = [
 							duration: "1h 15m",
 							stops: "Direct",
 							price: 48_200,
+							usdc: "375 USDC",
 							best: true,
 						},
 						{
@@ -421,6 +444,7 @@ const SCRIPTS: readonly Script[] = [
 							duration: "1h 15m",
 							stops: "Direct",
 							price: 51_900,
+							usdc: "405 USDC",
 						},
 						{
 							depart: "17:30",
@@ -428,6 +452,7 @@ const SCRIPTS: readonly Script[] = [
 							duration: "2h 40m",
 							stops: "1 stop",
 							price: 49_800,
+							usdc: "385 USDC",
 						},
 					],
 				},
@@ -435,14 +460,14 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Comparing with the booked fare",
 				done: "Cheaper fare found",
-				args: "Booked fare KES 57,800",
-				summary: "Saves KES 9,600",
+				args: "Booked fare KES 57,800 (450 USDC)",
+				summary: "Saves KES 9,600 (75 USDC)",
 				input: 600,
 				output: 90,
 				searches: 1,
 				detail: {
 					kind: "trend",
-					note: "Today's fare is KES 9,600 below the booked one",
+					note: "Today's fare is KES 9,600 (75 USDC) below the booked one",
 				},
 			},
 			{
@@ -457,7 +482,7 @@ const SCRIPTS: readonly Script[] = [
 					question: "Rebook trip #2033 on the cheaper fare?",
 					facts: [
 						["New fare", "07:05 · direct"],
-						["Saving", "KES 9,600"],
+						["Saving", "KES 9,600 (75 USDC)"],
 					],
 					amount: 48_200,
 					label: "the cheaper fare",
@@ -471,14 +496,14 @@ const SCRIPTS: readonly Script[] = [
 		],
 		answer: ({ approved }) =>
 			approved.has("rebook")
-				? "Rebooked trip #2033 and saved KES 9,600. The client's itinerary is updated."
+				? "Rebooked trip #2033 and saved KES 9,600 (75 USDC). The client's itinerary is updated."
 				: "Kept the original tickets on trip #2033. Nothing was charged.",
 	},
 	{
-		id: "naivasha",
+		id: "tahoe",
 		trip: "#2052",
-		chip: "Quote a Naivasha weekend",
-		prompt: "Quote a Naivasha weekend for 6",
+		chip: "Quote a Tahoe weekend",
+		prompt: "Quote a Lake Tahoe weekend for 6",
 		planned: [
 			{ id: "stay", amount: 96_000 },
 			{ id: "activities", amount: 27_000 },
@@ -487,39 +512,50 @@ const SCRIPTS: readonly Script[] = [
 			{
 				running: "Searching stays",
 				done: "Stay found",
-				args: "Lake Naivasha · 2 nights · 6 guests",
-				summary: "31 stays · Lakeside lodge",
+				args: "Lake Tahoe · 2 nights · 6 guests",
+				summary: "31 stays · Lakeside cabin",
 				input: 1320,
 				output: 190,
 				searches: 3,
 				detail: {
 					kind: "stay",
-					name: "Lakeside lodge, Naivasha",
+					name: "Lakeside cabin, Tahoe",
 					rating: "4.6",
 					nights: 2,
 					price: 96_000,
+					usdc: "745 USDC",
 				},
 			},
 			{
 				running: "Finding activities",
 				done: "Activities found",
-				args: "Lake Naivasha · Sat–Sun",
-				summary: "Boat safari, cycling",
+				args: "Lake Tahoe · Sat–Sun",
+				summary: "Kayak tour, cycling",
 				input: 700,
 				output: 110,
 				searches: 2,
 				detail: {
 					kind: "activities",
 					items: [
-						{ name: "Boat safari", date: "Sat", price: 15_000 },
-						{ name: "Guided cycling", date: "Sun", price: 12_000 },
+						{
+							name: "Kayak tour",
+							date: "Sat",
+							price: 15_000,
+							usdc: "116 USDC",
+						},
+						{
+							name: "Guided cycling",
+							date: "Sun",
+							price: 12_000,
+							usdc: "93 USDC",
+						},
 					],
 				},
 			},
 			{
 				running: "Preparing the quote",
 				done: "Quote ready",
-				args: "Lodge + activities · 6 guests",
+				args: "Cabin + activities · 6 guests",
 				summary: "Q-2052 · {total}",
 				input: 520,
 				output: 150,
@@ -529,7 +565,7 @@ const SCRIPTS: readonly Script[] = [
 		answer: ({ total }) =>
 			"Quote Q-2052 is ready: " +
 			money(total) +
-			" for six, with a lakeside lodge, a boat safari and cycling. Nothing is booked until the client accepts.",
+			" for six, with a lakeside cabin, a kayak tour and cycling. Nothing is booked until the client accepts.",
 	},
 	{
 		id: "other",
@@ -756,8 +792,8 @@ function stepMs(step: Step) {
 function scriptFor(text: string) {
 	const value = text.toLowerCase();
 	if (/cheap|flight|rebook|fare|2033/.test(value)) return 1;
-	if (/quote|naivasha|weekend|group/.test(value)) return 2;
-	if (/zanzibar|trip|plan/.test(value)) return 0;
+	if (/quote|tahoe|weekend|group/.test(value)) return 2;
+	if (/lisbon|trip|plan/.test(value)) return 0;
 	return OTHER_SCRIPT;
 }
 
@@ -845,6 +881,9 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 									<span className="billing-agent__best">Best value</span>
 								) : null}
 								<span className="billing-agent__num">{money(fare.price)}</span>
+								<span className="billing-agent__meta billing-agent__num">
+									{fare.usdc}
+								</span>
 							</span>
 						</li>
 					))}
@@ -877,7 +916,12 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 							{detail.rating} · {detail.nights} nights
 						</span>
 					</span>
-					<span className="billing-agent__num">{money(detail.price)}</span>
+					<span className="billing-agent__fare-price">
+						<span className="billing-agent__num">{money(detail.price)}</span>
+						<span className="billing-agent__meta billing-agent__num">
+							{detail.usdc}
+						</span>
+					</span>
 				</div>
 			);
 		case "activities":
@@ -887,7 +931,9 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 						<li key={item.name}>
 							<span>{item.name}</span>
 							<span className="billing-agent__meta">{item.date}</span>
-							<span className="billing-agent__num">{money(item.price)}</span>
+							<span className="billing-agent__num">
+								{money(item.price)} / {item.usdc}
+							</span>
 						</li>
 					))}
 				</ul>
@@ -1251,7 +1297,7 @@ const PILLS: Record<ToolState, string> = {
 
 function ideaIcon(id: string): LucideIcon {
 	if (id === "rebook") return TrendingDownIcon;
-	if (id === "naivasha") return FileTextIcon;
+	if (id === "tahoe") return FileTextIcon;
 	return PlaneIcon;
 }
 
@@ -1816,7 +1862,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																	) : null}
 																	<p className="billing-agent__note">
 																		{approval.amount
-																			? "Under the KES 200,000 per-booking limit. Every booking needs your approval."
+																			? "Under the KES 200,000 (1,550 USDC) per-booking limit. Every booking needs your approval."
 																			: "Nothing is charged. The agent waits for your go-ahead."}
 																	</p>
 																</ConfirmationRequest>

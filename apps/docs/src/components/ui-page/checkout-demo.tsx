@@ -189,8 +189,8 @@ export function CheckoutDemo() {
 				}}
 				locales="en-KE"
 				defaultEmail="ada@acme.dev"
-				defaultFirstName="Amani"
-				defaultLastName="Otieno"
+				defaultFirstName="Lucas"
+				defaultLastName="Meyer"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
 				onContinue={() => {

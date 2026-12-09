@@ -17,7 +17,8 @@ import { cssVars, KES, LOCALE, type SceneProps } from "./scene-kit";
 import "./seats.css";
 
 const SEAT_PRICE = 500;
-const SEAT_PRICE_LABEL = "KES " + SEAT_PRICE.toLocaleString(LOCALE);
+const SEAT_PRICE_LABEL =
+	"KES " + SEAT_PRICE.toLocaleString(LOCALE) + " (4 USDC)";
 const RENEWS = "Dec 1";
 const START_SEATS = 5;
 const MAX_SEATS = 12;

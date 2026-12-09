@@ -69,7 +69,7 @@ const INVOICES = [
 		number: "ACME-0047",
 		date: "Oct 1",
 		dueDate: "Oct 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "open" as const,
 	},
 	{
@@ -77,7 +77,7 @@ const INVOICES = [
 		number: "ACME-0046",
 		date: "Sep 1",
 		dueDate: "Sep 15",
-		amount: "KES 1,500",
+		amount: "KES 1,500 / 12 USDC",
 		status: "paid" as const,
 	},
 	{
@@ -85,7 +85,7 @@ const INVOICES = [
 		number: "ACME-0045",
 		date: "Aug 1",
 		dueDate: "Aug 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 	{
@@ -93,7 +93,7 @@ const INVOICES = [
 		number: "ACME-0044",
 		date: "Jul 1",
 		dueDate: "Jul 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 	{
@@ -101,7 +101,7 @@ const INVOICES = [
 		number: "ACME-0043",
 		date: "Jun 1",
 		dueDate: "Jun 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 	{
@@ -109,7 +109,7 @@ const INVOICES = [
 		number: "ACME-0042",
 		date: "May 1",
 		dueDate: "May 15",
-		amount: "KES 1,000",
+		amount: "KES 1,000 / 8 USDC",
 		status: "paid" as const,
 	},
 ];

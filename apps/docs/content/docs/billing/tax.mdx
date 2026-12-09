@@ -19,8 +19,11 @@ const product = await billing.products.create({ name: "Pro plan", tax: 16 });
 
 await billing.prices.create({
 	product_id: product.id,
-	unit_amount: 116000,
+	unit_amount: 116000, // KES 1,160.00 inclusive of 16% VAT
 	currency: "KES",
+	currency_options: {
+		USD: { unit_amount: 1160 }, // 11.60 USD (USDC or USDT at 1:1) inclusive of 16% VAT
+	},
 	type: "RECURRING",
 	billing_interval: "MONTH",
 	billing_interval_count: 1,
@@ -147,9 +150,9 @@ When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the 
 invoices: {
 	seller: {
 		name: "Acme Ltd",
-		address: ["Kenyatta Avenue", "Nairobi"],
+		address: ["410 Market Street", "Austin"],
 		taxPin: "P051234567X",
-		email: "billing@acme.co.ke",
+		email: "billing@acme.example",
 		phone: "+254700000000",
 	},
 },
@@ -171,7 +174,7 @@ An `accrual` invoice that will never be paid still owes its VAT. `billing.invoic
 const relief = await billing.invoices.vatBadDebtRelief(
 	{
 		id: "in_…",
-		actor: "finance@acme.co.ke",
+		actor: "finance@acme.example",
 		note: "Customer closed the business.",
 	},
 	{ idempotencyKey: "relief-in_…" },

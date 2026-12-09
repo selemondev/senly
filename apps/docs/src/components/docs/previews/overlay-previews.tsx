@@ -236,15 +236,15 @@ function HoverCardDefault() {
 	return (
 		<HoverCard>
 			<HoverCardTrigger render={<Button variant="link" />}>
-				@amina-okafor
+				@elena-brooks
 			</HoverCardTrigger>
 			<HoverCardContent>
 				<div className="flex items-start gap-3">
 					<Avatar>
-						<AvatarFallback>AO</AvatarFallback>
+						<AvatarFallback>EB</AvatarFallback>
 					</Avatar>
 					<div className="space-y-1 text-sm">
-						<p className="font-medium">Amina Okafor</p>
+						<p className="font-medium">Elena Brooks</p>
 						<p className="text-xs text-fd-muted-foreground">
 							Growth plan customer since Jan 2025. 14 paid invoices.
 						</p>

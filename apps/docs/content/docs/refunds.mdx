@@ -3,11 +3,11 @@ title: Refunds
 description: Issue full or partial refunds, process provider reversals or recorded transfers, and manage retries and approvals.
 ---
 
-A refund (`ref_...`) returns all or part of a succeeded [payment intent](/docs/concepts#4-checkout-sessions-payment-intents-and-invoices) (`pi_...`) to the buyer. For example, refunding `50000` minor units (KES 500) on a KES 2,000 payment creates a `PENDING` refund that returns KES 500 once processed.
+A refund (`ref_...`) returns all or part of a succeeded [payment intent](/docs/concepts#4-checkout-sessions-payment-intents-and-invoices) (`pi_...`) to the buyer. For example, refunding `50000` minor units (KES 500.00) on a KES 2,000.00 payment—or `400` `USD` minor units (4.00 USDC) on a 16.00 USDC payment—creates a `PENDING` refund that returns that amount once processed.
 
 Mobile money reversals and merchant-sent stablecoin transfers settle asynchronously and cannot be undone once confirmed. Splitting every refund into create and process lets an application review, gate for approval, or cancel before money leaves the merchant's account, and a full refund revokes one-time benefits automatically.
 
-Every refund amount is an integer in minor units in the payment intent's **ISO 4217** currency (`KES` or `USD`), with no cross-currency conversion. Creating a refund requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`), valid for 24 hours (see [Idempotency keys](/docs/logging-and-errors#idempotency-keys)).
+Every refund amount is an integer in minor units in the payment intent's **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), with no cross-currency conversion. Creating a refund requires an `Idempotency-Key` header (`400` `IDEMPOTENCY_KEY_REQUIRED`), valid for 24 hours (see [Idempotency keys](/docs/logging-and-errors#idempotency-keys)).
 
 ## Refund lifecycle
 
@@ -59,7 +59,7 @@ const refund = await billing.refunds.create(
 		payment_intent_id: "pi_01923f3a-7c2e-7000-8000-000000000003",
 		amount: 775,
 		reason: "REQUESTED_BY_CUSTOMER",
-		actor: "ops-wanjiku",
+		actor: "ops-hannah",
 		destination: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
 	},
 	{ idempotencyKey: "refund-pro-plan-0007" },
