@@ -25,7 +25,6 @@ import {
 	receiptRefundIdempotencyKey,
 } from "@/core/invoices/settle-invoice";
 import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
-import type { ProviderRegistry } from "@/core/payments/provider-registry";
 import type {
 	EventResponse,
 	PaymentIntentResponse,

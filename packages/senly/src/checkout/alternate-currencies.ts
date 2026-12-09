@@ -246,7 +246,7 @@ export const computeCheckoutAlternateCurrencies = async (
 		if (intersection === null) {
 			intersection = new Set(supported);
 		} else {
-			for (const currency of [...intersection]) {
+			for (const currency of Array.from(intersection)) {
 				if (!supported.has(currency)) {
 					intersection.delete(currency);
 				}

@@ -1503,8 +1503,9 @@ export const handleAttemptSend = async (
 			next_check_at: nextCheckAt,
 		};
 		if (outcome.value.providerFacts) {
+			const existingRaw = claimed.raw ?? {};
 			issuePatch.raw = {
-				...(claimed.raw ?? {}),
+				...existingRaw,
 				...outcome.value.providerFacts,
 			};
 		}

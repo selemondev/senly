@@ -70,7 +70,7 @@ const scrub = (
 	try {
 		const url = new URL(raw);
 		url.password = "";
-		for (const key of [...url.searchParams.keys()]) {
+		for (const key of Array.from(url.searchParams.keys())) {
 			if (SECRET_PARAM.test(key)) url.searchParams.delete(key);
 		}
 		return {

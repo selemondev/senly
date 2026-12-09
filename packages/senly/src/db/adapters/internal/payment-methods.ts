@@ -273,8 +273,6 @@ export const createPaymentMethodsMethods = (
 			ending_before?: string,
 			where?: { customer_id?: string; provider?: string },
 		): Promise<AdapterList<PaymentMethodListResponse>> => {
-			const pageSize = limit ?? 10;
-
 			const filters: Where[] = [{ field: "deleted", value: false }];
 
 			if (where?.customer_id) {

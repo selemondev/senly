@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/carousel.css";
 import type { ComponentProps } from "svelte";
 

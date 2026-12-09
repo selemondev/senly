@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/label.css";
 
 export { default as Label } from "./components/label.svelte";

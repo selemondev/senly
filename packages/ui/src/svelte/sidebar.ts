@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/sidebar.css";
 import "../components/tooltip.css";
 import "./floating.css";

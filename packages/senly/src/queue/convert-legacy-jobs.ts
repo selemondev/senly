@@ -394,7 +394,7 @@ const ensureDetectedReceipt = async (
 export const convertLegacyQueueJobs = async (
 	deps: ConvertLegacyQueueJobsDeps,
 ): Promise<ConvertLegacyQueueJobsResult> => {
-	const { queues, context, adapter, internalAdapter, apiVersion } = deps;
+	const { queues, context, internalAdapter } = deps;
 	const specs = deps.providerSpecs ?? LEGACY_PROVIDER_QUEUE_SPECS;
 	const roles = providerRoleLookup(specs);
 	const legacyTypes = new Set<string>([

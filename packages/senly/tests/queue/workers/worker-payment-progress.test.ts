@@ -247,7 +247,9 @@ describe("payment progress events", () => {
 			"payment_intent.verified",
 			"payment_intent.retry_scheduled",
 		]);
-		expect((events[0]?.data as ProgressData).details).toEqual({
+		// SAFETY: first event is verified above to be payment_intent.verified carrying ProgressData.
+		const verifiedData = events[0]?.data as ProgressData | undefined;
+		expect(verifiedData?.details).toEqual({
 			outcome: "unavailable",
 		});
 	});

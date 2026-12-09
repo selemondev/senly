@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/breadcrumb.css";
 
 export { default as Breadcrumb } from "./components/breadcrumb.svelte";

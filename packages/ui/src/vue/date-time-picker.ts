@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "./calendar.css";
 import "../components/button.css";
 import "../components/input.css";

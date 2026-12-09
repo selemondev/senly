@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/collapsible.css";
 
 export { default as Collapsible } from "./components/Collapsible.vue";

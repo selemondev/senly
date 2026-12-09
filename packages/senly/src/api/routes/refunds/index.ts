@@ -99,7 +99,6 @@ import {
 	recordedRefundRecheckMs,
 } from "@/core/payments/refund-transfer-check";
 import { refuseRefundOfKeptX402Payment } from "@/core/payments/x402/keep";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { findRefundBalanceShortfall } from "@/core/providers/daraja/last-account-balance";
 import {
 	currentReversalRequest,
@@ -121,8 +120,6 @@ import type {
 	RefundResponse,
 } from "@/core/schemas";
 import {
-	computeRefundableAmount,
-	REFUND_CONSUMING_STATUSES,
 	refundCancelRequestSchema,
 	refundCreateRequestSchema,
 	refundListRequestSchema,

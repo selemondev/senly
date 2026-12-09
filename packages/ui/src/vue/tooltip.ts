@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/tooltip.css";
 
 export type { TooltipRootProps as TooltipProps } from "reka-ui";

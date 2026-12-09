@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/popover.css";
 
 export { PopoverRoot as Popover } from "reka-ui";

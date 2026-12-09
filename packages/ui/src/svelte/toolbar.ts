@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/toolbar.css";
 
 export { default as Toolbar } from "./components/toolbar.svelte";

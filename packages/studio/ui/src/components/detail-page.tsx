@@ -133,7 +133,6 @@ export type DetailHeaderProps = {
 export const DetailHeader = ({
 	back,
 	title,
-	recordType,
 	kind = "name",
 	titleHint,
 	status,

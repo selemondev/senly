@@ -36,10 +36,7 @@ import type {
 	CoreEventInput,
 	CreateEventInput,
 } from "@/core/db/adapters/internal/adapter-event-types";
-import {
-	attemptProviderMetadata,
-	attemptProviderTransactionId,
-} from "@/core/db/adapters/internal/responses/payment-intent-state";
+import { attemptProviderTransactionId } from "@/core/db/adapters/internal/responses/payment-intent-state";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -820,7 +817,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					});
 				}
 
-				const previousPaymentIntentStatus = paymentIntent.status;
 				let paymentIntentSucceeded = false;
 				let settledAttemptId: string | null = null;
 
@@ -2145,7 +2141,7 @@ const scheduleUnverifiedReceiptReview = async (
 	ctx: GenericEndpointContext,
 	queues: InternalQueues,
 	transactionId: string,
-	confirmation: ProtectedC2BConfirmation,
+	_confirmation: ProtectedC2BConfirmation,
 ) => {
 	const existing =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
@@ -2501,9 +2497,6 @@ export const receiveDarajaC2BConfirmation = () =>
 							new TextDecoder().decode(request.body),
 						);
 						const call = { ...ctx, body };
-						const providerCallbackField = log.id
-							? { provider_callback_id: log.id }
-							: {};
 						const providerLog = createProviderLog({
 							provider: {
 								provider: "DARAJA",

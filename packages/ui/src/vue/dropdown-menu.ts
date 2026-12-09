@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/dropdown-menu.css";
 
 export { DropdownMenuRoot as DropdownMenu } from "reka-ui";

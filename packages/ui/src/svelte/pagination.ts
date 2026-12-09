@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/pagination.css";
 import type { ComponentProps } from "svelte";
 

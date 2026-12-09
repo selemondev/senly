@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/button.css";
 import "../components/toast.css";
 import type { ComponentProps } from "svelte";

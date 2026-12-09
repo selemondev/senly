@@ -59,14 +59,18 @@ export const createHarness = (options: SandboxOptions = {}) => {
 		method: "GET" | "POST",
 		path: string,
 		init: { body?: string; headers?: Record<string, string> } = {},
-	) =>
-		sandbox.fetch(
-			new Request(`http://sandbox.test${path}`, {
-				method,
-				headers: { "content-type": "application/json", ...init.headers },
-				body: init.body ?? null,
-			}),
+	) => {
+		const requestInit: RequestInit = {
+			method,
+			headers: { "content-type": "application/json", ...init.headers },
+		};
+		if (method !== "GET" && init.body !== undefined) {
+			requestInit.body = init.body;
+		}
+		return sandbox.fetch(
+			new Request(`http://sandbox.test${path}`, requestInit),
 		);
+	};
 
 	const token = async (): Promise<string> => {
 		const response = await call(

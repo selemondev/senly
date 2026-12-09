@@ -46,9 +46,9 @@ const rotl64 = (value: bigint, shift: number): bigint => {
 };
 
 const keccakF1600 = (state: bigint[]): void => {
-	const c = new Array<bigint>(5);
-	const d = new Array<bigint>(5);
-	const b = new Array<bigint>(25);
+	const c = Array.from({ length: 5 }, (): bigint => 0n);
+	const d = Array.from({ length: 5 }, (): bigint => 0n);
+	const b = Array.from({ length: 25 }, (): bigint => 0n);
 
 	for (let round = 0; round < KECCAK_ROUNDS; round += 1) {
 		for (let x = 0; x < 5; x += 1) {
@@ -80,7 +80,7 @@ const keccakF1600 = (state: bigint[]): void => {
 };
 
 export const keccak256 = (input: Uint8Array): Uint8Array => {
-	const state = new Array<bigint>(25).fill(0n);
+	const state = Array.from({ length: 25 }, (): bigint => 0n);
 	const paddedLength = Math.floor(input.length / RATE_BYTES + 1) * RATE_BYTES;
 	const padded = new Uint8Array(paddedLength);
 	padded.set(input);

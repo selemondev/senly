@@ -25,11 +25,7 @@ import {
 	CREDIT_NOTE_NUMBER_PREFIX,
 	createInvoiceNumberAllocator,
 } from "@/core/invoices/invoice-number";
-import {
-	calculateLineTax,
-	type LineTaxCalculator,
-	type VatBasis,
-} from "@/core/ledger/tax-allocation";
+import type { LineTaxCalculator, VatBasis } from "@/core/ledger/tax-allocation";
 import type { ProviderTiming } from "@/core/payments/contract";
 import { defaultAmountStep } from "@/core/payments/money-scale";
 import type {

@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/card.css";
 
 export { default as Card } from "./components/Card.vue";

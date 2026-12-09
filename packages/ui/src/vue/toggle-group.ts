@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/toggle-group.css";
 
 export { default as ToggleGroup } from "./components/ToggleGroup.vue";

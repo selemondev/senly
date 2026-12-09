@@ -4,7 +4,6 @@ import type {
 	ParsedC2BCallback,
 	ParsedTransactionStatusResult,
 } from "@/core/providers/daraja/types";
-import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	PaymentCallbackJobData,
 	RefundResultJobData,

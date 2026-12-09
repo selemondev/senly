@@ -92,7 +92,7 @@ const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 		},
 	};
 	const push = (entry: Record<string, unknown>): void => {
-		for (const listener of [...listeners]) listener(entry);
+		for (const listener of listeners.slice()) listener(entry);
 	};
 	return { source, push };
 };
@@ -111,7 +111,7 @@ const fakeContext = () => {
 		},
 	};
 	const emit = (frame: RuntimeEventFrame): void => {
-		for (const listener of [...listeners]) listener(frame);
+		for (const listener of listeners.slice()) listener(frame);
 	};
 	return { ctx, emit };
 };

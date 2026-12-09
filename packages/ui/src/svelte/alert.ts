@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/alert.css";
 
 export { default as Alert } from "./components/alert.svelte";

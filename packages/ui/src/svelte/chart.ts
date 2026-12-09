@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/chart.css";
 
 export { default as ChartContainer } from "./components/chart-container.svelte";

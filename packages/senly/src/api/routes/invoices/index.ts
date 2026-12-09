@@ -48,7 +48,6 @@ import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
 	applyBalanceToInvoice,
-	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 	stalePaymentIntentAmount,
 } from "@/core/customer-balance";

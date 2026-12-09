@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/input-otp.css";
 
 export { default as InputOTP } from "./components/InputOTP.vue";

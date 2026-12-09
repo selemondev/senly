@@ -337,7 +337,7 @@ export const createAutomaticRefund = async (
 const queueAutomaticRefund = async (
 	context: PaymentContext,
 	refund: RefundResponse,
-	providerAccountId: string,
+	_providerAccountId: string,
 ) => {
 	if (!context.internalQueues) {
 		throw new Error(

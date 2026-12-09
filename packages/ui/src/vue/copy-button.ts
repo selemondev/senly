@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/button.css";
 import "../components/copy-button.css";
 

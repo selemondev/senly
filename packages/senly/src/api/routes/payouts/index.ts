@@ -50,7 +50,6 @@ import { isDarajaInitiatorConfigured } from "@/core/payouts/initiator";
 import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { requireDarajaAdapter } from "@/core/providers/daraja";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/providers/daraja/constant";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueAccountBalanceQuery } from "@/core/providers/daraja/issued-requests";
 import {
 	findLastAccountBalance,
