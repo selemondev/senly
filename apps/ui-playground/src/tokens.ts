@@ -20,15 +20,12 @@ export const senlyPalette: Swatch[] = [
 	{ name: "warning", value: "#f5a420" },
 ];
 
-const brandingColors = (senlyBrandingProfile.colors ?? {}) as Record<
-	string,
-	string
->;
-
 export const senlyBranding = {
 	overallConfidence: senlyBrandingProfile.confidence?.overall ?? 0,
-	swatches: Object.entries(brandingColors).map(([name, value]) => ({
-		name,
-		value,
-	})),
+	swatches: Object.entries(senlyBrandingProfile.colors).map(
+		([name, value]) => ({
+			name,
+			value,
+		}),
+	),
 };
