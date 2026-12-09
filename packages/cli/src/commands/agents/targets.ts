@@ -81,9 +81,19 @@ const readIfExists = async (path: string): Promise<string | null> => {
 
 export const SELECTION_FILE = "senly.json";
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+type JsonObject = Readonly<Record<string, JsonValue>>;
+
 const readSelection = async (
 	cwd: string,
-): Promise<{ text: string | null; data: Record<string, unknown> }> => {
+): Promise<{ text: string | null; data: JsonObject }> => {
 	const path = join(cwd, SELECTION_FILE);
 	const text = await readIfExists(path);
 	if (text === null) return { text, data: {} };
@@ -94,7 +104,7 @@ const readSelection = async (
 	} catch (error) {
 		if (error instanceof Error) why = error.message;
 	}
-	if (typeof data !== "object" || data === null || Array.isArray(data)) {
+	if (!(data instanceof Object) || Array.isArray(data)) {
 		throw new CliError({
 			reason: "invalid_config",
 			message: `Can't read ${SELECTION_FILE}. It isn't a JSON object.`,
@@ -105,8 +115,8 @@ const readSelection = async (
 			fix: { text: `Fix or delete ${path}, then run the command again.` },
 		});
 	}
-	// SAFETY: checked above that it's a non-array object.
-	return { text, data: data as Record<string, unknown> };
+	// SAFETY: JSON.parse only produces JsonValue trees, and we checked above that it's a non-array object.
+	return { text, data: data as JsonObject };
 };
 
 export const readSavedAgents = async (cwd: string): Promise<AgentId[]> => {

@@ -58,11 +58,15 @@ const overlap = async (database: Database): Promise<void> => {
 	const first = migrateOnce(database, gate.promise, () => locked.resolve());
 	await locked.promise;
 
-	const second = await migrateOnce(database, null, () => undefined).catch(
-		(error: unknown) => error,
-	);
+	let second: CliError | undefined;
+	try {
+		await migrateOnce(database, null, () => undefined);
+	} catch (error) {
+		if (!(error instanceof CliError)) throw error;
+		second = error;
+	}
 	expect(second).toBeInstanceOf(CliError);
-	expect((second as CliError).reason).toBe("migration_running");
+	expect(second?.reason).toBe("migration_running");
 	expect(await tableCount(database)).toBe(0);
 
 	gate.resolve();

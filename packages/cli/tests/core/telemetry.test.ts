@@ -40,15 +40,21 @@ afterEach(() => {
 
 useNpxRunner();
 
+interface SentTelemetry {
+	properties: CliCommandProperties;
+	cwd: string | undefined;
+}
+
 const fakeTelemetry = (
 	opts: { notice?: boolean } = {},
 ): CliTelemetry & {
-	sent: { properties: CliCommandProperties; cwd: string | undefined }[];
+	sent: SentTelemetry[];
 	marked: number;
 } => {
 	let notice = opts.notice ?? false;
+	const sent: SentTelemetry[] = [];
 	const fake = {
-		sent: [] as { properties: CliCommandProperties; cwd: string | undefined }[],
+		sent,
 		marked: 0,
 		shouldShowNotice: async () => notice,
 		markNoticeShown: async () => {
@@ -227,9 +233,11 @@ describe("cli.command telemetry", () => {
 			),
 		).toBe(0);
 		expect(telemetry.sent).toHaveLength(1);
-		const [{ properties, cwd }] = telemetry.sent as [
-			(typeof telemetry.sent)[number],
-		];
+		const [recorded] = telemetry.sent;
+		if (recorded === undefined) {
+			throw new Error("expected a recorded telemetry event");
+		}
+		const { properties, cwd } = recorded;
 		expect(properties).toEqual({
 			command: "greet",
 			subcommand: null,

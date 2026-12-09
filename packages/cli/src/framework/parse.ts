@@ -32,11 +32,18 @@ const VALUE_GLOBALS = new Set(
 	),
 );
 
-export const optionsOf = (cmd: Command): OptionsDef => ({
-	...GLOBAL_OPTIONS,
-	...(usesAppRuntime(cmd) ? { runtime: RUNTIME_OPTION } : {}),
-	...cmd.options,
-});
+interface ParseOptionSpec {
+	type: "string" | "boolean";
+	short?: string;
+}
+
+export const optionsOf = (cmd: Command): OptionsDef => {
+	const defs: OptionsDef = {};
+	Object.assign(defs, GLOBAL_OPTIONS);
+	if (usesAppRuntime(cmd)) defs.runtime = RUNTIME_OPTION;
+	if (cmd.options !== undefined) Object.assign(defs, cmd.options);
+	return defs;
+};
 
 export const helpLine = (path: string[]): string => cli("help", ...path);
 
@@ -154,13 +161,11 @@ export const parseCommand = (
 ): Parsed => {
 	const defs = optionsOf(cmd);
 	const spec = Object.fromEntries(
-		Object.entries(defs).map(([name, def]) => [
-			name,
-			{
-				type: def.type,
-				...(def.short === undefined ? {} : { short: def.short }),
-			},
-		]),
+		Object.entries(defs).map<[string, ParseOptionSpec]>(([name, def]) => {
+			const entry: ParseOptionSpec = { type: def.type };
+			if (def.short !== undefined) entry.short = def.short;
+			return [name, entry];
+		}),
 	);
 	const where = cli(...path);
 	let parsed: ReturnType<

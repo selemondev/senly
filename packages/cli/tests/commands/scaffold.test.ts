@@ -79,10 +79,13 @@ const readJson = async (path: string) =>
 	JSON.parse(await readFile(path, "utf8"));
 
 const failure = async (promise: Promise<unknown>): Promise<CliError> => {
-	const error = await promise.catch((caught: unknown) => caught);
-	expect(error).toBeInstanceOf(CliError);
-	// SAFETY: asserted just above.
-	return error as CliError;
+	try {
+		await promise;
+	} catch (error) {
+		if (error instanceof CliError) return error;
+		throw error;
+	}
+	throw new Error("expected a CliError");
 };
 
 describe("needsScaffold", () => {

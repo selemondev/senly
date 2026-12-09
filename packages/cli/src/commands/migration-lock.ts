@@ -20,7 +20,7 @@ const STATEMENTS: Record<SqlDialect, { acquire: string; release: string }> = {
 	},
 };
 
-const isTaken = (value: unknown): boolean =>
+const isTaken = (value: unknown): value is true | 1 | "1" | "t" =>
 	value === true || value === 1 || value === "1" || value === "t";
 
 export const withMigrationLock = async <T>(
@@ -30,7 +30,10 @@ export const withMigrationLock = async <T>(
 	fn: () => Promise<T>,
 ): Promise<T> => {
 	const statements = STATEMENTS[dialect];
-	const result = await query(statements.acquire).catch((error: unknown) => {
+	let result: Awaited<ReturnType<QueryFn>>;
+	try {
+		result = await query(statements.acquire);
+	} catch (error) {
 		throw new CliError({
 			reason: "database_unreachable",
 			message: "Couldn't lock the database for the migration.",
@@ -42,7 +45,7 @@ export const withMigrationLock = async <T>(
 			],
 			fix: { text: "Check the setup with:", command: cli("doctor") },
 		});
-	});
+	}
 	if (!isTaken(result.rows[0]?.locked)) {
 		throw new CliError({
 			reason: "migration_running",

@@ -39,15 +39,18 @@ afterEach(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
+const isArgsWithOptions = (
+	input: [string[], RunOptions] | string[],
+): input is [string[], RunOptions] => Array.isArray(input[0]);
+
 function run(...args: string[]): Promise<CliRun>;
 function run(args: string[], options: RunOptions): Promise<CliRun>;
 function run(...input: [string[], RunOptions] | string[]): Promise<CliRun> {
-	// SAFETY: the overloads allow either all strings or [args, options]; Array.isArray(first) tells them apart.
-	const [first, second] = input;
-	const [args, options] = Array.isArray(first)
-		? [first, second as RunOptions]
-		: [input as string[], {}];
-	return runMain(["agents", "add", "--cwd", dir, ...args], options);
+	if (isArgsWithOptions(input)) {
+		const [args, options] = input;
+		return runMain(["agents", "add", "--cwd", dir, ...args], options);
+	}
+	return runMain(["agents", "add", "--cwd", dir, ...input], {});
 }
 
 const read = (path: string): Promise<string> =>
@@ -335,7 +338,7 @@ describe("agents", () => {
 describe("parseAgentList", () => {
 	const strict = { allowEmpty: false, fix: "pick claude" };
 
-	const captureError = (fn: () => unknown): CliError => {
+	const captureError = (fn: () => void): CliError => {
 		try {
 			fn();
 		} catch (error) {

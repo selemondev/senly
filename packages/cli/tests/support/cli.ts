@@ -102,21 +102,30 @@ export const runMain = async (
 	return { code, stdout: out.join(""), stderr: err.join("") };
 };
 
+export type PromptAnswer = boolean | string | string[];
+
 export interface Asked {
 	kind: keyof Prompts;
 	message: string;
 }
 
-export const fakePrompts = (
-	answers: unknown[] = [],
-): { prompts: Prompts; asked: Asked[] } => {
+export interface FakePrompts {
+	prompts: Prompts;
+	asked: Asked[];
+}
+
+export const fakePrompts = (answers: PromptAnswer[] = []): FakePrompts => {
 	const asked: Asked[] = [];
-	const next = (kind: keyof Prompts, input: { message: string }): unknown => {
+	const next = (
+		kind: keyof Prompts,
+		input: { message: string },
+	): PromptAnswer => {
 		asked.push({ kind, message: input.message });
-		if (answers.length === 0) {
+		const answer = answers.shift();
+		if (answer === undefined) {
 			throw new Error(`Unexpected ${kind} prompt: ${input.message}`);
 		}
-		return answers.shift();
+		return answer;
 	};
 	// SAFETY: tests queue answers of the type each prompt returns.
 	const prompts = {

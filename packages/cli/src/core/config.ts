@@ -67,9 +67,14 @@ const findConfig = async (
 	});
 };
 
+interface BillingModuleExports {
+	billing?: unknown;
+	default?: unknown;
+}
+
 const isInstance = (value: unknown): value is LoadedConfig["instance"] =>
-	typeof value === "object" &&
-	value !== null &&
+	value instanceof Object &&
+	!(value instanceof Function) &&
 	"$schema" in value &&
 	"options" in value;
 
@@ -94,7 +99,7 @@ export const discoverConfig = async (opts: {
 	}
 
 	const tsconfig = join(cwd, "tsconfig.json");
-	const load = async (file: string): Promise<Record<string, unknown>> => {
+	const load = async (file: string): Promise<BillingModuleExports> => {
 		if (process.versions.bun !== undefined) {
 			const { cache } = createRequire(import.meta.url);
 			const roots = [cwd, dirname(file)].map((root) => `${root}${sep}`);
@@ -112,12 +117,12 @@ export const discoverConfig = async (opts: {
 			moduleCache: false,
 			tsconfigPaths: (await exists(tsconfig, "file")) ? tsconfig : false,
 		});
-		return jiti.import<Record<string, unknown>>(file);
+		return jiti.import<BillingModuleExports>(file);
 	};
 
 	const introspect = process.env.SENLY_INTROSPECT;
 	process.env.SENLY_INTROSPECT = "1";
-	let mod: Record<string, unknown>;
+	let mod: BillingModuleExports;
 	try {
 		mod = await load(path);
 	} catch (error) {

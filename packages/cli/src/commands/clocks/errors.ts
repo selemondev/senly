@@ -63,11 +63,20 @@ const CLOCK_REASONS: readonly ClockReason[] = [
 	"test_clock_advance_failed",
 ];
 
-export const iso = (unix: number | null | undefined): string =>
-	typeof unix === "number" ? new Date(unix * 1000).toISOString() : "unknown";
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
 
-const text = (value: unknown, fallback = ""): string =>
-	typeof value === "string" ? plain(value) : fallback;
+export const iso = (unix: number | null | undefined): string =>
+	unix !== null && unix !== undefined && Number.isFinite(unix)
+		? new Date(unix * 1000).toISOString()
+		: "unknown";
+
+const text = (value: string | null | undefined, fallback = ""): string =>
+	value !== null &&
+	value !== undefined &&
+	Object.prototype.toString.call(value) === "[object String]"
+		? plain(value)
+		: fallback;
 
 const id = (c: ClockErrorContext): string => text(c.test_clock_id, "<clock>");
 
@@ -244,24 +253,23 @@ export const clockError = (
 	});
 };
 
+// STRUCTURAL: decodes an untrusted HTTP JSON error body from the dev app API boundary.
 const readFailure = (body: unknown): ClockFailure | undefined => {
-	if (typeof body !== "object" || body === null || !("error" in body))
-		return undefined;
+	if (!(body instanceof Object) || !("error" in body)) return undefined;
 	const { error } = body;
 	if (
-		typeof error !== "object" ||
-		error === null ||
+		!(error instanceof Object) ||
 		!("code" in error) ||
-		typeof error.code !== "string" ||
+		!isString(error.code) ||
 		!("message" in error) ||
-		typeof error.message !== "string"
+		!isString(error.message)
 	)
 		return undefined;
 	// SAFETY: Senly's serializeApiError writes each test clock code's context with the fields in ClockErrorContext.
 	const context =
 		"context" in error &&
-		typeof error.context === "object" &&
-		error.context !== null
+		error.context instanceof Object &&
+		!Array.isArray(error.context)
 			? (error.context as ClockErrorContext)
 			: {};
 	const failure: ClockFailure = {
@@ -269,7 +277,7 @@ const readFailure = (body: unknown): ClockFailure | undefined => {
 		message: error.message,
 		context,
 	};
-	if ("location" in error && typeof error.location === "string") {
+	if ("location" in error && isString(error.location)) {
 		failure.location = error.location;
 	}
 	const agent = apiErrorAgent(body);
@@ -277,6 +285,7 @@ const readFailure = (body: unknown): ClockFailure | undefined => {
 	return failure;
 };
 
+// STRUCTURAL: boundary error mapper accepting an unparsed HTTP JSON body from readJson().
 export const clockApiError = (
 	response: Response,
 	body: unknown,

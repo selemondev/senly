@@ -42,7 +42,7 @@ afterEach(async () => {
 const run = (...args: string[]): Promise<CliRun> =>
 	runMain(["clocks", ...args, "--cwd", project.dir]);
 
-const stdoutJson = (result: CliRun): Record<string, unknown> =>
+const stdoutJson = (result: CliRun): Record<string, JsonValue> =>
 	JSON.parse(result.stdout);
 
 interface ErrorDocument {
@@ -50,7 +50,7 @@ interface ErrorDocument {
 	reason: string;
 	message: string;
 	next: { command: string; argv: string[]; when: string }[];
-	data: Record<string, unknown>;
+	data: Record<string, JsonValue>;
 	agent: unknown;
 	retryable: boolean;
 }
@@ -83,16 +83,16 @@ const apiError = (
 	message: string,
 	context: Record<string, JsonValue>,
 	agent?: Record<string, JsonValue>,
-): JsonValue => ({
-	error: {
+): JsonValue => {
+	const base = {
 		type: "api_error",
 		code,
 		status,
 		message,
 		context,
-		...(agent === undefined ? {} : { agent }),
-	},
-});
+	};
+	return { error: agent === undefined ? base : { ...base, agent } };
+};
 
 const clockApp = (
 	handle: (route: string) => [number, JsonValue],

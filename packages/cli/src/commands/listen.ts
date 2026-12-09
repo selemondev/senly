@@ -33,7 +33,15 @@ import {
 	type ReconnectPolicy,
 } from "./listen-forward";
 
-type Fields = Record<string, unknown>;
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type Fields = { [key: string]: JsonValue };
 
 export const reconnect: ReconnectPolicy = {
 	baseMs: 1000,
@@ -93,16 +101,26 @@ const verifiedMessage = (outcome: string, source: string): string => {
 	}
 };
 
+const isNonEmptyString = (value: JsonValue | undefined): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" && value !== "";
+
+const isFiniteNumber = (value: JsonValue | undefined): value is number =>
+	Number.isFinite(value);
+
+const isFields = (value: unknown): value is Fields =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
+const isJsonFields = (value: JsonValue | undefined): value is Fields =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
 const text = (fields: Fields, key: string): string | undefined => {
 	const value = fields[key];
-	return typeof value === "string" && value !== "" ? value : undefined;
+	return isNonEmptyString(value) ? value : undefined;
 };
 
 const count = (fields: Fields, key: string): number | undefined => {
 	const value = fields[key];
-	return typeof value === "number" && Number.isFinite(value)
-		? value
-		: undefined;
+	return isFiniteNumber(value) ? value : undefined;
 };
 
 const parseFields = (raw: string): Fields => {
@@ -112,10 +130,7 @@ const parseFields = (raw: string): Fields => {
 	} catch {
 		return {};
 	}
-	if (typeof value !== "object" || value === null || Array.isArray(value))
-		return {};
-	// SAFETY: a non-null, non-array JSON value is a plain object.
-	return value as Fields;
+	return isFields(value) ? value : {};
 };
 
 const formatLatency = (ms: number): string =>
@@ -128,12 +143,10 @@ const formatTime = (at: string | undefined): string => {
 		: date.toTimeString().slice(0, 8);
 };
 
-const describeError = (error: unknown): string | undefined => {
-	if (typeof error !== "object" || error === null) return undefined;
-	// SAFETY: checked above to be a non-null object; every field is read as unknown.
-	const fields = error as Fields;
-	const code = text(fields, "code");
-	const body = [text(fields, "message"), text(fields, "action")]
+const describeError = (error: JsonValue | undefined): string | undefined => {
+	if (!isJsonFields(error)) return undefined;
+	const code = text(error, "code");
+	const body = [text(error, "message"), text(error, "action")]
 		.filter((part) => part !== undefined)
 		.join(" ");
 	if (code === undefined) return body || undefined;

@@ -40,6 +40,11 @@ export const studioArguments = (
 	...(options.open ? [] : ["--no-open"]),
 ];
 
+const isString = (
+	value: string | Record<string, string> | undefined,
+): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 export const locateStudio = async (cwd: string): Promise<string | null> => {
 	let manifestPath: string;
 	try {
@@ -53,8 +58,7 @@ export const locateStudio = async (cwd: string): Promise<string | null> => {
 		const manifest: { bin?: string | Record<string, string> } = JSON.parse(
 			await readFile(manifestPath, "utf8"),
 		);
-		const bin =
-			typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.studio;
+		const bin = isString(manifest.bin) ? manifest.bin : manifest.bin?.studio;
 		return bin === undefined ? null : join(dirname(manifestPath), bin);
 	} catch {
 		return null;

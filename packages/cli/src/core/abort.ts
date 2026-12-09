@@ -2,11 +2,21 @@ import { EXIT, CliError, type Fix, type Row } from "./errors";
 
 export type CancelSignalName = "SIGINT" | "SIGTERM" | "SIGHUP";
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue | undefined };
+
+export type CancelData = { readonly [key: string]: JsonValue | undefined };
+
 export interface CancelReport {
 	state: string;
 	rows?: Row[];
 	fix?: Fix;
-	data?: Record<string, unknown>;
+	data?: CancelData;
 }
 
 const NOTHING: CancelReport = { state: "Nothing was changed." };
@@ -49,10 +59,12 @@ export const cancelError = (signal: AbortSignal = current.signal): CliError => {
 	});
 };
 
-export const beginRun = (): {
+export interface RunLifecycle {
 	controller: AbortController;
 	end: () => void;
-} => {
+}
+
+export const beginRun = (): RunLifecycle => {
 	const controller = new AbortController();
 	current = controller;
 	report = NOTHING;

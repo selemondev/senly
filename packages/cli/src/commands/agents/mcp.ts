@@ -73,12 +73,16 @@ export const buildSenlyMcpEntry = (
 		mcpArgs.push("--workspace", options.workspace.trim());
 	}
 	const [command, ...args] = runCommand(pm, "@senly/mcp", mcpArgs);
+	if (options?.env !== undefined && Object.keys(options.env).length > 0) {
+		return {
+			command: command ?? "npx",
+			args,
+			env: options.env,
+		};
+	}
 	return {
 		command: command ?? "npx",
 		args,
-		...(options?.env !== undefined && Object.keys(options.env).length > 0
-			? { env: options.env }
-			: {}),
 	};
 };
 

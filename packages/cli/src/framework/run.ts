@@ -78,14 +78,23 @@ const scan = (argv: string[]): Scan => {
 const helpColumns = (mode: Mode): number =>
 	mode.stdout.tty ? mode.stdout.columns : Number.POSITIVE_INFINITY;
 
+interface EmittedDocument {
+	warnings?: CommandResult["warnings"];
+	next?: CommandResult["next"];
+}
+
+const stringOption = (
+	value: string | boolean | undefined,
+): string | undefined =>
+	value === undefined || value === true || value === false ? undefined : value;
+
 const blockWrites = (): void => {
 	for (const stream of [process.stdout, process.stderr]) {
 		const handle = "_handle" in stream ? stream._handle : undefined;
 		if (
-			typeof handle === "object" &&
-			handle !== null &&
+			handle instanceof Object &&
 			"setBlocking" in handle &&
-			typeof handle.setBlocking === "function"
+			handle.setBlocking instanceof Function
 		) {
 			handle.setBlocking(true);
 		}
@@ -96,13 +105,11 @@ const emit = (output: Output, result: CommandResult): void => {
 	const { mode } = output;
 	const warnings = result.warnings ?? [];
 	if (mode.json) {
-		output.document({
-			...result.json,
-			...(warnings.length > 0 ? { warnings } : {}),
-			...(result.next === undefined || result.next.length === 0
-				? {}
-				: { next: result.next }),
-		});
+		const doc: EmittedDocument = { ...result.json };
+		if (warnings.length > 0) doc.warnings = warnings;
+		if (result.next !== undefined && result.next.length > 0)
+			doc.next = result.next;
+		output.document(doc);
 		for (const warning of warnings) output.warn(warning.message);
 		return;
 	}
@@ -185,11 +192,9 @@ export const runCli = async (
 			ran = { ...ran, flags: parsed.flags };
 		}
 		const values = parsed.options;
-		const cwd = resolve(
-			typeof values.cwd === "string" ? values.cwd : process.cwd(),
-		);
-		if (ran !== undefined)
-			ran.cwd = typeof values.cwd === "string" ? cwd : undefined;
+		const cwdOption = stringOption(values.cwd);
+		const cwd = resolve(cwdOption ?? process.cwd());
+		if (ran !== undefined) ran.cwd = cwdOption !== undefined ? cwd : undefined;
 		if (
 			!mode.json &&
 			path[0] !== "telemetry" &&
@@ -210,9 +215,8 @@ export const runCli = async (
 			if (inherited !== undefined && here !== null) {
 				appRuntime = { name: here, source: inherited };
 			} else {
-				const flag = values.runtime;
 				const target = await resolveRuntime({
-					flag: typeof flag === "string" ? flag : undefined,
+					flag: stringOption(values.runtime),
 					env,
 					cwd,
 				});
@@ -233,9 +237,9 @@ export const runCli = async (
 			}
 		}
 		const context: Context<OptionsDef, ArgsDef> = {
-			// SAFETY: parseCommand builds options and args from this command's own definitions, so they match the command's declared types.
+			// SAFETY: parseCommand builds options from this command's own definitions and includes all GlobalValues.
 			options: values as Context<OptionsDef, ArgsDef>["options"],
-			args: parsed.args as Context<OptionsDef, ArgsDef>["args"],
+			args: parsed.args,
 			path,
 			argv,
 			cwd,

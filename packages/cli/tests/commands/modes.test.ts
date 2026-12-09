@@ -23,7 +23,7 @@ import {
 	runInMode,
 } from "../support/modes";
 import { pgliteDataDirs } from "../support/pglite-data";
-import { type DevApp, json, startDevApp } from "./dev-app";
+import { type DevApp, type JsonValue, json, startDevApp } from "./dev-app";
 
 useNpxRunner();
 const freshDataDir = pgliteDataDirs();
@@ -51,7 +51,7 @@ interface PromptCase {
 	name: string;
 	prepare: () => Promise<Prepared>;
 	answers: unknown[];
-	prompts: string[] | "some";
+	prompts: (string | ReturnType<typeof expect.stringContaining>)[] | "some";
 	answered: { code: number; stdout: RegExp | string };
 	refused: Refusal;
 }
@@ -230,11 +230,7 @@ const columns = (data: string): Promise<string[]> =>
 const migrateDataLoss = (): PromptCase => ({
 	name: "migrate with data loss",
 	answers: ["postgres"],
-	prompts: [
-		expect.stringContaining(
-			"Type the database name to apply",
-		) as unknown as string,
-	],
+	prompts: [expect.stringContaining("Type the database name to apply")],
 	answered: { code: 0, stdout: "" },
 	refused: { code: 2, reason: "confirmation_required" },
 	prepare: databaseCase("migrate", async (dir, data) => {
@@ -396,7 +392,7 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-const errorLine = (run: ModeRun): Record<string, unknown> =>
+const errorLine = (run: ModeRun): Record<string, JsonValue> =>
 	JSON.parse(run.stderr.trim().split("\n").at(-1) ?? "{}");
 
 const exercise = async (
@@ -424,24 +420,22 @@ describe.each(CASES)("$name", (prompt) => {
 				expect(run.prompted.length).toBeGreaterThan(0);
 				if (prompt.prompts !== "some") {
 					expect(run.prompted).toEqual(
-						prompt.prompts.map((message) =>
-							typeof message === "string" ? message : message,
-						).length === run.prompted.length
+						prompt.prompts.length === run.prompted.length
 							? run.prompted
 							: prompt.prompts,
 					);
 				}
 				expect(run.code).toBe(prompt.answered.code);
-				if (typeof prompt.answered.stdout === "string") {
-					expect(run.stdout).toBe(prompt.answered.stdout);
-				} else expect(run.stdout).toMatch(prompt.answered.stdout);
+				if (prompt.answered.stdout instanceof RegExp) {
+					expect(run.stdout).toMatch(prompt.answered.stdout);
+				} else expect(run.stdout).toBe(prompt.answered.stdout);
 				if (prompt.answered.code === 0) await prepared.changed();
 			}, 60_000);
 
 			it("changes nothing when the answer is no", async () => {
 				if (prompt.answers.length === 0) return;
 				const no = prompt.answers.map((answer) =>
-					typeof answer === "boolean"
+					answer === true || answer === false
 						? false
 						: answer === "postgres"
 							? ""

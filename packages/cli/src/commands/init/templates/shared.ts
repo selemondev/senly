@@ -19,10 +19,13 @@ const DATABASE_SETUP: Record<
 	},
 };
 
-const redisSetup = (
-	redis: RedisId,
-	bang: string,
-): { imports: string[]; lines: string[]; dependencies: string[] } => {
+interface RedisSetup {
+	imports: string[];
+	lines: string[];
+	dependencies: string[];
+}
+
+const redisSetup = (redis: RedisId, bang: string): RedisSetup => {
 	if (redis === "upstash") {
 		return {
 			imports: [

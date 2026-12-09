@@ -16,23 +16,28 @@ import { t } from "../framework/schema";
 import { openDatabase } from "./database";
 import { recordPaybillRegistration } from "./paybill-registration";
 
-const RESPONSE_TYPES: Record<string, PaybillResponseType> = {
-	completed: "Completed",
-	cancelled: "Cancelled",
-};
-
 const parseResponseType = (value: string): PaybillResponseType => {
-	const type = RESPONSE_TYPES[value.toLowerCase()];
-	if (type !== undefined) return type;
-	throw new CliError({
-		reason: "invalid_arguments",
-		message: `Unknown response type ${plain(value)}.`,
-		rows: [["Accepted", "completed, cancelled"]],
-		fix: {
-			text: "Run it again with:",
-			command: cli("paybill", "register-urls", "--response-type", "completed"),
-		},
-	});
+	switch (value.toLowerCase()) {
+		case "completed":
+			return "Completed";
+		case "cancelled":
+			return "Cancelled";
+		default:
+			throw new CliError({
+				reason: "invalid_arguments",
+				message: `Unknown response type ${plain(value)}.`,
+				rows: [["Accepted", "completed, cancelled"]],
+				fix: {
+					text: "Run it again with:",
+					command: cli(
+						"paybill",
+						"register-urls",
+						"--response-type",
+						"completed",
+					),
+				},
+			});
+	}
 };
 
 const saveRegistration = async (
@@ -91,10 +96,13 @@ const registerUrls = defineCommand({
 			cwd: resolve(cwd),
 			config: options.config,
 		});
-		const registration = await registerPaybillUrls({
-			options: loaded.instance.options,
-			responseType,
-		}).catch((error: unknown) => {
+		let registration: PaybillRegistration;
+		try {
+			registration = await registerPaybillUrls({
+				options: loaded.instance.options,
+				responseType,
+			});
+		} catch (error) {
 			const cause = plain(
 				error instanceof Error ? error.message : String(error),
 			);
@@ -114,7 +122,7 @@ const registerUrls = defineCommand({
 						rows: [["Cause", cause]],
 						fix: { text: "Check the setup with:", command: cli("doctor") },
 					});
-		});
+		}
 		await saveRegistration(loaded, resolve(cwd), registration).catch(
 			(error: Error) => {
 				output.warn(

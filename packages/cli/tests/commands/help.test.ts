@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 import { renderCompletion } from "../../src/core/completion";
 import { splitCommand } from "../../src/core/errors";
 import { applySkillCommands, renderSkillCommands } from "../../src/core/skill";
-import { describeAll, searchCommands } from "../../src/framework/describe";
+import {
+	type CommandDoc,
+	describeAll,
+	type HelpDocument,
+	searchCommands,
+} from "../../src/framework/describe";
 import { parseCommand, resolveCommand } from "../../src/framework/parse";
 import { main } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
@@ -15,7 +20,7 @@ import { runMain } from "../support/cli";
 
 useNpxRunner();
 
-const json = async (...argv: string[]): Promise<Record<string, unknown>> => {
+const json = async <T = CommandDoc>(...argv: string[]): Promise<T> => {
 	const result = await runMain([...argv, "--json"]);
 	expect(result.code).toBe(0);
 	return JSON.parse(result.stdout);
@@ -32,7 +37,7 @@ describe("--help --json", () => {
 			arguments: [{ name: "clock", required: true, variadic: false }],
 			result: { type: "object" },
 		});
-		const names = (doc.options as { name: string }[]).map((o) => o.name);
+		const names = doc.options.map((o) => o.name);
 		expect(names).toEqual([
 			"amount",
 			"asset",
@@ -94,11 +99,9 @@ describe("help --all --json", () => {
 	});
 
 	it("lists every command with its global options once", async () => {
-		const doc = await json("help", "--all");
+		const doc = await json<HelpDocument>("help", "--all");
 
-		const paths = (doc.commands as { path: string[] }[]).map((c) =>
-			c.path.join(" "),
-		);
+		const paths = doc.commands.map((c) => c.path.join(" "));
 		expect(paths).toEqual(
 			expect.arrayContaining([
 				"init",
@@ -110,9 +113,7 @@ describe("help --all --json", () => {
 				"help",
 			]),
 		);
-		expect(
-			(doc.globalOptions as { name: string }[]).map((o) => o.name),
-		).toContain("json");
+		expect(doc.globalOptions.map((o) => o.name)).toContain("json");
 	});
 
 	it("prints a plain list without --json", async () => {
@@ -127,8 +128,11 @@ describe("help --all --json", () => {
 
 describe("help search", () => {
 	it("prints the commands that match, best match first, offline", async () => {
-		const doc = await json("help", "search", "test", "clock");
-		const results = doc.results as { command: string; score: number }[];
+		const doc = await json<{
+			query: string;
+			results: { command: string; score: number }[];
+		}>("help", "search", "test", "clock");
+		const { results } = doc;
 
 		expect(doc.query).toBe("test clock");
 		expect(results.length).toBeGreaterThan(0);

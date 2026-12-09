@@ -37,7 +37,15 @@ export interface TriggerPaymentOption {
 	simulated: boolean;
 }
 
-type RequestBody = Readonly<Record<string, unknown>>;
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue | undefined };
+
+type RequestBody = { readonly [key: string]: JsonValue | undefined };
 
 interface Created {
 	id: string;
@@ -531,13 +539,22 @@ const queuePaymentOutcome = async (
 	);
 };
 
-const customer = (run: Run, clock?: TestClock): Promise<Created> =>
-	create(run, "customer", "/customers", {
+type TriggerCustomerBody = {
+	first_name: string;
+	last_name: string;
+	email: string;
+	test_clock_id?: string;
+};
+
+const customer = (run: Run, clock?: TestClock): Promise<Created> => {
+	const body: TriggerCustomerBody = {
 		first_name: "Senly",
 		last_name: "Test",
 		email: `senly-trigger-${randomUUID().slice(0, 8)}@example.com`,
-		...(clock === undefined ? {} : { test_clock_id: clock.id }),
-	});
+	};
+	if (clock !== undefined) body.test_clock_id = clock.id;
+	return create(run, "customer", "/customers", body);
+};
 
 const product = (run: Run): Promise<Created> =>
 	create(run, "product", "/products", {
@@ -953,6 +970,7 @@ const FIXTURES = {
 
 export type ApiTriggerEvent = keyof typeof FIXTURES;
 
+// SAFETY: FIXTURES is a local literal whose keys define ApiTriggerEvent.
 export const API_EVENTS = Object.keys(FIXTURES) as ApiTriggerEvent[];
 
 export const isApiTriggerEvent = (value: string): value is ApiTriggerEvent =>

@@ -47,27 +47,32 @@ type Delivery =
 	| { status: number; latencyMs: number }
 	| { error: string; latencyMs: number };
 
+const isObject = (value: unknown): value is object =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isNumber = (value: unknown): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+// STRUCTURAL: decodes an unparsed HTTP JSON response body from GET /events.
 const parsePage = (body: unknown): EventPage | undefined => {
-	if (
-		typeof body !== "object" ||
-		body === null ||
-		!("data" in body) ||
-		!Array.isArray(body.data)
-	)
+	if (!isObject(body) || !("data" in body) || !Array.isArray(body.data))
 		return undefined;
 	const events: ApiEvent[] = [];
-	for (const item of body.data) {
+	const items: unknown[] = body.data;
+	for (const item of items) {
 		if (
-			typeof item !== "object" ||
-			item === null ||
+			!isObject(item) ||
 			!("id" in item) ||
-			typeof item.id !== "string" ||
+			!isString(item.id) ||
 			!("type" in item) ||
-			typeof item.type !== "string" ||
+			!isString(item.type) ||
 			!("api_version" in item) ||
-			typeof item.api_version !== "string" ||
+			!isString(item.api_version) ||
 			!("created_at" in item) ||
-			typeof item.created_at !== "number"
+			!isNumber(item.created_at)
 		)
 			return undefined;
 		events.push({

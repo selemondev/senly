@@ -8,6 +8,7 @@ import {
 	GLOBAL_OPTIONS,
 	HELP_GROUPS,
 	type OptionDef,
+	type OptionsDef,
 	RUNTIME_OPTION,
 	usesAppRuntime,
 } from "./command";
@@ -124,10 +125,10 @@ export const renderHelp = (
 		),
 	);
 
-	const options = Object.entries({
-		...(usesAppRuntime(cmd) ? { runtime: RUNTIME_OPTION } : {}),
-		...cmd.options,
-	})
+	const optionDefs: OptionsDef = {};
+	if (usesAppRuntime(cmd)) optionDefs.runtime = RUNTIME_OPTION;
+	if (cmd.options !== undefined) Object.assign(optionDefs, cmd.options);
+	const options = Object.entries(optionDefs)
 		.filter(([, def]) => def.hidden !== true)
 		.sort(([a], [b]) => a.localeCompare(b));
 	lines.push(

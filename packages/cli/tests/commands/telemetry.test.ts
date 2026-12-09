@@ -33,7 +33,14 @@ const run = (...args: string[]): Promise<CliRun> =>
 		env: { XDG_CONFIG_HOME: configHome, DO_NOT_TRACK: "", SENLY_TELEMETRY: "" },
 	});
 
-const status = async (): Promise<Record<string, unknown>> => {
+interface TelemetryStatus {
+	enabled: boolean;
+	reason: string;
+	anonymousId: string | null;
+	endpoint: string;
+}
+
+const status = async (): Promise<TelemetryStatus> => {
 	const result = await run("status", "--json");
 	expect(result.code).toBe(0);
 	return JSON.parse(result.stdout).telemetry;

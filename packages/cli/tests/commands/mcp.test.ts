@@ -54,9 +54,9 @@ describe("senly mcp command", () => {
 			"zed",
 		]);
 		expect(zedResult.code).toBe(0);
-		const zedJson = JSON.parse(zedResult.stdout) as {
+		const zedJson: {
 			context_servers?: { senly?: { args: string[] } };
-		};
+		} = JSON.parse(zedResult.stdout);
 		expect(zedJson.context_servers?.senly?.args).toContain(
 			"https://billing.acme.test",
 		);
@@ -71,9 +71,9 @@ describe("senly mcp command", () => {
 			"cursor",
 		]);
 		expect(cursorResult.code).toBe(0);
-		const cursorJson = JSON.parse(cursorResult.stdout) as {
+		const cursorJson: {
 			mcpServers?: { senly?: { args: string[] } };
-		};
+		} = JSON.parse(cursorResult.stdout);
 		expect(cursorJson.mcpServers?.senly?.args).toContain("@senly/mcp");
 	});
 });

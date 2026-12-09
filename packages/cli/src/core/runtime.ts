@@ -49,7 +49,9 @@ const savedRuntime = async (cwd: string): Promise<string | undefined> => {
 		const saved: { runtime?: unknown } = JSON.parse(
 			await readFile(join(cwd, "senly.json"), "utf8"),
 		);
-		return typeof saved.runtime === "string" ? saved.runtime : undefined;
+		return Object.prototype.toString.call(saved.runtime) === "[object String]"
+			? String(saved.runtime)
+			: undefined;
 	} catch {
 		return undefined;
 	}

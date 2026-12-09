@@ -95,25 +95,28 @@ const recordingPrompts = (
 	prompted: string[],
 ): Prompts => {
 	const real = createPrompts(mode);
-	const ask =
-		(kind: keyof Prompts) =>
-		async (input: { message: string }): Promise<unknown> => {
-			if (!mode.interactive) {
-				// SAFETY: every Prompts method takes an object with a message and returns a promise; the real prompts refuse outside a terminal before asking.
-				return (real[kind] as (input: unknown) => Promise<unknown>)(input);
-			}
-			prompted.push(input.message);
-			if (answers.length === 0) throw canceled();
-			return answers.shift();
-		};
-	// SAFETY: each method answers with the value type its prompt returns, queued by the test.
+	const next = <T>(message: string): T => {
+		prompted.push(message);
+		if (answers.length === 0) throw canceled();
+		// SAFETY: tests queue answers matching the return type of each prompt in call order.
+		return answers.shift() as T;
+	};
 	return {
-		confirm: ask("confirm"),
-		select: ask("select"),
-		multiselect: ask("multiselect"),
-		text: ask("text"),
-		password: ask("password"),
-	} as Prompts;
+		confirm: async (input) =>
+			mode.interactive ? next<boolean>(input.message) : real.confirm(input),
+		select: async (input) =>
+			mode.interactive
+				? next<(typeof input.options)[number]["value"]>(input.message)
+				: real.select(input),
+		multiselect: async (input) =>
+			mode.interactive
+				? next<(typeof input.options)[number]["value"][]>(input.message)
+				: real.multiselect(input),
+		text: async (input) =>
+			mode.interactive ? next<string>(input.message) : real.text(input),
+		password: async (input) =>
+			mode.interactive ? next<string>(input.message) : real.password(input),
+	};
 };
 
 export const runInMode = async (

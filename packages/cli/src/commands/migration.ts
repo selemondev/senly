@@ -288,6 +288,9 @@ const quoteTable = (dialect: SqlDialect, table: string): string =>
 		? `"${table.replaceAll('"', '""')}"`
 		: `\`${table.replaceAll("`", "``")}\``;
 
+const isNonEmptyString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" && value !== "";
+
 const liveDatabaseName = async (
 	dialect: SqlDialect,
 	query: QueryFn,
@@ -297,7 +300,7 @@ const liveDatabaseName = async (
 			? "select current_database() as name"
 			: "select database() as name";
 	const name = (await query(sql).catch(() => null))?.rows[0]?.name;
-	return typeof name === "string" && name !== "" ? name : null;
+	return isNonEmptyString(name) ? name : null;
 };
 
 const countRows = async (
@@ -420,10 +423,13 @@ export const withMigrationPlan = async <T>(
 		}
 		const reading = output.spinner();
 		reading.start("Reading the database…");
-		const live = await introspect({
-			dialect: database.dialect,
-			query,
-		}).catch((error: unknown) => {
+		let live: Awaited<ReturnType<typeof introspect>>;
+		try {
+			live = await introspect({
+				dialect: database.dialect,
+				query,
+			});
+		} catch (error) {
 			reading.clear();
 			throw new CliError({
 				reason: "database_unreachable",
@@ -436,7 +442,7 @@ export const withMigrationPlan = async <T>(
 				],
 				fix: { text: "Check the setup with:", command: cli("doctor") },
 			});
-		});
+		}
 		reading.stop("Read the database");
 		const retiring = await retiringOf({
 			...context,

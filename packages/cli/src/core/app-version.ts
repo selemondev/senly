@@ -7,6 +7,9 @@ import { CliError } from "./errors";
 const major = (version: string): string | undefined =>
 	/^v?(\d+)\./.exec(version)?.[1];
 
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 export const readAppCoreVersion = async (
 	cwd: string,
 ): Promise<string | undefined> => {
@@ -18,9 +21,7 @@ export const readAppCoreVersion = async (
 					"utf8",
 				),
 			);
-			return typeof manifest.version === "string"
-				? manifest.version
-				: undefined;
+			return isString(manifest.version) ? manifest.version : undefined;
 		} catch {
 			if (dirname(dir) === dir) return undefined;
 		}
