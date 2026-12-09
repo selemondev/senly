@@ -27,7 +27,7 @@ const BANNED = /customer to|ask the|tell the|check their/i;
 
 const expectCompleteAgent = (agent: AgentGuidance, code: string) => {
 	expect(RETRIES, code).toContain(agent.retry);
-	expect(typeof agent.needs_customer, code).toBe("boolean");
+	expect([true, false], code).toContain(agent.needs_customer);
 	expect(agent.instruction, code).toMatch(/^[A-Z].*\.$/);
 	expect(agent.instruction, code).not.toMatch(/\b(you|your|we|our)\b/i);
 	expect(agent.instruction, code).not.toMatch(BANNED);

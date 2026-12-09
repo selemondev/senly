@@ -238,8 +238,13 @@ export const PAY_LINK_PROMPT_PENDING_GUIDANCE: ErrorGuidance = {
 	},
 };
 
+/** Guidance entries indexed by HTTP API error code. */
+export interface ApiErrorGuidanceMap {
+	readonly [code: string]: ErrorGuidance;
+}
+
 /** The action and agent block for HTTP API error codes that have a next step. */
-export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
+export const API_ERROR_GUIDANCE: ApiErrorGuidanceMap = {
 	RATE_LIMIT_EXCEEDED: rateLimitGuidance(60),
 	SERVICE_UNAVAILABLE: {
 		action:

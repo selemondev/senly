@@ -1,13 +1,18 @@
 import type { Status } from "better-call";
+import * as z from "zod";
 import type { Primitive } from "zod/v3";
 
 import type {
 	DrizzleAdapterErrorCode,
+	ErrorContext,
+	ErrorContextValue,
 	ErrorGuidance,
 	PersistenceErrorRequestContext,
 	ValidationErrorCode,
 } from "./types";
 import { initializeError } from "./utils";
+
+export type { ErrorContext, ErrorContextValue };
 
 export {
 	API_ERROR_GUIDANCE,
@@ -63,7 +68,7 @@ export {
 export class ApiError extends Error {
 	errorCode: string;
 	statusCode: Status;
-	context?: Record<string, unknown>;
+	context?: ErrorContext;
 	requestId?: string;
 	timestamp?: number;
 	headers?: Record<string, string>;
@@ -73,7 +78,7 @@ export class ApiError extends Error {
 		message: string,
 		errorCode: string,
 		statusCode: Status,
-		context?: Record<string, unknown>,
+		context?: ErrorContext,
 		requestId?: string,
 		timestamp?: number,
 	) {
@@ -87,20 +92,21 @@ export class ApiError extends Error {
 	}
 }
 
+const foreignApiErrorSchema = z.object({
+	errorCode: z.string(),
+	statusCode: z.number(),
+});
+
 export const isApiError = (value: unknown): value is ApiError =>
 	value instanceof ApiError ||
-	(value instanceof Error &&
-		"errorCode" in value &&
-		typeof value.errorCode === "string" &&
-		"statusCode" in value &&
-		typeof value.statusCode === "number");
+	(value instanceof Error && foreignApiErrorSchema.safeParse(value).success);
 
 export class IdempotencyKeyRequiredError extends ApiError {
 	constructor(scope: string) {
 		super(
 			"An idempotency key is required for this operation.",
 			"IDEMPOTENCY_KEY_REQUIRED",
-			400 as Status,
+			400,
 			{ scope },
 		);
 		initializeError(this, "IdempotencyKeyRequiredError");
@@ -112,7 +118,7 @@ export class IdempotencyKeyTooLongError extends ApiError {
 		super(
 			`The Idempotency-Key header is longer than ${maxLength} characters.`,
 			"IDEMPOTENCY_KEY_TOO_LONG",
-			400 as Status,
+			400,
 			{ max_length: maxLength },
 		);
 		initializeError(this, "IdempotencyKeyTooLongError");
@@ -127,7 +133,7 @@ export class InvalidCursorError extends ApiError {
 		super(
 			`${param} is not the id of an object in this list.`,
 			"INVALID_CURSOR",
-			400 as Status,
+			400,
 			{ param, location: "query" },
 		);
 		initializeError(this, "InvalidCursorError");
@@ -136,12 +142,10 @@ export class InvalidCursorError extends ApiError {
 
 export class InvalidTimeZoneError extends ApiError {
 	constructor(value: string) {
-		super(
-			`${value} is not an IANA time zone name.`,
-			"INVALID_TIME_ZONE",
-			400 as Status,
-			{ param: "time_zone", location: "body" },
-		);
+		super(`${value} is not an IANA time zone name.`, "INVALID_TIME_ZONE", 400, {
+			param: "time_zone",
+			location: "body",
+		});
 		initializeError(this, "InvalidTimeZoneError");
 	}
 }
@@ -151,7 +155,7 @@ export class IdempotencyKeyReuseError extends ApiError {
 		super(
 			"This idempotency key was already used with a different request.",
 			"IDEMPOTENCY_KEY_REUSE",
-			422 as Status,
+			422,
 			{ scope },
 		);
 		initializeError(this, "IdempotencyKeyReuseError");
@@ -163,7 +167,7 @@ export class IdempotencyInProgressError extends ApiError {
 		super(
 			"A request with this idempotency key is already being processed.",
 			"IDEMPOTENCY_IN_PROGRESS",
-			409 as Status,
+			409,
 			{ scope },
 		);
 		initializeError(this, "IdempotencyInProgressError");
@@ -176,7 +180,7 @@ export class IdempotencyRequestFailedError extends ApiError {
 		super(
 			"The original request with this idempotency key failed. Retry with a new idempotency key.",
 			"IDEMPOTENCY_REQUEST_FAILED",
-			409 as Status,
+			409,
 			{ scope },
 		);
 		initializeError(this, "IdempotencyRequestFailedError");
@@ -188,7 +192,7 @@ export class IdempotencyRecordExpiredError extends ApiError {
 		super(
 			"This idempotency record has expired. Retry with a new idempotency key.",
 			"IDEMPOTENCY_RECORD_EXPIRED",
-			409 as Status,
+			409,
 			{ scope },
 		);
 		initializeError(this, "IdempotencyRecordExpiredError");
@@ -201,7 +205,7 @@ export class IdempotencyOwnershipLostError extends ApiError {
 		super(
 			"Idempotency ownership was taken over; this operation can no longer commit its result.",
 			"IDEMPOTENCY_OWNERSHIP_LOST",
-			409 as Status,
+			409,
 			{ record_id: recordId },
 		);
 		initializeError(this, "IdempotencyOwnershipLostError");
@@ -220,7 +224,7 @@ export class DatabaseTransactionsRequiredError extends ApiError {
 				? "Database transactions need AsyncLocalStorage from node:async_hooks, and this runtime has none. Run the server on Node.js 24 or later."
 				: "Payment settlement, refunds, ledger postings, subscription period invoices, invoice finalize, pay, void and mark-uncollectible, invoice item create, update and delete, and credit grants and revocations need database transactions, and this database adapter has them turned off. Remove transaction: false from the database option.",
 			"DATABASE_TRANSACTIONS_REQUIRED",
-			500 as Status,
+			500,
 			{ missing },
 		);
 		initializeError(this, "DatabaseTransactionsRequiredError");
@@ -232,7 +236,7 @@ export class TestClocksDisabledError extends ApiError {
 		super(
 			"Test clocks are turned off. Set testClocks: true in createSenly and run the app with NODE_ENV=development to use them.",
 			"TEST_CLOCKS_DISABLED",
-			404 as Status,
+			404,
 			{},
 		);
 		initializeError(this, "TestClocksDisabledError");
@@ -245,7 +249,7 @@ export class TestClocksNotAllowedInProductionError extends ApiError {
 		super(
 			"Test clocks need NODE_ENV=development. Set NODE_ENV=development or remove testClocks: true from this config.",
 			"TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION",
-			500 as Status,
+			500,
 			{ node_env: nodeEnv },
 		);
 		initializeError(this, "TestClocksNotAllowedInProductionError");
@@ -257,7 +261,7 @@ export class TestClockNotFoundError extends ApiError {
 		super(
 			"No test clock with this id. List clocks to find the right one.",
 			"TEST_CLOCK_NOT_FOUND",
-			404 as Status,
+			404,
 			{ test_clock_id: testClockId },
 		);
 		initializeError(this, "TestClockNotFoundError");
@@ -269,7 +273,7 @@ export class ProviderCallbackNotFoundError extends ApiError {
 		super(
 			"No provider callback with this id. List callbacks to find the right one.",
 			"PROVIDER_CALLBACK_NOT_FOUND",
-			404 as Status,
+			404,
 			{ provider_callback_id: providerCallbackId },
 		);
 		initializeError(this, "ProviderCallbackNotFoundError");
@@ -282,7 +286,7 @@ export class InvalidDunningConfigError extends ApiError {
 		super(
 			`dunning.${input.field} is out of range. Set it to ${input.allowed}, or remove it to use the default.`,
 			"INVALID_DUNNING_CONFIG",
-			500 as Status,
+			500,
 			{ field: input.field, allowed: input.allowed },
 		);
 		initializeError(this, "InvalidDunningConfigError");
@@ -295,7 +299,7 @@ export class InvalidDunningOverrideError extends ApiError {
 		super(
 			`dunning.${input.field} is out of range. Set it to ${input.allowed}, or remove it to inherit the instance setting.`,
 			"INVALID_DUNNING_OVERRIDE",
-			400 as Status,
+			400,
 			{
 				param: `dunning.${input.field}`,
 				location: "body",
@@ -313,7 +317,7 @@ export class InvalidReminderLeadConfigError extends ApiError {
 		super(
 			`subscriptions.${input.field} is out of range. Set it to ${input.allowed}, or remove it to use the default.`,
 			"INVALID_REMINDER_LEAD_CONFIG",
-			500 as Status,
+			500,
 			{ field: input.field, allowed: input.allowed },
 		);
 		initializeError(this, "InvalidReminderLeadConfigError");
@@ -326,7 +330,7 @@ export class InvalidInstanceSecretError extends ApiError {
 		super(
 			`SENLY_SECRET ${input.problem}. Set it to base64 or base64url of 24 to 64 random bytes, such as the output of openssl rand -hex 32, then restart the server.`,
 			"INVALID_INSTANCE_SECRET",
-			500 as Status,
+			500,
 			{ source: "SENLY_SECRET", min_bytes: 24, max_bytes: 64 },
 		);
 		initializeError(this, "InvalidInstanceSecretError");
@@ -373,11 +377,10 @@ export class SecretInOptionsError extends ApiError {
 			reason: input.reason,
 			env: input.env,
 		});
-		// SAFETY: 500 is a literal HTTP status that better-call's Status union lists.
 		super(
 			`${problem}. ${fix}, then restart the server.`,
 			"SECRET_IN_OPTIONS",
-			500 as Status,
+			500,
 			{ ...details },
 		);
 		this.details = details;
@@ -395,7 +398,7 @@ export class SchemaVersionMismatchError extends ApiError {
 					? `The database has no schema version (senly_migrations is missing or empty) and this build needs ${input.expected}. Run senly migrate with this build, then start it again.`
 					: `The database is at schema version ${input.stored} and this build needs ${input.expected}. Run senly migrate with this build, or deploy the build that needs ${input.stored}.`,
 			"SCHEMA_VERSION_MISMATCH",
-			503 as Status,
+			503,
 			{ stored_version: input.stored, expected_version: input.expected },
 		);
 		initializeError(this, "SchemaVersionMismatchError");
@@ -408,7 +411,7 @@ export class SchemaMigratingError extends ApiError {
 		super(
 			`senly migrate has not finished: the database has been migrating since ${input.since}${input.target === null ? "" : ` to ${input.target}`}. Start Senly after the run ends; if the run stopped, run senly migrate again.`,
 			"SCHEMA_MIGRATING",
-			503 as Status,
+			503,
 			{ migrating_since: input.since, target: input.target },
 		);
 		initializeError(this, "SchemaMigratingError");
@@ -421,8 +424,7 @@ export class PaymentInstanceModeChangedError extends ApiError {
 		super(
 			`The database takes ${input.stored} payments and this server runs with ${input.running} payment credentials, so Senly saved nothing. Start the server with ${input.stored} credentials, or point it at a database created for ${input.running} payments.`,
 			"INSTANCE_MODE_CHANGED",
-			// SAFETY: 503 is a literal HTTP status in better-call's Status union.
-			503 as Status,
+			503,
 			{ stored_mode: input.stored, running_mode: input.running },
 		);
 		initializeError(this, "PaymentInstanceModeChangedError");
@@ -434,8 +436,7 @@ export class ReceivingAccountChangedError extends ApiError {
 		super(
 			`The database pins network ${input.network} to a different receiving account than this server runs with, so Senly saved nothing. Restart the server with the pinned receiving account, or accept the new account before restarting.`,
 			"RECEIVING_ACCOUNT_CHANGED",
-			// SAFETY: 503 is a literal HTTP status in better-call's Status union.
-			503 as Status,
+			503,
 			{ provider: input.provider, network: input.network },
 		);
 		initializeError(this, "ReceivingAccountChangedError");
@@ -451,7 +452,7 @@ export class TestClockTimeBackwardsError extends ApiError {
 		super(
 			"Test clocks only move forward. Choose a time after the clock's current time.",
 			"TEST_CLOCK_TIME_BACKWARDS",
-			400 as Status,
+			400,
 			{
 				test_clock_id: input.testClockId,
 				frozen_time: input.frozenTime,
@@ -467,7 +468,7 @@ export class TestClockAdvancingError extends ApiError {
 		super(
 			"This test clock is already advancing. Wait for test_clock.ready, then advance again.",
 			"TEST_CLOCK_ADVANCING",
-			409 as Status,
+			409,
 			{ test_clock_id: input.testClockId, advance_target: input.advanceTarget },
 		);
 		initializeError(this, "TestClockAdvancingError");
@@ -486,7 +487,7 @@ export class TestClockAdvanceTooFarError extends ApiError {
 		super(
 			`This advance covers more than ${span}. Advance to the latest allowed time, then advance again.`,
 			"TEST_CLOCK_ADVANCE_TOO_FAR",
-			400 as Status,
+			400,
 			{
 				test_clock_id: input.testClockId,
 				requested_to: input.requestedTo,
@@ -507,7 +508,7 @@ export class TestClockNoNextEventError extends ApiError {
 		super(
 			"No billing event is due on this test clock before the latest allowed advance time. Create or change a subscription, or advance to a time.",
 			"TEST_CLOCK_NO_NEXT_EVENT",
-			409 as Status,
+			409,
 			{
 				test_clock_id: input.testClockId,
 				frozen_time: input.frozenTime,
@@ -523,7 +524,7 @@ export class TestClockCustomerLimitError extends ApiError {
 		super(
 			"A test clock holds at most 100 customers. Create another clock for more.",
 			"TEST_CLOCK_CUSTOMER_LIMIT",
-			400 as Status,
+			400,
 			{ test_clock_id: testClockId, limit: 100 },
 		);
 		initializeError(this, "TestClockCustomerLimitError");
@@ -535,7 +536,7 @@ export class TestClockCustomerImmutableError extends ApiError {
 		super(
 			"A customer's test clock is set when the customer is created and can't change. Create a new customer on the other clock.",
 			"TEST_CLOCK_CUSTOMER_IMMUTABLE",
-			400 as Status,
+			400,
 			{ customer_id: input.customerId, test_clock_id: input.testClockId },
 		);
 		initializeError(this, "TestClockCustomerImmutableError");
@@ -547,7 +548,7 @@ export class InvalidTestClockOutcomeError extends ApiError {
 		super(
 			"Unknown payment outcome. Use one of the allowed outcomes.",
 			"INVALID_TEST_CLOCK_OUTCOME",
-			400 as Status,
+			400,
 			{ outcome: input.outcome, allowed: [...input.allowed] },
 		);
 		initializeError(this, "InvalidTestClockOutcomeError");
@@ -563,7 +564,7 @@ export class TestClockAccountNotOnClockError extends ApiError {
 		super(
 			"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
 			"TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK",
-			400 as Status,
+			400,
 			{
 				test_clock_id: input.testClockId,
 				account: input.account,
@@ -584,7 +585,7 @@ export class ReportRangeTooLargeError extends ApiError {
 		super(
 			`A report covers at most ${input.limit} periods. Shorten the range or use a longer interval.`,
 			"REPORT_RANGE_TOO_LARGE",
-			400 as Status,
+			400,
 			{
 				interval: input.interval,
 				start: input.start,
@@ -606,7 +607,7 @@ export class TestClockAdvanceFailedError extends ApiError {
 		super(
 			"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
 			"TEST_CLOCK_ADVANCE_FAILED",
-			500 as Status,
+			500,
 			{
 				test_clock_id: input.testClockId,
 				failed_at: input.failedAt,
@@ -623,7 +624,7 @@ export class TestClockWaitTimeoutError extends ApiError {
 		super(
 			"The test clock was still advancing when the wait ended. Check that a worker processes the test-clock-advance queue, or wait longer.",
 			"TEST_CLOCK_WAIT_TIMEOUT",
-			504 as Status,
+			504,
 			{ test_clock_id: input.testClockId, timeout_ms: input.timeoutMs },
 		);
 		initializeError(this, "TestClockWaitTimeoutError");
@@ -823,12 +824,12 @@ export class EndpointError extends Error {
 
 export class SchemaValidationError extends Error {
 	readonly code: ValidationErrorCode;
-	readonly context: Record<string, unknown>;
+	readonly context: ErrorContext;
 
 	constructor(
 		code: ValidationErrorCode,
 		message: string,
-		context: Record<string, unknown> = {},
+		context: ErrorContext = {},
 	) {
 		super(message);
 		this.name = "SchemaValidationError";
