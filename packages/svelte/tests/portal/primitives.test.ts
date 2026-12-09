@@ -14,6 +14,14 @@ import HoldToConfirm from "../../src/components/portal/HoldToConfirm.svelte";
 import ScrollFadeList from "../../src/components/portal/ScrollFadeList.svelte";
 import { reactTree, renderSvelte, tree } from "./fixtures";
 
+function requireFirstHtmlChild(host: HTMLElement): HTMLElement {
+	const child = host.firstElementChild;
+	if (!(child instanceof HTMLElement)) {
+		throw new Error("expected first child to be an HTMLElement");
+	}
+	return child;
+}
+
 describe("AnimatedNumber", () => {
 	it("matches React's markup", async () => {
 		const props = {
@@ -44,9 +52,10 @@ describe("AnimatedNumber", () => {
 			prefix: "~",
 			suffix: " calls",
 		});
-		const element = host.querySelector("number-flow-svelte") as HTMLElement & {
-			created: boolean;
-		};
+		const element = host.querySelector("number-flow-svelte");
+		if (!(element instanceof NumberFlowLite)) {
+			throw new Error("expected number-flow-svelte custom element");
+		}
 
 		expect(element.created).toBe(true);
 		expect(element.hasAttribute("data")).toBe(false);
@@ -93,9 +102,7 @@ describe("ScrollFadeList", () => {
 		});
 
 		expect(tree(host)).toEqual(react);
-		expect((host.firstElementChild as HTMLElement).style.maxHeight).toBe(
-			"10rem",
-		);
+		expect(requireFirstHtmlChild(host).style.maxHeight).toBe("10rem");
 	});
 });
 
@@ -140,7 +147,7 @@ describe("HoldToConfirm", () => {
 			durationMs: 800,
 			undoMs: 2000,
 		});
-		const root = host.firstElementChild as HTMLElement;
+		const root = requireFirstHtmlChild(host);
 
 		expect(root.style.getPropertyValue("--senly-hold-ms")).toBe("800ms");
 		expect(root.style.getPropertyValue("--senly-hold-undo-ms")).toBe("2000ms");
