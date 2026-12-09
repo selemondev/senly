@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import * as z from "zod";
+
 export const DEFAULT_EVM_CHAIN_ID = 31337;
 export const DEFAULT_EVM_USDC_ADDRESS =
 	"0x5FbDB2315678afecb367f032d93F642f64180aa3";
@@ -44,6 +46,73 @@ export interface EvmTransferInput {
 	readonly finalized?: boolean;
 }
 
+export type JsonRpcId = string | number | null;
+
+export interface EvmRpcBlock {
+	readonly number: string;
+	readonly hash: string;
+	readonly parentHash: string;
+	readonly timestamp: string;
+	readonly transactions: readonly string[];
+	readonly gasLimit: string;
+	readonly gasUsed: string;
+	readonly miner: string;
+	readonly logsBloom: string;
+}
+
+export interface EvmRpcLog {
+	readonly address: string;
+	readonly topics: readonly string[];
+	readonly data: string;
+	readonly blockNumber: string;
+	readonly blockHash: string;
+	readonly transactionHash: string;
+	readonly transactionIndex: string;
+	readonly logIndex: string;
+	readonly removed: boolean;
+}
+
+export interface EvmRpcTransactionReceipt {
+	readonly transactionHash: string;
+	readonly transactionIndex: string;
+	readonly blockHash: string;
+	readonly blockNumber: string;
+	readonly from: string;
+	readonly to: string;
+	readonly cumulativeGasUsed: string;
+	readonly gasUsed: string;
+	readonly effectiveGasPrice: string;
+	readonly status: string;
+	readonly logs: readonly EvmRpcLog[];
+	readonly logsBloom: string;
+}
+
+export type EvmRpcResult =
+	| string
+	| null
+	| EvmRpcBlock
+	| readonly EvmRpcLog[]
+	| EvmRpcTransactionReceipt;
+
+export type EvmRpcSingleResponse =
+	| {
+			readonly jsonrpc: "2.0";
+			readonly id: JsonRpcId;
+			readonly result: EvmRpcResult;
+	  }
+	| {
+			readonly jsonrpc: "2.0";
+			readonly id: JsonRpcId;
+			readonly error: {
+				readonly code: number;
+				readonly message: string;
+			};
+	  };
+
+export type EvmRpcResponse =
+	| EvmRpcSingleResponse
+	| readonly EvmRpcSingleResponse[];
+
 export interface EvmSandboxRail {
 	readonly chainId: number;
 	readonly defaultTokenAddress: string;
@@ -62,9 +131,91 @@ export interface EvmSandboxRail {
 		readonly defaultTokenAddress: string;
 		readonly transfers: readonly EvmSandboxTransfer[];
 	};
-	readonly handleRpc: (requestBody: unknown) => object;
+	// STRUCTURAL: JSON-RPC HTTP body is decoded by Zod inside handleRpc.
+	readonly handleRpc: (requestBody: unknown) => EvmRpcResponse;
 	readonly reset: () => void;
 }
+
+type EvmBlockTag = string | number | null | undefined;
+
+type JsonRpcParam =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| readonly JsonRpcParam[]
+	| { readonly [key: string]: JsonRpcParam };
+
+const stringSchema = z.string();
+const numberSchema = z.number();
+const bigintSchema = z.bigint();
+
+const jsonRpcIdSchema = z.union([z.string(), z.number(), z.null()]).catch(null);
+
+const blockTagSchema = z
+	.union([z.string(), z.number()])
+	.nullish()
+	.catch(undefined);
+
+const receiptHashSchema = z
+	.union([z.string(), z.number()])
+	.transform(String)
+	.catch("");
+
+const jsonRpcParamSchema: z.ZodType<JsonRpcParam> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.number(),
+		z.boolean(),
+		z.null(),
+		z.undefined(),
+		z.array(jsonRpcParamSchema),
+		z.record(z.string(), jsonRpcParamSchema),
+	]),
+);
+
+const jsonRpcRequestSchema = z.object({
+	id: jsonRpcIdSchema,
+	method: z.string().catch(""),
+	params: z.array(jsonRpcParamSchema).catch([]),
+});
+
+type JsonRpcRequest = z.output<typeof jsonRpcRequestSchema>;
+
+type ParsedBatchEntry =
+	| { readonly valid: true; readonly request: JsonRpcRequest }
+	| { readonly valid: false };
+
+const jsonRpcBatchEntrySchema: z.ZodType<ParsedBatchEntry> =
+	jsonRpcRequestSchema
+		.transform((request): ParsedBatchEntry => ({ valid: true, request }))
+		.catch({ valid: false });
+
+const jsonRpcBatchSchema = z.array(jsonRpcBatchEntrySchema);
+
+const topicFilterEntrySchema = z
+	.union([
+		z.string(),
+		z.null(),
+		z.array(z.string().optional().catch(undefined)),
+	])
+	.nullish()
+	.catch(undefined);
+
+const ethGetLogsFilterSchema = z.object({
+	fromBlock: blockTagSchema,
+	toBlock: blockTagSchema,
+	address: z
+		.union([z.string(), z.array(z.string().optional().catch(undefined))])
+		.optional()
+		.catch(undefined),
+	topics: z.array(topicFilterEntrySchema).optional().catch(undefined),
+});
+
+const ethCallObjectSchema = z.object({
+	data: z.string().optional().catch(undefined),
+});
 
 const toQuantityHex = (value: number | bigint): string =>
 	`0x${BigInt(value).toString(16)}`;
@@ -101,12 +252,16 @@ const normalizeAddress = (address: string): string => {
 };
 
 const parseBaseUnits = (raw: string | number | bigint): bigint => {
-	const parsed =
-		typeof raw === "bigint"
-			? raw
-			: typeof raw === "number"
-				? BigInt(Math.trunc(raw))
-				: BigInt(raw.trim());
+	const asBigInt = bigintSchema.safeParse(raw);
+	let parsed: bigint;
+	if (asBigInt.success) {
+		parsed = asBigInt.data;
+	} else {
+		const asNumber = numberSchema.safeParse(raw);
+		parsed = asNumber.success
+			? BigInt(Math.trunc(asNumber.data))
+			: BigInt(String(raw).trim());
+	}
 	if (parsed <= 0n) {
 		throw new Error("amountBaseUnits must be a positive integer.");
 	}
@@ -114,7 +269,7 @@ const parseBaseUnits = (raw: string | number | bigint): bigint => {
 };
 
 const parseBlockTag = (
-	tag: unknown,
+	tag: EvmBlockTag,
 	latestBlockNumber: number,
 	finalizedBlockNumber: number,
 ): number => {
@@ -132,8 +287,9 @@ const parseBlockTag = (
 	if (tag === "earliest") {
 		return 0;
 	}
-	if (typeof tag === "string" && tag.startsWith("0x")) {
-		return Number.parseInt(tag, 16);
+	const asString = stringSchema.safeParse(tag);
+	if (asString.success && asString.data.startsWith("0x")) {
+		return Number.parseInt(asString.data, 16);
 	}
 	return Number(tag);
 };
@@ -197,7 +353,9 @@ export const createEvmSandboxRail = (options?: {
 
 	seedGenesis();
 
-	const formatBlock = (block: EvmBlockRecord | undefined): object | null => {
+	const formatBlock = (
+		block: EvmBlockRecord | undefined,
+	): EvmRpcBlock | null => {
 		if (block === undefined) return null;
 		return {
 			number: toQuantityHex(block.number),
@@ -212,7 +370,7 @@ export const createEvmSandboxRail = (options?: {
 		};
 	};
 
-	const formatLog = (transfer: EvmSandboxTransfer) => ({
+	const formatLog = (transfer: EvmSandboxTransfer): EvmRpcLog => ({
 		address: transfer.tokenAddress,
 		topics: [
 			ERC20_TRANSFER_TOPIC,
@@ -270,12 +428,14 @@ export const createEvmSandboxRail = (options?: {
 		};
 	};
 
-	const handleSingleRpc = (payload: Record<string, unknown>): object => {
-		const id = payload.id ?? null;
-		const method = typeof payload.method === "string" ? payload.method : "";
-		const params = Array.isArray(payload.params) ? payload.params : [];
+	const handleSingleRpc = (payload: JsonRpcRequest): EvmRpcSingleResponse => {
+		const { id, method, params } = payload;
 
-		const reply = (result: unknown) => ({ jsonrpc: "2.0", id, result });
+		const reply = (result: EvmRpcResult): EvmRpcSingleResponse => ({
+			jsonrpc: "2.0",
+			id,
+			result,
+		});
 
 		switch (method) {
 			case "eth_chainId":
@@ -283,22 +443,22 @@ export const createEvmSandboxRail = (options?: {
 			case "eth_blockNumber":
 				return reply(toQuantityHex(latestBlockNumber));
 			case "eth_getBlockByNumber": {
+				const parsedTag = blockTagSchema.safeParse(params[0]);
 				const targetNumber = parseBlockTag(
-					params[0],
+					parsedTag.success ? parsedTag.data : undefined,
 					latestBlockNumber,
 					finalizedBlockNumber,
 				);
 				return reply(formatBlock(blocksByNumber.get(targetNumber)));
 			}
 			case "eth_getBlockByHash": {
-				const hash = typeof params[0] === "string" ? params[0] : "";
+				const parsedHash = stringSchema.safeParse(params[0]);
+				const hash = parsedHash.success ? parsedHash.data : "";
 				return reply(formatBlock(blocksByHash.get(hash)));
 			}
 			case "eth_getLogs": {
-				const filter =
-					typeof params[0] === "object" && params[0] !== null
-						? (params[0] as Record<string, unknown>)
-						: {};
+				const parsedFilter = ethGetLogsFilterSchema.safeParse(params[0]);
+				const filter = parsedFilter.success ? parsedFilter.data : {};
 				const fromBlock = parseBlockTag(
 					filter.fromBlock ?? "earliest",
 					latestBlockNumber,
@@ -312,16 +472,16 @@ export const createEvmSandboxRail = (options?: {
 				const addressFilter = Array.isArray(filter.address)
 					? new Set(
 							filter.address
-								.filter((entry): entry is string => typeof entry === "string")
+								.filter((entry): entry is string => entry !== undefined)
 								.map((entry) => entry.toLowerCase()),
 						)
-					: typeof filter.address === "string"
+					: filter.address !== undefined
 						? new Set([filter.address.toLowerCase()])
 						: null;
 
-				const topicsFilter = Array.isArray(filter.topics) ? filter.topics : [];
+				const topicsFilter = filter.topics ?? [];
 
-				const matchedLogs: ReturnType<typeof formatLog>[] = [];
+				const matchedLogs: EvmRpcLog[] = [];
 				for (const transfer of transfers) {
 					if (
 						transfer.blockNumber < fromBlock ||
@@ -349,17 +509,14 @@ export const createEvmSandboxRail = (options?: {
 							if (
 								!expected.some(
 									(candidate) =>
-										typeof candidate === "string" &&
+										candidate !== undefined &&
 										candidate.toLowerCase() === actual,
 								)
 							) {
 								topicsMatch = false;
 								break;
 							}
-						} else if (
-							typeof expected === "string" &&
-							expected.toLowerCase() !== actual
-						) {
+						} else if (expected.toLowerCase() !== actual) {
 							topicsMatch = false;
 							break;
 						}
@@ -372,7 +529,7 @@ export const createEvmSandboxRail = (options?: {
 				return reply(matchedLogs);
 			}
 			case "eth_getTransactionReceipt": {
-				const hash = String(params[0] ?? "").toLowerCase();
+				const hash = receiptHashSchema.parse(params[0]).toLowerCase();
 				const transfer = transfers.find(
 					(entry) => entry.txHash.toLowerCase() === hash,
 				);
@@ -395,20 +552,19 @@ export const createEvmSandboxRail = (options?: {
 				});
 			}
 			case "eth_getCode": {
-				const address =
-					typeof params[0] === "string" ? params[0].toLowerCase() : "";
+				const parsedAddress = stringSchema.safeParse(params[0]);
+				const address = parsedAddress.success
+					? parsedAddress.data.toLowerCase()
+					: "";
 				return reply(knownTokenContracts.has(address) ? "0x6080604052" : "0x");
 			}
 			case "eth_getStorageAt":
 				return reply(ZERO_WORD);
 			case "eth_call": {
-				const callObject =
-					typeof params[0] === "object" && params[0] !== null
-						? (params[0] as Record<string, unknown>)
-						: {};
+				const parsedCall = ethCallObjectSchema.safeParse(params[0]);
 				const data =
-					typeof callObject.data === "string"
-						? callObject.data.toLowerCase()
+					parsedCall.success && parsedCall.data.data !== undefined
+						? parsedCall.data.data.toLowerCase()
 						: "";
 				if (data.startsWith(SELECTOR_DECIMALS)) {
 					return reply(padUint256Hex(6n));
@@ -441,11 +597,12 @@ export const createEvmSandboxRail = (options?: {
 		}
 	};
 
-	const handleRpc = (requestBody: unknown): object => {
-		if (Array.isArray(requestBody)) {
-			return requestBody.map((entry) =>
-				typeof entry === "object" && entry !== null
-					? handleSingleRpc(entry as Record<string, unknown>)
+	const handleRpc = (requestBody: unknown): EvmRpcResponse => {
+		const batch = jsonRpcBatchSchema.safeParse(requestBody);
+		if (batch.success) {
+			return batch.data.map((entry) =>
+				entry.valid
+					? handleSingleRpc(entry.request)
 					: {
 							jsonrpc: "2.0",
 							id: null,
@@ -453,8 +610,9 @@ export const createEvmSandboxRail = (options?: {
 						},
 			);
 		}
-		if (typeof requestBody === "object" && requestBody !== null) {
-			return handleSingleRpc(requestBody as Record<string, unknown>);
+		const single = jsonRpcRequestSchema.safeParse(requestBody);
+		if (single.success) {
+			return handleSingleRpc(single.data);
 		}
 		return {
 			jsonrpc: "2.0",

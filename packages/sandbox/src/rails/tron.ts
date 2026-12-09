@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import * as z from "zod";
+
 export const DEFAULT_TRON_NILE_USDT_CONTRACT =
 	"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf";
 export const DEFAULT_TRON_BUYER_ADDRESS = "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL";
@@ -25,6 +27,38 @@ export interface TronTransferInput {
 	readonly finalized?: boolean;
 }
 
+export type TronJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly TronJsonValue[]
+	| { readonly [key: string]: TronJsonValue };
+
+export type TronResponseBody = { readonly [key: string]: TronJsonValue };
+
+export interface TronSandboxResponse {
+	readonly status: number;
+	readonly body: TronResponseBody;
+}
+
+interface MutableTronSandboxTransfer {
+	readonly txId: string;
+	readonly blockNumber: number;
+	readonly blockTimestampMs: number;
+	readonly contract: string;
+	readonly from: string;
+	readonly to: string;
+	readonly amountBaseUnits: string;
+	finalized: boolean;
+}
+
+const tronRequestPayloadSchema = z.object({
+	id_or_num: z.string().optional().catch(undefined),
+	value: z.string().optional().catch(undefined),
+	address: z.string().optional().catch(undefined),
+});
+
 export interface TronSandboxRail {
 	readonly defaultContract: string;
 	readonly recordTransfer: (input: TronTransferInput) => TronSandboxTransfer;
@@ -41,11 +75,12 @@ export interface TronSandboxRail {
 		readonly defaultContract: string;
 		readonly transfers: readonly TronSandboxTransfer[];
 	};
+	// STRUCTURAL: HTTP TronGrid boundary entrypoint; decoded with Zod inside handleRequest.
 	readonly handleRequest: (
 		method: string,
 		subPath: string,
 		body: unknown,
-	) => { readonly status: number; readonly body: object };
+	) => TronSandboxResponse;
 	readonly reset: () => void;
 }
 
@@ -63,7 +98,7 @@ export const createTronSandboxRail = (options?: {
 	const defaultContract =
 		options?.defaultContract ?? DEFAULT_TRON_NILE_USDT_CONTRACT;
 
-	const transfers: TronSandboxTransfer[] = [];
+	const transfers: MutableTronSandboxTransfer[] = [];
 	const blockTimestamps = new Map<number, number>();
 	let latestBlockNumber = 1;
 	let solidBlockNumber = 1;
@@ -85,10 +120,7 @@ export const createTronSandboxRail = (options?: {
 		if (!to.startsWith("T") || to.length !== 34) {
 			throw new Error(`Invalid TRON base58 address '${input.to}'.`);
 		}
-		const amount =
-			typeof input.amountBaseUnits === "bigint"
-				? input.amountBaseUnits
-				: BigInt(String(input.amountBaseUnits).trim());
+		const amount = BigInt(String(input.amountBaseUnits).trim());
 		if (amount <= 0n) {
 			throw new Error("amountBaseUnits must be a positive integer.");
 		}
@@ -109,7 +141,7 @@ export const createTronSandboxRail = (options?: {
 			`tron-tx-${latestBlockNumber}-${txCounter}-${to}-${amount.toString()}`,
 		);
 
-		const transfer: TronSandboxTransfer = {
+		const transfer: MutableTronSandboxTransfer = {
 			txId,
 			blockNumber: latestBlockNumber,
 			blockTimestampMs,
@@ -134,7 +166,7 @@ export const createTronSandboxRail = (options?: {
 			solidBlockNumber = latestBlockNumber;
 			for (const transfer of transfers) {
 				if (transfer.blockNumber <= solidBlockNumber) {
-					(transfer as { finalized: boolean }).finalized = true;
+					transfer.finalized = true;
 				}
 			}
 		}
@@ -155,12 +187,10 @@ export const createTronSandboxRail = (options?: {
 		method: string,
 		subPath: string,
 		body: unknown,
-	): { readonly status: number; readonly body: object } => {
+	): TronSandboxResponse => {
 		const upperMethod = method.toUpperCase();
-		const payload =
-			typeof body === "object" && body !== null
-				? (body as Record<string, unknown>)
-				: {};
+		const parsedBody = tronRequestPayloadSchema.safeParse(body);
+		const payload = parsedBody.success ? parsedBody.data : {};
 
 		// GET /v1/accounts/:address/transactions/trc20
 		const trc20Match = /^\/v1\/accounts\/([^/]+)\/transactions\/trc20$/.exec(
@@ -197,7 +227,7 @@ export const createTronSandboxRail = (options?: {
 			const isSolid = subPath.startsWith("/walletsolidity/");
 			const defaultNumber = isSolid ? solidBlockNumber : latestBlockNumber;
 			const requestedNumber =
-				typeof payload.id_or_num === "string" && payload.id_or_num.trim() !== ""
+				payload.id_or_num !== undefined && payload.id_or_num.trim() !== ""
 					? Number(payload.id_or_num)
 					: defaultNumber;
 			return { status: 200, body: formatBlock(requestedNumber) };
@@ -209,7 +239,7 @@ export const createTronSandboxRail = (options?: {
 				subPath === "/walletsolidity/gettransactioninfobyid")
 		) {
 			const isSolid = subPath.startsWith("/walletsolidity/");
-			const txId = typeof payload.value === "string" ? payload.value : "";
+			const txId = payload.value ?? "";
 			const found = transfers.find(
 				(entry) => entry.txId === txId && (!isSolid || entry.finalized),
 			);
@@ -261,7 +291,7 @@ export const createTronSandboxRail = (options?: {
 			return {
 				status: 200,
 				body: {
-					address: typeof payload.address === "string" ? payload.address : "",
+					address: payload.address ?? "",
 					balance: 100_000_000,
 				},
 			};

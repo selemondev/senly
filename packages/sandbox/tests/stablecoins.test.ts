@@ -1,15 +1,30 @@
 import { describe, expect, it } from "bun:test";
 
+import * as z from "zod";
+
 import {
 	createSandbox,
 	DEFAULT_EVM_USDC_ADDRESS,
 	ERC20_TRANSFER_TOPIC,
 } from "../src/index";
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const readJson = async <Schema extends z.ZodType>(
+	response: Response,
+	schema: Schema,
+): Promise<z.output<Schema>> => schema.parse(await response.json());
+
 const postJson = (
 	sandbox: ReturnType<typeof createSandbox>,
 	path: string,
-	body: unknown,
+	body: JsonValue,
 ) =>
 	sandbox.fetch(
 		new Request(`http://127.0.0.1:8989${path}`, {
@@ -33,7 +48,10 @@ describe("EVM stablecoin rail", () => {
 			method: "eth_chainId",
 			params: [],
 		});
-		const chainIdJson = (await chainIdRes.json()) as { result: string };
+		const chainIdJson = await readJson(
+			chainIdRes,
+			z.object({ result: z.string() }),
+		);
 		expect(chainIdJson.result).toBe("0x7a69");
 
 		const transferRes = await postJson(sandbox, "/sandbox/evm/transfer", {
@@ -42,20 +60,24 @@ describe("EVM stablecoin rail", () => {
 			finalized: false,
 		});
 		expect(transferRes.status).toBe(200);
-		const transfer = (await transferRes.json()) as {
-			txHash: string;
-			blockNumber: number;
-		};
+		const transfer = await readJson(
+			transferRes,
+			z.object({
+				txHash: z.string(),
+				blockNumber: z.number(),
+			}),
+		);
 		expect(transfer.blockNumber).toBe(1);
 
-		const finalizedBefore = (await (
+		const finalizedBefore = await readJson(
 			await postJson(sandbox, "/evm", {
 				jsonrpc: "2.0",
 				id: 2,
 				method: "eth_getBlockByNumber",
 				params: ["finalized", false],
-			})
-		).json()) as { result: { number: string } };
+			}),
+			z.object({ result: z.object({ number: z.string() }) }),
+		);
 		expect(finalizedBefore.result.number).toBe("0x0");
 
 		await postJson(sandbox, "/sandbox/evm/advance-blocks", {
@@ -76,25 +98,39 @@ describe("EVM stablecoin rail", () => {
 				},
 			],
 		});
-		const logsJson = (await logsRes.json()) as {
-			result: Array<{ transactionHash: string; data: string }>;
-		};
+		const logsJson = await readJson(
+			logsRes,
+			z.object({
+				result: z.array(
+					z.object({
+						transactionHash: z.string(),
+						data: z.string(),
+					}),
+				),
+			}),
+		);
 		expect(logsJson.result).toHaveLength(1);
 		expect(logsJson.result[0]?.transactionHash).toBe(transfer.txHash);
 		expect(BigInt(logsJson.result[0]?.data ?? "0x0")).toBe(25_000_000n);
 
-		const receiptJson = (await (
+		const receiptJson = await readJson(
 			await postJson(sandbox, "/evm", {
 				jsonrpc: "2.0",
 				id: 4,
 				method: "eth_getTransactionReceipt",
 				params: [transfer.txHash],
-			})
-		).json()) as { result: { status: string; logs: unknown[] } };
+			}),
+			z.object({
+				result: z.object({
+					status: z.string(),
+					logs: z.array(z.unknown()),
+				}),
+			}),
+		);
 		expect(receiptJson.result.status).toBe("0x1");
 		expect(receiptJson.result.logs).toHaveLength(1);
 
-		const decimalsJson = (await (
+		const decimalsJson = await readJson(
 			await postJson(sandbox, "/evm", {
 				jsonrpc: "2.0",
 				id: 5,
@@ -103,14 +139,19 @@ describe("EVM stablecoin rail", () => {
 					{ to: DEFAULT_EVM_USDC_ADDRESS, data: "0x313ce567" },
 					"latest",
 				],
-			})
-		).json()) as { result: string };
+			}),
+			z.object({ result: z.string() }),
+		);
 		expect(BigInt(decimalsJson.result)).toBe(6n);
 
 		await postJson(sandbox, "/sandbox/reset", {});
-		const stateAfterReset = (await (
-			await getJson(sandbox, "/sandbox/evm/transfers")
-		).json()) as { transfers: unknown[]; blockNumber: number };
+		const stateAfterReset = await readJson(
+			await getJson(sandbox, "/sandbox/evm/transfers"),
+			z.object({
+				transfers: z.array(z.unknown()),
+				blockNumber: z.number(),
+			}),
+		);
 		expect(stateAfterReset.transfers).toHaveLength(0);
 		expect(stateAfterReset.blockNumber).toBe(0);
 	});
@@ -128,40 +169,58 @@ describe("Solana stablecoin rail", () => {
 			reference,
 		});
 		expect(transferRes.status).toBe(200);
-		const transfer = (await transferRes.json()) as {
-			signature: string;
-			slot: number;
-		};
+		const transfer = await readJson(
+			transferRes,
+			z.object({
+				signature: z.string(),
+				slot: z.number(),
+			}),
+		);
 
-		const sigsByRef = (await (
+		const sigsByRef = await readJson(
 			await postJson(sandbox, "/solana", {
 				jsonrpc: "2.0",
 				id: 1,
 				method: "getSignaturesForAddress",
 				params: [reference],
-			})
-		).json()) as { result: Array<{ signature: string; slot: number }> };
+			}),
+			z.object({
+				result: z.array(
+					z.object({
+						signature: z.string(),
+						slot: z.number(),
+					}),
+				),
+			}),
+		);
 		expect(sigsByRef.result).toHaveLength(1);
 		expect(sigsByRef.result[0]?.signature).toBe(transfer.signature);
 
-		const txJson = (await (
+		const txJson = await readJson(
 			await postJson(sandbox, "/solana", {
 				jsonrpc: "2.0",
 				id: 2,
 				method: "getTransaction",
 				params: [transfer.signature, { encoding: "json" }],
-			})
-		).json()) as {
-			result: {
-				meta: {
-					postTokenBalances: Array<{
-						owner: string;
-						uiTokenAmount: { amount: string };
-					}>;
-				};
-				transaction: { message: { accountKeys: string[] } };
-			};
-		};
+			}),
+			z.object({
+				result: z.object({
+					meta: z.object({
+						postTokenBalances: z.array(
+							z.object({
+								owner: z.string(),
+								uiTokenAmount: z.object({ amount: z.string() }),
+							}),
+						),
+					}),
+					transaction: z.object({
+						message: z.object({
+							accountKeys: z.array(z.string()),
+						}),
+					}),
+				}),
+			}),
+		);
 		expect(txJson.result.transaction.message.accountKeys).toContain(reference);
 		const recipientBalance = txJson.result.meta.postTokenBalances.find(
 			(balance) => balance.owner === recipient,
@@ -180,30 +239,44 @@ describe("TRON stablecoin rail", () => {
 			amountBaseUnits: "49000000",
 		});
 		expect(transferRes.status).toBe(200);
-		const transfer = (await transferRes.json()) as {
-			txId: string;
-			blockNumber: number;
-		};
+		const transfer = await readJson(
+			transferRes,
+			z.object({
+				txId: z.string(),
+				blockNumber: z.number(),
+			}),
+		);
 
-		const historyJson = (await (
+		const historyJson = await readJson(
 			await getJson(
 				sandbox,
 				`/tron/v1/accounts/${recipient}/transactions/trc20?only_to=true`,
-			)
-		).json()) as {
-			success: boolean;
-			data: Array<{ transaction_id: string; value: string }>;
-		};
+			),
+			z.object({
+				success: z.boolean(),
+				data: z.array(
+					z.object({
+						transaction_id: z.string(),
+						value: z.string(),
+					}),
+				),
+			}),
+		);
 		expect(historyJson.success).toBe(true);
 		expect(historyJson.data).toHaveLength(1);
 		expect(historyJson.data[0]?.transaction_id).toBe(transfer.txId);
 		expect(historyJson.data[0]?.value).toBe("49000000");
 
-		const txInfoJson = (await (
+		const txInfoJson = await readJson(
 			await postJson(sandbox, "/tron/walletsolidity/gettransactioninfobyid", {
 				value: transfer.txId,
-			})
-		).json()) as { id: string; result: string; log: unknown[] };
+			}),
+			z.object({
+				id: z.string(),
+				result: z.string(),
+				log: z.array(z.unknown()),
+			}),
+		);
 		expect(txInfoJson.id).toBe(transfer.txId);
 		expect(txInfoJson.result).toBe("SUCCESS");
 		expect(txInfoJson.log).toHaveLength(1);

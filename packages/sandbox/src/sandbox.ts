@@ -137,6 +137,10 @@ const stkPushSchema = z.object({
 
 type StkPushInput = z.output<typeof stkPushSchema>;
 
+const validationResponseSchema = z.object({
+	ResultCode: z.union([z.number(), z.string(), z.null()]).optional(),
+});
+
 const stkQuerySchema = z.object({
 	BusinessShortCode: darajaFieldSchema,
 	Password: z.string(),
@@ -266,13 +270,14 @@ export const createSandbox = (options: SandboxOptions = {}): Sandbox => {
 							if (!response.ok) {
 								return { ok: false, accepted: false };
 							}
-							const json = (await response.json()) as {
-								ResultCode?: number | string;
-							};
+							const json = validationResponseSchema.parse(
+								await response.json(),
+							);
 							const accepted =
 								json.ResultCode === undefined ||
 								json.ResultCode === 0 ||
-								String(json.ResultCode).trim() === "0";
+								(json.ResultCode !== null &&
+									String(json.ResultCode).trim() === "0");
 							return { ok: true, accepted };
 						} catch {
 							return { ok: false, accepted: false };

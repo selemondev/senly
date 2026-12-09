@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import * as z from "zod";
+
 export const DEFAULT_SOLANA_USDC_MINT =
 	"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const DEFAULT_SOLANA_BUYER_ADDRESS =
@@ -57,6 +59,65 @@ export interface SolanaTransferInput {
 	readonly finalized?: boolean;
 }
 
+export type SolanaRpcId = string | number | null;
+
+export type SolanaJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly SolanaJsonValue[]
+	| { readonly [key: string]: SolanaJsonValue };
+
+export type SolanaRpcMessage =
+	| {
+			readonly jsonrpc: "2.0";
+			readonly id: SolanaRpcId;
+			readonly result: SolanaJsonValue;
+	  }
+	| {
+			readonly jsonrpc: "2.0";
+			readonly id: SolanaRpcId;
+			readonly error: {
+				readonly code: number;
+				readonly message: string;
+			};
+	  };
+
+export type SolanaRpcResponse = SolanaRpcMessage | readonly SolanaRpcMessage[];
+
+interface MutableSolanaSandboxTransfer {
+	readonly signature: string;
+	readonly slot: number;
+	readonly blockTime: number;
+	readonly mint: string;
+	readonly from: string;
+	readonly to: string;
+	reference?: string;
+	readonly amountBaseUnits: string;
+	finalized: boolean;
+}
+
+const jsonRpcIdSchema = z.union([z.string(), z.number(), z.null()]);
+const stringSchema = z.string();
+const rpcObjectSchema = z.object({
+	id: jsonRpcIdSchema.catch(null).default(null),
+	method: z.string().catch("").default(""),
+	params: z.array(z.unknown()).catch([]).default([]),
+});
+const rpcBatchSchema = z.array(z.unknown());
+const slotConfigSchema = z.object({
+	commitment: z.string().optional(),
+});
+
+type ParsedSolanaRpcPayload = z.output<typeof rpcObjectSchema>;
+
+const INVALID_RPC_REQUEST: SolanaRpcMessage = {
+	jsonrpc: "2.0",
+	id: null,
+	error: { code: -32600, message: "Invalid Request" },
+};
+
 export interface SolanaSandboxRail {
 	readonly genesisHash: string;
 	readonly defaultMint: string;
@@ -77,7 +138,8 @@ export interface SolanaSandboxRail {
 		readonly defaultMint: string;
 		readonly transfers: readonly SolanaSandboxTransfer[];
 	};
-	readonly handleRpc: (requestBody: unknown) => object;
+	// STRUCTURAL: HTTP JSON-RPC boundary entrypoint; decoded with Zod inside handleRpc.
+	readonly handleRpc: (requestBody: unknown) => SolanaRpcResponse;
 	readonly reset: () => void;
 }
 
@@ -89,7 +151,7 @@ export const createSolanaSandboxRail = (options?: {
 	const defaultMint = options?.defaultMint ?? DEFAULT_SOLANA_USDC_MINT;
 	const genesisHash = deterministicBase58("senly-sandbox-solana-genesis", 32);
 
-	const transfers: SolanaSandboxTransfer[] = [];
+	const transfers: MutableSolanaSandboxTransfer[] = [];
 	const slotTimestamps = new Map<number, number>();
 	let latestSlot = 0;
 	let finalizedSlot = 0;
@@ -113,10 +175,7 @@ export const createSolanaSandboxRail = (options?: {
 		if (to.length < 32 || to.length > 44) {
 			throw new Error(`Invalid Solana address '${input.to}'.`);
 		}
-		const amount =
-			typeof input.amountBaseUnits === "bigint"
-				? input.amountBaseUnits
-				: BigInt(String(input.amountBaseUnits).trim());
+		const amount = BigInt(String(input.amountBaseUnits).trim());
 		if (amount <= 0n) {
 			throw new Error("amountBaseUnits must be a positive integer.");
 		}
@@ -138,19 +197,20 @@ export const createSolanaSandboxRail = (options?: {
 			64,
 		);
 
-		const transfer: SolanaSandboxTransfer = {
+		const transfer: MutableSolanaSandboxTransfer = {
 			signature,
 			slot: latestSlot,
 			blockTime,
 			mint,
 			from,
 			to,
-			...(input.reference !== undefined && input.reference.trim() !== ""
-				? { reference: input.reference.trim() }
-				: {}),
 			amountBaseUnits: amount.toString(),
 			finalized,
 		};
+		const trimmedReference = input.reference?.trim();
+		if (trimmedReference !== undefined && trimmedReference !== "") {
+			transfer.reference = trimmedReference;
+		}
 		transfers.push(transfer);
 		return transfer;
 	};
@@ -166,30 +226,32 @@ export const createSolanaSandboxRail = (options?: {
 			finalizedSlot = latestSlot;
 			for (const transfer of transfers) {
 				if (transfer.slot <= finalizedSlot) {
-					(transfer as { finalized: boolean }).finalized = true;
+					transfer.finalized = true;
 				}
 			}
 		}
 		return { slot: latestSlot, finalizedSlot };
 	};
 
-	const handleSingleRpc = (payload: Record<string, unknown>): object => {
-		const id = payload.id ?? null;
-		const method = typeof payload.method === "string" ? payload.method : "";
-		const params = Array.isArray(payload.params) ? payload.params : [];
-		const reply = (result: unknown) => ({ jsonrpc: "2.0", id, result });
+	const handleSingleRpc = (
+		payload: ParsedSolanaRpcPayload,
+	): SolanaRpcMessage => {
+		const { id, method, params } = payload;
+		const reply = (result: SolanaJsonValue): SolanaRpcMessage => ({
+			jsonrpc: "2.0",
+			id,
+			result,
+		});
 
 		switch (method) {
 			case "getGenesisHash":
 				return reply(genesisHash);
 			case "getSlot": {
-				const config =
-					typeof params[0] === "object" && params[0] !== null
-						? (params[0] as Record<string, unknown>)
-						: {};
-				return reply(
-					config.commitment === "finalized" ? finalizedSlot : latestSlot,
-				);
+				const parsedConfig = slotConfigSchema.safeParse(params[0]);
+				const commitment = parsedConfig.success
+					? parsedConfig.data.commitment
+					: undefined;
+				return reply(commitment === "finalized" ? finalizedSlot : latestSlot);
 			}
 			case "getBlockHeight":
 				return reply(latestSlot);
@@ -210,7 +272,8 @@ export const createSolanaSandboxRail = (options?: {
 				});
 			}
 			case "getAccountInfo": {
-				const address = typeof params[0] === "string" ? params[0] : "";
+				const parsedAddress = stringSchema.safeParse(params[0]);
+				const address = parsedAddress.success ? parsedAddress.data : "";
 				const mintBytes = new Uint8Array(82);
 				mintBytes[44] = 6; // SPL Mint decimals = 6
 				mintBytes[45] = 1; // isInitialized = true
@@ -227,7 +290,8 @@ export const createSolanaSandboxRail = (options?: {
 				});
 			}
 			case "getSignaturesForAddress": {
-				const address = typeof params[0] === "string" ? params[0] : "";
+				const parsedAddress = stringSchema.safeParse(params[0]);
+				const address = parsedAddress.success ? parsedAddress.data : "";
 				const matched = transfers
 					.filter(
 						(transfer) =>
@@ -261,7 +325,8 @@ export const createSolanaSandboxRail = (options?: {
 				return reply({ context: { slot: latestSlot }, value: statuses });
 			}
 			case "getTransaction": {
-				const signature = typeof params[0] === "string" ? params[0] : "";
+				const parsedSignature = stringSchema.safeParse(params[0]);
+				const signature = parsedSignature.success ? parsedSignature.data : "";
 				const found = transfers.find((entry) => entry.signature === signature);
 				if (found === undefined) {
 					return reply(null);
@@ -325,26 +390,21 @@ export const createSolanaSandboxRail = (options?: {
 		}
 	};
 
-	const handleRpc = (requestBody: unknown): object => {
-		if (Array.isArray(requestBody)) {
-			return requestBody.map((entry) =>
-				typeof entry === "object" && entry !== null
-					? handleSingleRpc(entry as Record<string, unknown>)
-					: {
-							jsonrpc: "2.0",
-							id: null,
-							error: { code: -32600, message: "Invalid Request" },
-						},
-			);
+	const handleRpc = (requestBody: unknown): SolanaRpcResponse => {
+		const batch = rpcBatchSchema.safeParse(requestBody);
+		if (batch.success) {
+			return batch.data.map((entry) => {
+				const parsed = rpcObjectSchema.safeParse(entry);
+				return parsed.success
+					? handleSingleRpc(parsed.data)
+					: INVALID_RPC_REQUEST;
+			});
 		}
-		if (typeof requestBody === "object" && requestBody !== null) {
-			return handleSingleRpc(requestBody as Record<string, unknown>);
+		const parsed = rpcObjectSchema.safeParse(requestBody);
+		if (parsed.success) {
+			return handleSingleRpc(parsed.data);
 		}
-		return {
-			jsonrpc: "2.0",
-			id: null,
-			error: { code: -32600, message: "Invalid Request" },
-		};
+		return INVALID_RPC_REQUEST;
 	};
 
 	return {
