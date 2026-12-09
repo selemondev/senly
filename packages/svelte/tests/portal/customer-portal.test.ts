@@ -62,10 +62,20 @@ const ignoredMarkup = {
 	],
 };
 
+function requireHtmlElement(root: ParentNode, selector: string): HTMLElement {
+	const element = root.querySelector(selector);
+	if (!(element instanceof HTMLElement)) {
+		throw new Error(`expected HTMLElement matching "${selector}"`);
+	}
+	return element;
+}
+
 async function expectParity(props: CustomerPortalProps) {
 	const { class: className, ...rest } = props;
+	// SAFETY: Parity fixtures only supply shared primitive/data props accepted by both React and Svelte CustomerPortal.
+	const reactProps = { ...rest, className } as ReactProps;
 	const reactHost = await renderReact(
-		createElement(ReactCustomerPortal, { ...rest, className } as ReactProps),
+		createElement(ReactCustomerPortal, reactProps),
 	);
 	await expectNoAxeViolations(reactHost);
 	const react = tree(reactHost, ignoredMarkup);
@@ -210,9 +220,10 @@ describe("CustomerPortal behaviour", () => {
 		await tick();
 		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
 
-		const drawer = container.querySelector(
+		const drawer = requireHtmlElement(
+			container,
 			".senly-customer-portal__drawer",
-		) as HTMLElement;
+		);
 		expect(drawer.dataset.open).toBe("true");
 		expect(drawer.hasAttribute("inert")).toBe(false);
 		expect(container.querySelector("main")?.hasAttribute("inert")).toBe(true);
@@ -223,7 +234,7 @@ describe("CustomerPortal behaviour", () => {
 		expect(drawer.textContent).toContain("/ year");
 
 		await fireEvent.click(
-			drawer.querySelector(".senly-customer-portal__subscribe") as HTMLElement,
+			requireHtmlElement(drawer, ".senly-customer-portal__subscribe"),
 		);
 		expect(onSubscribe).toHaveBeenCalledWith("pro", "yearly");
 
@@ -241,9 +252,10 @@ describe("CustomerPortal behaviour", () => {
 			...fullProps,
 			defaultSection: "plans",
 		});
-		const scrim = container.querySelector(
+		const scrim = requireHtmlElement(
+			container,
 			".senly-customer-portal__scrim",
-		) as HTMLElement;
+		);
 
 		await fireEvent.click(
 			screen.getByRole("button", { name: "Subscribe to Pro" }),
@@ -262,9 +274,10 @@ describe("CustomerPortal behaviour", () => {
 			onCheckoutPlanIdChange,
 		});
 		const bound = screen.getByTestId("bound");
-		const drawer = container.querySelector(
+		const drawer = requireHtmlElement(
+			container,
 			".senly-customer-portal__drawer",
-		) as HTMLElement;
+		);
 
 		await fireEvent.click(screen.getByRole("button", { name: "Plans" }));
 		expect(onSectionChange).toHaveBeenCalledWith("plans");
@@ -278,7 +291,7 @@ describe("CustomerPortal behaviour", () => {
 		expect(drawer.dataset.open).toBe("true");
 
 		await fireEvent.click(
-			container.querySelector(".senly-customer-portal__scrim") as HTMLElement,
+			requireHtmlElement(container, ".senly-customer-portal__scrim"),
 		);
 		expect(bound.textContent).toBe("plans|none");
 
@@ -327,7 +340,7 @@ describe("CustomerPortal behaviour", () => {
 		expect(onViewInvoice).not.toHaveBeenCalled();
 
 		await fireEvent.click(
-			container.querySelector("tbody tr td:nth-child(2)") as HTMLElement,
+			requireHtmlElement(container, "tbody tr td:nth-child(2)"),
 		);
 		expect(onViewInvoice).toHaveBeenCalledWith("in_2");
 	});
@@ -372,9 +385,10 @@ describe("CustomerPortal behaviour", () => {
 			section: "plans",
 		});
 		const toggle = screen.getByRole("button", { name: "Compare plans" });
-		const body = container.querySelector(
+		const body = requireHtmlElement(
+			container,
 			".senly-customer-portal__compare-body",
-		) as HTMLElement;
+		);
 
 		expect(toggle.getAttribute("aria-expanded")).toBe("true");
 		expect(toggle.getAttribute("aria-controls")).toBe(body.id);

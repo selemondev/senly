@@ -335,7 +335,11 @@ describe("Checkout mobile money through a client", () => {
 	}
 
 	async function payByPhone(host: HTMLElement) {
-		(payButton(host) as HTMLButtonElement).click();
+		const button = payButton(host);
+		if (!(button instanceof HTMLButtonElement)) {
+			throw new Error("expected pay button");
+		}
+		button.click();
 		await flush();
 	}
 

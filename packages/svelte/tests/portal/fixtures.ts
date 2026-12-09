@@ -9,11 +9,14 @@ import {
 } from "../usage/parity";
 
 export { renderReact, renderSvelte } from "../usage/parity";
+const isStringNode = (node: TreeNode | string): node is string =>
+	Object.prototype.toString.call(node) === "[object String]";
+
 function normaliseTags(
 	nodes: Array<TreeNode | string>,
 ): Array<TreeNode | string> {
 	return nodes.map((node) =>
-		typeof node === "string"
+		isStringNode(node)
 			? node
 			: {
 					...node,

@@ -48,12 +48,11 @@ const transport: CheckoutTransport = {
 };
 
 function render(initial: boolean): string {
-	const client = createCheckoutClient({
-		transport,
-		...(initial
-			? { initialPaymentOptions: { currency: "KES", options: OPTIONS } }
-			: {}),
-	});
+	const options: Parameters<typeof createCheckoutClient>[0] = { transport };
+	if (initial) {
+		options.initialPaymentOptions = { currency: "KES", options: OPTIONS };
+	}
+	const client = createCheckoutClient(options);
 	const { body } = renderServer(Checkout, {
 		props: {
 			merchant: { name: "Senly Hono" },

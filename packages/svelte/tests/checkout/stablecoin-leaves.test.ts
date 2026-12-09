@@ -33,10 +33,16 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+function requireSvg(host: HTMLElement): SVGSVGElement {
+	const svg = host.querySelector("svg");
+	if (!svg) throw new Error("expected svg element");
+	return svg;
+}
+
 describe("QrCode", () => {
 	it("decodes an address without a mark", () => {
 		const host = render(QrCode, { value: ADDRESS, label: "Address QR code" });
-		const svg = host.querySelector("svg") as SVGSVGElement;
+		const svg = requireSvg(host);
 		expect(svg.getAttribute("role")).toBe("img");
 		expect(svg.getAttribute("aria-label")).toBe("Address QR code");
 		expect(decodeQr(svg)).toBe(ADDRESS);
@@ -48,7 +54,7 @@ describe("QrCode", () => {
 			mark: STABLECOIN_ASSET_LOGOS.USDC,
 			label: "Address QR code",
 		});
-		const svg = host.querySelector("svg") as SVGSVGElement;
+		const svg = requireSvg(host);
 		expect(svg.querySelector("svg")).not.toBeNull();
 		expect(decodeQr(svg)).toBe(ADDRESS);
 	});
@@ -59,7 +65,7 @@ describe("QrCode", () => {
 			mark: WALLETCONNECT_LOGO,
 			label: "Link QR code",
 		});
-		expect(decodeQr(host.querySelector("svg") as SVGSVGElement)).toBe(WC_URI);
+		expect(decodeQr(requireSvg(host))).toBe(WC_URI);
 	});
 });
 
