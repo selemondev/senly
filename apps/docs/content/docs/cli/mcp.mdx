@@ -35,16 +35,18 @@ npx @senly/cli mcp --print-config claude
 
 ## Flags
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--mode <MODE>` | `read-only` | Execution mode: `read-only`, `dev`, or `operate`. |
-| `--transport <TRANSPORT>` | `stdio` | Transport: `stdio` or `http`. |
-| `--base-url <URL>` | Auto | Override the `baseURL` discovered from your billing file. |
-| `--host <HOST>` | `127.0.0.1` | Bind host in HTTP mode. |
-| `--port <PORT>` | `3845` | Bind port in HTTP mode. |
-| `--path <PATH>` | `/mcp` | Endpoint path in HTTP mode. |
-| `--stateful` | `false` | Enable `mcp-session-id` session tracking in HTTP mode. |
-| `--audit-log <FILE>` | None | Append SHA-256 hash-chained JSONL audit entries to a file. |
-| `--print-config <EDITOR>` | None | Print copyable MCP JSON for `zed`, `cursor`, or `claude`. |
+| Flag                        | Default     | Description                                                                                     |
+| --------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
+| `--mode <MODE>`             | `read-only` | Execution mode: `read-only`, `dev`, or `operate`.                                               |
+| `--transport <TRANSPORT>`   | `stdio`     | Transport: `stdio` or `http`.                                                                   |
+| `--base-url <URL>`          | Auto        | Override the `baseURL` discovered from your billing file.                                       |
+| `--host <HOST>`             | `127.0.0.1` | Bind host in HTTP mode.                                                                         |
+| `--port <PORT>`             | `3845`      | Bind port in HTTP mode.                                                                         |
+| `--path <PATH>`             | `/mcp`      | Endpoint path in HTTP mode.                                                                     |
+| `--stateful`                | `false`     | Enable `mcp-session-id` session tracking in HTTP mode.                                          |
+| `--audit-log <FILE>`        | None        | Append SHA-256 hash-chained JSONL audit entries to a file.                                      |
+| `--openapi-file <FILE>`     | None        | Read the Senly OpenAPI document from a JSON file. Production apps do not serve `/openapi.json`. |
+| `--allowed-origin <ORIGIN>` | None        | Browser `Origin` allowed to call the HTTP transport, such as an MCP inspector.                  |
+| `--print-config <EDITOR>`   | None        | Print copyable MCP JSON for `zed`, `cursor`, or `claude`.                                       |
 
-See the [MCP documentation](/docs/mcp) for the full 18-tool reference, Varlock env auditing, and interactive human approvals.
+See the [MCP documentation](/docs/mcp) for the full 17-tool reference, Varlock env auditing, and interactive human approvals.
