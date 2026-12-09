@@ -13,27 +13,32 @@ const _getEnv = (useShim?: boolean) =>
 	globalThis.__env__ ||
 	(useShim ? _envShim : globalThis);
 
+const isStringKey = (prop: string | symbol): prop is string =>
+	Object.prototype.toString.call(prop) === "[object String]";
+
 export const env = new Proxy<EnvObject>(_envShim, {
 	get(_, prop) {
+		if (!isStringKey(prop)) return undefined;
 		const env = _getEnv();
-		const own = Object.hasOwn(env, prop) ? env[prop as string] : undefined;
-		return own ?? _envShim[prop as string];
+		const own = Object.hasOwn(env, prop) ? env[prop] : undefined;
+		return own ?? _envShim[prop];
 	},
 	has(_, prop) {
 		const env = _getEnv();
 		return prop in env || prop in _envShim;
 	},
 	set(_, prop, value) {
+		if (!isStringKey(prop)) return false;
 		const env = _getEnv(true);
-		env[prop as string] = value;
+		env[prop] = value;
 		return true;
 	},
 	deleteProperty(_, prop) {
-		if (!prop) {
+		if (!prop || !isStringKey(prop)) {
 			return false;
 		}
 		const env = _getEnv(true);
-		delete env[prop as string];
+		delete env[prop];
 		return true;
 	},
 	ownKeys() {
@@ -41,7 +46,7 @@ export const env = new Proxy<EnvObject>(_envShim, {
 		return Object.keys(env);
 	},
 	getOwnPropertyDescriptor(_, prop) {
-		if (typeof prop !== "string") return undefined;
+		if (!isStringKey(prop)) return undefined;
 		const runtimeEnv = _getEnv();
 		if (!(prop in runtimeEnv) && !(prop in _envShim)) return undefined;
 		return {
