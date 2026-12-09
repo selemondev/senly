@@ -37,14 +37,14 @@ When building with AI coding agents, `senly init` writes secret-protection guard
 
 `senly init` and `senly agents add` install Senly billing conventions (calling the flat SDK, supplying `idempotencyKey` on money-moving calls, avoiding direct SQL or ORM writes to Senly tables, using integer minor units, and invoking `migrate` and `doctor`) and store your chosen agents in `senly.json`:
 
-| Agent          | ID         | Files written                                |
-| -------------- | ---------- | -------------------------------------------- |
-| Claude Code    | `claude`   | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
-| Codex          | `codex`    | `AGENTS.md`                                  |
-| Grok Build (prev. Cursor) | `cursor` | `.cursor/rules/senly.mdc`           |
-| Gemini CLI     | `gemini`   | `GEMINI.md`                                  |
-| GitHub Copilot | `copilot`  | `.github/copilot-instructions.md`            |
-| Zed            | `zed`      | `.rules`                                     |
+| Agent                     | ID        | Files written                                |
+| ------------------------- | --------- | -------------------------------------------- |
+| Claude Code               | `claude`  | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
+| Codex                     | `codex`   | `AGENTS.md`                                  |
+| Grok Build (prev. Cursor) | `cursor`  | `.cursor/rules/senly.mdc`                    |
+| Gemini CLI                | `gemini`  | `GEMINI.md`                                  |
+| GitHub Copilot            | `copilot` | `.github/copilot-instructions.md`            |
+| Zed                       | `zed`     | `.rules`                                     |
 
 Shared files keep your existing instructions intact and update only the block between `<!-- senly:start -->` and `<!-- senly:end -->`. Run `agents add` to install or refresh rules:
 

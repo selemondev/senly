@@ -19,15 +19,32 @@ const issueToken = async (
 	return payload.access_token;
 };
 
+interface DeliveredDarajaCallback {
+	readonly url: string;
+	readonly body: {
+		readonly Result?: { readonly ResultCode?: number };
+		readonly TransID?: string;
+		readonly BillRefNumber?: string;
+		readonly TransactionType?: string;
+	};
+}
+
+const parseDeliveredBody = async (
+	request: Request,
+): Promise<DeliveredDarajaCallback["body"]> => {
+	// SAFETY: sandbox delivers JSON callback objects matching Daraja webhook envelopes.
+	return (await request.json()) as DeliveredDarajaCallback["body"];
+};
+
 describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledger)", () => {
 	it("registers C2B URLs, validates/rejects at ValidationURL, moves KES wallet balances, and delivers ConfirmationURL", async () => {
-		const deliveredCallbacks: Array<{ url: string; body: Record<string, unknown> }> = [];
+		const deliveredCallbacks: DeliveredDarajaCallback[] = [];
 		let rejectValidation = false;
 
 		const sandbox = createSandbox({
 			callbackDelayMs: 0,
 			deliver: async (request) => {
-				const body = (await request.json()) as Record<string, unknown>;
+				const body = await parseDeliveredBody(request);
 				deliveredCallbacks.push({ url: request.url, body });
 				if (request.url.endsWith("/c2b/validate")) {
 					return Response.json({
@@ -140,11 +157,11 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 	});
 
 	it("handles B2C disbursements, reversals, duplicate reversal refusal, transaction status, and account balance", async () => {
-		const deliveredCallbacks: Array<{ url: string; body: Record<string, unknown> }> = [];
+		const deliveredCallbacks: DeliveredDarajaCallback[] = [];
 		const sandbox = createSandbox({
 			callbackDelayMs: 0,
 			deliver: async (request) => {
-				const body = (await request.json()) as Record<string, unknown>;
+				const body = await parseDeliveredBody(request);
 				deliveredCallbacks.push({ url: request.url, body });
 				return Response.json({ ok: true });
 			},
@@ -261,10 +278,10 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 			c.url.endsWith("/balance/result"),
 		);
 
-		expect((b2cCb?.body.Result as { ResultCode: number }).ResultCode).toBe(0);
-		expect((statusCb?.body.Result as { ResultCode: number }).ResultCode).toBe(0);
-		expect((revCb?.body.Result as { ResultCode: number }).ResultCode).toBe(0);
-		expect((dupRevCb?.body.Result as { ResultCode: number }).ResultCode).toBe(21);
+		expect(b2cCb?.body.Result?.ResultCode).toBe(0);
+		expect(statusCb?.body.Result?.ResultCode).toBe(0);
+		expect(revCb?.body.Result?.ResultCode).toBe(0);
+		expect(dupRevCb?.body.Result?.ResultCode).toBe(21);
 		expect(JSON.stringify(balCb?.body)).toContain("Working Account|KES|");
 
 		// 6. Reset clears ledger

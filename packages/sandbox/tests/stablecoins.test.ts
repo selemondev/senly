@@ -99,7 +99,10 @@ describe("EVM stablecoin rail", () => {
 				jsonrpc: "2.0",
 				id: 5,
 				method: "eth_call",
-				params: [{ to: DEFAULT_EVM_USDC_ADDRESS, data: "0x313ce567" }, "latest"],
+				params: [
+					{ to: DEFAULT_EVM_USDC_ADDRESS, data: "0x313ce567" },
+					"latest",
+				],
 			})
 		).json()) as { result: string };
 		expect(BigInt(decimalsJson.result)).toBe(6n);

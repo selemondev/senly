@@ -25,12 +25,12 @@ Rules:
 
 ## Editor compatibility
 
-| Editor / Agent | Config file | Local (`stdio`) | Remote (Streamable HTTP) |
-| --- | --- | --- | --- |
-| **Zed** | `.zed/settings.json` or `~/.config/zed/settings.json` (`context_servers`) | Supported | Supported (`url` + `headers`) |
-| **Grok Build (prev. Cursor)** | `.cursor/mcp.json` or `~/.cursor/mcp.json` (`mcpServers`) | Supported | Supported (`url` + `headers`) |
-| **Claude Code** | `.mcp.json` (`mcpServers`) | Supported | Supported (`type: "http"` + `url`) |
-| **Codex** | `~/.codex/config.toml` (`[mcp_servers.senly]`) | Supported | Supported (`url`) |
+| Editor / Agent                | Config file                                                               | Local (`stdio`) | Remote (Streamable HTTP)           |
+| ----------------------------- | ------------------------------------------------------------------------- | --------------- | ---------------------------------- |
+| **Zed**                       | `.zed/settings.json` or `~/.config/zed/settings.json` (`context_servers`) | Supported       | Supported (`url` + `headers`)      |
+| **Grok Build (prev. Cursor)** | `.cursor/mcp.json` or `~/.cursor/mcp.json` (`mcpServers`)                 | Supported       | Supported (`url` + `headers`)      |
+| **Claude Code**               | `.mcp.json` (`mcpServers`)                                                | Supported       | Supported (`type: "http"` + `url`) |
+| **Codex**                     | `~/.codex/config.toml` (`[mcp_servers.senly]`)                            | Supported       | Supported (`url`)                  |
 
 ## Manual editor configuration
 
@@ -40,32 +40,32 @@ Zed registers MCP servers under `context_servers` in `.zed/settings.json` (proje
 
 ```json tab="Local (stdio)" tab-group="zed-mcp"
 {
-  "context_servers": {
-    "senly": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@senly/mcp",
-        "--mode",
-        "read-only",
-        "--base-url",
-        "http://127.0.0.1:3000/api/senly"
-      ]
-    }
-  }
+	"context_servers": {
+		"senly": {
+			"command": "npx",
+			"args": [
+				"-y",
+				"@senly/mcp",
+				"--mode",
+				"read-only",
+				"--base-url",
+				"http://127.0.0.1:3000/api/senly"
+			]
+		}
+	}
 }
 ```
 
 ```json tab="Remote (Streamable HTTP)" tab-group="zed-mcp"
 {
-  "context_servers": {
-    "senly": {
-      "url": "https://billing.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_SENLY_MCP_SERVER_TOKEN"
-      }
-    }
-  }
+	"context_servers": {
+		"senly": {
+			"url": "https://billing.example.com/mcp",
+			"headers": {
+				"Authorization": "Bearer YOUR_SENLY_MCP_SERVER_TOKEN"
+			}
+		}
+	}
 }
 ```
 
@@ -75,32 +75,32 @@ Create `.cursor/mcp.json` at the root of your workspace (or `~/.cursor/mcp.json`
 
 ```json tab="Local (stdio)" tab-group="grok-build-mcp"
 {
-  "mcpServers": {
-    "senly": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@senly/mcp",
-        "--mode",
-        "read-only",
-        "--base-url",
-        "http://127.0.0.1:3000/api/senly"
-      ]
-    }
-  }
+	"mcpServers": {
+		"senly": {
+			"command": "npx",
+			"args": [
+				"-y",
+				"@senly/mcp",
+				"--mode",
+				"read-only",
+				"--base-url",
+				"http://127.0.0.1:3000/api/senly"
+			]
+		}
+	}
 }
 ```
 
 ```json tab="Remote (Streamable HTTP)" tab-group="grok-build-mcp"
 {
-  "mcpServers": {
-    "senly": {
-      "url": "https://billing.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_SENLY_MCP_SERVER_TOKEN"
-      }
-    }
-  }
+	"mcpServers": {
+		"senly": {
+			"url": "https://billing.example.com/mcp",
+			"headers": {
+				"Authorization": "Bearer YOUR_SENLY_MCP_SERVER_TOKEN"
+			}
+		}
+	}
 }
 ```
 
@@ -108,33 +108,33 @@ Create `.cursor/mcp.json` at the root of your workspace (or `~/.cursor/mcp.json`
 
 ```json tab="Local (stdio)" tab-group="claude-mcp"
 {
-  "mcpServers": {
-    "senly": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@senly/mcp",
-        "--mode",
-        "read-only",
-        "--base-url",
-        "http://127.0.0.1:3000/api/senly"
-      ]
-    }
-  }
+	"mcpServers": {
+		"senly": {
+			"command": "npx",
+			"args": [
+				"-y",
+				"@senly/mcp",
+				"--mode",
+				"read-only",
+				"--base-url",
+				"http://127.0.0.1:3000/api/senly"
+			]
+		}
+	}
 }
 ```
 
 ```json tab="Remote (Streamable HTTP)" tab-group="claude-mcp"
 {
-  "mcpServers": {
-    "senly": {
-      "type": "http",
-      "url": "https://billing.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_SENLY_MCP_SERVER_TOKEN"
-      }
-    }
-  }
+	"mcpServers": {
+		"senly": {
+			"type": "http",
+			"url": "https://billing.example.com/mcp",
+			"headers": {
+				"Authorization": "Bearer YOUR_SENLY_MCP_SERVER_TOKEN"
+			}
+		}
+	}
 }
 ```
 
@@ -180,20 +180,20 @@ npx @senly/mcp \
 
 ## CLI flags
 
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--mode` | `read-only` | Execution mode: `read-only`, `dev`, or `operate`. |
-| `--base-url` | `SENLY_BASE_URL` | Verified Senly API origin used by `CredentialProxy`. |
-| `--openapi-path` | Auto | Optional local file path to an OpenAPI 3.x JSON document. |
-| `--docs-dir` | Auto | Optional local directory of Senly Markdown/MDX docs for `senly_search_docs`. |
-| `--audit-log` | `SENLY_MCP_AUDIT_LOG` | Optional file path for append-only SHA-256 hash-chained JSONL audit entries. |
-| `--workspace` | `process.cwd()` | Root directory used by `senly_scan_leaks`. |
-| `--cap` | None | Repeatable `ISO=MINOR_UNITS` spend cap (for example `--cap USD=50000`). |
-| `--transport` | `stdio` | Transport layer: `stdio` or `http`. |
-| `--host` | `127.0.0.1` | Bind host when `--transport http` is active. |
-| `--port` | `3845` | Bind port when `--transport http` is active. |
-| `--path` | `/mcp` | Endpoint path when `--transport http` is active. |
-| `--stateful` | `false` | Enables `mcp-session-id` session tracking in HTTP mode. |
+| Flag             | Default               | Description                                                                  |
+| ---------------- | --------------------- | ---------------------------------------------------------------------------- |
+| `--mode`         | `read-only`           | Execution mode: `read-only`, `dev`, or `operate`.                            |
+| `--base-url`     | `SENLY_BASE_URL`      | Verified Senly API origin used by `CredentialProxy`.                         |
+| `--openapi-path` | Auto                  | Optional local file path to an OpenAPI 3.x JSON document.                    |
+| `--docs-dir`     | Auto                  | Optional local directory of Senly Markdown/MDX docs for `senly_search_docs`. |
+| `--audit-log`    | `SENLY_MCP_AUDIT_LOG` | Optional file path for append-only SHA-256 hash-chained JSONL audit entries. |
+| `--workspace`    | `process.cwd()`       | Root directory used by `senly_scan_leaks`.                                   |
+| `--cap`          | None                  | Repeatable `ISO=MINOR_UNITS` spend cap (for example `--cap USD=50000`).      |
+| `--transport`    | `stdio`               | Transport layer: `stdio` or `http`.                                          |
+| `--host`         | `127.0.0.1`           | Bind host when `--transport http` is active.                                 |
+| `--port`         | `3845`                | Bind port when `--transport http` is active.                                 |
+| `--path`         | `/mcp`                | Endpoint path when `--transport http` is active.                             |
+| `--stateful`     | `false`               | Enables `mcp-session-id` session tracking in HTTP mode.                      |
 
 ## Environment variables
 

@@ -37,11 +37,11 @@
 @media (hover: hover) and (pointer: fine) {
 	:where(
 		.senly-select-trigger:hover:not(
-			[data-disabled],
-			:focus-visible,
-			[data-popup-open],
-			[aria-invalid="true"]
-		)
+				[data-disabled],
+				:focus-visible,
+				[data-popup-open],
+				[aria-invalid="true"]
+			)
 	) {
 		border-color: var(--senly-color-border-strong, #82828a);
 		background-color: var(--senly-color-card, #ffffff);

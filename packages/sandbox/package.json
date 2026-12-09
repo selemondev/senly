@@ -3,11 +3,11 @@
   "version": "0.0.0",
   "description": "Local, stateful payment sandbox for Senly (starting with M-PESA Daraja) with test phone numbers, control endpoints, and real callbacks.",
   "keywords": [
-    "sandbox",
-    "payments",
     "daraja",
     "mpesa",
+    "payments",
     "safaricom",
+    "sandbox",
     "senly"
   ],
   "bugs": {

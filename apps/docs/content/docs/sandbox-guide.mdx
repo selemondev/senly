@@ -195,7 +195,11 @@ describe("checkout settlement", () => {
 ```
 
 <Callout type="info" title="Combining with Test Clocks and @senly/mcp">
-	Pair **`@senly/sandbox`** with [Test Clocks](/docs/test-clocks) to simulate full renewal and dunning cycles locally: advance the clock to the billing date, fail the first charge with `254708000002` (`insufficient_funds`), settle the retry with `254708000001`, and verify double-entry ledger balance per currency using `senly_ledger_audit` in [**`@senly/mcp`**](/docs/mcp).
+	Pair **`@senly/sandbox`** with [Test Clocks](/docs/test-clocks) to simulate
+	full renewal and dunning cycles locally: advance the clock to the billing
+	date, fail the first charge with `254708000002` (`insufficient_funds`), settle
+	the retry with `254708000001`, and verify double-entry ledger balance per
+	currency using `senly_ledger_audit` in [**`@senly/mcp`**](/docs/mcp).
 </Callout>
 
 ## 4. Resetting state between manual runs

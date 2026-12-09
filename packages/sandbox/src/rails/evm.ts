@@ -48,7 +48,10 @@ export interface EvmSandboxRail {
 	readonly chainId: number;
 	readonly defaultTokenAddress: string;
 	readonly recordTransfer: (input: EvmTransferInput) => EvmSandboxTransfer;
-	readonly advanceBlocks: (count?: number, finalize?: boolean) => {
+	readonly advanceBlocks: (
+		count?: number,
+		finalize?: boolean,
+	) => {
 		readonly blockNumber: number;
 		readonly finalizedBlockNumber: number;
 	};
@@ -76,7 +79,8 @@ const padUint256Hex = (value: bigint): string =>
 
 const encodeAbiString = (text: string): string => {
 	const bytes = Buffer.from(text, "utf8");
-	const offset = "0000000000000000000000000000000000000000000000000000000000000020";
+	const offset =
+		"0000000000000000000000000000000000000000000000000000000000000020";
 	const length = bytes.length.toString(16).padStart(64, "0");
 	const paddedLength = Math.ceil(bytes.length / 32) * 32;
 	const data = bytes.toString("hex").padEnd(paddedLength * 2, "0");
@@ -89,7 +93,9 @@ const hashHex = (seed: string): string =>
 const normalizeAddress = (address: string): string => {
 	const trimmed = address.trim();
 	if (!/^0x[0-9a-fA-F]{40}$/.test(trimmed)) {
-		throw new Error(`Invalid EVM address '${address}'. Expected 0x + 40 hex characters.`);
+		throw new Error(
+			`Invalid EVM address '${address}'. Expected 0x + 40 hex characters.`,
+		);
 	}
 	return trimmed.toLowerCase();
 };
@@ -112,7 +118,12 @@ const parseBlockTag = (
 	latestBlockNumber: number,
 	finalizedBlockNumber: number,
 ): number => {
-	if (tag === "latest" || tag === "pending" || tag === undefined || tag === null) {
+	if (
+		tag === "latest" ||
+		tag === "pending" ||
+		tag === undefined ||
+		tag === null
+	) {
 		return latestBlockNumber;
 	}
 	if (tag === "finalized" || tag === "safe") {
@@ -361,7 +372,7 @@ export const createEvmSandboxRail = (options?: {
 				return reply(matchedLogs);
 			}
 			case "eth_getTransactionReceipt": {
-				const hash = typeof params[0] === "string" ? params[0].toLowerCase() : "";
+				const hash = String(params[0] ?? "").toLowerCase();
 				const transfer = transfers.find(
 					(entry) => entry.txHash.toLowerCase() === hash,
 				);
@@ -386,9 +397,7 @@ export const createEvmSandboxRail = (options?: {
 			case "eth_getCode": {
 				const address =
 					typeof params[0] === "string" ? params[0].toLowerCase() : "";
-				return reply(
-					knownTokenContracts.has(address) ? "0x6080604052" : "0x",
-				);
+				return reply(knownTokenContracts.has(address) ? "0x6080604052" : "0x");
 			}
 			case "eth_getStorageAt":
 				return reply(ZERO_WORD);

@@ -18,14 +18,14 @@ See [AI task runner](/docs/cli/ai) for `agents run`, and [Coding agents](/docs/c
 
 ## Supported agents
 
-| Agent          | ID         | Files written                                |
-| -------------- | ---------- | -------------------------------------------- |
-| Claude Code    | `claude`   | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
-| Codex          | `codex`    | `AGENTS.md`                                  |
-| Grok Build (prev. Cursor) | `cursor` | `.cursor/rules/senly.mdc`           |
-| Gemini CLI     | `gemini`   | `GEMINI.md`                                  |
-| GitHub Copilot | `copilot`  | `.github/copilot-instructions.md`            |
-| Zed            | `zed`      | `.rules`                                     |
+| Agent                     | ID        | Files written                                |
+| ------------------------- | --------- | -------------------------------------------- |
+| Claude Code               | `claude`  | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
+| Codex                     | `codex`   | `AGENTS.md`                                  |
+| Grok Build (prev. Cursor) | `cursor`  | `.cursor/rules/senly.mdc`                    |
+| Gemini CLI                | `gemini`  | `GEMINI.md`                                  |
+| GitHub Copilot            | `copilot` | `.github/copilot-instructions.md`            |
+| Zed                       | `zed`     | `.rules`                                     |
 
 ## Add or update rules (`agents add`)
 
@@ -45,11 +45,11 @@ yarn dlx @senly/cli agents add --agent claude,codex
 bunx @senly/cli agents add --agent claude,codex
 ```
 
-| Flag              | Value   | Description                                                                               |
-| ----------------- | ------- | ----------------------------------------------------------------------------------------- |
-| `--agent <AGENT>` | id list | Comma-separated agent IDs (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`). |
+| Flag              | Value   | Description                                                                                                       |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `--agent <AGENT>` | id list | Comma-separated agent IDs (`claude`, `codex`, `cursor`, `gemini`, `copilot`, `zed`).                              |
 | `--mcp`           | boolean | Also configure **`@senly/mcp`** in `.mcp.json`, `.cursor/mcp.json`, and `.zed/settings.json` in `read-only` mode. |
-| `--yes`, `-y`     | boolean | Write rule and skill files without prompting.                                             |
+| `--yes`, `-y`     | boolean | Write rule and skill files without prompting.                                                                     |
 
 When `--agent` is omitted, `agents add` uses the selection saved in `senly.json` or detects existing agent files in the repository. Selected agent IDs are saved to `senly.json`, and command examples inside the generated rules match your project's package manager (for example, `bunx @senly/cli migrate` in a Bun project).
 

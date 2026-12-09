@@ -11,7 +11,11 @@ import { benefitGrantsSearchSchema } from "./routes/benefit-grants/search";
 import { benefitsSearchSchema } from "./routes/benefits/search";
 import { checkoutSessionsSearchSchema } from "./routes/checkout-sessions/search";
 import { creditNotesSearchSchema } from "./routes/credit-notes/search";
-import { customersSearchSchema } from "./routes/customers/search";
+import {
+	customerDetailSearchSchema,
+	customersSearchSchema,
+	type CustomerDetailTab,
+} from "./routes/customers/search";
 import { consoleSearchSchema } from "./routes/database/console/search";
 import { tableSearchSchema } from "./routes/database/search";
 import { discountsSearchSchema } from "./routes/discounts/search";
@@ -103,18 +107,12 @@ const customersListRoute = createRoute({
 	),
 });
 
-const CUSTOMER_TABS = new Set(["overview", "payments", "benefits", "activity"]);
-export type CustomerDetailTab = "overview" | "payments" | "benefits" | "activity";
+export type { CustomerDetailTab };
 
 const customerDetailRoute = createRoute({
 	getParentRoute: () => customersRoute,
 	path: "$id",
-	validateSearch: (search: Record<string, unknown>): { tab?: CustomerDetailTab } => {
-		const raw = typeof search.tab === "string" ? search.tab : undefined;
-		return raw !== undefined && CUSTOMER_TABS.has(raw)
-			? { tab: raw as CustomerDetailTab }
-			: {};
-	},
+	validateSearch: customerDetailSearchSchema,
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CustomerDetailPage",

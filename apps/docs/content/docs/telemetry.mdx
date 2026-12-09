@@ -11,8 +11,8 @@ These events never appear in Studio or application logs unless [payload preview]
 
 Each event includes the shared fields below plus event-specific properties.
 
-| Event           | Sent by         | Sent when                                                                                                                                                                                                                                                                |
-| --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Event           | Sent by             | Sent when                                                                                                                                                                                                                                                                |
+| --------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cli.command`   | **`@senly/cli`**    | A CLI command finishes. `--help`, `--version`, `Ctrl+C` exits, and the command that prints the first-use notice send nothing.                                                                                                                                            |
 | `core.boot`     | **`@senly/core`**   | `createSenly` starts once per process with **`NODE_ENV`** set to `development` or `dev`. Any other **`NODE_ENV`**, including unset, sends nothing so production servers, containers, and Workers never send it. The boot that prints the first-use notice sends nothing. |
 | `studio.launch` | **`@senly/studio`** | Studio starts. The launch that prints the first-use notice sends nothing.                                                                                                                                                                                                |
@@ -27,7 +27,7 @@ Each event includes the shared fields below plus event-specific properties.
 | `projectId`                  | Keyed hash identifying the project on this machine, or `null`                     |
 | `sessionId`                  | Random UUID for the process                                                       |
 | `timestamp`                  | **ISO 8601** timestamp                                                            |
-| `packageName`                | **`@senly/cli`**, **`@senly/core`**, or **`@senly/studio`**                                   |
+| `packageName`                | **`@senly/cli`**, **`@senly/core`**, or **`@senly/studio`**                       |
 | `senlyVersion`               | Version of the sending package                                                    |
 | `environment.os`             | `linux`, `darwin`, `win32`, or `other`                                            |
 | `environment.arch`           | CPU architecture, such as `x64` or `arm64`                                        |

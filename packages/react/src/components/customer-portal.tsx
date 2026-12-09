@@ -1723,7 +1723,7 @@ function PortalContent({
 										currentId,
 										drawerPlan,
 										drawerPrice.interval,
-									).kind === "subscribe"
+								  ).kind === "subscribe"
 								? labels.checkout
 								: portalPlanActionLabel(
 										labels,
@@ -1773,69 +1773,71 @@ function PortalContent({
 							/>
 						) : null}
 					</div>
-				) : drawerPlan && drawerPrice ? (() => {
-					const drawerAction = portalPlanAction(
-						subscription,
-						currentId,
-						drawerPlan,
-						drawerPrice.interval,
-					);
-					const drawerActionLabel = portalPlanActionLabel(
-						labels,
-						drawerAction.kind,
-					);
-					const changeNote = portalPlanChangeNote(labels, drawerAction.kind);
-					return (
-						<div className="senly-customer-portal__drawer-body">
-							<dl className="senly-customer-portal__summary">
-								<div className="senly-customer-portal__summary-row senly-customer-portal__summary-row--plan">
-									<dt>{portalCheckoutPlanLabel(drawerPlan.name)}</dt>
-									<dd>
-										<span className="senly-customer-portal__summary-amount">
-											{money(drawerPrice.amount)}
-										</span>
-										{showsPricePeriod(drawerPrice.amount) ? (
-											<span className="senly-customer-portal__muted">
-												{drawerPrice.interval === "yearly"
-													? labels.perYear
-													: labels.perMonth}
+				) : drawerPlan && drawerPrice ? (
+					(() => {
+						const drawerAction = portalPlanAction(
+							subscription,
+							currentId,
+							drawerPlan,
+							drawerPrice.interval,
+						);
+						const drawerActionLabel = portalPlanActionLabel(
+							labels,
+							drawerAction.kind,
+						);
+						const changeNote = portalPlanChangeNote(labels, drawerAction.kind);
+						return (
+							<div className="senly-customer-portal__drawer-body">
+								<dl className="senly-customer-portal__summary">
+									<div className="senly-customer-portal__summary-row senly-customer-portal__summary-row--plan">
+										<dt>{portalCheckoutPlanLabel(drawerPlan.name)}</dt>
+										<dd>
+											<span className="senly-customer-portal__summary-amount">
+												{money(drawerPrice.amount)}
 											</span>
-										) : null}
-									</dd>
-								</div>
-								<div className="senly-customer-portal__summary-row">
-									<dt>{labels.subtotal}</dt>
-									<dd>{money(drawerPrice.amount)}</dd>
-								</div>
-								<div className="senly-customer-portal__summary-row senly-customer-portal__summary-row--total">
-									<dt>{labels.totalDueToday}</dt>
-									<dd>{money(drawerPrice.amount)}</dd>
-								</div>
-							</dl>
-							{changeNote ? (
-								<p className="senly-customer-portal__note">{changeNote}</p>
-							) : null}
-							{primaryMethod ? (
-								<div className="senly-customer-portal__pay-with-group">
-									<span className="senly-customer-portal__label">
-										{labels.payWith}
-									</span>
-									<div className="senly-customer-portal__pay-with">
-										<MethodSummary method={primaryMethod} />
+											{showsPricePeriod(drawerPrice.amount) ? (
+												<span className="senly-customer-portal__muted">
+													{drawerPrice.interval === "yearly"
+														? labels.perYear
+														: labels.perMonth}
+												</span>
+											) : null}
+										</dd>
 									</div>
-								</div>
-							) : null}
-							<Button
-								className="senly-customer-portal__subscribe"
-								onClick={() =>
-									onSubscribe?.(drawerPlan.id, drawerPrice.interval)
-								}
-							>
-								{drawerActionLabel}
-							</Button>
-						</div>
-					);
-				})() : null}
+									<div className="senly-customer-portal__summary-row">
+										<dt>{labels.subtotal}</dt>
+										<dd>{money(drawerPrice.amount)}</dd>
+									</div>
+									<div className="senly-customer-portal__summary-row senly-customer-portal__summary-row--total">
+										<dt>{labels.totalDueToday}</dt>
+										<dd>{money(drawerPrice.amount)}</dd>
+									</div>
+								</dl>
+								{changeNote ? (
+									<p className="senly-customer-portal__note">{changeNote}</p>
+								) : null}
+								{primaryMethod ? (
+									<div className="senly-customer-portal__pay-with-group">
+										<span className="senly-customer-portal__label">
+											{labels.payWith}
+										</span>
+										<div className="senly-customer-portal__pay-with">
+											<MethodSummary method={primaryMethod} />
+										</div>
+									</div>
+								) : null}
+								<Button
+									className="senly-customer-portal__subscribe"
+									onClick={() =>
+										onSubscribe?.(drawerPlan.id, drawerPrice.interval)
+									}
+								>
+									{drawerActionLabel}
+								</Button>
+							</div>
+						);
+					})()
+				) : null}
 			</div>
 		</div>
 	);

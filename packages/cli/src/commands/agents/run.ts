@@ -16,10 +16,7 @@ import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
 import { runChecks, TONES } from "../doctor";
 import { senlyBlock, senlySkill } from "./block";
-import {
-	createTemporaryMcpConfig,
-	sanitizeAgentEnvironment,
-} from "./mcp";
+import { createTemporaryMcpConfig, sanitizeAgentEnvironment } from "./mcp";
 import {
 	AGENT_LABELS,
 	type AgentId,
@@ -38,8 +35,7 @@ export const HEADLESS_AGENTS: readonly HeadlessAgent[] = [
 	"copilot",
 ];
 
-const isHeadless = (agent: AgentId): agent is HeadlessAgent =>
-	agent !== "zed";
+const isHeadless = (agent: AgentId): agent is HeadlessAgent => agent !== "zed";
 
 const BINARIES: Record<HeadlessAgent, string> = {
 	claude: "claude",
