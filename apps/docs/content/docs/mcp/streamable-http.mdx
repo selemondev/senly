@@ -1,15 +1,15 @@
 ---
 title: Streamable HTTP & embedding
-description: Serve @senly/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Bun, Deno, or Cloudflare Workers.
+description: Serve @senly/mcp over Web Standard Streamable HTTP or embed it directly in Hono, Next.js, Node.js, or Bun.
 ---
 
-**`@senly/mcp`** implements the official MCP Streamable HTTP specification using `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`.
+**`@senly/mcp`** implements the official MCP Streamable HTTP specification using `WebStandardStreamableHTTPServerTransport` from `@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js`. It requires Node.js `>=24` or Bun, as its CLI runner and local workspace tools depend on `node:child_process` and `node:fs`.
 
 ## CLI HTTP server
 
 Start the built-in HTTP server with Bearer authentication:
 
-```bash
+```bash tab="npm" tab-group="senly-pm"
 SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
 npx @senly/mcp \
   --transport http \
@@ -18,11 +18,38 @@ npx @senly/mcp \
   --path /mcp
 ```
 
-By default, HTTP mode operates statelessly (one isolated `McpServer` and transport per request). Pass `--stateful` to enable `mcp-session-id` session tracking in memory.
+```bash tab="pnpm" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+pnpm dlx @senly/mcp \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+yarn dlx @senly/mcp \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+```bash tab="bun" tab-group="senly-pm"
+SENLY_MCP_SERVER_TOKEN="replace-with-strong-token" \
+bunx @senly/mcp \
+  --transport http \
+  --host 127.0.0.1 \
+  --port 3845 \
+  --path /mcp
+```
+
+By default, HTTP mode operates statelessly (one isolated `McpServer` and transport per request) and returns `application/json` responses (`enableJsonResponse` defaults to `true` in stateless mode). Pass `--stateful` (or `stateless: false`) to track sessions in memory with the `mcp-session-id` header, where `enableJsonResponse` defaults to `false` for Server-Sent Events (SSE) streaming.
 
 ## Embedding in Web Standard frameworks
 
-Use `createSenlyMcpHttpHandler` to mount **`@senly/mcp`** directly in any Web Standard `Request`/`Response` framework:
+Use `createSenlyMcpHttpHandler` to mount **`@senly/mcp`** directly in any Web Standard `Request`/`Response` framework on Node.js `>=24` or Bun:
 
 ```ts
 import { createSenlyMcpHttpHandler } from "@senly/mcp";
@@ -35,8 +62,16 @@ const mcpHandler = createSenlyMcpHttpHandler({
 	allowedOrigins: ["https://studio.example.com"],
 	allowedHosts: ["billing.example.com"],
 	stateless: true,
+	enableJsonResponse: true,
 });
 ```
+
+`createSenlyMcpHttpHandler` returns a `SenlyMcpHttpHandler` object with four members:
+
+- `handleRequest(request)`: Validates security headers, dispatches stateless or stateful MCP requests, and returns a Web Standard `Response`.
+- `getActiveSessionCount()`: Returns the number of active in-memory stateful sessions (`0` in stateless mode).
+- `close()`: Stops the idle-session sweep timer and closes all active stateful sessions and transports.
+- `runtime`: Exposes the shared `SenlyMcpRuntime` (`auditLog`, `policyGate`, `redactor`, `credentialProxy`, `docsIndex`, and `resolveOperationIndex`).
 
 ### Hono
 
@@ -60,12 +95,14 @@ export async function DELETE(request: Request) {
 }
 ```
 
-## Security controls
+## Security controls & HTTP responses
 
 - **Constant-time Bearer verification**: `expectedAuthToken` is compared using SHA-256 digests and `timingSafeEqual`. Missing or invalid tokens receive HTTP `401`.
-- **Host allow-listing**: Supply `allowedHosts` (such as `127.0.0.1:3845`) to refuse DNS-rebinding requests, which reach the server under the attacker's host name, with HTTP `403`. `senly-mcp --transport http` sets it for loopback addresses automatically; add names with `--allowed-host`.
-- **Origin allow-listing**: A request that carries an `Origin` header is refused with HTTP `403` unless the origin is in `allowedOrigins` (`--allowed-origin`) or, without `allowedOrigins`, its host is in `allowedHosts`.
+- **Host allow-listing**: Supply `allowedHosts` (such as `127.0.0.1:3845`) to refuse DNS-rebinding requests with HTTP `403`. `senly-mcp --transport http` populates loopback hosts (`127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`) automatically only on loopback binds; non-loopback binds (such as `--host 0.0.0.0`) do not add automatic hosts and require explicit `--allowed-host` flags to enforce `Host` validation.
+- **Origin allow-listing**: A request carrying an `Origin` header is rejected with HTTP `403` unless the origin is listed in `allowedOrigins` (`--allowed-origin`) or, when `allowedOrigins` is unset, its host is in `allowedHosts`. `allowedOrigins` only validates incoming requests; **`@senly/mcp`** does not emit CORS headers or respond to `OPTIONS` preflight requests.
 - **No unauthenticated remote listener**: `senly-mcp --transport http` refuses to bind to a non-loopback host unless `SENLY_MCP_SERVER_TOKEN` is set.
 - **One runtime per handler**: The audit chain, redactor, and indexes are created once and shared by every stateless request. Stateful sessions close after 30 minutes idle (`sessionIdleTimeoutMs`).
-- **Human approvals**: Elicitation needs a stateful session. In stateless mode an over-cap action is always blocked.
-- **Body size limit**: `maxRequestBodySize` defaults to `4 MiB` per the official MCP SDK transport. The CLI server stops reading a larger body and answers HTTP `413`.
+- **Response mode (`enableJsonResponse`)**: Defaults to `true` in stateless mode (`application/json`) and `false` in stateful mode (SSE streaming). Pass `enableJsonResponse` explicitly to override either default.
+- **Stateful session errors**: In stateful mode, a non-`POST` request without an `mcp-session-id` header receives HTTP `400`, and an unknown or expired `mcp-session-id` receives HTTP `404`.
+- **Human approvals**: Elicitation requires a stateful session (`--stateful` or `stateless: false`). In stateless mode, an over-cap action is always blocked.
+- **Body size limit & CLI HTTP status codes**: `maxRequestBodySize` defaults to `4 MiB` per the official MCP SDK transport. The CLI HTTP server responds with HTTP `404` for requests to any path other than `--path`, HTTP `413` when a request body exceeds `4 MiB`, and HTTP `500` for unhandled errors.
