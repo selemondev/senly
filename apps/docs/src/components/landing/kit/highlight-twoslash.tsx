@@ -8,7 +8,7 @@ import type {
 	ThemeRegistration,
 } from "shiki";
 
-import { createTwoslashTransformer } from "@/lib/twoslash";
+import { getSharedTwoslashTransformer } from "@/lib/twoslash";
 
 import type { CodeLang } from "./highlight";
 
@@ -30,14 +30,17 @@ const LIGHT_TWOSLASH_COMPONENTS = {
 	PopupTrigger,
 } as NonNullable<Parameters<typeof highlight>[1]["components"]>;
 
-let sharedTwoslash: ShikiTransformer | undefined;
-function getTwoslashTransformer(): ShikiTransformer {
-	sharedTwoslash ??= createTwoslashTransformer();
-	return sharedTwoslash;
-}
-
+const MAX_CACHE_ENTRIES = 128;
 const cache = new Map<string, Promise<ReactNode>>();
 let queue: Promise<unknown> = Promise.resolve();
+
+function setCached(key: string, value: Promise<ReactNode>): void {
+	if (cache.size >= MAX_CACHE_ENTRIES) {
+		const oldest = cache.keys().next().value;
+		if (oldest !== undefined) cache.delete(oldest);
+	}
+	cache.set(key, value);
+}
 
 function enqueue<T>(task: () => Promise<T>): Promise<T> {
 	const next = queue.then(task, task);
@@ -69,7 +72,7 @@ export function highlightCodeNode(
 		lang === "ts" || lang === "tsx" || lang === "vue" || lang === "svelte";
 	const run = () => {
 		const transformers: ShikiTransformer[] = [
-			...(useTwoslash ? [getTwoslashTransformer()] : []),
+			...(useTwoslash ? [getSharedTwoslashTransformer()] : []),
 			{
 				pre(node) {
 					delete node.properties.tabindex;
@@ -98,6 +101,6 @@ export function highlightCodeNode(
 	};
 
 	const promise = useTwoslash ? enqueue(run) : run();
-	cache.set(key, promise);
+	setCached(key, promise);
 	return promise;
 }

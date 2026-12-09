@@ -11,7 +11,6 @@ import {
 	type SchemaIR,
 } from "@senly/schema/engine";
 import { highlight } from "fumadocs-core/highlight";
-import { transformerTwoslash } from "fumadocs-twoslash";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -33,6 +32,7 @@ import {
 	highlightCommand,
 	terminalColors,
 } from "@/components/landing/kit/highlight";
+import { getSharedTwoslashTransformer } from "@/lib/twoslash";
 
 import { schema as withPlugin } from "./plugin-sample";
 import pluginSource from "./plugin-sample.ts?raw";
@@ -76,15 +76,14 @@ function pluginSQL(dialect: Dialect): string {
 		.join("\n\n");
 }
 
-async function openDatabase(target: SchemaIR) {
-	const db = await PGlite.create();
+async function resetDatabase(db: PGlite, target: SchemaIR) {
+	await db.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
 	for (const sql of databaseSQL("postgres", target)) await db.exec(sql);
-	const read = (): Promise<LiveSchema> =>
+	return (): Promise<LiveSchema> =>
 		introspect({
 			dialect: "postgres",
 			query: (sql, params) => db.query(sql, params),
 		});
-	return { db, read };
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -136,93 +135,87 @@ async function sessionRun(
 	};
 }
 
-async function safeMigrationRuns(): Promise<SessionRun[]> {
-	const { db, read } = await openDatabase(beforeDueDates);
-	try {
-		const live = await read();
-		const dryRun = diffSchema({ schema, live, dialect: "postgres" });
-		const dropped = diffSchema({
-			schema: withoutPhone,
-			live,
-			dialect: "postgres",
-		});
-		const accepted = diffSchema({
-			schema: withoutPhone,
-			live,
-			dialect: "postgres",
-			acceptDataLoss: true,
-		});
-		if (dryRun.refusals.length > 0 || dryRun.upToDate)
-			throw new Error("The dry run should plan changes without refusals.");
-		if (dropped.refusals.length === 0 || accepted.refusals.length > 0)
-			throw new Error(
-				"Dropping phone should be refused until data loss is accepted.",
-			);
-		const what = dropped.refusals
-			.map(({ table, column }) => (column ? `${table}.${column}` : table))
-			.join(", ");
-		return await Promise.all([
-			sessionRun("npx @senly/cli migrate --dry-run", [
-				...MIGRATE_INTRO,
-				...planEntries(dryRun),
-				outro("Dry run: nothing was changed."),
-			]),
-			sessionRun("npx @senly/cli migrate", [
-				...MIGRATE_INTRO,
-				step("Held back"),
-				...dropped.refusals.map(({ table, column, reason }) =>
-					info(`${column ? `${table}.${column}` : table}: ${reason}`),
-				),
-				failure("The migration would delete or rewrite existing data"),
-				info(
-					`${dropped.refusals.length === 1 ? "This change" : "These changes"} can lose data: ${what}. Nothing was changed.`,
-				),
-				info("fix: npx @senly/cli migrate --accept-data-loss"),
-			]),
-		]);
-	} finally {
-		await db.close();
-	}
-}
-
-async function liveDiffRun(): Promise<SessionRun> {
-	const { db, read } = await openDatabase(firstRelease);
-	try {
-		const plan = diffSchema({
-			schema,
-			live: await read(),
-			dialect: "postgres",
-		});
-		if (plan.refusals.length > 0 || plan.upToDate)
-			throw new Error("The first release should migrate without refusals.");
-		for (const sql of [...plan.session, ...plan.statements.map((s) => s.sql)])
-			await db.exec(sql);
-		if (
-			!diffSchema({ schema, live: await read(), dialect: "postgres" }).upToDate
-		)
-			throw new Error("The applied plan should leave the database up to date.");
-		const changes = count(countChanges(plan), "change");
-		return await sessionRun("npx @senly/cli migrate", [
+async function safeMigrationRuns(db: PGlite): Promise<SessionRun[]> {
+	const read = await resetDatabase(db, beforeDueDates);
+	const live = await read();
+	const dryRun = diffSchema({ schema, live, dialect: "postgres" });
+	const dropped = diffSchema({
+		schema: withoutPhone,
+		live,
+		dialect: "postgres",
+	});
+	const accepted = diffSchema({
+		schema: withoutPhone,
+		live,
+		dialect: "postgres",
+		acceptDataLoss: true,
+	});
+	if (dryRun.refusals.length > 0 || dryRun.upToDate)
+		throw new Error("The dry run should plan changes without refusals.");
+	if (dropped.refusals.length === 0 || accepted.refusals.length > 0)
+		throw new Error(
+			"Dropping phone should be refused until data loss is accepted.",
+		);
+	const what = dropped.refusals
+		.map(({ table, column }) => (column ? `${table}.${column}` : table))
+		.join(", ");
+	return await Promise.all([
+		sessionRun("npx @senly/cli migrate --dry-run", [
 			...MIGRATE_INTRO,
-			...planEntries(plan),
-			prompt("confirm", `Apply ${changes}?`, ["Yes", "No"], ["Yes"]),
-			spinner(`Applying ${changes}`, `${changes} applied`),
-			outro("Database updated"),
-		]);
-	} finally {
-		await db.close();
-	}
+			...planEntries(dryRun),
+			outro("Dry run: nothing was changed."),
+		]),
+		sessionRun("npx @senly/cli migrate", [
+			...MIGRATE_INTRO,
+			step("Held back"),
+			...dropped.refusals.map(({ table, column, reason }) =>
+				info(`${column ? `${table}.${column}` : table}: ${reason}`),
+			),
+			failure("The migration would delete or rewrite existing data"),
+			info(
+				`${dropped.refusals.length === 1 ? "This change" : "These changes"} can lose data: ${what}. Nothing was changed.`,
+			),
+			info("fix: npx @senly/cli migrate --accept-data-loss"),
+		]),
+	]);
 }
 
-const processHoverInfo = (hover: string) =>
-	hover.replace(/(: TableBuilder)<[\s\S]*>/, "$1<…>");
+async function liveDiffRun(db: PGlite): Promise<SessionRun> {
+	const read = await resetDatabase(db, firstRelease);
+	const plan = diffSchema({
+		schema,
+		live: await read(),
+		dialect: "postgres",
+	});
+	if (plan.refusals.length > 0 || plan.upToDate)
+		throw new Error("The first release should migrate without refusals.");
+	for (const sql of [...plan.session, ...plan.statements.map((s) => s.sql)])
+		await db.exec(sql);
+	if (!diffSchema({ schema, live: await read(), dialect: "postgres" }).upToDate)
+		throw new Error("The applied plan should leave the database up to date.");
+	const changes = count(countChanges(plan), "change");
+	return await sessionRun("npx @senly/cli migrate", [
+		...MIGRATE_INTRO,
+		...planEntries(plan),
+		prompt("confirm", `Apply ${changes}?`, ["Yes", "No"], ["Yes"]),
+		spinner(`Applying ${changes}`, `${changes} applied`),
+		outro("Database updated"),
+	]);
+}
 
 function DarkPopupContent(props: ComponentProps<typeof PopupContent>) {
 	return <PopupContent {...props} className="dark" />;
 }
 
 async function typedQueriesWindow(): Promise<ReactNode> {
-	const code = await highlight(shown(typedSource), {
+	const virtualSource = [
+		"// @filename: schema.ts",
+		schemaSource,
+		"// @filename: types.ts",
+		"// ---cut---",
+		shown(typedSource),
+	].join("\n");
+	const code = await highlight(virtualSource, {
 		lang: "ts",
 		theme: "github-dark",
 		meta: { __raw: "twoslash" },
@@ -233,10 +226,7 @@ async function typedQueriesWindow(): Promise<ReactNode> {
 			PopupTrigger,
 		} as NonNullable<Parameters<typeof highlight>[1]["components"]>,
 		transformers: [
-			transformerTwoslash({
-				twoslashOptions: { extraFiles: { "schema.ts": schemaSource } },
-				rendererRich: { processHoverInfo },
-			}),
+			getSharedTwoslashTransformer(),
 			{
 				pre(node) {
 					delete node.properties.tabindex;
@@ -267,12 +257,19 @@ async function typedQueriesWindow(): Promise<ReactNode> {
 }
 
 async function build(): Promise<SchemaMedia> {
-	const [colors, migrations, liveDiff, typedQueries] = await Promise.all([
+	const [colors, typedQueries] = await Promise.all([
 		terminalColors(),
-		safeMigrationRuns(),
-		liveDiffRun(),
 		typedQueriesWindow(),
 	]);
+	const db = await PGlite.create();
+	let migrations: SessionRun[];
+	let liveDiff: SessionRun;
+	try {
+		migrations = await safeMigrationRuns(db);
+		liveDiff = await liveDiffRun(db);
+	} finally {
+		await db.close();
+	}
 	return {
 		databases: (
 			<div className="[&_.code-window]:shadow-[0_24px_64px_-32px_rgb(0_0_0/0.25)] [&_.code-window\_\_panel]:h-[min(70vh,30rem)] [&_.code-window\_\_panel]:max-h-none">

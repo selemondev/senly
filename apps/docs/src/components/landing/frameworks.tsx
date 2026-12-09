@@ -1,7 +1,10 @@
-import { siExpress, siNextdotjs, siTanstack } from "simple-icons";
-
 import elysiaSvg from "../../../public/logos/elysia.svg?raw";
 import nitroSvg from "../../../public/logos/nitro.svg?raw";
+import {
+	siExpressPath,
+	siNextdotjsPath,
+	siTanstackPath,
+} from "../../lib/brand-paths";
 import { fileMark, iconifyMark, type VectorMark } from "./ecosystem-logos";
 import { FRAMEWORK_FILES } from "./frameworks-snippets";
 import { FrameworksStage, type Framework } from "./frameworks-stage";
@@ -17,8 +20,8 @@ interface FrameworkGroup {
 	frameworks: FrameworkSource[];
 }
 
-function simpleIcon(icon: { path: string }): VectorMark {
-	return { viewBox: "0 0 24 24", body: `<path d="${icon.path}"/>` };
+function simpleIcon(path: string): VectorMark {
+	return { viewBox: "0 0 24 24", body: `<path d="${path}"/>` };
 }
 
 const GROUPS: FrameworkGroup[] = [
@@ -28,7 +31,7 @@ const GROUPS: FrameworkGroup[] = [
 			{
 				id: "nextjs",
 				name: "Next.js",
-				mark: simpleIcon(siNextdotjs),
+				mark: simpleIcon(siNextdotjsPath),
 			},
 			{
 				id: "nuxt",
@@ -65,7 +68,7 @@ const GROUPS: FrameworkGroup[] = [
 			{
 				id: "tanstack-start",
 				name: "TanStack Start",
-				mark: simpleIcon(siTanstack),
+				mark: simpleIcon(siTanstackPath),
 			},
 			{
 				id: "waku",
@@ -80,7 +83,7 @@ const GROUPS: FrameworkGroup[] = [
 			{
 				id: "express",
 				name: "Express",
-				mark: simpleIcon(siExpress),
+				mark: simpleIcon(siExpressPath),
 			},
 			{
 				id: "hono",

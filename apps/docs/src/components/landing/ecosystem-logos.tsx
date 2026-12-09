@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { siBetterauth } from "simple-icons";
-
 import mailersendSvg from "../../../public/logos/mailersend.svg?raw";
 import postmarkSvg from "../../../public/logos/postmark.svg?raw";
+import { siBetterauthPath } from "../../lib/brand-paths";
 import { cn } from "./kit/cn";
 
 export type LogoId =
@@ -36,31 +35,90 @@ interface IconSet {
 	>;
 }
 
-// SAFETY: @iconify-json/logos/icons.json conforms to the Iconify IconSet schema published by the package.
-const ICONIFY_LOGOS = JSON.parse(
-	readFileSync(
-		createRequire(import.meta.url).resolve("@iconify-json/logos/icons.json"),
-		"utf8",
-	),
-) as IconSet;
+const USED_ICONIFY_NAMES = [
+	"typescript-icon",
+	"react",
+	"javascript",
+	"css-3",
+	"html-5",
+	"vue",
+	"svelte-icon",
+	"bash-icon",
+	"json",
+	"github-icon",
+	"discord-icon",
+	"slack-icon",
+	"cloudflare-icon",
+	"resend-icon",
+	"sendgrid-icon",
+	"aws-ses",
+	"nuxt-icon",
+	"astro-icon",
+	"react-router",
+	"remix-icon",
+	"solidjs-icon",
+	"hono",
+	"nodejs-icon",
+	"bun",
+	"postgresql",
+	"mysql-icon",
+	"redis",
+	"upstash-icon",
+	"aws-s3",
+	"ethereum-color",
+] as const;
 
 export interface VectorMark {
 	viewBox: string;
 	body: string;
 }
 
+const ICONIFY_CACHE: Map<string, VectorMark> = (() => {
+	// SAFETY: @iconify-json/logos/icons.json conforms to the Iconify IconSet schema published by the package.
+	const fullSet = JSON.parse(
+		readFileSync(
+			createRequire(import.meta.url).resolve("@iconify-json/logos/icons.json"),
+			"utf8",
+		),
+	) as IconSet;
+	const subset = new Map<string, VectorMark>();
+	for (const name of USED_ICONIFY_NAMES) {
+		const icon = fullSet.icons[name];
+		if (!icon) continue;
+		subset.set(name, {
+			viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${icon.width ?? fullSet.width} ${icon.height ?? fullSet.height}`,
+			body: icon.body,
+		});
+	}
+	return subset;
+})();
+
 export function iconifyMark(
 	name: string,
 	overrides: [string, string][] = [],
 ): VectorMark {
-	const icon = ICONIFY_LOGOS.icons[name];
-	if (!icon) throw new Error(`@iconify-json/logos has no "${name}" icon`);
-	let body = icon.body;
+	let mark = ICONIFY_CACHE.get(name);
+	if (!mark) {
+		// SAFETY: @iconify-json/logos/icons.json conforms to the Iconify IconSet schema published by the package.
+		const fullSet = JSON.parse(
+			readFileSync(
+				createRequire(import.meta.url).resolve(
+					"@iconify-json/logos/icons.json",
+				),
+				"utf8",
+			),
+		) as IconSet;
+		const icon = fullSet.icons[name];
+		if (!icon) throw new Error(`@iconify-json/logos has no "${name}" icon`);
+		mark = {
+			viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${icon.width ?? fullSet.width} ${icon.height ?? fullSet.height}`,
+			body: icon.body,
+		};
+		ICONIFY_CACHE.set(name, mark);
+	}
+	let body = mark.body;
 	for (const [from, to] of overrides) body = body.replaceAll(from, to);
-	return {
-		viewBox: `${icon.left ?? 0} ${icon.top ?? 0} ${icon.width ?? ICONIFY_LOGOS.width} ${icon.height ?? ICONIFY_LOGOS.height}`,
-		body,
-	};
+	return { viewBox: mark.viewBox, body };
 }
 
 export function fileMark(svg: string): VectorMark {
@@ -83,7 +141,7 @@ interface Brand {
 
 const BRANDS: Record<LogoId, Brand> = {
 	betterAuth: {
-		mark: { viewBox: "0 0 24 24", body: `<path d="${siBetterauth.path}"/>` },
+		mark: { viewBox: "0 0 24 24", body: `<path d="${siBetterauthPath}"/>` },
 		palette: "fg muted",
 	},
 	github: {

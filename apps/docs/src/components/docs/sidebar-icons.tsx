@@ -1,60 +1,66 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { ReactNode } from "react";
-import { siBetterauth, siSolana } from "simple-icons";
 
-import drizzleSvg from "../../../public/logos/drizzle.svg?raw";
-import kyselySvg from "../../../public/logos/kysely.svg?raw";
-import mailersendSvg from "../../../public/logos/mailersend.svg?raw";
-import postmarkSvg from "../../../public/logos/postmark.svg?raw";
-import { fileMark, iconifyMark } from "../landing/ecosystem-logos";
+import { siBetterauthPath } from "../../lib/brand-paths";
+import { iconifyMark } from "../landing/ecosystem-logos";
 import { FolderName } from "./folder-name";
 import { FRAMEWORK_SIDEBAR_MARKS } from "./framework-picker";
 import { FrameworkMark } from "./framework-picker-client";
 import type { DocsSection } from "./section-nav";
+
 const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 	...FRAMEWORK_SIDEBAR_MARKS,
-	// Databases & adapters
 	[
 		"/docs/database/postgresql",
-		<FrameworkMark key="postgresql" mark={iconifyMark("postgresql")} />,
+		<FrameworkMark
+			key="postgresql"
+			mark={{ src: "/logos/sidebar/postgresql.svg" }}
+		/>,
 	],
 	[
 		"/docs/database/mysql",
-		<FrameworkMark key="mysql" mark={iconifyMark("mysql-icon")} />,
+		<FrameworkMark
+			key="mysql"
+			mark={{ src: "/logos/sidebar/mysql-icon.svg" }}
+		/>,
 	],
 	[
 		"/docs/database/kysely",
-		<FrameworkMark key="kysely" mark={fileMark(kyselySvg)} />,
+		<FrameworkMark key="kysely" mark={{ src: "/logos/kysely.svg" }} />,
 	],
 	[
 		"/docs/database/drizzle",
-		<FrameworkMark key="drizzle" mark={fileMark(drizzleSvg)} />,
+		<FrameworkMark key="drizzle" mark={{ src: "/logos/drizzle.svg" }} />,
 	],
-	// Redis
 	[
 		"/docs/services/redis",
-		<FrameworkMark key="redis" mark={iconifyMark("redis")} />,
+		<FrameworkMark key="redis" mark={{ src: "/logos/sidebar/redis.svg" }} />,
 	],
 	[
 		"/docs/services/ioredis",
-		<FrameworkMark key="ioredis" mark={iconifyMark("redis")} />,
+		<FrameworkMark key="ioredis" mark={{ src: "/logos/sidebar/redis.svg" }} />,
 	],
 	[
 		"/docs/services/upstash",
-		<FrameworkMark key="upstash" mark={iconifyMark("upstash-icon")} />,
+		<FrameworkMark
+			key="upstash"
+			mark={{ src: "/logos/sidebar/upstash-icon.svg" }}
+		/>,
 	],
-	// Email providers
 	[
 		"/docs/email/resend",
 		<FrameworkMark key="resend" mark={iconifyMark("resend-icon")} />,
 	],
 	[
 		"/docs/email/sendgrid",
-		<FrameworkMark key="sendgrid" mark={iconifyMark("sendgrid-icon")} />,
+		<FrameworkMark
+			key="sendgrid"
+			mark={{ src: "/logos/sidebar/sendgrid-icon.svg" }}
+		/>,
 	],
 	[
 		"/docs/email/postmark",
-		<FrameworkMark key="postmark" mark={fileMark(postmarkSvg)} />,
+		<FrameworkMark key="postmark" mark={{ src: "/logos/postmark.svg" }} />,
 	],
 	[
 		"/docs/email/nodemailer",
@@ -62,36 +68,42 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 	],
 	[
 		"/docs/email/mailersend",
-		<FrameworkMark key="mailersend" mark={fileMark(mailersendSvg)} />,
+		<FrameworkMark key="mailersend" mark={{ src: "/logos/mailersend.svg" }} />,
 	],
 	[
 		"/docs/email/aws-ses",
-		<FrameworkMark key="aws-ses" mark={iconifyMark("aws-ses")} />,
+		<FrameworkMark
+			key="aws-ses"
+			mark={{ src: "/logos/sidebar/aws-ses.svg" }}
+		/>,
 	],
-	// Storage
 	[
 		"/docs/services/storage",
-		<FrameworkMark key="aws-s3" mark={iconifyMark("aws-s3")} />,
+		<FrameworkMark key="aws-s3" mark={{ src: "/logos/sidebar/aws-s3.svg" }} />,
 	],
-	// Plugins & ecosystem
 	[
 		"/docs/plugins/built-in/better-auth",
 		<FrameworkMark
 			key="better-auth"
 			mark={{
 				viewBox: "0 0 24 24",
-				body: `<path d="${siBetterauth.path}"/>`,
+				body: `<path d="${siBetterauthPath}"/>`,
 			}}
 		/>,
 	],
 	[
 		"/docs/plugins/built-in/cloudflare-tunnel",
-		<FrameworkMark key="cloudflare" mark={iconifyMark("cloudflare-icon")} />,
+		<FrameworkMark
+			key="cloudflare"
+			mark={{ src: "/logos/sidebar/cloudflare-icon.svg" }}
+		/>,
 	],
-	// Benefit integrations
 	[
 		"/docs/benefit-types/discord",
-		<FrameworkMark key="discord" mark={iconifyMark("discord-icon")} />,
+		<FrameworkMark
+			key="discord"
+			mark={{ src: "/logos/sidebar/discord-icon.svg" }}
+		/>,
 	],
 	[
 		"/docs/benefit-types/github",
@@ -102,44 +114,57 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 	],
 	[
 		"/docs/benefit-types/slack",
-		<FrameworkMark key="slack" mark={iconifyMark("slack-icon")} />,
-	],
-	// UI framework pages
-	[
-		"/docs/senly-ui/react",
-		<FrameworkMark key="senly-ui-react" mark={iconifyMark("react")} />,
-	],
-	[
-		"/docs/senly-ui/vue",
-		<FrameworkMark key="senly-ui-vue" mark={iconifyMark("vue")} />,
-	],
-	[
-		"/docs/senly-ui/svelte",
-		<FrameworkMark key="senly-ui-svelte" mark={iconifyMark("svelte-icon")} />,
-	],
-	[
-		"/docs/ui/react",
-		<FrameworkMark key="ui-react" mark={iconifyMark("react")} />,
-	],
-	["/docs/ui/vue", <FrameworkMark key="ui-vue" mark={iconifyMark("vue")} />],
-	[
-		"/docs/ui/svelte",
-		<FrameworkMark key="ui-svelte" mark={iconifyMark("svelte-icon")} />,
-	],
-	// Payment rails
-	[
-		"/docs/solana",
 		<FrameworkMark
-			key="solana"
-			mark={{
-				viewBox: "0 0 24 24",
-				body: `<path fill="#9945FF" d="${siSolana.path}"/>`,
-			}}
+			key="slack"
+			mark={{ src: "/logos/sidebar/slack-icon.svg" }}
 		/>,
 	],
 	[
+		"/docs/senly-ui/react",
+		<FrameworkMark
+			key="senly-ui-react"
+			mark={{ src: "/logos/sidebar/react.svg" }}
+		/>,
+	],
+	[
+		"/docs/senly-ui/vue",
+		<FrameworkMark
+			key="senly-ui-vue"
+			mark={{ src: "/logos/sidebar/vue.svg" }}
+		/>,
+	],
+	[
+		"/docs/senly-ui/svelte",
+		<FrameworkMark
+			key="senly-ui-svelte"
+			mark={{ src: "/logos/sidebar/svelte-icon.svg" }}
+		/>,
+	],
+	[
+		"/docs/ui/react",
+		<FrameworkMark key="ui-react" mark={{ src: "/logos/sidebar/react.svg" }} />,
+	],
+	[
+		"/docs/ui/vue",
+		<FrameworkMark key="ui-vue" mark={{ src: "/logos/sidebar/vue.svg" }} />,
+	],
+	[
+		"/docs/ui/svelte",
+		<FrameworkMark
+			key="ui-svelte"
+			mark={{ src: "/logos/sidebar/svelte-icon.svg" }}
+		/>,
+	],
+	[
+		"/docs/solana",
+		<FrameworkMark key="solana" mark={{ src: "/logos/sidebar/solana.svg" }} />,
+	],
+	[
 		"/docs/payments/evm",
-		<FrameworkMark key="evm" mark={iconifyMark("ethereum-color")} />,
+		<FrameworkMark
+			key="evm"
+			mark={{ src: "/logos/sidebar/ethereum-color.svg" }}
+		/>,
 	],
 ]);
 
