@@ -23,11 +23,14 @@ export type UsageAlertsSavedEvent = {
 
 type UsageAlertsSaveOutput = Omit<UsageAlertsSavedEvent, "type">;
 
+type UsageAlertsSaveMachineTypes = {
+	events: UsageAlertsSaveEvent;
+	emitted: UsageAlertsSavedEvent;
+};
+
 export const usageAlertsSaveMachine = /*#__PURE__*/ setup({
-	types: {} as {
-		events: UsageAlertsSaveEvent;
-		emitted: UsageAlertsSavedEvent;
-	},
+	// SAFETY: XState v5 setup() uses `types` strictly as a compile-time phantom type carrier and never reads it at runtime.
+	types: {} as UsageAlertsSaveMachineTypes,
 	actors: {
 		save: fromPromise<UsageAlertsSaveOutput, UsageAlertsSaveRequest>(
 			async ({ input }) => {

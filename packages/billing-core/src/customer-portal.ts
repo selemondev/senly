@@ -820,13 +820,24 @@ const monthlyRate = (
 	}
 };
 
+export type CustomerPortalPlanAction = {
+	kind: CustomerPortalPlanChangeKind;
+	isCurrent: boolean;
+};
+
+const isNumber = <Node>(value: Node | number): value is number =>
+	Number.isFinite(value) ||
+	Number.isNaN(value) ||
+	value === Number.POSITIVE_INFINITY ||
+	value === Number.NEGATIVE_INFINITY;
+
 /** Classifies selecting `plan` at `targetInterval` relative to the customer's active subscription. */
 export function portalPlanAction<Node>(
 	subscription: CustomerPortalSubscription<Node> | undefined,
 	currentId: string | undefined,
 	plan: PricingPlan<Node>,
 	targetInterval: PricingInterval,
-): { kind: CustomerPortalPlanChangeKind; isCurrent: boolean } {
+): CustomerPortalPlanAction {
 	if (!subscription || subscription.status === "canceled") {
 		return { kind: "subscribe", isCurrent: false };
 	}
@@ -847,10 +858,7 @@ export function portalPlanAction<Node>(
 		return { kind: "switch", isCurrent: false };
 	}
 	const target = portalPlanPrice(plan, targetInterval);
-	if (
-		typeof subscription.amount === "number" &&
-		typeof target.amount === "number"
-	) {
+	if (isNumber(subscription.amount) && isNumber(target.amount)) {
 		const currentRate = monthlyRate(
 			subscription.amount,
 			subscription.interval,

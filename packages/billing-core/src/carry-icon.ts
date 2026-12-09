@@ -8,7 +8,12 @@ export function carryIcon(
 	target: HTMLElement,
 	from: IconRect | null,
 ): Animation | null {
-	if (!from || typeof target.animate !== "function") return null;
+	if (
+		!from ||
+		Object.prototype.toString.call(target.animate) !== "[object Function]"
+	) {
+		return null;
+	}
 	if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
 		return null;
 	const to = target.getBoundingClientRect();

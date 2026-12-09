@@ -111,13 +111,18 @@ export class WalletConnectorError extends Error {
 	}
 }
 
+interface BrandedWalletConnectorError {
+	readonly [WALLET_CONNECTOR_ERROR]?: boolean;
+}
+
 export function isWalletConnectorError(
 	value: unknown,
 ): value is WalletConnectorError {
+	if (!(value instanceof Object) || value instanceof Function) return false;
+	if (!(WALLET_CONNECTOR_ERROR in value)) return false;
+	// SAFETY: checked non-function Object with the brand symbol key present above.
 	return (
-		typeof value === "object" &&
-		value !== null &&
-		(value as Record<symbol, unknown>)[WALLET_CONNECTOR_ERROR] === true
+		(value as BrandedWalletConnectorError)[WALLET_CONNECTOR_ERROR] === true
 	);
 }
 

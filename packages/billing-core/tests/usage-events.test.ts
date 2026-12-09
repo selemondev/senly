@@ -78,8 +78,11 @@ describe("filterUsageEvents", () => {
 		}),
 		event("evt_3", "2024-05-01T10:00:00Z", { meter: "sms", source: "Webhook" }),
 	];
-	const names: Record<string, string> = { sms: "SMS sent", api: "API calls" };
-	const meterName = (id: string) => names[id] ?? id;
+	const names = new Map([
+		["sms", "SMS sent"],
+		["api", "API calls"],
+	]);
+	const meterName = (id: string) => names.get(id) ?? id;
 
 	it("returns everything unfiltered", () => {
 		const result = filterUsageEvents(
