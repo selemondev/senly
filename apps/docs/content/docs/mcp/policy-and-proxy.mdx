@@ -19,20 +19,22 @@ Following Senly's core currency invariant, spend caps are strictly **integer min
 
 Caps never trust an amount the agent declares. The server works out what a request moves from the request itself:
 
-| Request                                                                                       | Amount and currency come from                                                                              |
-| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `POST /payment_intents`, `POST /payouts`                                                      | The body `amount` and `currency`                                                                           |
-| `POST /refunds`                                                                               | The body `amount`, or the full payment intent amount when it is left out, in the payment intent's currency |
-| `POST /credit_notes`                                                                          | The body `amount` or the sum of `lines`, in the invoice's currency                                         |
-| `POST /invoices/:id/pay`                                                                      | The body `amount`, or the invoice's `amount_remaining`, in its currency                                    |
-| `POST /refunds/:id/process`, `POST /payouts/:id/process`, `POST /payment_intents/:id/confirm` | The stored refund, payout, or payment intent                                                               |
-| `POST /customers/:id/balance_transactions`                                                    | The absolute body `amount` and its `currency`                                                              |
-| Any other mutation with a body `amount`                                                       | The body `amount` and `currency`                                                                           |
+| Request                                                                                       | Amount and currency come from                                                                          |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `POST /payment_intents`, `POST /payouts`                                                      | The body `amount` and `currency`                                                                       |
+| `POST /payment_intents/:id/external_reversals`                                                | The body `amount` in the stored payment intent's `currency`                                            |
+| `POST /refunds`                                                                               | The body `amount`, or the full payment intent amount when omitted, in the payment intent's currency    |
+| `POST /credit_notes`                                                                          | The body `amount` or the sum of `lines`, in the invoice's currency                                     |
+| `POST /invoices/:id/pay`                                                                      | The body `amount`, or the invoice's `amount_remaining` (falling back to `amount_due`), in its currency |
+| `POST /refunds/:id/process`, `POST /payouts/:id/process`, `POST /payment_intents/:id/confirm` | The stored refund, payout, or payment intent                                                           |
+| `POST /customers/:id/balance_transactions`                                                    | The absolute body `amount` and its `currency`                                                          |
+| Any other mutation with a body `amount`                                                       | The body `amount` and `currency`                                                                       |
 
 - If `USD` has a cap of `50000` ($500.00), a `USD` refund of `10000` is allowed.
 - A `USD` refund of `60000` returns `approval_required`.
 - An `EUR` refund when no `EUR` cap is configured returns `approval_required` immediately.
-- A request whose amount or currency cannot be worked out (a missing record, an approval of a held operator action, a payment receipt resolution) returns `approval_required`.
+- A request whose amount or currency cannot be worked out (a missing record, an approval of a held operator action, or a payment receipt resolution) returns `approval_required`.
+- Optional caller-supplied `monetaryImpact` acts only as a cross-check: if it disagrees with the server-resolved amount or currency, `PolicyGate` rejects the request with `blocked_mismatch`. Supplying `monetaryImpact` on a non-monetary route where the server cannot confirm an amount returns `approval_required`.
 - Amounts in different currencies are checked against their own caps and never added together.
 
 ### Dry-run previews
@@ -44,9 +46,10 @@ Pass `dryRun: true` on `senly_call_api`, `senly_test_clock`, `senly_webhooks`, o
 When a monetary request in `senly_call_api` returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senly/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
 
 - If supported, **`@senly/mcp`** invokes `elicitInput` with a structured approval form showing the exact endpoint, the integer minor-unit amounts and ISO-4217 currencies the server worked out, the exact request body, and the reason.
-- The request executes only when the operator explicitly accepts with `approved: true`. Otherwise it is blocked and recorded as `declined_by_human`.
-- If the client does not advertise elicitation support, **`@senly/mcp`** falls back cleanly to returning `approval_required` with the planned request preview.
-- Elicitation needs a channel from the server back to the client. stdio and stateful HTTP sessions (`--stateful`) have one; stateless HTTP requests do not, so over stateless HTTP an over-cap action is always blocked.
+- The request executes only when the operator explicitly accepts with `approved: true` (recorded as `approved_by_human` on a `2xx` response, or `failed` on a non-`2xx` or network error).
+- If the operator declines or cancels the prompt, the request is blocked and recorded in the audit log with `outcome: "declined_by_human"`.
+- If the client does not advertise elicitation support, or the request arrives over stateless HTTP, **`@senly/mcp`** records `outcome: "blocked"` and returns `approval_required` with `humanApproval.status: "unsupported"` and the planned request preview.
+- Elicitation requires a channel from the server back to the client. `stdio` and stateful HTTP sessions (`--stateful`) have one; stateless HTTP requests do not, so over stateless HTTP an over-cap action is always blocked.
 
 ## Tamper-evident audit log (`AuditLog`)
 
@@ -59,17 +62,18 @@ Every mutating request (including blocked, dry-run, and failed ones), approval d
 
 ## Egress `CredentialProxy`
 
-`CredentialProxy` ensures credentials can never be exfiltrated to an untrusted host:
+`CredentialProxy` prevents credential exfiltration to untrusted hosts:
 
-- Resolves every relative path strictly inside the configured `SENLY_BASE_URL` base path, and rejects `.` or `..` segments (also percent-encoded), empty segments, encoded slashes, backslashes, `?`, and `#`.
-- Rejects caller-supplied `Authorization`, `Cookie`, `X-Api-Key`, `X-Senly-Secret`, and `Proxy-Authorization` headers.
-- Injects `Authorization: Bearer <SENLY_MCP_AGENT_TOKEN>` and an `Idempotency-Key` (`mcp_<sha256>` of the request) on mutating HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`). An identical retry reuses the key, so it cannot move money twice; the response returns the key, and a caller passes a new one to repeat a request on purpose.
-- Does not follow redirects, so a redirect cannot carry the token to another host.
+- Resolves every relative path strictly inside the configured `SENLY_BASE_URL` base path, and rejects `.` or `..` segments (including percent-encoded forms), empty segments, encoded slashes, backslashes, `?`, `#`, and control characters.
+- Rejects caller-supplied `Authorization`, `Cookie`, `Host`, `X-Api-Key`, `X-Senly-Secret`, and `Proxy-Authorization` headers.
+- Injects `Authorization: Bearer <SENLY_MCP_AGENT_TOKEN>` and an `Idempotency-Key` (`mcp_<sha256>` of the request) on mutating HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`). An identical retry reuses the key so it cannot move money twice; the response returns the key, and a caller can pass a new `idempotencyKey` to repeat a request intentionally.
+- Enforces a 15-second default timeout (`requestTimeoutMilliseconds`, default `15000`).
+- Does not follow redirects (`redirect: "manual"`), so a redirect cannot carry the token to another host.
 
 ## Recursive `SecretRedactor`
 
 Before any response leaves **`@senly/mcp`**, `SecretRedactor` recursively scrubs:
 
-- Every `@sensitive` environment variable value, and the value of any variable whose name looks secret (such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`) or that holds a URL with a password, in raw, URL-encoded, and base64-encoded forms.
-- PEM private keys, PostgreSQL/Redis passwords, `Bearer`/`Basic` headers, JWTs, and `whsec_*`/`sk_*`/`rk_*`/`re_*` tokens.
-- Any object property or SQL column whose name indicates a secret (`secret`, `password`, `token`, `api_key`, `signing_secret`, `private_key`, `authorization`, `cookie`).
+- Every `@sensitive` environment variable value, the value of any variable whose name looks secret (such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`), and any URL that carries an inline password, in raw, URL-encoded, and base64-encoded forms. Literal redaction skips values shorter than 6 characters to avoid corrupting short text.
+- PEM private keys, connection strings with embedded credentials (`postgres://`, `postgresql://`, `mysql://`, `mariadb://`, `redis://`, `rediss://`, `mongodb://`, `mongodb+srv://`, `amqp://`, `amqps://`), `Bearer` and `Basic` headers, JWTs, and prefixed tokens (`whsec_*`, `sk_live_*`, `sk_test_*`, `rk_live_*`, `rk_test_*`, `pk_live_*`, `senly_sk_*`, `re_*`).
+- Any object property, response header, or SQL column whose name indicates a secret (`secret`, `password`, `token`, `api_key`, `signing_secret`, `private_key`, `authorization`, `cookie`).

@@ -20,16 +20,16 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 **MCP (Model Context Protocol)** is an open standard that lets AI coding editors and assistants (such as **Zed**, **Grok Build**, **Claude Code**, and **Codex**) connect directly to external tools, live APIs, and documentation through a structured interface. Instead of relying on outdated training data or pasting error logs into chat, the assistant calls verified tools on demand.
 
-**`@senly/mcp`** is Senly's official MCP server. It lets your AI assistant:
+**`@senly/mcp`** is Senly's official MCP server. An AI assistant connected to **`@senly/mcp`** can:
 
 - **Read the latest Senly documentation** and canonical error codes directly in context.
-- **Discover and inspect your live OpenAPI routes**, including any custom plugins you have built.
+- **Discover and inspect live OpenAPI routes**, including custom plugin routes.
 - **Audit environment variables and scan for secret leaks** without ever seeing raw credentials from `.env`.
-- **Diagnose billing state, verify double-entry ledgers, inspect webhooks and background jobs, and preview schema diffs** with policy-gated safety, per-currency spend caps, and interactive human approvals.
+- **Diagnose billing state, verify double-entry ledgers, inspect webhooks and test clocks, execute read-only SQL, trigger test events, and preview schema diffs** with policy-gated safety, per-currency spend caps, and interactive human approvals.
 
 ## Quick start
 
-Launch **`@senly/mcp`** directly through your package manager in `read-only` mode:
+Start **`@senly/mcp`** directly through a package manager in `read-only` mode:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/mcp --mode read-only --base-url http://127.0.0.1:3000/api/senly
@@ -61,7 +61,7 @@ Call `senly_env_check` to validate every Senly variable against the Varlock `@en
 
 ### Discover live core and plugin endpoints
 
-Call `senly_search_api` and `senly_describe_api` to inspect your live OpenAPI 3.x document, including custom plugin routes, without hardcoding static tool schemas.
+Call `senly_search_api` and `senly_describe_api` to inspect the live OpenAPI 3.x document, including custom plugin routes, without hardcoding static tool schemas.
 
 </Step>
 <Step>
@@ -97,13 +97,18 @@ Use `senly_diagnose`, `senly_ledger_audit`, `senly_webhooks`, and `senly_query_s
 		description="Search, describe, and call any core or custom plugin OpenAPI route."
 	/>
 	<Card
+		title="Resources & prompts"
+		href="/docs/mcp/resources-and-prompts"
+		description="Built-in MCP resources for env schemas, error codes, OpenAPI summaries, docs, and guided prompts."
+	/>
+	<Card
 		title="Billing & operational tools"
 		href="/docs/mcp/billing-operations"
-		description="Diagnose entities, audit double-entry ledgers, manage test clocks, webhooks, jobs, and read-only SQL."
+		description="Diagnose entities, audit double-entry ledgers, manage test clocks and webhooks, execute read-only SQL, trigger events, and preview schema diffs."
 	/>
 	<Card
 		title="Streamable HTTP & embedding"
 		href="/docs/mcp/streamable-http"
-		description="Serve over HTTP or embed WebStandardStreamableHTTPServerTransport in Hono, Next.js, Bun, or Workers."
+		description="Serve over HTTP or embed WebStandardStreamableHTTPServerTransport in Hono, Next.js, Node.js, or Bun."
 	/>
 </Cards>

@@ -5,11 +5,11 @@ description: Search, inspect, and invoke any core or custom plugin OpenAPI 3.x r
 
 Instead of registering hundreds of static MCP tools that bloat every prompt, **`@senly/mcp`** uses a compact 3-tool dynamic discovery workflow backed by `OperationIndex`.
 
-`OperationIndex` reads the OpenAPI document your Senly app serves at `GET /openapi.json` (relative to its `baseURL`). Senly serves that document outside production only, like `/reference`. For a production app, save a copy of the document and pass `--openapi-file <file>` (or set `SENLY_MCP_OPENAPI_FILE`).
+`OperationIndex` reads the OpenAPI document served by the Senly application at `GET /openapi.json` (relative to `baseURL`, or the relative route set with `--openapi-path`). Senly serves that document outside production only, like `/reference`. For a production application, save a copy of the document and pass `--openapi-file <file>` (or set `SENLY_MCP_OPENAPI_FILE`).
 
 ## `senly_search_api`
 
-Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag across both core Senly routes and any custom plugin routes exposed by your server.
+Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag across both core Senly routes and custom plugin routes exposed by the server.
 
 ```json
 {
@@ -24,7 +24,7 @@ Searches all indexed OpenAPI 3.x operations by keyword, HTTP method, or tag acro
 
 ## `senly_describe_api`
 
-Returns the full parameters, request body schema, and response definitions for one specific `operationId` or `(method, path)` pair so the agent constructs valid payloads on the first try.
+Returns the full parameters, request body schema, and response definitions for a single `operationId` returned by `senly_search_api`, so the agent constructs valid payloads on the first try.
 
 ```json
 {
@@ -56,4 +56,4 @@ Gives connected agents direct access to the latest Senly documentation pages (su
 
 - `senly_search_docs`: Searches indexed docs by keyword and returns ranked slugs, URLs, and snippets.
 - `senly_read_doc`: Reads the clean Markdown content of a specific slug (for example `subscriptions`, `webhooks`, or `mcp/zero-secret-env`).
-- Also available as the MCP resource template `senly://docs/{slug}`.
+- The same index backs the MCP resource template `senly://docs/{slug}`. When no local documentation directory is found (via `--docs-dir` or under `--workspace`), `senly_search_docs`, `senly_read_doc`, and `senly://docs/{slug}` fall back to 4 built-in summary docs (`subscriptions`, `checkout`, `webhooks`, `mcp`).
