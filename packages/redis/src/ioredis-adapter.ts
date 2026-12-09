@@ -27,6 +27,7 @@ interface IORedisClient {
 		nx: "NX",
 	): Promise<"OK" | null>;
 	del(...keys: string[]): Promise<number>;
+	// STRUCTURAL: matches the foreign ioredis `eval` signature, whose Lua reply type is `Promise<unknown>`.
 	eval(
 		script: string,
 		numberOfKeys: number,
@@ -66,6 +67,7 @@ export const ioRedisAdapter = (
 		async get<T>(key: string): Promise<T | null> {
 			const data = await client.get(prefixKey(key));
 			if (!data) return null;
+			// SAFETY: Values stored via `set<T>` are JSON-serialized; callers supply the matching type `T`.
 			return JSON.parse(data) as T;
 		},
 
