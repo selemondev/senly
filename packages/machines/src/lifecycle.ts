@@ -76,9 +76,11 @@ export interface Lifecycle<
 	refusals(): readonly LifecycleRefusal<TStatus, TEvent["type"]>[];
 }
 
+type GuardConfig = string | { type: string } | ((...args: never[]) => boolean);
+
 interface TransitionObject {
 	target?: string | string[];
-	guard?: unknown;
+	guard?: GuardConfig;
 	description?: string;
 }
 
@@ -92,9 +94,14 @@ interface StateConfig {
 	on?: Record<string, TransitionConfig>;
 }
 
+const isString = (
+	value: string | TransitionObject | GuardConfig | undefined,
+): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 const edgesOf = (event: string, config: TransitionConfig) =>
 	(Array.isArray(config) ? config : [config]).flatMap((entry) => {
-		if (typeof entry === "string") {
+		if (isString(entry)) {
 			return [{ event, target: entry, guard: null, description: null }];
 		}
 		const targets = Array.isArray(entry.target)
@@ -105,7 +112,7 @@ const edgesOf = (event: string, config: TransitionConfig) =>
 		return targets.map((target) => ({
 			event,
 			target,
-			guard: typeof entry.guard === "string" ? entry.guard : null,
+			guard: isString(entry.guard) ? entry.guard : null,
 			description: entry.description ?? null,
 		}));
 	});

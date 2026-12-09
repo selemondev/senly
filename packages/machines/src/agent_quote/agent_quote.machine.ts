@@ -7,8 +7,14 @@ const CANCELED =
 const EXPIRED =
 	"the agent tries to place an order from the quote after it expires";
 
+interface AgentQuoteSetupTypes {
+	events?: AgentQuoteEvent;
+}
+
+const agentQuoteSetupTypes: AgentQuoteSetupTypes = {};
+
 export const agentQuoteMachine = setup({
-	types: {} as { events: AgentQuoteEvent },
+	types: agentQuoteSetupTypes,
 }).createMachine({
 	id: "agent_quote",
 	initial: AgentQuoteStatus.OPEN,

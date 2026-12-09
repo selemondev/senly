@@ -1,7 +1,13 @@
 import { setup } from "xstate";
 
+interface MigrationStepMachineTypes {
+	events?: MigrationStepEvent;
+}
+
+const migrationStepMachineTypes: MigrationStepMachineTypes = {};
+
 export const migrationStepMachine = setup({
-	types: {} as { events: MigrationStepEvent },
+	types: migrationStepMachineTypes,
 	guards: {
 		earlierStepsApplied: ({ event }) =>
 			event.type === "START" && event.earlierPending === 0,

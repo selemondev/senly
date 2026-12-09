@@ -17,8 +17,14 @@ const LATE = {
 	SETTLE_LATE: { target: "SUCCEEDED_LATE", description: SUCCEEDED_LATE },
 } as const;
 
+interface PaymentAttemptMachineTypes {
+	events?: PaymentAttemptEvent;
+}
+
+const paymentAttemptMachineTypes: PaymentAttemptMachineTypes = {};
+
 export const paymentAttemptMachine = setup({
-	types: {} as { events: PaymentAttemptEvent },
+	types: paymentAttemptMachineTypes,
 }).createMachine({
 	id: "payment_attempt",
 	initial: "STARTED",

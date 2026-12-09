@@ -109,22 +109,29 @@ describe("transitionWebhookDelivery", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS_TRANSITION");
-			expect((error as ApiError).statusCode).toBe(409);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+				expect(error.statusCode).toBe(409);
+			}
 		}
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
-		expect(() =>
-			transitionWebhookDelivery("bogus" as WebHookStatus, { type: "CLAIM" }),
-		).toThrow(
-			expect.objectContaining({ errorCode: "INVALID_STATUS" }) as Error,
-		);
+		try {
+			// SAFETY: intentionally passing an invalid status value to verify the runtime INVALID_STATUS guard.
+			transitionWebhookDelivery("bogus" as WebHookStatus, { type: "CLAIM" });
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS");
+			}
+		}
 	});
 });
 
 describe("webhookDeliveryLifecycle.sources", () => {
-	it.each([
+	const sourceCases: readonly [WebhookDeliveryEvent, WebHookStatus[]][] = [
 		[{ type: "CLAIM" }, [PENDING, RETRYING]],
 		[{ type: "SUCCEED" }, [PROCESSING]],
 		[
@@ -147,21 +154,21 @@ describe("webhookDeliveryLifecycle.sources", () => {
 		[{ type: "THROTTLE" }, [PENDING, RETRYING]],
 		[{ type: "ENDPOINT_INACTIVE" }, [PENDING, RETRYING]],
 		[{ type: "REPLAY" }, [PENDING, SUCCEEDED, FAILED, RETRYING]],
-	] as [WebhookDeliveryEvent, WebHookStatus[]][])(
-		"%o is allowed from %o",
-		(event, sources) => {
-			expect(webhookDeliveryLifecycle.sources(event)).toEqual(sources);
-		},
-	);
+	];
+
+	it.each(sourceCases)("%o is allowed from %o", (event, sources) => {
+		expect(webhookDeliveryLifecycle.sources(event)).toEqual(sources);
+	});
 
 	it("moves every source of one event to the same status", () => {
-		for (const event of [
+		const singleTargetEvents: readonly WebhookDeliveryEvent[] = [
 			{ type: "JOB_FAILED", attemptsExhausted: false },
 			{ type: "JOB_FAILED", attemptsExhausted: true },
 			{ type: "ENDPOINT_INACTIVE" },
 			{ type: "REPLAY" },
 			{ type: "CLAIM" },
-		] as WebhookDeliveryEvent[]) {
+		];
+		for (const event of singleTargetEvents) {
 			const targets = new Set(
 				webhookDeliveryLifecycle
 					.sources(event)

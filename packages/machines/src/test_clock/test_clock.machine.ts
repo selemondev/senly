@@ -3,8 +3,14 @@ import { setup } from "xstate";
 
 const ADVANCED = "the caller advances the clock to a later time";
 
+interface TestClockMachineTypes {
+	events?: TestClockEvent;
+}
+
+const testClockMachineTypes: TestClockMachineTypes = {};
+
 export const testClockMachine = setup({
-	types: {} as { events: TestClockEvent },
+	types: testClockMachineTypes,
 	guards: {
 		abortedFromReady: ({ event }) =>
 			event.type === "ADVANCE_ABORTED" &&

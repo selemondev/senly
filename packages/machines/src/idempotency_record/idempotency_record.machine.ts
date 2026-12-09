@@ -10,8 +10,14 @@ export const IdempotencyRecordStatus = {
 export type IdempotencyRecordStatus =
 	(typeof IdempotencyRecordStatus)[keyof typeof IdempotencyRecordStatus];
 
+interface IdempotencyRecordMachineTypes {
+	events?: IdempotencyRecordEvent;
+}
+
+const idempotencyRecordMachineTypes: IdempotencyRecordMachineTypes = {};
+
 export const idempotencyRecordMachine = setup({
-	types: {} as { events: IdempotencyRecordEvent },
+	types: idempotencyRecordMachineTypes,
 }).createMachine({
 	id: "idempotencyRecord",
 	initial: IdempotencyRecordStatus.PENDING,

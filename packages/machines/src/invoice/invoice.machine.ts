@@ -4,8 +4,14 @@ import { setup } from "xstate";
 const VOIDED =
 	"the invoice is voided, its subscription is paused with invoices voided or ends incomplete, or its test clock is deleted";
 
+interface InvoiceMachineTypes {
+	events?: InvoiceEvent;
+}
+
+const invoiceMachineTypes: InvoiceMachineTypes = {};
+
 export const invoiceMachine = setup({
-	types: {} as { events: InvoiceEvent },
+	types: invoiceMachineTypes,
 }).createMachine({
 	id: "invoice",
 	initial: InvoiceStatus.DRAFT,

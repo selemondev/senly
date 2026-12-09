@@ -50,11 +50,16 @@ describe("defineLifecycle", () => {
 
 	it("rejects a value that is not a status, including Object.prototype keys", () => {
 		for (const value of ["bogus", "toString", "constructor"]) {
-			expect(() =>
-				invoiceLifecycle.transition(value as InvoiceStatus, { type: "PAY" }),
-			).toThrow(
-				expect.objectContaining({ errorCode: "INVALID_STATUS" }) as Error,
-			);
+			try {
+				// SAFETY: intentionally passing non-status strings to verify the runtime INVALID_STATUS guard.
+				invoiceLifecycle.transition(value as InvoiceStatus, { type: "PAY" });
+				throw new Error("expected to throw");
+			} catch (error) {
+				expect(error).toBeInstanceOf(ApiError);
+				if (error instanceof ApiError) {
+					expect(error.errorCode).toBe("INVALID_STATUS");
+				}
+			}
 		}
 	});
 
@@ -90,8 +95,10 @@ describe("defineLifecycle", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).statusCode).toBe(409);
-			expect((error as ApiError).errorCode).toBe("REFUND_ALREADY_PROCESSING");
+			if (error instanceof ApiError) {
+				expect(error.statusCode).toBe(409);
+				expect(error.errorCode).toBe("REFUND_ALREADY_PROCESSING");
+			}
 		}
 	});
 
@@ -107,15 +114,17 @@ describe("defineLifecycle", () => {
 				"Refund is already being processed. Wait for the provider to respond.",
 		});
 		for (const refusal of refusals) {
-			expect(() =>
-				refundLifecycle.transition(refusal.status, { type: refusal.event }),
-			).toThrow(
-				expect.objectContaining({
-					errorCode: refusal.code,
-					statusCode: refusal.httpStatus,
-					message: refusal.message,
-				}) as Error,
-			);
+			try {
+				refundLifecycle.transition(refusal.status, { type: refusal.event });
+				throw new Error("expected to throw");
+			} catch (error) {
+				expect(error).toBeInstanceOf(ApiError);
+				if (error instanceof ApiError) {
+					expect(error.errorCode).toBe(refusal.code);
+					expect(error.statusCode).toBe(refusal.httpStatus);
+					expect(error.message).toBe(refusal.message);
+				}
+			}
 		}
 	});
 
@@ -126,13 +135,15 @@ describe("defineLifecycle", () => {
 			subject: "a refund",
 		});
 		expect(bare.refusals()).toEqual([]);
-		expect(() =>
-			bare.transition(RefundStatus.SUCCEEDED, { type: "PROCESS" }),
-		).toThrow(
-			expect.objectContaining({
-				errorCode: UNMAPPED_REFUSAL.code,
-				statusCode: UNMAPPED_REFUSAL.httpStatus,
-			}) as Error,
-		);
+		try {
+			bare.transition(RefundStatus.SUCCEEDED, { type: "PROCESS" });
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe(UNMAPPED_REFUSAL.code);
+				expect(error.statusCode).toBe(UNMAPPED_REFUSAL.httpStatus);
+			}
+		}
 	});
 });

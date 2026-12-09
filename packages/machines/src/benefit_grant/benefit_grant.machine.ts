@@ -3,8 +3,14 @@ import { setup } from "xstate";
 
 const GIVEN_AGAIN = "the same purchase or subscription gives the benefit again";
 
+interface BenefitGrantMachineTypes {
+	events?: BenefitGrantEvent;
+}
+
+const benefitGrantMachineTypes: BenefitGrantMachineTypes = {};
+
 export const benefitGrantMachine = setup({
-	types: {} as { events: BenefitGrantEvent },
+	types: benefitGrantMachineTypes,
 }).createMachine({
 	id: "benefit_grant",
 	initial: BenefitGrantStatus.PENDING,

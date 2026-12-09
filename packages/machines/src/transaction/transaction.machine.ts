@@ -30,8 +30,14 @@ const providerReport = [
 	reportedReversed,
 ] as const;
 
+interface TransactionMachineTypes {
+	events?: TransactionEvent;
+}
+
+const transactionMachineTypes: TransactionMachineTypes = {};
+
 export const transactionMachine = setup({
-	types: {} as { events: TransactionEvent },
+	types: transactionMachineTypes,
 	guards: {
 		reportsCompleted: ({ event }) =>
 			event.type === "PROVIDER_STATUS_REPORTED" &&

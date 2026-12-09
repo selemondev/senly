@@ -1,8 +1,14 @@
 import { CreditNoteStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+interface CreditNoteMachineTypes {
+	events?: CreditNoteEvent;
+}
+
+const creditNoteMachineTypes: CreditNoteMachineTypes = {};
+
 export const creditNoteMachine = setup({
-	types: {} as { events: CreditNoteEvent },
+	types: creditNoteMachineTypes,
 }).createMachine({
 	id: "credit_note",
 	initial: CreditNoteStatus.ISSUED,

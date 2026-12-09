@@ -1,8 +1,15 @@
 import { ProviderCallbackOutcome } from "@senly/shared";
 import { setup } from "xstate";
 
+interface ProviderCallbackOutcomeMachineTypes {
+	events?: ProviderCallbackOutcomeEvent;
+}
+
+const providerCallbackOutcomeMachineTypes: ProviderCallbackOutcomeMachineTypes =
+	{};
+
 export const providerCallbackOutcomeMachine = setup({
-	types: {} as { events: ProviderCallbackOutcomeEvent },
+	types: providerCallbackOutcomeMachineTypes,
 }).createMachine({
 	id: "provider_callback_outcome",
 	initial: ProviderCallbackOutcome.RECEIVED,

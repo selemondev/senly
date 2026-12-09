@@ -12,8 +12,14 @@ const FAILED = "dunning gives up on the payment intent or it fails permanently";
 const ATTEMPT_FAILED =
 	"a payment attempt fails, so the payment intent returns to confirmation for another attempt";
 
+interface PaymentIntentMachineTypes {
+	events?: PaymentIntentEvent;
+}
+
+const paymentIntentMachineTypes: PaymentIntentMachineTypes = {};
+
 export const paymentIntentMachine = setup({
-	types: {} as { events: PaymentIntentEvent },
+	types: paymentIntentMachineTypes,
 }).createMachine({
 	id: "payment_intent",
 	initial: PaymentIntentStatus.REQUIRES_CONFIRMATION,

@@ -1,8 +1,14 @@
 import { PayoutStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+interface PayoutMachineTypes {
+	events?: PayoutEvent;
+}
+
+const payoutMachineTypes: PayoutMachineTypes = {};
+
 export const payoutMachine = setup({
-	types: {} as { events: PayoutEvent },
+	types: payoutMachineTypes,
 }).createMachine({
 	id: "payout",
 	initial: PayoutStatus.PENDING,

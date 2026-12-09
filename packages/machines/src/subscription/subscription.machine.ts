@@ -7,8 +7,14 @@ const OPEN_INVOICES_PAID =
 const CHARGE_FAILED = "an automatic charge for one of its invoices fails";
 const DUNNING_ENDED = "dunning ends with an invoice still unpaid";
 
+interface SubscriptionMachineTypes {
+	events?: SubscriptionEvent;
+}
+
+const subscriptionMachineTypes: SubscriptionMachineTypes = {};
+
 export const subscriptionMachine = setup({
-	types: {} as { events: SubscriptionEvent },
+	types: subscriptionMachineTypes,
 	guards: {
 		trialRemaining: ({ event }) =>
 			event.type === "RESUME" && event.trialRemaining === true,

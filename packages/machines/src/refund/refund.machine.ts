@@ -1,8 +1,14 @@
 import { RefundStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+interface RefundMachineTypes {
+	events?: RefundEvent;
+}
+
+const refundMachineTypes: RefundMachineTypes = {};
+
 export const refundMachine = setup({
-	types: {} as { events: RefundEvent },
+	types: refundMachineTypes,
 	guards: {
 		reversalClaimedByAnotherRefund: ({ event }) =>
 			event.type === "CANCEL" && event.reversalClaimedByAnotherRefund === true,

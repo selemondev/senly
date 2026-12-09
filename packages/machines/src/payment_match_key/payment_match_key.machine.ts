@@ -1,7 +1,13 @@
 import { setup } from "xstate";
 
+interface PaymentMatchKeyMachineTypes {
+	events?: PaymentMatchKeyEvent;
+}
+
+const paymentMatchKeyMachineTypes: PaymentMatchKeyMachineTypes = {};
+
 export const paymentMatchKeyMachine = setup({
-	types: {} as { events: PaymentMatchKeyEvent },
+	types: paymentMatchKeyMachineTypes,
 	guards: {
 		quarantineEnded: ({ event }) =>
 			event.type === "FREE" &&
