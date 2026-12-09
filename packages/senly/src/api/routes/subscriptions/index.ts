@@ -93,7 +93,6 @@ import {
 	refuseUnsellablePrice,
 } from "@/core/prices/availability";
 import { findPriceAmountIn } from "@/core/prices/currency-options";
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
 	enqueueRefundSendJob,

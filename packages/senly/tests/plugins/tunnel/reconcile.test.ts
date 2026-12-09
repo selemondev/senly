@@ -91,10 +91,13 @@ describe("provisionRelay", () => {
 		const [upload] = uploads;
 		expect(upload?.scriptName).toBe("senly-my-app");
 		expect(upload?.source).toBe("export default {};");
+		// SAFETY: upload.bindings is an array of worker binding objects emitted by reconcile.
+		const rawBindings = (upload?.bindings ?? []) as Array<{
+			name: string;
+			text?: string;
+		}>;
 		const bindings = Object.fromEntries(
-			(upload?.bindings as Array<{ name: string; text?: string }>).map(
-				(binding) => [binding.name, binding],
-			),
+			rawBindings.map((binding) => [binding.name, binding]),
 		);
 		expect(bindings.RELAY).toMatchObject({
 			type: "durable_object_namespace",

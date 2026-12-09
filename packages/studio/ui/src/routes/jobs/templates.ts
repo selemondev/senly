@@ -30,7 +30,6 @@ const BENEFIT = "ben_01a13106-4094-70bc-b898-d190f9ebdacc";
 const BENEFIT_GRANT = "bgr_01a13514-be39-74a0-a217-beaddbc496cb";
 const PROVIDER_REQUEST = "req_13102026101523456789";
 const EMAIL = "amina.wanjiru@example.com";
-const PHONE = "+14155552671";
 const AUTH_SUBJECT = "Yq8nT2vLb3HcR6mWx0pK4sJd9fGa1eZu";
 
 export const WEBHOOK_TEMPLATES = [

@@ -246,12 +246,7 @@ import type { X402Facilitator } from "../../payments/x402/facilitator";
 import type { NetworkDirectory } from "../../providers/types";
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
-import type {
-	DbCustomer,
-	DbMeter,
-	DbSubscriptionItem,
-	DbWebhookDelivery,
-} from "../db/schema/db";
+import type { DbCustomer, DbMeter, DbSubscriptionItem } from "../db/schema/db";
 import type { SenlyOptions } from "../init";
 import type { InternalQueues } from "../queues.interface";
 import type { StorageAdapter } from "../storage";

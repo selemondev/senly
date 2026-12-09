@@ -27,7 +27,6 @@ import * as z from "zod";
 import { WEBHOOK_SECRET_EXPIRY_DEFAULT_HOURS } from "../../../../src/lanes/domain/contract";
 import type {
 	WebhookEndpointFull,
-	WebhookEndpointSecretRotation,
 	WebhookEndpointSummary,
 } from "../../../../src/lanes/domain/contract";
 import { StatusBadge } from "../../components/status-badge";

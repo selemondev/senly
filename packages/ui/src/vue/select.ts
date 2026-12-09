@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/select.css";
 
 export { SelectRoot as Select } from "reka-ui";

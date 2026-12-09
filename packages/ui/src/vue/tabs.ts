@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/tabs.css";
 
 export { default as Tabs } from "./components/Tabs.vue";

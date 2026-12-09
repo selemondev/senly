@@ -954,8 +954,11 @@ export const createProrationHelpers = (
 					}
 				}
 
-				const { lines: pricedLines, pricing } =
-					priceInvoiceLinesWithoutNegativeTax(chargeLines, 0, chargeLineTax);
+				const { pricing } = priceInvoiceLinesWithoutNegativeTax(
+					chargeLines,
+					0,
+					chargeLineTax,
+				);
 				const lineDiscountIds = resolvedDiscount?.lineDiscountIds ?? [];
 
 				const updatedInvoice = await update(

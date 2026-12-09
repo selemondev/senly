@@ -237,7 +237,7 @@ describe("the shared token lease", () => {
 			access_token: "written-meanwhile",
 			expiresAt: Date.now() + 3_600_000,
 		};
-		for (const key of [...store.values.keys()]) {
+		for (const key of Array.from(store.values.keys())) {
 			if (key.endsWith(":token")) store.values.delete(key);
 		}
 		const tokenKey = store.get.mock.calls

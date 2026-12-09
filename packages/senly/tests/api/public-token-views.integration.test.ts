@@ -52,12 +52,13 @@ describe.skipIf(skip !== null)(
 			expectedStatus: number,
 			body?: PublicRequestBody,
 		) => {
+			const requestInit: RequestInit = { method };
+			if (body !== undefined) {
+				requestInit.headers = { "Content-Type": "application/json" };
+				requestInit.body = JSON.stringify(body);
+			}
 			const response = await app.senly.handler(
-				new Request(`${app.context.baseURL}${path}`, {
-					method,
-					headers: body ? { "Content-Type": "application/json" } : undefined,
-					body: body ? JSON.stringify(body) : undefined,
-				}),
+				new Request(`${app.context.baseURL}${path}`, requestInit),
 			);
 			const rawText = await response.text();
 			expect(response.status, `${label}: ${rawText}`).toBe(expectedStatus);

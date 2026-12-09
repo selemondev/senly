@@ -1283,9 +1283,11 @@ describe("github deliver job metadata and invitations", () => {
 			invited_at: expect.any(String),
 			preexisting: false,
 		});
-		const invitedAt = Date.parse(
-			(delivered?.patch.metadata as { invited_at: string }).invited_at,
-		);
+		// SAFETY: expect(delivered?.patch.metadata).toEqual(...) above asserts metadata has invited_at string.
+		const metadata = delivered?.patch.metadata as
+			| { invited_at: string }
+			| undefined;
+		const invitedAt = Date.parse(metadata?.invited_at ?? "");
 		expect(Math.abs(Date.now() - invitedAt)).toBeLessThan(60_000);
 	});
 

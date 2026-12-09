@@ -1,19 +1,13 @@
-import type { PaymentError } from "@senly/errors/types";
 import * as z from "zod";
 
 import { phoneNumberOfPayer } from "@/core/payments/payer-identifier";
-import { lastErrorSchema } from "@/core/schemas/versions/2026-11-26/api/payment-intent.schema";
 import {
 	PUBLISHED_PROVIDER,
 	publishedProviderSchema,
 } from "@/core/schemas/versions/2026-11-26/api/published-provider";
 import type { PaymentAttemptRecord } from "@/core/types/context";
 import type { DbPaymentIntent } from "@/core/types/db/schema/db";
-import {
-	type JsonValue,
-	jsonValueSchema,
-	type Metadata,
-} from "@/core/utils/metadata";
+import { jsonValueSchema, type Metadata } from "@/core/utils/metadata";
 
 const INTENT_PHONE_KEY = "_senly_phone_number";
 const INTENT_PROVIDER_KEY = "_senly_provider";
@@ -34,14 +28,7 @@ const internalMetadataSchema = z
 	})
 	.catch({});
 
-const heldReferenceSchema = z
-	.object({
-		held_provider_reference: nonEmptyString,
-	})
-	.catch({});
-
 type RawIntentMetadata = DbPaymentIntent["metadata"];
-type JsonObject = Record<string, JsonValue>;
 
 export const storedIntentPhone = (metadata: RawIntentMetadata): string | null =>
 	internalMetadataSchema.parse(metadata)[INTENT_PHONE_KEY] ?? null;

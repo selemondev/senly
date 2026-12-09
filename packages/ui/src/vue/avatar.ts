@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/avatar.css";
 
 export { default as Avatar } from "./components/Avatar.vue";

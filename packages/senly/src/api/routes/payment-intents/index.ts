@@ -16,7 +16,6 @@ import {
 	EventsEnum,
 	PaymentIntentStatus,
 } from "@senly/shared";
-import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";

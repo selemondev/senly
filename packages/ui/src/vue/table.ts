@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/table.css";
 
 export { default as Table } from "./components/Table.vue";

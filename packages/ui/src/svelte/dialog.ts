@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/dialog.css";
 import type { ComponentProps } from "svelte";
 

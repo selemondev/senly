@@ -2139,7 +2139,7 @@ export const createPaymentMethod = async (
 			customer_id: raw.customer_id,
 			phone_number: raw.phone_number ?? raw.payer_identifier,
 			metadata: {
-				...(raw.metadata ?? {}),
+				...raw.metadata,
 				type: raw.type,
 				network: raw.network,
 			},

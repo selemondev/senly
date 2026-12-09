@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/badge.css";
 
 export { default as Badge } from "./components/Badge.vue";

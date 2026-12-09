@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/accordion.css";
 
 export { default as Accordion } from "./components/Accordion.vue";

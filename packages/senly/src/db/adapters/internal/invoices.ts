@@ -39,7 +39,6 @@ import { addPrefix } from "@/core/db/utils";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
 import { parseVatBasis } from "@/core/ledger/tax-allocation";
-import type { InvoiceCreateRequest } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbInvoice } from "@/core/types/db/schema/db";

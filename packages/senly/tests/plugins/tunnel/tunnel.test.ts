@@ -265,9 +265,11 @@ describe("tunnel plugin", () => {
 			(event) => event.type === "tunnel.callback_replayed",
 		);
 		expect(replayed?.data).toMatchObject({ path: STK_PATH, kind: "stk" });
-		expect(
-			new Date((replayed?.data as { arrivedAt: string }).arrivedAt).getTime(),
-		).toBeLessThan(replayed?.timestamp ?? 0);
+		// SAFETY: tunnel.callback_replayed event data always carries an ISO arrivedAt timestamp.
+		const replayedData = replayed?.data as { arrivedAt: string } | undefined;
+		expect(new Date(replayedData?.arrivedAt ?? "").getTime()).toBeLessThan(
+			replayed?.timestamp ?? 0,
+		);
 		expect(logged).toContainEqual({
 			level: "warn",
 			message: expect.stringContaining(

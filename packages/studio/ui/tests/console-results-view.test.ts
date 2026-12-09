@@ -162,7 +162,7 @@ describe("sortRows", () => {
 		const loose: CellValue[][] = [["1e5"], [5], ["20"], ["$4.00"], ["NaN"]];
 		const sorted = sortRows(loose, 0, "asc").map((row) => row[0]);
 		expect(sorted.slice(0, 2)).toEqual([5, "20"]);
-		expect([...sorted.slice(2)].sort()).toEqual(["$4.00", "1e5", "NaN"]);
+		expect(sorted.slice(2).sort()).toEqual(["$4.00", "1e5", "NaN"]);
 	});
 
 	it("keeps NULL last in both directions, because absence is not a value", () => {

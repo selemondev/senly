@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/carousel.css";
 
 export type { CarouselApi, CarouselContext } from "./components/carousel";

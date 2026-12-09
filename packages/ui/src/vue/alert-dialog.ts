@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/dialog.css";
 
 export { AlertDialogRoot as AlertDialog } from "reka-ui";

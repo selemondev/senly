@@ -202,7 +202,6 @@ const loadCustomerRecords = async (
 	const intentIds = paymentIntents.map((row) => String(row.id));
 	const invoiceIds = invoices.map((row) => String(row.id));
 	const transactionIds = transactions.map((row) => String(row.id));
-	const refundIds = refunds.map((row) => String(row.id));
 	const subscriptionIds = subscriptions.map((row) => String(row.id));
 
 	const paymentAttempts = await findInChunks(intentIds, (chunk) =>

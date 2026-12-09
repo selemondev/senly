@@ -11,7 +11,7 @@ import type {
 } from "./contract";
 import { StudioDomainError, toX402PaymentDomainError } from "./errors";
 import { isoFromUnix } from "./read";
-import type { DomainContext, DomainPaymentRegistry } from "./read";
+import type { DomainPaymentRegistry } from "./read";
 import type { DomainWriteCallables } from "./write";
 
 const sdkX402PaymentSchema = z.object({

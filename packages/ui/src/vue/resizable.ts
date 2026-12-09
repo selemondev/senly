@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/resizable.css";
 
 export type { PanelSize } from "./components/resizable";

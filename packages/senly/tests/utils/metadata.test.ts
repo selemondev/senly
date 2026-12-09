@@ -60,7 +60,7 @@ describe("metadataSchema", () => {
 describe("metadataSchema size limit", () => {
 	test("rejects a very wide array without throwing", () => {
 		const result = metadataSchema.safeParse({
-			list: new Array(500_000).fill(1),
+			list: Array.from({ length: 500_000 }, () => 1),
 		});
 		expect(result.success).toBe(false);
 	});
@@ -75,7 +75,7 @@ describe("metadataSchema size limit", () => {
 	test("accepts metadata at the limit and ordinary metadata", () => {
 		expect(
 			metadataSchema.safeParse({
-				list: new Array(MAX_METADATA_NODES - 2).fill(1),
+				list: Array.from({ length: MAX_METADATA_NODES - 2 }, () => 1),
 			}).success,
 		).toBe(true);
 		expect(metadataSchema.safeParse({ a: "b", c: { d: [1, 2] } }).success).toBe(

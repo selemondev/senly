@@ -79,7 +79,7 @@ export const scheduleStkPromptChargeChecks = async (
 		paymentRegistry?: Pick<ProviderRegistry, "timing"> | undefined;
 	},
 	paid: PaymentIntentResponse,
-	providerAccountId: string,
+	_providerAccountId: string,
 ) => {
 	if (paid.status !== PaymentIntentStatus.SUCCEEDED || paid.test_clock_id) {
 		return;

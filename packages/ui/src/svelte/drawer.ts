@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/drawer.css";
 import type { ComponentProps } from "svelte";
 

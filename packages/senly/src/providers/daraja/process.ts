@@ -27,11 +27,7 @@ import {
 	readAttemptRound,
 	type AttemptRoundReader,
 } from "@/core/payments/attempts/attempt-rounds";
-import {
-	attemptProviderMetadata,
-	attemptProviderTransactionId,
-	readIntentProviderState,
-} from "@/core/payments/attempts/intent-provider-state";
+import { readIntentProviderState } from "@/core/payments/attempts/intent-provider-state";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { findStkPaymentIntentForReceipt } from "@/core/payments/credit-payment-receipt";
 import {

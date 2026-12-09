@@ -67,7 +67,7 @@ const fakeResponse = () => {
 		},
 	};
 	const emit = (event: string): void => {
-		for (const listener of [...(listeners.get(event) ?? [])]) listener();
+		for (const listener of (listeners.get(event) ?? []).slice()) listener();
 	};
 	return {
 		raw,
@@ -106,7 +106,7 @@ const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 		},
 	};
 	const push = (entry: Record<string, unknown>): void => {
-		for (const listener of [...listeners]) listener(entry);
+		for (const listener of listeners.slice()) listener(entry);
 	};
 	return { source, listeners, push };
 };
@@ -125,7 +125,7 @@ const fakeContext = () => {
 		},
 	};
 	const emit = (frame: RuntimeEventFrame): void => {
-		for (const listener of [...listeners]) listener(frame);
+		for (const listener of listeners.slice()) listener(frame);
 	};
 	return { ctx, listeners, emit };
 };

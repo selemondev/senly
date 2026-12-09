@@ -6,7 +6,6 @@ import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.
 import { rehypeCodeDefaultOptions, structure } from "fumadocs-core/mdx-plugins";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
-import { transformerTwoslash } from "fumadocs-twoslash";
 import * as Twoslash from "fumadocs-twoslash/ui";
 import {
 	CodeBlockTab,

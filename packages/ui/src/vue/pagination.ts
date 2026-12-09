@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/pagination.css";
 
 export { default as Pagination } from "./components/Pagination.vue";

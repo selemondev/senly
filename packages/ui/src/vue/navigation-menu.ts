@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/navigation-menu.css";
 
 export { default as NavigationMenu } from "./components/NavigationMenu.vue";

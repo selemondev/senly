@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/sheet.css";
 
 export { DialogRoot as Sheet } from "reka-ui";

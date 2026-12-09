@@ -239,7 +239,6 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQuery,
-	TransactionChannel,
 	TransactionSummary,
 	UsageEventList,
 	UsageEventListQuery,
@@ -1155,8 +1154,6 @@ export type PaymentLinkRow = {
 	url: string;
 	created_at: Date;
 };
-
-type CustomerOwnedFilter = { customer_id?: string };
 
 type SubscriptionSnapshotRow = {
 	id: string;
@@ -3462,7 +3459,6 @@ const INTENT_ID_PREFIX = "pi_";
 const TRANSACTION_ID_PREFIX = "txn_";
 const EVENT_ID_PREFIX = "evt_";
 const ENDPOINT_ID_PREFIX = "we_";
-const DELIVERY_ID_PREFIX = "whd_";
 const BALANCE_TRANSACTION_ID_PREFIX = "cbt_";
 const CREDIT_NOTE_ID_PREFIX = "cn_";
 

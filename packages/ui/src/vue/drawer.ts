@@ -1,4 +1,3 @@
-/// <reference path="../styles.d.ts" />
 import "../components/drawer.css";
 
 export { DialogRoot as Drawer } from "reka-ui";

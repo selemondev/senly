@@ -32,9 +32,12 @@ describe("M-PESA job templates", () => {
 		"%s carries a string initiation_attempt",
 		(id) => {
 			const template = PAYMENT_TEMPLATES.find((entry) => entry.id === id);
-			const inner = (template?.data as { data: Record<string, unknown> }).data;
-			expect(typeof inner.initiation_attempt).toBe("string");
-			expect((inner.initiation_attempt as string).length).toBeGreaterThan(0);
+			// SAFETY: payment_initiation and status_check templates always wrap payload in `{ data: { initiation_attempt } }`.
+			const outer = template?.data as
+				| { data?: { initiation_attempt?: string } }
+				| undefined;
+			expect(outer?.data?.initiation_attempt).toEqual(expect.any(String));
+			expect(outer?.data?.initiation_attempt?.length ?? 0).toBeGreaterThan(0);
 		},
 	);
 });

@@ -1,6 +1,5 @@
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderRequestStatus } from "@senly/machines";
-import type { Currency, RefundReason } from "@senly/shared";
 import { RefundStatus } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
