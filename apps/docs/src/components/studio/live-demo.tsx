@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { z } from "zod";
 
 import { cn } from "@/components/landing/kit/cn";
 
@@ -25,28 +26,37 @@ type DemoMessage =
 	| { state: "ready" }
 	| { state: "error"; message: string };
 
+const demoMessageSchema = z.discriminatedUnion("state", [
+	z.object({
+		source: z.literal(DEMO_SOURCE),
+		state: z.literal("loading"),
+		progress: z.number().catch(0),
+	}),
+	z.object({
+		source: z.literal(DEMO_SOURCE),
+		state: z.literal("ready"),
+	}),
+	z.object({
+		source: z.literal(DEMO_SOURCE),
+		state: z.literal("error"),
+		message: z.string().min(1).catch(FALLBACK_ERROR),
+	}),
+]);
+
 function readMessage(data: unknown): DemoMessage | null {
-	if (typeof data !== "object" || data === null) return null;
-	const message = data as Record<string, unknown>;
-	if (message.source !== DEMO_SOURCE) return null;
+	const parsed = demoMessageSchema.safeParse(data);
+	if (!parsed.success) return null;
+	const message = parsed.data;
 	switch (message.state) {
-		case "loading": {
-			const progress =
-				typeof message.progress === "number" ? message.progress : 0;
-			return { state: "loading", progress: Math.min(Math.max(progress, 0), 1) };
-		}
+		case "loading":
+			return {
+				state: "loading",
+				progress: Math.min(Math.max(message.progress, 0), 1),
+			};
 		case "ready":
 			return { state: "ready" };
 		case "error":
-			return {
-				state: "error",
-				message:
-					typeof message.message === "string" && message.message !== ""
-						? message.message
-						: FALLBACK_ERROR,
-			};
-		default:
-			return null;
+			return { state: "error", message: message.message };
 	}
 }
 

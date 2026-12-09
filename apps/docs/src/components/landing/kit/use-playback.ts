@@ -96,10 +96,12 @@ export function usePrefersReducedMotion(): boolean {
 	);
 }
 
-export function usePlayback(ref: RefObject<Element | null>): {
+export interface PlaybackState {
 	active: boolean;
 	reduced: boolean;
-} {
+}
+
+export function usePlayback(ref: RefObject<Element | null>): PlaybackState {
 	const [scope, setScope] = useState<Element | null>(null);
 
 	useEffect(() => {

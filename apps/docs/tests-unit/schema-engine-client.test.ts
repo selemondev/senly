@@ -47,8 +47,12 @@ const spawn: SpawnEngineWorker = (handlers) => {
 	};
 };
 
+interface TrackedResponse {
+	response?: EngineResponse;
+}
+
 const track = (promise: Promise<EngineResponse>) => {
-	const state: { response?: EngineResponse } = {};
+	const state: TrackedResponse = {};
 	void promise.then((response) => {
 		state.response = response;
 	});

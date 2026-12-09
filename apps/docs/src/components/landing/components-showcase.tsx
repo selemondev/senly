@@ -440,21 +440,24 @@ const GROWTH_FEATURES = [
 	"Discount codes",
 ];
 
-const PORTAL_FEATURES: Record<string, string[]> = {
-	starter: CORE_FEATURES,
-	pro: [...CORE_FEATURES, ...GROWTH_FEATURES],
-	scale: [
-		...CORE_FEATURES,
-		...GROWTH_FEATURES,
-		"Agent payments",
-		"Custom invoice branding",
-		"Priority support",
+const PORTAL_FEATURES = new Map<string, string[]>([
+	["starter", CORE_FEATURES],
+	["pro", [...CORE_FEATURES, ...GROWTH_FEATURES]],
+	[
+		"scale",
+		[
+			...CORE_FEATURES,
+			...GROWTH_FEATURES,
+			"Agent payments",
+			"Custom invoice branding",
+			"Priority support",
+		],
 	],
-};
+]);
 
 const PORTAL_PLANS = PLANS.map((plan) => ({
 	...plan,
-	features: PORTAL_FEATURES[plan.id] ?? plan.features,
+	features: PORTAL_FEATURES.get(plan.id) ?? plan.features,
 }));
 
 const METERS = [

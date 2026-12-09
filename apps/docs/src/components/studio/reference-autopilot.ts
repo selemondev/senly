@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export const FRAME_WIDTH = 1024;
 export const FRAME_HEIGHT = 640;
 
@@ -270,6 +272,11 @@ function request(
 	});
 }
 
+const customerIdSchema = z.object({ id: z.string() });
+const customerListSchema = z.object({
+	data: z.array(customerIdSchema.nullable().catch(null)),
+});
+
 async function findCustomerIds(scene: Scene): Promise<string[]> {
 	const response = await request(
 		scene,
@@ -277,16 +284,10 @@ async function findCustomerIds(scene: Scene): Promise<string[]> {
 		`/customers?email=${encodeURIComponent(CUSTOMER.email)}`,
 	);
 	if (!response.ok) return [];
-	const list: unknown = await response.json();
-	if (typeof list !== "object" || list === null || !("data" in list)) return [];
-	if (!Array.isArray(list.data)) return [];
-	return list.data.flatMap((customer: unknown) =>
-		typeof customer === "object" &&
-		customer !== null &&
-		"id" in customer &&
-		typeof customer.id === "string"
-			? [customer.id]
-			: [],
+	const parsed = customerListSchema.safeParse(await response.json());
+	if (!parsed.success) return [];
+	return parsed.data.data.flatMap((customer) =>
+		customer === null ? [] : [customer.id],
 	);
 }
 

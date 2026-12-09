@@ -11,6 +11,7 @@ import {
 	type TableBuilder,
 } from "@senly/schema/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import type { EngineResponse } from "../src/components/schema/playground/protocol";
 import { renderOutput } from "../src/components/schema/playground/render-output";
@@ -42,11 +43,9 @@ const failed = (response: EngineResponse) => {
 
 let scratch: string;
 let sequence = 0;
+const tableSchema = z.object({ kind: z.literal("table") });
 const isTable = (value: unknown): value is TableBuilder =>
-	typeof value === "object" &&
-	value !== null &&
-	"kind" in value &&
-	value.kind === "table";
+	tableSchema.safeParse(value).success;
 
 const importTables = async (
 	source: string,
@@ -54,15 +53,14 @@ const importTables = async (
 	sequence += 1;
 	const file = join(scratch, `schema-${sequence}.ts`);
 	writeFileSync(file, source);
-	const module: Record<string, unknown> = await import(file);
-	const tables: Record<string, TableBuilder> = {};
-	const declared = Object.keys(module).sort(
-		(a, b) =>
+	const exportsList = Object.entries(await import(file)).sort(
+		([a], [b]) =>
 			source.indexOf(`export const ${a} `) -
 			source.indexOf(`export const ${b} `),
 	);
-	for (const key of declared) {
-		if (isTable(module[key])) tables[key] = module[key];
+	const tables: Record<string, TableBuilder> = {};
+	for (const [key, value] of exportsList) {
+		if (isTable(value)) tables[key] = value;
 	}
 	return tables;
 };

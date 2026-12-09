@@ -103,6 +103,10 @@ export function Platform() {
 	);
 }
 
+interface DelayStyle extends CSSProperties {
+	"--pf-delay": number;
+}
+
 function BentoCard({
 	title,
 	body,
@@ -113,7 +117,7 @@ function BentoCard({
 	delay,
 }: Card & { delay: number }) {
 	const bottom = textAt === "bottom";
-	const style = { "--pf-delay": delay } as CSSProperties;
+	const style: DelayStyle = { "--pf-delay": delay };
 	return (
 		<li
 			style={style}
