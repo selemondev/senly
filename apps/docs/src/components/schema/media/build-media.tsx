@@ -1,31 +1,15 @@
-import { PGlite } from "@electric-sql/pglite";
 import {
-	diffSchema,
 	generateSQL,
 	generateTriggers,
-	introspect,
 	requiredSessionSQL,
 	type Dialect,
-	type LiveSchema,
-	type MigrationPlan,
 	type SchemaIR,
 } from "@senly/schema/engine";
 import { highlight } from "fumadocs-core/highlight";
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import type { ComponentProps, ReactNode } from "react";
 
-import {
-	failure,
-	info,
-	intro,
-	outro,
-	prompt,
-	spinner,
-	step,
-	transcript,
-	type TerminalEntry,
-	type TerminalLine,
-} from "@/components/landing/cli-transcripts";
+import type { Transcript } from "@/components/landing/cli-transcripts";
 import { CodeWindow } from "@/components/landing/kit/code-window";
 import { FrameDots } from "@/components/landing/kit/frame";
 import {
@@ -34,9 +18,9 @@ import {
 } from "@/components/landing/kit/highlight";
 import { getSharedTwoslashTransformer } from "@/lib/twoslash";
 
+import generatedRunsRaw from "./generated-runs.json?raw";
 import { schema as withPlugin } from "./plugin-sample";
 import pluginSource from "./plugin-sample.ts?raw";
-import { beforeDueDates, firstRelease, withoutPhone } from "./sample-history";
 import { schema } from "./sample-schema";
 import schemaSource from "./sample-schema.ts?raw";
 import { SessionTerminal, type SessionRun } from "./session-terminal";
@@ -48,6 +32,16 @@ export interface SchemaMedia {
 	liveDiff: ReactNode;
 	plugins: ReactNode;
 	typedQueries: ReactNode;
+}
+
+interface StoredRun {
+	command: string;
+	transcript: Transcript;
+}
+
+interface StoredRunsFile {
+	migrations: StoredRun[];
+	liveDiff: StoredRun;
 }
 
 const shown = (source: string): string =>
@@ -74,133 +68,6 @@ function pluginSQL(dialect: Dialect): string {
 	return databaseSQL(dialect, withPlugin)
 		.filter((sql) => !base.has(sql) || sql.startsWith("delimiter "))
 		.join("\n\n");
-}
-
-async function resetDatabase(db: PGlite, target: SchemaIR) {
-	await db.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-	for (const sql of databaseSQL("postgres", target)) await db.exec(sql);
-	return (): Promise<LiveSchema> =>
-		introspect({
-			dialect: "postgres",
-			query: (sql, params) => db.query(sql, params),
-		});
-}
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
-
-const countChanges = (plan: MigrationPlan): number => {
-	const changes = plan.statements.filter(
-		(statement) => statement.kind !== "registry",
-	).length;
-	return changes === plan.statements.length ? changes : changes + 1;
-};
-
-function planEntries(plan: MigrationPlan): TerminalLine[] {
-	const onTables = plan.statements.filter(
-		(statement) => statement.kind !== "registry",
-	);
-	const groups = new Map<string, string[]>();
-	for (const statement of onTables) {
-		groups.set(statement.table, [
-			...(groups.get(statement.table) ?? []),
-			...statement.sql.split("\n").map((line) => `  ${line}`),
-		]);
-	}
-	return [
-		step(
-			`${count(countChanges(plan), "change")}${groups.size > 0 ? ` across ${count(groups.size, "table")}` : ""}`,
-		),
-		...[...groups].flatMap(([table, lines]) => [
-			info(table || "shared types"),
-			...lines.map(info),
-		]),
-		...(onTables.length < plan.statements.length
-			? [info("Record Senly's tables in senly_tables")]
-			: []),
-	];
-}
-
-const MIGRATE_INTRO = [
-	intro("Migrate the database"),
-	spinner("Reading the database", "Read the database"),
-];
-
-async function sessionRun(
-	command: string,
-	entries: readonly TerminalEntry[],
-): Promise<SessionRun> {
-	return {
-		transcript: transcript(command, entries),
-		tokens: await highlightCommand(command),
-	};
-}
-
-async function safeMigrationRuns(db: PGlite): Promise<SessionRun[]> {
-	const read = await resetDatabase(db, beforeDueDates);
-	const live = await read();
-	const dryRun = diffSchema({ schema, live, dialect: "postgres" });
-	const dropped = diffSchema({
-		schema: withoutPhone,
-		live,
-		dialect: "postgres",
-	});
-	const accepted = diffSchema({
-		schema: withoutPhone,
-		live,
-		dialect: "postgres",
-		acceptDataLoss: true,
-	});
-	if (dryRun.refusals.length > 0 || dryRun.upToDate)
-		throw new Error("The dry run should plan changes without refusals.");
-	if (dropped.refusals.length === 0 || accepted.refusals.length > 0)
-		throw new Error(
-			"Dropping phone should be refused until data loss is accepted.",
-		);
-	const what = dropped.refusals
-		.map(({ table, column }) => (column ? `${table}.${column}` : table))
-		.join(", ");
-	return await Promise.all([
-		sessionRun("npx @senly/cli migrate --dry-run", [
-			...MIGRATE_INTRO,
-			...planEntries(dryRun),
-			outro("Dry run: nothing was changed."),
-		]),
-		sessionRun("npx @senly/cli migrate", [
-			...MIGRATE_INTRO,
-			step("Held back"),
-			...dropped.refusals.map(({ table, column, reason }) =>
-				info(`${column ? `${table}.${column}` : table}: ${reason}`),
-			),
-			failure("The migration would delete or rewrite existing data"),
-			info(
-				`${dropped.refusals.length === 1 ? "This change" : "These changes"} can lose data: ${what}. Nothing was changed.`,
-			),
-			info("fix: npx @senly/cli migrate --accept-data-loss"),
-		]),
-	]);
-}
-
-async function liveDiffRun(db: PGlite): Promise<SessionRun> {
-	const read = await resetDatabase(db, firstRelease);
-	const plan = diffSchema({
-		schema,
-		live: await read(),
-		dialect: "postgres",
-	});
-	if (plan.refusals.length > 0 || plan.upToDate)
-		throw new Error("The first release should migrate without refusals.");
-	for (const sql of [...plan.session, ...plan.statements.map((s) => s.sql)])
-		await db.exec(sql);
-	if (!diffSchema({ schema, live: await read(), dialect: "postgres" }).upToDate)
-		throw new Error("The applied plan should leave the database up to date.");
-	const changes = count(countChanges(plan), "change");
-	return await sessionRun("npx @senly/cli migrate", [
-		...MIGRATE_INTRO,
-		...planEntries(plan),
-		prompt("confirm", `Apply ${changes}?`, ["Yes", "No"], ["Yes"]),
-		spinner(`Applying ${changes}`, `${changes} applied`),
-		outro("Database updated"),
-	]);
 }
 
 function DarkPopupContent(props: ComponentProps<typeof PopupContent>) {
@@ -256,20 +123,22 @@ async function typedQueriesWindow(): Promise<ReactNode> {
 	);
 }
 
+async function hydrateRun(run: StoredRun): Promise<SessionRun> {
+	return {
+		transcript: run.transcript,
+		tokens: await highlightCommand(run.command),
+	};
+}
+
 async function build(): Promise<SchemaMedia> {
-	const [colors, typedQueries] = await Promise.all([
+	// SAFETY: generated-runs.json is produced by scripts/generate-schema-media.ts with StoredRunsFile shape.
+	const stored = JSON.parse(generatedRunsRaw) as StoredRunsFile;
+	const [colors, typedQueries, migrations, liveDiff] = await Promise.all([
 		terminalColors(),
 		typedQueriesWindow(),
+		Promise.all(stored.migrations.map(hydrateRun)),
+		hydrateRun(stored.liveDiff),
 	]);
-	const db = await PGlite.create();
-	let migrations: SessionRun[];
-	let liveDiff: SessionRun;
-	try {
-		migrations = await safeMigrationRuns(db);
-		liveDiff = await liveDiffRun(db);
-	} finally {
-		await db.close();
-	}
 	return {
 		databases: (
 			<div className="[&_.code-window]:shadow-[0_24px_64px_-32px_rgb(0_0_0/0.25)] [&_.code-window\_\_panel]:h-[min(70vh,30rem)] [&_.code-window\_\_panel]:max-h-none">

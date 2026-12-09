@@ -1,4 +1,12 @@
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 
 import {
 	transformerTwoslash,
@@ -64,10 +72,87 @@ function snippetFiles(): ExtraFiles {
 const ANY_TYPE = /(?<!["'])\bany\b(?!["'])/;
 const VUE_COMPONENT_TYPE = /\b(?:DefineComponent|FunctionalComponent)\b/;
 
+type TypesCache = NonNullable<TransformerTwoslashOptions["typesCache"]>;
+type CachedTwoslashResult = ReturnType<NonNullable<TypesCache["read"]>>;
+
+const TWOSLASH_CACHE_DIR = resolve("node_modules/.cache/senly-twoslash");
+const TWOSLASH_CACHE_VERSION = "v1";
+
+function computeTypesFingerprint(): string {
+	const hash = createHash("sha256").update(TWOSLASH_CACHE_VERSION);
+	const probes = [
+		join(SNIPPETS_DIR, "billing.ts"),
+		join(SNIPPETS_DIR, "db.ts"),
+		join(SNIPPETS_DIR, "auth.ts"),
+		join(PACKAGES_DIR, "senly/dist/index.d.ts"),
+		join(PACKAGES_DIR, "schema/dist/index.d.ts"),
+		join(PACKAGES_DIR, "react/dist/index.d.ts"),
+		join(PACKAGES_DIR, "vue/dist/index.d.ts"),
+		join(PACKAGES_DIR, "svelte/dist/index.d.ts"),
+		join(PACKAGES_DIR, "ui/dist/index.d.ts"),
+	];
+	for (const file of probes) {
+		try {
+			const st = statSync(file);
+			hash.update(`${file}:${st.size}:${Math.trunc(st.mtimeMs)}\n`);
+		} catch {
+			hash.update(`${file}:missing\n`);
+		}
+	}
+	return hash.digest("hex").slice(0, 16);
+}
+
+function createDiskTypesCache(): TypesCache {
+	const fingerprint = computeTypesFingerprint();
+	const keyOf = (code: string, lang: string) =>
+		createHash("sha256")
+			.update(fingerprint)
+			.update("\0")
+			.update(lang)
+			.update("\0")
+			.update(code)
+			.digest("hex")
+			.slice(0, 20);
+
+	return {
+		init() {
+			try {
+				mkdirSync(TWOSLASH_CACHE_DIR, { recursive: true });
+			} catch {}
+		},
+		read(code, lang) {
+			const filePath = join(
+				TWOSLASH_CACHE_DIR,
+				`${keyOf(code, lang ?? "ts")}.json`,
+			);
+			if (!existsSync(filePath)) return null;
+			try {
+				// SAFETY: Cache files are written exclusively by this cache's write() from fumadocs-twoslash results.
+				return JSON.parse(
+					readFileSync(filePath, "utf8"),
+				) as CachedTwoslashResult;
+			} catch {
+				return null;
+			}
+		},
+		write(code, data, lang) {
+			try {
+				mkdirSync(TWOSLASH_CACHE_DIR, { recursive: true });
+				const filePath = join(
+					TWOSLASH_CACHE_DIR,
+					`${keyOf(code, lang ?? "ts")}.json`,
+				);
+				writeFileSync(filePath, JSON.stringify(data), "utf8");
+			} catch {}
+		},
+	};
+}
+
 export const twoslashOptions: TransformerTwoslashOptions = {
 	explicitTrigger: false,
 	langs: ["ts", "tsx"],
 	throws: false,
+	typesCache: createDiskTypesCache(),
 	twoslashOptions: {
 		handbookOptions: { noErrors: true },
 		compilerOptions: {

@@ -1402,11 +1402,189 @@ interface WebhookEntry {
 	dataSchema: OpenApiSchema | null;
 }
 
-const renderWebhooksCatalogPage = (
-	doc: OpenApiDocument,
+const WEBHOOK_EVENT_DOMAINS = [
+	{
+		slug: "customers-and-access",
+		title: "Customers & Access Events",
+		description:
+			"Webhook event payloads for customers, customer balance transactions, benefits, benefit grants, fulfillments, entitlement overrides, and license keys.",
+		prefixes: [
+			"customer",
+			"customer_balance_transaction",
+			"benefit",
+			"benefit_grant",
+			"benefit_fulfillment",
+			"entitlement_override",
+			"license_key",
+		],
+	},
+	{
+		slug: "catalog-and-subscriptions",
+		title: "Catalog & Subscription Events",
+		description:
+			"Webhook event payloads for products, prices, discounts, usage meters, usage records, subscriptions, items, schedules, and seats.",
+		prefixes: [
+			"product",
+			"price",
+			"discount",
+			"meter",
+			"usage_record",
+			"subscription",
+			"subscription_item",
+			"subscription_schedule",
+			"subscription_seat",
+		],
+	},
+	{
+		slug: "invoices-and-ledger",
+		title: "Invoices & Ledger Events",
+		description:
+			"Webhook event payloads for invoices, invoice items, credit notes, account balances, and ledger entries.",
+		prefixes: [
+			"invoice",
+			"invoice_item",
+			"credit_note",
+			"account_balance",
+			"ledger",
+		],
+	},
+	{
+		slug: "payments-and-checkout",
+		title: "Payments & Checkout Events",
+		description:
+			"Webhook event payloads for checkout sessions, payment links, payment intents, attempts, methods, receipts, and x402 payments.",
+		prefixes: [
+			"checkout_session",
+			"payment_link",
+			"payment_intent",
+			"payment_attempt",
+			"payment_method",
+			"payment_receipt",
+			"x402_payment",
+		],
+	},
+	{
+		slug: "refunds-and-payouts",
+		title: "Refunds & Payout Events",
+		description:
+			"Webhook event payloads for refunds, payouts, transactions, and payment provider status updates.",
+		prefixes: ["refund", "payout", "transaction", "provider"],
+	},
+	{
+		slug: "agents-and-operations",
+		title: "Agents & Operations Events",
+		description:
+			"Webhook event payloads for autonomous agents, policies, quotes, orders, operator approvals, webhook endpoints, deliveries, events, audit logs, and test clocks.",
+		prefixes: [
+			"agent_identity",
+			"agent_authorization_policy",
+			"agent_quote",
+			"agent_order",
+			"operator_approval",
+			"webhook_endpoint",
+			"webhook_delivery",
+			"event",
+			"audit_log",
+			"test_clock",
+		],
+	},
+] as const;
+
+const renderWebhookDomainPage = (
+	domain: (typeof WEBHOOK_EVENT_DOMAINS)[number],
+	domainGroups: Array<[string, WebhookEntry[]]>,
 	components: OpenApiComponentSchemas,
 	linkedSchemas: Map<string, ResourceObjectLink>,
 ): string => {
+	const eventCount = domainGroups.reduce(
+		(sum, [, list]) => sum + list.length,
+		0,
+	);
+	const sections: string[] = [];
+	for (const [prefix, groupEntries] of domainGroups) {
+		sections.push(`## \`${prefix}.*\``, "");
+
+		sections.push(
+			"| Event | `data` keys | Description |",
+			"| --- | --- | --- |",
+		);
+		for (const entry of groupEntries) {
+			const resolvedData = resolveSchema(entry.dataSchema, components);
+			const dataKeys = resolvedData?.properties
+				? Object.keys(resolvedData.properties)
+						.map((k) => `\`${k}\``)
+						.join(", ")
+				: "—";
+			const desc = escapeMdxText(
+				humanizeEventDescription(entry.event, entry.summary),
+			);
+			sections.push(
+				`| [\`${entry.event}\`](#${headingAnchor(entry.event)}) | ${dataKeys} | ${desc} |`,
+			);
+		}
+		sections.push("");
+
+		const sampleEvent = groupEntries[0];
+		if (sampleEvent?.envelopeSchema) {
+			const sampleJson = synthesizeExample(
+				sampleEvent.envelopeSchema,
+				components,
+				"",
+				0,
+				false,
+				18,
+				prefix,
+			);
+			if (sampleJson !== undefined) {
+				sections.push(
+					`<details>`,
+					`<summary>Example snapshot payload (\`${sampleEvent.event}\`)</summary>`,
+					"",
+					"```json",
+					JSON.stringify(sampleJson, null, 2),
+					"```",
+					"",
+					`</details>`,
+					"",
+				);
+			}
+		}
+
+		for (const entry of groupEntries) {
+			sections.push(`### \`${entry.event}\``, "");
+			sections.push(
+				escapeMdxText(humanizeEventDescription(entry.event, entry.summary)),
+				"",
+			);
+
+			const dataRows = extractSchemaProperties(entry.dataSchema, components, {
+				prefix: "data",
+				maxDepth: 2,
+				stopAtLinkedSchemas: linkedSchemas,
+			});
+			if (dataRows.length > 0) {
+				sections.push(...renderWebhookDataTable(dataRows), "");
+			}
+		}
+	}
+
+	return [
+		"---",
+		`title: ${JSON.stringify(domain.title)}`,
+		`description: ${JSON.stringify(domain.description)}`,
+		"---",
+		"",
+		`Payload schemas for **${eventCount} webhook events** across **${domainGroups.length} resource groups**. See [Webhook Events](${REFERENCE_URL}/webhook-events) for delivery headers, the 11-field envelope (\`snapshot\` vs \`thin\`), and the full event index.`,
+		"",
+		...sections,
+	].join("\n");
+};
+
+const renderWebhookEventFiles = (
+	doc: OpenApiDocument,
+	components: OpenApiComponentSchemas,
+	linkedSchemas: Map<string, ResourceObjectLink>,
+): ApiReferenceFile[] => {
 	// SAFETY: OpenAPI 3.1 webhooks map event names to PathItem-like objects with a post operation.
 	const rawWebhooks = doc.webhooks as Record<
 		string,
@@ -1504,72 +1682,54 @@ const renderWebhooksCatalogPage = (
 		groups.set(prefix, list);
 	}
 
-	const sections: string[] = [];
-	for (const [prefix, groupEntries] of groups) {
-		sections.push(`## \`${prefix}.*\``, "");
+	const prefixToDomainSlug = new Map<string, string>();
+	for (const domain of WEBHOOK_EVENT_DOMAINS) {
+		for (const p of domain.prefixes) prefixToDomainSlug.set(p, domain.slug);
+	}
 
-		sections.push(
-			"| Event | `data` keys | Description |",
-			"| --- | --- | --- |",
+	const groupsByDomain = new Map<string, Array<[string, WebhookEntry[]]>>();
+	for (const domain of WEBHOOK_EVENT_DOMAINS) {
+		groupsByDomain.set(domain.slug, []);
+	}
+	for (const [prefix, list] of groups) {
+		const targetSlug =
+			prefixToDomainSlug.get(prefix) ?? "agents-and-operations";
+		groupsByDomain.get(targetSlug)?.push([prefix, list]);
+	}
+
+	const domainRows: string[] = [];
+	const allEventRows: string[] = [];
+	const subpageFiles: ApiReferenceFile[] = [];
+	const subpageSlugs: string[] = ["index"];
+
+	for (const domain of WEBHOOK_EVENT_DOMAINS) {
+		const domainGroups = groupsByDomain.get(domain.slug) ?? [];
+		if (domainGroups.length === 0) continue;
+		subpageSlugs.push(domain.slug);
+		const count = domainGroups.reduce((sum, [, list]) => sum + list.length, 0);
+		const prefixesList = domainGroups.map(([p]) => `\`${p}.*\``).join(", ");
+		domainRows.push(
+			`| [${domain.title}](${REFERENCE_URL}/webhook-events/${domain.slug}) | ${count} | ${prefixesList} |`,
 		);
-		for (const entry of groupEntries) {
-			const resolvedData = resolveSchema(entry.dataSchema, components);
-			const dataKeys = resolvedData?.properties
-				? Object.keys(resolvedData.properties)
-						.map((k) => `\`${k}\``)
-						.join(", ")
-				: "—";
-			const desc = escapeMdxText(
-				humanizeEventDescription(entry.event, entry.summary),
-			);
-			sections.push(
-				`| [\`${entry.event}\`](#${headingAnchor(entry.event)}) | ${dataKeys} | ${desc} |`,
-			);
-		}
-		sections.push("");
-
-		const sampleEvent = groupEntries[0];
-		if (sampleEvent?.envelopeSchema) {
-			const sampleJson = synthesizeExample(
-				sampleEvent.envelopeSchema,
-				components,
-				"",
-				0,
-				false,
-				18,
-				prefix,
-			);
-			if (sampleJson !== undefined) {
-				sections.push(
-					`<details>`,
-					`<summary>Example snapshot payload (\`${sampleEvent.event}\`)</summary>`,
-					"",
-					"```json",
-					JSON.stringify(sampleJson, null, 2),
-					"```",
-					"",
-					`</details>`,
-					"",
+		for (const [, list] of domainGroups) {
+			for (const entry of list) {
+				const desc = escapeMdxText(
+					humanizeEventDescription(entry.event, entry.summary),
+				);
+				allEventRows.push(
+					`| [\`${entry.event}\`](${REFERENCE_URL}/webhook-events/${domain.slug}#${headingAnchor(entry.event)}) | [${domain.title}](${REFERENCE_URL}/webhook-events/${domain.slug}) | ${desc} |`,
 				);
 			}
 		}
-
-		for (const entry of groupEntries) {
-			sections.push(`### \`${entry.event}\``, "");
-			sections.push(
-				escapeMdxText(humanizeEventDescription(entry.event, entry.summary)),
-				"",
-			);
-
-			const dataRows = extractSchemaProperties(entry.dataSchema, components, {
-				prefix: "data",
-				maxDepth: 2,
-				stopAtLinkedSchemas: linkedSchemas,
-			});
-			if (dataRows.length > 0) {
-				sections.push(...renderWebhookDataTable(dataRows), "");
-			}
-		}
+		subpageFiles.push({
+			path: `${REFERENCE_DIR}/webhook-events/${domain.slug}.mdx`,
+			content: renderWebhookDomainPage(
+				domain,
+				domainGroups,
+				components,
+				linkedSchemas,
+			),
+		});
 	}
 
 	const payloadTabs =
@@ -1598,7 +1758,7 @@ const renderWebhooksCatalogPage = (
 				]
 			: [];
 
-	return [
+	const indexContent = [
 		"---",
 		`title: "Webhook Events"`,
 		`description: ${JSON.stringify(`Catalog of all ${entries.length} webhook events, delivery headers, snapshot vs thin envelopes, and payload schemas emitted by Senly.`)}`,
@@ -1626,8 +1786,38 @@ const renderWebhooksCatalogPage = (
 		"",
 		...payloadTabs,
 		"",
-		...sections,
+		"## Event categories",
+		"",
+		"| Category | Events | Resource groups |",
+		"| --- | --- | --- |",
+		...domainRows,
+		"",
+		"## All webhook events",
+		"",
+		"| Event | Category | Description |",
+		"| --- | --- | --- |",
+		...allEventRows,
+		"",
 	].join("\n");
+
+	return [
+		{
+			path: `${REFERENCE_DIR}/webhook-events/meta.json`,
+			content: `${JSON.stringify(
+				{
+					title: "Webhook Events",
+					pages: subpageSlugs,
+				},
+				null,
+				2,
+			)}\n`,
+		},
+		{
+			path: `${REFERENCE_DIR}/webhook-events/index.mdx`,
+			content: indexContent,
+		},
+		...subpageFiles,
+	];
 };
 
 const renderIndexPage = (
@@ -1888,10 +2078,7 @@ export const buildApiReference = async (): Promise<ApiReferenceFile[]> => {
 				totalEndpoints,
 			),
 		},
-		{
-			path: `${REFERENCE_DIR}/webhook-events.mdx`,
-			content: renderWebhooksCatalogPage(doc, componentSchemas, linkedSchemas),
-		},
+		...renderWebhookEventFiles(doc, componentSchemas, linkedSchemas),
 	];
 
 	for (const group of sortedTags) {

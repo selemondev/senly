@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { EcosystemTileGrid } from "../landing/ecosystem-tile";
 import { cn } from "../landing/kit/cn";
@@ -8,6 +8,10 @@ import {
 	CodeWindowView,
 	type HighlightedFile,
 } from "../landing/kit/code-window-view";
+import {
+	loadFrameworkFiles,
+	prefetchFrameworkFiles,
+} from "../landing/kit/framework-snippet-loader";
 
 export interface FrameworkPickerItem {
 	id: string;
@@ -52,7 +56,27 @@ export function FrameworkPickerClient({
 	items: readonly FrameworkPickerItem[];
 }) {
 	const [selectedId, setSelectedId] = useState(items[0]?.id ?? "nextjs");
+	const [loadedFiles, setLoadedFiles] = useState<
+		Record<string, HighlightedFile[]>
+	>({});
 	const selected = items.find((item) => item.id === selectedId) ?? items[0]!;
+	const selectedFiles = selected.files.every((f) => f.node !== undefined)
+		? selected.files
+		: (loadedFiles[selected.id] ?? selected.files);
+
+	useEffect(() => {
+		if (selected.files.every((f) => f.node !== undefined)) return;
+		if (loadedFiles[selected.id]) return;
+		let cancelled = false;
+		void loadFrameworkFiles("light", selected.id).then((files) => {
+			if (!cancelled && files.length > 0) {
+				setLoadedFiles((prev) => ({ ...prev, [selected.id]: files }));
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [selected, loadedFiles]);
 
 	return (
 		<div className="not-prose my-6 space-y-3">
@@ -74,6 +98,10 @@ export function FrameworkPickerClient({
 										data-tile
 										data-palette={item.palette}
 										aria-pressed={active}
+										onPointerEnter={() =>
+											prefetchFrameworkFiles("light", item.id)
+										}
+										onFocus={() => prefetchFrameworkFiles("light", item.id)}
 										onClick={() => setSelectedId(item.id)}
 										className={cn(
 											"group relative flex h-24 w-full cursor-pointer flex-col items-center justify-center gap-2 px-2 text-center text-fd-foreground outline-none transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:h-28",
@@ -119,7 +147,7 @@ export function FrameworkPickerClient({
 					{selected.name} integration ({selected.category})
 				</p>
 				<CodeWindowView
-					files={selected.files}
+					files={selectedFiles}
 					contentKey={selected.id}
 					steady={false}
 					label={`${selected.name} integration`}

@@ -281,6 +281,45 @@ function prepareSearchMarkdown(source: string, url: string): string {
 	return cleaned;
 }
 
+interface StructuredContent {
+	heading: string | undefined;
+	content: string;
+}
+
+interface StructuredPageData {
+	headings: { id: string; content: string }[];
+	contents: StructuredContent[];
+}
+
+const MAX_SECTION_CHARS = 320;
+
+function compactStructuredData(data: StructuredPageData): StructuredPageData {
+	const grouped = new Map<string | undefined, string[]>();
+	const order: (string | undefined)[] = [];
+	for (const item of data.contents) {
+		const trimmed = item.content.replaceAll(/\s+/g, " ").trim();
+		if (!trimmed) continue;
+		let list = grouped.get(item.heading);
+		if (!list) {
+			list = [];
+			grouped.set(item.heading, list);
+			order.push(item.heading);
+		}
+		list.push(trimmed);
+	}
+	const contents: StructuredContent[] = [];
+	for (const heading of order) {
+		const joined = (grouped.get(heading) ?? []).join(" ");
+		if (!joined) continue;
+		const content =
+			joined.length <= MAX_SECTION_CHARS
+				? joined
+				: joined.slice(0, MAX_SECTION_CHARS).replace(/\s+\S*$/, "");
+		if (content) contents.push({ heading, content });
+	}
+	return { headings: data.headings, contents };
+}
+
 const docs = defineDocs({
 	dir: "content",
 	docs: {
@@ -507,9 +546,10 @@ export default defineConfig({
 							const source = await readFile(page.absolutePath, "utf8");
 							return {
 								...entry,
-								structuredData: structure(
-									prepareSearchMarkdown(source, page.url),
-									[remarkMdx],
+								structuredData: compactStructuredData(
+									structure(prepareSearchMarkdown(source, page.url), [
+										remarkMdx,
+									]),
 								),
 							};
 						}

@@ -3,6 +3,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { CodeWindowView, type HighlightedFile } from "./kit/code-window-view";
+import {
+	loadFrameworkFiles,
+	prefetchFrameworkFiles,
+} from "./kit/framework-snippet-loader";
 import { usePlayback } from "./kit/use-playback";
 
 import "./frameworks.css";
@@ -37,16 +41,38 @@ export function FrameworksStage({
 	const [hovered, setHovered] = useState(false);
 	const { active, reduced } = usePlayback(rootRef);
 	const playing = !stopped && !reduced && active && !hovered;
+	const [loadedFiles, setLoadedFiles] = useState<
+		Record<string, HighlightedFile[]>
+	>({});
 	const current = frameworks[index] ?? frameworks[0]!;
+	const currentFiles = current.files.every((f) => f.node !== undefined)
+		? current.files
+		: (loadedFiles[current.id] ?? current.files);
+
+	useEffect(() => {
+		if (current.files.every((f) => f.node !== undefined)) return;
+		if (loadedFiles[current.id]) return;
+		let cancelled = false;
+		void loadFrameworkFiles("dark", current.id).then((files) => {
+			if (!cancelled && files.length > 0) {
+				setLoadedFiles((prev) => ({ ...prev, [current.id]: files }));
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [current, loadedFiles]);
 
 	useEffect(() => {
 		if (!playing) return;
+		const nextFramework = frameworks[(index + 1) % frameworks.length];
+		if (nextFramework) prefetchFrameworkFiles("dark", nextFramework.id);
 		const timer = setTimeout(
 			() => setIndex((value) => (value + 1) % frameworks.length),
 			ADVANCE_MS,
 		);
 		return () => clearTimeout(timer);
-	}, [playing, index, frameworks.length]);
+	}, [playing, index, frameworks]);
 
 	function select(next: number) {
 		setStopped(true);
@@ -130,6 +156,12 @@ export function FrameworksStage({
 											aria-checked={checked}
 											aria-controls={cardId}
 											tabIndex={checked ? 0 : -1}
+											onPointerEnter={() =>
+												prefetchFrameworkFiles("dark", framework.id)
+											}
+											onFocus={() =>
+												prefetchFrameworkFiles("dark", framework.id)
+											}
 											onClick={() => onTileClick(at)}
 											className="frameworks-tile"
 										>
@@ -165,7 +197,7 @@ export function FrameworksStage({
 				<CodeWindowView
 					id={cardId}
 					label={`Senly with ${current.name}`}
-					files={current.files}
+					files={currentFiles}
 					contentKey={current.id}
 					steady={false}
 					className="frameworks-card"

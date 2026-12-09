@@ -126,12 +126,15 @@ export async function Frameworks() {
 			frameworks: await Promise.all(
 				frameworks.map(async (framework) => ({
 					...framework,
-					files: await Promise.all(
-						FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
-							name,
-							node: await highlightCodeNode(code, "ts"),
-						})),
-					),
+					files:
+						framework.id === "nextjs"
+							? await Promise.all(
+									FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
+										name,
+										node: await highlightCodeNode(code, "ts"),
+									})),
+								)
+							: FRAMEWORK_FILES[framework.id].map(({ name }) => ({ name })),
 				})),
 			),
 		})),
