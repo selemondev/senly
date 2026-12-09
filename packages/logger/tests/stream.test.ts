@@ -97,7 +97,14 @@ describe("default log stream", () => {
 });
 
 describe("normalizeLogRecord", () => {
-	const runtimeEvent = (overrides: Record<string, unknown> = {}) => ({
+	interface RuntimeEventOverrides {
+		domain?: string;
+		outcome?: string;
+		message?: string;
+		requestLogs?: Array<{ level?: string; message?: string }> | undefined;
+	}
+
+	const runtimeEvent = (overrides: RuntimeEventOverrides = {}) => ({
 		id: "log-1",
 		level: "info",
 		event: {

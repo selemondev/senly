@@ -1,6 +1,7 @@
 import type { WideEvent } from "evlog";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { LogFieldInput } from "../src/fields.js";
 import {
 	createAppLogger,
 	flushRuntimeLogs,
@@ -9,7 +10,7 @@ import {
 
 const logged = async (
 	message: string,
-	fields: Record<string, unknown> = {},
+	fields: LogFieldInput = {},
 ): Promise<string> => {
 	const events: WideEvent[] = [];
 	await initRuntimeLogger("daraja-redaction", {

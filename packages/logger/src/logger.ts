@@ -1,5 +1,10 @@
 import { logger as ttyLogger } from "@senly/std-env";
-import type { DrainContext, RequestLogger, WideEvent } from "evlog";
+import type {
+	DrainContext,
+	FieldContext,
+	RequestLogger,
+	WideEvent,
+} from "evlog";
 import { createLogger, createRequestLogger, initLogger } from "evlog";
 import { createDrainPipeline } from "evlog/pipeline";
 
@@ -135,9 +140,13 @@ const reportDrainFailure = (droppedCount: number, error?: Error): void => {
 	}
 };
 
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" &&
+	Object(value) !== value;
+
 const drainFlushOf = (drain: LogDrain): (() => Promise<void>) | undefined => {
 	const flush = drain.flush;
-	if (typeof flush !== "function") return undefined;
+	if (!(flush instanceof Function)) return undefined;
 	return async () => {
 		try {
 			await flush.call(drain);
@@ -276,20 +285,19 @@ const trackEmit = <T>(promise: Promise<T>): Promise<T> => {
 };
 
 const isWideEvent = (value: unknown): value is WideEvent =>
-	value !== null &&
-	typeof value === "object" &&
+	isRecordLike(value) &&
 	!Array.isArray(value) &&
 	"timestamp" in value &&
-	typeof value.timestamp === "string" &&
+	isStringValue(value.timestamp) &&
 	"level" in value &&
 	(value.level === "debug" ||
 		value.level === "info" ||
 		value.level === "warn" ||
 		value.level === "error") &&
 	"service" in value &&
-	typeof value.service === "string" &&
+	isStringValue(value.service) &&
 	"environment" in value &&
-	typeof value.environment === "string";
+	isStringValue(value.environment);
 
 const cloneForStream = (event: WideEvent): WideEvent | null => {
 	try {
@@ -305,10 +313,9 @@ const processEvent = async (
 ): Promise<WideEvent | null> => {
 	if (!event) return null;
 
-	let normalized =
-		typeof event.id === "string"
-			? event
-			: { ...event, id: crypto.randomUUID() };
+	let normalized = isStringValue(event.id)
+		? event
+		: { ...event, id: crypto.randomUUID() };
 
 	for (const enricher of config.enrichers) {
 		try {
@@ -317,7 +324,7 @@ const processEvent = async (
 		} catch {}
 	}
 
-	if (typeof normalized.id !== "string") {
+	if (!isStringValue(normalized.id)) {
 		normalized = { ...normalized, id: crypto.randomUUID() };
 	}
 	const redacted = redactLogValue(normalized, config.redact);
@@ -354,7 +361,7 @@ const SIGNAL_FLUSH_TIMEOUT_MS = 2000;
 
 // One set of exit handlers per process: `bun --hot` re-evaluates this module, and each copy must not add its own.
 const registerExitFlush = () => {
-	if (typeof process === "undefined" || typeof process.once !== "function") {
+	if (typeof process === "undefined" || !(process.once instanceof Function)) {
 		return;
 	}
 	// SAFETY: only this module writes the symbol key, always with a flush holder.
@@ -390,45 +397,39 @@ const registerExitFlush = () => {
 
 const redactFields = (fields: LogFieldInput): LogFieldInput => {
 	const redacted = redactLogValue(fields, config.redact);
-	if (
-		redacted === null ||
-		typeof redacted !== "object" ||
-		Array.isArray(redacted)
-	) {
+	if (!isRecordLike(redacted) || Array.isArray(redacted)) {
 		return {};
 	}
 	return Object.fromEntries(Object.entries(redacted));
 };
 
 const redactRuntimeError = (error: Error | string): Error | string => {
-	if (typeof error === "string") return redactStringValue(error, config.redact);
+	if (!(error instanceof Error)) return redactStringValue(error, config.redact);
 
 	const redacted = redactLogValue(error, config.redact);
 	if (!isRecordLike(redacted) || Array.isArray(redacted)) {
 		return redactStringValue(error.message, config.redact);
 	}
 	const message =
-		"message" in redacted && typeof redacted.message === "string"
+		"message" in redacted && isStringValue(redacted.message)
 			? redacted.message
 			: redactStringValue(error.message, config.redact);
 	const safeError = new Error(message, {
 		cause: "cause" in redacted ? redacted.cause : undefined,
 	});
-	if ("name" in redacted && typeof redacted.name === "string") {
+	if ("name" in redacted && isStringValue(redacted.name)) {
 		safeError.name = redacted.name;
 	}
-	if ("stack" in redacted && typeof redacted.stack === "string") {
+	if ("stack" in redacted && isStringValue(redacted.stack)) {
 		safeError.stack = redacted.stack;
 	}
-	for (const key of [
-		"code",
-		"status",
-		"statusText",
-		"statusCode",
-		"data",
-	] as const) {
-		if (key in redacted) Reflect.set(safeError, key, redacted[key]);
-	}
+	if ("code" in redacted) Reflect.set(safeError, "code", redacted.code);
+	if ("status" in redacted) Reflect.set(safeError, "status", redacted.status);
+	if ("statusText" in redacted)
+		Reflect.set(safeError, "statusText", redacted.statusText);
+	if ("statusCode" in redacted)
+		Reflect.set(safeError, "statusCode", redacted.statusCode);
+	if ("data" in redacted) Reflect.set(safeError, "data", redacted.data);
 	return safeError;
 };
 
@@ -449,16 +450,21 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.timestamp = timestamp;
 	}
 
+	private redactContext(fields: LogFieldInput): FieldContext<T> {
+		// SAFETY: RuntimeLogger accepts LogFieldInput at its public API; evlog merges arbitrary redacted context fields at runtime regardless of T.
+		return redactFields(fields) as never;
+	}
+
 	set(fields: LogFieldInput) {
 		this.rolloverAfterEmit();
-		this.logger.set(redactFields(fields) as never);
+		this.logger.set(this.redactContext(fields));
 	}
 
 	info(message: string, fields?: LogFieldInput) {
 		this.rolloverAfterEmit();
 		this.logger.info(
 			redactStringValue(message, config.redact),
-			redactFields(fields ?? {}) as never,
+			this.redactContext(fields ?? {}),
 		);
 		void this.flush();
 	}
@@ -467,7 +473,7 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.rolloverAfterEmit();
 		this.logger.warn(
 			redactStringValue(message, config.redact),
-			redactFields(fields ?? {}) as never,
+			this.redactContext(fields ?? {}),
 		);
 		void this.flush();
 	}
@@ -476,7 +482,7 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.rolloverAfterEmit();
 		this.logger.error(
 			redactRuntimeError(error),
-			redactFields(fields ?? {}) as never,
+			this.redactContext(fields ?? {}),
 		);
 		void this.flush();
 	}
@@ -485,9 +491,9 @@ export class RuntimeLogger<T extends object = LogFields> {
 		if (!this.emitted) return;
 		const context = this.logger.getContext();
 		for (const key of TERMINAL_CONTEXT_FIELDS) delete context[key];
-		this.logger = createLogger(context, {
+		this.logger = createLogger<T>(context, {
 			_deferDrain: true,
-		}) as unknown as RequestLogger<T>;
+		});
 		this.emitted = false;
 	}
 
@@ -496,7 +502,7 @@ export class RuntimeLogger<T extends object = LogFields> {
 		this.emitted = true;
 		try {
 			const event = this.logger.emit(
-				fields ? (redactFields(fields) as never) : undefined,
+				fields ? this.redactContext(fields) : undefined,
 			);
 			if (event && this.timestamp) event.timestamp = this.timestamp;
 			this.timestamp = undefined;
@@ -520,11 +526,13 @@ export const initRuntimeLogger = async (
 	drainDropTotal = 0;
 	lastDrainDropReportAt = 0;
 
-	setDefaultLogStream(
-		createLogStream(
-			typeof options?.stream === "object" ? options.stream : undefined,
-		),
-	);
+	const streamOptions =
+		options?.stream !== undefined &&
+		options.stream !== true &&
+		options.stream !== false
+			? options.stream
+			: undefined;
+	setDefaultLogStream(createLogStream(streamOptions));
 
 	initLogger({
 		enabled: true,

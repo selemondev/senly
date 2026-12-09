@@ -12,6 +12,20 @@ export type LogOutcome =
 	| "started"
 	| "info";
 
+export type LogFieldValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| null
+	| undefined
+	| Date
+	| Error
+	| RegExp
+	| URL
+	| readonly LogFieldValue[]
+	| { readonly [key: string]: LogFieldValue };
+
 export interface LogFields {
 	request?: {
 		requestId?: string | null;
@@ -93,15 +107,15 @@ export interface LogFields {
 		id?: string | null;
 		type?: string | null;
 		timestamp?: number | null;
-		data?: unknown;
+		data?: LogFieldValue;
 	};
 	outcome?: LogOutcome;
 	domain?: string;
 	action?: string;
-	details?: unknown;
-	apiEvent?: unknown;
-	related?: unknown;
-	resource?: unknown;
+	details?: LogFieldValue;
+	apiEvent?: LogFieldValue;
+	related?: LogFieldValue;
+	resource?: LogFieldValue;
 }
 
-export type LogFieldInput = LogFields & Record<string, unknown>;
+export type LogFieldInput = LogFields & Record<string, LogFieldValue>;
