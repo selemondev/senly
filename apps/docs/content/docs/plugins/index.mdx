@@ -11,7 +11,7 @@ A **plugin** is a TypeScript module built with `defineSenlyPlugin()` and passed 
 - **Sync records to another system:** Push customers, subscriptions, paid invoices, and refunds to a CRM, ERP, or analytics pipeline using durable hooks and retried background jobs. See [Sync records to another system](/docs/plugins/guides/sync-records).
 - **Add API endpoints and events:** Mount server SDK methods, public HTTP routes, webhook receivers, or cross-plugin helpers with rate limits and typed errors, and emit custom webhook events. See [Add API endpoints](/docs/plugins/guides/api-endpoints).
 - **Store plugin data in tables:** Declare plugin-owned tables with Schema so migrations and queries execute against the same database as core billing records. See [Store plugin data in tables](/docs/plugins/guides/plugin-tables).
-- **Custom tax rules and filing receipts:** Replace built-in line-tax math with `calculateLineTax`, or submit finalized invoices to a tax authority and store receipts in `external_references`. See [Tax-authority receipts (eTIMS)](/docs/plugins/guides/tax-authority-receipts) and [Custom line tax](/docs/plugins/guides/custom-line-tax).
+- **Custom tax rules and invoice references:** Replace built-in line-tax math with `calculateLineTax`, or submit finalized invoices to an external system and store receipts in `external_references`. See [Build a plugin](/docs/plugins/build-a-plugin) and [Custom line tax](/docs/plugins/guides/custom-line-tax).
 
 ## Plugins and webhooks
 
@@ -78,9 +78,9 @@ Official plugins ship under **`@senly/core/plugins`**:
 | ---------------------- | ------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | `betterAuth({ auth })` | `better-auth` | Links Better Auth users to Senly customers and syncs verified email updates.              | [Better Auth](/docs/plugins/built-in/better-auth)             |
 | `cloudflare()`         | `tunnel`      | Exposes a local development server over HTTPS on Cloudflare for provider callbacks.       | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) |
-| `github(options)`      | `github`      | Connects customer GitHub accounts and invites or removes repository collaborators.        | [GitHub](/docs/plugins/built-in/github)                       |
-| `discord(options)`     | `discord`     | Connects customer Discord accounts and assigns or revokes server roles on benefit grants. | [Discord](/docs/plugins/built-in/discord)                     |
-| `slack(options)`       | `slack`       | Invites customers to Slack Connect channels when a benefit is granted.                    | [Slack](/docs/plugins/built-in/slack)                         |
+| `github(options)`      | `github`      | Connects customer GitHub accounts and invites or removes repository collaborators.        | [GitHub](/docs/benefit-types/github)                          |
+| `discord(options)`     | `discord`     | Connects customer Discord accounts and assigns or revokes server roles on benefit grants. | [Discord](/docs/benefit-types/discord)                        |
+| `slack(options)`       | `slack`       | Invites customers to Slack Connect channels when a benefit is granted.                    | [Slack](/docs/benefit-types/slack)                            |
 
 ## Next steps
 

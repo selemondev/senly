@@ -10,8 +10,8 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 	eyebrow="Testing"
 	headline="Test local payments without tunnels or flaky provider sandboxes"
 	summary="`@senly/sandbox` is a local, stateful payment sandbox that emulates provider APIs in memory, settles prompts on demand, and delivers real callbacks straight to your app."
-	ctaHref="/docs/sandbox-guide"
-	ctaLabel="Read the walkthrough guide"
+	ctaHref="#quick-start"
+	ctaLabel="Quick start"
 	secondaryHref="#test-phone-numbers"
 	secondaryLabel="Test phone numbers"
 />
@@ -145,16 +145,47 @@ Control interactive prompts, inspect callbacks, and reset state between tests:
 
 ## Programmatic usage in tests
 
-Embed **`@senly/sandbox`** directly inside integration tests with `createSandbox` or `serve` from **`@senly/sandbox/server`**:
+Embed **`@senly/sandbox`** inside automated integration tests on port `0` so every test finishes locally with zero external network calls:
 
-```ts
+```ts title="tests/checkout.integration.test.ts"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { SANDBOX_PASSKEY } from "@senly/sandbox";
-import { serve } from "@senly/sandbox/server";
+import { type SandboxServer, serve } from "@senly/sandbox/server";
 
-const sandbox = await serve({ port: 0, callbackDelayMs: 0 });
-// Point DARAJA_API_URL at sandbox.url, exercise your checkout flow, then:
-await sandbox.close();
+let sandbox: SandboxServer;
+
+beforeAll(async () => {
+	sandbox = await serve({ port: 0, callbackDelayMs: 0 });
+	process.env.DARAJA_API_URL = sandbox.url;
+	process.env.DARAJA_PASS_KEY = SANDBOX_PASSKEY;
+});
+
+beforeEach(() => {
+	sandbox.sandbox.reset();
+});
+
+afterAll(async () => {
+	await sandbox.close();
+});
+
+describe("checkout settlement", () => {
+	it("records an EVM USDC transfer in memory", async () => {
+		const transfer = sandbox.sandbox.evm.recordTransfer({
+			to: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+			amountBaseUnits: "25000000",
+		});
+		expect(transfer.blockNumber).toBe(1);
+	});
+});
 ```
+
+<Callout type="info" title="Combining with Test Clocks and @senly/mcp">
+	Pair **`@senly/sandbox`** with [Test Clocks](/docs/test-clocks) to simulate
+	full renewal and dunning cycles locally: advance the clock to the billing
+	date, fail the first charge with `254708000002` (`insufficient_funds`), settle
+	the retry with `254708000001`, and verify double-entry ledger balance per
+	currency using `senly_ledger_audit` in [**`@senly/mcp`**](/docs/mcp).
+</Callout>
 
 ## Stablecoin rails (EVM, Solana, and TRON without external nodes)
 
@@ -172,12 +203,27 @@ SENLY_TRON_NILE_API_URL=http://127.0.0.1:8989/tron
 | **Solana**              | `POST /solana` (`getSlot`, `getSignaturesForAddress`, `getTransaction`, `getSignatureStatuses`, `getAccountInfo`)                             | `POST /sandbox/solana/transfer`, `POST /sandbox/solana/advance-slots`, `GET /sandbox/solana/transfers` |
 | **TRON**                | `GET /tron/v1/accounts/:address/transactions/trc20`, `POST /tron/walletsolidity/getblock`, `POST /tron/walletsolidity/gettransactioninfobyid` | `POST /sandbox/tron/transfer`, `POST /sandbox/tron/advance-blocks`, `GET /sandbox/tron/transfers`      |
 
-Simulate an incoming transfer (or underpayment/overpayment) with one `curl` call:
+Simulate incoming EVM, Solana, or TRON transfers (including unfinalized or partial payments) with `curl`:
 
 ```bash
+# EVM: submit an unfinalized 25.00 USDC transfer, then advance 2 blocks and finalize
 curl -X POST http://127.0.0.1:8989/sandbox/evm/transfer \
   -H 'content-type: application/json' \
-  -d '{"to":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amountBaseUnits":"25000000"}'
+  -d '{"to":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","amountBaseUnits":"25000000","finalized":false}'
+
+curl -X POST http://127.0.0.1:8989/sandbox/evm/advance-blocks \
+  -H 'content-type: application/json' \
+  -d '{"count":2,"finalize":true}'
+
+# Solana: SPL USDC transfer with checkout attempt reference
+curl -X POST http://127.0.0.1:8989/sandbox/solana/transfer \
+  -H 'content-type: application/json' \
+  -d '{"to":"7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU","reference":"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU","amountBaseUnits":"15000000"}'
+
+# TRON: TRC-20 USDT transfer
+curl -X POST http://127.0.0.1:8989/sandbox/tron/transfer \
+  -H 'content-type: application/json' \
+  -d '{"to":"TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE","amountBaseUnits":"49000000"}'
 ```
 
 `POST /sandbox/reset` clears Daraja, EVM, Solana, and TRON state together in one call.
