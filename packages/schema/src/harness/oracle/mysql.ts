@@ -6,7 +6,7 @@ import { createConnection } from "mysql2/promise";
 import { mysqlForeignKeyTriggerName } from "@/engine/validators/derived-names";
 import type { Container } from "@/harness/oracle/docker";
 import { MYSQL_IMAGE, startContainer } from "@/harness/oracle/docker";
-import type { Observed, ObservedTable } from "@/harness/oracle/observed";
+import type { Observed } from "@/harness/oracle/observed";
 import { canonicalType, sortKeyLists } from "@/harness/oracle/observed";
 import type { StatementResult } from "@/harness/oracle/postgres";
 
@@ -75,7 +75,7 @@ export const startMysql = async (): Promise<MysqlOracle> => {
 			await connection.end().catch(() => {});
 			container.stop();
 		},
-	} as MysqlOracle & { connection: Connection };
+	};
 };
 
 /** Expands `delimiter $$` regions like the `mysql` client: each trigger body is sent alone, `$$` stripped. */
@@ -107,11 +107,12 @@ export const applyMysql = async (
 			await oracle.connection.query(statement);
 			applied += 1;
 		} catch (error) {
+			const rawMessage = error instanceof Error ? error.message : String(error);
 			return {
 				applied,
 				error: {
 					statement,
-					message: String((error as Error).message).split("\n")[0] ?? "",
+					message: rawMessage.split("\n")[0] ?? "",
 				},
 			};
 		}
@@ -122,12 +123,15 @@ export const applyMysql = async (
 export const introspectMysql = async (
 	oracle: MysqlOracle,
 ): Promise<Observed> => {
-	const query = async <T>(
+	const query = async <T extends object>(
 		sql: string,
-		params: unknown[] = [],
+		params: string[] = [],
 	): Promise<T[]> => {
-		const [rows] = await oracle.connection.query<RowDataPacket[]>(sql, params);
-		return rows as unknown as T[];
+		const [rows] = await oracle.connection.query<(RowDataPacket & T)[]>(
+			sql,
+			params,
+		);
+		return rows;
 	};
 
 	const tables = await query<{ TABLE_NAME: string }>(
@@ -338,7 +342,7 @@ export const introspectMysql = async (
 		table.checks.push(row.CONSTRAINT_NAME);
 	}
 
-	for (const table of Object.values(observed) as ObservedTable[]) {
+	for (const table of Object.values(observed)) {
 		table.uniques = sortKeyLists(table.uniques);
 		table.checks.sort();
 	}
@@ -353,11 +357,24 @@ export const runMysql = async (
 		await oracle.connection.query(statement);
 		return { ok: true };
 	} catch (error) {
-		const mysqlError = error as { sqlState?: string; message?: string };
+		const sqlstate =
+			error instanceof Object &&
+			"sqlState" in error &&
+			error.sqlState !== undefined
+				? String(error.sqlState)
+				: "";
+		const rawMessage =
+			error instanceof Error
+				? error.message
+				: error instanceof Object &&
+					  "message" in error &&
+					  error.message !== undefined
+					? String(error.message)
+					: "";
 		return {
 			ok: false,
-			sqlstate: mysqlError.sqlState ?? "",
-			message: String(mysqlError.message ?? "").split("\n")[0] ?? "",
+			sqlstate,
+			message: rawMessage.split("\n")[0] ?? "",
 		};
 	}
 };

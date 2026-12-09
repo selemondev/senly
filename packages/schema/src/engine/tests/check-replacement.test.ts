@@ -162,7 +162,7 @@ describe("replacing changed check constraints on MySQL", () => {
 		owners: { quotes: "app" },
 	});
 
-	const mysqlPlan = (target: unknown, schema: LiveSchema) =>
+	const mysqlPlan = (target: SchemaInput, schema: LiveSchema) =>
 		diffSchema({ schema: target, live: schema, dialect: "mysql" })
 			.statements.map((entry) => entry.sql)
 			.filter((sql) => sql.includes("quotes_mode_check"));

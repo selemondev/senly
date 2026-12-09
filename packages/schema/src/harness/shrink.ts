@@ -133,8 +133,29 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 	perTable("drop guard", (table) => {
 		if (!table.guard) return undefined;
 		const { guard: _guard, ...rest } = table;
-		return rest as TableSpec;
+		return rest;
 	});
+
+	const dropFromCollection = (
+		table: TableSpec,
+		collection: "checks" | "indexes" | "uniques" | "foreignKeys",
+		position: number,
+	): void => {
+		switch (collection) {
+			case "checks":
+				table.checks.splice(position, 1);
+				return;
+			case "indexes":
+				table.indexes.splice(position, 1);
+				return;
+			case "uniques":
+				table.uniques.splice(position, 1);
+				return;
+			case "foreignKeys":
+				table.foreignKeys.splice(position, 1);
+				return;
+		}
+	};
 
 	for (const [collection, label] of [
 		["checks", "check"],
@@ -158,7 +179,7 @@ const reductionsFor = (spec: SchemaSpec): Reduction[] => {
 						const next = cloneSpec(candidate);
 						const replacement = next.tables[index];
 						if (!replacement) return undefined;
-						(replacement[collection] as unknown[]).splice(position, 1);
+						dropFromCollection(replacement, collection, position);
 						return next;
 					},
 				});

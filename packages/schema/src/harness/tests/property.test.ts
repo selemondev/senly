@@ -71,10 +71,11 @@ const search = (config: GenConfig, runs: number): RunSummary => {
 			summary.rejected += 1;
 			// Callers rely on every rejection arriving through `SchemaError`, so raw errors are recorded.
 			if (!(result.error instanceof SchemaError)) {
-				summary.rawThrows.push({
-					seed,
-					message: `${(result.error as Error)?.name}: ${String((result.error as Error)?.message).split("\n")[0]}`,
-				});
+				const message =
+					result.error instanceof Error
+						? `${result.error.name}: ${result.error.message.split("\n")[0]}`
+						: String(result.error);
+				summary.rawThrows.push({ seed, message });
 			}
 			continue;
 		}

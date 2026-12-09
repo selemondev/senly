@@ -33,7 +33,7 @@ export const parsePortableRegexPattern = (
 
 	let literal = "";
 	for (; index < pattern.length; index += 1) {
-		const character = pattern[index] as string;
+		const character = pattern.charAt(index);
 		if (character === "\\") {
 			const escaped = pattern[index + 1];
 			if (!escaped || !REGEX_META.includes(escaped)) return undefined;
@@ -70,13 +70,14 @@ export const parsePortableRegexClassPattern = (
 		const match = piece.exec(body);
 		if (!match) return undefined;
 		index = piece.lastIndex;
-		const members = match[1] as string;
+		const members = match[1];
+		if (members === undefined) return undefined;
 		const min = Number(match[2]);
 		const max = match[3] === undefined ? min : Number(match[3]);
 		if (min < 1 || max < min || max > MAX_CLASS_REPEAT) return undefined;
 		const ranges: [string, string][] = [];
 		for (let at = 0; at < members.length;) {
-			const from = members[at] as string;
+			const from = members.charAt(at);
 			if (!CLASS_CHARACTER.test(from)) return undefined;
 			if (members[at + 1] === "-") {
 				const to = members[at + 2];

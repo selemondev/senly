@@ -25,7 +25,11 @@ const describeFailures = (failures: readonly FaultOutcome[]): string =>
 
 describe("compilation faults", () => {
 	it("the injector fires exactly once in `once` mode and thereafter in `permanent` mode", () => {
-		const spec = generateSpec(seeds(1)[0] as number, ALL_HAZARDS_CONFIG);
+		const [seed] = seeds(1);
+		if (seed === undefined) {
+			throw new Error("expected a generated seed");
+		}
+		const spec = generateSpec(seed, ALL_HAZARDS_CONFIG);
 		let fired = 0;
 		try {
 			materialize(spec, (label) => {

@@ -14,20 +14,28 @@ export interface RelationFailure {
 
 export const DIALECTS: readonly Dialect[] = ["postgres", "mysql"];
 
+export type ArtifactKey = `sql:${Dialect}` | `triggers:${Dialect}`;
+export type SchemaArtifacts = Record<ArtifactKey, string[]>;
+
+const ARTIFACT_KEYS: readonly ArtifactKey[] = [
+	"sql:postgres",
+	"triggers:postgres",
+	"sql:mysql",
+	"triggers:mysql",
+];
+
 const emit = (spec: SchemaSpec, dialect: Dialect): PrintResult =>
 	generateSQL({ dialect, schema: materialize(spec) });
 
 const emitTriggers = (spec: SchemaSpec, dialect: Dialect): PrintResult =>
 	generateTriggers({ dialect, schema: materialize(spec) });
 
-export const artifacts = (spec: SchemaSpec): Record<string, string[]> => {
-	const out: Record<string, string[]> = {};
-	for (const dialect of DIALECTS) {
-		out[`sql:${dialect}`] = emit(spec, dialect).sql;
-		out[`triggers:${dialect}`] = emitTriggers(spec, dialect).sql;
-	}
-	return out;
-};
+export const artifacts = (spec: SchemaSpec): SchemaArtifacts => ({
+	"sql:postgres": emit(spec, "postgres").sql,
+	"triggers:postgres": emitTriggers(spec, "postgres").sql,
+	"sql:mysql": emit(spec, "mysql").sql,
+	"triggers:mysql": emitTriggers(spec, "mysql").sql,
+});
 
 export const checkDeterminism = (
 	spec: SchemaSpec,
@@ -37,9 +45,9 @@ export const checkDeterminism = (
 	const failures: RelationFailure[] = [];
 	for (let run = 1; run < runs; run += 1) {
 		const again = artifacts(cloneSpec(spec));
-		for (const key of Object.keys(first)) {
-			const a = (first[key] ?? []).join("\n");
-			const b = (again[key] ?? []).join("\n");
+		for (const key of ARTIFACT_KEYS) {
+			const a = first[key].join("\n");
+			const b = again[key].join("\n");
 			if (a !== b) {
 				failures.push({
 					relation: "MET-000",
@@ -68,7 +76,7 @@ export const checkTableReordering = (spec: SchemaSpec): RelationFailure[] => {
 	if (spec.tables.length < 2) return [];
 	const reversed: SchemaSpec = { tables: [...spec.tables].reverse() };
 	const before = artifacts(spec);
-	let after: Record<string, string[]>;
+	let after: SchemaArtifacts;
 	try {
 		after = artifacts(reversed);
 	} catch (error) {
@@ -81,9 +89,9 @@ export const checkTableReordering = (spec: SchemaSpec): RelationFailure[] => {
 		];
 	}
 	const failures: RelationFailure[] = [];
-	for (const key of Object.keys(before)) {
-		const a = [...(before[key] ?? [])].sort();
-		const b = [...(after[key] ?? [])].sort();
+	for (const key of ARTIFACT_KEYS) {
+		const a = [...before[key]].sort();
+		const b = [...after[key]].sort();
 		if (a.join("\u0000") !== b.join("\u0000")) {
 			const onlyA = a.filter((statement) => !b.includes(statement));
 			const onlyB = b.filter((statement) => !a.includes(statement));
@@ -179,7 +187,7 @@ export const checkConsistentRename = (spec: SchemaSpec): RelationFailure[] => {
 	}
 
 	const before = artifacts(spec);
-	let after: Record<string, string[]>;
+	let after: SchemaArtifacts;
 	try {
 		after = artifacts(renameTable(spec, target.key, replacement));
 	} catch (error) {
@@ -195,9 +203,9 @@ export const checkConsistentRename = (spec: SchemaSpec): RelationFailure[] => {
 	const failures: RelationFailure[] = [];
 	const substitute = (text: string): string =>
 		text.split(target.name).join(replacement);
-	for (const key of Object.keys(before)) {
-		const expected = (before[key] ?? []).map(substitute).join("\n");
-		const actual = (after[key] ?? []).join("\n");
+	for (const key of ARTIFACT_KEYS) {
+		const expected = before[key].map(substitute).join("\n");
+		const actual = after[key].join("\n");
 		if (expected !== actual) {
 			failures.push({
 				relation: "MET-002",
@@ -230,7 +238,7 @@ export const checkUnrelatedAddition = (spec: SchemaSpec): RelationFailure[] => {
 		tables: [...spec.tables, unrelatedTable(key)],
 	};
 	const before = artifacts(spec);
-	let after: Record<string, string[]>;
+	let after: SchemaArtifacts;
 	try {
 		after = artifacts(extended);
 	} catch (error) {
@@ -243,9 +251,9 @@ export const checkUnrelatedAddition = (spec: SchemaSpec): RelationFailure[] => {
 		];
 	}
 	const failures: RelationFailure[] = [];
-	for (const key2 of Object.keys(before)) {
-		const original = before[key2] ?? [];
-		const extendedStatements = after[key2] ?? [];
+	for (const key2 of ARTIFACT_KEYS) {
+		const original = before[key2];
+		const extendedStatements = after[key2];
 		const missing = original.filter(
 			(statement) => !extendedStatements.includes(statement),
 		);

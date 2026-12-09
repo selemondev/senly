@@ -33,11 +33,16 @@ type OrderedColumn = ColumnIR & {
 		| "date";
 };
 
-export const col = (name: string, table?: string): ExpressionIR => ({
-	kind: "column",
-	name,
-	...(table === undefined ? {} : { table }),
-});
+export const col = (name: string, table?: string): ExpressionIR => {
+	const expression: Extract<ExpressionIR, { kind: "column" }> = {
+		kind: "column",
+		name,
+	};
+	if (table !== undefined) {
+		expression.table = table;
+	}
+	return expression;
+};
 export const val = (value: ExpressionValue): ExpressionIR => ({
 	kind: "value",
 	value,
@@ -46,7 +51,7 @@ export const val = (value: ExpressionValue): ExpressionIR => ({
 export const asExpression = (
 	value: ExpressionValue | ExpressionIR | AnyColumnRef,
 ): ExpressionIR => {
-	if (typeof value !== "object" || value === null) return val(value);
+	if (!(value instanceof Object)) return val(value);
 	return value.kind === "column_ref" ? col(value.name, value.table) : value;
 };
 

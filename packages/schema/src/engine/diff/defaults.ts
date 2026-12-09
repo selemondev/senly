@@ -1,4 +1,4 @@
-import type { ColumnIR, Dialect } from "../ir.js";
+import type { ColumnIR, Dialect, JsonValue } from "../ir.js";
 
 /**
  * A default reduced to one comparable spelling. `reliable` is false when the catalog text could not be
@@ -21,9 +21,14 @@ const canonicalNumber = (text: string): string | null => {
 	return digits === "0" ? "0" : `${sign}${digits}`;
 };
 
-const sortKeys = (value: unknown): unknown => {
+const isJsonObject = (
+	value: JsonValue,
+): value is { readonly [key: string]: JsonValue } =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
+const sortKeys = (value: JsonValue): JsonValue => {
 	if (Array.isArray(value)) return value.map(sortKeys);
-	if (value === null || typeof value !== "object") return value;
+	if (!isJsonObject(value)) return value;
 	return Object.fromEntries(
 		Object.entries(value)
 			.toSorted(([left], [right]) => (left < right ? -1 : 1))

@@ -47,10 +47,23 @@ const asApp = async (sql: string): Promise<{ ok: boolean; code: string }> => {
 		await appConnection.query(sql);
 		return { ok: true, code: "" };
 	} catch (error) {
-		const mysqlError = error as { code?: string; sqlState?: string };
+		const code =
+			error instanceof Object &&
+			"code" in error &&
+			error.code !== undefined &&
+			error.code !== null
+				? String(error.code)
+				: "";
+		const sqlState =
+			error instanceof Object &&
+			"sqlState" in error &&
+			error.sqlState !== undefined &&
+			error.sqlState !== null
+				? String(error.sqlState)
+				: "";
 		return {
 			ok: false,
-			code: `${mysqlError.code ?? ""}/${mysqlError.sqlState ?? ""}`,
+			code: `${code}/${sqlState}`,
 		};
 	}
 };
@@ -108,13 +121,13 @@ describe.skipIf(skip !== undefined)("MySQL TRUNCATE enforcement", () => {
 		expect(truncate.ok, "TRUNCATE must be refused even with DROP").toBe(false);
 		expect(truncate.code).toContain("ER_TRUNCATE_ILLEGAL_FK");
 
-		const [rows] = await mysql.connection.query<RowDataPacket[]>(
+		interface CountRow extends RowDataPacket {
+			n: number | string;
+		}
+		const [rows] = await mysql.connection.query<CountRow[]>(
 			"select count(*) as n from ledger_entries",
 		);
-		expect(
-			Number((rows[0] as { n: number } | undefined)?.n),
-			"the immutable row must survive",
-		).toBe(1);
+		expect(Number(rows[0]?.n), "the immutable row must survive").toBe(1);
 	}, 60_000);
 
 	it("the enforcement does not break legitimate use", async () => {

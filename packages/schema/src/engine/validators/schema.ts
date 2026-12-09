@@ -85,6 +85,42 @@ const fitsCharacterLimit = (value: string, limit: number): boolean => {
 
 type LiteralDomainContext = "default" | "expression" | "guard";
 
+const isStringValue = (value: ExpressionValue): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isBooleanValue = (value: ExpressionValue): value is boolean =>
+	value === true || value === false;
+
+const isNumberValue = (value: ExpressionValue): value is number =>
+	Number.isFinite(value) ||
+	Number.isNaN(value) ||
+	value === Infinity ||
+	value === -Infinity;
+
+const isNonFiniteNumber = (value: ExpressionValue): boolean =>
+	Number.isNaN(value) || value === Infinity || value === -Infinity;
+
+const isSafeIntegerValue = (value: ExpressionValue): value is number =>
+	Number.isSafeInteger(value);
+
+const isFiniteNumberValue = (value: ExpressionValue): value is number =>
+	Number.isFinite(value);
+
+const isBigIntValue = (value: ExpressionValue): value is bigint =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const isUnknownString = (value: unknown): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isUnknownObject = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
+
+const isStringPropertyKey = (key: PropertyKey): key is string =>
+	Object.prototype.toString.call(key) === "[object String]";
+
 const literalMatchesColumnDomain = (
 	column: ColumnIR,
 	value: ExpressionValue,
@@ -93,7 +129,7 @@ const literalMatchesColumnDomain = (
 	if (value === null) return context === "expression";
 	if (column.type === "string") {
 		return (
-			typeof value === "string" &&
+			isStringValue(value) &&
 			isPortableSqlText(value) &&
 			(context === "expression" ||
 				fitsCharacterLimit(value, column.length ?? 191))
@@ -101,58 +137,46 @@ const literalMatchesColumnDomain = (
 	}
 	if (column.type === "text") {
 		return (
-			context !== "default" &&
-			typeof value === "string" &&
-			isPortableSqlText(value)
+			context !== "default" && isStringValue(value) && isPortableSqlText(value)
 		);
 	}
 	if (column.type === "uuid") {
-		return typeof value === "string" && UUID_LITERAL.test(value);
+		return isStringValue(value) && UUID_LITERAL.test(value);
 	}
 	if (column.type === "integer") {
-		if (typeof value !== "number" || !Number.isSafeInteger(value)) return false;
+		if (!isSafeIntegerValue(value)) return false;
 		return (
 			context === "expression" || (value >= INTEGER_MIN && value <= INTEGER_MAX)
 		);
 	}
 	if (column.type === "bigint") {
-		if (typeof value === "bigint") {
+		if (isBigIntValue(value)) {
 			return (
 				context === "expression" || (value >= BIGINT_MIN && value <= BIGINT_MAX)
 			);
 		}
-		return (
-			context === "expression" &&
-			typeof value === "number" &&
-			Number.isSafeInteger(value)
-		);
+		return context === "expression" && isSafeIntegerValue(value);
 	}
 	if (column.type === "id") {
 		if (context === "default") return false;
-		if (typeof value === "bigint") {
+		if (isBigIntValue(value)) {
 			return (
 				context === "expression" || (value >= BIGINT_MIN && value <= BIGINT_MAX)
 			);
 		}
-		return (
-			context === "expression" &&
-			typeof value === "number" &&
-			Number.isSafeInteger(value)
-		);
+		return context === "expression" && isSafeIntegerValue(value);
 	}
 	if (column.type === "decimal") {
 		return (
-			(typeof value === "string" &&
+			(isStringValue(value) &&
 				decimalLiteralFits(value, column.precision, column.scale)) ||
-			(context === "expression" &&
-				typeof value === "number" &&
-				Number.isFinite(value))
+			(context === "expression" && isFiniteNumberValue(value))
 		);
 	}
-	if (column.type === "boolean") return typeof value === "boolean";
+	if (column.type === "boolean") return isBooleanValue(value);
 	if (column.type === "enum") {
 		return (
-			typeof value === "string" &&
+			isStringValue(value) &&
 			isPortableSqlText(value) &&
 			(column.enumValues ?? []).includes(value)
 		);
@@ -160,7 +184,7 @@ const literalMatchesColumnDomain = (
 	if (column.type === "date") {
 		return (
 			context !== "default" &&
-			typeof value === "string" &&
+			isStringValue(value) &&
 			isPortableDateLiteral(value)
 		);
 	}
@@ -189,13 +213,17 @@ const validateReservedPrefix = (
 	});
 };
 
-const isRawExpression = (
-	expression: unknown,
-): expression is { kind: "raw"; sql: unknown } =>
-	typeof expression === "object" &&
-	expression !== null &&
-	"kind" in expression &&
-	expression.kind === "raw";
+const isRawExpression = (expression: ExpressionIR): boolean => {
+	if (
+		Object(expression) !== expression ||
+		expression instanceof Function ||
+		!("kind" in expression)
+	) {
+		return false;
+	}
+	const kind: string = expression.kind;
+	return kind === "raw";
+};
 
 const isPortableJsonValue = (root: unknown): root is JsonValue => {
 	const stack: unknown[] = [root];
@@ -203,18 +231,17 @@ const isPortableJsonValue = (root: unknown): root is JsonValue => {
 
 	while (stack.length > 0) {
 		const value = stack.pop();
-		if (value === null || typeof value === "boolean") {
+		if (value === null || value === true || value === false) {
 			continue;
 		}
-		if (typeof value === "string") {
+		if (isUnknownString(value)) {
 			if (isPortableSqlText(value)) continue;
 			return false;
 		}
-		if (typeof value === "number") {
-			if (Number.isFinite(value)) continue;
-			return false;
+		if (Number.isFinite(value)) {
+			continue;
 		}
-		if (typeof value !== "object" || seen.has(value)) return false;
+		if (!isUnknownObject(value) || seen.has(value)) return false;
 		seen.add(value);
 
 		if (Array.isArray(value)) {
@@ -230,7 +257,7 @@ const isPortableJsonValue = (root: unknown): root is JsonValue => {
 		const descriptors = Object.getOwnPropertyDescriptors(value);
 		const keys = Reflect.ownKeys(descriptors);
 		if (
-			keys.some((key) => typeof key !== "string" || !isPortableSqlText(key))
+			keys.some((key) => !isStringPropertyKey(key) || !isPortableSqlText(key))
 		) {
 			return false;
 		}
@@ -362,7 +389,8 @@ const validateColumnDefinition = (
 			new Set(values).size !== values.length ||
 			values.some(
 				(value) =>
-					typeof value !== "string" ||
+					Object(value) === value ||
+					Object.prototype.toString.call(value) !== "[object String]" ||
 					value.length === 0 ||
 					value.trim() !== value ||
 					!isPortableSqlText(value),
@@ -539,9 +567,9 @@ const expressionFamilyForColumn = (column: ColumnIR): ExpressionFamily => {
 
 const expressionFamilyForValue = (value: ExpressionValue): ExpressionFamily => {
 	if (value === null) return "null";
-	if (typeof value === "number" || typeof value === "bigint") return "numeric";
-	if (typeof value === "boolean") return "boolean";
-	if (typeof value === "string") return "string_literal";
+	if (isNumberValue(value) || isBigIntValue(value)) return "numeric";
+	if (isBooleanValue(value)) return "boolean";
+	if (isStringValue(value)) return "string_literal";
 	return "invalid";
 };
 
@@ -649,10 +677,7 @@ const validateMutationGuards = (
 			}
 			for (const value of guard.predicate.values) {
 				const family = expressionFamilyForValue(value);
-				if (
-					family === "invalid" ||
-					(typeof value === "number" && !Number.isFinite(value))
-				) {
+				if (family === "invalid" || isNonFiniteNumber(value)) {
 					issues.push({
 						level: "error",
 						code: "invalid_expression_value",
@@ -843,9 +868,8 @@ const validateExpressionFamilies = (
 					const family = expressionFamilyForValue(expression.value);
 					if (
 						family === "invalid" ||
-						(typeof expression.value === "number" &&
-							!Number.isFinite(expression.value)) ||
-						(typeof expression.value === "string" &&
+						isNonFiniteNumber(expression.value) ||
+						(isStringValue(expression.value) &&
 							!isPortableSqlText(expression.value))
 					) {
 						report(
@@ -913,10 +937,7 @@ const validateExpressionFamilies = (
 					}
 					for (const value of expression.values) {
 						const valueFamily = expressionFamilyForValue(value);
-						if (
-							valueFamily === "invalid" ||
-							(typeof value === "number" && !Number.isFinite(value))
-						) {
+						if (valueFamily === "invalid" || isNonFiniteNumber(value)) {
 							report(
 								"invalid_expression_value",
 								"contains a membership value that cannot be rendered as a finite SQL scalar.",

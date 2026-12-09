@@ -188,12 +188,51 @@ const mysql = (...tables: LiveTable[]): LiveSchema => ({
 const ddl = (plan: MigrationPlan): PlannedStatement[] =>
 	plan.statements.filter((entry) => entry.kind !== "registry");
 
+type MysqlColumnRow = {
+	TABLE_NAME: string;
+	COLUMN_NAME: string;
+	COLUMN_TYPE: string;
+	IS_NULLABLE: "YES" | "NO";
+	COLUMN_DEFAULT: string | null;
+};
+
+type MysqlStatisticRow = {
+	table_name: string;
+	index_name: string;
+	non_unique: number | string;
+	column_name: string | null;
+	expression: string | null;
+};
+
+type MysqlConstraintRow = {
+	TABLE_NAME: string;
+	CONSTRAINT_NAME: string;
+	CONSTRAINT_TYPE: string;
+	CHECK_CLAUSE: string | null;
+};
+
+type MysqlForeignKeyRow = {
+	TABLE_NAME: string;
+	CONSTRAINT_NAME: string;
+	COLUMN_NAME: string;
+	REFERENCED_TABLE_NAME: string;
+	REFERENCED_COLUMN_NAME: string;
+	DELETE_RULE: string;
+	UPDATE_RULE: string;
+};
+
+type MysqlTriggerRow = {
+	TABLE_NAME: string;
+	TRIGGER_NAME: string;
+	ACTION_STATEMENT: string;
+};
+
 interface MysqlCatalogRows {
-	columns: Record<string, unknown>[];
-	statistics: Record<string, unknown>[];
-	constraints: Record<string, unknown>[];
-	foreignKeys: Record<string, unknown>[];
-	triggers: Record<string, unknown>[];
+	columns: MysqlColumnRow[];
+	statistics: MysqlStatisticRow[];
+	constraints: MysqlConstraintRow[];
+	foreignKeys: MysqlForeignKeyRow[];
+	triggers: MysqlTriggerRow[];
 }
 
 // Answers introspection's catalog queries from rows shaped like information_schema's.
@@ -265,13 +304,21 @@ describe("introspect (MySQL)", () => {
 			columnRow("orders", "id", "bigint", "NO", null),
 			columnRow("orders", "account_id", "bigint", "NO", null),
 		],
-		statistics: [
-			["accounts", "PRIMARY", 0, "id", null],
-			["accounts", "accounts_email_unique", "0", "Email", null],
-			["accounts", "accounts_login_idx", 1, "logins", null],
-			["accounts", "accounts_login_idx", 1, "verified", null],
-			["accounts", "accounts_lower_idx", 1, null, "lower(`bio`)"],
-		].map(([table, name, nonUnique, columnName, expression]) => ({
+		statistics: (
+			[
+				["accounts", "PRIMARY", 0, "id", null],
+				["accounts", "accounts_email_unique", "0", "Email", null],
+				["accounts", "accounts_login_idx", 1, "logins", null],
+				["accounts", "accounts_login_idx", 1, "verified", null],
+				["accounts", "accounts_lower_idx", 1, null, "lower(`bio`)"],
+			] satisfies [
+				string,
+				string,
+				number | string,
+				string | null,
+				string | null,
+			][]
+		).map(([table, name, nonUnique, columnName, expression]) => ({
 			table_name: table,
 			index_name: name,
 			non_unique: nonUnique,
@@ -1013,7 +1060,10 @@ describe("diffSchema", () => {
 			);
 		const pets = petsWith("cascade");
 		const related = buildSchema({ tables: { owners, pets } });
-		const [ownersIR, petsIR] = related.tables as [TableIR, TableIR];
+		const [ownersIR, petsIR] = related.tables;
+		if (!ownersIR || !petsIR) {
+			throw new Error("expected owners and pets tables");
+		}
 		const ownersLive = (): LiveTable => ({
 			...bare("owners", [col("id", "bigint")]),
 			...catalogObjects("mysql", ownersIR),

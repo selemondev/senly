@@ -24,6 +24,7 @@ import type {
 	ColumnIR,
 	ColumnRef,
 	ExpressionIR,
+	LooseSchemaContext,
 	ReferentialAction,
 	SchemaIR,
 	TableBuilder,
@@ -134,11 +135,12 @@ export interface SchemaSpec {
 	tables: TableSpec[];
 }
 
-const isJsonBigint = (value: unknown): value is JsonBigint =>
-	typeof value === "object" &&
-	value !== null &&
+const isJsonBigint = (
+	value: string | number | boolean | null | JsonBigint,
+): value is JsonBigint =>
+	value instanceof Object &&
 	"bigint" in value &&
-	typeof (value as JsonBigint).bigint === "string";
+	Object.prototype.toString.call(value.bigint) === "[object String]";
 
 const reviveDefault = (
 	value: DefaultSpec & { kind: "literal" },
@@ -159,47 +161,51 @@ type AnyColumnBuilder = ColumnBuilder<ColumnIR> & {
 	runtimeOnUpdateNow?: () => AnyColumnBuilder;
 };
 
-const baseColumn = (spec: ColumnSpec): AnyColumnBuilder => {
+interface EnumColumnOptions {
+	enumName?: string;
+	length?: number;
+}
+
+const baseColumn = (spec: ColumnSpec): ColumnBuilder<ColumnIR> => {
 	const name = spec.name;
 	switch (spec.type) {
 		case "id":
-			return column.id(name) as unknown as AnyColumnBuilder;
+			return column.id(name);
 		case "uuid":
-			return column.uuid(name) as unknown as AnyColumnBuilder;
+			return column.uuid(name);
 		case "string":
 			return column.string(name, {
 				length: spec.length ?? 191,
-			}) as unknown as AnyColumnBuilder;
+			});
 		case "text":
-			return column.text(name) as unknown as AnyColumnBuilder;
+			return column.text(name);
 		case "integer":
-			return column.integer(name) as unknown as AnyColumnBuilder;
+			return column.integer(name);
 		case "bigint":
-			return column.bigint(name) as unknown as AnyColumnBuilder;
+			return column.bigint(name);
 		case "boolean":
-			return column.boolean(name) as unknown as AnyColumnBuilder;
+			return column.boolean(name);
 		case "timestamp":
-			return column.timestamp(name) as unknown as AnyColumnBuilder;
+			return column.timestamp(name);
 		case "timestamptz":
-			return column.timestamptz(name) as unknown as AnyColumnBuilder;
+			return column.timestamptz(name);
 		case "date":
-			return column.date(name) as unknown as AnyColumnBuilder;
+			return column.date(name);
 		case "json":
-			return column.json(name) as unknown as AnyColumnBuilder;
+			return column.json(name);
 		case "decimal":
 			return column.decimal(name, {
 				precision: spec.precision ?? 20,
 				scale: spec.scale ?? 4,
-			}) as unknown as AnyColumnBuilder;
-		case "enum":
-			return column.enum(
-				name,
-				(spec.enumValues ?? ["A"]) as [string, ...string[]],
-				{
-					...(spec.enumName === undefined ? {} : { enumName: spec.enumName }),
-					...(spec.length === undefined ? {} : { length: spec.length }),
-				},
-			) as unknown as AnyColumnBuilder;
+			});
+		case "enum": {
+			const options: EnumColumnOptions = {};
+			if (spec.enumName !== undefined) options.enumName = spec.enumName;
+			if (spec.length !== undefined) options.length = spec.length;
+			// SAFETY: `column.enum` passes the array through verbatim so malformed-spec tests can exercise empty enumValues.
+			const values = (spec.enumValues ?? ["A"]) as [string, ...string[]];
+			return column.enum(name, values, options);
+		}
 		default: {
 			const unhandled: never = spec.type;
 			throw new Error(`unhandled column type ${String(unhandled)}`);
@@ -208,7 +214,8 @@ const baseColumn = (spec: ColumnSpec): AnyColumnBuilder => {
 };
 
 export const materializeColumn = (spec: ColumnSpec): AnyColumnBuilder => {
-	let builder = baseColumn(spec);
+	// SAFETY: Every concrete column builder extends ColumnBuilder<ColumnIR> and only attaches the optional modifier methods guarded below.
+	let builder = baseColumn(spec) as AnyColumnBuilder;
 	if (spec.array && builder.array) builder = builder.array();
 	if (spec.notNull) builder = builder.notNull();
 	if (spec.primaryKey) builder = builder.primaryKey();
@@ -235,14 +242,24 @@ export const materializeColumn = (spec: ColumnSpec): AnyColumnBuilder => {
 	return builder;
 };
 
-type Refs = TableRef<Record<string, ColumnIR>, unknown>;
+type Refs = TableRef<Record<string, ColumnIR>, LooseSchemaContext>;
+type SpecColumnRef = ColumnRef<ColumnIR, LooseSchemaContext>;
 
-const ref = (table: Refs, property: string): ColumnRef => {
+const ref = (table: Refs, property: string): SpecColumnRef => {
 	const found = table[property];
 	if (!found) {
 		throw new Error(`spec references unknown column property "${property}"`);
 	}
-	return found as ColumnRef;
+	return found;
+};
+
+const toNonEmptyRefs = (
+	table: Refs,
+	properties: readonly string[],
+): [SpecColumnRef, ...SpecColumnRef[]] => {
+	const refs = properties.map((property) => ref(table, property));
+	// SAFETY: Valid specs always provide non-empty column lists; passing empty arrays through lets malformed-spec tests reach the compiler.
+	return refs as [SpecColumnRef, ...SpecColumnRef[]];
 };
 
 const predicate = (table: Refs, spec: PredicateSpec): ExpressionIR => {
@@ -326,56 +343,50 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 			out.push(materializeCheck(table, checkSpec));
 		}
 		for (const indexSpec of spec.indexes) {
-			// The spec layer never emits an empty key, so the non-empty tuple cast holds.
 			const built = index(indexSpec.name).on(
-				...(indexSpec.columns.map((property) => ref(table, property)) as [
-					ColumnRef,
-					...ColumnRef[],
-				]),
+				...toNonEmptyRefs(table, indexSpec.columns),
 			);
 			out.push(
-				(indexSpec.where
+				indexSpec.where
 					? built.where(predicate(table, indexSpec.where))
-					: built) as unknown as TableExtraInput,
+					: built,
 			);
 		}
 		for (const uniqueSpec of spec.uniques) {
 			const built = unique(uniqueSpec.name).on(
-				...(uniqueSpec.columns.map((property) => ref(table, property)) as [
-					ColumnRef,
-					...ColumnRef[],
-				]),
+				...toNonEmptyRefs(table, uniqueSpec.columns),
 			);
 			out.push(
-				(uniqueSpec.where
+				uniqueSpec.where
 					? built.where(predicate(table, uniqueSpec.where))
-					: built) as unknown as TableExtraInput,
+					: built,
 			);
 		}
 		for (const fk of spec.foreignKeys) {
 			let built = foreignKey(fk.name)
-				.columns(
-					...(fk.columns.map((property) => ref(table, property)) as [
-						ColumnRef,
-						...ColumnRef[],
-					]),
-				)
-				.references(((schema: Record<string, Refs | undefined>) => {
+				.columns(...toNonEmptyRefs(table, fk.columns))
+				.references((schema) => {
 					const target = schema[fk.targetTable];
-					if (!target) return undefined;
-					const resolved = fk.targetColumns.map((property) => {
-						const found = target[property];
-						if (!found) throw new Error("unresolved target column");
-						return found as ColumnRef;
-					});
-					return resolved.length === 1 ? resolved[0] : resolved;
-					// `references` narrows to the caller's table set, which a generic driver lacks, so the resolver is erased.
-				}) as unknown as Parameters<
-					ReturnType<ReturnType<typeof foreignKey>["columns"]>["references"]
-				>[0]);
-			if (fk.onDelete) built = built.onDelete(fk.onDelete as never);
+					const resolved = target
+						? fk.targetColumns.map((property) => {
+								const found = target[property];
+								if (!found) throw new Error("unresolved target column");
+								return found;
+							})
+						: undefined;
+					const result =
+						resolved && resolved.length === 1 ? resolved[0] : resolved;
+					// SAFETY: `references` expects a tuple matching local arity; returning the runtime union lets missing targets and mismatched arities reach the compiler.
+					return result as SpecColumnRef[];
+				});
+			if (fk.onDelete) {
+				// SAFETY: Erased `ColumnIR` has `nullable: boolean`, hiding `set_null` from the builder type; passing it through lets the compiler validate nullability.
+				built = built.onDelete(
+					fk.onDelete as Exclude<ReferentialAction, "set_null">,
+				);
+			}
 			if (fk.onUpdate) built = built.onUpdate(fk.onUpdate);
-			out.push(built as unknown as TableExtraInput);
+			out.push(built);
 		}
 		if (spec.guard) {
 			if (spec.guard.kind === "immutable") out.push(immutable());
@@ -383,7 +394,8 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 			else {
 				out.push(
 					freezeWhen(
-						ref(table, spec.guard.column) as ColumnRef<ColumnIR>,
+						ref(table, spec.guard.column),
+						// SAFETY: `ColumnValue<ColumnIR>` collapses to `never` on an erased column ref, and malformed specs also pass empty value arrays to the compiler.
 						spec.guard.values as never,
 					),
 				);
@@ -392,7 +404,7 @@ export const materializeTable = (spec: TableSpec): TableBuilder => {
 		return out;
 	};
 
-	return defineTable(spec.name, columns, extras as never) as TableBuilder;
+	return defineTable(spec.name, columns, extras);
 };
 
 /** Called before each builder step; the fault injector uses it to abort at a chosen step. */
@@ -420,4 +432,4 @@ export const tryMaterialize = (
 };
 
 export const cloneSpec = (spec: SchemaSpec): SchemaSpec =>
-	JSON.parse(JSON.stringify(spec)) as SchemaSpec;
+	structuredClone(spec);

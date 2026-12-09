@@ -47,12 +47,12 @@ export const loadCorpus = (): CorpusEntry[] => {
 	} catch {
 		return [];
 	}
-	return files
-		.sort()
-		.map(
-			(name) =>
-				JSON.parse(readFileSync(join(CORPUS_DIR, name), "utf8")) as CorpusEntry,
-		);
+	return files.sort().map((name) => {
+		// SAFETY: corpus fixtures in CORPUS_DIR are JSON files written exclusively by saveEntry from CorpusEntry.
+		return JSON.parse(
+			readFileSync(join(CORPUS_DIR, name), "utf8"),
+		) as CorpusEntry;
+	});
 };
 
 export interface CorpusFailure {
@@ -62,7 +62,7 @@ export interface CorpusFailure {
 }
 
 const messageOf = (cause: unknown): string =>
-	String((cause as Error)?.message ?? cause);
+	cause instanceof Error ? cause.message : String(cause);
 
 /** Returns the expectations that no longer hold; empty means the case behaves as recorded. */
 export const replay = (entry: CorpusEntry): CorpusFailure[] => {

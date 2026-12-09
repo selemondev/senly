@@ -5,6 +5,7 @@ import type {
 	DefaultValue,
 	Dialect,
 	ExpressionIR,
+	JsonValue,
 	PrintResult,
 	ReferentialAction,
 	SchemaInput,
@@ -49,24 +50,46 @@ export interface GenerateSQLInput {
 	schema: SchemaInput;
 }
 
-const renderPostgresArrayElement = (element: unknown): string => {
+const runtimeTag = (value: JsonValue | bigint | undefined): string =>
+	Object.prototype.toString.call(value);
+
+const isBoolean = (value: JsonValue | bigint | undefined): value is boolean =>
+	runtimeTag(value) === "[object Boolean]";
+
+const isNumeric = (
+	value: JsonValue | bigint | undefined,
+): value is number | bigint => {
+	const tag = runtimeTag(value);
+	return tag === "[object Number]" || tag === "[object BigInt]";
+};
+
+const isString = (value: JsonValue | bigint | undefined): value is string =>
+	runtimeTag(value) === "[object String]";
+
+const isJsonArray = (value: JsonValue): value is readonly JsonValue[] =>
+	Array.isArray(value);
+
+const renderPostgresArrayElement = (
+	element: JsonValue | bigint | undefined,
+): string => {
 	if (element === null || element === undefined) return "NULL";
-	if (typeof element === "boolean") return element ? "true" : "false";
-	if (typeof element === "number" || typeof element === "bigint") {
+	if (isBoolean(element)) return element ? "true" : "false";
+	if (isNumeric(element)) {
 		return String(element);
 	}
-	const text =
-		typeof element === "string" ? element : (JSON.stringify(element) ?? "null");
+	const text = isString(element)
+		? element
+		: (JSON.stringify(element) ?? "null");
 	return stringLiteral("postgres", text);
 };
 
 const renderPostgresArrayDefault = (
 	dialect: Dialect,
 	column: ColumnIR,
-	value: unknown,
+	value: JsonValue,
 ): string => {
 	const type = renderColumnType(dialect, column);
-	if (!Array.isArray(value)) {
+	if (!isJsonArray(value)) {
 		throw new Error(
 			`Array column "${column.name}" has a non-array default (${JSON.stringify(value)}). Give it an array default or drop the default.`,
 		);
@@ -95,8 +118,8 @@ export const renderDefault = (
 		return `${stringLiteral(dialect, json)}::jsonb`;
 	}
 	if (value.value === null) return "NULL";
-	if (typeof value.value === "boolean") return value.value ? "true" : "false";
-	if (typeof value.value === "number" || typeof value.value === "bigint") {
+	if (isBoolean(value.value)) return value.value ? "true" : "false";
+	if (isNumeric(value.value)) {
 		return String(value.value);
 	}
 	return stringLiteral(dialect, value.value);
@@ -147,13 +170,15 @@ const primaryKeyColumns = (table: TableIR): string[] =>
 		.filter((column) => column.primaryKey)
 		.map((column) => column.name);
 
+const ARITHMETIC_OPERATORS = new Set(["+", "-", "*", "/"]);
+
 export const renderExpression = (
 	dialect: Dialect,
 	expression: ExpressionIR,
 ): string => {
-	const runtimeNode: unknown = expression;
-	if (runtimeNode !== null && typeof runtimeNode === "object") {
-		if ("kind" in runtimeNode && runtimeNode.kind === "raw") {
+	if (Object.prototype.toString.call(expression) === "[object Object]") {
+		const kind: string = expression.kind;
+		if (kind === "raw") {
 			throw new SchemaError([
 				{
 					level: "error",
@@ -163,23 +188,17 @@ export const renderExpression = (
 				},
 			]);
 		}
-		if (
-			"kind" in runtimeNode &&
-			runtimeNode.kind === "binary" &&
-			"operator" in runtimeNode &&
-			typeof runtimeNode.operator === "string" &&
-			(runtimeNode.operator === "+" ||
-				runtimeNode.operator === "-" ||
-				runtimeNode.operator === "*" ||
-				runtimeNode.operator === "/")
-		) {
-			throw new SchemaError([
-				{
-					level: "error",
-					code: "unportable_arithmetic_expression",
-					message: `Arithmetic operator ${runtimeNode.operator} is not portable. Compute the derived value in application code.`,
-				},
-			]);
+		if (expression.kind === "binary") {
+			const operator: string = expression.operator;
+			if (ARITHMETIC_OPERATORS.has(operator)) {
+				throw new SchemaError([
+					{
+						level: "error",
+						code: "unportable_arithmetic_expression",
+						message: `Arithmetic operator ${operator} is not portable. Compute the derived value in application code.`,
+					},
+				]);
+			}
 		}
 	}
 	const operand = (value: ExpressionIR): string => {
@@ -407,13 +426,18 @@ const renderMysqlForeignKeys = (table: TableIR): MysqlForeignKeys => {
 		});
 
 		if (!deleteEmulated && !updateEmulated) continue;
-		const pairs = localColumns.map((local, index) => ({
-			local: quoteIdentifier("mysql", local),
-			parent: quoteIdentifier(
-				"mysql",
-				foreignKey.references.columns[index] as string,
-			),
-		}));
+		const pairs = localColumns.map((local, index) => {
+			const parentColumn = foreignKey.references.columns[index];
+			if (parentColumn === undefined) {
+				throw new Error(
+					`Foreign key "${foreignKey.name}" on "${table.name}" has mismatched column count.`,
+				);
+			}
+			return {
+				local: quoteIdentifier("mysql", local),
+				parent: quoteIdentifier("mysql", parentColumn),
+			};
+		});
 		const match = `where ${pairs
 			.map(({ local, parent }) => `${local} = old.${parent}`)
 			.join(" and ")}`;
@@ -571,20 +595,19 @@ export const planMysqlTable = (table: TableIR): MysqlTablePlan => {
 			});
 		}
 
-		indexes.push({
+		const plannedIndex: MysqlIndexPlan = {
 			name: unique.name,
 			unique: true,
 			keyParts: parts,
 			expressions: (unique.expressions ?? []).map((expression) =>
 				renderExpression("mysql", expression),
 			),
-			...(where && predicateColumn
-				? {
-						predicate: renderExpression("mysql", where),
-						predicateColumn,
-					}
-				: {}),
-		});
+		};
+		if (where && predicateColumn) {
+			plannedIndex.predicate = renderExpression("mysql", where);
+			plannedIndex.predicateColumn = predicateColumn;
+		}
+		indexes.push(plannedIndex);
 	}
 
 	return {
@@ -614,10 +637,15 @@ const keyColumns = (
 ): string[] | undefined =>
 	expressions?.length ? undefined : columns.map(truncateIdentifier);
 
+interface RenderedMysqlTablePlan {
+	columns: NamedStatement[];
+	indexes: IndexStatement[];
+}
+
 const renderMysqlTablePlan = (
 	table: TableIR,
 	plan: MysqlTablePlan,
-): { columns: NamedStatement[]; indexes: IndexStatement[] } => {
+): RenderedMysqlTablePlan => {
 	const quotedTable = quoteIdentifier("mysql", table.name);
 	const keyPart = (part: { column: string; prefix?: number }): string =>
 		part.prefix
@@ -630,21 +658,22 @@ const renderMysqlTablePlan = (
 			name: truncateIdentifier(column.name),
 			sql: `alter table ${quotedTable} add column ${quoteIdentifier("mysql", column.name)} ${column.type} generated always as (${column.expression}) stored;`,
 		})),
-		indexes: plan.indexes.map((index) => ({
-			name: truncateIdentifier(index.name),
-			sql: `create ${index.unique ? "unique " : ""}index ${quoteIdentifier("mysql", index.name)} on ${quotedTable} (${[...index.keyParts.map(keyPart), ...index.expressions].join(", ")});`,
-			unique: index.unique,
-			columns: keyColumns(
-				index.keyParts.map((part) => part.column),
-				index.expressions,
-			),
-			...(index.predicate && index.predicateColumn
-				? {
-						predicate: index.predicate,
-						predicateColumn: truncateIdentifier(index.predicateColumn),
-					}
-				: {}),
-		})),
+		indexes: plan.indexes.map((index): IndexStatement => {
+			const statement: IndexStatement = {
+				name: truncateIdentifier(index.name),
+				sql: `create ${index.unique ? "unique " : ""}index ${quoteIdentifier("mysql", index.name)} on ${quotedTable} (${[...index.keyParts.map(keyPart), ...index.expressions].join(", ")});`,
+				unique: index.unique,
+				columns: keyColumns(
+					index.keyParts.map((part) => part.column),
+					index.expressions,
+				),
+			};
+			if (index.predicate && index.predicateColumn) {
+				statement.predicate = index.predicate;
+				statement.predicateColumn = truncateIdentifier(index.predicateColumn);
+			}
+			return statement;
+		}),
 	};
 };
 
@@ -665,30 +694,36 @@ const renderPostgresIndexes = (table: TableIR): IndexStatement[] => {
 	const renderWhere = (where: ExpressionIR | undefined) =>
 		where ? ` where ${renderExpression(dialect, where)}` : "";
 	return [
-		...table.indexes.map((index) => ({
-			name: truncateIdentifier(index.name),
-			sql: `create index ${quoteIdentifier(dialect, index.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(index.columns, index.expressions)})${renderWhere(index.where)};`,
-			unique: false,
-			columns: keyColumns(
-				index.columns.map((column) => column.name),
-				index.expressions,
-			),
-			...(index.where
-				? { predicate: renderExpression(dialect, index.where) }
-				: {}),
-		})),
-		...table.uniques.map((unique) => ({
-			name: truncateIdentifier(unique.name),
-			sql: `create unique index ${quoteIdentifier(dialect, unique.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(unique.columns, unique.expressions)})${renderWhere(unique.where)};`,
-			unique: true,
-			columns: keyColumns(
-				unique.columns.map((column) => column.name),
-				unique.expressions,
-			),
-			...(unique.where
-				? { predicate: renderExpression(dialect, unique.where) }
-				: {}),
-		})),
+		...table.indexes.map((index): IndexStatement => {
+			const statement: IndexStatement = {
+				name: truncateIdentifier(index.name),
+				sql: `create index ${quoteIdentifier(dialect, index.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(index.columns, index.expressions)})${renderWhere(index.where)};`,
+				unique: false,
+				columns: keyColumns(
+					index.columns.map((column) => column.name),
+					index.expressions,
+				),
+			};
+			if (index.where) {
+				statement.predicate = renderExpression(dialect, index.where);
+			}
+			return statement;
+		}),
+		...table.uniques.map((unique): IndexStatement => {
+			const statement: IndexStatement = {
+				name: truncateIdentifier(unique.name),
+				sql: `create unique index ${quoteIdentifier(dialect, unique.name)} on ${quoteIdentifier(dialect, table.name)} (${renderIndexParts(unique.columns, unique.expressions)})${renderWhere(unique.where)};`,
+				unique: true,
+				columns: keyColumns(
+					unique.columns.map((column) => column.name),
+					unique.expressions,
+				),
+			};
+			if (unique.where) {
+				statement.predicate = renderExpression(dialect, unique.where);
+			}
+			return statement;
+		}),
 	];
 };
 
@@ -731,7 +766,7 @@ export const renderMysqlTruncateGuard = (table: TableIR): string[] => {
 	const keyNames = candidate.map((_, index) => `key_${index}`);
 	const definitions = candidate.map(
 		(column, index) =>
-			`${quoteIdentifier("mysql", keyNames[index] as string)} ${renderColumnType("mysql", column)}`,
+			`${quoteIdentifier("mysql", `key_${index}`)} ${renderColumnType("mysql", column)}`,
 	);
 	definitions.push(
 		`constraint ${quoteIdentifier("mysql", mysqlTruncateGuardConstraintName(table.name))} foreign key (${keyNames.map((name) => quoteIdentifier("mysql", name)).join(", ")}) references ${quoteIdentifier("mysql", table.name)} (${candidate.map((column) => quoteIdentifier("mysql", column.name)).join(", ")})`,

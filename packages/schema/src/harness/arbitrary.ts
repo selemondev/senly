@@ -394,7 +394,7 @@ const generateGuard = (
 	if (enums.length > 0 && rng.bool(0.4)) {
 		const target = rng.pick(enums);
 		const values = target.enumValues ?? ["ALPHA0"];
-		const chosen = [values[0] as string];
+		const chosen = [values[0] ?? "ALPHA0"];
 		return { kind: "freezeWhen", column: target.property, values: chosen };
 	}
 	return rng.bool() ? { kind: "immutable" } : { kind: "undeletable" };
@@ -417,9 +417,7 @@ export const generateSpec = (
 		const sibling =
 			maximal && tables.length > 0 && rng.bool(0.5)
 				? names.claim(
-						`${(tables[rng.int(0, tables.length - 1)] as TableSpec).name
-							.padEnd(51, "z")
-							.slice(0, 51)}_sib${index}`,
+						`${rng.pick(tables).name.padEnd(51, "z").slice(0, 51)}_sib${index}`,
 					)
 				: undefined;
 		const key = sibling ?? names.next("t", maximal ? 55 : undefined);
@@ -498,11 +496,12 @@ export const generateSpec = (
 					? generatePredicate(rng, columns, hazards)
 					: undefined;
 			// MySQL derives `senly_<name>` capped at 64, so a partial unique name gets at most 58 characters.
-			uniques.push({
+			const unique: UniqueSpec = {
 				name: names.next("uq", maximal ? (where ? 58 : 63) : undefined),
 				columns: members,
-				...(where ? { where } : {}),
-			});
+			};
+			if (where) unique.where = where;
+			uniques.push(unique);
 		}
 
 		const checks = dedupeChecks(generateChecks(rng, names, columns, hazards));
@@ -538,13 +537,15 @@ export const generateSpec = (
 			property: names.next("fk"),
 			name: names.next("fkc"),
 			type: localType,
-			// A NOT NULL FK cycle is uninsertable, so FKs stay nullable whenever cycles are on.
-			...(hazards.has("not-null-foreign-keys") &&
+		};
+		// A NOT NULL FK cycle is uninsertable, so FKs stay nullable whenever cycles are on.
+		if (
+			hazards.has("not-null-foreign-keys") &&
 			!hazards.has("cycles") &&
 			rng.bool(0.5)
-				? { notNull: true }
-				: {}),
-		};
+		) {
+			fkColumn.notNull = true;
+		}
 		table.columns.push(fkColumn);
 
 		// MySQL lowers non-self writing actions through parent triggers, but a self-reference stays native, so a guarded one gets no writing actions.
@@ -582,9 +583,9 @@ export const generateSpec = (
 			columns: [fkColumn.property],
 			targetTable: target.key,
 			targetColumns: ["id"],
-			...(onDelete ? { onDelete } : {}),
-			...(onUpdate ? { onUpdate } : {}),
 		};
+		if (onDelete) fk.onDelete = onDelete;
+		if (onUpdate) fk.onUpdate = onUpdate;
 		table.foreignKeys.push(fk);
 
 		// A CHECK on a native writing self-reference is refused, so it lives in malformed.ts.

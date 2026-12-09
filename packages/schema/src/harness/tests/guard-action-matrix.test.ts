@@ -11,7 +11,7 @@ import {
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
 import { generateSQL } from "@/engine/generators/sql";
-import type { ColumnRef, ReferentialAction } from "@/engine/ir";
+import type { ReferentialAction } from "@/engine/ir";
 
 type GuardName = "immutable" | "undeletable" | "freezeWhen";
 type Event = "delete" | "update";
@@ -50,14 +50,12 @@ const compile = (
 		(table) => {
 			let fk = foreignKey("child_parent_fk")
 				.columns(table.parentId)
-				.references(
-					(schema) =>
-						(schema as unknown as { parent: { id: ColumnRef } }).parent.id,
-				);
-			fk =
-				event === "delete"
-					? fk.onDelete(action as never)
-					: fk.onUpdate(action as never);
+				.references((schema) => {
+					const parentId = schema.parent?.id;
+					if (!parentId) throw new Error("expected parent.id column ref");
+					return parentId;
+				});
+			fk = event === "delete" ? fk.onDelete(action) : fk.onUpdate(action);
 			return [
 				fk,
 				guard === "immutable"

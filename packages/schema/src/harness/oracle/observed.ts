@@ -67,30 +67,30 @@ export const canonicalType = (rawType: string): string => {
 };
 
 /** What the IR says the schema is, in the same normal form. */
-export const expectedFromIR = (schema: SchemaIR): Observed => {
-	const out: Observed = {};
-	for (const table of schema.tables) {
-		out[table.name.toLowerCase()] = {
-			name: table.name,
-			columns: Object.values(table.columns).map(expectedColumn),
-			uniques: expectedUniques(table),
-			foreignKeys: table.foreignKeys.map((foreignKey) => ({
-				name: foreignKey.name,
-				columns: foreignKey.columns.map((column) => column.name),
-				targetTable: foreignKey.references.table,
-				targetColumns: [...foreignKey.references.columns],
-				onDelete: (foreignKey.onDelete ?? "no_action")
-					.toUpperCase()
-					.replace("_", " "),
-				onUpdate: (foreignKey.onUpdate ?? "no_action")
-					.toUpperCase()
-					.replace("_", " "),
-			})),
-			checks: table.checks.map((check) => check.name).sort(),
-		};
-	}
-	return out;
-};
+export const expectedFromIR = (schema: SchemaIR): Observed =>
+	Object.fromEntries(
+		schema.tables.map((table): [string, ObservedTable] => [
+			table.name.toLowerCase(),
+			{
+				name: table.name,
+				columns: Object.values(table.columns).map(expectedColumn),
+				uniques: expectedUniques(table),
+				foreignKeys: table.foreignKeys.map((foreignKey) => ({
+					name: foreignKey.name,
+					columns: foreignKey.columns.map((column) => column.name),
+					targetTable: foreignKey.references.table,
+					targetColumns: [...foreignKey.references.columns],
+					onDelete: (foreignKey.onDelete ?? "no_action")
+						.toUpperCase()
+						.replace("_", " "),
+					onUpdate: (foreignKey.onUpdate ?? "no_action")
+						.toUpperCase()
+						.replace("_", " "),
+				})),
+				checks: table.checks.map((check) => check.name).sort(),
+			},
+		]),
+	);
 
 const expectedColumn = (column: ColumnIR): ObservedColumn => {
 	const rawType = column.array

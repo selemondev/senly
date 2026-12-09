@@ -38,6 +38,7 @@ export class Rng {
 		if (items.length === 0) {
 			throw new Error("Rng.pick called with an empty list");
 		}
+		// SAFETY: `items` is non-empty and `int(0, items.length - 1)` is strictly in bounds.
 		return items[this.int(0, items.length - 1)] as T;
 	}
 
@@ -48,7 +49,7 @@ export class Rng {
 		const wanted = Math.min(count, pool.length);
 		for (let index = 0; index < wanted; index += 1) {
 			const position = this.int(0, pool.length - 1);
-			taken.push(pool.splice(position, 1)[0] as T);
+			taken.push(...pool.splice(position, 1));
 		}
 		return taken;
 	}
@@ -57,7 +58,9 @@ export class Rng {
 		const out = [...items];
 		for (let index = out.length - 1; index > 0; index -= 1) {
 			const swap = this.int(0, index);
+			// SAFETY: loop bounds guarantee `0 <= swap <= index < out.length`.
 			const a = out[index] as T;
+			// SAFETY: `swap` is in `[0, index]`, so `out[swap]` is strictly in bounds.
 			out[index] = out[swap] as T;
 			out[swap] = a;
 		}
@@ -72,7 +75,11 @@ export class Rng {
 			cursor -= weight;
 			if (cursor <= 0) return value;
 		}
-		return entries[entries.length - 1]?.[0] as T;
+		const fallback = entries[entries.length - 1];
+		if (!fallback) {
+			throw new Error("Rng.weighted called with an empty list");
+		}
+		return fallback[0];
 	}
 }
 

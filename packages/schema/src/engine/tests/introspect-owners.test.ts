@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import type { RowDataPacket } from "mysql2/promise";
 import {
 	afterAll,
 	beforeAll,
@@ -164,7 +165,7 @@ describe.skipIf(skip !== undefined)(
 			const [rows] = await mysql.connection.query(sql, params);
 			// SAFETY: a select returns an array of row objects; DDL returns a result header instead.
 			return {
-				rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+				rows: Array.isArray(rows) ? (rows as RowDataPacket[]) : [],
 			};
 		};
 

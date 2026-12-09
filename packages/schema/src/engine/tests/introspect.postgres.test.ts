@@ -27,6 +27,7 @@ import { generateSQL } from "@/engine/generators/sql";
 import { generateTriggers } from "@/engine/generators/triggers";
 import type { QueryFn } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
+import type { SchemaIR, SchemaTableInput } from "@/engine/ir";
 import { registrySQL } from "@/engine/registry";
 
 const SubscriptionStatus = { active: "active", canceled: "canceled" } as const;
@@ -114,7 +115,7 @@ afterAll(async () => {
 
 const plan = async (
 	acceptDataLoss?: boolean,
-	target: unknown = schema,
+	target: SchemaIR<Record<string, SchemaTableInput>> = schema,
 	renames?: ReadonlyArray<{ from: string; to: string }>,
 ): Promise<MigrationPlan> =>
 	diffSchema({

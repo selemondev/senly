@@ -113,10 +113,11 @@ const allExpressions = (
 	for (const check of table.checks) {
 		out.push({ object: check.name, expression: check.expression });
 	}
-	for (const extra of [...table.indexes, ...table.uniques] as (
-		| IndexIR
-		| UniqueIR
-	)[]) {
+	const extras: readonly (IndexIR | UniqueIR)[] = [
+		...table.indexes,
+		...table.uniques,
+	];
+	for (const extra of extras) {
 		if (extra.where) out.push({ object: extra.name, expression: extra.where });
 		for (const expression of extra.expressions ?? []) {
 			out.push({ object: extra.name, expression });
@@ -357,9 +358,7 @@ const representation: Invariant[] = [
 		description: "at most one mutation guard per table",
 		check: (schema) =>
 			schema.tables
-				.filter((table) =>
-					Array.isArray((table as { mutationGuard?: unknown }).mutationGuard),
-				)
+				.filter((table) => Array.isArray(table.mutationGuard))
 				.map((table) => ({
 					id: "UNQ-004",
 					status: "enforced" as const,
