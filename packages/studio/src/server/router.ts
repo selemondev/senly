@@ -27,7 +27,12 @@ import { DomainFile } from "../lanes/domain/file";
 import type { JobsRouteHandlers } from "../lanes/jobs";
 import { JOBS_LANE_BASE, matchJobsRoute } from "../lanes/jobs";
 import { JOBS_ERROR_STATUS } from "../lanes/jobs/contract";
-import type { ReferenceLane } from "../lanes/reference";
+import type {
+	ApiVersionList,
+	OpenApiDocument,
+	ReferenceLane,
+	ReferencePlayground,
+} from "../lanes/reference";
 import {
 	REFERENCE_APP_BASE,
 	REFERENCE_LANE_BASE,
@@ -76,6 +81,14 @@ const headerGet = (headers: StudioHeaders, name: string): string | null => {
 	const value = headers[name.toLowerCase()];
 	if (value === undefined) return null;
 	return Array.isArray(value) ? value.join(", ") : value;
+};
+
+const jsonHeaders = (corsOrigin: string | null): Record<string, string> => {
+	const entries: [string, string][] = [["content-type", "application/json"]];
+	if (corsOrigin !== null) {
+		entries.push(["access-control-allow-origin", corsOrigin]);
+	}
+	return Object.fromEntries(entries);
 };
 
 const respond = (
@@ -156,9 +169,10 @@ export const handleStudioRequest = async (
 		origin !== null && ctx.allowedOrigins.includes(origin) ? origin : null;
 
 	if (request.method === "OPTIONS") {
-		const headers: Record<string, string> = { ...CORS_HEADERS };
-		if (corsOrigin !== null)
-			headers["access-control-allow-origin"] = corsOrigin;
+		const headers =
+			corsOrigin === null
+				? { ...CORS_HEADERS }
+				: { ...CORS_HEADERS, "access-control-allow-origin": corsOrigin };
 		respond(response, 204, "", headers);
 		return;
 	}
@@ -225,12 +239,12 @@ export const handleStudioRequest = async (
 			);
 			return;
 		}
-		const headers: Record<string, string> = {
-			"content-type": "application/json",
-		};
-		if (corsOrigin !== null)
-			headers["access-control-allow-origin"] = corsOrigin;
-		respond(response, 200, JSON.stringify(ctx.handshake), headers);
+		respond(
+			response,
+			200,
+			JSON.stringify(ctx.handshake),
+			jsonHeaders(corsOrigin),
+		);
 		return;
 	}
 
@@ -294,11 +308,11 @@ const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
 
 const DATABASE_BODY_LIMIT_BYTES = 512 * 1024;
 
-const MUTATING_METHODS: Record<string, true> = {
-	POST: true,
-	PUT: true,
-	DELETE: true,
-};
+const MUTATING_METHODS: ReadonlySet<string> = new Set([
+	"POST",
+	"PUT",
+	"DELETE",
+]);
 
 const utf8 = new TextDecoder();
 
@@ -359,10 +373,7 @@ const serveDomain = async (
 	ctx: StudioRouterContext,
 	corsOrigin: string | null,
 ): Promise<void> => {
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-	};
-	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+	const headers = jsonHeaders(corsOrigin);
 
 	const verdict = ctx.guard.authorize({
 		headers: { get: (name: string) => headerGet(request.headers, name) },
@@ -394,7 +405,7 @@ const serveDomain = async (
 	}
 
 	const method = request.method ?? "GET";
-	const mutating = MUTATING_METHODS[method] === true;
+	const mutating = MUTATING_METHODS.has(method);
 
 	if (mutating && ctx.handshake.readOnly) {
 		respond(
@@ -502,10 +513,7 @@ const serveJobs = async (
 	ctx: StudioRouterContext,
 	corsOrigin: string | null,
 ): Promise<void> => {
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-	};
-	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+	const headers = jsonHeaders(corsOrigin);
 
 	const verdict = ctx.guard.authorize({
 		headers: { get: (name: string) => headerGet(request.headers, name) },
@@ -533,7 +541,7 @@ const serveJobs = async (
 	}
 
 	const method = request.method ?? "GET";
-	const mutating = MUTATING_METHODS[method] === true;
+	const mutating = MUTATING_METHODS.has(method);
 
 	if (mutating && ctx.handshake.readOnly) {
 		jobsError(
@@ -606,10 +614,7 @@ const serveSystem = async (
 	ctx: StudioRouterContext,
 	corsOrigin: string | null,
 ): Promise<void> => {
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-	};
-	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+	const headers = jsonHeaders(corsOrigin);
 
 	const verdict = ctx.guard.authorize({
 		headers: { get: (name: string) => headerGet(request.headers, name) },
@@ -768,10 +773,7 @@ const serveDatabase = async (
 	ctx: StudioRouterContext,
 	corsOrigin: string | null,
 ): Promise<void> => {
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-	};
-	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+	const headers = jsonHeaders(corsOrigin);
 
 	const verdict = ctx.guard.authorize({
 		headers: { get: (name: string) => headerGet(request.headers, name) },
@@ -882,7 +884,7 @@ const serveDatabase = async (
 const readReference = async (
 	lane: ReferenceLane,
 	url: URL,
-): Promise<unknown> => {
+): Promise<ApiVersionList | OpenApiDocument | ReferencePlayground> => {
 	if (url.pathname === `${REFERENCE_LANE_BASE}/versions`)
 		return lane.versions();
 	if (url.pathname === `${REFERENCE_LANE_BASE}/playground`)
@@ -899,10 +901,7 @@ const serveReference = async (
 	ctx: StudioRouterContext,
 	corsOrigin: string | null,
 ): Promise<void> => {
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-	};
-	if (corsOrigin !== null) headers["access-control-allow-origin"] = corsOrigin;
+	const headers = jsonHeaders(corsOrigin);
 
 	const verdict = ctx.guard.authorize({
 		headers: { get: (name: string) => headerGet(request.headers, name) },

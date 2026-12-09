@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as z from "zod";
 
 import type {
 	CancelResult,
@@ -2163,11 +2164,53 @@ type StreamOpen = (input: {
 	onFrame: (frame: SseFrame) => void;
 }) => StreamHandle;
 
+type SystemStreamResult = {
+	state: StreamState;
+	retry: () => void;
+};
+
+export type LogRecordValue =
+	| string
+	| number
+	| boolean
+	| null
+	| LogRecordValue[]
+	| { [key: string]: LogRecordValue };
+
+export type LogRecord = { [key: string]: LogRecordValue };
+
+const logRecordValueSchema: z.ZodType<LogRecordValue> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.number(),
+		z.boolean(),
+		z.null(),
+		z.array(logRecordValueSchema),
+		z.record(z.string(), logRecordValueSchema),
+	]),
+);
+
+const logRecordSchema = z.record(z.string(), logRecordValueSchema);
+
+export type LogStreamResult = {
+	state: StreamState;
+	rows: LogRecord[];
+	lastEventId: string | null;
+	retry: () => void;
+	clear: () => void;
+};
+
+export type EventTailResult = {
+	state: StreamState;
+	events: RuntimeEventFrame[];
+	clear: () => void;
+};
+
 const useSystemStream = (
 	enabled: boolean,
 	open: StreamOpen,
 	onFrame: (frame: SseFrame) => void,
-): { state: StreamState; retry: () => void } => {
+): SystemStreamResult => {
 	const [state, setState] = useState<StreamState>("connecting");
 	const [nonce, setNonce] = useState(0);
 
@@ -2227,13 +2270,7 @@ const useSystemStream = (
 export const useLogStream = (
 	query: LogStreamQueryInput,
 	enabled: boolean,
-): {
-	state: StreamState;
-	rows: Array<Record<string, unknown>>;
-	lastEventId: string | null;
-	retry: () => void;
-	clear: () => void;
-} => {
+): LogStreamResult => {
 	const { session } = useSession();
 	const encodedQuery = encodeLogStreamQuery(query);
 	const clientId = session?.client.id;
@@ -2245,7 +2282,7 @@ export const useLogStream = (
 	);
 	const [buffer, setBuffer] = useState<{
 		scope: typeof scope;
-		rows: Array<Record<string, unknown>>;
+		rows: LogRecord[];
 		lastEventId: string | null;
 	}>(() => ({ scope, rows: [], lastEventId: null }));
 	if (buffer.scope !== scope) {
@@ -2257,8 +2294,9 @@ export const useLogStream = (
 	const onFrame = useCallback(
 		(frame: SseFrame): void => {
 			if (frame.event !== "log") return;
-			if (typeof frame.data !== "object" || frame.data === null) return;
-			const record = frame.data as Record<string, unknown>;
+			const parsed = logRecordSchema.safeParse(frame.data);
+			if (!parsed.success) return;
+			const record = parsed.data;
 			const id = frame.id;
 			if (id !== null) resume.current = { scope, id };
 			setBuffer((current) =>
@@ -2315,7 +2353,7 @@ export const useLogStream = (
 export const useEventTail = (
 	query: EventStreamQueryInput,
 	enabled: boolean,
-): { state: StreamState; events: RuntimeEventFrame[]; clear: () => void } => {
+): EventTailResult => {
 	const { session } = useSession();
 	const encodedQuery = encodeEventStreamQuery(query);
 	const clientId = session?.client.id;

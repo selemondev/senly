@@ -42,6 +42,7 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type {
 	PaymentMethodCreateInput,
+	PaymentMethodDetail,
 	PaymentMethodSummary,
 	PaymentMethodUpdateInput,
 } from "../../../../src/lanes/domain/contract";
@@ -573,9 +574,15 @@ export const PaymentMethodAttachSheet = ({
 };
 
 type MetadataForm = { shown: MetadataRow[]; values: MetadataRow[] };
+type PaymentMethodMetadataSource = Pick<
+	PaymentMethodDetail["paymentMethod"],
+	"metadata"
+>;
 
-const metadataFormFor = (metadata: unknown): MetadataForm => {
-	const shown = metadataRows(metadata);
+const metadataFormFor = (
+	paymentMethod: PaymentMethodMetadataSource,
+): MetadataForm => {
+	const shown = metadataRows(paymentMethod.metadata);
 	return { shown, values: shown };
 };
 
@@ -609,7 +616,7 @@ export const PaymentMethodMetadataSheet = ({
 	open,
 	onOpenChange,
 }: {
-	paymentMethod: PaymentMethodSummary & { metadata: unknown };
+	paymentMethod: PaymentMethodSummary & PaymentMethodMetadataSource;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }): ReactElement => {
@@ -620,10 +627,10 @@ export const PaymentMethodMetadataSheet = ({
 		open ? "inline" : "toast",
 	);
 	const [form, setForm] = useState<MetadataForm>(() =>
-		metadataFormFor(paymentMethod.metadata),
+		metadataFormFor(paymentMethod),
 	);
 	const verdict = metadataVerdict(form);
-	const reseed = (): void => setForm(metadataFormFor(paymentMethod.metadata));
+	const reseed = (): void => setForm(metadataFormFor(paymentMethod));
 	const dialog = useWriteDialog({
 		open,
 		onOpenChange,

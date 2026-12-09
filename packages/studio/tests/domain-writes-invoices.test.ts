@@ -480,7 +480,12 @@ describe.skipIf(writeSkip !== null)(
 				)
 			).rows[0];
 
-		const draft = (body: Record<string, unknown> = {}) =>
+		const draft = (
+			body: {
+				collection_method?: "CHARGE_AUTOMATICALLY" | "SEND_INVOICE";
+				days_until_due?: number;
+			} = {},
+		) =>
 			createInvoice(
 				senly.$api,
 				{ customer_id: ada, currency: "KES", ...body },
@@ -497,10 +502,12 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-invoice-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

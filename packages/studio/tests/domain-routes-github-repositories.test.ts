@@ -25,32 +25,58 @@ const domainUrl = (path: string): URL =>
 
 type Recorded = { method: string; args: unknown[] };
 
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	const partial: Partial<DomainLane> = {
 		getBenefit: record("getBenefit"),
 		listGithubRepositories: record("listGithubRepositories"),
 		updateBenefit: record("updateBenefit"),
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only the benefit and GitHub repository routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
 const laneWithEndpoints = (
 	pluginEndpoints: DomainContext["pluginEndpoints"],
-): DomainLane =>
-	createDomainLane({
-		ctxPromise: Promise.resolve({ pluginEndpoints } as DomainContext),
+): DomainLane => {
+	const partialCtx: Partial<DomainContext> = { pluginEndpoints };
+	// SAFETY: readGithubRepositories only accesses ctx.pluginEndpoints.
+	const ctx = partialCtx as DomainContext;
+	return createDomainLane({
+		ctxPromise: Promise.resolve(ctx),
 		api: null,
 	});
+};
+
+type GithubRepoRecord = {
+	owner: string;
+	name: string;
+	private: boolean;
+	owner_type: string;
+	paid_plan: boolean | null;
+};
+
+type GithubRepoResponse =
+	| { object: "list"; data: GithubRepoRecord[] }
+	| { data: Array<{ full_name: string }> };
+
+type PluginNamespace = {
+	listRepositories?: (
+		input?: Record<string, string>,
+	) => Promise<GithubRepoResponse>;
+	otherEndpoint?: () => null;
+};
 
 const registry = (
-	namespaces: Record<string, unknown>,
+	namespaces: Record<string, PluginNamespace>,
 ): NonNullable<DomainContext["pluginEndpoints"]> => ({
 	get: (namespace) => namespaces[namespace] ?? null,
 });
@@ -94,11 +120,11 @@ describe("studio domain GitHub repositories route", () => {
 
 describe("studio domain GitHub repositories read", () => {
 	it("maps the plugin's list to owner, name, private, owner type and paid plan", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<Record<string, string> | undefined> = [];
 		const lane = laneWithEndpoints(
 			registry({
 				github: {
-					listRepositories: (input?: unknown) => {
+					listRepositories: (input?: Record<string, string>) => {
 						seen.push(input);
 						return Promise.resolve({
 							object: "list",
@@ -236,7 +262,10 @@ describe("studio domain GitHub repositories on a read-only connector", () => {
 			const found = (await readFile(journalPath(root), "utf8").catch(() => ""))
 				.split("\n")
 				.filter((line) => line !== "")
-				.map((line) => JSON.parse(line) as RpcJournalEntry);
+				.map((line) => {
+					// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+					return JSON.parse(line) as RpcJournalEntry;
+				});
 			if (found.length >= 1) return found;
 			const { promise, resolve } = Promise.withResolvers<void>();
 			setTimeout(resolve, 25);

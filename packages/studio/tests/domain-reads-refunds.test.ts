@@ -53,7 +53,8 @@ const callbackRow = {
 
 const contextOver = (refunds: RefundRow[]) => {
 	const reads: Array<{ model: string; where: unknown }> = [];
-	const ctx = {
+	// SAFETY: partial DomainContext test double implementing only adapter.findMany, internalAdapter and paymentRegistry used by readRefundDetail.
+	const ctx: DomainContext = {
 		adapter: {
 			findMany: async (data: { model: string; where?: unknown }) => {
 				reads.push({ model: data.model, where: data.where });
@@ -75,7 +76,7 @@ const contextOver = (refunds: RefundRow[]) => {
 			listEvents: async () => ({ data: [], has_more: false }),
 		},
 		paymentRegistry: MPESA_REGISTRY,
-	} as unknown as DomainContext;
+	} as never;
 	return { ctx, reads };
 };
 

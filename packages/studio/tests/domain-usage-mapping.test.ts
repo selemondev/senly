@@ -13,7 +13,10 @@ import {
 } from "../src/lanes/domain/read";
 import type {
 	DomainContext,
+	DomainWhere,
+	SdkCustomer,
 	SdkMeter,
+	SdkProduct,
 	SdkUsageEvent,
 } from "../src/lanes/domain/read";
 
@@ -101,18 +104,19 @@ describe("toMeterDomainError", () => {
 	});
 });
 
+const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000042";
 const EVENT: SdkUsageEvent = {
 	id: "uev_0199a0a0-0000-7000-8000-000000000041",
 	external_customer_id: "ada-ext",
-	customer_id: "cus_0199a0a0-0000-7000-8000-000000000042",
+	customer_id: CUSTOMER_ID,
 	event_name: "api.call",
 	properties: { quantity: 3, region: "ke", tags: ["a"], billable: true },
 	idempotency_key: "k1",
 	timestamp: CREATED + 30,
 	created_at: CREATED + 31,
 };
-const ADA = {
-	id: EVENT.customer_id,
+const ADA: SdkCustomer = {
+	id: CUSTOMER_ID,
 	email: "ada@example.com",
 	phone_number: null,
 	first_name: "Ada",
@@ -121,6 +125,22 @@ const ADA = {
 	created_at: CREATED,
 };
 const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-00000000000c";
+const API_PRODUCT: SdkProduct = {
+	id: PRODUCT_ID,
+	name: "API",
+	description: null,
+	type: null,
+	images: [],
+	active: true,
+	metadata: null,
+	marketing_features: null,
+	package_dimensions: null,
+	shippable: false,
+	url: null,
+	default_price: null,
+	created_at: CREATED,
+	updated_at: null,
+};
 const priceRow = {
 	id: "0199a0a0-0000-7000-8000-00000000000d",
 	product_id: PRODUCT_ID.slice(5),
@@ -155,15 +175,52 @@ describe("toUsageEventSummary", () => {
 	});
 });
 
+type StubUsageEventRow = {
+	created_at: Date;
+	properties?: { region: string };
+	canceled_at?: Date | null;
+};
+
+type StubContextParts = {
+	adapter?: {
+		countBy?: DomainContext["adapter"]["countBy"];
+		findMany?: (query: {
+			model: string;
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}) => Promise<Array<StubUsageEventRow | typeof priceRow>>;
+	};
+	internalAdapter?: Partial<DomainContext["internalAdapter"]>;
+};
+
+const stubContext = (parts: StubContextParts): DomainContext => {
+	// SAFETY: Usage mapping tests only call the stubbed adapter methods supplied in parts.adapter.
+	const adapter: DomainContext["adapter"] = Object.assign(
+		{} as DomainContext["adapter"],
+		parts.adapter,
+	);
+	// SAFETY: Usage mapping tests only call the stubbed internalAdapter methods supplied in parts.internalAdapter.
+	const internalAdapter: DomainContext["internalAdapter"] = Object.assign(
+		{} as DomainContext["internalAdapter"],
+		parts.internalAdapter,
+	);
+	// SAFETY: Usage mapping tests do not access paymentRegistry or unstubbed adapter methods.
+	return Object.assign({} as DomainContext, {
+		adapter,
+		internalAdapter,
+	} satisfies Partial<DomainContext>);
+};
+
 describe("readMeters", () => {
 	const NOW = new Date("2023-11-15T00:00:00.000Z");
 	const LAST_EVENT = new Date("2023-11-14T23:00:00.000Z");
-	const meterContext = (events: unknown[]) => {
+	const meterContext = (events: StubUsageEventRow[]) => {
 		const listed: unknown[][] = [];
 		const counted: unknown[] = [];
-		const ctx = {
+		const ctx = stubContext({
 			adapter: {
-				countBy: async (data: { model: string; groupBy: string }) => {
+				countBy: async (data) => {
 					counted.push(data);
 					return data.model === "prices"
 						? [{ key: METER.id.slice(4), count: 2 }]
@@ -177,7 +234,7 @@ describe("readMeters", () => {
 					return { data: [METER], has_more: true };
 				},
 			},
-		} as unknown as DomainContext;
+		});
 		return { ctx, listed, counted };
 	};
 
@@ -243,7 +300,7 @@ describe("readMeters", () => {
 
 	it("counts only the events a filtered meter accepts", async () => {
 		const filtered = { ...METER, filter: { region: "ke" } };
-		const ctx = {
+		const ctx = stubContext({
 			adapter: {
 				countBy: async () => [],
 				findMany: async () => [
@@ -267,7 +324,7 @@ describe("readMeters", () => {
 			internalAdapter: {
 				listMeters: async () => ({ data: [filtered], has_more: false }),
 			},
-		} as unknown as DomainContext;
+		});
 		const page = await readMeters(ctx, { limit: 25 }, NOW);
 		expect(page.data[0]).toMatchObject({
 			events24h: 1,
@@ -285,7 +342,7 @@ describe("readUsageEvents", () => {
 			id: "uev_0199a0a0-0000-7000-8000-000000000043",
 			customer_id: null,
 		};
-		const ctx = {
+		const ctx = stubContext({
 			internalAdapter: {
 				listUsageEvents: async (...args: unknown[]) => {
 					listed.push(args);
@@ -297,7 +354,7 @@ describe("readUsageEvents", () => {
 					return [ADA];
 				},
 			},
-		} as unknown as DomainContext;
+		});
 		const page = await readUsageEvents(ctx, {
 			limit: 25,
 			customer: EVENT.customer_id ?? "",
@@ -353,22 +410,17 @@ describe("readUsageEvents", () => {
 			event_name: "filtered",
 			properties: { region: "ug" },
 		};
-		const ctx = {
+		const ctx = stubContext({
 			internalAdapter: {
 				listUsageEvents: async () => ({
 					data: [canceled, stray, filtered],
 					has_more: false,
 				}),
-				listMeters: async (
-					_limit: number,
-					_after: undefined,
-					_before: undefined,
-					where: { event_name: string },
-				) => ({
+				listMeters: async (_limit, _after, _before, where) => ({
 					data:
-						where.event_name === "api.call"
+						where?.event_name === "api.call"
 							? [METER]
-							: where.event_name === "filtered"
+							: where?.event_name === "filtered"
 								? [
 										{
 											...METER,
@@ -381,7 +433,7 @@ describe("readUsageEvents", () => {
 				}),
 				findCustomersByIds: async () => [ADA],
 			},
-		} as unknown as DomainContext;
+		});
 		const page = await readUsageEvents(ctx, { limit: 25 });
 		expect(page.data.map((row) => [row.status, row.meters.length])).toEqual([
 			["canceled", 1],
@@ -394,13 +446,9 @@ describe("readUsageEvents", () => {
 describe("readMeterDetail", () => {
 	const detailContext = (meter: SdkMeter | null) => {
 		const reads: unknown[][] = [];
-		const ctx = {
+		const ctx = stubContext({
 			adapter: {
-				findMany: async (query: {
-					where: unknown;
-					limit: number;
-					sortBy: unknown;
-				}) => {
+				findMany: async (query) => {
 					reads.push(["prices", query.where, query.limit, query.sortBy]);
 					return [priceRow];
 				},
@@ -416,14 +464,14 @@ describe("readMeterDetail", () => {
 				},
 				findProductsByIds: async (ids: string[]) => {
 					reads.push(["products", ids]);
-					return [{ id: PRODUCT_ID, name: "API", default_price: null }];
+					return [API_PRODUCT];
 				},
 				findCustomersByIds: async (ids: string[]) => {
 					reads.push(["customers", ids]);
 					return [ADA];
 				},
 			},
-		} as unknown as DomainContext;
+		});
 		return { ctx, reads };
 	};
 

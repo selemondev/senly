@@ -9,14 +9,19 @@ import {
 } from "@/test-support/pg-harness";
 
 import { createDatabaseLane } from "../src/lanes/database";
+import type { QueryResult } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 
+type KyselyDialectInstance = { createDriver(): object };
+type KyselyInstance = { destroy(): Promise<void> };
+
 type KyselyModule = {
-	Kysely: new (config: { dialect: unknown }) => unknown;
-	PostgresDialect: new (config: { pool: unknown }) => unknown;
+	Kysely: new (config: { dialect: KyselyDialectInstance }) => KyselyInstance;
+	PostgresDialect: new (config: { pool: object }) => KyselyDialectInstance;
 };
 
-type QueryText = string | { text: string; queryMode?: string };
+type QueryConfig = { text: string; queryMode?: string };
+type QueryText = string | QueryConfig;
 
 const KYSELY_ENTRY = fileURLToPath(
 	new URL("../../senly/node_modules/kysely/dist/index.js", import.meta.url),
@@ -84,7 +89,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			driver: Driver,
 			tail: string,
 		): Promise<{
-			outcome: unknown;
+			outcome: QueryResult | Error | string;
 			rows: string | undefined;
 			sent: string[];
 		}> => {
@@ -94,15 +99,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					const client = await kit.pool.connect();
 					return {
 						query: (query: QueryText, values?: unknown[]) => {
-							const original = typeof query === "string" ? query : query.text;
+							const isObject = query instanceof Object;
+							const original = isObject ? query.text : query;
 							sent.push(original);
 							const text = original.includes(MARKER)
 								? `${original}; ${tail}`
 								: original;
-							const config =
-								typeof query === "string" ? { text } : { ...query, text };
+							const config: QueryConfig = isObject
+								? { ...query, text }
+								: { text };
 							if (driver === "ignores queryMode") {
-								delete (config as { queryMode?: string }).queryMode;
+								delete config.queryMode;
 							}
 							return client.query(config, values);
 						},
@@ -112,8 +119,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				end: async () => undefined,
 			};
 
-			let database: unknown = pool;
+			type DatabaseInput =
+				| typeof pool
+				| KyselyDialectInstance
+				| { db: KyselyInstance }
+				| { dialect: KyselyDialectInstance };
+			let database: DatabaseInput = pool;
 			if (setup !== "pg pool") {
+				// SAFETY: dynamic import of the workspace kysely build exports Kysely and PostgresDialect constructors
 				const { Kysely, PostgresDialect } = (await import(
 					/* @vite-ignore */ KYSELY_ENTRY
 				)) as KyselyModule;
@@ -127,12 +140,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 
 			const lane = createDatabaseLane({
-				database: database as never,
+				database,
 				readOnly: true,
 			});
-			const outcome = await lane
-				.query({ sql: MARKER, runId: "run-escape0002" })
-				.catch((error: unknown) => error);
+			let outcome: QueryResult | Error | string;
+			try {
+				outcome = await lane.query({ sql: MARKER, runId: "run-escape0002" });
+			} catch (error) {
+				outcome = error instanceof Error ? error : String(error);
+			}
 			await lane.close();
 
 			const left = await kit.pool.query<{ count: string }>(
@@ -160,9 +176,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				for (const tail of SMUGGLED_TAILS) {
 					const result = await attempt(setup, "ignores queryMode", tail);
 					expect(result.outcome).toBeInstanceOf(StudioDatabaseError);
-					expect((result.outcome as StudioDatabaseError).code).toBe(
-						"console_unavailable",
-					);
+					if (result.outcome instanceof StudioDatabaseError) {
+						expect(result.outcome.code).toBe("console_unavailable");
+					}
 					expect(result.sent.some((text) => text.includes(MARKER))).toBe(false);
 					expect(result.rows).toBe("1");
 				}

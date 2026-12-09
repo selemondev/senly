@@ -25,7 +25,7 @@ export type StudioInstance = {
 	};
 	$context?: Promise<ReferenceContext>;
 	$api?: DomainWriteCallables;
-	$queues?: Promise<Record<string, unknown> | undefined>;
+	$queues?: Promise<object | undefined>;
 };
 
 export type StudioLanes = {

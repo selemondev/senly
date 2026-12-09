@@ -41,9 +41,12 @@ export const storedRepositoryKey = (
 		? null
 		: repositoryKey(owner.trim(), repository.trim());
 
-export const splitRepositoryKey = (
-	key: string | null,
-): { owner: string; repository: string } => {
+export type SplitRepositoryKey = {
+	owner: string;
+	repository: string;
+};
+
+export const splitRepositoryKey = (key: string | null): SplitRepositoryKey => {
 	if (key === null) return { owner: "", repository: "" };
 	const slash = key.indexOf("/");
 	return slash === -1

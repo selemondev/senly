@@ -104,6 +104,11 @@ export type ProductUpdateVerdict =
 
 const NAME_REQUIRED = "Enter a product name";
 
+const packageDimensionFrom = (
+	part: PropertyKey | undefined,
+): PackageDimension | undefined =>
+	PACKAGE_DIMENSIONS.find((dimension) => dimension === part);
+
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	values: ProductFormValues,
@@ -126,8 +131,8 @@ const issueErrors = (
 					"Enter a rate from 0 to 100 with at most two decimals, like 7.5";
 				break;
 			case "package_dimensions": {
-				if (!PACKAGE_DIMENSIONS.includes(part as PackageDimension)) break;
-				const dimension = part as PackageDimension;
+				const dimension = packageDimensionFrom(part);
+				if (dimension === undefined) break;
 				errors.packageDimensions ??= {};
 				errors.packageDimensions[dimension] ??= `Enter a ${dimension} above 0`;
 				break;
@@ -174,7 +179,12 @@ const draftDimensions = (
 		numberFrom(boxes[dimension]),
 	);
 	if (numbers.every((value) => value === undefined)) return { state: "empty" };
-	const value = {} as Record<PackageDimension, number>;
+	const value: Record<PackageDimension, number> = {
+		height: Number.NaN,
+		length: Number.NaN,
+		weight: Number.NaN,
+		width: Number.NaN,
+	};
 	const errors: Partial<Record<PackageDimension, string>> = {};
 	PACKAGE_DIMENSIONS.forEach((dimension, index) => {
 		const number = numbers[index];
@@ -186,8 +196,52 @@ const draftDimensions = (
 	return { state: "filled", value, errors };
 };
 
-const hasKeys = (record: Record<string, unknown>): boolean =>
-	Object.keys(record).length > 0;
+type MetadataRowsErrors = ReturnType<typeof assembleMetadata>["rows"];
+type KeyedDraft =
+	| Partial<Record<PackageDimension, string>>
+	| MetadataRowsErrors
+	| MetadataDraftMap
+	| ProductFormErrors
+	| ProductUpdateDraftBody;
+
+const hasKeys = (record: KeyedDraft): boolean => Object.keys(record).length > 0;
+
+type MetadataDraftMap = ReturnType<typeof assembleMetadata>["map"];
+
+type DefaultPriceDraftData = Omit<
+	PriceDraft,
+	"active" | "makeDefault" | "tiers"
+>;
+
+type ProductCreateDraftBody = {
+	name: string;
+	type: ProductFormValues["type"];
+	description?: string;
+	url?: string;
+	tax?: number;
+	shippable?: boolean;
+	package_dimensions?: Record<PackageDimension, number>;
+	marketing_features?: { name: string }[];
+	metadata?: MetadataDraftMap;
+	default_price_data?: DefaultPriceDraftData;
+};
+
+type ProductCreateDraft = {
+	body: ProductCreateDraftBody;
+	errors: ProductFormErrors;
+};
+
+type ProductUpdateDraftBody = {
+	name?: string;
+	description?: string;
+	type?: ProductFormValues["type"];
+	url?: string | null;
+	shippable?: boolean;
+	package_dimensions?: Record<PackageDimension, number> | null;
+	marketing_features?: { name: string }[];
+	metadata?: MetadataDraftMap;
+	default_price?: string | null;
+};
 
 const featureNames = (features: readonly string[]): string[] =>
 	features.flatMap((feature) => {
@@ -198,11 +252,9 @@ const featureNames = (features: readonly string[]): string[] =>
 const featureList = (features: readonly string[]): { name: string }[] =>
 	featureNames(features).map((name) => ({ name }));
 
-const productCreateDraft = (
-	values: ProductFormValues,
-): { body: Record<string, unknown>; errors: ProductFormErrors } => {
+const productCreateDraft = (values: ProductFormValues): ProductCreateDraft => {
 	const errors: ProductFormErrors = {};
-	const body: Record<string, unknown> = {
+	const body: ProductCreateDraftBody = {
 		name: values.name.trim(),
 		type: values.type,
 	};
@@ -322,7 +374,7 @@ export const productUpdatePatch = (
 	chosenDefault: string | null,
 ): ProductUpdateVerdict => {
 	const errors: ProductFormErrors = {};
-	const patch: Record<string, unknown> = {};
+	const patch: ProductUpdateDraftBody = {};
 
 	const name = values.name.trim();
 	if (name !== shown.name.trim()) {

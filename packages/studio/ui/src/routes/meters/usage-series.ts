@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import type {
 	MeterSummary,
 	UsageEventSummary,
@@ -125,13 +127,16 @@ export const meteredValue = (
 	return Number.isFinite(value) ? value : null;
 };
 
+const stringPropertySchema = z.string();
+
 export const uniqueValue = (
 	properties: UsageEventSummary["properties"],
 	property: string | null,
 ): string | null => {
 	if (property === null) return null;
 	const raw = properties[property];
-	if (typeof raw === "string") return raw;
+	const text = stringPropertySchema.safeParse(raw);
+	if (text.success) return text.data;
 	return Number.isSafeInteger(raw) ? String(raw) : null;
 };
 

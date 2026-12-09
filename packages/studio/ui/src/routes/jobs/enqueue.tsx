@@ -37,6 +37,7 @@ import type {
 	ReactElement,
 	SetStateAction,
 } from "react";
+import * as z from "zod";
 
 import type { EnqueueInput, JobRef } from "../../../../src/lanes/jobs/contract";
 import { verdictErrors } from "../../components/field-errors";
@@ -92,7 +93,10 @@ const FIELD_ORDER: readonly string[] = [
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-const payloadText = (data: Readonly<Record<string, unknown>>): string =>
+const jsonPayloadSchema = z.record(z.string(), z.json());
+type JsonPayload = z.infer<typeof jsonPayloadSchema>;
+
+const payloadText = (data: Readonly<EnqueueInput["data"]>): string =>
 	JSON.stringify(data, null, 2);
 
 const enqueueFormFor = (draft: JobDraft | undefined): EnqueueValues => ({
@@ -125,7 +129,7 @@ const enqueueDirty = (
 
 const parsePayload = (
 	text: string,
-): { data: Record<string, unknown> } | { error: string } => {
+): { data: JsonPayload } | { error: string } => {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(text);
@@ -133,10 +137,11 @@ const parsePayload = (
 		const detail = cause instanceof Error ? ` ${cause.message}` : "";
 		return { error: `Enter valid JSON.${detail}` };
 	}
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+	const result = jsonPayloadSchema.safeParse(parsed);
+	if (!result.success) {
 		return { error: "Enter a JSON object, such as {}." };
 	}
-	return { data: parsed as Record<string, unknown> };
+	return { data: result.data };
 };
 
 const wholeNumber = (
@@ -244,10 +249,10 @@ const EnqueueForm = ({
 	const templates = templatesForQueue(key);
 	const template = selectedTemplate(values, templates, key);
 	const templateValue = template?.id ?? CUSTOM;
-	const templateItems: Record<string, string> = {
+	const templateItems = {
 		...Object.fromEntries(templates.map((entry) => [entry.id, entry.label])),
 		[CUSTOM]: "Custom job",
-	};
+	} satisfies Record<string, string>;
 
 	const change = (patch: Partial<EnqueueValues>): void =>
 		setValues((current) => ({ ...current, ...patch }));

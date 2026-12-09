@@ -22,7 +22,7 @@ const EDITOR_KEY = "senly-studio.jobs-editor";
 
 const DEFAULT_EDITOR: EditorId = "vscode";
 
-const isEditorId = (value: unknown): value is EditorId =>
+const isEditorId = (value: string | null): value is EditorId =>
 	EDITORS.some((editor) => editor.id === value);
 
 const editorLabel = (editor: EditorId): string =>
@@ -217,8 +217,8 @@ export const EditorSelect = ({
 }): ReactElement => (
 	<Select
 		value={editor}
-		onValueChange={(next: unknown) => {
-			if (isEditorId(next)) onChange(next);
+		onValueChange={(next: EditorId | null) => {
+			if (next !== null) onChange(next);
 		}}
 	>
 		<SelectTrigger
@@ -227,7 +227,7 @@ export const EditorSelect = ({
 			aria-label={`Open in ${editorLabel(editor)}, editor for stack frames`}
 		>
 			<SelectValue>
-				{(selected: unknown) =>
+				{(selected: string | null) =>
 					`Open in ${isEditorId(selected) ? editorLabel(selected) : "editor"}`
 				}
 			</SelectValue>

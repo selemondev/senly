@@ -234,7 +234,7 @@ export const CreditNoteSheet = ({
 									aria-labelledby={outcomeLabel}
 									value={outcome}
 									disabled={pending}
-									onValueChange={(next: unknown) => {
+									onValueChange={(next) => {
 										const picked = outcomes.find((entry) => entry === next);
 										if (picked !== undefined) update({ outcome: picked });
 									}}
@@ -256,7 +256,7 @@ export const CreditNoteSheet = ({
 								aria-labelledby={modeLabel}
 								value={values.mode}
 								disabled={pending}
-								onValueChange={(next: unknown) => {
+								onValueChange={(next) => {
 									if (isMode(next)) {
 										setErrors({});
 										update({ mode: next });

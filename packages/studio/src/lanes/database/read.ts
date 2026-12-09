@@ -26,13 +26,27 @@ const COMPARISONS: Partial<Record<FilterOperator, string>> = {
 	lte: "<=",
 };
 
-const TEXTUAL_TYPES: Record<string, true> = {
-	text: true,
-	"character varying": true,
-	character: true,
-	citext: true,
-	name: true,
-};
+const TEXTUAL_TYPES = new Set([
+	"text",
+	"character varying",
+	"character",
+	"citext",
+	"name",
+]);
+
+type SqlCellValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| Date
+	| Uint8Array
+	| null
+	| undefined
+	| SqlCellValue[]
+	| { [key: string]: SqlCellValue };
+
+type SqlRow = Record<string, SqlCellValue>;
 
 type Flavor = {
 	quote(identifier: string): string;
@@ -54,7 +68,7 @@ const POSTGRES: Flavor = {
 	likeEscape: "\\",
 	contains: (target, placeholder) => `${target}::text ilike ${placeholder}`,
 	equals: (target, comparison, placeholder, column) =>
-		TEXTUAL_TYPES[column.dataType] === true
+		TEXTUAL_TYPES.has(column.dataType)
 			? `${target}::text ${comparison} ${placeholder}::text`
 			: `${target} ${comparison} ${placeholder}`,
 	page: (limit, offset, params) => {
@@ -219,7 +233,7 @@ export const readRows = async (
 		flavor.page(limit, offset, params);
 
 	const started = performance.now();
-	const result = await executor.query<Record<string, unknown>>(text, params);
+	const result = await executor.query<SqlRow>(text, params);
 
 	return {
 		table: table.name,

@@ -88,11 +88,9 @@ export const createDatabaseClient = (
 		response: Response,
 		path: string,
 	): Promise<never> => {
-		let body: unknown = null;
-		try {
-			body = await response.json();
-		} catch {}
-		const parsed = databaseErrorSchema.safeParse(body);
+		const parsed = databaseErrorSchema.safeParse(
+			await response.json().catch(() => null),
+		);
 		if (parsed.success) {
 			throw new DatabaseLaneError(
 				parsed.data.code,
@@ -155,7 +153,7 @@ export const createDatabaseClient = (
 
 	const post = async <T>(
 		path: string,
-		body: unknown,
+		body: QueryRequest | { runId: string },
 		schema: z.ZodType<T>,
 		signal: AbortSignal | undefined,
 	): Promise<T> => {

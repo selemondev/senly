@@ -15,7 +15,7 @@ export const PAGE_SIZES = [25, 50, 100] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
 export const isPageSize = (value: number): value is PageSize =>
-	(PAGE_SIZES as readonly number[]).includes(value);
+	PAGE_SIZES.some((size) => size === value);
 
 export const pageSizeField = z.coerce
 	.number()

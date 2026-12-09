@@ -8,11 +8,11 @@ import {
 
 import { createDatabaseLane } from "../src/lanes/database";
 import type { DatabaseLane } from "../src/lanes/database";
-import type { QueryResult } from "../src/lanes/database/contract";
+import type { QueryRequest, QueryResult } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 
 const rejection = async (
-	run: () => Promise<unknown>,
+	run: () => Promise<QueryResult>,
 ): Promise<StudioDatabaseError> => {
 	try {
 		await run();
@@ -43,12 +43,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const query = (
 			sql: string,
 			confirmationToken?: string,
-		): Promise<QueryResult> =>
-			lane.query({
+		): Promise<QueryResult> => {
+			const request: QueryRequest = {
 				sql,
 				runId: `run-mysql${String(++run).padStart(6, "0")}`,
-				...(confirmationToken === undefined ? {} : { confirmationToken }),
-			});
+			};
+			if (confirmationToken !== undefined) {
+				request.confirmationToken = confirmationToken;
+			}
+			return lane.query(request);
+		};
 
 		beforeAll(async () => {
 			kit = await createMySQLHarness();

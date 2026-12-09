@@ -624,14 +624,16 @@ export const JobRunsPage = (): ReactElement => {
 
 	const queues = overview.data?.queues ?? [];
 	const queueSummary = queues.find((queue) => queue.name === search.queue);
-	const queueItems: Record<string, string> = { [ALL]: ALL_QUEUES };
+	const queueItems: Record<string, string> = {};
+	queueItems[ALL] = ALL_QUEUES;
 	for (const queue of queues) {
 		queueItems[queue.name] = queueLabel(queue.name, queue.key);
 	}
 	if (search.queue !== undefined && queueItems[search.queue] === undefined) {
 		queueItems[search.queue] = queueLabel(search.queue);
 	}
-	const stateItems: Record<string, string> = { [ALL]: ALL_STATES };
+	const stateItems: Record<string, string> = {};
+	stateItems[ALL] = ALL_STATES;
 	for (const state of JOB_LIST_STATES) stateItems[state] = jobStateLabel(state);
 
 	const rangeLabel =
@@ -823,9 +825,9 @@ export const JobRunsPage = (): ReactElement => {
 					<Select
 						items={queueItems}
 						value={search.queue ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
-							setSearch({ queue: value === ALL ? undefined : value });
+						onValueChange={(next: string | null) => {
+							if (next === null) return;
+							setSearch({ queue: next === ALL ? undefined : next });
 						}}
 					>
 						<SelectTrigger
@@ -845,11 +847,11 @@ export const JobRunsPage = (): ReactElement => {
 					<Select
 						items={stateItems}
 						value={search.state ?? ALL}
-						onValueChange={(next: unknown) => {
-							const value = String(next);
+						onValueChange={(next: string | null) => {
+							if (next === null) return;
 							setSearch({
 								state:
-									value === ALL ? undefined : jobListStateSchema.parse(value),
+									next === ALL ? undefined : jobListStateSchema.parse(next),
 							});
 						}}
 					>

@@ -33,9 +33,12 @@ export const seedScoped = <T>(
 
 const WRITE_DELAY_MS = 400;
 
-export const useSqlDraft = (
-	scope: string,
-): { sql: string; setSql: (next: string) => void } => {
+export type SqlDraft = {
+	sql: string;
+	setSql: (next: string) => void;
+};
+
+export const useSqlDraft = (scope: string): SqlDraft => {
 	const [held, setHeld] = useState<Scoped<string>>(() => ({
 		scope,
 		value: readDraft(window.localStorage, scope),

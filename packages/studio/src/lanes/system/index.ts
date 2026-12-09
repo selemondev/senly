@@ -3,7 +3,7 @@ import {
 	normalizeLogRecord,
 	subscribeToLogs,
 } from "@senly/logger/stream";
-import type * as z from "zod";
+import * as z from "zod";
 
 import type { StudioRequest, StudioResponse } from "../../server/transport";
 import {
@@ -56,9 +56,20 @@ export type SystemContext = {
 	};
 };
 
+export interface LogRecord {
+	id?: unknown;
+	level?: unknown;
+	domain?: unknown;
+	outcome?: unknown;
+}
+
 export type LogStreamSource = {
-	recent(): Array<Record<string, unknown>>;
-	subscribe(listener: (event: Record<string, unknown>) => void): () => void;
+	recent(): Array<LogRecord>;
+	subscribe(listener: (event: LogRecord) => void): () => void;
+};
+
+export type SystemLane = {
+	routes: SystemRoute[];
 };
 
 export type SystemRoute = {
@@ -127,20 +138,23 @@ const serveStream = (
 	settle: StreamSettler,
 	open: (send: (frame: StreamFrame) => void) => () => void,
 ): void => {
-	response.writeHead(200, {
+	const baseHeaders = {
 		"content-type": "text/event-stream",
 		"cache-control": "no-store",
 		"x-accel-buffering": "no",
-		...(corsOrigin !== null
-			? { "access-control-allow-origin": corsOrigin }
-			: {}),
-	});
+	};
+	response.writeHead(
+		200,
+		corsOrigin !== null
+			? { ...baseHeaders, "access-control-allow-origin": corsOrigin }
+			: baseHeaders,
+	);
 	response.flushHeaders?.();
 
 	let frames = 0;
 	let settled = false;
 	let ended = false;
-	const cleanup: { unsubscribe?: () => void } = {};
+	let unsubscribe: (() => void) | undefined;
 	const openedAt = Date.now();
 
 	const end = (): void => {
@@ -155,7 +169,7 @@ const serveStream = (
 		if (settled) return;
 		settled = true;
 		clearInterval(heartbeat);
-		cleanup.unsubscribe?.();
+		unsubscribe?.();
 		settle({ events: frames, streamMs: Date.now() - openedAt });
 	};
 
@@ -191,15 +205,19 @@ const serveStream = (
 		event: "connected",
 		data: { at: new Date().toISOString() },
 	});
-	if (!settled) cleanup.unsubscribe = open(sendFrame);
+	if (!settled) unsubscribe = open(sendFrame);
 
 	response.on("close", () => {
 		if (!response.writableFinished) finish();
 	});
 };
 
-const recordId = (record: Record<string, unknown>): string | null =>
-	typeof record.id === "string" ? record.id : null;
+const stringSchema = z.string();
+
+const recordId = (record: LogRecord): string | null => {
+	const parsed = stringSchema.safeParse(record.id);
+	return parsed.success ? parsed.data : null;
+};
 
 const lastEventIdFrom = (
 	request: StudioRequest,
@@ -212,41 +230,46 @@ const lastEventIdFrom = (
 		: query.lastEventId;
 };
 
-const matchesLogFilters = (
-	record: Record<string, unknown>,
-	query: LogStreamQuery,
-): boolean =>
+const matchesLogFilters = (record: LogRecord, query: LogStreamQuery): boolean =>
 	(query.level === undefined || record.level === query.level) &&
 	(query.domain === undefined || record.domain === query.domain) &&
 	(query.outcome === undefined || record.outcome === query.outcome);
 
 const replayAfter = (
-	records: Array<Record<string, unknown>>,
+	records: Array<LogRecord>,
 	lastEventId: string | undefined,
-): Array<Record<string, unknown>> => {
+): Array<LogRecord> => {
 	if (lastEventId === undefined) return records;
 	const seen = records.findIndex((record) => recordId(record) === lastEventId);
 	return seen >= 0 ? records.slice(seen + 1) : records;
 };
+
+const eventFrameDataSchema = z.object({
+	apiEvent: z
+		.object({
+			objectType: z.unknown().optional(),
+			objectId: z.unknown().optional(),
+		})
+		.optional(),
+});
 
 const matchesEventFilters = (
 	frame: RuntimeEventFrame,
 	query: EventStreamQuery,
 ): boolean => {
 	if (query.type !== undefined && frame.type !== query.type) return false;
-	const data = frame.data as {
-		apiEvent?: { objectType?: unknown; objectId?: unknown };
-	} | null;
+	if (query.objectType === undefined && query.objectId === undefined) {
+		return true;
+	}
+	const parsed = eventFrameDataSchema.safeParse(frame.data);
+	const apiEvent = parsed.success ? parsed.data.apiEvent : undefined;
 	if (
 		query.objectType !== undefined &&
-		data?.apiEvent?.objectType !== query.objectType
+		apiEvent?.objectType !== query.objectType
 	) {
 		return false;
 	}
-	if (
-		query.objectId !== undefined &&
-		data?.apiEvent?.objectId !== query.objectId
-	) {
+	if (query.objectId !== undefined && apiEvent?.objectId !== query.objectId) {
 		return false;
 	}
 	return true;
@@ -255,7 +278,7 @@ const matchesEventFilters = (
 export const createSystemLane = (input: {
 	ctxPromise: Promise<SystemContext>;
 	logStream?: LogStreamSource;
-}): { routes: SystemRoute[] } => {
+}): SystemLane => {
 	const context = input.ctxPromise.then(
 		(ctx) => ({ ok: true as const, ctx }),
 		(cause: unknown) => ({ ok: false as const, cause }),
@@ -283,7 +306,7 @@ export const createSystemLane = (input: {
 			}
 			const query = parsed.data;
 			serveStream(response, corsOrigin, settle, (send) => {
-				const sendRecord = (record: Record<string, unknown>): void =>
+				const sendRecord = (record: LogRecord): void =>
 					send({ id: recordId(record), event: "log", data: record });
 				const replay = replayAfter(
 					source

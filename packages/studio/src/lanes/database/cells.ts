@@ -1,12 +1,24 @@
 import type { CellValue } from "./contract";
 
+const tagOf = Object.prototype.toString;
+
+const isString = (value: unknown): value is string =>
+	!(value instanceof Object) && tagOf.call(value) === "[object String]";
+
+const isNumber = (value: unknown): value is number =>
+	!(value instanceof Object) && tagOf.call(value) === "[object Number]";
+
+const isBigInt = (value: unknown): value is bigint =>
+	!(value instanceof Object) && tagOf.call(value) === "[object BigInt]";
+
+// STRUCTURAL: SQL drivers yield arbitrary column values (primitives, Dates, Uint8Arrays, arrays, JSON objects).
 export const encodeCell = (value: unknown): CellValue => {
 	if (value === null || value === undefined) return null;
-	if (typeof value === "string" || typeof value === "boolean") return value;
-	if (typeof value === "number") {
+	if (isString(value) || value === true || value === false) return value;
+	if (isNumber(value)) {
 		return Number.isFinite(value) ? value : String(value);
 	}
-	if (typeof value === "bigint") return value.toString();
+	if (isBigInt(value)) return value.toString();
 	if (value instanceof Date) return value.toISOString();
 	if (value instanceof Uint8Array) {
 		return { $bytes: toBase64(value), length: value.byteLength };
@@ -33,11 +45,12 @@ const SEPARATOR_COST = 1;
 const KEY_COST = QUOTE_COST + 2;
 const OPAQUE_COST = 32;
 
+// STRUCTURAL: Estimates serialized byte cost for arbitrary SQL driver cell values.
 export const cellCost = (value: unknown): number => {
 	if (value === null || value === undefined) return NULL_COST;
-	if (typeof value === "string") return value.length + QUOTE_COST;
-	if (typeof value === "boolean") return BOOLEAN_COST;
-	if (typeof value === "number" || typeof value === "bigint") {
+	if (isString(value)) return value.length + QUOTE_COST;
+	if (value === true || value === false) return BOOLEAN_COST;
+	if (isNumber(value) || isBigInt(value)) {
 		return NUMBER_COST;
 	}
 	if (value instanceof Date) return DATE_COST;

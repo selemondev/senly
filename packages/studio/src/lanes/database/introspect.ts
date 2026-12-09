@@ -55,13 +55,13 @@ type EstimateRow = {
 	row_estimate: number | string;
 };
 
-const REFERENTIAL_ACTIONS: Record<string, string | null> = {
-	a: null,
-	r: "RESTRICT",
-	c: "CASCADE",
-	n: "SET NULL",
-	d: "SET DEFAULT",
-};
+const REFERENTIAL_ACTIONS = new Map<string, string | null>([
+	["a", null],
+	["r", "RESTRICT"],
+	["c", "CASCADE"],
+	["n", "SET NULL"],
+	["d", "SET DEFAULT"],
+]);
 
 const TEXT_TABLES_SQL = `select table_schema, table_name
 	   from information_schema.tables
@@ -217,8 +217,8 @@ export const introspectPostgres = async (
 					? row.target_table
 					: keyOf(row.target_schema, row.target_table),
 			referencedColumns: row.target_columns ?? [],
-			onDelete: REFERENTIAL_ACTIONS[row.on_delete] ?? null,
-			onUpdate: REFERENTIAL_ACTIONS[row.on_update] ?? null,
+			onDelete: REFERENTIAL_ACTIONS.get(row.on_delete) ?? null,
+			onUpdate: REFERENTIAL_ACTIONS.get(row.on_update) ?? null,
 		});
 	}
 

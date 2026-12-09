@@ -130,18 +130,16 @@ const clockApi = (
 			delete: refuse,
 		},
 		benefits: { create: refuse, update: refuse, delete: refuse },
-		...(options.testClocks === false
-			? {}
-			: {
-					testClocks: {
-						list: record("list"),
-						retrieve: record("retrieve"),
-						create: record("create"),
-						advance: record("advance"),
-						delete: record("delete"),
-					},
-				}),
 	};
+	if (options.testClocks !== false) {
+		api.testClocks = {
+			list: record("list"),
+			retrieve: record("retrieve"),
+			create: record("create"),
+			advance: record("advance"),
+			delete: record("delete"),
+		};
+	}
 	return { api, calls };
 };
 
@@ -355,6 +353,7 @@ describe("test clock reads through the lane", () => {
 		where: unknown;
 		limit: number | undefined;
 	}> = [];
+	// SAFETY: test clock list/detail lane reads only invoke adapter.count and adapter.findMany.
 	const ctx: DomainContext = {
 		adapter: {
 			count: async (query: { model: string; where: unknown }) => {
@@ -477,6 +476,7 @@ describe("test clock reads through the lane", () => {
 
 	it("shows a clocked customer's clock on the customer detail", async () => {
 		const { api, calls } = clockApi({ retrieve: async () => CLOCK_ANSWER });
+		// SAFETY: getCustomer only accesses the stubbed adapter and internalAdapter read methods.
 		const customerCtx: DomainContext = {
 			adapter: {
 				findMany: async () => [],
@@ -525,6 +525,7 @@ describe("test clock advance history and schedule", () => {
 		frozen_time: frozen,
 		advance_target: target,
 	});
+	// SAFETY: test clock history and schedule reads only invoke adapter.sumBy and adapter.findMany.
 	const ctx: DomainContext = {
 		adapter: {
 			sumBy: async () => [],

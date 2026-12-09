@@ -1,10 +1,21 @@
 import { CreditNoteReason } from "@senly/shared";
+import * as z from "zod";
+
+export type JobTemplateJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JobTemplateJsonValue[]
+	| { readonly [key: string]: JobTemplateJsonValue };
+
+export type JobTemplateData = { readonly [key: string]: JobTemplateJsonValue };
 
 export type JobTemplate = {
 	readonly id: string;
 	readonly label: string;
 	readonly name: string;
-	readonly data: Readonly<Record<string, unknown>>;
+	readonly data: JobTemplateData;
 };
 
 const PROVIDER = "provider";
@@ -851,7 +862,7 @@ export const BETTER_AUTH_TEMPLATES = [
 	},
 ] as const satisfies readonly JobTemplate[];
 
-export const JOB_TEMPLATES: Readonly<Record<string, readonly JobTemplate[]>> = {
+export const JOB_TEMPLATES = {
 	webhook: WEBHOOK_TEMPLATES,
 	payment: PAYMENT_TEMPLATES,
 	invoice: INVOICE_TEMPLATES,
@@ -862,21 +873,27 @@ export const JOB_TEMPLATES: Readonly<Record<string, readonly JobTemplate[]>> = {
 	"plugin:github": GITHUB_TEMPLATES,
 	"plugin:slack": SLACK_TEMPLATES,
 	"plugin:betterAuth": BETTER_AUTH_TEMPLATES,
-};
+} as const satisfies Readonly<Record<string, readonly JobTemplate[]>>;
+
+const JOB_TEMPLATES_BY_KEY = new Map<string, readonly JobTemplate[]>(
+	Object.entries(JOB_TEMPLATES),
+);
 
 export const templatesForQueue = (
 	key: string | undefined,
 ): readonly JobTemplate[] =>
-	key === undefined ? [] : (JOB_TEMPLATES[key] ?? []);
+	key === undefined ? [] : (JOB_TEMPLATES_BY_KEY.get(key) ?? []);
+
+const typeFieldSchema = z.string();
 
 export const templateForJob = (
 	key: string | undefined,
 	name: string,
-	data: Readonly<Record<string, unknown>> | undefined,
+	data: JobTemplateData | undefined,
 ): JobTemplate | undefined => {
 	const templates = templatesForQueue(key);
-	const type = data?.type;
-	return typeof type === "string"
-		? templates.find((template) => template.data.type === type)
+	const type = typeFieldSchema.safeParse(data?.type);
+	return type.success
+		? templates.find((template) => template.data.type === type.data)
 		: templates.find((template) => template.name === name);
 };

@@ -21,19 +21,16 @@ export type SavedQuery = z.infer<typeof savedQuerySchema>;
 
 export const parseSaved = (raw: string | null): SavedQuery[] => {
 	if (raw === null) return [];
-	const decoded = ((): unknown => {
-		try {
-			return JSON.parse(raw);
-		} catch {
-			return null;
-		}
-	})();
-	const rows = z.array(z.unknown()).safeParse(decoded);
-	if (!rows.success) return [];
-	return rows.data.flatMap((row) => {
-		const parsed = savedQuerySchema.safeParse(row);
-		return parsed.success ? [parsed.data] : [];
-	});
+	try {
+		const rows = z.array(z.unknown()).safeParse(JSON.parse(raw));
+		if (!rows.success) return [];
+		return rows.data.flatMap((row) => {
+			const parsed = savedQuerySchema.safeParse(row);
+			return parsed.success ? [parsed.data] : [];
+		});
+	} catch {
+		return [];
+	}
 };
 
 export const normalizeName = (name: string): string =>

@@ -1,3 +1,4 @@
+import { TaxBehavior } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,9 +12,11 @@ import type {
 	DomainWriteCallables,
 } from "../src/lanes/domain";
 import { DOMAIN_LANE_BASE } from "../src/lanes/domain/contract";
+import type { PriceCreateResult } from "../src/lanes/domain/contract";
 import type {
 	SdkDiscount,
 	SdkPrice,
+	SdkPriceFull,
 	SdkProduct,
 } from "../src/lanes/domain/read";
 
@@ -23,15 +26,16 @@ const DISCOUNT_ID = "di_00000000-0000-4000-8000-000000007200";
 
 type Recorded = { method: string; args: unknown[] };
 
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	const partial: Partial<DomainLane> = {
 		listProducts: record("listProducts"),
 		getProduct: record("getProduct"),
 		createProduct: record("createProduct"),
@@ -50,7 +54,9 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		createDiscount: record("createDiscount"),
 		updateDiscount: record("updateDiscount"),
 		deleteDiscount: record("deleteDiscount"),
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only the catalog routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
@@ -268,16 +274,18 @@ describe("studio domain catalog price and meter routes", () => {
 	});
 
 	it("answers a partly made price with 201 too: the price exists", async () => {
-		const partial = {
+		const partial: PriceCreateResult = {
 			partial: {
 				priceId: PRICE_ID,
 				failedStep: "make_default",
 				message: "the price exists but is not its product's default",
 			},
 		};
-		const lane = {
+		const partialLane: Partial<DomainLane> = {
 			createPrice: () => Promise.resolve(partial),
-		} as unknown as DomainLane;
+		};
+		// SAFETY: only POST /prices (createPrice) is invoked in this test.
+		const lane = partialLane as DomainLane;
 		const url = domainUrl("/prices");
 		const match = matchDomainRoute(domainRoutes(lane), url, "POST");
 		if (!match.ok) throw new Error("expected the price create to match");
@@ -352,7 +360,7 @@ describe("studio domain catalog price and meter routes", () => {
 describe("studio domain price update", () => {
 	const OTHER_PRICE_ID = "price_00000000-0000-4000-8000-000000007101";
 
-	const sdkPrice = (id: string): SdkPrice => ({
+	const sdkPrice = (id: string): SdkPriceFull => ({
 		id,
 		product_id: PRODUCT_ID,
 		unit_amount: 1200,
@@ -364,6 +372,13 @@ describe("studio domain price update", () => {
 		active: false,
 		archived_at: null,
 		created_at: 1_700_000_000,
+		meter_id: null,
+		trial_period_days: null,
+		tax_behavior: TaxBehavior.EXCLUSIVE,
+		usage_aggregation: null,
+		transform_quantity: { divide_by: null, round: null },
+		metadata: null,
+		updated_at: null,
 	});
 
 	const sdkProduct = (defaultPrice: SdkPrice | null): SdkProduct => ({
@@ -384,7 +399,7 @@ describe("studio domain price update", () => {
 	});
 
 	const laneOver = (world: {
-		price: SdkPrice | null;
+		price: SdkPriceFull | null;
 		product: SdkProduct | null;
 	}) => {
 		const reads: unknown[][] = [];
@@ -442,20 +457,24 @@ describe("studio domain price update", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
-		const ctx = {
-			internalAdapter: {
-				findPriceById: async (...args: unknown[]) => {
-					reads.push(["findPriceById", ...args]);
-					return world.price;
-				},
-				findProductById: async (...args: unknown[]) => {
-					reads.push(["findProductById", ...args]);
-					return world.product;
-				},
+		const internalAdapter: Partial<DomainContext["internalAdapter"]> = {
+			findPriceById: async (...args: unknown[]) => {
+				reads.push(["findPriceById", ...args]);
+				return world.price;
 			},
-		} as unknown as DomainContext;
+			findProductById: async (...args: unknown[]) => {
+				reads.push(["findProductById", ...args]);
+				return world.product;
+			},
+		};
+		// SAFETY: price update only reads findPriceById and findProductById from internalAdapter.
+		const partialCtx: Partial<DomainContext> = {
+			internalAdapter: internalAdapter as DomainContext["internalAdapter"],
+		};
+		// SAFETY: price update only reads internalAdapter from DomainContext.
+		const ctx = partialCtx as DomainContext;
 		const lane = createDomainLane({ ctxPromise: Promise.resolve(ctx), api });
-		const update = (id: string, body: unknown) => {
+		const update = (id: string, body: { active: boolean | string }) => {
 			const url = domainUrl(`/prices/${id}`);
 			const match = matchDomainRoute(domainRoutes(lane), url, "PUT");
 			if (!match.ok) throw new Error("expected the price update to match");
@@ -748,24 +767,35 @@ describe("studio domain discount state on the lane's clock", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
-		const ctx = {
-			adapter: { findMany: async () => [] },
-			internalAdapter: {
-				listDiscounts: async () => ({ data: [sdkDiscount], has_more: false }),
-				findDiscountById: async () => sdkDiscount,
-				findDiscountProductIds: none,
-				findDiscountPriceIds: none,
-				findDiscountCustomerIds: none,
-				listDiscountRedemptions: empty,
-				listEvents: empty,
-			},
-		} as unknown as DomainContext;
+		const adapter: Partial<DomainContext["adapter"]> = {
+			findMany: async () => [],
+		};
+		const internalAdapter: Partial<DomainContext["internalAdapter"]> = {
+			listDiscounts: async () => ({ data: [sdkDiscount], has_more: false }),
+			findDiscountById: async () => sdkDiscount,
+			findDiscountProductIds: none,
+			findDiscountPriceIds: none,
+			findDiscountCustomerIds: none,
+			listDiscountRedemptions: empty,
+			listEvents: empty,
+		};
+		// SAFETY: discount reads only access findMany on adapter and the stubbed discount methods on internalAdapter.
+		const partialCtx: Partial<DomainContext> = {
+			adapter: adapter as DomainContext["adapter"],
+			internalAdapter: internalAdapter as DomainContext["internalAdapter"],
+		};
+		// SAFETY: discount reads only access adapter and internalAdapter on DomainContext.
+		const ctx = partialCtx as DomainContext;
 		const lane = createDomainLane({
 			ctxPromise: Promise.resolve(ctx),
 			api,
 			now: () => LATER,
 		});
-		return async (method: string, path: string, body?: unknown) => {
+		return async (
+			method: string,
+			path: string,
+			body?: Record<string, string | number>,
+		) => {
 			const url = domainUrl(path);
 			const match = matchDomainRoute(domainRoutes(lane), url, method);
 			if (!match.ok) throw new Error(`expected ${method} ${path} to match`);

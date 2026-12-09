@@ -73,23 +73,28 @@ const SKELETON: SkeletonLayout = {
 	],
 };
 
-const STATUS_LABELS: Readonly<Record<string, string>> = {
+const STATUS_LABELS = {
 	PENDING: "Pending",
 	PROCESSING: "Processing",
 	SUCCEEDED: "Succeeded",
 	FAILED: "Failed",
 	CANCELED: "Canceled",
 	OUTCOME_UNKNOWN: "outcome_unknown",
-};
+} as const satisfies Record<string, string>;
 
-const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
+type KnownRefundStatus = keyof typeof STATUS_LABELS;
+
+const STATUS_TONES = {
 	PENDING: "warning",
 	PROCESSING: "info",
 	SUCCEEDED: "positive",
 	FAILED: "negative",
 	CANCELED: "neutral",
 	OUTCOME_UNKNOWN: "warning",
-};
+} as const satisfies Record<KnownRefundStatus, StatusTone>;
+
+const isKnownRefundStatus = (status: string): status is KnownRefundStatus =>
+	Object.hasOwn(STATUS_LABELS, status);
 
 export const isRefundOutcomeUnknown = (
 	refund: Pick<RefundFull, "sendStatus" | "status" | "error">,
@@ -180,13 +185,20 @@ export const RefundDetailView = ({
 				: `Review required (${refund.reviewReason}).`;
 	const readOnlyReason = readOnly ? READ_ONLY_REASON : null;
 
+	const normalizedStatus = refund.status.toUpperCase();
+	const knownStatus = isKnownRefundStatus(normalizedStatus)
+		? normalizedStatus
+		: null;
 	const displayStatus = outcomeUnknown
 		? "outcome_unknown"
-		: (STATUS_LABELS[refund.status.toUpperCase()] ??
-			sentenceCase(refund.status));
+		: knownStatus === null
+			? sentenceCase(refund.status)
+			: STATUS_LABELS[knownStatus];
 	const displayTone: StatusTone = outcomeUnknown
 		? "warning"
-		: (STATUS_TONES[refund.status.toUpperCase()] ?? "neutral");
+		: knownStatus === null
+			? "neutral"
+			: STATUS_TONES[knownStatus];
 
 	const secondaryActions = [
 		...(canResend && onResend !== undefined

@@ -453,20 +453,20 @@ describe("the client's confirm round trip", () => {
 	const laneClient = () => {
 		const calls: string[] = [];
 		const original = globalThis.fetch;
-		globalThis.fetch = (async (
-			input: RequestInfo | URL,
-			init?: RequestInit,
-		) => {
-			calls.push(String(init?.body));
-			return new Response(
-				JSON.stringify({
-					code: "confirmation_required",
-					message: "confirm these statements",
-					preview: PREVIEW,
-				}),
-				{ status: 409, headers: { "content-type": "application/json" } },
-			);
-		}) as typeof fetch;
+		globalThis.fetch = Object.assign(
+			async (_input: RequestInfo | URL, init?: RequestInit) => {
+				calls.push(String(init?.body));
+				return new Response(
+					JSON.stringify({
+						code: "confirmation_required",
+						message: "confirm these statements",
+						preview: PREVIEW,
+					}),
+					{ status: 409, headers: { "content-type": "application/json" } },
+				);
+			},
+			{ preconnect: original.preconnect },
+		);
 		return {
 			client: createDatabaseClient(
 				{
@@ -490,7 +490,10 @@ describe("the client's confirm round trip", () => {
 			await lane.client.runQuery({ sql: WRITE_SQL, runId: "run-ask-0001" });
 			expect.unreachable();
 		} catch (error) {
-			expect(sheetPreview(error as Error)).toEqual(PREVIEW);
+			expect(error).toBeInstanceOf(Error);
+			expect(sheetPreview(error instanceof Error ? error : null)).toEqual(
+				PREVIEW,
+			);
 		} finally {
 			lane.restore();
 		}
@@ -544,12 +547,17 @@ describe("the client's cancelled round trip", () => {
 			).runQuery({ sql: WRITE_SQL, runId: "run-die-0001" });
 			expect.unreachable();
 		} catch (error) {
-			const lane = error as DatabaseLaneError;
-			expect(lane).toBeInstanceOf(DatabaseLaneError);
-			expect(lane.code).toBe("cancelled");
-			expect(lane.statements).toEqual(PARTIALS);
-			const wrapped = consoleRunError(error as Error) as DatabaseLaneError;
+			expect(error).toBeInstanceOf(DatabaseLaneError);
+			if (!(error instanceof DatabaseLaneError)) {
+				throw new Error("expected DatabaseLaneError");
+			}
+			expect(error.code).toBe("cancelled");
+			expect(error.statements).toEqual(PARTIALS);
+			const wrapped = consoleRunError(error);
 			expect(wrapped).toBeInstanceOf(DatabaseLaneError);
+			if (!(wrapped instanceof DatabaseLaneError)) {
+				throw new Error("expected DatabaseLaneError");
+			}
 			expect(wrapped.statements).toEqual(PARTIALS);
 		} finally {
 			globalThis.fetch = original;

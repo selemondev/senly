@@ -16,6 +16,7 @@ export class AsyncLocalStorage<T> {
 			throw error;
 		}
 		if (result instanceof Promise) {
+			// SAFETY: result is already a Promise instance of type R, and finally preserves its settled value.
 			return result.finally(() => {
 				this.#store = previous;
 			}) as R;

@@ -222,8 +222,8 @@ const FilterSelect = ({
 		<Select
 			items={items}
 			value={value ?? ALL}
-			onValueChange={(next: unknown) =>
-				onChange(next === ALL || typeof next !== "string" ? undefined : next)
+			onValueChange={(next: string | null) =>
+				onChange(next === null || next === ALL ? undefined : next)
 			}
 		>
 			<SelectTrigger
@@ -269,7 +269,8 @@ export const RelatedPager = ({
 			<div className="domain-pager__controls">
 				<Select
 					value={String(state.limit)}
-					onValueChange={(value: unknown) => {
+					onValueChange={(value: string | null) => {
+						if (value === null) return;
 						const size = Number(value);
 						if (isRelatedPageSize(size)) onChange({ limit: size });
 					}}
@@ -279,7 +280,7 @@ export const RelatedPager = ({
 						aria-label={`${noun} per page`}
 					>
 						<SelectValue>
-							{(selected: unknown) => `${String(selected)} per page`}
+							{(selected: string | null) => `${String(selected)} per page`}
 						</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
@@ -399,7 +400,10 @@ export const RelatedTableView = <T extends object>({
 	onRetry,
 	onRefresh,
 }: RelatedTableViewProps<T>): ReactElement | null => {
-	const rows = page?.data ?? [];
+	const rows = useMemo(
+		() => (page === undefined ? [] : [...page.data]),
+		[page],
+	);
 	const total = page?.total;
 	const filtered = hasActiveFilters(state);
 	const reportEmpty = useContext(RelatedEmptyContext);
@@ -449,7 +453,7 @@ export const RelatedTableView = <T extends object>({
 
 	const table = useTable<Features, T>({
 		features: relatedFeatures,
-		data: rows as T[],
+		data: rows,
 		columns: columnDefs,
 		getRowId: (_row, index) => String(state.offset + index),
 		manualSorting: true,
@@ -735,6 +739,8 @@ export type RelatedPagedTableProps<K extends RelatedKey> = {
 	stickyLastColumn?: boolean;
 };
 
+type RelatedSearchParams = Parameters<typeof readRelatedState>[0];
+
 export const RelatedPagedTable = <K extends RelatedKey>({
 	relation,
 	parentId,
@@ -750,7 +756,7 @@ export const RelatedPagedTable = <K extends RelatedKey>({
 	stickyLastColumn,
 }: RelatedPagedTableProps<K>): ReactElement => {
 	const client = useDomainClient();
-	const search: Record<string, unknown> = useSearch({ strict: false });
+	const search: RelatedSearchParams = useSearch({ strict: false });
 	const navigate = useNavigate();
 
 	const filters = useMemo(
@@ -802,9 +808,18 @@ export const RelatedPagedTable = <K extends RelatedKey>({
 			stickyLastColumn={stickyLastColumn}
 			refreshing={refreshing}
 			onChange={(patch) => {
+				// STRUCTURAL: TanStack Router passes the current route's untyped search object to the search updater.
+				const updateSearch = (previous: unknown) =>
+					mergeSearch(
+						previous instanceof Object && !Array.isArray(previous)
+							? Object.fromEntries(Object.entries(previous))
+							: {},
+						relatedSearchPatch(config, patch),
+					);
+				// SAFETY: RelatedPagedTable updates only its prefixed search keys across arbitrary parent routes, while TanStack Router's untyped useNavigate expects a route-specific search updater.
+				const searchUpdater = updateSearch as never;
 				void navigate({
-					search: ((previous: Record<string, unknown>) =>
-						mergeSearch(previous, relatedSearchPatch(config, patch))) as never,
+					search: searchUpdater,
 					replace: true,
 					resetScroll: false,
 				});

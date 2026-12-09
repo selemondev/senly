@@ -11,7 +11,11 @@ import {
 	queryRequestSchema,
 	statementResultSchema,
 } from "../src/lanes/database/contract";
-import type { QueryRequest, WriteKind } from "../src/lanes/database/contract";
+import type {
+	QueryRequest,
+	QueryResult,
+	WriteKind,
+} from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import type { SqlExecutor } from "../src/lanes/database/executor";
 import {
@@ -480,15 +484,15 @@ describe("console write contract", () => {
 	});
 });
 
+type FakeCell = string | number | boolean | Date | null;
+
 type FakeReply = {
-	rows: Record<string, unknown>[];
+	rows: Record<string, FakeCell>[];
 	fields: string[];
 	affectedCount?: number;
 };
 
-const fakeExecutor = (
-	reply: (text: string) => FakeReply | Error,
-): { executor: SqlExecutor; sent: string[] } => {
+const fakeExecutor = (reply: (text: string) => FakeReply | Error) => {
 	const sent: string[] = [];
 	const executor: SqlExecutor = {
 		dialect: "postgres",
@@ -540,7 +544,7 @@ const request = (overrides: Partial<QueryRequest> = {}): QueryRequest => ({
 });
 
 const runRejection = async (
-	run: () => Promise<unknown>,
+	run: () => Promise<QueryResult>,
 ): Promise<StudioDatabaseError> => {
 	try {
 		await run();

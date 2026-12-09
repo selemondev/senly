@@ -15,6 +15,8 @@ import {
 	customerCreateInputSchema,
 	customerIdSchema,
 	customerUpdateInputSchema,
+	deliveryStatusSchema,
+	deliveryTriggerSchema,
 	discountCreateInputSchema,
 	discountUpdateInputSchema,
 	invoiceCreateInputSchema,
@@ -54,6 +56,7 @@ import {
 	TIERS_REFUSED_ARCHIVED,
 	testClockAdvanceInputSchema,
 	testClockCreateInputSchema,
+	testClockStatusSchema,
 	TIERS_REFUSED_UNARCHIVED,
 	webhookEndpointIdSchema,
 	webhookEndpointRotateSecretInputSchema,
@@ -72,9 +75,7 @@ import type {
 	CustomerStateGrant,
 	CustomerStateLimit,
 	CustomerSummary,
-	DeliveryStatus,
 	DeliverySummary,
-	DeliveryTrigger,
 	DiscountDeleted,
 	DiscountSummary,
 	DomainErrorCode,
@@ -155,12 +156,22 @@ import type {
 	UsageCustomer,
 } from "./read";
 
+type DomainQueryValue = string | number | boolean | Date | undefined;
+
+// STRUCTURAL: foreign SDK endpoint callables return heterogeneous resource objects or Response, validated by each caller at the boundary.
 export type DomainWriteCallable = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
 	headers?: Record<string, string>;
-	query?: Record<string, unknown>;
+	query?: Record<string, DomainQueryValue>;
 }) => Promise<unknown>;
+
+// STRUCTURAL: wraps a foreign SDK endpoint invocation whose heterogeneous response is validated by the caller at the boundary.
+type DomainWriteCall = () => Promise<unknown>;
+
+type SdkIdentifiable = { id: string };
+
+type DeletedResource = { id: string; deleted: true };
 
 export type DomainWriteCallables = {
 	customers: {
@@ -303,34 +314,31 @@ export const invalidInput = (error: z.ZodError): StudioDomainError => {
 	);
 };
 
-const hasId = (value: unknown): value is { id: string } =>
-	typeof value === "object" &&
-	value !== null &&
-	"id" in value &&
-	typeof value.id === "string";
+const idObjectSchema = z.object({ id: z.string() });
+
+const hasId = (value: unknown): value is SdkIdentifiable =>
+	idObjectSchema.safeParse(value).success;
 
 const customerFrom = (value: unknown): SdkCustomer => {
-	if (!hasId(value)) {
+	if (!idObjectSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a customer write with something that is not a customer.",
 		);
 	}
-	const customer = value as unknown as SdkCustomer;
-	return customer;
+	// SAFETY: customers.create/update answers with SdkCustomer; verified id presence via idObjectSchema.
+	return value as SdkCustomer;
 };
 
-const deletedFrom = (
-	value: unknown,
-	resource: string,
-): { id: string; deleted: true } => {
-	if (!hasId(value)) {
+const deletedFrom = (value: unknown, resource: string): DeletedResource => {
+	const parsed = idObjectSchema.safeParse(value);
+	if (!parsed.success) {
 		throw new StudioDomainError(
 			"write_failed",
 			`the instance answered a ${resource} delete without an id.`,
 		);
 	}
-	return { id: value.id, deleted: true };
+	return { id: parsed.data.id, deleted: true };
 };
 
 export const recodeNotFound = (
@@ -792,9 +800,7 @@ const creditNotesOf = (
 	return api.creditNotes;
 };
 
-const creditNoteIdFrom = async (
-	call: () => Promise<unknown>,
-): Promise<string> => {
+const creditNoteIdFrom = async (call: DomainWriteCall): Promise<string> => {
 	let answer: unknown;
 	try {
 		answer = await call();
@@ -810,6 +816,15 @@ const creditNoteIdFrom = async (
 	return answer.id;
 };
 
+type CreditNoteCreateBody = {
+	invoice_id: string;
+	amount?: number;
+	lines?: Array<{ invoice_item_id: string; amount: number }>;
+	outcome: string;
+	reason?: string;
+	memo?: string;
+};
+
 export const createCreditNote = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -820,23 +835,22 @@ export const createCreditNote = async (
 	const { invoiceId, amount, lines, outcome, reason, memo, idempotencyKey } =
 		parsed.data;
 	const creditNotes = creditNotesOf(api);
+	const body: CreditNoteCreateBody = {
+		invoice_id: invoiceId,
+		outcome,
+	};
+	if (amount !== undefined) body.amount = amount;
+	if (lines !== undefined) {
+		body.lines = lines.map((line) => ({
+			invoice_item_id: line.invoiceLineId,
+			amount: line.amount,
+		}));
+	}
+	if (reason !== undefined) body.reason = reason;
+	if (memo !== undefined) body.memo = memo;
 	const id = await creditNoteIdFrom(() =>
 		creditNotes.create({
-			body: {
-				invoice_id: invoiceId,
-				...(amount === undefined ? {} : { amount }),
-				...(lines === undefined
-					? {}
-					: {
-							lines: lines.map((line) => ({
-								invoice_item_id: line.invoiceLineId,
-								amount: line.amount,
-							})),
-						}),
-				outcome,
-				...(reason === undefined ? {} : { reason }),
-				...(memo === undefined ? {} : { memo }),
-			},
+			body,
 			headers: { "idempotency-key": idempotencyKey },
 		}),
 	);
@@ -875,7 +889,7 @@ const payoutsOf = (
 	return api.payouts;
 };
 
-const payoutIdFrom = async (call: () => Promise<unknown>): Promise<string> => {
+const payoutIdFrom = async (call: DomainWriteCall): Promise<string> => {
 	let answer: unknown;
 	try {
 		answer = await call();
@@ -1486,63 +1500,45 @@ export const reassignReceiptCredit = async (
 	return detailOf(receiptId);
 };
 
-type SdkDelivery = {
-	id: string;
-	endpoint_id: string;
-	event_id: string;
-	payload: Record<string, unknown>;
-	url: string;
-	status: string;
-	attempts: number;
-	status_code: number | null;
-	response_time_ms: number | null;
-	delivered_at: number | null;
-	next_retry_at: number | null;
-	trigger: string;
-	created_at: number;
-};
-
-const isDelivery = (value: unknown): value is SdkDelivery => {
-	if (typeof value !== "object" || value === null) return false;
-	const row = value as Record<string, unknown>;
-	return (
-		typeof row.id === "string" &&
-		typeof row.endpoint_id === "string" &&
-		typeof row.event_id === "string" &&
-		typeof row.url === "string" &&
-		typeof row.status === "string" &&
-		typeof row.attempts === "number" &&
-		(row.status_code === null || typeof row.status_code === "number") &&
-		(row.response_time_ms === null ||
-			typeof row.response_time_ms === "number") &&
-		(row.delivered_at === null || typeof row.delivered_at === "number") &&
-		(row.next_retry_at === null || typeof row.next_retry_at === "number") &&
-		typeof row.trigger === "string" &&
-		typeof row.created_at === "number"
-	);
-};
+const sdkDeliverySchema = z.object({
+	id: z.string(),
+	endpoint_id: z.string(),
+	event_id: z.string(),
+	payload: z.unknown(),
+	url: z.string(),
+	status: deliveryStatusSchema,
+	attempts: z.number(),
+	status_code: z.number().nullable(),
+	response_time_ms: z.number().nullable(),
+	delivered_at: z.number().nullable(),
+	next_retry_at: z.number().nullable(),
+	trigger: deliveryTriggerSchema,
+	created_at: z.number(),
+});
 
 const deliveryFrom = (value: unknown): DeliverySummary => {
-	if (!isDelivery(value)) {
+	const parsed = sdkDeliverySchema.safeParse(value);
+	if (!parsed.success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a delivery retry with something that is not a delivery.",
 		);
 	}
+	const delivery = parsed.data;
 	return {
-		id: value.id,
-		endpointId: value.endpoint_id,
-		eventId: value.event_id,
-		eventType: eventTypeFromPayload(value.payload),
-		url: value.url,
-		status: value.status as DeliveryStatus,
-		attempts: value.attempts,
-		statusCode: value.status_code,
-		responseTimeMs: value.response_time_ms,
-		deliveredAt: isoFromUnixOrNull(value.delivered_at),
-		nextRetryAt: isoFromUnixOrNull(value.next_retry_at),
-		trigger: value.trigger as DeliveryTrigger,
-		createdAt: isoFromUnix(value.created_at),
+		id: delivery.id,
+		endpointId: delivery.endpoint_id,
+		eventId: delivery.event_id,
+		eventType: eventTypeFromPayload(delivery.payload),
+		url: delivery.url,
+		status: delivery.status,
+		attempts: delivery.attempts,
+		statusCode: delivery.status_code,
+		responseTimeMs: delivery.response_time_ms,
+		deliveredAt: isoFromUnixOrNull(delivery.delivered_at),
+		nextRetryAt: isoFromUnixOrNull(delivery.next_retry_at),
+		trigger: delivery.trigger,
+		createdAt: isoFromUnix(delivery.created_at),
 	};
 };
 
@@ -1591,14 +1587,17 @@ const assertWebhookEndpointId = (endpointId: string): void => {
 	}
 };
 
+const sdkEndpointGuardSchema = z.object({ id: z.string(), url: z.string() });
+
 const endpointFrom = (value: unknown): SdkWebhookEndpoint => {
-	if (!hasId(value) || !("url" in value) || typeof value.url !== "string") {
+	if (!sdkEndpointGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a webhook endpoint write with something that is not a webhook endpoint.",
 		);
 	}
-	return value as unknown as SdkWebhookEndpoint;
+	// SAFETY: webhook endpoint writes answer with SdkWebhookEndpoint; verified id and url via sdkEndpointGuardSchema.
+	return value as SdkWebhookEndpoint;
 };
 
 const webhookEndpointCallable = (
@@ -1716,14 +1715,17 @@ export const revealWebhookEndpointSecret = async (
 	};
 };
 
+const sdkProductGuardSchema = z.object({ id: z.string(), name: z.string() });
+
 const productFrom = (value: unknown): SdkProduct => {
-	if (!hasId(value) || !("name" in value) || typeof value.name !== "string") {
+	if (!sdkProductGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a product write with something that is not a product.",
 		);
 	}
-	return value as unknown as SdkProduct;
+	// SAFETY: products.create/update answers with SdkProduct; verified id and name via sdkProductGuardSchema.
+	return value as SdkProduct;
 };
 
 export const createProduct = async (
@@ -1794,18 +1796,20 @@ export const deleteProduct = async (
 	}
 };
 
+const sdkPriceGuardSchema = z.object({
+	id: z.string(),
+	product_id: z.string(),
+});
+
 const priceFrom = (value: unknown): SdkPrice => {
-	if (
-		!hasId(value) ||
-		!("product_id" in value) ||
-		typeof value.product_id !== "string"
-	) {
+	if (!sdkPriceGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a price write with something that is not a price.",
 		);
 	}
-	return value as unknown as SdkPrice;
+	// SAFETY: prices.create/update answers with SdkPrice; verified id and product_id via sdkPriceGuardSchema.
+	return value as SdkPrice;
 };
 
 const withoutStop = (text: string): string => text.replace(/[.!?]+$/, "");
@@ -1813,9 +1817,9 @@ const withoutStop = (text: string): string => text.replace(/[.!?]+$/, "");
 const partial = (
 	priceId: string,
 	failedStep: "activate" | "make_default",
-	error: unknown,
+	error: StudioDomainError,
 ): PriceCreateResult => {
-	const reason = withoutStop(toDomainError(error, "write_failed").message);
+	const reason = withoutStop(error.message);
 	return {
 		partial: {
 			priceId,
@@ -1886,7 +1890,11 @@ export const createPrice = async (
 					body: { active: true },
 				});
 			} catch (error) {
-				return partial(priceId, "activate", error);
+				return partial(
+					priceId,
+					"activate",
+					toDomainError(error, "write_failed"),
+				);
 			}
 			price = priceFrom(activated);
 		}
@@ -1899,7 +1907,11 @@ export const createPrice = async (
 				body: { default_price: priceId },
 			});
 		} catch (error) {
-			return partial(priceId, "make_default", error);
+			return partial(
+				priceId,
+				"make_default",
+				toDomainError(error, "write_failed"),
+			);
 		}
 	}
 
@@ -1947,14 +1959,17 @@ export const archivePrice = async (
 	}
 };
 
+const sdkDiscountGuardSchema = z.object({ id: z.string(), code: z.string() });
+
 const discountFrom = (value: unknown): SdkDiscount => {
-	if (!hasId(value) || !("code" in value) || typeof value.code !== "string") {
+	if (!sdkDiscountGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a discount write with something that is not a discount.",
 		);
 	}
-	return value as unknown as SdkDiscount;
+	// SAFETY: discounts.create/update answers with SdkDiscount; verified id and code via sdkDiscountGuardSchema.
+	return value as SdkDiscount;
 };
 
 export const createDiscount = async (
@@ -2085,7 +2100,7 @@ const detailFromAnswer = (answer: unknown): PaymentMethodDetail | null => {
 
 const detailAfterWrite = async (
 	detailOf: PaymentMethodDetailOf,
-	answer: { id: string },
+	answer: SdkIdentifiable,
 ): Promise<PaymentMethodDetail> => {
 	try {
 		return await detailOf(answer.id);
@@ -2107,9 +2122,9 @@ const requirePaymentMethodId = (paymentMethodId: string): void => {
 };
 
 const paymentMethodCall = async (
-	call: () => Promise<unknown>,
+	call: DomainWriteCall,
 	notFound: DomainErrorCode,
-): Promise<{ id: string }> => {
+): Promise<SdkIdentifiable> => {
 	let answer: unknown;
 	try {
 		answer = await call();
@@ -2307,12 +2322,12 @@ const benefitDetailFromAnswer = (answer: unknown): BenefitDetail | null => {
 const benefitDetailAfterWrite = async (
 	detailOf: BenefitDetailOf,
 	benefitId: string,
-	answered: unknown,
+	fallbackOf: () => BenefitDetail | null,
 ): Promise<BenefitDetail> => {
 	try {
 		return await detailOf(benefitId);
 	} catch (error) {
-		const fallback = benefitDetailFromAnswer(answered);
+		const fallback = fallbackOf();
 		if (fallback === null) throw error;
 		logReadAfterWrite(error);
 		return fallback;
@@ -2328,8 +2343,9 @@ const requireBenefitId = (benefitId: string): void => {
 	}
 };
 
+// STRUCTURAL: translates SDK errors from heterogeneous benefit write endpoints; each caller validates the returned payload at its boundary.
 const benefitCall = async (
-	call: () => Promise<unknown>,
+	call: DomainWriteCall,
 	notFound: DomainErrorCode,
 ): Promise<unknown> => {
 	try {
@@ -2339,14 +2355,15 @@ const benefitCall = async (
 	}
 };
 
-const benefitFrom = (answer: unknown): { id: string } => {
-	if (!hasId(answer)) {
+const benefitFrom = (answer: unknown): SdkIdentifiable => {
+	if (!idObjectSchema.safeParse(answer).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a benefit write with something that is not a benefit.",
 		);
 	}
-	return answer;
+	// SAFETY: idObjectSchema.safeParse verified answer has string id; preserving original object keeps full benefit fields for fallback parsing.
+	return answer as SdkIdentifiable;
 };
 
 export const createBenefit = async (
@@ -2363,7 +2380,9 @@ export const createBenefit = async (
 			"invalid_input",
 		),
 	);
-	return benefitDetailAfterWrite(detailOf, answer.id, answer);
+	return benefitDetailAfterWrite(detailOf, answer.id, () =>
+		benefitDetailFromAnswer(answer),
+	);
 };
 
 export const updateBenefit = async (
@@ -2383,7 +2402,9 @@ export const updateBenefit = async (
 			"unknown_benefit",
 		),
 	);
-	return benefitDetailAfterWrite(detailOf, answer.id, answer);
+	return benefitDetailAfterWrite(detailOf, answer.id, () =>
+		benefitDetailFromAnswer(answer),
+	);
 };
 
 export const deleteBenefit = async (
@@ -2397,6 +2418,8 @@ export const deleteBenefit = async (
 	);
 	return deletedFrom(answer, "benefit");
 };
+
+const embeddedBenefitSchema = z.object({ benefit: z.unknown() });
 
 export const attachBenefitProduct = async (
 	api: DomainWriteCallables,
@@ -2416,11 +2439,11 @@ export const attachBenefitProduct = async (
 			}),
 		"unknown_benefit",
 	);
-	const embedded =
-		typeof answer === "object" && answer !== null && "benefit" in answer
-			? answer.benefit
-			: null;
-	return benefitDetailAfterWrite(detailOf, benefitId, embedded);
+	const embeddedParsed = embeddedBenefitSchema.safeParse(answer);
+	const embedded = embeddedParsed.success ? embeddedParsed.data.benefit : null;
+	return benefitDetailAfterWrite(detailOf, benefitId, () =>
+		benefitDetailFromAnswer(embedded),
+	);
 };
 
 export const detachBenefitProduct = async (
@@ -2449,6 +2472,7 @@ export const detachBenefitProduct = async (
 
 export type CustomerNameOf = (customerId: string) => Promise<string | null>;
 
+// STRUCTURAL: formats any caught read-after-write failure value for diagnostic logging.
 const logReadAfterWrite = (error: unknown): void => {
 	const raw = error instanceof Error ? error.message : String(error);
 	console.error(
@@ -2468,32 +2492,36 @@ const nameAfterWrite = async (
 	}
 };
 
+const sdkInvoiceGuardSchema = z.object({
+	id: z.string(),
+	number: z.string().nullable(),
+});
+
 const invoiceFrom = (value: unknown): SdkInvoice => {
-	if (
-		!hasId(value) ||
-		!("number" in value) ||
-		(value.number !== null && typeof value.number !== "string")
-	) {
+	if (!sdkInvoiceGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered an invoice write with something that is not an invoice.",
 		);
 	}
-	return value as unknown as SdkInvoice;
+	// SAFETY: invoices write endpoints answer with SdkInvoice; verified id and number via sdkInvoiceGuardSchema.
+	return value as SdkInvoice;
 };
 
+const sdkInvoiceLineGuardSchema = z.object({
+	id: z.string(),
+	invoice_id: z.string(),
+});
+
 const invoiceLineFrom = (value: unknown): SdkInvoiceLine => {
-	if (
-		!hasId(value) ||
-		!("invoice_id" in value) ||
-		typeof value.invoice_id !== "string"
-	) {
+	if (!sdkInvoiceLineGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered an invoice line write with something that is not a line.",
 		);
 	}
-	return value as unknown as SdkInvoiceLine;
+	// SAFETY: invoiceItems write endpoints answer with SdkInvoiceLine; verified id and invoice_id via sdkInvoiceLineGuardSchema.
+	return value as SdkInvoiceLine;
 };
 
 const requireInvoiceId = (invoiceId: string): void => {
@@ -2514,9 +2542,7 @@ const requireLineId = (lineId: string): void => {
 	}
 };
 
-const invoiceCall = async (
-	call: () => Promise<unknown>,
-): Promise<SdkInvoice> => {
+const invoiceCall = async (call: DomainWriteCall): Promise<SdkInvoice> => {
 	try {
 		return invoiceFrom(await call());
 	} catch (error) {
@@ -2599,18 +2625,23 @@ export const markInvoiceUncollectible = (
 	invoiceAction(api.invoices.markUncollectible, invoiceId, nameOf);
 
 const PDF_FILENAME = /filename="([^"]+)"/;
+const responseSchema = z.instanceof(Response);
 
 const pdfFileFrom = async (
 	answer: unknown,
 	noun: string,
 ): Promise<DomainFile> => {
+	const parsed = responseSchema.safeParse(answer);
+	const response = parsed.success ? parsed.data : null;
 	const filename =
-		answer instanceof Response
-			? PDF_FILENAME.exec(answer.headers.get("content-disposition") ?? "")?.[1]
+		response !== null
+			? PDF_FILENAME.exec(
+					response.headers.get("content-disposition") ?? "",
+				)?.[1]
 			: undefined;
 	if (
-		!(answer instanceof Response) ||
-		answer.headers.get("content-type") !== "application/pdf" ||
+		response === null ||
+		response.headers.get("content-type") !== "application/pdf" ||
 		filename === undefined
 	) {
 		throw new StudioDomainError(
@@ -2619,7 +2650,7 @@ const pdfFileFrom = async (
 		);
 	}
 	return new DomainFile(
-		new Uint8Array(await answer.arrayBuffer()),
+		new Uint8Array(await response.arrayBuffer()),
 		"application/pdf",
 		filename,
 	);
@@ -2808,7 +2839,7 @@ const summaryFromAnswer = (answer: unknown): SubscriptionSummary | null => {
 const summaryAfterWrite = async (
 	summaryOf: SubscriptionSummaryOf,
 	subscriptionId: string,
-	answer: { id: string },
+	answer: SdkIdentifiable,
 ): Promise<SubscriptionSummary> => {
 	try {
 		return await summaryOf(subscriptionId);
@@ -2830,8 +2861,8 @@ const requireSubscriptionId = (subscriptionId: string): void => {
 };
 
 const subscriptionCall = async (
-	call: () => Promise<unknown>,
-): Promise<{ id: string }> => {
+	call: DomainWriteCall,
+): Promise<SdkIdentifiable> => {
 	let answer: unknown;
 	try {
 		answer = await call();
@@ -2847,18 +2878,30 @@ const subscriptionCall = async (
 	return answer;
 };
 
-type SdkProrationCredit = {
-	invoice_id: string;
-	invoice_number: string | null;
-	amount: number;
-	currency: string;
-};
+const sdkProrationCreditSchema = z.object({
+	invoice_id: z.string(),
+	invoice_number: z.string().nullable(),
+	amount: z.number(),
+	currency: z.string(),
+});
 
-const creditFrom = (answer: {
-	proration_credit?: SdkProrationCredit | null;
-}): SubscriptionCredit | null => {
-	const credit = answer.proration_credit;
-	return credit === undefined || credit === null
+const sdkProrationRefundSchema = z.object({
+	amount: z.number(),
+	currency: z.string(),
+	refunds: z.array(z.object({ id: z.string() })),
+});
+
+const sdkCancelProrationSchema = z.object({
+	proration_credit: sdkProrationCreditSchema.nullable().optional(),
+	proration_refund: sdkProrationRefundSchema.nullable().optional(),
+});
+
+type SdkProrationCredit = z.infer<typeof sdkProrationCreditSchema>;
+
+const creditFrom = (
+	credit: SdkProrationCredit | null | undefined,
+): SubscriptionCredit | null =>
+	credit === undefined || credit === null
 		? null
 		: {
 				invoiceId: credit.invoice_id,
@@ -2866,7 +2909,6 @@ const creditFrom = (answer: {
 				amount: credit.amount,
 				currency: credit.currency,
 			};
-};
 
 export const cancelSubscription = async (
 	api: DomainWriteCallables,
@@ -2889,22 +2931,18 @@ export const cancelSubscription = async (
 			},
 		}),
 	);
-	const refunded = (
-		answer as {
-			proration_refund?: {
-				amount: number;
-				currency: string;
-				refunds: Array<{ id: string }>;
-			} | null;
-		}
-	).proration_refund;
+	const proration = sdkCancelProrationSchema.safeParse(answer);
+	const refunded = proration.success
+		? (proration.data.proration_refund ?? null)
+		: null;
+	const credit = proration.success
+		? creditFrom(proration.data.proration_credit)
+		: null;
 	return {
 		subscription: await summaryAfterWrite(summaryOf, subscriptionId, answer),
-		credit: creditFrom(
-			answer as { proration_credit?: SdkProrationCredit | null },
-		),
+		credit,
 		refund:
-			refunded === undefined || refunded === null
+			refunded === null
 				? null
 				: {
 						amount: refunded.amount,
@@ -3046,8 +3084,8 @@ const requireCheckoutSessionId = (sessionId: string): void => {
 };
 
 const checkoutCall = async (
-	call: () => Promise<unknown>,
-): Promise<{ id: string }> => {
+	call: DomainWriteCall,
+): Promise<SdkIdentifiable> => {
 	let answer: unknown;
 	try {
 		answer = await call();
@@ -3063,6 +3101,15 @@ const checkoutCall = async (
 	return answer;
 };
 
+type CheckoutSessionCreateBody = {
+	mode: "PAYMENT";
+	customer_id: string;
+	line_items: Array<{ price_id: string; quantity: number }>;
+	success_url: string;
+	cancel_url: string;
+	checkout?: { base_url: string };
+};
+
 export const createCheckoutSession = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -3073,21 +3120,23 @@ export const createCheckoutSession = async (
 	const { customerId, lineItems, successPath, cancelPath, linkBaseUrl } =
 		parsed.data;
 
+	const body: CheckoutSessionCreateBody = {
+		mode: "PAYMENT",
+		customer_id: customerId,
+		line_items: lineItems.map((line) => ({
+			price_id: line.priceId,
+			quantity: line.quantity,
+		})),
+		success_url: successPath,
+		cancel_url: cancelPath,
+	};
+	if (linkBaseUrl !== undefined) {
+		body.checkout = { base_url: linkBaseUrl };
+	}
+
 	const answer = await checkoutCall(() =>
 		api.checkout.sessions.create({
-			body: {
-				mode: "PAYMENT",
-				customer_id: customerId,
-				line_items: lineItems.map((line) => ({
-					price_id: line.priceId,
-					quantity: line.quantity,
-				})),
-				success_url: successPath,
-				cancel_url: cancelPath,
-				...(linkBaseUrl === undefined
-					? {}
-					: { checkout: { base_url: linkBaseUrl } }),
-			},
+			body,
 			headers: { "idempotency-key": parsed.data.idempotencyKey },
 		}),
 	);
@@ -3106,8 +3155,9 @@ export const expireCheckoutSession = async (
 	return summaryOf(answer.id);
 };
 
+// STRUCTURAL: translates SDK errors from heterogeneous meter and usage endpoints; each caller validates the returned payload at its boundary.
 const meterCall = async (
-	call: () => Promise<unknown>,
+	call: DomainWriteCall,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): Promise<unknown> => {
 	try {
@@ -3126,32 +3176,36 @@ const requireMeterId = (meterId: string): void => {
 	}
 };
 
+const sdkMeterGuardSchema = z.object({
+	id: z.string(),
+	event_name: z.string(),
+});
+
 const meterFrom = (value: unknown): SdkMeter => {
-	if (
-		!hasId(value) ||
-		!("event_name" in value) ||
-		typeof value.event_name !== "string"
-	) {
+	if (!sdkMeterGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a meter write with something that is not a meter.",
 		);
 	}
-	return value as unknown as SdkMeter;
+	// SAFETY: meters.create/update answers with SdkMeter; verified id and event_name via sdkMeterGuardSchema.
+	return value as SdkMeter;
 };
 
+const sdkUsageEventGuardSchema = z.object({
+	id: z.string(),
+	external_customer_id: z.string(),
+});
+
 const usageEventFrom = (value: unknown): SdkUsageEvent => {
-	if (
-		!hasId(value) ||
-		!("external_customer_id" in value) ||
-		typeof value.external_customer_id !== "string"
-	) {
+	if (!sdkUsageEventGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a usage event write with something that is not a usage event.",
 		);
 	}
-	return value as unknown as SdkUsageEvent;
+	// SAFETY: meterEvents.create answers with SdkUsageEvent; verified id and external_customer_id via sdkUsageEventGuardSchema.
+	return value as SdkUsageEvent;
 };
 
 const sdkMeterUsageSchema = z.object({
@@ -3165,6 +3219,14 @@ const sdkMeterUsageSchema = z.object({
 	billable_usage: z.number(),
 });
 
+type MeterCreateBody = {
+	name: string;
+	slug: string;
+	event_name: string;
+	aggregation: string;
+	aggregation_property?: string;
+};
+
 export const createMeter = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -3173,20 +3235,22 @@ export const createMeter = async (
 	if (!parsed.success) throw invalidInput(parsed.error);
 	const { name, slug, eventName, aggregation, aggregationProperty } =
 		parsed.data;
-	const answer = await meterCall(() =>
-		api.meters.create({
-			body: {
-				name,
-				slug,
-				event_name: eventName,
-				aggregation,
-				...(aggregationProperty === undefined
-					? {}
-					: { aggregation_property: aggregationProperty }),
-			},
-		}),
-	);
+	const body: MeterCreateBody = {
+		name,
+		slug,
+		event_name: eventName,
+		aggregation,
+	};
+	if (aggregationProperty !== undefined) {
+		body.aggregation_property = aggregationProperty;
+	}
+	const answer = await meterCall(() => api.meters.create({ body }));
 	return toMeterSummary(meterFrom(answer));
+};
+
+type MeterUpdateBody = {
+	name?: string;
+	active?: boolean;
 };
 
 export const updateMeter = async (
@@ -3198,13 +3262,13 @@ export const updateMeter = async (
 	const parsed = meterUpdateInputSchema.safeParse(patch);
 	if (!parsed.success) throw invalidInput(parsed.error);
 	const { name, active } = parsed.data;
+	const body: MeterUpdateBody = {};
+	if (name !== undefined) body.name = name;
+	if (active !== undefined) body.active = active;
 	const answer = await meterCall(() =>
 		api.meters.update({
 			params: { id: meterId },
-			body: {
-				...(name === undefined ? {} : { name }),
-				...(active === undefined ? {} : { active }),
-			},
+			body,
 		}),
 	);
 	return toMeterSummary(meterFrom(answer));
@@ -3295,7 +3359,7 @@ export type SdkTestClock = {
 	id: string;
 	name: string;
 	frozen_time: number;
-	status: string;
+	status: TestClockStatus;
 	advance_target: number | null;
 	failure: TestClockFailure | null;
 	created_at: number;
@@ -3313,28 +3377,36 @@ const testClocksOf = (
 	return api.testClocks;
 };
 
+const sdkTestClockGuardSchema = z.object({
+	id: z.string(),
+	frozen_time: z.number(),
+	status: testClockStatusSchema,
+});
+
 const testClockFrom = (value: unknown): SdkTestClock => {
-	if (
-		!hasId(value) ||
-		!("frozen_time" in value) ||
-		typeof value.frozen_time !== "number"
-	) {
+	if (!sdkTestClockGuardSchema.safeParse(value).success) {
 		throw new StudioDomainError(
 			"write_failed",
 			"the instance answered a test clock call with something that is not a test clock.",
 		);
 	}
-	return value as unknown as SdkTestClock;
+	// SAFETY: testClocks endpoints answer with SdkTestClock; verified id, frozen_time, and status via sdkTestClockGuardSchema.
+	return value as SdkTestClock;
 };
 
 export const toTestClockSummary = (clock: SdkTestClock): TestClockSummary => ({
 	id: clock.id,
 	name: clock.name,
 	frozenTime: isoFromUnix(clock.frozen_time),
-	status: clock.status as TestClockStatus,
+	status: clock.status,
 	advanceTarget: isoFromUnixOrNull(clock.advance_target),
 	failure: clock.failure,
 	createdAt: isoFromUnix(clock.created_at),
+});
+
+const sdkTestClockPageSchema = z.object({
+	data: z.array(z.unknown()),
+	has_more: z.unknown().optional(),
 });
 
 export const listTestClocks = async (
@@ -3349,22 +3421,18 @@ export const listTestClocks = async (
 					? { limit: query.limit }
 					: { limit: query.limit, starting_after: query.startingAfter },
 		});
-		if (
-			typeof page !== "object" ||
-			page === null ||
-			!("data" in page) ||
-			!Array.isArray(page.data)
-		) {
+		const parsedPage = sdkTestClockPageSchema.safeParse(page);
+		if (!parsedPage.success) {
 			throw new StudioDomainError(
 				"domain_unavailable",
 				"the instance answered the test clock list with something that is not a list.",
 			);
 		}
 		return {
-			data: page.data.map((clock: unknown) =>
+			data: parsedPage.data.data.map((clock) =>
 				toTestClockSummary(testClockFrom(clock)),
 			),
-			hasMore: "has_more" in page && page.has_more === true,
+			hasMore: parsedPage.data.has_more === true,
 		};
 	} catch (error) {
 		throw toTestClockDomainError(error, "domain_unavailable");

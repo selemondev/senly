@@ -560,7 +560,7 @@ export const BalanceAdjustSheet = ({
 								aria-labelledby={directionLabel}
 								value={values.direction}
 								disabled={pending}
-								onValueChange={(next: unknown) => {
+								onValueChange={(next) => {
 									if (isDirection(next)) update({ direction: next });
 								}}
 							>

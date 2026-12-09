@@ -65,10 +65,12 @@ const COUNT = new Intl.NumberFormat();
 
 const LIVE_POLL_MS = 3_000;
 
+export type MeteredSplit = { value: number | null; rest: string };
+
 export const splitMetered = (
 	properties: Record<string, string | number>,
 	property: string | null,
-): { value: number | null; rest: string } => ({
+): MeteredSplit => ({
 	value: meteredValue(properties, property),
 	rest: Object.entries(properties)
 		.filter(([key]) => key !== property)
@@ -266,14 +268,16 @@ const draftOf = (bounds: DateBounds): DateDraft => ({
 	to: bounds.to ?? "",
 });
 
-const useDateDraft = (
-	url: DateBounds,
-	send: (bounds: DateBounds) => void,
-): {
+type DateDraftState = {
 	draft: DateDraft;
 	toError: string | undefined;
 	edit: (side: keyof DateDraft, day: string) => void;
-} => {
+};
+
+const useDateDraft = (
+	url: DateBounds,
+	send: (bounds: DateBounds) => void,
+): DateDraftState => {
 	const [draft, setDraft] = useState(() => draftOf(url));
 	const [seen, setSeen] = useState(url);
 	const [expected, setExpected] = useState(url);

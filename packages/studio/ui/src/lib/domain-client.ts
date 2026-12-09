@@ -727,11 +727,9 @@ export const createDomainClient = (
 		response: Response,
 		path: string,
 	): Promise<never> => {
-		let body: unknown = null;
-		try {
-			body = await response.json();
-		} catch {}
-		const parsed = domainErrorSchema.safeParse(body);
+		const parsed = domainErrorSchema.safeParse(
+			await response.json().catch(() => null),
+		);
 		if (parsed.success) {
 			throw new DomainLaneError(
 				parsed.data.code,
@@ -760,10 +758,13 @@ export const createDomainClient = (
 		signal: AbortSignal | undefined,
 		write?: Write,
 	): Promise<Response> => {
-		const headers: Record<string, string> = {
-			"x-studio-token": pairing.token,
-		};
-		if (write?.body !== undefined) headers["content-type"] = "application/json";
+		const headers: HeadersInit =
+			write?.body === undefined
+				? { "x-studio-token": pairing.token }
+				: {
+						"x-studio-token": pairing.token,
+						"content-type": "application/json",
+					};
 
 		let response: Response;
 		try {
@@ -1613,14 +1614,14 @@ export const createDomainClient = (
 			request(testClockPath(id), testClockDeletedSchema, signal, {
 				method: "DELETE",
 			}),
-		fetchRelated: (key, parentId, query, signal) =>
-			request(
+		fetchRelated: async (key, parentId, query, signal) => {
+			const page = await request(
 				`${relatedPath(key, parentId)}?${encodeRelatedWireQuery(query)}`,
-				// SAFETY: relatedPageSchemaFor(key) parses exactly the row schema registered for key.
-				relatedPageSchemaFor(key) as unknown as z.ZodType<
-					RelatedPage<typeof key>
-				>,
+				relatedPageSchemaFor(key),
 				signal,
-			),
+			);
+			// SAFETY: relatedPageSchemaFor(key) parses exactly the row schema registered for key.
+			return page as RelatedPage<typeof key>;
+		},
 	};
 };

@@ -130,6 +130,7 @@ describe("readCheckoutSessions", () => {
 			archived_at: new Date(),
 			created_at: new Date(),
 		});
+		// SAFETY: partial DomainContext test double implementing only the adapter and internalAdapter methods called by checkout session reads.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: {
@@ -181,6 +182,7 @@ describe("readCheckoutSessionDetail", () => {
 			created_at: CREATED,
 		});
 		const cursors: unknown[] = [];
+		// SAFETY: partial DomainContext test double implementing only the adapter and internalAdapter methods called by checkout session reads.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: { model: string }) =>
@@ -249,6 +251,7 @@ describe("readCheckoutSessionDetail", () => {
 			],
 		};
 		const lookups: Array<{ model: string; where?: unknown }> = [];
+		// SAFETY: partial DomainContext test double implementing only the adapter and internalAdapter methods called by checkout session reads.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: { model: string; where?: unknown }) => {
@@ -338,6 +341,7 @@ describe("readCheckoutSessionDetail", () => {
 	});
 
 	it("shows the subtotal alone when no invoice exists, and no resolved URL without a link", async () => {
+		// SAFETY: partial DomainContext test double implementing only the adapter and internalAdapter methods called by checkout session reads.
 		const ctx: DomainContext = {
 			adapter: {
 				findMany: async (query: { model: string }) =>

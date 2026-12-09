@@ -331,7 +331,7 @@ const ProductSheetBody = ({
 							items={TYPE_ITEMS}
 							value={values.type}
 							disabled={disabled}
-							onValueChange={(next: unknown) =>
+							onValueChange={(next) =>
 								onChange({ type: next === "good" ? "good" : "service" })
 							}
 						>
@@ -730,9 +730,7 @@ export const ProductEditDialog = ({
 					)}
 					value={chosenDefault}
 					disabled={pending || defaultPriceOptions.length === 0}
-					onValueChange={(next: unknown) =>
-						setChosenDefault(typeof next === "string" ? next : null)
-					}
+					onValueChange={(next) => setChosenDefault(next ?? null)}
 				>
 					<SelectTrigger aria-label="Default price">
 						<SelectValue placeholder="No default price" />

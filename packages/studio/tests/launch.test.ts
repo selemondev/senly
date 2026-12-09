@@ -178,6 +178,7 @@ describe("launchStudio", () => {
 				headers: { "x-studio-token": token ?? "" },
 			});
 			expect(served.status).toBe(200);
+			// SAFETY: /api/studio/handshake responds with the HandshakeInfo JSON object.
 			const envelope = (await served.json()) as { appName?: string };
 			expect(envelope.appName).toBe("launch-test");
 			expect(session.localPairingUrl).toBe(
@@ -302,6 +303,7 @@ describe("launchStudio", () => {
 			const served = await fetch(`${session.url}/api/studio/handshake`, {
 				headers: { "x-studio-token": token ?? "" },
 			});
+			// SAFETY: /api/studio/handshake responds with the HandshakeInfo JSON object.
 			const envelope = (await served.json()) as {
 				readOnly?: boolean;
 				environment?: string;
@@ -396,10 +398,10 @@ describe("launchStudio", () => {
 		)
 			.split("\n")
 			.filter((line) => line !== "")
-			.map(
-				(line) =>
-					JSON.parse(line) as { lane: string; op: string; actor: string },
-			);
+			.map((line) => {
+				// SAFETY: each non-empty line in rpc-audit.jsonl is a JSON-serialized RpcJournalEntry object.
+				return JSON.parse(line) as { lane: string; op: string; actor: string };
+			});
 		expect(journaled).toHaveLength(1);
 		expect(journaled[0]).toMatchObject({
 			lane: "handshake",

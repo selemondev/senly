@@ -44,11 +44,13 @@ type EndpointHealth = Pick<
 	"isActive" | "disabledReason" | "failingSince" | "throttledUntil"
 >;
 
+export type EndpointStatus = { label: string; tone: StatusTone };
+
 export const endpointStatus = (
 	endpoint: EndpointHealth,
 	form: "list" | "detail",
 	now: Date,
-): { label: string; tone: StatusTone } => {
+): EndpointStatus => {
 	const health = webhookEndpointHealth(
 		{
 			deleted: false,

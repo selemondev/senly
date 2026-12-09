@@ -22,7 +22,7 @@ import {
 } from "../contract";
 import type { DomainErrorCode } from "../contract";
 import { StudioDomainError } from "../errors";
-import type { DomainContext, DomainWhere } from "../read";
+import type { CountableModel, DomainContext, DomainWhere } from "../read";
 import { RELATED } from "./contract";
 import type {
 	RelatedKey,
@@ -128,7 +128,9 @@ const UUID_TAIL =
 	/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID_ONLY = new RegExp(`^${UUID_TAIL.source}`, "i");
 
-export const RELATIONS: { [K in RelatedKey]: RelationDef<K> } = {
+export type RelationRegistry = { [K in RelatedKey]: RelationDef<K> };
+
+export const RELATIONS: RelationRegistry = {
 	...CUSTOMER_RELATIONS,
 	...BILLING_RELATIONS,
 	...CATALOG_RELATIONS,
@@ -146,8 +148,30 @@ export type RawAdapter = {
 	}): Promise<RawRow[]>;
 };
 
-export const rawAdapter = (ctx: DomainContext): RawAdapter =>
-	ctx.adapter as unknown as RawAdapter;
+export const rawAdapter = (ctx: DomainContext): RawAdapter => ({
+	count: (data) => {
+		// SAFETY: The runtime database adapter counts any Senly table; `CountableModel` only enumerates top-level lane models.
+		const model = data.model as CountableModel;
+		return data.where === undefined
+			? ctx.adapter.count({ model })
+			: ctx.adapter.count({ model, where: data.where });
+	},
+	findMany: async (data) => {
+		// SAFETY: The runtime database adapter queries any Senly table; the `"products"` overload carries the `offset` signature.
+		const model = data.model as "products";
+		const query = {
+			model,
+			limit: data.limit,
+			offset: data.offset,
+			sortBy: data.sortBy,
+		};
+		const rows = await ctx.adapter.findMany(
+			data.where === undefined ? query : { ...query, where: data.where },
+		);
+		// SAFETY: Every queried Senly table returns rows carrying a string `id` primary key.
+		return rows as RawRow[];
+	},
+});
 
 const escapeLike = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
 
@@ -202,6 +226,8 @@ export const physicalParentId = (
 	return tail.toLowerCase();
 };
 
+const filterValueSchema = z.string();
+
 export const readRelated = async <K extends RelatedKey>(
 	ctx: DomainContext,
 	key: K,
@@ -217,18 +243,19 @@ export const readRelated = async <K extends RelatedKey>(
 	if (scope === null) return { data: [], hasMore: false, total: 0 };
 
 	const where: DomainWhere[] = [...scope];
+	// SAFETY: Every relation's `filters` map associates filter names with either a SQL column name or a predicate builder.
+	const filterMap = def.filters as Readonly<
+		Record<string, string | ((value: string) => DomainWhere[])>
+	>;
 	for (const [name, value] of Object.entries(query.filters)) {
-		if (typeof value !== "string") continue;
-		const filter = (
-			def.filters as Readonly<
-				Record<string, string | ((value: string) => DomainWhere[])>
-			>
-		)[name];
+		const parsedValue = filterValueSchema.safeParse(value);
+		if (!parsedValue.success) continue;
+		const filter = filterMap[name];
 		if (filter === undefined) continue;
 		where.push(
-			...(typeof filter === "string"
-				? [{ field: filter, value }]
-				: filter(value)),
+			...(filter instanceof Function
+				? filter(parsedValue.data)
+				: [{ field: filter, value: parsedValue.data }]),
 		);
 	}
 	if (query.q !== undefined) {
@@ -246,10 +273,9 @@ export const readRelated = async <K extends RelatedKey>(
 		return { data: [], hasMore: false, total };
 	}
 
-	const column =
-		query.sort === undefined
-			? "id"
-			: (def.columns as Readonly<Record<string, string>>)[query.sort];
+	// SAFETY: Every relation's `columns` map associates sort keys with SQL column names.
+	const columnMap = def.columns as Readonly<Record<string, string>>;
+	const column = query.sort === undefined ? "id" : columnMap[query.sort];
 	if (column === undefined) {
 		throw new StudioDomainError("invalid_query", "sort: not sortable");
 	}

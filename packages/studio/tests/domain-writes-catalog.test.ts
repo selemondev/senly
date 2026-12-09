@@ -344,7 +344,7 @@ const discountRecorder = (answer: DomainWriteCallable) => {
 	return { api, calls };
 };
 
-const bodyOf = (calls: PriceCall[], op: PriceStep): unknown => {
+const bodyOf = (calls: PriceCall[], op: PriceStep) => {
 	const call = calls.find((entry) => entry.op === op);
 	if (call === undefined) throw new Error(`${op} was never called`);
 	return call.context.body;
@@ -855,10 +855,12 @@ describe.skipIf(writeSkip !== null)(
 			).toString("base64");
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-catalog-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

@@ -42,6 +42,7 @@ type WorkerClass = new (
 	opts: { connection: TestRedis["connection"] },
 ) => TestWorker;
 
+// SAFETY: bullmq exports a Worker constructor matching the minimal TestWorker test interface.
 const { Worker } = createRequire(
 	new URL("../../senly/package.json", import.meta.url),
 )("bullmq") as { Worker: WorkerClass };
@@ -300,6 +301,7 @@ describe.skipIf(skip !== null)("jobs lane writes", () => {
 		it("reports a lost connection without its host and port", async () => {
 			const unreachable: JobsQueue = {
 				key: "payment",
+				// SAFETY: Object.create(payment) delegates all Queue properties and methods to payment before overriding getJob.
 				queue: Object.assign(Object.create(payment) as Queue, {
 					getJob: () =>
 						Promise.reject(new Error("connect ECONNREFUSED 127.0.0.1:6379")),

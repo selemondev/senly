@@ -59,7 +59,7 @@ const onBootMessage = (event: MessageEvent<BootMessage>): void => {
 const WORKER_NAME = "senly-studio-demo";
 
 const connectWorker = (): Control => {
-	if (typeof SharedWorker === "function") {
+	if (typeof SharedWorker !== "undefined" && SharedWorker instanceof Function) {
 		try {
 			const shared = new SharedWorker(__DEMO_WORKER_URL__, {
 				type: "module",
@@ -131,6 +131,7 @@ function scheduleReady(): void {
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304]);
 
+// STRUCTURAL: AbortSignal.reason carries any caller-supplied abort value.
 const abortReason = (signal: AbortSignal): unknown =>
 	signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
 
@@ -248,11 +249,11 @@ const shimmedFetch = (
 	init?: RequestInit,
 ): Promise<Response> => {
 	const url =
-		typeof input === "string"
-			? input
-			: input instanceof URL
-				? input.href
-				: input.url;
+		input instanceof URL
+			? input.href
+			: input instanceof Request
+				? input.url
+				: input;
 	if (CONNECTOR_URL.test(url))
 		return demoFetch(new Request(input, init), "studio");
 	if (url.startsWith(`${DEMO_API_ORIGIN}/`))

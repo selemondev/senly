@@ -19,19 +19,19 @@ const STATES: readonly State[] = [
 	"failed",
 ];
 
-const LIST_STATES: Record<string, State> = {
-	wait: "waiting",
-	paused: "paused",
-	active: "active",
-};
+const LIST_STATES = new Map<string, State>([
+	["wait", "waiting"],
+	["paused", "paused"],
+	["active", "active"],
+]);
 
-const ZSET_STATES: Record<string, State> = {
-	completed: "completed",
-	failed: "failed",
-	delayed: "delayed",
-	prioritized: "prioritized",
-	"waiting-children": "waiting-children",
-};
+const ZSET_STATES = new Map<string, State>([
+	["completed", "completed"],
+	["failed", "failed"],
+	["delayed", "delayed"],
+	["prioritized", "prioritized"],
+	["waiting-children", "waiting-children"],
+]);
 
 const stateOf = (type: string): State | undefined => {
 	if (type === "wait") return "waiting";
@@ -64,7 +64,7 @@ type Profile = {
 	reasons: readonly string[];
 };
 
-const PROFILES: Record<string, Profile> = {
+const PROFILES = {
 	"webhook-delivery": {
 		names: ["deliver-webhook"],
 		idPrefix: "whd",
@@ -124,7 +124,7 @@ const PROFILES: Record<string, Profile> = {
 		failed: 0,
 		reasons: [],
 	},
-};
+} satisfies Record<string, Profile>;
 
 const profileFor = (name: string): Profile => {
 	const match = Object.entries(PROFILES).find(
@@ -141,8 +141,26 @@ const profileFor = (name: string): Profile => {
 	);
 };
 
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+type JobProgress = number | string | boolean | { [key: string]: JsonValue };
+type JobOptions = {
+	jobId?: string;
+	delay?: number;
+	attempts?: number;
+	[key: string]: JsonValue | undefined;
+};
+type JobHash = {
+	timestamp: string;
+	processedOn: string;
+};
+type ScoreBound = {
+	value: number;
+	open: boolean;
+};
+
 class DemoJob {
-	progress: unknown = 0;
+	progress: JobProgress = 0;
 	attemptsMade = 0;
 	attemptsStarted = 0;
 	processedOn?: number;
@@ -150,15 +168,15 @@ class DemoJob {
 	delay?: number;
 	failedReason?: string;
 	stacktrace: string[] | null = null;
-	returnvalue: unknown = null;
+	returnvalue: JsonValue = null;
 	logs: string[] = [];
 
 	constructor(
 		readonly queue: Queue,
 		readonly id: string,
 		readonly name: string,
-		readonly data: unknown,
-		readonly opts: Record<string, unknown>,
+		readonly data: JsonValue,
+		readonly opts: JobOptions,
 		readonly timestamp: number,
 		public state: State,
 	) {}
@@ -192,7 +210,7 @@ class DemoJob {
 		return this.timestamp;
 	}
 
-	hash(): Record<string, string> {
+	hash(): JobHash {
 		return {
 			timestamp: String(this.timestamp),
 			processedOn:
@@ -210,7 +228,7 @@ const parseKey = (key: string): { queue: Queue; rest: string } | undefined => {
 	return queue === undefined ? undefined : { queue, rest: match[2] ?? "" };
 };
 
-const bound = (raw: number | string): { value: number; open: boolean } => {
+const bound = (raw: number | string): ScoreBound => {
 	const text = String(raw);
 	const open = text.startsWith("(");
 	const body = open ? text.slice(1) : text;
@@ -219,18 +237,14 @@ const bound = (raw: number | string): { value: number; open: boolean } => {
 	return { value: Number(body), open };
 };
 
-const within = (
-	score: number,
-	min: { value: number; open: boolean },
-	max: { value: number; open: boolean },
-): boolean =>
+const within = (score: number, min: ScoreBound, max: ScoreBound): boolean =>
 	(min.open ? score > min.value : score >= min.value) &&
 	(max.open ? score < max.value : score <= max.value);
 
 const zsetEntries = (key: string): DemoJob[] => {
 	const parsed = parseKey(key);
 	if (parsed === undefined) return [];
-	const state = ZSET_STATES[parsed.rest];
+	const state = ZSET_STATES.get(parsed.rest);
 	if (state === undefined) return [];
 	return [...parsed.queue.jobs.values()].filter((job) => job.state === state);
 };
@@ -238,7 +252,7 @@ const zsetEntries = (key: string): DemoJob[] => {
 const listEntries = (key: string): string[] => {
 	const parsed = parseKey(key);
 	if (parsed === undefined) return [];
-	const state = LIST_STATES[parsed.rest];
+	const state = LIST_STATES.get(parsed.rest);
 	if (state === undefined) return [];
 	return [...parsed.queue.jobs.values()]
 		.filter((job) => job.state === state)
@@ -295,7 +309,12 @@ const demoRedis = {
 		if (job === undefined) return fields.map(() => null);
 		const hash = job.hash();
 		return fields.map((field) => {
-			const value = hash[field];
+			const value =
+				field === "timestamp"
+					? hash.timestamp
+					: field === "processedOn"
+						? hash.processedOn
+						: undefined;
 			return value === undefined || value === "" ? null : value;
 		});
 	},
@@ -313,6 +332,8 @@ const demoRedis = {
 		return pipe;
 	},
 };
+
+type QueueBackend = { readonly client: Promise<typeof demoRedis> };
 
 type Scheduler = {
 	key: string;
@@ -340,8 +361,13 @@ export class Queue {
 		const random = seeded(this.name);
 		const profile = profileFor(this.name);
 		const now = Date.now();
-		const pick = <T>(items: readonly T[]): T =>
-			items[Math.floor(random() * items.length)] as T;
+		const pick = (items: readonly string[]): string => {
+			const value = items[Math.floor(random() * items.length)];
+			if (value === undefined) {
+				throw new Error("bullmq demo stub: cannot pick from empty list");
+			}
+			return value;
+		};
 		const reference = () =>
 			`${profile.idPrefix}_${Math.floor(random() * 0xffffffff)
 				.toString(16)
@@ -464,14 +490,14 @@ export class Queue {
 
 	private create(
 		name: string,
-		data: unknown,
-		opts: Record<string, unknown>,
+		data: JsonValue,
+		opts: JobOptions,
 		timestamp: number,
 		state: State,
 	): DemoJob {
 		const requested = opts.jobId;
 		const id =
-			typeof requested === "string" && requested !== ""
+			requested !== undefined && requested !== ""
 				? requested
 				: String(this.nextId++);
 		const job = new DemoJob(this, id, name, data, opts, timestamp, state);
@@ -483,16 +509,17 @@ export class Queue {
 		return `bull:${this.name}:${type}`;
 	}
 
-	getBackend(): { readonly client: Promise<unknown> } {
+	getBackend(): QueueBackend {
 		return { client: Promise.resolve(demoRedis) };
 	}
 
 	async add(
 		name: string,
-		data: unknown,
-		opts: Record<string, unknown> = {},
+		data: JsonValue,
+		opts: JobOptions = {},
 	): Promise<DemoJob> {
-		const delay = typeof opts.delay === "number" ? opts.delay : 0;
+		const delay =
+			opts.delay !== undefined && Number.isFinite(opts.delay) ? opts.delay : 0;
 		const job = this.create(
 			name,
 			data,
@@ -507,8 +534,8 @@ export class Queue {
 	async addBulk(
 		jobs: Array<{
 			name: string;
-			data: unknown;
-			opts?: Record<string, unknown>;
+			data: JsonValue;
+			opts?: JobOptions;
 		}>,
 	): Promise<DemoJob[]> {
 		return Promise.all(
@@ -657,9 +684,9 @@ type RedisClientMethods = {
 export const isRedisInstance = (
 	connection: RedisClientMethods | null | undefined,
 ): boolean =>
-	typeof connection?.connect === "function" &&
-	typeof connection.disconnect === "function" &&
-	typeof connection.duplicate === "function";
+	connection?.connect instanceof Function &&
+	connection.disconnect instanceof Function &&
+	connection.duplicate instanceof Function;
 
 export default {
 	Queue,

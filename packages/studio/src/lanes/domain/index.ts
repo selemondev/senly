@@ -122,6 +122,7 @@ import type {
 	MeterListQueryInput,
 	MeterSummary,
 	MeterUsage,
+	MeterUsageQuery,
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
@@ -380,6 +381,7 @@ export {
 	domainOpSchema,
 } from "./contract";
 
+// STRUCTURAL: Write methods on DomainLane are the I/O boundary accepting raw HTTP JSON payloads forwarded by domainRoutes; each implementation immediately validates `input` via its Zod schema in write.ts.
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
 	money(): Promise<OverviewMoney>;
@@ -570,7 +572,7 @@ export type DomainLane = {
 	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
 	createMeter(input: unknown): Promise<MeterSummary>;
 	updateMeter(meterId: string, input: unknown): Promise<MeterSummary>;
-	getMeterUsage(meterId: string, query: unknown): Promise<MeterUsage>;
+	getMeterUsage(meterId: string, query: MeterUsageQuery): Promise<MeterUsage>;
 	createUsageEvent(input: unknown): Promise<UsageEventSummary>;
 	listTestClocks(query: TestClockListQueryInput): Promise<TestClockList>;
 	getTestClock(testClockId: string): Promise<TestClockDetail>;
@@ -593,6 +595,7 @@ export type DomainRoute = {
 	method: "GET" | "POST" | "PUT" | "DELETE";
 	op: DomainOp | `related.${RelatedKey}`;
 	path: string;
+	// STRUCTURAL: HTTP route boundary receiving raw JSON-parsed request payloads before per-route or write-boundary Zod validation.
 	handle(url: URL, body?: unknown): Promise<DomainRouteResult>;
 };
 
@@ -1443,8 +1446,8 @@ const failure = (cause: unknown): DomainRouteResult => {
 	};
 };
 
-const answer = async (
-	read: () => Promise<unknown>,
+const answer = async <TResult>(
+	read: () => Promise<TResult>,
 	status = 200,
 ): Promise<DomainRouteResult> => {
 	try {
@@ -1454,11 +1457,11 @@ const answer = async (
 	}
 };
 
-const listing = <T>(
-	decode: (params: URLSearchParams) => z.ZodSafeParseResult<T>,
+const listing = <TQuery, TResult>(
+	decode: (params: URLSearchParams) => z.ZodSafeParseResult<TQuery>,
 	url: URL,
 	whenEmpty: string,
-	read: (query: T) => Promise<unknown>,
+	read: (query: TQuery) => Promise<TResult>,
 ): Promise<DomainRouteResult> => {
 	const parsed = decode(url.searchParams);
 	if (!parsed.success) {
@@ -1467,11 +1470,11 @@ const listing = <T>(
 	return answer(() => read(parsed.data));
 };
 
-const byId = (
+const byId = <TResult>(
 	base: string,
 	url: URL,
 	noun: string,
-	read: (id: string) => Promise<unknown>,
+	read: (id: string) => Promise<TResult>,
 	action?: string,
 	status = 200,
 ): Promise<DomainRouteResult> => {
@@ -1489,12 +1492,12 @@ const byId = (
 	return answer(() => read(id), status);
 };
 
-const byNested = (
+const byNested = <TResult>(
 	base: string,
 	segment: string,
 	url: URL,
 	required: string,
-	read: (parentId: string, childId: string) => Promise<unknown>,
+	read: (parentId: string, childId: string) => Promise<TResult>,
 ): Promise<DomainRouteResult> => {
 	const ids = nestedIdsFrom(base, segment, url.pathname);
 	if (ids === null) {

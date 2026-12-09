@@ -33,6 +33,7 @@ const document = (version: string): OpenApiDocument => ({
 	components: { schemas: {} },
 });
 
+// SAFETY: the recorder generator only checks reference identity on input.ctx and never dereferences its fields.
 const context = {} as ReferenceContext;
 
 type Recorded = {
@@ -176,6 +177,7 @@ describe("reference lane playground token", () => {
 		secret: string | null = "whsec_test_playground",
 	) =>
 		createReferenceLane({
+			// SAFETY: reference lane playground() only reads ctx.secret from the resolved ReferenceContext.
 			ctxPromise: Promise.resolve({
 				secret: secret ?? undefined,
 			} as ReferenceContext),

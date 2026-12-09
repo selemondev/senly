@@ -67,17 +67,17 @@ export const sqlNamespace = (snapshot: SchemaSnapshot): SQLNamespace => {
 
 export type ColumnsBySource = Record<string, Completion[]>;
 
-export const columnsBySource = (snapshot: SchemaSnapshot): ColumnsBySource => {
-	const columns: ColumnsBySource = {};
-	for (const table of snapshot.tables) {
-		columns[`${table.schema}.${table.name}`] = table.columns.map((column) => ({
-			label: column.name,
-			type: "property",
-			detail: `${table.name}.${column.name}`,
-		}));
-	}
-	return columns;
-};
+export const columnsBySource = (snapshot: SchemaSnapshot): ColumnsBySource =>
+	Object.fromEntries(
+		snapshot.tables.map((table): [string, Completion[]] => [
+			`${table.schema}.${table.name}`,
+			table.columns.map((column) => ({
+				label: column.name,
+				type: "property",
+				detail: `${table.name}.${column.name}`,
+			})),
+		]),
+	);
 
 export type StatementSpan = { sql: string; from: number; to: number };
 

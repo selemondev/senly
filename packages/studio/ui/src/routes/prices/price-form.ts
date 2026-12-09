@@ -1,4 +1,5 @@
 import { TaxBehavior } from "@senly/shared";
+import * as z from "zod";
 
 import {
 	priceCreateInputSchema,
@@ -485,6 +486,8 @@ const draftTiers = (
 	});
 };
 
+const tierIndexSchema = z.number().int().nonnegative();
+
 const issueErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 	values: PriceFormValues,
@@ -528,12 +531,13 @@ const issueErrors = (
 							: leaf === "flat_amount"
 								? "flatAmount"
 								: null;
-				if (tierField === null) {
+				const parsedIndex = tierIndexSchema.safeParse(part);
+				if (tierField === null || !parsedIndex.success) {
 					errors.tiers ??= values.tiers.length > 50 ? MAX_TIERS : issue.message;
 					break;
 				}
 				const message = tierField === "upTo" ? BOUND_FORMAT : AMOUNT_FORMAT;
-				tierError(errors, part as number, tierField, message);
+				tierError(errors, parsedIndex.data, tierField, message);
 				break;
 			}
 			case "metadata":

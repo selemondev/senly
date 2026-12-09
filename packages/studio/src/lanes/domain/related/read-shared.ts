@@ -8,7 +8,7 @@ const unconfirmedPhoneSchema = z.object({
 	_senly_phone_number: z.string().min(1),
 });
 
-export type RawRow = { id: string } & Record<string, unknown>;
+export type RawRow = { id: string };
 
 type FilterName<K extends RelatedKey> = keyof (typeof RELATED)[K]["filters"] &
 	string;

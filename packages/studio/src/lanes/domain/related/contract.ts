@@ -495,6 +495,7 @@ export type RelatedFilters<K extends RelatedKey> = {
 		| undefined;
 };
 
+// SAFETY: `RELATED` is a closed `as const` record whose own enumerable keys are exactly `RelatedKey`.
 export const relatedKeys = Object.keys(RELATED) as RelatedKey[];
 
 export const relatedPath = (key: RelatedKey, parentId: string): string => {
@@ -533,6 +534,8 @@ export type RelatedPage<K extends RelatedKey> = {
 export const relatedPageSchemaFor = <K extends RelatedKey>(key: K) =>
 	relatedPageSchema(RELATED[key].row);
 
+const filterValueSchema = z.string();
+
 export const encodeRelatedQuery = <K extends RelatedKey>(
 	query: RelatedQueryInput<K>,
 ): string => {
@@ -545,7 +548,8 @@ export const encodeRelatedQuery = <K extends RelatedKey>(
 	if (query.order !== undefined) params.set("order", query.order);
 	if (query.q !== undefined && query.q !== "") params.set("q", query.q);
 	for (const [name, value] of Object.entries(query.filters ?? {})) {
-		if (typeof value === "string") params.set(name, value);
+		const parsed = filterValueSchema.safeParse(value);
+		if (parsed.success) params.set(name, parsed.data);
 	}
 	return params.toString();
 };
@@ -590,6 +594,7 @@ export const decodeRelatedQuery = <K extends RelatedKey>(
 		if (!allowed.includes(sortText)) {
 			return fail("sort", `must be one of ${allowed.join(", ")}`);
 		}
+		// SAFETY: `sortText` was verified to be a member of `RELATED[key].sorts`, which defines `RelatedSort<K>`.
 		sort = sortText as RelatedSort<K>;
 	}
 
@@ -618,6 +623,9 @@ export const decodeRelatedQuery = <K extends RelatedKey>(
 		filters[name] = value;
 	}
 
+	// SAFETY: Every key in `filters` comes from `RELATED[key].filters` and every value passed membership in that key's allowed list.
+	const validatedFilters = filters as RelatedFilters<K>;
+
 	return {
 		ok: true,
 		query: {
@@ -626,7 +634,7 @@ export const decodeRelatedQuery = <K extends RelatedKey>(
 			sort,
 			order,
 			q: qText === undefined || qText === "" ? undefined : qText,
-			filters: filters as RelatedFilters<K>,
+			filters: validatedFilters,
 		},
 	};
 };

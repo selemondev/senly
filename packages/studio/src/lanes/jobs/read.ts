@@ -29,7 +29,7 @@ import { isRedisLike } from "./queue-like";
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 const isoOrNull = (ms: number | undefined): string | null =>
-	typeof ms === "number" && ms > 0 ? iso(ms) : null;
+	ms !== undefined && Number.isFinite(ms) && ms > 0 ? iso(ms) : null;
 
 const emptyCounts = (): JobCounts => ({
 	active: 0,
@@ -120,27 +120,35 @@ const normalizeState = (state: string): JobState => {
 	return parsed.success ? parsed.data : "unknown";
 };
 
-const typeOf = (data: unknown): string | null =>
-	typeof data === "object" &&
-	data !== null &&
-	"type" in data &&
-	typeof data.type === "string"
-		? data.type
-		: null;
+const typedPayloadSchema = z.object({ type: z.string() });
+const nonEmptyStringSchema = z.string().min(1);
+const finiteNumberSchema = z.number().finite();
+
+const typeOf = (data: unknown): string | null => {
+	const parsed = typedPayloadSchema.safeParse(data);
+	return parsed.success ? parsed.data.type : null;
+};
 
 const CLOCK_KEY = /^test_?clock(_?id)?$/i;
 const CLOCK_ID_PREFIX = "clock_";
 const CLOCK_SCAN_DEPTH = 8;
 
+// STRUCTURAL: recursively inspects arbitrary BullMQ job payload trees for a test clock identifier.
 const testClockIdOf = (data: unknown, depth = 0): string | null => {
-	if (typeof data !== "object" || data === null || depth > CLOCK_SCAN_DEPTH) {
+	if (
+		!(data instanceof Object) ||
+		data instanceof Function ||
+		depth > CLOCK_SCAN_DEPTH
+	) {
 		return null;
 	}
 	for (const [key, value] of Object.entries(data)) {
-		if (CLOCK_KEY.test(key) && typeof value === "string" && value !== "") {
-			return value.startsWith(CLOCK_ID_PREFIX)
-				? value
-				: `${CLOCK_ID_PREFIX}${value}`;
+		if (!CLOCK_KEY.test(key)) continue;
+		const parsed = nonEmptyStringSchema.safeParse(value);
+		if (parsed.success) {
+			return parsed.data.startsWith(CLOCK_ID_PREFIX)
+				? parsed.data
+				: `${CLOCK_ID_PREFIX}${parsed.data}`;
 		}
 	}
 	for (const value of Object.values(data)) {
@@ -174,7 +182,8 @@ const toRunRow = (queue: string, job: JobLike, state: JobState): RunRow => ({
 
 const numberOpt = (job: JobLike, key: string): number | null => {
 	const value = Object.entries(job.opts).find(([name]) => name === key)?.[1];
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
+	const parsed = finiteNumberSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
 };
 
 const delayOf = (job: JobLike): number =>
@@ -240,7 +249,7 @@ export const readJobDetail = async (
 	]);
 	const delay = delayOf(job);
 	const priority = numberOpt(job, "priority");
-	const options: Record<string, unknown> = Object.fromEntries(
+	const options: JobDetail["options"] = Object.fromEntries(
 		Object.entries(job.opts),
 	);
 	const attemptsStarted =
@@ -331,7 +340,7 @@ const readLastRun = async (
 	if (job === undefined || job.id === undefined) return null;
 	if (state === "failed") {
 		const pending =
-			typeof scheduler.next === "number"
+			scheduler.next !== undefined && scheduler.next !== null
 				? await queue.getJob(`${prefix}${scheduler.next}`)
 				: undefined;
 		if (pending === undefined || pending.timestamp > (job.finishedOn ?? 0)) {
@@ -376,7 +385,7 @@ export const readSchedulers = async (
 					name: scheduler.name,
 					queue: queue.name,
 					every:
-						typeof scheduler.every === "number"
+						scheduler.every !== undefined && scheduler.every !== null
 							? Math.trunc(scheduler.every)
 							: null,
 					pattern: scheduler.pattern ?? null,
@@ -448,42 +457,50 @@ export const parseRunSearch = (search: string): RunSearch => {
 
 const SEARCH_DEPTH_MAX = 32;
 
+const primitiveSchema = z.union([
+	z.string(),
+	z.number(),
+	z.boolean(),
+	z.null(),
+]);
+
 const primitiveText = (value: unknown): string | null => {
-	if (value === null) return "null";
-	if (
-		typeof value === "string" ||
-		typeof value === "number" ||
-		typeof value === "boolean"
-	) {
-		return String(value);
-	}
-	return null;
+	const parsed = primitiveSchema.safeParse(value);
+	return parsed.success ? String(parsed.data) : null;
 };
 
-const resolvePath = (node: unknown, path: readonly string[]): unknown => {
-	let current = node;
+// STRUCTURAL: recursively walks arbitrary BullMQ job payload trees to match a field path.
+const resolvePrimitiveAt = (
+	node: unknown,
+	path: readonly string[],
+): string | null => {
+	let current: unknown = node;
 	for (const segment of path) {
-		if (typeof current !== "object" || current === null) return undefined;
+		if (!(current instanceof Object) || current instanceof Function) {
+			return null;
+		}
 		const next = Object.entries(current).find(([key]) => key === segment);
-		if (next === undefined) return undefined;
+		if (next === undefined) return null;
 		current = next[1];
 	}
-	return current;
+	return primitiveText(current);
 };
 
+// STRUCTURAL: recursively searches arbitrary BullMQ job payload trees for a field path match.
 export const payloadFieldMatches = (
 	data: unknown,
 	path: readonly string[],
 	value: string,
 	depth = 0,
 ): boolean => {
-	if (typeof data !== "object" || data === null || depth > SEARCH_DEPTH_MAX) {
+	if (
+		!(data instanceof Object) ||
+		data instanceof Function ||
+		depth > SEARCH_DEPTH_MAX
+	) {
 		return false;
 	}
-	if (
-		!Array.isArray(data) &&
-		primitiveText(resolvePath(data, path)) === value
-	) {
+	if (!Array.isArray(data) && resolvePrimitiveAt(data, path) === value) {
 		return true;
 	}
 	return Object.values(data).some((child) =>
@@ -590,15 +607,14 @@ interface PagingRedis extends RedisLike {
 	hmget(key: string, ...fields: string[]): Promise<(string | null)[]>;
 }
 
-const isPagingRedis = (client: unknown): client is PagingRedis => {
-	const redis = client as Partial<PagingRedis> | null;
-	return (
-		isRedisLike(client) &&
-		typeof redis?.lrange === "function" &&
-		typeof redis.lpos === "function" &&
-		typeof redis.hmget === "function"
-	);
-};
+const isPagingRedis = (client: unknown): client is PagingRedis =>
+	isRedisLike(client) &&
+	"lrange" in client &&
+	client.lrange instanceof Function &&
+	"lpos" in client &&
+	client.lpos instanceof Function &&
+	"hmget" in client &&
+	client.hmget instanceof Function;
 
 type Entry = { id: string; key: number; after: Position };
 

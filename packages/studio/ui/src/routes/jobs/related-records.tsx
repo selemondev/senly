@@ -1,6 +1,7 @@
 import { Card } from "@senly/ui/react/card";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
+import * as z from "zod";
 
 import {
 	eventIdSchema,
@@ -46,6 +47,14 @@ const prefixedRoute = (id: string): RecordRoute | null => {
 		: { to: route.to, id, objectType: route.objectType };
 };
 
+const stringSchema = z.string();
+const looseObjectSchema = z.looseObject({});
+const typedObjectSchema = z.object({
+	id: z.string(),
+	type: z.string(),
+});
+
+// STRUCTURAL: walks arbitrary BullMQ job payload trees to link referenced Senly records.
 export const relatedRecords = (data: unknown): RelatedRecord[] => {
 	const found = new Map<string, RelatedRecord>();
 	const add = (route: RecordRoute | null, field: string): void => {
@@ -59,18 +68,19 @@ export const relatedRecords = (data: unknown): RelatedRecord[] => {
 		field: string,
 		depth: number,
 	): void => {
-		if (typeof value === "string") {
+		const text = stringSchema.safeParse(value);
+		if (text.success) {
 			const stem = key === null ? null : (ID_KEY.exec(key)?.[1] ?? key);
 			add(
-				prefixedRoute(value) ??
-					(stem !== null && UUID.test(value)
-						? objectRoute(snakeCase(stem), value)
+				prefixedRoute(text.data) ??
+					(stem !== null && UUID.test(text.data)
+						? objectRoute(snakeCase(stem), text.data)
 						: null),
 				field,
 			);
 			return;
 		}
-		if (depth >= MAX_DEPTH || value === null || typeof value !== "object") {
+		if (depth >= MAX_DEPTH || value === null) {
 			return;
 		}
 		if (Array.isArray(value)) {
@@ -79,16 +89,18 @@ export const relatedRecords = (data: unknown): RelatedRecord[] => {
 			});
 			return;
 		}
-		if (
-			"id" in value &&
-			"type" in value &&
-			typeof value.id === "string" &&
-			typeof value.type === "string" &&
-			UUID.test(value.id)
-		) {
-			add(objectRoute(snakeCase(value.type), value.id), `${field}.id`);
+		const obj = looseObjectSchema.safeParse(value);
+		if (!obj.success) {
+			return;
 		}
-		for (const [child, item] of Object.entries(value)) {
+		const typed = typedObjectSchema.safeParse(obj.data);
+		if (typed.success && UUID.test(typed.data.id)) {
+			add(
+				objectRoute(snakeCase(typed.data.type), typed.data.id),
+				`${field}.id`,
+			);
+		}
+		for (const [child, item] of Object.entries(obj.data)) {
 			visit(item, child, `${field}.${child}`, depth + 1);
 		}
 	};

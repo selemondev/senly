@@ -4,13 +4,13 @@ export type StudioRequest = {
 	method?: string | undefined;
 	url?: string | undefined;
 	headers: StudioHeaders;
-	on(event: "data", listener: (chunk: Uint8Array) => void): unknown;
+	on(event: "data", listener: (chunk: Uint8Array) => void): void;
 	on(
 		event: "end" | "error" | "close",
 		listener: (...args: unknown[]) => void,
-	): unknown;
-	pause?(): unknown;
-	destroy?(): unknown;
+	): void;
+	pause?(): void;
+	destroy?(): void;
 };
 
 export type StudioResponse = {
@@ -19,11 +19,11 @@ export type StudioResponse = {
 	writeHead(
 		status: number,
 		headers?: Record<string, string | number | string[]>,
-	): unknown;
-	setHeader(name: string, value: string | number | readonly string[]): unknown;
-	flushHeaders?(): unknown;
+	): void;
+	setHeader(name: string, value: string | number | readonly string[]): void;
+	flushHeaders?(): void;
 	write(chunk: string | Uint8Array): boolean;
-	end(chunk?: string | Uint8Array): unknown;
-	on(event: "close" | "finish", listener: () => void): unknown;
-	off(event: "close", listener: () => void): unknown;
+	end(chunk?: string | Uint8Array): void;
+	on(event: "close" | "finish", listener: () => void): void;
+	off(event: "close", listener: () => void): void;
 };

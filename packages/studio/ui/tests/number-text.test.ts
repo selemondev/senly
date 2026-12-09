@@ -30,27 +30,28 @@ describe("numberText", () => {
 	});
 });
 
-const box = (value: string, caret: number) => {
-	const input = {
+const box = (value: string, caret: number): HTMLInputElement => {
+	const input: Partial<HTMLInputElement> = {
 		value,
 		selectionStart: caret,
-		setSelectionRange(start: number) {
+		setSelectionRange(start: number | null) {
 			input.selectionStart = start;
 		},
 	};
-	return input;
+	// SAFETY: keepNumberText only reads value/selectionStart and updates value/setSelectionRange.
+	return input as HTMLInputElement;
 };
 
 describe("keepNumberText", () => {
 	it("drops a second dot typed mid-value rather than the existing one", () => {
 		const input = box("1.2.3", 2);
-		expect(keepNumberText(input as unknown as HTMLInputElement)).toBe("12.3");
+		expect(keepNumberText(input)).toBe("12.3");
 		expect(input.selectionStart).toBe(1);
 	});
 
 	it("keeps the caret in place when a letter is dropped", () => {
 		const input = box("1a2.3", 2);
-		expect(keepNumberText(input as unknown as HTMLInputElement)).toBe("12.3");
+		expect(keepNumberText(input)).toBe("12.3");
 		expect(input.selectionStart).toBe(1);
 	});
 });

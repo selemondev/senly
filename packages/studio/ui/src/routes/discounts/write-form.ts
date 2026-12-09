@@ -4,7 +4,6 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type {
 	DiscountCreateInput,
-	DiscountCreateInputDraft,
 	DiscountDuration,
 	DiscountFull,
 	DiscountSummary,
@@ -314,15 +313,48 @@ type DiscountCurrencyOptionPayload = {
 	maximum_discount_amount?: number;
 };
 
-type CreateBody = { [Key in keyof DiscountCreateInputDraft]?: unknown };
-type UpdateBody = { [Key in keyof DiscountUpdateInput]?: unknown };
+type AssembledMetadata = ReturnType<typeof assembleMetadata>["map"];
+
+type CreateBody = {
+	code: string;
+	name?: string;
+	description?: string;
+	type: DiscountType;
+	percent_off?: number;
+	amount_off?: number;
+	currency?: string;
+	minimum_amount?: number;
+	maximum_discount_amount?: number;
+	currency_options?: Record<string, DiscountCurrencyOptionPayload>;
+	max_uses?: number;
+	max_uses_per_customer?: number;
+	duration: DiscountDuration;
+	duration_in_months?: number;
+	starts_at?: number;
+	expires_at?: number;
+	first_time_customer_only: boolean;
+	applies_to_all_products?: boolean;
+	applies_to_all_prices?: boolean;
+	applies_to_all_customers?: boolean;
+	product_ids?: string[];
+	price_ids?: string[];
+	customer_ids?: string[];
+	metadata?: AssembledMetadata;
+};
+
+type UpdateBody = {
+	name?: string;
+	description?: string | null;
+	active?: boolean;
+	metadata?: AssembledMetadata;
+};
 
 type Bag =
 	| DiscountFormErrors
 	| CreateBody
 	| UpdateBody
 	| Readonly<Record<string, string>>
-	| NonNullable<DiscountCreateInputDraft["metadata"]>;
+	| AssembledMetadata;
 
 const hasKeys = (bag: Bag): boolean => Object.keys(bag).length > 0;
 

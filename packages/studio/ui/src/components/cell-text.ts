@@ -3,36 +3,36 @@ import type {
 	CellValue,
 } from "../../../src/lanes/database/contract";
 
-const NUMERIC_TYPES: Record<string, true> = {
-	bigint: true,
-	bigserial: true,
-	decimal: true,
-	double: true,
-	"double precision": true,
-	float4: true,
-	float8: true,
-	int: true,
-	int2: true,
-	int4: true,
-	int8: true,
-	integer: true,
-	money: true,
-	numeric: true,
-	real: true,
-	serial: true,
-	serial2: true,
-	serial4: true,
-	serial8: true,
-	smallint: true,
-	smallserial: true,
-};
+const NUMERIC_TYPES: ReadonlySet<string> = new Set([
+	"bigint",
+	"bigserial",
+	"decimal",
+	"double",
+	"double precision",
+	"float4",
+	"float8",
+	"int",
+	"int2",
+	"int4",
+	"int8",
+	"integer",
+	"money",
+	"numeric",
+	"real",
+	"serial",
+	"serial2",
+	"serial4",
+	"serial8",
+	"smallint",
+	"smallserial",
+]);
 
-const TIMESTAMP_TYPES: Record<string, true> = {
-	timestamp: true,
-	"timestamp with time zone": true,
-	"timestamp without time zone": true,
-	timestamptz: true,
-};
+const TIMESTAMP_TYPES: ReadonlySet<string> = new Set([
+	"timestamp",
+	"timestamp with time zone",
+	"timestamp without time zone",
+	"timestamptz",
+]);
 
 export const bareType = (dataType: string): string => {
 	const lowered = dataType.trim().toLowerCase();
@@ -42,43 +42,56 @@ export const bareType = (dataType: string): string => {
 };
 
 export const isNumericType = (dataType: string): boolean =>
-	NUMERIC_TYPES[bareType(dataType)] === true;
+	NUMERIC_TYPES.has(bareType(dataType));
 
 export const isTimestampType = (dataType: string): boolean =>
-	TIMESTAMP_TYPES[bareType(dataType)] === true;
+	TIMESTAMP_TYPES.has(bareType(dataType));
 
 export const middleEllipsis = (value: string): string =>
 	value.length <= 12 ? value : `${value.slice(0, 4)}…${value.slice(-4)}`;
 
-const TYPE_ALIASES: Record<string, string> = {
-	"bit varying": "varbit",
-	character: "char",
-	"character varying": "varchar",
-	"double precision": "float8",
-	"time with time zone": "timetz",
-	"time without time zone": "time",
-	"timestamp with time zone": "timestamptz",
-	"timestamp without time zone": "timestamp",
-};
+const TYPE_ALIASES: ReadonlyMap<string, string> = new Map([
+	["bit varying", "varbit"],
+	["character", "char"],
+	["character varying", "varchar"],
+	["double precision", "float8"],
+	["time with time zone", "timetz"],
+	["time without time zone", "time"],
+	["timestamp with time zone", "timestamptz"],
+	["timestamp without time zone", "timestamp"],
+]);
 
 export const compactType = (dataType: string): string => {
 	const suffixAt = dataType.search(/[([]/);
 	const head = (suffixAt < 0 ? dataType : dataType.slice(0, suffixAt)).trim();
-	const alias = TYPE_ALIASES[head.toLowerCase()];
+	const alias = TYPE_ALIASES.get(head.toLowerCase());
 	if (alias === undefined) return dataType.trim();
 	return suffixAt < 0 ? alias : `${alias}${dataType.slice(suffixAt).trim()}`;
 };
 
+const isStringValue = (value: CellValue | undefined): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isNumberValue = (value: CellValue | undefined): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+const isBooleanValue = (value: CellValue | undefined): value is boolean =>
+	value === true || value === false;
+
+const isObjectValue = (
+	value: CellValue,
+): value is CellBytes | { [key: string]: CellValue } =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
 export const isCellBytes = (value: CellValue): value is CellBytes => {
-	if (value === null || typeof value !== "object") return false;
-	if (Array.isArray(value)) return false;
-	return typeof value.$bytes === "string" && typeof value.length === "number";
+	if (!isObjectValue(value)) return false;
+	return isStringValue(value.$bytes) && isNumberValue(value.length);
 };
 
 export const isStructuredCell = (
 	value: CellValue,
 ): value is CellValue[] | { [key: string]: CellValue } =>
-	value !== null && typeof value === "object" && !isCellBytes(value);
+	Array.isArray(value) || (isObjectValue(value) && !isCellBytes(value));
 
 export const formatTimestamp = (raw: string): string | null => {
 	const parsed = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
@@ -91,8 +104,8 @@ export const formatTimestamp = (raw: string): string | null => {
 
 export const cellToClipboardText = (value: CellValue): string => {
 	if (value === null) return "";
-	if (typeof value === "string") return value;
-	if (typeof value === "number" || typeof value === "boolean") {
+	if (isStringValue(value)) return value;
+	if (isNumberValue(value) || isBooleanValue(value)) {
 		return String(value);
 	}
 	if (isCellBytes(value)) return value.$bytes;

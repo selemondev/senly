@@ -104,13 +104,15 @@ const CREATE_ORDER: readonly string[] = [
 	"aggregationProperty",
 ];
 
+type ReturnFocus = {
+	moved: RefObject<boolean>;
+	returnFocus: () => HTMLElement | null | true;
+};
+
 const useReturnFocus = (
 	open: boolean,
 	landing: RefObject<HTMLElement | null>,
-): {
-	moved: RefObject<boolean>;
-	returnFocus: () => HTMLElement | null | true;
-} => {
+): ReturnFocus => {
 	const moved = useRef(false);
 	const opener = useRef<Element | null>(null);
 	useLayoutEffect(() => {

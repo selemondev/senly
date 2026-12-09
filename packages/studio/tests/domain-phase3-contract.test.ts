@@ -380,8 +380,11 @@ describe("phase 3 delivery detail shape", () => {
 		expect(webhookDeliveryDetailSchema.safeParse(detail()).success).toBe(true);
 	});
 	it("refuses a status code that is not an integer or null", () => {
-		const withTextCode = detail();
-		(withTextCode.delivery as Record<string, unknown>).statusCode = "200";
+		const base = detail();
+		const withTextCode = {
+			...base,
+			delivery: { ...base.delivery, statusCode: "200" },
+		};
 		expect(webhookDeliveryDetailSchema.safeParse(withTextCode).success).toBe(
 			false,
 		);
@@ -515,71 +518,64 @@ describe("retryWebhookDelivery (the phase 3 write)", () => {
 		updated_at: 1_757_907_200,
 	});
 
-	const replayApi = (
-		replay: DomainWriteCallable,
-	): {
-		api: Parameters<typeof retryWebhookDelivery>[0];
-		contexts: unknown[];
-	} => {
-		const contexts: unknown[] = [];
-		const refuse = async (): Promise<never> => {
+	const replayApi = (replay: DomainWriteCallable) => {
+		const contexts: Array<Parameters<DomainWriteCallable>[0]> = [];
+		const refuse: DomainWriteCallable = async () => {
 			throw new Error("not under test");
 		};
-		return {
-			api: {
-				customers: { create: refuse, update: refuse, delete: refuse },
-				webhookDeliveries: {
-					replay: async (context) => {
-						contexts.push(context);
-						return replay(context);
-					},
+		const api: Parameters<typeof retryWebhookDelivery>[0] = {
+			customers: { create: refuse, update: refuse, delete: refuse },
+			webhookDeliveries: {
+				replay: async (context) => {
+					contexts.push(context);
+					return replay(context);
 				},
-				products: {
-					create: refuse,
-					update: refuse,
-					delete: refuse,
-					benefits: { attach: refuse, detach: refuse },
-				},
-				prices: {
-					create: refuse,
-					update: refuse,
-					archive: refuse,
-					tiers: { create: refuse },
-				},
-				discounts: { create: refuse, update: refuse, delete: refuse },
-				invoices: {
-					create: refuse,
-					update: refuse,
-					finalize: refuse,
-					void: refuse,
-					markUncollectible: refuse,
-				},
-				invoiceItems: {
-					create: refuse,
-					retrieve: refuse,
-					update: refuse,
-					delete: refuse,
-				},
-				subscriptions: {
-					update: refuse,
-					cancel: refuse,
-					pause: refuse,
-					resume: refuse,
-				},
-				checkout: { sessions: { create: refuse, expire: refuse } },
-				meters: { create: refuse, update: refuse, usage: refuse },
-				meterEvents: { create: refuse },
-				paymentMethods: {
-					create: refuse,
-					update: refuse,
-					attach: refuse,
-					detach: refuse,
-					delete: refuse,
-				},
-				benefits: { create: refuse, update: refuse, delete: refuse },
 			},
-			contexts,
+			products: {
+				create: refuse,
+				update: refuse,
+				delete: refuse,
+				benefits: { attach: refuse, detach: refuse },
+			},
+			prices: {
+				create: refuse,
+				update: refuse,
+				archive: refuse,
+				tiers: { create: refuse },
+			},
+			discounts: { create: refuse, update: refuse, delete: refuse },
+			invoices: {
+				create: refuse,
+				update: refuse,
+				finalize: refuse,
+				void: refuse,
+				markUncollectible: refuse,
+			},
+			invoiceItems: {
+				create: refuse,
+				retrieve: refuse,
+				update: refuse,
+				delete: refuse,
+			},
+			subscriptions: {
+				update: refuse,
+				cancel: refuse,
+				pause: refuse,
+				resume: refuse,
+			},
+			checkout: { sessions: { create: refuse, expire: refuse } },
+			meters: { create: refuse, update: refuse, usage: refuse },
+			meterEvents: { create: refuse },
+			paymentMethods: {
+				create: refuse,
+				update: refuse,
+				attach: refuse,
+				detach: refuse,
+				delete: refuse,
+			},
+			benefits: { create: refuse, update: refuse, delete: refuse },
 		};
+		return { api, contexts };
 	};
 
 	it("re-queues through the callable and answers the wire-shaped row", async () => {

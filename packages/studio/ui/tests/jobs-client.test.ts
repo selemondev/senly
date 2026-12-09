@@ -78,11 +78,29 @@ const DETAIL = {
 
 const REF = { queue: QUEUE, id: SCHEDULED_ID };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
 
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
@@ -310,9 +328,7 @@ describe("jobs client reads", () => {
 
 	it("rejects a body that breaks the contract as a protocol failure", async () => {
 		stubFetch(answer({ queues: "none" }));
-		const error = await client
-			.fetchOverview()
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.fetchOverview());
 		expect(error).toBeInstanceOf(ConnectorError);
 		expect(error).toMatchObject({ kind: "protocol" });
 	});
@@ -412,7 +428,7 @@ describe("jobs client errors", () => {
 		stubFetch(
 			answer({ code: "read_only", message: "Studio is read-only." }, 403),
 		);
-		const error = await client.retryJob(REF).catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.retryJob(REF));
 
 		expect(error).toBeInstanceOf(JobsLaneError);
 		expect(error).toMatchObject({ code: "read_only", status: 403 });
@@ -428,9 +444,7 @@ describe("jobs client errors", () => {
 				501,
 			),
 		);
-		const error = await client
-			.fetchOverview()
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.fetchOverview());
 
 		expect(error).toBeInstanceOf(JobsLaneError);
 		expect(error).toMatchObject({ code: "jobs_unavailable", status: 501 });
@@ -442,9 +456,9 @@ describe("jobs client errors", () => {
 	it("shows the lane's sentence for refused input", async () => {
 		const message = "data must be an object.";
 		stubFetch(answer({ code: "invalid_input", message }, 400));
-		const error = await client
-			.enqueueJob({ queue: QUEUE, name: "process", data: {} })
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.enqueueJob({ queue: QUEUE, name: "process", data: {} }),
+		);
 		if (!(error instanceof JobsLaneError))
 			throw new Error("expected a lane error");
 		expect(explainDomainError(error)).toEqual(explainJobsError(error));
@@ -453,18 +467,14 @@ describe("jobs client errors", () => {
 
 	it("treats a 403 without the envelope as the origin gate", async () => {
 		stubFetch(new Response("forbidden", { status: 403 }));
-		const error = await client
-			.fetchOverview()
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.fetchOverview());
 		expect(error).toBeInstanceOf(ConnectorError);
 		expect(error).toMatchObject({ kind: "forbidden", status: 403 });
 	});
 
 	it("maps a 401 to a stale pairing", async () => {
 		stubFetch(answer({ code: "unauthorized", message: "no" }, 401));
-		const error = await client
-			.fetchOverview()
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.fetchOverview());
 		expect(error).toBeInstanceOf(ConnectorError);
 		expect(error).toMatchObject({ kind: "unauthorized", status: 401 });
 	});

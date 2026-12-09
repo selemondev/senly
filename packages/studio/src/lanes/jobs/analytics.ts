@@ -228,7 +228,7 @@ export const sampleJobs = async (
 };
 
 interface CountingPipeline {
-	zcount(key: string, min: number | string, max: number | string): unknown;
+	zcount(key: string, min: number | string, max: number | string): void;
 	exec(): Promise<[Error | null, unknown][] | null>;
 }
 
@@ -237,7 +237,9 @@ interface CountingRedis {
 }
 
 const isCountingRedis = (client: unknown): client is CountingRedis =>
-	typeof (client as Partial<CountingRedis> | null)?.pipeline === "function";
+	client instanceof Object &&
+	"pipeline" in client &&
+	client.pipeline instanceof Function;
 
 const FINISHED_STATES: readonly FinishedState[] = ["completed", "failed"];
 

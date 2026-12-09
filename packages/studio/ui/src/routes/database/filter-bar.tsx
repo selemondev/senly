@@ -114,7 +114,9 @@ export const FilterPopover = ({
 						<FieldLabel>Column</FieldLabel>
 						<Select
 							value={column}
-							onValueChange={(next: unknown) => setChosenColumn(String(next))}
+							onValueChange={(next: string | null) =>
+								setChosenColumn(String(next))
+							}
 						>
 							<SelectTrigger
 								className="db-filters__control"

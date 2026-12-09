@@ -12,6 +12,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import * as z from "zod";
 
 import { createDatabaseLane } from "../src/lanes/database";
 import type { DatabaseLane } from "../src/lanes/database";
@@ -104,14 +105,16 @@ const COUNT: RowCount = {
 	tookMs: 1,
 };
 
-const laneState: {
+type StubLaneState = {
 	failure: DatabaseErrorCode | null;
 	failureError: StudioDatabaseError | null;
 	hold: Promise<void> | null;
 	cancelled: string[];
 	seen: QueryRequest[];
 	result: QueryResult | null;
-} = {
+};
+
+const laneState: StubLaneState = {
 	failure: null,
 	failureError: null,
 	hold: null,
@@ -279,11 +282,15 @@ const boot = async (
 	return { url: server.url, token };
 };
 
+const laneBodySchema = z.object({
+	code: z.string().optional(),
+	message: z.string().optional(),
+});
+
 const laneBody = async (
 	response: Response,
-): Promise<{ code?: string; message?: string }> => {
-	return (await response.json()) as { code?: string; message?: string };
-};
+): Promise<{ code?: string | undefined; message?: string | undefined }> =>
+	laneBodySchema.parse(await response.json());
 
 describe("studio database routes", () => {
 	let served: { url: string; token: string };
@@ -471,7 +478,12 @@ describe("studio sql console routes", () => {
 		served = await boot(stubLane);
 	});
 
-	const post = (path: string, body: unknown, init: RequestInit = {}) =>
+	type ConsolePostBody =
+		| string
+		| { sql: string; runId: string; confirmationToken?: string }
+		| { runId: string };
+
+	const post = (path: string, body: ConsolePostBody, init: RequestInit = {}) =>
 		fetch(`${served.url}${DATABASE_LANE_BASE}${path}`, {
 			...init,
 			method: "POST",
@@ -480,7 +492,7 @@ describe("studio sql console routes", () => {
 				"content-type": "application/json",
 				...init.headers,
 			},
-			body: typeof body === "string" ? body : JSON.stringify(body),
+			body: body instanceof Object ? JSON.stringify(body) : body,
 		});
 
 	it("requires the pairing token and an allowed origin", async () => {
@@ -561,7 +573,7 @@ describe("studio sql console routes", () => {
 		);
 
 		expect(answer.status).toBe(400);
-		expect((JSON.parse(answer.text) as { message?: string }).message).toContain(
+		expect(laneBodySchema.parse(JSON.parse(answer.text)).message).toContain(
 			"database lane",
 		);
 	});

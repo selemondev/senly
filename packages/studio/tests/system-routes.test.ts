@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { createSystemLane } from "../src/lanes/system";
 import type {
@@ -50,11 +51,43 @@ const until = async (
 	throw new Error(`${what} never happened`);
 };
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type LogRecord = { [key: string]: JsonValue };
+
+const rpcJournalEntrySchema: z.ZodType<RpcJournalEntry> = z.object({
+	at: z.string(),
+	lane: z.enum([
+		"handshake",
+		"domain",
+		"database",
+		"reference",
+		"system",
+		"jobs",
+	]),
+	op: z.string(),
+	actor: z.string(),
+	outcome: z.enum(["ok", "error"]),
+	status: z.number(),
+	method: z.string(),
+	path: z.string(),
+	writeCount: z.number().optional(),
+	applied: z.number().optional(),
+	streamMs: z.number().optional(),
+	events: z.number().optional(),
+});
+
 const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
 	(await readFile(journalPath(root), "utf8").catch(() => ""))
 		.split("\n")
 		.filter((line) => line !== "")
-		.map((line) => JSON.parse(line) as RpcJournalEntry);
+		.map((line) => rpcJournalEntrySchema.parse(JSON.parse(line)));
 
 const entries = async (
 	root: string,
@@ -67,11 +100,7 @@ const entries = async (
 	return readEntries(root);
 };
 
-const record = (
-	id: string,
-	level: string,
-	message: string,
-): Record<string, unknown> => ({
+const record = (id: string, level: string, message: string) => ({
 	id,
 	level,
 	domain: "billing",
@@ -79,8 +108,8 @@ const record = (
 	message,
 });
 
-const fakeLogSource = (records: Array<Record<string, unknown>>) => {
-	const listeners: Array<(event: Record<string, unknown>) => void> = [];
+const fakeLogSource = (records: LogRecord[]) => {
+	const listeners: Array<(event: LogRecord) => void> = [];
 	const source: LogStreamSource = {
 		recent: () => [...records],
 		subscribe: (listener) => {
@@ -91,7 +120,7 @@ const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 			};
 		},
 	};
-	const push = (entry: Record<string, unknown>): void => {
+	const push = (entry: LogRecord): void => {
 		for (const listener of listeners.slice()) listener(entry);
 	};
 	return { source, push };
@@ -128,13 +157,13 @@ const handshake = () =>
 	});
 
 const bootSystem = async (
-	records: Array<Record<string, unknown>> = [],
+	records: LogRecord[] = [],
 	ctxPromise?: Promise<SystemContext>,
 ): Promise<{
 	url: string;
 	token: string;
 	root: string;
-	push(entry: Record<string, unknown>): void;
+	push(entry: LogRecord): void;
 }> => {
 	const root = mkdtempSync(join(tmpdir(), "senly-studio-system-"));
 	sandboxes.push(root);
@@ -279,7 +308,7 @@ describe("studio connector system routes", () => {
 			path: LOGS_STREAM_PATH,
 			events: 2,
 		});
-		expect(typeof entry.streamMs).toBe("number");
+		expect(Number.isFinite(entry.streamMs)).toBe(true);
 		expect(entry.streamMs).toBeGreaterThanOrEqual(0);
 		expect(entry.writeCount).toBeUndefined();
 		expect(entry.applied).toBeUndefined();

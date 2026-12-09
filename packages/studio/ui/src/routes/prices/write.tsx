@@ -518,7 +518,7 @@ export const PriceFormFields = ({
 							items={PRICING_MODEL_LABELS}
 							value={values.model}
 							disabled={disabled}
-							onValueChange={(next: unknown) => {
+							onValueChange={(next) => {
 								const chosen = PRICING_MODELS.find(
 									(option) => option.model === next,
 								)?.model;
@@ -625,7 +625,7 @@ export const PriceFormFields = ({
 								items={ROUNDING_ITEMS}
 								value={values.rounding}
 								disabled={disabled}
-								onValueChange={(next: unknown) => {
+								onValueChange={(next) => {
 									const rounding = QUANTITY_ROUNDINGS.find(
 										(option) => option.rounding === next,
 									)?.rounding;
@@ -674,7 +674,7 @@ export const PriceFormFields = ({
 								items={AGGREGATION_ITEMS}
 								value={values.aggregation}
 								disabled={disabled}
-								onValueChange={(next: unknown) => {
+								onValueChange={(next) => {
 									const picked = RECORD_AGGREGATIONS.find(
 										(option) => option.aggregation === next,
 									)?.aggregation;
@@ -747,7 +747,7 @@ export const PriceFormFields = ({
 									items={intervalItems}
 									value={values.interval}
 									disabled={disabled}
-									onValueChange={(next: unknown) => {
+									onValueChange={(next) => {
 										const interval = Object.keys(INTERVAL_NAMES).find(
 											(key): key is BillingInterval => key === next,
 										);

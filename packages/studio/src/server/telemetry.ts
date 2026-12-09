@@ -5,6 +5,7 @@ import {
 	type TelemetryClientOptions,
 	type TelemetryOptions,
 } from "@senly/telemetry";
+import * as z from "zod";
 
 import { resolveSqlExecutor } from "../lanes/database/executor";
 import { CONNECTOR_VERSION } from "../version";
@@ -14,6 +15,11 @@ export type StudioLaunchRecord = {
 	cwd: string;
 	telemetry?: unknown;
 };
+
+const rawTelemetryOptionsSchema = z.object({
+	enabled: z.boolean().optional().catch(undefined),
+	debug: z.boolean().optional().catch(undefined),
+});
 
 export const studioLaunchProperties = (input: {
 	database: unknown;
@@ -28,10 +34,9 @@ export const studioLaunchProperties = (input: {
 	} catch {
 		const { database } = input;
 		const mysql =
-			typeof database === "object" &&
-			database !== null &&
+			database instanceof Object &&
 			"getConnection" in database &&
-			typeof database.getConnection === "function";
+			database.getConnection instanceof Function;
 		return {
 			readOnly,
 			devUi,
@@ -42,12 +47,11 @@ export const studioLaunchProperties = (input: {
 };
 
 const telemetryOptions = (option: unknown): TelemetryOptions => {
+	const parsed = rawTelemetryOptionsSchema.safeParse(option);
+	if (!parsed.success) return {};
 	const options: TelemetryOptions = {};
-	if (typeof option !== "object" || option === null) return options;
-	if ("enabled" in option && typeof option.enabled === "boolean")
-		options.enabled = option.enabled;
-	if ("debug" in option && typeof option.debug === "boolean")
-		options.debug = option.debug;
+	if (parsed.data.enabled !== undefined) options.enabled = parsed.data.enabled;
+	if (parsed.data.debug !== undefined) options.debug = parsed.data.debug;
 	return options;
 };
 

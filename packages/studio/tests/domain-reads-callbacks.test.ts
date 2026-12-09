@@ -96,7 +96,8 @@ type Seed = {
 
 const contextOver = (seed: Seed) => {
 	const wheres: Array<{ model: string; where: unknown }> = [];
-	const ctx = {
+	// SAFETY: partial DomainContext test double implementing only the adapter and internalAdapter methods called by callback reads and correlation search.
+	const ctx: DomainContext = {
 		adapter: {
 			findMany: async (data: { model: string; where?: unknown }) => {
 				wheres.push({ model: data.model, where: data.where });
@@ -120,7 +121,7 @@ const contextOver = (seed: Seed) => {
 				Object.values(seed.intents ?? {}).find((intent) => intent.id === id) ??
 				null,
 		},
-	} as unknown as DomainContext;
+	} as never;
 	return { ctx, wheres };
 };
 

@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 const COUNT = new Intl.NumberFormat("en-US");
 
 export const READ_ONLY_REASON = "Studio is read-only";
@@ -70,10 +72,13 @@ export const physicalId = (id: string): string => {
 	return underscore === -1 ? id : id.slice(underscore + 1);
 };
 
+const looseObjectSchema = z.looseObject({});
+
 const isEmptyJson = (value: unknown): boolean => {
 	if (value === null || value === undefined) return true;
 	if (Array.isArray(value)) return value.length === 0;
-	return typeof value === "object" && Object.keys(value).length === 0;
+	const parsed = looseObjectSchema.safeParse(value);
+	return parsed.success && Object.keys(parsed.data).length === 0;
 };
 
 const minifyJson = (text: string): string => {
@@ -97,19 +102,24 @@ const minifyJson = (text: string): string => {
 };
 
 export const jsonText = (value: unknown): string | null => {
-	if (typeof value === "string") {
-		const trimmed = value.trim();
+	const asString = z.string().safeParse(value);
+	if (asString.success) {
+		const text = asString.data;
+		const trimmed = text.trim();
 		if (trimmed === "") return null;
 		try {
 			const parsed: unknown = JSON.parse(trimmed);
-			if (typeof parsed === "object" && parsed !== null) {
+			if (
+				Array.isArray(parsed) ||
+				looseObjectSchema.safeParse(parsed).success
+			) {
 				if (isEmptyJson(parsed)) return trimmed;
 				return JSON.stringify(parsed) === minifyJson(trimmed)
 					? JSON.stringify(parsed, null, 2)
-					: value;
+					: text;
 			}
 		} catch {}
-		return value;
+		return text;
 	}
 	return isEmptyJson(value) ? null : JSON.stringify(value, null, 2);
 };

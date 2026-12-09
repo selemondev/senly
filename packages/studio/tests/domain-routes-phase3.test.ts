@@ -50,15 +50,16 @@ const BGR_ID = publicId("bgr_", "b000");
 const PROD_ID = publicId("prod_", "c000");
 
 type Recorded = { method: string; args: unknown[] };
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	const partial: Partial<DomainLane> = {
 		overview: record("overview"),
 		money: record("money"),
 		listCustomers: record("listCustomers"),
@@ -96,7 +97,9 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		listWebhookDeliveries: record("listWebhookDeliveries"),
 		getWebhookDelivery: record("getWebhookDelivery"),
 		retryWebhookDelivery: record("retryWebhookDelivery"),
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only the phase 3 domain routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
@@ -529,7 +532,10 @@ describe("studio domain payment method writes on a read-only connector", () => {
 		(await readFile(journalPath(root), "utf8").catch(() => ""))
 			.split("\n")
 			.filter((line) => line !== "")
-			.map((line) => JSON.parse(line) as RpcJournalEntry);
+			.map((line) => {
+				// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+				return JSON.parse(line) as RpcJournalEntry;
+			});
 
 	const entries = async (
 		root: string,
@@ -601,16 +607,19 @@ describe("studio domain payment method writes on a read-only connector", () => {
 
 		try {
 			for (const [method, path, body] of writes) {
+				const init: RequestInit = {
+					method,
+					headers: {
+						"x-studio-token": token,
+						"content-type": "application/json",
+					},
+				};
+				if (body !== undefined) {
+					init.body = JSON.stringify(body);
+				}
 				const response = await fetch(
 					`${server.url}${DOMAIN_LANE_BASE}${path}`,
-					{
-						method,
-						headers: {
-							"x-studio-token": token,
-							"content-type": "application/json",
-						},
-						...(body === undefined ? {} : { body: JSON.stringify(body) }),
-					},
+					init,
 				);
 				expect(response.status, `${method} ${path}`).toBe(403);
 				expect(await response.json()).toMatchObject({ code: "read_only" });
@@ -672,7 +681,10 @@ describe.skipIf(writeSkip !== null)(
 			(await readFile(journalPath(root), "utf8").catch(() => ""))
 				.split("\n")
 				.filter((line) => line !== "")
-				.map((line) => JSON.parse(line) as RpcJournalEntry);
+				.map((line) => {
+					// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+					return JSON.parse(line) as RpcJournalEntry;
+				});
 
 		const lastEntry = async (root: string): Promise<RpcJournalEntry> => {
 			for (let attempt = 0; attempt < 80; attempt++) {
@@ -696,10 +708,12 @@ describe.skipIf(writeSkip !== null)(
 				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: the test only reads $context, $api and $queues, which createSenly returns with these shapes.
 			senly = createSenly({
 				appName: "studio-retry-test",
 				baseURL: "http://127.0.0.1:4984",
 				database: kit.pool,
+				// SAFETY: ioredis 6 client matches the adapter's structural client contract.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

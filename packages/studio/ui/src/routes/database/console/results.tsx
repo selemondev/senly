@@ -71,8 +71,8 @@ const StatementStrip = ({
 		<div className="db-console__statements" ref={stripRef}>
 			<Tabs
 				value={selected}
-				onValueChange={(next: unknown) => {
-					if (typeof next === "number") onSelect(next);
+				onValueChange={(next: number) => {
+					if (Number.isFinite(next)) onSelect(next);
 				}}
 			>
 				<TabsList aria-label="Statements">

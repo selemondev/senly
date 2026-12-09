@@ -59,19 +59,16 @@ export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
 export const parseHistory = (raw: string | null): HistoryEntry[] => {
 	if (raw === null) return [];
-	const decoded = ((): unknown => {
-		try {
-			return JSON.parse(raw);
-		} catch {
-			return null;
-		}
-	})();
-	const rows = z.array(z.unknown()).safeParse(decoded);
-	if (!rows.success) return [];
-	return rows.data.flatMap((row) => {
-		const parsed = historyEntrySchema.safeParse(row);
-		return parsed.success ? [parsed.data] : [];
-	});
+	try {
+		const rows = z.array(z.unknown()).safeParse(JSON.parse(raw));
+		if (!rows.success) return [];
+		return rows.data.flatMap((row) => {
+			const parsed = historyEntrySchema.safeParse(row);
+			return parsed.success ? [parsed.data] : [];
+		});
+	} catch {
+		return [];
+	}
 };
 
 export const capHistory = (entries: HistoryEntry[]): HistoryEntry[] => {

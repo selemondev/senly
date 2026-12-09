@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import {
 	benefitCreateInputSchema,
 	benefitUpdateInputSchema,
@@ -15,7 +17,11 @@ import {
 	metadataTrace,
 	NO_SEEDED_KEYS,
 } from "../customers/write-form";
-import type { MetadataRow } from "../customers/write-form";
+import type {
+	MetadataMap,
+	MetadataRow,
+	MetadataValue,
+} from "../customers/write-form";
 import { slugFromName } from "../meters/write-form";
 
 export type BenefitField =
@@ -83,7 +89,19 @@ export const BENEFIT_TYPE_HINTS: Readonly<Record<BenefitType, string>> = {
 	LIMIT: "Sets a number the app enforces, like 5 seats or 10 projects.",
 };
 
-export const GITHUB_PERMISSION_LABELS: Readonly<Record<string, string>> = {
+export const githubPermissionSchema = z.enum([
+	"pull",
+	"triage",
+	"push",
+	"maintain",
+	"admin",
+]);
+
+export type GithubPermission = z.infer<typeof githubPermissionSchema>;
+
+export const GITHUB_PERMISSION_LABELS: Readonly<
+	Record<GithubPermission, string>
+> = {
 	pull: "Read",
 	triage: "Triage",
 	push: "Write",
@@ -123,7 +141,7 @@ export type BenefitEditForm = {
 	values: BenefitFormValues;
 };
 
-const EMPTY_FIELDS: { [Field in BenefitField]: string } = {
+const EMPTY_FIELDS: Record<BenefitField, string> = {
 	note: "",
 	meterSlug: "",
 	units: "",
@@ -142,6 +160,7 @@ const EMPTY_FIELDS: { [Field in BenefitField]: string } = {
 	limitValue: "",
 };
 
+// SAFETY: EMPTY_FIELDS is typed as Record<BenefitField, string> with no extra properties, so its keys are exactly BenefitField.
 const ALL_FIELDS = Object.keys(EMPTY_FIELDS) as BenefitField[];
 
 export const emptyBenefitForm = (): BenefitFormValues => ({
@@ -171,10 +190,13 @@ export const withBenefitSlug = (
 	slug: string,
 ): BenefitFormValues => ({ ...values, slug, slugEdited: slug.trim() !== "" });
 
-const propertyText = (value: unknown): string => {
-	if (typeof value === "string") return value;
-	if (typeof value === "number" && Number.isFinite(value)) return String(value);
-	return "";
+const propertyValueSchema = z.union([z.string(), z.number()]);
+const propertiesBagSchema = z.record(z.string(), z.json().optional());
+
+const propertyText = (value: MetadataValue | undefined): string => {
+	const parsed = propertyValueSchema.safeParse(value);
+	if (!parsed.success) return "";
+	return String(parsed.data);
 };
 
 export const benefitFormFrom = (benefit: {
@@ -185,11 +207,8 @@ export const benefitFormFrom = (benefit: {
 	properties: unknown;
 	metadata: unknown;
 }): BenefitFormValues => {
-	const properties = (
-		typeof benefit.properties === "object" && benefit.properties !== null
-			? benefit.properties
-			: {}
-	) as Record<string, unknown>;
+	const parsedProperties = propertiesBagSchema.safeParse(benefit.properties);
+	const properties = parsedProperties.success ? parsedProperties.data : {};
 	const fields = { ...EMPTY_FIELDS };
 	for (const field of BENEFIT_TYPE_FIELDS[benefit.type]) {
 		fields[field] = propertyText(properties[BENEFIT_FIELDS[field].key]);
@@ -212,15 +231,19 @@ export const benefitEditForm = (
 	return { shown, values: shown };
 };
 
-const propertiesFrom = (values: BenefitFormValues): Record<string, unknown> => {
-	const properties: Record<string, unknown> = {};
+type BenefitPropertyMap = Record<string, string | number>;
+
+const propertiesFrom = (values: BenefitFormValues): BenefitPropertyMap => {
+	const entries: [string, string | number][] = [];
 	for (const field of BENEFIT_TYPE_FIELDS[values.type]) {
 		const text = values[field].trim();
 		if (text === "") continue;
-		properties[BENEFIT_FIELDS[field].key] =
-			NUMBERS[field] === undefined ? text : Number(text);
+		entries.push([
+			BENEFIT_FIELDS[field].key,
+			NUMBERS[field] === undefined ? text : Number(text),
+		]);
 	}
-	return properties;
+	return Object.fromEntries(entries);
 };
 
 type TextField = BenefitField | "name" | "slug" | "description";
@@ -305,8 +328,9 @@ const fieldOf = (issue: Issue): TextField | "metadata" | null => {
 	const [top, key] = issue.path;
 	if (top === "name" || top === "slug" || top === "description") return top;
 	if (top === "metadata") return "metadata";
-	if (top === "properties" && typeof key === "string") {
-		return FIELD_BY_KEY[key] ?? null;
+	if (top === "properties") {
+		const propertyKey = z.string().safeParse(key);
+		if (propertyKey.success) return FIELD_BY_KEY[propertyKey.data] ?? null;
 	}
 	return null;
 };
@@ -350,13 +374,22 @@ const issueErrors = (
 	return errors;
 };
 
+type BenefitCreateDraft = {
+	type: BenefitType;
+	name: string;
+	slug: string;
+	properties: BenefitPropertyMap;
+	description?: string;
+	metadata?: MetadataMap;
+};
+
 const parseBenefit = (
 	values: BenefitFormValues,
-	metadata: Record<string, unknown> | undefined,
+	metadata: MetadataMap | undefined,
 	errors: BenefitFormErrors,
 	ignored: ReadonlySet<PropertyKey>,
 ): BenefitCreateVerdict => {
-	const body: Record<string, unknown> = {
+	const body: BenefitCreateDraft = {
 		type: values.type,
 		name: values.name.trim(),
 		slug: values.slug.trim(),
@@ -394,6 +427,13 @@ export const validateBenefitCreate = (
 	);
 };
 
+type BenefitUpdateDraft = {
+	name?: string;
+	description?: string | null;
+	properties?: BenefitPropertyMap;
+	metadata?: MetadataMap;
+};
+
 export const benefitUpdatePatch = (
 	form: BenefitEditForm,
 ): BenefitUpdateVerdict => {
@@ -415,7 +455,7 @@ export const benefitUpdatePatch = (
 		return verdict;
 	}
 
-	const patch: Record<string, unknown> = {};
+	const patch: BenefitUpdateDraft = {};
 	const name = values.name.trim();
 	if (name !== shown.name.trim()) patch.name = name;
 	const description = values.description.trim();

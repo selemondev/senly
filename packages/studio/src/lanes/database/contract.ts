@@ -313,14 +313,14 @@ export const encodeRowsQuery = (query: RowsQuery): string => {
 export const decodeRowsQuery = (
 	params: URLSearchParams,
 ): z.ZodSafeParseResult<RowsQuery> => {
-	const filters: RowFilter[] = [];
+	const filters: { column: string; operator: string; value: string }[] = [];
 	for (const raw of params.getAll("filter")) {
 		const firstColon = raw.indexOf(":");
 		const secondColon = raw.indexOf(":", firstColon + 1);
 		if (firstColon === -1 || secondColon === -1) continue;
 		filters.push({
 			column: raw.slice(0, firstColon),
-			operator: raw.slice(firstColon + 1, secondColon) as FilterOperator,
+			operator: raw.slice(firstColon + 1, secondColon),
 			value: raw.slice(secondColon + 1),
 		});
 	}

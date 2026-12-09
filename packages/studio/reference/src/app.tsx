@@ -18,7 +18,6 @@ import {
 	type ApiVersionList,
 	fetchDocument,
 	fetchVersions,
-	type OpenApiDocument,
 } from "./lib/connector.ts";
 import {
 	buildReferenceModel,
@@ -126,7 +125,9 @@ const VersionedReference = (props: {
 
 	const model = useMemo(
 		() =>
-			document.value === null ? null : buildReferenceModel(document.value),
+			document.value === null
+				? null
+				: buildReferenceModel(document.value.document),
 		[document.value],
 	);
 
@@ -169,7 +170,7 @@ const VersionedReference = (props: {
 	return (
 		<div className="flex h-full w-full flex-col bg-fd-background text-fd-foreground md:flex-row">
 			<Sidebar
-				title={document.value.info.title}
+				title={document.value.document.info.title}
 				caption={referenceCaption(model.endpointCount, model.webhookCount)}
 				groups={model.groups}
 				selectedOperationId={selected?.id ?? null}
@@ -205,7 +206,7 @@ const VersionedReference = (props: {
 					</div>
 				) : (
 					<OperationView
-						document={document.value}
+						bundled={document.value.bundled}
 						kind={selected.kind}
 						path={selected.path}
 						method={selected.method}
@@ -230,7 +231,7 @@ const referenceCaption = (endpoints: number, webhooks: number): string => {
 };
 
 const OperationView = (props: {
-	document: OpenApiDocument;
+	bundled: Document;
 	kind: ReferenceOperationKind;
 	path: string;
 	method: HttpMethods;
@@ -261,7 +262,7 @@ const OperationView = (props: {
 			>
 				<div className="prose">
 					<OpenAPIPage
-						payload={{ bundled: props.document as unknown as Document }}
+						payload={{ bundled: props.bundled }}
 						{...(props.kind === "webhook"
 							? { webhooks: [{ name: props.path, method: props.method }] }
 							: { operations: [{ path: props.path, method: props.method }] })}

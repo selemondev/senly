@@ -42,13 +42,15 @@ const streamThatFails = (failure: Error): ReadableStream<Uint8Array> =>
 		},
 	});
 
-const rejection = (promise: Promise<unknown>): Promise<unknown> =>
-	promise.then(
-		() => {
-			throw new Error("the request resolved");
-		},
-		(thrown: unknown) => thrown,
-	);
+const rejection = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (thrown) {
+		if (thrown instanceof Error) return thrown;
+		throw new Error(`expected an Error rejection, got ${String(thrown)}`);
+	}
+	throw new Error("the request resolved");
+};
 
 const handshake = () => createConnectorClient(PAIRING).handshake();
 
@@ -147,13 +149,25 @@ describe("handshake body", () => {
 });
 
 describe("lane bodies", () => {
-	const lanes: [string, () => Promise<unknown>][] = [
+	const lanes: [string, () => Promise<void>][] = [
 		[
 			"database",
-			() => createDatabaseClient(CONNECTOR, PAIRING).fetchSchemaSnapshot(),
+			async () => {
+				await createDatabaseClient(CONNECTOR, PAIRING).fetchSchemaSnapshot();
+			},
 		],
-		["domain", () => createDomainClient(CONNECTOR, PAIRING).fetchOverview()],
-		["jobs", () => createJobsClient(CONNECTOR, PAIRING).fetchOverview()],
+		[
+			"domain",
+			async () => {
+				await createDomainClient(CONNECTOR, PAIRING).fetchOverview();
+			},
+		],
+		[
+			"jobs",
+			async () => {
+				await createJobsClient(CONNECTOR, PAIRING).fetchOverview();
+			},
+		],
 	];
 
 	it.each(lanes)(

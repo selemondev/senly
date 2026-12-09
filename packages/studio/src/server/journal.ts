@@ -37,15 +37,15 @@ export const journalPath = (root: string): string =>
 export const createRpcJournal = (options: {
 	root: string;
 	maxBytes?: number;
-	onError?: (error: unknown) => void;
+	onError?: (cause: unknown) => void;
 }): RpcJournal => {
 	const path = journalPath(options.root);
 	const maxBytes = options.maxBytes ?? JOURNAL_MAX_BYTES;
 	const report =
 		options.onError ??
-		((error: unknown) => {
+		((cause: unknown) => {
 			console.warn(
-				`studio rpc journal: ${error instanceof Error ? error.message : String(error)}`,
+				`studio rpc journal: ${cause instanceof Error ? cause.message : String(cause)}`,
 			);
 		});
 
@@ -75,11 +75,11 @@ export const createRpcJournal = (options: {
 			const line = `${JSON.stringify(entry)}\n`;
 			chain = chain
 				.then(() => append(line))
-				.catch((error: unknown) => {
+				.catch((cause: unknown) => {
 					bytes = null;
 					if (reported) return;
 					reported = true;
-					report(error);
+					report(cause);
 				});
 		},
 		flush: () => chain,

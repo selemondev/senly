@@ -102,14 +102,14 @@ const sentenceCase = (raw: string): string => {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-const CORE_QUEUE_SUFFIXES: Record<string, string> = {
-	"webhook-delivery": "webhook",
-	"payment-process": "payment",
-	"invoice-process": "invoice",
-	"subscription-process": "subscription",
-	"email-delivery": "email",
-	"test-clock-advance": "testClock",
-};
+const CORE_QUEUE_SUFFIXES = new Map<string, string>([
+	["webhook-delivery", "webhook"],
+	["payment-process", "payment"],
+	["invoice-process", "invoice"],
+	["subscription-process", "subscription"],
+	["email-delivery", "email"],
+	["test-clock-advance", "testClock"],
+]);
 
 const PLUGIN_KEY = "plugin:";
 const PLUGIN_NAME = "senly-plugin-";
@@ -125,7 +125,7 @@ export const queueLabel = (name: string, key?: string): string => {
 		return labelForKey(`${PLUGIN_KEY}${name.slice(PLUGIN_NAME.length)}`);
 	}
 	const core = name.startsWith("senly-")
-		? CORE_QUEUE_SUFFIXES[name.slice("senly-".length)]
+		? CORE_QUEUE_SUFFIXES.get(name.slice("senly-".length))
 		: undefined;
 	return core === undefined ? name : labelForKey(core);
 };

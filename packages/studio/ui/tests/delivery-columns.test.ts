@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { isValidElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { CountCell, EmptyCell } from "../src/components/cells";
@@ -6,6 +7,17 @@ import {
 	deliveryColumns,
 	responseCodeTone,
 } from "../src/components/delivery-columns";
+
+type DeliveryLinkState = { from: string };
+
+const expectElement = <Props extends object = object>(
+	node: ReactNode,
+): ReactElement<Props> => {
+	if (!isValidElement<Props>(node)) {
+		throw new Error("expected a React element");
+	}
+	return node;
+};
 
 const ROW = {
 	id: "whd_1",
@@ -50,18 +62,22 @@ describe("deliveryColumns", () => {
 	it("shows the next retry time only while retrying, so a delivered row never repeats a timestamp", () => {
 		const nextRetry = deliveryColumns("all").find((c) => c.id === "next-retry");
 		expect(nextRetry?.header).toBe("Next retry");
-		const retrying = nextRetry?.cell({
-			...ROW,
-			status: "RETRYING",
-			nextRetryAt: "2026-01-05T09:03:00.000Z",
-		}) as ReactElement<{ iso?: string }>;
+		const retrying = expectElement<{ iso?: string }>(
+			nextRetry?.cell({
+				...ROW,
+				status: "RETRYING",
+				nextRetryAt: "2026-01-05T09:03:00.000Z",
+			}),
+		);
 		expect(retrying.props.iso).toBe("2026-01-05T09:03:00.000Z");
-		const delivered = nextRetry?.cell({
-			...ROW,
-			status: "SUCCEEDED",
-			statusCode: 200,
-			deliveredAt: "2026-01-05T09:00:00.000Z",
-		}) as ReactElement;
+		const delivered = expectElement(
+			nextRetry?.cell({
+				...ROW,
+				status: "SUCCEEDED",
+				statusCode: 200,
+				deliveredAt: "2026-01-05T09:00:00.000Z",
+			}),
+		);
 		expect(delivered.type).toBe(EmptyCell);
 	});
 
@@ -85,23 +101,25 @@ describe("deliveryColumns", () => {
 	it("shows the response code as a plain number, a dash when no response came back", () => {
 		const code = deliveryColumns("all").find((c) => c.id === "code");
 		expect(code?.kind).toBe("count");
-		const shown = code?.cell(ROW) as ReactElement<{ value: number | null }>;
+		const shown = expectElement<{ value: number | null }>(code?.cell(ROW));
 		expect(shown.type).toBe(CountCell);
 		expect(shown.props.value).toBe(502);
-		const none = code?.cell({ ...ROW, statusCode: null }) as ReactElement<{
-			value: number | null;
-		}>;
+		const none = expectElement<{ value: number | null }>(
+			code?.cell({ ...ROW, statusCode: null }),
+		);
 		expect(none.props.value).toBeNull();
 	});
 
 	it("marks a delivery link as opened from the list only on the Deliveries list", () => {
-		const linkState = (scope: "all" | "endpoint" | "event"): unknown => {
+		const linkState = (
+			scope: "all" | "endpoint" | "event",
+		): DeliveryLinkState | undefined => {
 			const link = scope === "event" ? "endpoint" : "event";
-			const cell = deliveryColumns(scope)
-				.find((c) => c.id === link)
-				?.cell(ROW) as ReactElement<{
-				state?: unknown;
-			}>;
+			const cell = expectElement<{ state?: DeliveryLinkState }>(
+				deliveryColumns(scope)
+					.find((c) => c.id === link)
+					?.cell(ROW),
+			);
 			return cell.props.state;
 		};
 		expect(linkState("all")).toEqual({ from: "list" });

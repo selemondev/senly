@@ -297,8 +297,23 @@ const failure = (cause: unknown): JobsRouteResult => {
 	};
 };
 
+type JobsRoutePayload =
+	| JobsOverview
+	| RunList
+	| JobsActivity
+	| JobsMetrics
+	| JobErrors
+	| JobSchedulers
+	| JobRef
+	| JobDetail
+	| JobLogs
+	| RemovedJob
+	| QueueSummary
+	| CleanResult
+	| BulkResult;
+
 const answer = async (
-	run: () => Promise<unknown>,
+	run: () => Promise<JobsRoutePayload>,
 	status = 200,
 ): Promise<JobsRouteResult> => {
 	try {
@@ -327,7 +342,7 @@ const invalid = (
 const withBody = async <T>(
 	schema: z.ZodType<T>,
 	body: unknown,
-	run: (input: T) => Promise<unknown>,
+	run: (input: T) => Promise<JobsRoutePayload>,
 	status = 200,
 ): Promise<JobsRouteResult> => {
 	const parsed = schema.safeParse(body);

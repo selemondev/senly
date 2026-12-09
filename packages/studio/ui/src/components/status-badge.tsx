@@ -3,14 +3,14 @@ import type { ReactElement, ReactNode } from "react";
 
 import type { StatusTone } from "../lib/domain-format";
 
-const HTTP_METHOD_TONES: Record<string, StatusTone> = {
-	GET: "info",
-	HEAD: "info",
-	POST: "positive",
-	PUT: "warning",
-	PATCH: "warning",
-	DELETE: "negative",
-};
+const HTTP_METHOD_TONES: ReadonlyMap<string, StatusTone> = new Map([
+	["GET", "info"],
+	["HEAD", "info"],
+	["POST", "positive"],
+	["PUT", "warning"],
+	["PATCH", "warning"],
+	["DELETE", "negative"],
+]);
 
 export const HttpMethodBadge = ({
 	method,
@@ -22,7 +22,7 @@ export const HttpMethodBadge = ({
 		<Badge
 			variant="secondary"
 			className="domain-status domain-http-method"
-			data-tone={HTTP_METHOD_TONES[upper] ?? "neutral"}
+			data-tone={HTTP_METHOD_TONES.get(upper) ?? "neutral"}
 		>
 			{upper}
 		</Badge>

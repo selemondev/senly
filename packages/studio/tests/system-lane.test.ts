@@ -1,6 +1,5 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { createSystemLane, resolveSystemRoute } from "../src/lanes/system";
 import type {
@@ -17,12 +16,21 @@ import {
 } from "../src/lanes/system/contract";
 import type { RuntimeEventFrame } from "../src/lanes/system/contract";
 import { serializeComment, serializeFrame } from "../src/lanes/system/stream";
+import type { StudioRequest, StudioResponse } from "../src/server/transport";
 
-const record = (
-	id: string,
-	level: string,
-	message: string,
-): Record<string, unknown> => ({
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type LogRecord = { [key: string]: JsonValue };
+
+const logEntrySchema = z.looseObject({ id: z.string() });
+
+const record = (id: string, level: string, message: string) => ({
 	id,
 	level,
 	domain: "billing",
@@ -30,40 +38,56 @@ const record = (
 	message,
 });
 
-const fakeRequest = (headers: Record<string, string> = {}): IncomingMessage =>
-	({ headers }) as unknown as IncomingMessage;
+const fakeRequest = (headers: Record<string, string> = {}): StudioRequest => ({
+	headers,
+	on() {},
+});
 
 const fakeResponse = () => {
 	const written: string[] = [];
 	const bodies: string[] = [];
 	const headerCalls: Array<{
 		status: number;
-		headers: Record<string, string>;
+		headers: Record<string, string | number | string[]>;
 	}> = [];
 	const setHeaders = new Map<string, string>();
 	const listeners = new Map<string, Array<() => void>>();
-	const raw = {
+	const decodeChunk = (chunk: string | Uint8Array): string =>
+		chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk;
+	const raw: StudioResponse = {
 		statusCode: 200,
 		writableFinished: false,
-		writeHead(status: number, headers: Record<string, string> = {}) {
+		writeHead(
+			status: number,
+			headers: Record<string, string | number | string[]> = {},
+		) {
 			headerCalls.push({ status, headers: { ...headers } });
 			raw.statusCode = status;
 		},
 		flushHeaders() {},
-		setHeader(name: string, value: string) {
-			setHeaders.set(name.toLowerCase(), value);
+		setHeader(name: string, value: string | number | readonly string[]) {
+			setHeaders.set(
+				name.toLowerCase(),
+				Array.isArray(value) ? value.join(", ") : String(value),
+			);
 		},
-		write(chunk: string) {
-			written.push(chunk);
+		write(chunk: string | Uint8Array) {
+			written.push(decodeChunk(chunk));
 			return true;
 		},
-		end(chunk?: string) {
-			if (chunk !== undefined) bodies.push(chunk);
+		end(chunk?: string | Uint8Array) {
+			if (chunk !== undefined) bodies.push(decodeChunk(chunk));
 		},
-		on(event: string, listener: () => void) {
+		on(event: "close" | "finish", listener: () => void) {
 			const current = listeners.get(event) ?? [];
 			current.push(listener);
 			listeners.set(event, current);
+		},
+		off(event: "close", listener: () => void) {
+			const current = listeners.get(event);
+			if (current === undefined) return;
+			const at = current.indexOf(listener);
+			if (at >= 0) current.splice(at, 1);
 		},
 	};
 	const emit = (event: string): void => {
@@ -71,7 +95,7 @@ const fakeResponse = () => {
 	};
 	return {
 		raw,
-		response: raw as unknown as ServerResponse,
+		response: raw,
 		written,
 		bodies,
 		headerCalls,
@@ -80,21 +104,16 @@ const fakeResponse = () => {
 	};
 };
 
-const settleRecorder = (): {
-	settlements: Array<{ events: number; streamMs: number }>;
-	settle: StreamSettler;
-} => {
+const settleRecorder = () => {
 	const settlements: Array<{ events: number; streamMs: number }> = [];
-	return {
-		settlements,
-		settle: (info) => {
-			settlements.push(info);
-		},
+	const settle: StreamSettler = (info) => {
+		settlements.push(info);
 	};
+	return { settlements, settle };
 };
 
-const fakeLogSource = (records: Array<Record<string, unknown>>) => {
-	const listeners: Array<(event: Record<string, unknown>) => void> = [];
+const fakeLogSource = (records: LogRecord[]) => {
+	const listeners: Array<(event: LogRecord) => void> = [];
 	const source: LogStreamSource = {
 		recent: () => [...records],
 		subscribe: (listener) => {
@@ -105,7 +124,7 @@ const fakeLogSource = (records: Array<Record<string, unknown>>) => {
 			};
 		},
 	};
-	const push = (entry: Record<string, unknown>): void => {
+	const push = (entry: LogRecord): void => {
 		for (const listener of listeners.slice()) listener(entry);
 	};
 	return { source, listeners, push };
@@ -332,15 +351,10 @@ describe("system lane streams", () => {
 			"logs.stream",
 		);
 		const { settle } = settleRecorder();
-		const logData = (written: string[]): Array<Record<string, unknown>> =>
+		const logData = (written: string[]) =>
 			written.flatMap((chunk) =>
 				chunk.includes("event: log\n")
-					? [
-							JSON.parse(chunk.split("data: ")[1] ?? "") as Record<
-								string,
-								unknown
-							>,
-						]
+					? [logEntrySchema.parse(JSON.parse(chunk.split("data: ")[1] ?? ""))]
 					: [],
 			);
 

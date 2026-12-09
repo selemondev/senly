@@ -25,6 +25,7 @@ const asQueryable = (db: PGlite): Queryable => ({
 			return db.query<Row>(text, values);
 		}
 		const results = await db.exec(text);
+		// SAFETY: PGlite.exec is untyped; callers supply the Row type matching their SQL query.
 		return { rows: (results.at(-1)?.rows ?? []) as Row[] };
 	},
 });

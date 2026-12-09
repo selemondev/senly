@@ -1,4 +1,6 @@
+import { billingIntervalSchema } from "../../../../src/lanes/domain/contract";
 import type {
+	BillingInterval,
 	SubscriptionPlan,
 	SubscriptionStatus,
 	SubscriptionSummary,
@@ -17,11 +19,19 @@ export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
 	PAUSED: "Paused",
 };
 
-const INTERVAL_NAMES: Record<string, [string, string]> = {
+const INTERVAL_NAMES: Record<BillingInterval, readonly [string, string]> = {
 	DAY: ["day", "days"],
 	WEEK: ["week", "weeks"],
 	MONTH: ["month", "months"],
 	YEAR: ["year", "years"],
+};
+
+const intervalNames = (
+	interval: string,
+	fallback: readonly [string, string],
+): readonly [string, string] => {
+	const parsed = billingIntervalSchema.safeParse(interval.toUpperCase());
+	return parsed.success ? INTERVAL_NAMES[parsed.data] : fallback;
 };
 
 export type BilledPrice = {
@@ -39,10 +49,7 @@ export const formatBilledAmount = (price: BilledPrice): string =>
 export const formatBilledCadence = (price: BilledPrice): string | null => {
 	if (price.interval === null) return null;
 	const raw = price.interval.toLowerCase();
-	const [one, many] = INTERVAL_NAMES[price.interval.toUpperCase()] ?? [
-		raw,
-		raw,
-	];
+	const [one, many] = intervalNames(price.interval, [raw, raw]);
 	const count = price.intervalCount ?? 1;
 	return count === 1 ? `Every ${one}` : `Every ${count} ${many}`;
 };
@@ -54,10 +61,7 @@ export const formatPlanAmount = (plan: SubscriptionPlan | null): string => {
 		plan.amount === null ? "Tiered" : formatMoney(plan.amount, plan.currency);
 	if (plan.interval === null) return amount;
 	const lowered = plan.interval.toLowerCase();
-	const [one, many] = INTERVAL_NAMES[plan.interval.toUpperCase()] ?? [
-		lowered,
-		`${lowered}s`,
-	];
+	const [one, many] = intervalNames(plan.interval, [lowered, `${lowered}s`]);
 	const count = plan.intervalCount ?? 1;
 	return count === 1 ? `${amount} / ${one}` : `${amount} / ${count} ${many}`;
 };

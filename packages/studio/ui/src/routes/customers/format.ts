@@ -1,4 +1,11 @@
+import * as z from "zod";
+
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
+
+const metadataContainerSchema = z.union([
+	z.record(z.string(), z.unknown()),
+	z.array(z.unknown()),
+]);
 
 export const customerName = (customer: CustomerSummary): string => {
 	const name = [customer.firstName, customer.lastName]
@@ -17,7 +24,8 @@ export const defaultTimeZoneLabel = (zone: string): string =>
 
 export const metadataText = (metadata: unknown): string | null => {
 	if (metadata === null || metadata === undefined) return null;
-	if (typeof metadata === "object" && Object.keys(metadata).length === 0) {
+	const container = metadataContainerSchema.safeParse(metadata);
+	if (container.success && Object.keys(container.data).length === 0) {
 		return null;
 	}
 	return JSON.stringify(metadata);

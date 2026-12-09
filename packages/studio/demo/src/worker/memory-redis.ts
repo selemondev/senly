@@ -19,6 +19,7 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 		return entry;
 	};
 
+	// STRUCTURAL: In-memory cache stores arbitrary values supplied to RedisClient.set/setIfAbsent.
 	const write = (key: string, value: unknown, ttlMs?: number): void => {
 		entries.set(key, {
 			value,
@@ -55,6 +56,7 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 
 	return {
 		prefixKey: (key) => `${keyPrefix}${key}`,
+		// SAFETY: Callers supply the type T matching the value previously stored under this key.
 		get: async <T>(key: string) => (read(key)?.value ?? null) as T | null,
 		set: async (key, value, ttlMs) => write(key, value, ttlMs),
 		setIfAbsent: async (key, value, ttlMs) => {

@@ -24,12 +24,16 @@ const runShown = ({ event }: { event: WriteDialogEvent }): void => {
 	if (event.type === "SUCCEED" || event.type === "FAIL") event.shown?.();
 };
 
+interface WriteDialogSetupTypes {
+	context?: WriteDialogContext;
+	events?: WriteDialogEvent;
+	input?: { subject: string | null; seeded: boolean };
+}
+
+const writeDialogSetupTypes: WriteDialogSetupTypes = {};
+
 export const writeDialogMachine = setup({
-	types: {} as {
-		context: WriteDialogContext;
-		events: WriteDialogEvent;
-		input: { subject: string | null; seeded: boolean };
-	},
+	types: writeDialogSetupTypes,
 	guards: {
 		dirty: ({ event }) => event.type === "CLOSE" && event.dirty,
 		freshKey: ({ event }) => event.type === "FAIL" && event.freshKey,

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { z } from "zod";
 
 import type { DiscordJobPayload } from "@/core/plugins/discord/types";
 import type { GithubJobPayload } from "@/core/plugins/github/types";
@@ -72,9 +73,20 @@ const PLUGIN_SOURCES = {
 	"plugin:betterAuth": "plugins/better-auth/index.ts",
 } as const;
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" &&
+type BetterAuthJobPayload =
+	| {
+			readonly auth_subject_id: string;
+			readonly email: string;
+			readonly email_verified?: boolean;
+			readonly name: string | null;
+	  }
+	| { readonly auth_subject_id: string }
+	| { readonly customer_id: string };
+
+// STRUCTURAL: checks whether an arbitrary job template value is a plain Object instance
+const isPlainObject = (value: unknown): boolean =>
 	value !== null &&
+	value !== undefined &&
 	!Array.isArray(value) &&
 	Object.getPrototypeOf(value) === Object.prototype;
 
@@ -120,14 +132,13 @@ describe("job templates", () => {
 			const union = documentedUnion(alias);
 			const templates = templatesForQueue(queue);
 			for (const template of templates) {
-				const type = template.data.type;
-				expect(typeof type, template.id).toBe("string");
+				const parsedType = z.string().safeParse(template.data.type);
+				expect(parsedType.success, template.id).toBe(true);
+				const type = parsedType.success ? parsedType.data : "";
 				expect(template.id).toBe(type);
-				expect(union.has(String(type)), `${String(type)} is in ${alias}`).toBe(
-					true,
-				);
+				expect(union.has(type), `${type} is in ${alias}`).toBe(true);
 				expect(isPlainObject(template.data.data), `${template.id} data`).toBe(
-					union.get(String(type)),
+					union.get(type),
 				);
 			}
 			const expected =
@@ -192,9 +203,9 @@ describe("job templates", () => {
 		expectTypeOf<
 			(typeof SLACK_TEMPLATES)[number]["data"]
 		>().toExtend<SlackJobPayload>();
-		expectTypeOf<(typeof BETTER_AUTH_TEMPLATES)[number]["data"]>().toExtend<
-			Record<string, unknown>
-		>();
+		expectTypeOf<
+			(typeof BETTER_AUTH_TEMPLATES)[number]["data"]
+		>().toExtend<BetterAuthJobPayload>();
 	});
 
 	it("finds a cloned job's template by its type, else by its name", () => {

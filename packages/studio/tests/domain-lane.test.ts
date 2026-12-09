@@ -1303,10 +1303,12 @@ describe.skipIf(writeSkip !== null)(
 			process.env.SENLY_SECRET = "studio-writes-test-secret-012345678";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -1451,13 +1453,18 @@ describe.skipIf(writeSkip !== null)(
 			);
 			const fromApi = apiRun.stop();
 			expect(response.status).toBe(201);
+			// SAFETY: POST /customers returned HTTP 201 with the created customer JSON containing its string id.
 			const overHttp = (await response.json()) as { id: string };
 
 			expect(fromLane.map((event) => event.type)).toEqual(["customer.created"]);
 			expect(fromApi.map((event) => event.type)).toEqual(["customer.created"]);
 
-			const keys = (event: SenlyRuntimeEvent) =>
-				Object.keys(event.data as Record<string, unknown>).sort();
+			const keys = (event: SenlyRuntimeEvent) => {
+				if (!(event.data instanceof Object)) {
+					throw new Error("expected object event payload");
+				}
+				return Object.keys(event.data).sort();
+			};
 			expect(keys(fromLane[0]!)).toEqual(keys(fromApi[0]!));
 
 			const rowIds = [created.id, overHttp.id].map((id) =>
@@ -1533,6 +1540,7 @@ describe.skipIf(writeSkip !== null)(
 				);
 
 				expect(response.status).toBe(201);
+				// SAFETY: POST /customers on the studio connector returned HTTP 201 with a CustomerSummary JSON body.
 				const created = (await response.json()) as CustomerSummary;
 				expect(created).toMatchObject({
 					email: "over-http@example.com",

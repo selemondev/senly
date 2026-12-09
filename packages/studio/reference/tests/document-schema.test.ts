@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
-import { openApiDocumentSchema } from "../src/lib/connector.ts";
+import {
+	type OpenApiDocument,
+	openApiDocumentSchema,
+} from "../src/lib/connector.ts";
 
 const document = {
 	openapi: "3.1.0",
@@ -36,14 +40,40 @@ const document = {
 	},
 };
 
-const resolvePointer = (root: unknown, pointer: string): unknown => {
-	let node = root;
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.number(),
+		z.boolean(),
+		z.null(),
+		z.array(jsonValueSchema),
+		z.record(z.string(), jsonValueSchema),
+	]),
+);
+
+const resolvePointer = (
+	root: OpenApiDocument,
+	pointer: string,
+): JsonValue | undefined => {
+	let node: JsonValue | undefined = jsonValueSchema.parse(root);
 	for (const segment of pointer.replace(/^#\//, "").split("/")) {
-		if (typeof node !== "object" || node === null || !(segment in node)) {
+		if (node === null || node === undefined || !(node instanceof Object)) {
 			return undefined;
 		}
-		const record: Record<string, unknown> = { ...node };
-		node = record[segment];
+		if (Array.isArray(node)) {
+			const index = Number(segment);
+			node = Number.isInteger(index) ? node[index] : undefined;
+		} else {
+			node = Object.hasOwn(node, segment) ? node[segment] : undefined;
+		}
 	}
 	return node;
 };

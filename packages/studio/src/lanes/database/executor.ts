@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import type { DatabaseDialect } from "./contract";
 import { sqlStateOf, StudioDatabaseError, toDatabaseError } from "./errors";
 import { mysqlExecutor } from "./mysql-executor";
@@ -33,10 +35,10 @@ type QueryRows = {
 export const OWN_TRANSACTION_COLUMN =
 	"(transaction_timestamp() = statement_timestamp()) as own";
 
-export const isOwnSession = (row: unknown): boolean => {
-	if (!(row instanceof Object) || !("own" in row)) return false;
-	return row.own === true;
-};
+const ownSessionRowSchema = z.object({ own: z.literal(true) });
+
+export const isOwnSession = (row: unknown): boolean =>
+	ownSessionRowSchema.safeParse(row).success;
 
 export const inheritedTransaction = (): StudioDatabaseError =>
 	new StudioDatabaseError(
@@ -55,6 +57,7 @@ type WithConnection = <T>(
 	run: (statement: RunStatement) => Promise<T>,
 ) => Promise<T>;
 
+// STRUCTURAL: Foreign pg-types parser callback returns arbitrary decoded column values; Studio forwards the function without invoking it.
 type TypeParser = (value: string) => unknown;
 
 type TypeParsers = {
@@ -137,38 +140,51 @@ const compileRaw = (
 	parameters,
 	query: {
 		kind: "RawNode",
-		sqlFragments: [typeof sql === "string" ? sql : sql.text],
+		sqlFragments: [sql instanceof Object ? sql.text : sql],
 		parameters: [],
 	},
 	queryId: { queryId: "senly-studio" },
 });
 
-type DriverCandidate = Record<string, unknown>;
-
-const asCandidate = (value: unknown): DriverCandidate | null =>
-	value instanceof Object ? (value as DriverCandidate) : null;
-
-const isPgPool = (database: DriverCandidate): database is PgPoolLike =>
-	typeof database.connect === "function";
-
-const isKyselyHolder = (
-	database: DriverCandidate,
-): database is { db: KyselyLike } => {
-	const kysely = asCandidate(database.db);
-	return (
-		kysely !== null &&
-		typeof kysely.executeQuery === "function" &&
-		typeof kysely.connection === "function"
-	);
+type CallbackMysqlPool = {
+	getConnection: unknown;
+	promise(): MysqlPool;
 };
 
-const isDialectHolder = (
-	database: DriverCandidate,
-): database is { dialect: DialectLike } =>
-	typeof asCandidate(database.dialect)?.createDriver === "function";
+const isPgPool = (value: unknown): value is PgPoolLike =>
+	value instanceof Object &&
+	"connect" in value &&
+	value.connect instanceof Function;
 
-const isDialect = (database: DriverCandidate): database is DialectLike =>
-	typeof database.createDriver === "function";
+const isKysely = (value: unknown): value is KyselyLike =>
+	value instanceof Object &&
+	"executeQuery" in value &&
+	value.executeQuery instanceof Function &&
+	"connection" in value &&
+	value.connection instanceof Function;
+
+const isKyselyHolder = (value: unknown): value is { db: KyselyLike } =>
+	value instanceof Object && "db" in value && isKysely(value.db);
+
+const isDialect = (value: unknown): value is DialectLike =>
+	value instanceof Object &&
+	"createDriver" in value &&
+	value.createDriver instanceof Function;
+
+const isDialectHolder = (value: unknown): value is { dialect: DialectLike } =>
+	value instanceof Object && "dialect" in value && isDialect(value.dialect);
+
+const isCallbackMysqlPool = (value: unknown): value is CallbackMysqlPool =>
+	value instanceof Object &&
+	"getConnection" in value &&
+	value.getConnection instanceof Function &&
+	"promise" in value &&
+	value.promise instanceof Function;
+
+const isMysqlPool = (value: unknown): value is MysqlPool =>
+	value instanceof Object &&
+	"getConnection" in value &&
+	value.getConnection instanceof Function;
 
 const readOnly = (
 	withConnection: WithConnection,
@@ -187,6 +203,7 @@ const readOnly = (
 					await statement(`set local statement_timeout = ${budget}`, []);
 					const result = await statement(text, params);
 					await statement("commit", []);
+					// SAFETY: Caller supplies the row shape T matching the SQL projection executed above.
 					return { rows: (result.rows ?? []) as T[] };
 				} catch (error) {
 					await statement("rollback", []).catch(() => undefined);
@@ -199,17 +216,23 @@ const readOnly = (
 	};
 };
 
+const isRowTuple = (row: unknown): row is unknown[] => Array.isArray(row);
+
 const positional = (
 	result: QueryRows,
 ): Pick<SqlStatementResult, "rows" | "fields"> => {
 	const rows = result.rows ?? [];
-	if (rows.length === 0 || Array.isArray(rows[0])) {
-		return { rows: rows as unknown[][], fields: result.fields ?? [] };
+	if (rows.every(isRowTuple)) {
+		return { rows, fields: result.fields ?? [] };
 	}
-	const keyed = rows as Record<string, unknown>[];
-	const names = Object.keys(keyed[0] ?? {});
+	const first = rows[0];
+	const names = first instanceof Object ? Object.keys(first) : [];
 	return {
-		rows: keyed.map((row) => names.map((name) => row[name])),
+		rows: rows.map((row) => {
+			if (!(row instanceof Object)) return names.map(() => undefined);
+			const entries = new Map(Object.entries(row));
+			return names.map((name) => entries.get(name));
+		}),
 		fields: names.map((name) => ({ name })),
 	};
 };
@@ -351,44 +374,44 @@ const dialectExecutor = (
 	};
 };
 
-const mysqlPoolOf = (candidate: DriverCandidate): MysqlPool =>
-	typeof candidate.promise === "function"
-		? (candidate.promise() as MysqlPool)
-		: (candidate as MysqlPool);
-
+// STRUCTURAL: Formats arbitrary unrecognized database option values for diagnostics.
 const describe = (database: unknown): string => {
 	if (database === null) return "null";
 	if (database === undefined) return "undefined";
-	if (typeof database !== "object") return typeof database;
-	const name = database.constructor?.name;
-	return name === undefined || name === "Object"
-		? `an object with keys [${Object.keys(database).join(", ")}]`
-		: `a ${name} instance`;
+	if (database instanceof Object) {
+		const name = database.constructor?.name;
+		return name === undefined || name === "Object"
+			? `an object with keys [${Object.keys(database).join(", ")}]`
+			: `a ${name} instance`;
+	}
+	return Object.prototype.toString.call(database).slice(8, -1).toLowerCase();
 };
 
+// STRUCTURAL: Inspects an arbitrary host database handle (pg Pool, mysql2 pool, Kysely instance, or dialect) at runtime.
 export const resolveSqlExecutor = (
 	database: unknown,
 	timeoutMs: number = STATEMENT_TIMEOUT_MS,
 ): SqlExecutor => {
-	if (typeof database === "function") {
+	if (database instanceof Function) {
 		throw new StudioDatabaseError(
 			"no_sql_access",
 			"this app passed an adapter factory to `createSenly({ database })` (e.g. `drizzleAdapter(db)`), which keeps no driver on `senly.options.database` — Studio has nothing to read tables through. Pass a `pg` Pool or a Kysely dialect instead to use the database explorer.",
 		);
 	}
 
-	const candidate = asCandidate(database);
-	if (candidate !== null) {
-		if (isKyselyHolder(candidate))
-			return kyselyExecutor(candidate.db, timeoutMs);
-		if (isDialectHolder(candidate)) {
-			return dialectExecutor(candidate.dialect, timeoutMs);
-		}
-		if (isDialect(candidate)) return dialectExecutor(candidate, timeoutMs);
-		if (isPgPool(candidate)) return poolExecutor(candidate, timeoutMs);
-		if (typeof candidate.getConnection === "function") {
-			return mysqlExecutor(mysqlPoolOf(candidate), timeoutMs);
-		}
+	if (isKyselyHolder(database)) {
+		return kyselyExecutor(database.db, timeoutMs);
+	}
+	if (isDialectHolder(database)) {
+		return dialectExecutor(database.dialect, timeoutMs);
+	}
+	if (isDialect(database)) return dialectExecutor(database, timeoutMs);
+	if (isPgPool(database)) return poolExecutor(database, timeoutMs);
+	if (isCallbackMysqlPool(database)) {
+		return mysqlExecutor(database.promise(), timeoutMs);
+	}
+	if (isMysqlPool(database)) {
+		return mysqlExecutor(database, timeoutMs);
 	}
 
 	throw new StudioDatabaseError(

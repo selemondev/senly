@@ -37,6 +37,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
+import * as z from "zod";
 
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 import { verdictErrors } from "../../components/field-errors";
@@ -106,23 +107,48 @@ export type ForgetRowError = (
 	forget: <T extends MetadataErrors>(errors: T) => T,
 ) => void;
 
+type ErrorNode =
+	| string
+	| null
+	| undefined
+	| ErrorNode[]
+	| { [key: string]: ErrorNode };
+
+const errorNodeSchema: z.ZodType<ErrorNode> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.null(),
+		z.undefined(),
+		z.array(errorNodeSchema),
+		z.record(z.string(), errorNodeSchema),
+	]),
+);
+
+const errorRecordSchema = z.record(z.string(), errorNodeSchema);
+
+const hasErrorAtPath = (
+	root: Record<string, ErrorNode>,
+	path: string,
+): boolean => {
+	let node: ErrorNode = root;
+	for (const part of path.split(".")) {
+		const record = errorRecordSchema.safeParse(node);
+		if (!record.success) return false;
+		node = record.data[part];
+		if (node === undefined) return false;
+	}
+	return true;
+};
+
 const firstInvalidName = (
 	order: readonly string[],
 	errors: MetadataErrors,
 	rows: MetadataRow[],
 ): string | undefined => {
-	const field = order.find(
-		(name) =>
-			name
-				.split(".")
-				.reduce<unknown>(
-					(node, part) =>
-						typeof node === "object" && node !== null
-							? (node as Record<string, unknown>)[part]
-							: undefined,
-					errors,
-				) !== undefined,
-	);
+	const parsed = errorRecordSchema.safeParse(errors);
+	const field = parsed.success
+		? order.find((name) => hasErrorAtPath(parsed.data, name))
+		: undefined;
 	if (field !== undefined) return field;
 	const row =
 		rows.find(

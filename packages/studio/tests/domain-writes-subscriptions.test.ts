@@ -14,7 +14,10 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import type { SubscriptionSummary } from "../src/lanes/domain/contract";
+import type {
+	SubscriptionCancelResult,
+	SubscriptionSummary,
+} from "../src/lanes/domain/contract";
 import { StudioDomainError } from "../src/lanes/domain/errors";
 import { readSubscriptionSummary } from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
@@ -433,7 +436,7 @@ describe("subscription writes without an instance", () => {
 			run: (
 				api: DomainWriteCallables,
 				summaryOf: SubscriptionSummaryOf,
-			) => Promise<unknown>;
+			) => Promise<SubscriptionCancelResult | SubscriptionSummary>;
 			code: string;
 		}> = [
 			{
@@ -750,6 +753,7 @@ describe.skipIf(writeSkip !== null)(
 			amount: number,
 			finalize = true,
 		) => {
+			// SAFETY: invoices.create returns an invoice object containing id and number.
 			const invoice = (await senly.$api.invoices.create({
 				body: {
 					customer_id: ada,
@@ -783,10 +787,12 @@ describe.skipIf(writeSkip !== null)(
 			process.env.SENLY_SECRET = "studio-subscription-writes-test-secret";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: createSenly accepts the pg Pool and redis adapter here and exposes $context, $api, and $queues with the declared test shapes.
 			senly = createSenly({
 				appName: "studio-subscription-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis client satisfies the structural client contract expected by ioRedisAdapter.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -801,9 +807,11 @@ describe.skipIf(writeSkip !== null)(
 					last_name: "Lovelace",
 				})
 			).id;
+			// SAFETY: products.create returns a product record containing id.
 			const product = (await senly.$api.products.create({
 				body: { name: "Growth" },
 			})) as { id: string };
+			// SAFETY: prices.create returns a price record containing id.
 			priceId = (
 				(await senly.$api.prices.create({
 					body: {
@@ -994,7 +1002,9 @@ describe.skipIf(writeSkip !== null)(
 			const underpaid = await seed("ACTIVE");
 			await openInvoice(underpaid, 1_000);
 
-			const cases: Array<[() => Promise<unknown>, string]> = [
+			const cases: Array<
+				[() => Promise<SubscriptionCancelResult | SubscriptionSummary>, string]
+			> = [
 				[
 					() =>
 						cancelSubscription(
