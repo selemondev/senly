@@ -28,12 +28,12 @@ const transport: CheckoutTransport = {
 };
 
 async function render(initial: boolean): Promise<string> {
-	const client = createCheckoutClient({
-		transport,
-		...(initial
-			? { initialPaymentOptions: { currency: "KES", options: OPTIONS } }
-			: {}),
-	});
+	const client = initial
+		? createCheckoutClient({
+				transport,
+				initialPaymentOptions: { currency: "KES", options: OPTIONS },
+			})
+		: createCheckoutClient({ transport });
 	const markup = await renderToString(
 		createSSRApp({
 			render: () =>

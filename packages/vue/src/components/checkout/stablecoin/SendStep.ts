@@ -18,6 +18,7 @@ export default defineComponent({
 	props: {
 		id: { type: String, required: true },
 		attempt: {
+			// SAFETY: Vue checks the runtime Object type; callers pass a typed StablecoinAttemptView.
 			type: Object as PropType<StablecoinAttemptView>,
 			required: true,
 		},
@@ -25,6 +26,7 @@ export default defineComponent({
 		asset: { type: String, required: true },
 		networkName: { type: String, required: true },
 		networkLogo: {
+			// SAFETY: Vue checks the runtime Object type; callers pass a typed NetworkLogo or null.
 			type: Object as PropType<NetworkLogo | null>,
 			default: null,
 		},
@@ -36,12 +38,22 @@ export default defineComponent({
 			default: null,
 		},
 		amountCard: {
-			type: null as unknown as PropType<VNodeChild>,
+			// SAFETY: Vue checks the runtime VNodeChild constructor union; null is the declared default when omitted.
+			type: [Object, Array, String, Number, Boolean] as PropType<VNodeChild>,
 			default: null,
 		},
-		notes: { type: null as unknown as PropType<VNodeChild>, default: null },
-		onShowQr: { type: Function as PropType<() => void>, required: true },
+		notes: {
+			// SAFETY: Vue checks the runtime VNodeChild constructor union; null is the declared default when omitted.
+			type: [Object, Array, String, Number, Boolean] as PropType<VNodeChild>,
+			default: null,
+		},
+		onShowQr: {
+			// SAFETY: Vue checks the runtime Function type; callers pass a typed zero-arg callback.
+			type: Function as PropType<() => void>,
+			required: true,
+		},
 		onReport: {
+			// SAFETY: Vue checks the runtime Function type; callers pass a typed transaction-id callback.
 			type: Function as PropType<(txId: string) => void>,
 			required: true,
 		},

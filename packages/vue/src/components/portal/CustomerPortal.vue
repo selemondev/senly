@@ -196,8 +196,12 @@ const labels = computed<CustomerPortalLabels>(() => ({
 	...props.labels,
 }));
 
+function isNumericNode(value: VNodeChild): value is number {
+	return Object.prototype.toString.call(value) === "[object Number]";
+}
+
 const Money: FunctionalComponent<{ value: VNodeChild }> = ({ value }) =>
-	typeof value === "number"
+	isNumericNode(value)
 		? h(AnimatedNumber, {
 				value,
 				format: props.format,

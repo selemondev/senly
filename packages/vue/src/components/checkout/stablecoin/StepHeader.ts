@@ -1,4 +1,4 @@
-import type { PropType } from "vue";
+import type { ComponentPublicInstance, PropType } from "vue";
 import { defineComponent, h } from "vue";
 
 export default defineComponent({
@@ -6,8 +6,13 @@ export default defineComponent({
 	props: {
 		title: { type: String, required: true },
 		backLabel: { type: String, required: true },
-		onBack: { type: Function as PropType<() => void>, default: undefined },
+		onBack: {
+			// SAFETY: Vue checks the runtime Function type; callers pass an optional back callback.
+			type: Function as PropType<() => void>,
+			default: undefined,
+		},
 		titleRef: {
+			// SAFETY: Vue checks the runtime Function type; callers pass an optional heading ref callback.
 			type: Function as PropType<(element: Element | null) => void>,
 			default: undefined,
 		},
@@ -48,7 +53,7 @@ export default defineComponent({
 					"h3",
 					{
 						ref: props.titleRef
-							? (element: unknown) =>
+							? (element: Element | ComponentPublicInstance | null) =>
 									props.titleRef?.(element instanceof Element ? element : null)
 							: undefined,
 						class: "senly-checkout__stablecoin-title",

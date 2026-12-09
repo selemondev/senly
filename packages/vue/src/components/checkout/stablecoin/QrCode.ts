@@ -66,7 +66,11 @@ export default defineComponent({
 	name: "QrCode",
 	props: {
 		value: { type: String, required: true },
-		mark: { type: Object as PropType<NetworkLogo | null>, default: null },
+		mark: {
+			// SAFETY: Vue validates the runtime Object type; callers pass a typed NetworkLogo or null.
+			type: Object as PropType<NetworkLogo | null>,
+			default: null,
+		},
 		label: { type: String, required: true },
 		describedBy: { type: String, default: undefined },
 		size: { type: Number, default: undefined },

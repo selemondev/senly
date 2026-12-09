@@ -171,8 +171,12 @@ const emit = defineEmits<{
 	"discount-open-change": [open: boolean];
 }>();
 
+function isNumericValue(value: VNodeChild): value is number {
+	return Object.prototype.toString.call(value) === "[object Number]";
+}
+
 function Money(moneyProps: { value: VNodeChild }) {
-	return typeof moneyProps.value === "number"
+	return isNumericValue(moneyProps.value)
 		? h(AnimatedNumber, {
 				key: displayFormat.value?.currency,
 				value: moneyProps.value,

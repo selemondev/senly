@@ -1,22 +1,18 @@
-import type { PropType } from "vue";
 import { defineComponent, h, onBeforeUnmount, ref } from "vue";
 
 const COPIED_MS = 1600;
 
-export default defineComponent({
-	name: "CopyButton",
-	props: {
-		value: { type: String, required: true },
-		label: { type: String, required: true },
-		copiedLabel: { type: String, required: true },
-		variant: {
-			type: String as PropType<"icon" | "block">,
-			default: "icon",
-		},
-		id: { type: String, default: undefined },
-		accessibleName: { type: String, default: undefined },
-	},
-	setup(props) {
+interface CopyButtonProps {
+	value: string;
+	label: string;
+	copiedLabel: string;
+	variant?: "icon" | "block";
+	id?: string;
+	accessibleName?: string;
+}
+
+export default defineComponent(
+	(props: CopyButtonProps) => {
 		const copied = ref(false);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		onBeforeUnmount(() => clearTimeout(timer));
@@ -33,7 +29,7 @@ export default defineComponent({
 			);
 		};
 		return () => {
-			const block = props.variant === "block";
+			const block = (props.variant ?? "icon") === "block";
 			return [
 				h(
 					"button",
@@ -109,4 +105,8 @@ export default defineComponent({
 			];
 		};
 	},
-});
+	{
+		name: "CopyButton",
+		props: ["value", "label", "copiedLabel", "variant", "id", "accessibleName"],
+	},
+);

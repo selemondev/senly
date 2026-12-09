@@ -1,26 +1,20 @@
-import type { PropType } from "vue";
 import { defineComponent, h } from "vue";
 
 export type ProgressStage = "sent" | "seen" | "final";
 
+interface ProgressTrackProps {
+	stage?: ProgressStage | null;
+	labels: Record<ProgressStage, string>;
+	name?: string;
+}
+
 const STAGES: readonly ProgressStage[] = ["sent", "seen", "final"];
 
-export default defineComponent({
-	name: "ProgressTrack",
-	props: {
-		stage: {
-			type: String as PropType<ProgressStage | null>,
-			default: null,
-		},
-		labels: {
-			type: Object as PropType<Record<ProgressStage, string>>,
-			required: true,
-		},
-		name: { type: String, default: undefined },
-	},
-	setup(props) {
+export default defineComponent(
+	(props: ProgressTrackProps) => {
 		return () => {
-			const done = props.stage === null ? -1 : STAGES.indexOf(props.stage);
+			const stage = props.stage ?? null;
+			const done = stage === null ? -1 : STAGES.indexOf(stage);
 			return h(
 				"ol",
 				{ class: "senly-checkout__progress", "aria-label": props.name },
@@ -51,4 +45,8 @@ export default defineComponent({
 			);
 		};
 	},
-});
+	{
+		name: "ProgressTrack",
+		props: ["stage", "labels", "name"],
+	},
+);

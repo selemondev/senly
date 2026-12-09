@@ -1,8 +1,17 @@
 import { type NetworkLogo, splitTokenAmount } from "@senly/billing-core";
-import type { PropType } from "vue";
 import { defineComponent, h } from "vue";
 
 import { LogoMark } from "../NetworkLogos";
+
+interface AmountCardProps {
+	amount: string;
+	asset: string;
+	assetLogo?: NetworkLogo | null;
+	fiat: string;
+	countdown?: string | null;
+	countdownLabel: string;
+	paused?: boolean;
+}
 
 function tokenAmount(amount: string, asset: string) {
 	const { lead, extra } = splitTokenAmount(amount);
@@ -15,18 +24,8 @@ function tokenAmount(amount: string, asset: string) {
 	];
 }
 
-export default defineComponent({
-	name: "AmountCard",
-	props: {
-		amount: { type: String, required: true },
-		asset: { type: String, required: true },
-		assetLogo: { type: Object as PropType<NetworkLogo | null>, default: null },
-		fiat: { type: String, required: true },
-		countdown: { type: String as PropType<string | null>, default: null },
-		countdownLabel: { type: String, required: true },
-		paused: { type: Boolean, default: false },
-	},
-	setup(props) {
+export default defineComponent(
+	(props: AmountCardProps) => {
 		return () =>
 			h("div", { class: "senly-checkout__amount-card" }, [
 				h(
@@ -47,7 +46,7 @@ export default defineComponent({
 					],
 				),
 				h("p", { class: "senly-checkout__amount-card-fiat" }, props.fiat),
-				props.countdown !== null
+				props.countdown != null
 					? h(
 							"p",
 							{
@@ -60,4 +59,16 @@ export default defineComponent({
 					: null,
 			]);
 	},
-});
+	{
+		name: "AmountCard",
+		props: [
+			"amount",
+			"asset",
+			"assetLogo",
+			"fiat",
+			"countdown",
+			"countdownLabel",
+			"paused",
+		],
+	},
+);

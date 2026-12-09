@@ -32,13 +32,13 @@ export async function renderVue(render: () => VNode): Promise<HTMLElement> {
 	return host.querySelector<HTMLElement>("[data-v-app]") ?? host;
 }
 
-const ID_REFERENCES: Record<string, true> = {
-	id: true,
-	for: true,
-	"aria-labelledby": true,
-	"aria-describedby": true,
-	"aria-controls": true,
-};
+const ID_REFERENCES = new Set([
+	"id",
+	"for",
+	"aria-labelledby",
+	"aria-describedby",
+	"aria-controls",
+]);
 
 type Options = {
 	opaque?: string[];
@@ -72,7 +72,7 @@ export function serialize(root: Element, options: Options = {}): string {
 			.filter(({ name }) => name !== "style" && !ignored.includes(name))
 			.filter(({ name }) => !opaque || name === "class")
 			.map(({ name, value }) => {
-				const normalized = ID_REFERENCES[name]
+				const normalized = ID_REFERENCES.has(name)
 					? value.split(" ").map(idFor).join(" ")
 					: value;
 				return `${name}="${normalized}"`;
@@ -87,9 +87,9 @@ export function serialize(root: Element, options: Options = {}): string {
 		};
 		for (const child of element.childNodes) {
 			if (child.nodeType === Node.TEXT_NODE) text += child.textContent ?? "";
-			else if (child.nodeType === Node.ELEMENT_NODE) {
+			else if (child instanceof Element) {
 				flush();
-				walk(child as Element, depth + 1);
+				walk(child, depth + 1);
 			}
 		}
 		flush();
