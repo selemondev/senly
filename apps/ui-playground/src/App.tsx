@@ -84,9 +84,8 @@ function usePortalThemeFollowsPane(mode: Mode) {
 			};
 		}
 		const onInteract = (event: Event) => {
-			const pane = (event.target as Element | null)?.closest?.(
-				"[data-senly-theme]",
-			);
+			if (!(event.target instanceof Element)) return;
+			const pane = event.target.closest("[data-senly-theme]");
 			if (pane instanceof HTMLElement && pane.dataset.senlyTheme) {
 				apply(pane.dataset.senlyTheme);
 			}
