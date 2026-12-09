@@ -8,9 +8,72 @@ const FORBIDDEN_CALLER_HEADERS = new Set([
 	"x-api-key",
 	"x-senly-secret",
 	"proxy-authorization",
+	"host",
 ]);
 
 const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const MAXIMUM_PATH_LENGTH = 2048;
+// oxlint-disable-next-line no-control-regex
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
+
+export class PathRejectedError extends Error {
+	public override readonly name = "PathRejectedError";
+}
+
+/**
+ * Accepts a path relative to the Senly base URL and returns it with one
+ * leading slash. Rejects anything that could leave the base path or carry a
+ * query or fragment: `.` and `..` segments (also percent-encoded), empty
+ * segments, backslashes, encoded slashes, `?`, `#`, and control characters.
+ */
+export const validateRelativePath = (rawPath: string): string => {
+	if (rawPath.length === 0 || rawPath.length > MAXIMUM_PATH_LENGTH) {
+		throw new PathRejectedError("API path must be 1 to 2048 characters long.");
+	}
+	if (CONTROL_CHARACTER_PATTERN.test(rawPath)) {
+		throw new PathRejectedError(
+			"API path must not contain control characters.",
+		);
+	}
+	if (
+		rawPath.includes("\\") ||
+		rawPath.includes("?") ||
+		rawPath.includes("#")
+	) {
+		throw new PathRejectedError(
+			"API path must not contain '\\', '?' or '#'. Pass query parameters through `query`.",
+		);
+	}
+	const withoutLeadingSlash = rawPath.startsWith("/")
+		? rawPath.slice(1)
+		: rawPath;
+	const segments = withoutLeadingSlash.split("/");
+	for (const segment of segments) {
+		if (segment === "") {
+			throw new PathRejectedError("API path must not contain empty segments.");
+		}
+		let decoded: string;
+		try {
+			decoded = decodeURIComponent(segment);
+		} catch {
+			throw new PathRejectedError(
+				"API path contains malformed percent-encoding.",
+			);
+		}
+		if (
+			decoded === "." ||
+			decoded === ".." ||
+			decoded.includes("/") ||
+			decoded.includes("\\") ||
+			CONTROL_CHARACTER_PATTERN.test(decoded)
+		) {
+			throw new PathRejectedError(
+				"API path must stay inside the Senly base path (no '.', '..' or encoded slashes).",
+			);
+		}
+	}
+	return `/${segments.join("/")}`;
+};
 
 export interface CredentialProxyRequest {
 	readonly method: string;
@@ -27,6 +90,8 @@ export interface CredentialProxyResponse {
 	readonly url: string;
 	readonly headers: Readonly<Record<string, string>>;
 	readonly body: unknown;
+	/** The Idempotency-Key sent with a mutating request, or null for a read. */
+	readonly idempotencyKey: string | null;
 }
 
 export type HttpFetchFunction = (
@@ -42,7 +107,14 @@ export interface CredentialProxyOptions {
 	readonly requestTimeoutMilliseconds?: number;
 }
 
-const deriveIdempotencyKey = (request: CredentialProxyRequest): string => {
+/**
+ * The default Idempotency-Key repeats for an identical request, so an agent
+ * that retries one call cannot move money twice. A caller that means to send
+ * the same request again passes its own key.
+ */
+export const deriveIdempotencyKey = (
+	request: CredentialProxyRequest,
+): string => {
 	const digest = createHash("sha256")
 		.update(
 			JSON.stringify({
@@ -59,6 +131,7 @@ const deriveIdempotencyKey = (request: CredentialProxyRequest): string => {
 
 export class CredentialProxy {
 	private readonly verifiedBaseUrl: URL;
+	private readonly basePrefix: string;
 	private readonly bearerToken: string | undefined;
 	private readonly redactor: SecretRedactor;
 	private readonly fetchImplementation: HttpFetchFunction;
@@ -66,6 +139,13 @@ export class CredentialProxy {
 
 	public constructor(options: CredentialProxyOptions) {
 		this.verifiedBaseUrl = new URL(options.baseUrl);
+		if (
+			this.verifiedBaseUrl.protocol !== "https:" &&
+			this.verifiedBaseUrl.protocol !== "http:"
+		) {
+			throw new Error("Senly base URL must use http or https.");
+		}
+		this.basePrefix = this.verifiedBaseUrl.pathname.replace(/\/+$/, "");
 		this.bearerToken = options.bearerToken?.trim() || undefined;
 		this.redactor = options.redactor;
 		this.fetchImplementation = options.fetchImplementation ?? fetch;
@@ -112,11 +192,10 @@ export class CredentialProxy {
 			serializedBody = JSON.stringify(request.body);
 		}
 
+		let idempotencyKey: string | undefined;
 		if (MUTATING_HTTP_METHODS.has(normalizedMethod)) {
-			outboundHeaders.set(
-				"idempotency-key",
-				request.idempotencyKey ?? deriveIdempotencyKey(request),
-			);
+			idempotencyKey = request.idempotencyKey ?? deriveIdempotencyKey(request);
+			outboundHeaders.set("idempotency-key", idempotencyKey);
 		}
 
 		const abortController = new AbortController();
@@ -130,6 +209,7 @@ export class CredentialProxy {
 				headers: outboundHeaders,
 				body: serializedBody,
 				signal: abortController.signal,
+				redirect: "manual",
 			});
 
 			const responseHeaders: Record<string, string> = {};
@@ -154,7 +234,14 @@ export class CredentialProxy {
 				url: this.redactor.redactText(targetUrl.toString()),
 				headers: responseHeaders,
 				body: this.redactor.redactValue(parsedBody),
+				idempotencyKey: idempotencyKey ?? null,
 			};
+		} catch (error) {
+			const message =
+				error instanceof Error && error.name === "AbortError"
+					? `Senly API request timed out after ${this.requestTimeoutMilliseconds} ms.`
+					: `Senly API request failed: ${error instanceof Error ? error.message : String(error)}`;
+			throw new Error(this.redactor.redactText(message));
 		} finally {
 			clearTimeout(timeoutHandle);
 		}
@@ -164,17 +251,15 @@ export class CredentialProxy {
 		relativePath: string,
 		query?: Readonly<Record<string, string | number | boolean>>,
 	): URL {
-		const sanitizedPath = relativePath.startsWith("/")
-			? relativePath
-			: `/${relativePath}`;
-		const basePrefix = this.verifiedBaseUrl.pathname.replace(/\/$/, "");
-		const resolvedUrl = new URL(
-			`${basePrefix}${sanitizedPath}`,
-			this.verifiedBaseUrl.origin,
-		);
-		if (resolvedUrl.origin !== this.verifiedBaseUrl.origin) {
-			throw new Error(
-				"Outbound request path escaped the verified Senly origin.",
+		const sanitizedPath = validateRelativePath(relativePath);
+		const expectedPathname = `${this.basePrefix}${sanitizedPath}`;
+		const resolvedUrl = new URL(expectedPathname, this.verifiedBaseUrl.origin);
+		if (
+			resolvedUrl.origin !== this.verifiedBaseUrl.origin ||
+			!resolvedUrl.pathname.startsWith(`${this.basePrefix}/`)
+		) {
+			throw new PathRejectedError(
+				"Outbound request path escaped the verified Senly base path.",
 			);
 		}
 		if (query !== undefined) {

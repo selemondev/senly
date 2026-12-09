@@ -89,7 +89,9 @@ describe("@senly/mcp protocol integration", () => {
 				name: "senly_lookup_error",
 				arguments: { query: "OPERATOR_APPROVAL_SECOND_ACTOR_REQUIRED" },
 			});
-			expect(JSON.stringify(errorResult)).toContain("another operator must approve");
+			expect(JSON.stringify(errorResult)).toContain(
+				"another operator must approve",
+			);
 
 			// 3. Dynamic OpenAPI search
 			const searchResult = await client.callTool({

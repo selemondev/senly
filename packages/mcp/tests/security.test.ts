@@ -5,6 +5,7 @@ import {
 	CredentialProxy,
 	OperationIndex,
 	parseVarlockEnvSchema,
+	PathRejectedError,
 	PolicyGate,
 	REDACTED_PLACEHOLDER,
 	renderVarlockEnvSchema,
@@ -75,16 +76,21 @@ describe("Varlock env-schema & leak scanner", () => {
 		expect(renderedSchema).toContain("@required");
 
 		const parsedSpecs = parseVarlockEnvSchema(renderedSchema);
-		expect(parsedSpecs.some((spec) => spec.name === "SENLY_SECRET" && spec.sensitive && spec.required)).toBe(
-			true,
-		);
+		expect(
+			parsedSpecs.some(
+				(spec) =>
+					spec.name === "SENLY_SECRET" && spec.sensitive && spec.required,
+			),
+		).toBe(true);
 
 		const leakFindings = scanContentForSecretLeaks(
 			"src/config.ts",
 			`const key = "whsec_abcdef1234567890abcd";\nconst db = "postgresql://user:my_real_pw@host:5432/app";`,
 		);
 		expect(leakFindings).toHaveLength(2);
-		expect(JSON.stringify(leakFindings)).not.toContain("whsec_abcdef1234567890abcd");
+		expect(JSON.stringify(leakFindings)).not.toContain(
+			"whsec_abcdef1234567890abcd",
+		);
 		expect(JSON.stringify(leakFindings)).not.toContain("my_real_pw");
 	});
 });
@@ -116,7 +122,10 @@ describe("PolicyGate & CredentialProxy", () => {
 				httpMethod: "POST",
 				path: "/refunds",
 				dryRun: false,
-				monetaryImpact: { amountMinorUnits: 25_000, currency: "USD" },
+				money: {
+					kind: "known",
+					impacts: [{ amountMinorUnits: 25_000, currency: "USD" }],
+				},
 			}).allowedToExecute,
 		).toBe(true);
 		expect(
@@ -124,7 +133,10 @@ describe("PolicyGate & CredentialProxy", () => {
 				httpMethod: "POST",
 				path: "/refunds",
 				dryRun: false,
-				monetaryImpact: { amountMinorUnits: 75_000, currency: "USD" },
+				money: {
+					kind: "known",
+					impacts: [{ amountMinorUnits: 75_000, currency: "USD" }],
+				},
 			}).status,
 		).toBe("approval_required");
 		// Missing currency must never be converted or silently allowed
@@ -133,9 +145,76 @@ describe("PolicyGate & CredentialProxy", () => {
 				httpMethod: "POST",
 				path: "/refunds",
 				dryRun: false,
-				monetaryImpact: { amountMinorUnits: 100, currency: "EUR" },
+				money: {
+					kind: "known",
+					impacts: [{ amountMinorUnits: 100, currency: "EUR" }],
+				},
 			}).status,
 		).toBe("approval_required");
+		// A money-moving request whose amount cannot be worked out needs a human.
+		expect(
+			operateGate.evaluate({
+				httpMethod: "POST",
+				path: "/refunds",
+				dryRun: false,
+				money: { kind: "unknown", reason: "no payment intent" },
+			}).status,
+		).toBe("approval_required");
+		// Caps are never summed across currencies.
+		expect(
+			operateGate.evaluate({
+				httpMethod: "POST",
+				path: "/payouts",
+				dryRun: false,
+				money: {
+					kind: "known",
+					impacts: [
+						{ amountMinorUnits: 40_000, currency: "USD" },
+						{ amountMinorUnits: 400_000, currency: "KES" },
+					],
+				},
+			}).status,
+		).toBe("allowed");
+	});
+
+	it("keeps every request inside the base path", async () => {
+		const seen: string[] = [];
+		const proxy = new CredentialProxy({
+			baseUrl: "https://shop.acme.test/api/billing",
+			bearerToken: "senly_agent_token_path_test_1234",
+			redactor: new SecretRedactor(),
+			fetchImplementation: async (url) => {
+				seen.push(String(url));
+				return Response.json({});
+			},
+		});
+		for (const path of [
+			"../../admin/users",
+			"%2e%2e/admin",
+			"/a//b",
+			"customers?limit=1",
+			"a\\b",
+		]) {
+			await expect(proxy.execute({ method: "GET", path })).rejects.toThrow(
+				PathRejectedError,
+			);
+		}
+		await proxy.execute({ method: "GET", path: "customers/cus_1" });
+		expect(seen).toEqual([
+			"https://shop.acme.test/api/billing/customers/cus_1",
+		]);
+	});
+
+	it("never shows values for variables a custom schema marks public", () => {
+		const report = auditEnvironment(
+			{
+				GITHUB_TOKEN: "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+				SENLY_BASE_URL: "https://b.acme.test",
+			},
+			parseVarlockEnvSchema("GITHUB_TOKEN=\nSENLY_BASE_URL=\n"),
+		);
+		expect(JSON.stringify(report)).not.toContain("ghp_");
+		expect(JSON.stringify(report)).toContain("https://b.acme.test");
 	});
 
 	it("injects bearer auth + idempotency key, rejects caller auth headers, and redacts response leaks", async () => {
@@ -148,7 +227,10 @@ describe("PolicyGate & CredentialProxy", () => {
 			baseUrl: "https://billing.acme.test/api",
 			bearerToken: token,
 			redactor,
-			fetchImplementation: async (_url: RequestInfo | URL, init?: RequestInit) => {
+			fetchImplementation: async (
+				_url: RequestInfo | URL,
+				init?: RequestInit,
+			) => {
 				const headers = new Headers(init?.headers);
 				capturedAuthHeader = headers.get("authorization");
 				capturedIdempotencyKey = headers.get("idempotency-key");

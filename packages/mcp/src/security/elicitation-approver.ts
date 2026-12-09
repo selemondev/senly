@@ -1,13 +1,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import type { MonetaryAmount } from "./policy-gate";
+import type { ApprovalImpact } from "./policy-gate";
 
 export interface HumanApprovalRequest {
 	readonly actionSummary: string;
 	readonly httpMethod: string;
 	readonly path: string;
 	readonly reason: string;
-	readonly monetaryImpact?: MonetaryAmount;
+	/** The per-currency amounts the server worked out from the request. */
+	readonly impacts: readonly ApprovalImpact[];
+	/** The exact serialized body that runs if the human approves. */
+	readonly requestBodyJson?: string;
 }
 
 export interface HumanApprovalResult {
@@ -15,11 +18,31 @@ export interface HumanApprovalResult {
 	readonly operatorNote?: string;
 }
 
+const MAXIMUM_BODY_PREVIEW = 2_000;
+
+const describeImpacts = (impacts: readonly ApprovalImpact[]): string =>
+	impacts.length === 0
+		? "Amount: could not be worked out from the request"
+		: impacts
+				.map(
+					(impact) =>
+						`Amount: ${impact.requestedMinorUnits} minor units of ${impact.currency} (cap: ${impact.capMinorUnits === null ? "none" : String(impact.capMinorUnits)})`,
+				)
+				.join("\n");
+
+const describeBody = (bodyJson: string | undefined): string => {
+	if (bodyJson === undefined) {
+		return "Body: none";
+	}
+	return `Body: ${bodyJson.length > MAXIMUM_BODY_PREVIEW ? `${bodyJson.slice(0, MAXIMUM_BODY_PREVIEW)}…` : bodyJson}`;
+};
+
 /**
  * Uses the official MCP SDK `elicitInput` form protocol to request interactive
  * human approval when a billing action exceeds a currency cap or lacks one.
- * Falls back cleanly to `unsupported` if the connected client does not
- * advertise elicitation support.
+ * The prompt shows the amounts the server worked out and the exact request
+ * body, never an amount the agent declared. Returns `unsupported` when the
+ * client cannot answer an elicitation.
  */
 export const requestHumanApproval = async (
 	server: McpServer,
@@ -30,15 +53,11 @@ export const requestHumanApproval = async (
 		return { status: "unsupported" };
 	}
 
-	const amountLine =
-		request.monetaryImpact !== undefined
-			? `Amount: ${request.monetaryImpact.amountMinorUnits} minor units (${request.monetaryImpact.currency.toUpperCase()})`
-			: "Amount: unspecified";
-
 	const promptMessage = [
 		`Senly MCP approval required: ${request.actionSummary}`,
 		`Endpoint: ${request.httpMethod.toUpperCase()} ${request.path}`,
-		amountLine,
+		describeImpacts(request.impacts),
+		describeBody(request.requestBodyJson),
 		`Reason: ${request.reason}`,
 	].join("\n");
 
@@ -53,7 +72,7 @@ export const requestHumanApproval = async (
 						type: "boolean",
 						title: "Approve this billing action",
 						description:
-							"Check to approve executing this action with the exact amount and currency shown above.",
+							"Check to approve executing this exact request with the amounts and currencies shown above.",
 					},
 					note: {
 						type: "string",
