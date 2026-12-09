@@ -32,10 +32,22 @@ export type CustomerStateUsageLimit = {
 	blocked: boolean;
 };
 
+export type CustomerStateJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| CustomerStateJsonValue[]
+	| { [key: string]: CustomerStateJsonValue };
+
+export type CustomerStateGrantProperties = {
+	[key: string]: CustomerStateJsonValue;
+};
+
 export type CustomerStateGrant = {
 	id: string;
 	granted_at: number;
-	properties: Record<string, unknown>;
+	properties: CustomerStateGrantProperties;
 	source:
 		| {
 				kind: "subscription";
@@ -134,11 +146,26 @@ export type BrowserCustomerState = {
 
 type BrowserBenefit = BrowserCustomerState["benefits"][number];
 
+export type CustomerStateCheckResult = {
+	allowed: boolean;
+	benefit: CustomerStateBenefit | null;
+};
+
+export type CustomerStateFlagCheckResult = {
+	allowed: boolean;
+	benefits: CustomerStateBenefit[];
+};
+
+export type CustomerStateUsageCheckResult = {
+	allowed: boolean;
+	limits: CustomerStateUsageLimit[];
+};
+
 /** Finds the benefit with `slug`; `allowed` is true when the customer holds a live grant of it. */
 export function check(
 	state: CustomerState,
 	slug: string,
-): { allowed: boolean; benefit: CustomerStateBenefit | null } {
+): CustomerStateCheckResult {
 	const benefit = state.benefits.find((entry) => entry.slug === slug) ?? null;
 	return { allowed: benefit !== null, benefit };
 }
@@ -147,7 +174,7 @@ export function check(
 export function checkFlag(
 	state: CustomerState,
 	flag: string,
-): { allowed: boolean; benefits: CustomerStateBenefit[] } {
+): CustomerStateFlagCheckResult {
 	const benefits = state.benefits.filter(
 		(entry) => entry.type === "FEATURE_FLAG" && entry.flag === flag,
 	);
@@ -179,7 +206,7 @@ export function limit(
 export function checkUsage(
 	state: CustomerState,
 	meterSlug: string,
-): { allowed: boolean; limits: CustomerStateUsageLimit[] } {
+): CustomerStateUsageCheckResult {
 	const limits = state.usage_limits.filter(
 		(entry) => entry.meter_slug === meterSlug,
 	);
