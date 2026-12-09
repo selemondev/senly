@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { Glob } from "bun";
+import { type BuildOutput, Glob } from "bun";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -11,7 +11,7 @@ if (process.env.NODE_ENV !== "production") {
 	process.exit(1);
 }
 
-const fail = (label: string, logs: unknown) => {
+const fail = (label: string, logs: BuildOutput["logs"]): never => {
 	console.error(`build: ${label} failed`);
 	console.error(logs);
 	process.exit(1);

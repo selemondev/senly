@@ -136,7 +136,7 @@ export function CopyButton({
 					onClick?.(event);
 					if (event.defaultPrevented) return;
 					copy({
-						text: typeof value === "function" ? value() : value,
+						text: value instanceof Function ? value() : value,
 						subject,
 					});
 				}}
