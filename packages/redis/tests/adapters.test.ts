@@ -3,17 +3,64 @@ import { describe, expect, it } from "vitest";
 import { ioRedisAdapter } from "../src/ioredis-adapter.js";
 import { upstashAdapter } from "../src/upstash-adapter.js";
 
+type FakeIORedisClient = Parameters<typeof ioRedisAdapter>[0]["client"];
+type FakeUpstashClient = Parameters<typeof upstashAdapter>[0]["client"];
+
+function createFakeIORedisClient(
+	overrides: Partial<FakeIORedisClient>,
+): FakeIORedisClient {
+	return {
+		async get() {
+			throw new Error("unexpected ioredis get call");
+		},
+		async set() {
+			throw new Error("unexpected ioredis set call");
+		},
+		async del() {
+			throw new Error("unexpected ioredis del call");
+		},
+		async eval() {
+			throw new Error("unexpected ioredis eval call");
+		},
+		...overrides,
+	};
+}
+
+function createFakeUpstashClient(
+	overrides: Partial<FakeUpstashClient>,
+): FakeUpstashClient {
+	return {
+		async get() {
+			throw new Error("unexpected upstash get call");
+		},
+		async set() {
+			throw new Error("unexpected upstash set call");
+		},
+		async del() {
+			throw new Error("unexpected upstash del call");
+		},
+		async eval() {
+			throw new Error("unexpected upstash eval call");
+		},
+		...overrides,
+	};
+}
+
 describe("ioRedisAdapter", () => {
 	it("normalizes ioredis storage and atomic operations", async () => {
-		const setCalls: unknown[][] = [];
+		const setCalls: Array<Array<string | number>> = [];
 		const delCalls: string[][] = [];
-		const evalCalls: unknown[][] = [];
-		const rawClient = {
+		const evalCalls: Array<Array<string | number>> = [];
+		const rawClient = createFakeIORedisClient({
 			async get(key: string) {
 				expect(key).toBe("app:item");
 				return JSON.stringify({ active: true });
 			},
-			async set(...args: unknown[]) {
+			async set(key: string, value: string, px?: "PX", ms?: number, nx?: "NX") {
+				const args: Array<string | number> = [key, value];
+				if (px !== undefined) args.push(px);
+				if (ms !== undefined) args.push(ms);
+				if (nx !== undefined) args.push(nx);
 				setCalls.push(args);
 				return "OK" as const;
 			},
@@ -25,7 +72,7 @@ describe("ioRedisAdapter", () => {
 				evalCalls.push([script, numberOfKeys, ...args]);
 				return script.includes("ZREMRANGEBYSCORE") ? [1, 2, 3, 4_000] : 1;
 			},
-		} as unknown as Parameters<typeof ioRedisAdapter>[0]["client"];
+		});
 		const redis = ioRedisAdapter({ client: rawClient, keyPrefix: "app:" });
 
 		await expect(redis.get("item")).resolves.toEqual({ active: true });
@@ -67,13 +114,13 @@ describe("ioRedisAdapter", () => {
 	});
 
 	it("checks every bucket in one script call and returns one result per bucket", async () => {
-		const evalCalls: unknown[][] = [];
-		const rawClient = {
+		const evalCalls: Array<Array<string | number>> = [];
+		const rawClient = createFakeIORedisClient({
 			async eval(script: string, numberOfKeys: number, ...args: string[]) {
 				evalCalls.push([script, numberOfKeys, ...args]);
 				return [1, 1, 4, 9_000, 0, 3, 0, 8_000];
 			},
-		} as unknown as Parameters<typeof ioRedisAdapter>[0]["client"];
+		});
 		const redis = ioRedisAdapter({ client: rawClient, keyPrefix: "app:" });
 
 		await expect(
@@ -102,14 +149,13 @@ describe("ioRedisAdapter", () => {
 	});
 
 	it("returns the member an admitted attempt added to every bucket and releases it from one bucket", async () => {
-		const evalCalls: unknown[][] = [];
-		// SAFETY: consumeAll and release call only eval on the raw client.
-		const rawClient = {
+		const evalCalls: Array<Array<string | number>> = [];
+		const rawClient = createFakeIORedisClient({
 			async eval(script: string, numberOfKeys: number, ...args: string[]) {
 				evalCalls.push([script, numberOfKeys, ...args]);
 				return numberOfKeys === 2 ? [1, 1, 4, 9_000, 1, 2, 1, 8_000] : 1;
 			},
-		} as unknown as Parameters<typeof ioRedisAdapter>[0]["client"];
+		});
 		const redis = ioRedisAdapter({ client: rawClient, keyPrefix: "app:" });
 
 		const results = await redis.consumeAll([
@@ -134,25 +180,35 @@ describe("upstashAdapter", () => {
 	it("normalizes Upstash storage and atomic operations", async () => {
 		const setCalls: unknown[][] = [];
 		const delCalls: string[][] = [];
-		const evalCalls: unknown[][] = [];
-		const rawClient = {
-			async get(key: string) {
+		const evalCalls: [string, string[], unknown[]][] = [];
+		const rawClient = createFakeUpstashClient({
+			async get<T>(key: string) {
 				expect(key).toBe("senly:item");
-				return { active: true };
+				// SAFETY: Test stub returns the stored JSON fixture for this `redis.get` call.
+				return { active: true } as T;
 			},
-			async set(...args: unknown[]) {
-				setCalls.push(args);
+			async set<T>(
+				key: string,
+				value: T,
+				options?: { px?: number; ex?: number; nx?: boolean },
+			) {
+				setCalls.push(
+					options === undefined ? [key, value] : [key, value, options],
+				);
 				return "OK" as const;
 			},
 			async del(...keys: string[]) {
 				delCalls.push(keys);
 				return keys.length;
 			},
-			async eval(script: string, keys: string[], args: unknown[]) {
+			async eval<T>(script: string, keys: string[], args: unknown[]) {
 				evalCalls.push([script, keys, args]);
-				return script.includes("ZREMRANGEBYSCORE") ? [1, 2, 3, 4_000] : 1;
+				// SAFETY: Test stub returns the Lua reply shape expected by the adapter call under test.
+				return (
+					script.includes("ZREMRANGEBYSCORE") ? [1, 2, 3, 4_000] : 1
+				) as T;
 			},
-		} as unknown as Parameters<typeof upstashAdapter>[0]["client"];
+		});
 		const redis = upstashAdapter({ client: rawClient });
 
 		await expect(redis.get("item")).resolves.toEqual({ active: true });
@@ -189,13 +245,14 @@ describe("upstashAdapter", () => {
 	});
 
 	it("checks every bucket in one script call and returns one result per bucket", async () => {
-		const evalCalls: unknown[][] = [];
-		const rawClient = {
-			async eval(script: string, keys: string[], args: unknown[]) {
+		const evalCalls: [string, string[], unknown[]][] = [];
+		const rawClient = createFakeUpstashClient({
+			async eval<T>(script: string, keys: string[], args: unknown[]) {
 				evalCalls.push([script, keys, args]);
-				return [1, 1, 4, 9_000, 0, 3, 0, 8_000];
+				// SAFETY: Test stub returns the multi-bucket integer reply expected by `consumeAll`.
+				return [1, 1, 4, 9_000, 0, 3, 0, 8_000] as T;
 			},
-		} as unknown as Parameters<typeof upstashAdapter>[0]["client"];
+		});
 		const redis = upstashAdapter({ client: rawClient });
 
 		await expect(
@@ -218,13 +275,13 @@ describe("upstashAdapter", () => {
 
 	it("returns the member an admitted attempt added to every bucket and releases it from one bucket", async () => {
 		const evalCalls: [string, string[], unknown[]][] = [];
-		// SAFETY: consumeAll and release call only eval on the raw client.
-		const rawClient = {
-			async eval(script: string, keys: string[], args: unknown[]) {
+		const rawClient = createFakeUpstashClient({
+			async eval<T>(script: string, keys: string[], args: unknown[]) {
 				evalCalls.push([script, keys, args]);
-				return keys.length === 2 ? [1, 1, 4, 9_000, 1, 2, 1, 8_000] : 1;
+				// SAFETY: Test stub returns the reply shape expected by `consumeAll` or `release`.
+				return (keys.length === 2 ? [1, 1, 4, 9_000, 1, 2, 1, 8_000] : 1) as T;
 			},
-		} as unknown as Parameters<typeof upstashAdapter>[0]["client"];
+		});
 		const redis = upstashAdapter({ client: rawClient });
 
 		const results = await redis.consumeAll([
