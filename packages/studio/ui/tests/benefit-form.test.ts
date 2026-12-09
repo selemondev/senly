@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { BenefitType } from "../../src/lanes/domain/contract";
+import type {
+	BenefitCreateInput,
+	BenefitType,
+} from "../../src/lanes/domain/contract";
 import { DomainLaneError } from "../src/lib/domain-client";
 import {
 	BENEFIT_TYPE_FIELDS,
@@ -17,6 +20,7 @@ import {
 } from "../src/routes/benefits/benefit-form";
 import type {
 	BenefitEditForm,
+	BenefitFormErrors,
 	BenefitFormValues,
 } from "../src/routes/benefits/benefit-form";
 import {
@@ -32,7 +36,7 @@ const named = (
 	...patch,
 });
 
-const ready = (values: BenefitFormValues): unknown => {
+const ready = (values: BenefitFormValues): BenefitCreateInput => {
 	const verdict = validateBenefitCreate(values);
 	if (verdict.state !== "ready") {
 		throw new Error(`expected ready, got ${JSON.stringify(verdict.errors)}`);
@@ -40,7 +44,7 @@ const ready = (values: BenefitFormValues): unknown => {
 	return verdict.input;
 };
 
-const errorsOf = (values: BenefitFormValues): Record<string, unknown> => {
+const errorsOf = (values: BenefitFormValues): BenefitFormErrors => {
 	const verdict = validateBenefitCreate(values);
 	if (verdict.state !== "invalid") throw new Error("expected invalid");
 	return verdict.errors;

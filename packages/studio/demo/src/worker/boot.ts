@@ -110,6 +110,7 @@ export const bootDemo = async (
 	const instance = createSenly({
 		appName: DEMO_APP_NAME,
 		baseURL: DEMO_API_ORIGIN,
+		// SAFETY: PglitePool implements the pg.Pool surface (connect, query, on, end, counts) used by Senly and Kysely in the browser demo.
 		database: createPglitePool(db) as never,
 		redis: createMemoryRedis(),
 		queueConnection: { host: "127.0.0.1", port: 6379, lazyConnect: true },

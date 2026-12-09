@@ -27,7 +27,9 @@ import { toast } from "@senly/ui/react/toast";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
+import * as z from "zod";
 
+import { subscriptionPauseInputSchema } from "../../../../src/lanes/domain/contract";
 import type {
 	SubscriptionFull,
 	SubscriptionPauseInput,
@@ -155,10 +157,8 @@ const Check = ({
 const CREDIT_LABEL = "Credit unused time to the latest unpaid invoice";
 const REFUND_LABEL = "Refund unused paid time to payment provider";
 
-type CancelWhen = "period_end" | "now";
-
-const isCancelWhen = (value: unknown): value is CancelWhen =>
-	value === "period_end" || value === "now";
+const cancelWhenSchema = z.enum(["period_end", "now"]);
+type CancelWhen = z.infer<typeof cancelWhenSchema>;
 
 export const SubscriptionCancelDialog = ({
 	subscription,
@@ -252,7 +252,8 @@ export const SubscriptionCancelDialog = ({
 						value={when}
 						disabled={cancel.isPending}
 						onValueChange={(next: unknown) => {
-							if (isCancelWhen(next)) setWhen(next);
+							const parsed = cancelWhenSchema.safeParse(next);
+							if (parsed.success) setWhen(parsed.data);
 						}}
 					>
 						<label className="price-sheet__check">
@@ -390,9 +391,6 @@ const PAUSE_OPTIONS: {
 	},
 ];
 
-const isPauseInvoices = (value: unknown): value is PauseInvoices =>
-	PAUSE_OPTIONS.some((option) => option.value === value);
-
 export const SubscriptionPauseDialog = ({
 	subscription,
 	landing,
@@ -458,7 +456,9 @@ export const SubscriptionPauseDialog = ({
 					value={invoices}
 					disabled={pause.isPending}
 					onValueChange={(next: unknown) => {
-						if (isPauseInvoices(next)) setInvoices(next);
+						const parsed =
+							subscriptionPauseInputSchema.shape.invoices.safeParse(next);
+						if (parsed.success) setInvoices(parsed.data);
 					}}
 				>
 					{PAUSE_OPTIONS.map((option) => (

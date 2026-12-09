@@ -80,11 +80,14 @@ const LINE_PRODUCT_NONE = (term: string): string =>
 		? "No active products yet."
 		: `No active product name contains "${term}".`;
 
-export const lineProductQuery = (term: string): ProductListQueryInput => ({
-	limit: PICKER_LIMIT,
-	active: true,
-	...(term === "" ? {} : { search: term }),
-});
+export const lineProductQuery = (term: string): ProductListQueryInput => {
+	const query: ProductListQueryInput = {
+		limit: PICKER_LIMIT,
+		active: true,
+	};
+	if (term !== "") query.search = term;
+	return query;
+};
 
 const CUSTOMER_WORDING: Wording = {
 	label: "Search customers",
@@ -228,18 +231,12 @@ const MultiSearch = ({
 				value={[...value]}
 				disabled={disabled}
 				filter={null}
-				itemToStringLabel={(id: unknown) =>
-					byId.get(String(id))?.label ?? labels[String(id)] ?? String(id)
+				itemToStringLabel={(id: string) =>
+					byId.get(id)?.label ?? labels[id] ?? id
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
 				onInputValueChange={(next: string) => search.change(next)}
-				onValueChange={(next: unknown) =>
-					choose(
-						Array.isArray(next)
-							? next.filter((id): id is string => typeof id === "string")
-							: [],
-					)
-				}
+				onValueChange={(next: string[]) => choose(next)}
 			>
 				<ComboboxInput
 					ref={input}
@@ -728,14 +725,13 @@ export const PricePicker = ({
 				value={product?.id ?? null}
 				disabled={disabled}
 				filter={null}
-				itemToStringLabel={(id: unknown) =>
-					names.get(String(id)) ??
-					(product !== null && product.id === id ? product.name : String(id))
+				itemToStringLabel={(id: string) =>
+					names.get(id) ??
+					(product !== null && product.id === id ? product.name : id)
 				}
 				onOpenChange={(next: boolean) => setOpen(next)}
 				onInputValueChange={(next: string) => search.change(next)}
-				onValueChange={(next: unknown) => {
-					const id = typeof next === "string" ? next : null;
+				onValueChange={(id: string | null) => {
 					setPricesAnnouncement("");
 					setProduct(id === null ? null : { id, name: names.get(id) ?? id });
 				}}
@@ -855,7 +851,7 @@ const LinePriceChoices = ({
 			aria-label={`Prices of ${product.name}`}
 			value={value}
 			disabled={disabled}
-			onValueChange={(next: unknown) => {
+			onValueChange={(next) => {
 				const price = rows.find((row) => row.id === next);
 				if (price !== undefined) onChoose(price);
 			}}

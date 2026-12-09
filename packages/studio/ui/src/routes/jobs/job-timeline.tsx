@@ -101,15 +101,16 @@ export const jobTimeline = (
 		const running = finished === null && job.state === "active";
 		const end = finished ?? (running ? Math.max(nowMs, started) : started);
 		const failedAttempt = retrying && job.attemptsMade > 0;
-		spans.push({
+		const span: TimelineSpan = {
 			id: "run",
 			label: attempt > 1 ? `Attempt ${attempt}` : "Run",
 			startMs: started,
 			endMs: end,
 			tone: failedAttempt ? "negative" : (RUN_TONES[job.state] ?? "neutral"),
 			open: running,
-			...(failedAttempt ? { outcome: "Failed" } : {}),
-		});
+		};
+		if (failedAttempt) span.outcome = "Failed";
+		spans.push(span);
 	}
 
 	if (retrying && started !== null) {

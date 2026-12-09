@@ -119,7 +119,7 @@ const SortPopover = ({
 				<div className="db-toolbar__popover-body">
 					<Select
 						value={column}
-						onValueChange={(next: unknown) => {
+						onValueChange={(next: string | null) => {
 							const name = String(next);
 							setDraft(name);
 							onSortChange({ column: name, direction });
@@ -285,7 +285,7 @@ export const ExplorerToolbar = ({
 
 				<Tabs
 					value={view}
-					onValueChange={(next: unknown) => {
+					onValueChange={(next: TableView) => {
 						const parsed = VIEWS.find((item) => item.value === next);
 						if (parsed !== undefined) onViewChange(parsed.value);
 					}}
@@ -332,7 +332,7 @@ export const ExplorerToolbar = ({
 
 						<Select
 							value={String(limit)}
-							onValueChange={(next: unknown) => {
+							onValueChange={(next: string | null) => {
 								const size = Number(next);
 								if (Number.isFinite(size)) onLimitChange(size);
 							}}
@@ -343,7 +343,7 @@ export const ExplorerToolbar = ({
 								aria-label="Rows per page"
 							>
 								<SelectValue>
-									{(selected: unknown) => String(selected)}
+									{(selected: string | null) => String(selected)}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>

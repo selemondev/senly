@@ -1,19 +1,33 @@
 import type { EventEmitter } from "node:events";
 
+import * as z from "zod";
+
 import { StudioDatabaseError, toDatabaseError } from "./errors";
 import type { SqlExecutor, SqlStatementResult } from "./executor";
 
 type MysqlField = { name: string };
 
+type MysqlQueryOptions = {
+	sql: string;
+	rowsAsArray: boolean;
+	dateStrings: true;
+	supportBigNumbers: true;
+	bigNumberStrings: true;
+};
+
+type MysqlExecuteOptions = MysqlQueryOptions & {
+	values: unknown[];
+};
+
 type MysqlCore = {
-	query(options: Record<string, unknown>): EventEmitter;
+	query(options: MysqlQueryOptions): EventEmitter;
 };
 
 type MysqlLease = {
 	connection: MysqlCore;
 	release(): void;
 	execute(
-		options: Record<string, unknown>,
+		options: MysqlExecuteOptions,
 	): Promise<[unknown, MysqlField[] | undefined]>;
 };
 
@@ -38,9 +52,11 @@ const WIRE_VALUES = {
 
 const PARSE_ERROR = "ER_PARSE_ERROR";
 
+const resultHeaderSchema = z.object({ affectedRows: z.number() });
+
 const affectedOf = (header: unknown): number | null => {
-	if (!(header instanceof Object) || !("affectedRows" in header)) return null;
-	return typeof header.affectedRows === "number" ? header.affectedRows : null;
+	const parsed = resultHeaderSchema.safeParse(header);
+	return parsed.success ? parsed.data.affectedRows : null;
 };
 
 const stream = (
@@ -67,6 +83,7 @@ const stream = (
 		acknowledgement = received === undefined;
 		if (received !== undefined && resultSets === 1) fields = received;
 	});
+	// STRUCTURAL: mysql2 EventEmitter delivers either a ResultSetHeader or a raw row value on "result".
 	query.on("result", (row: unknown) => {
 		if (acknowledgement) {
 			affectedRows = affectedOf(row);
@@ -141,6 +158,7 @@ const unguardedPool = (): StudioDatabaseError =>
 	);
 
 const asResult = (outcome: MysqlOutcome): SqlStatementResult => ({
+	// SAFETY: Called only after run(..., { rowsAsArray: true }), so mysql2 delivers each row as a positional array.
 	rows: outcome.rows as unknown[][],
 	fields: outcome.fields,
 	affectedCount: outcome.affectedRows,
@@ -178,6 +196,7 @@ export const mysqlExecutor = (
 							rowsAsArray: false,
 						});
 						await control("commit");
+						// SAFETY: Caller supplies the row shape T matching the SQL projection executed above.
 						return { rows: result.rows as T[] };
 					} catch (error) {
 						await control("rollback").catch(() => undefined);

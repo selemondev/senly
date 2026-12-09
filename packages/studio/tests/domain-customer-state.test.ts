@@ -284,20 +284,19 @@ const apiError = (
 
 const stateApi = (state: DomainWriteCallable | undefined) => {
 	const calls: Array<Parameters<DomainWriteCallable>[0]> = [];
+	const customersApi: DomainWriteCallables["customers"] = {
+		create: refuse,
+		update: refuse,
+		delete: refuse,
+	};
+	if (state !== undefined) {
+		customersApi.state = async (context) => {
+			calls.push(context);
+			return state(context);
+		};
+	}
 	const api: DomainWriteCallables = {
-		customers: {
-			create: refuse,
-			update: refuse,
-			delete: refuse,
-			...(state === undefined
-				? {}
-				: {
-						state: async (context) => {
-							calls.push(context);
-							return state(context);
-						},
-					}),
-		},
+		customers: customersApi,
 		webhookDeliveries: { replay: refuse },
 		products: {
 			create: refuse,
@@ -414,6 +413,7 @@ describe("customer state read", () => {
 	it("answers each refusal over the lane's state route with its status", async () => {
 		const request = async (state: DomainWriteCallable | undefined) => {
 			const lane = createDomainLane({
+				// SAFETY: getCustomerState delegates solely to api.customers.state and never reads DomainContext fields.
 				ctxPromise: Promise.resolve({} as DomainContext),
 				api: stateApi(state).api,
 			});
@@ -471,10 +471,12 @@ describe.skipIf(stateSkip !== null)(
 			process.env.SENLY_SECRET = "studio-customer-state-test-secret-ab";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-customer-state-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -514,6 +516,7 @@ describe.skipIf(stateSkip !== null)(
 				eventName: "api.call",
 				aggregation: "COUNT",
 			});
+			// SAFETY: senly.$api.benefits.create returns the created benefit payload containing its string id.
 			const benefit = (await senly.$api.benefits.create({
 				body: {
 					type: "CREDITS",
@@ -522,6 +525,7 @@ describe.skipIf(stateSkip !== null)(
 					properties: { meter_slug: "api-calls", units: 1000 },
 				},
 			})) as { id: string };
+			// SAFETY: test harness createPaymentIntent supplies default values for optional columns omitted here.
 			const intent = await kit.internalAdapter.createPaymentIntent({
 				amount: 10_000,
 				currency: "KES",
@@ -529,6 +533,7 @@ describe.skipIf(stateSkip !== null)(
 				customer_id: ada,
 				provider: "DARAJA",
 			} as never);
+			// SAFETY: senly.$context resolves to the full SenlyContext required by grantBenefitsForPurchase; local type narrows it to DomainContext.
 			await grantBenefitsForPurchase((await senly.$context) as never, {
 				customerId: ada,
 				benefitIds: [benefit.id],

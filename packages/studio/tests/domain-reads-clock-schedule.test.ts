@@ -1,17 +1,31 @@
 import { describe, expect, it } from "vitest";
 
+import type { DomainContext, DomainWhere } from "../src/lanes/domain/read";
 import { readTestClockSchedules } from "../src/lanes/domain/read-clock-schedule";
 
 const CLOCK_UUID = "0199a0a0-0000-7000-8000-000000000070";
 const FROZEN = "2026-01-01T00:00:00.000Z";
 
+type ScheduleSubscriptionRow = {
+	status: string;
+	current_period_end: Date | null;
+	trial_end: Date | null;
+};
+
+type FindManyQuery = {
+	model: string;
+	where?: DomainWhere[];
+	limit?: number;
+};
+
 const ctxWith = (
-	rows: ReadonlyArray<Record<string, unknown>>,
-	asked: unknown[] = [],
-) =>
+	rows: ReadonlyArray<ScheduleSubscriptionRow>,
+	asked: FindManyQuery[] = [],
+): DomainContext =>
+	// SAFETY: partial DomainContext test double implementing only adapter.findMany used by readTestClockSchedules.
 	({
 		adapter: {
-			findMany: async (query: unknown) => {
+			findMany: async (query: FindManyQuery) => {
 				asked.push(query);
 				return rows;
 			},
@@ -20,7 +34,7 @@ const ctxWith = (
 
 describe("readTestClockSchedules", () => {
 	it("counts live subscriptions and picks the earliest upcoming event", async () => {
-		const asked: unknown[] = [];
+		const asked: FindManyQuery[] = [];
 		const [schedule] = await readTestClockSchedules(
 			ctxWith(
 				[

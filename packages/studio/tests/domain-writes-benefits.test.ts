@@ -14,7 +14,10 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import type { BenefitDetail } from "../src/lanes/domain/contract";
+import type {
+	BenefitDeleted,
+	BenefitDetail,
+} from "../src/lanes/domain/contract";
 import { BENEFIT_REFUSALS } from "../src/lanes/domain/errors";
 import { readBenefitDetail } from "../src/lanes/domain/read";
 import type { DomainContext } from "../src/lanes/domain/read";
@@ -288,7 +291,10 @@ describe("benefit writes without an instance", () => {
 				number,
 				string,
 				string,
-				(api: DomainWriteCallables, detailOf: BenefitDetailOf) => unknown,
+				(
+					api: DomainWriteCallables,
+					detailOf: BenefitDetailOf,
+				) => Promise<BenefitDetail | BenefitDeleted>,
 				string,
 				string,
 			]
@@ -533,10 +539,12 @@ describe.skipIf(writeSkip !== null)(
 				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-benefit-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -563,7 +571,8 @@ describe.skipIf(writeSkip !== null)(
 		});
 
 		it("creates a benefit of each local type, evented and audited like an api write", async () => {
-			const cases: Array<[string, Record<string, unknown>]> = [
+			type BenefitPropertyValue = string | number;
+			const cases: Array<[string, Record<string, BenefitPropertyValue>]> = [
 				["CUSTOM", { note: "Priority email support" }],
 				["CREDITS", { meter_slug: "api-calls", units: 1000 }],
 				[
@@ -670,7 +679,12 @@ describe.skipIf(writeSkip !== null)(
 				properties: { meter_slug: "api-calls", units: 5000 },
 			});
 
-			const cases: Array<[Record<string, unknown>, string]> = [
+			type BenefitPatch = {
+				type?: string;
+				slug?: string;
+				properties?: Record<string, string | number>;
+			};
+			const cases: Array<[BenefitPatch, string]> = [
 				[{ type: "CUSTOM" }, TYPE_FIXED],
 				[{ slug: "credits" }, SLUG_FIXED],
 				[{ properties: { meter_slug: "api-calls", units: 0 } }, BAD_PROPERTIES],

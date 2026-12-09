@@ -387,7 +387,7 @@ export type SdkUsageEvent = {
 	external_customer_id: string;
 	customer_id: string | null;
 	event_name: string;
-	properties: Record<string, unknown>;
+	properties: unknown;
 	idempotency_key: string;
 	timestamp: number;
 	created_at: number;
@@ -522,7 +522,7 @@ export type SdkWebhookDeliveryFull = {
 	endpoint_id: string;
 	event_id: string;
 	url: string;
-	payload: Record<string, unknown>;
+	payload: WebhookDeliveryDetail["delivery"]["payload"];
 	headers: Record<string, string> | null;
 	status_code: number | null;
 	response_body: string | null;
@@ -1545,6 +1545,7 @@ export type DomainContext = {
 					payment_link_id: string;
 					customer_id: string;
 					payment_intent_id: string | null;
+					test_clock_id: string | null;
 					created_at: Date;
 				}>
 			>
@@ -1800,6 +1801,7 @@ export type DomainContext = {
 			order?: ListOrder,
 		): Promise<SdkList<SdkUsageEvent>>;
 	};
+	// STRUCTURAL: plugin endpoint registries hold heterogeneous per-plugin handler maps resolved by namespace at runtime.
 	pluginEndpoints?: { get(namespace: string): unknown };
 	dunning?: ResolvedDunningConfig;
 	options?: { billingTimeZone?: string | undefined };
@@ -1832,6 +1834,7 @@ const toSubscription = (
 	subscription: SdkSubscription,
 ): CustomerSubscription => ({
 	id: subscription.id,
+	// SAFETY: subscriptions.status comes from the Senly API enum matching SubscriptionStatus.
 	status: subscription.status as SubscriptionStatus,
 	collectionMethod: subscription.collection_method,
 	cancelAtPeriodEnd: subscription.cancel_at_period_end,
@@ -1856,6 +1859,7 @@ const toPaymentIntent = (intent: SdkPaymentIntent): CustomerPaymentIntent => ({
 const toInvoice = (invoice: SdkInvoice): CustomerInvoice => ({
 	id: invoice.id,
 	number: invoice.number,
+	// SAFETY: invoices.status comes from the Senly API enum matching InvoiceStatus.
 	status: invoice.status as InvoiceStatus,
 	total: invoice.total,
 	amountDue: invoice.amount_due,
@@ -2037,7 +2041,9 @@ export const toTransactionSummary = (
 	currency?: string,
 ): TransactionSummary => ({
 	id: transaction.id,
+	// SAFETY: transactions.type comes from the Senly API enum matching TransactionSummary["type"].
 	type: transaction.type as TransactionSummary["type"],
+	// SAFETY: transactions.status comes from the Senly API enum matching TransactionSummary["status"].
 	status: transaction.status as TransactionSummary["status"],
 	customerId: transaction.customer_id,
 	customerName,
@@ -2056,7 +2062,9 @@ export const toCustomerTransaction = (
 	currency?: string,
 ): CustomerTransaction => ({
 	id: transaction.id,
+	// SAFETY: transactions.type comes from the Senly API enum matching CustomerTransaction["type"].
 	type: transaction.type as CustomerTransaction["type"],
+	// SAFETY: transactions.status comes from the Senly API enum matching CustomerTransaction["status"].
 	status: transaction.status as CustomerTransaction["status"],
 	amount: transaction.amount,
 	currency: currency ?? transaction.currency ?? "",
@@ -2329,15 +2337,16 @@ export const toEndpointFull = (
 		endpoint.previous_secret_expires_at ?? null,
 	),
 	disabledAt: isoOrNull(endpoint.disabled_at ?? null),
+	// SAFETY: persisted webhook endpoints always have a unix timestamp updated_at.
 	updatedAt: isoFromUnix(endpoint.updated_at as number),
 });
 
-export const eventTypeFromPayload = (payload: unknown): string | null =>
-	typeof payload === "object" &&
-	payload !== null &&
-	typeof (payload as Record<string, unknown>).type === "string"
-		? ((payload as Record<string, unknown>).type as string)
-		: null;
+const eventTypePayloadSchema = z.object({ type: z.string() });
+
+export const eventTypeFromPayload = (payload: unknown): string | null => {
+	const parsed = eventTypePayloadSchema.safeParse(payload);
+	return parsed.success ? parsed.data.type : null;
+};
 
 export const toDeliverySummary = (
 	delivery: SdkWebhookDeliveryFull,
@@ -2347,6 +2356,7 @@ export const toDeliverySummary = (
 	eventId: delivery.event_id,
 	eventType: eventTypeFromPayload(delivery.payload),
 	url: delivery.url,
+	// SAFETY: webhook_deliveries.status comes from the Senly API enum matching DeliverySummary["status"].
 	status: delivery.status as DeliverySummary["status"],
 	attempts: delivery.attempts,
 	statusCode: delivery.status_code,
@@ -2357,6 +2367,7 @@ export const toDeliverySummary = (
 		delivery.next_retry_at === null
 			? null
 			: isoFromUnix(delivery.next_retry_at),
+	// SAFETY: webhook_deliveries.trigger comes from the Senly API enum matching DeliverySummary["trigger"].
 	trigger: delivery.trigger as DeliverySummary["trigger"],
 	createdAt: isoFromUnix(delivery.created_at),
 });
@@ -2365,6 +2376,7 @@ export const toLedgerEntry = (row: LedgerEntryRow): LedgerEntry => ({
 	id: row.id,
 	entryGroupId: row.entry_group_id,
 	account: row.account,
+	// SAFETY: ledger_entries.direction is stored as the LedgerEntry["direction"] enum.
 	direction: row.direction as LedgerEntry["direction"],
 	amount: row.amount,
 	currency: row.currency,
@@ -2386,8 +2398,11 @@ export const toPriceSummary = (
 			? null
 			: price.unit_amount,
 	currency: price.currency,
+	// SAFETY: prices.type comes from the Senly API enum matching PriceSummary["type"].
 	type: price.type as PriceSummary["type"],
+	// SAFETY: prices.pricing_model comes from the Senly API enum matching PriceSummary["model"].
 	model: price.pricing_model as PriceSummary["model"],
+	// SAFETY: prices.billing_interval comes from the Senly API enum matching PriceSummary["billingInterval"].
 	billingInterval: price.billing_interval as PriceSummary["billingInterval"],
 	billingIntervalCount: price.billing_interval_count,
 	active: price.active,
@@ -2401,6 +2416,7 @@ export const toProductSummary = (product: SdkProduct): ProductSummary => ({
 	id: product.id,
 	name: product.name,
 	description: product.description,
+	// SAFETY: products.type comes from the Senly API enum matching ProductSummary["type"].
 	type: product.type as ProductSummary["type"],
 	active: product.active,
 	defaultPrice:
@@ -2492,6 +2508,7 @@ export const toDiscountSummary = (
 		currency: discount.currency ?? null,
 		currencyOptions:
 			currencyOptions ?? toDiscountCurrencyOptions(discount.currency_options),
+		// SAFETY: discounts.duration comes from the Senly API enum matching DiscountSummary["duration"].
 		duration: discount.duration as DiscountSummary["duration"],
 		durationInMonths: discount.duration_in_months,
 		maxUses: discount.max_uses,
@@ -2565,9 +2582,11 @@ export const toInvoiceSummary = (
 ): InvoiceSummary => ({
 	id: invoice.id,
 	number: invoice.number,
+	// SAFETY: invoices.status comes from the Senly API enum matching InvoiceStatus.
 	status: invoice.status as InvoiceStatus,
 	customerId: invoice.customer_id,
 	customerName,
+	// SAFETY: invoices.collection_method comes from the Senly API enum matching InvoiceCollectionMethod.
 	collectionMethod: invoice.collection_method as InvoiceCollectionMethod,
 	currency: invoice.currency,
 	total: invoice.total,
@@ -3044,6 +3063,7 @@ const searchCustomers = async (
 			limit: SEARCH_SCAN_BATCH,
 			sortBy: { field: "id", direction },
 		});
+		// SAFETY: adapter.findMany without select returns complete customers rows.
 		const rows = page as CustomerRow[];
 
 		for (const row of rows) {
@@ -3480,6 +3500,7 @@ const readInvoiceNumbers = async (
 		limit: invoiceIds.length,
 	});
 	return new Map(
+		// SAFETY: adapter.findMany without select returns complete invoices rows.
 		(invoices as InvoiceNumberRow[]).map((invoice) => [
 			invoice.id,
 			invoice.number,
@@ -3498,6 +3519,7 @@ const readReceiptNumbers = async (
 		limit: receiptIds.length,
 	});
 	return new Map(
+		// SAFETY: adapter.findMany without select returns complete payment_receipts rows.
 		(receipts as PaymentReceiptRow[]).map((receipt) => [
 			receipt.id,
 			receipt.provider_transaction_id,
@@ -3528,6 +3550,7 @@ const readCreditNoteNumbers = async (
 		limit: creditNoteIds.length,
 	});
 	return new Map(
+		// SAFETY: adapter.findMany without select returns complete credit_notes rows.
 		(notes as CreditNoteRow[]).map((note) => [
 			`${CREDIT_NOTE_ID_PREFIX}${note.id}`,
 			note.number,
@@ -3617,6 +3640,7 @@ export const readCustomerBalanceTransactions = async (
 		sortBy: { field: "id", direction },
 	});
 	const cut = cursorPage(
+		// SAFETY: adapter.findMany without select returns complete customer_balance_transactions rows.
 		rows as CustomerBalanceTransactionRow[],
 		query.limit,
 		backward,
@@ -4025,6 +4049,7 @@ export const readPaymentIntentDetail = async (
 				intent.completed_at === null ? null : isoFromUnix(intent.completed_at),
 			canceledAt:
 				intent.canceled_at === null ? null : isoFromUnix(intent.canceled_at),
+			// SAFETY: persisted payment intents always have a unix timestamp updated_at.
 			updatedAt: isoFromUnix(intent.updated_at as number),
 		},
 		attempts,
@@ -4035,6 +4060,7 @@ export const readPaymentIntentDetail = async (
 		),
 		refundTarget,
 		paybillReceiptId,
+		// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(
 			toProviderCallbackSummary,
 		),
@@ -4071,6 +4097,7 @@ export const readRefundDetail = async (
 			`no refund "${refundId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete refunds rows.
 	const row = found as RefundRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
 	const [names, events, callbackRows, approvalId, paidNetwork] =
@@ -4179,6 +4206,7 @@ export const readRefundDetail = async (
 			approvalId,
 		},
 		events: events.data.map(toEventSummary),
+		// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(
 			toProviderCallbackSummary,
 		),
@@ -4241,6 +4269,7 @@ export const readTransactionDetail = async (
 	if (summary === undefined) {
 		throw new Error("a transaction mapped to no summary");
 	}
+	// SAFETY: adapter.findMany without select returns complete ledger_entries rows.
 	const ledger = rows as LedgerEntryRow[];
 
 	return {
@@ -4248,6 +4277,7 @@ export const readTransactionDetail = async (
 			...summary,
 			providerMetadata: transaction.provider_metadata,
 			metadata: transaction.metadata,
+			// SAFETY: persisted transactions always have a unix timestamp updated_at.
 			updatedAt: isoFromUnix(transaction.updated_at as number),
 		},
 		ledger: ledger.map(toLedgerEntry),
@@ -4321,6 +4351,7 @@ export const readFundingIntentIds = async (
 		limit: intentIds.length,
 	});
 	return new Set(
+		// SAFETY: adapter.findMany without select returns complete payment_intents rows.
 		(intents as ReceiptIntentRow[]).flatMap((intent) =>
 			balanceFundingMetadataSchema.safeParse(intent.metadata).success
 				? [intent.id]
@@ -4440,6 +4471,7 @@ const readReceiptLinks = async (
 		),
 	);
 	const receiptIds = rows.map((row) => row.id);
+	// SAFETY: adapter.findMany without select returns complete invoices, payment_intents, and customer_balance_transactions rows.
 	const [invoices, intents, referenced, surplus, callbackIds] =
 		await Promise.all([
 			invoiceIds.length === 0
@@ -5114,6 +5146,7 @@ export const readReceipts = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
+		// SAFETY: adapter.findMany without select returns complete payment_receipts rows.
 		const rows = page as PaymentReceiptRow[];
 		for (const id of await readFundingIntentIds(ctx, rows)) {
 			fundingIntentIds.add(id);
@@ -5164,6 +5197,7 @@ export const readReceiptDetail = async (
 			`no receipt "${receiptId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete payment_receipts rows.
 	const row = found as PaymentReceiptRow;
 
 	const invoice =
@@ -5241,17 +5275,34 @@ const MASKED_PHONE = /^[+*\d]*\d[+*\d]*$/;
 const callbackKey = (key: string): string =>
 	key.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+const callbackResultDescSchema = z.object({ ResultDesc: visibleText });
+const callbackRecordSchema = z.record(z.string(), z.unknown());
+const callbackLabelSchema = z.string();
+const callbackPhoneCandidateSchema = z.union([
+	z.string(),
+	z.number().transform((value) => String(value)),
+]);
+
+const matchMaskedPhone = (candidate: unknown): string | null => {
+	const parsed = callbackPhoneCandidateSchema.safeParse(candidate);
+	return parsed.success && MASKED_PHONE.test(parsed.data) ? parsed.data : null;
+};
+
 const callbackResultDescriptionOf = (
 	value: unknown,
 	depth = 0,
 ): string | null => {
 	if (depth > CALLBACK_BODY_SCAN_DEPTH) return null;
-	if (typeof value !== "object" || value === null) return null;
-	if (!Array.isArray(value)) {
-		const direct = (value as Record<string, unknown>).ResultDesc;
-		if (typeof direct === "string" && direct.trim() !== "") return direct;
-	}
-	for (const child of Object.values(value)) {
+	const direct = callbackResultDescSchema.safeParse(value);
+	if (direct.success) return direct.data.ResultDesc;
+	const record = callbackRecordSchema.safeParse(value);
+	const children = record.success
+		? Object.values(record.data)
+		: Array.isArray(value)
+			? value
+			: null;
+	if (children === null) return null;
+	for (const child of children) {
 		const found = callbackResultDescriptionOf(child, depth + 1);
 		if (found !== null) return found;
 	}
@@ -5260,27 +5311,29 @@ const callbackResultDescriptionOf = (
 
 const callbackPhoneOf = (value: unknown, depth = 0): string | null => {
 	if (depth > CALLBACK_BODY_SCAN_DEPTH) return null;
-	if (typeof value !== "object" || value === null) return null;
-	if (!Array.isArray(value)) {
-		const record = value as Record<string, unknown>;
-		const label = record.Name ?? record.Key;
-		const candidates: unknown[] = [];
-		if (
-			typeof label === "string" &&
-			CALLBACK_PHONE_KEYS.has(callbackKey(label))
-		) {
-			candidates.push(record.Value);
+	const record = callbackRecordSchema.safeParse(value);
+	if (record.success) {
+		const label = callbackLabelSchema.safeParse(
+			record.data.Name ?? record.data.Key,
+		);
+		if (label.success && CALLBACK_PHONE_KEYS.has(callbackKey(label.data))) {
+			const matched = matchMaskedPhone(record.data.Value);
+			if (matched !== null) return matched;
 		}
-		for (const [key, entry] of Object.entries(record)) {
-			if (CALLBACK_PHONE_KEYS.has(callbackKey(key))) candidates.push(entry);
+		for (const [key, entry] of Object.entries(record.data)) {
+			if (CALLBACK_PHONE_KEYS.has(callbackKey(key))) {
+				const matched = matchMaskedPhone(entry);
+				if (matched !== null) return matched;
+			}
 		}
-		for (const candidate of candidates) {
-			const text =
-				typeof candidate === "number" ? String(candidate) : candidate;
-			if (typeof text === "string" && MASKED_PHONE.test(text)) return text;
+		for (const child of Object.values(record.data)) {
+			const found = callbackPhoneOf(child, depth + 1);
+			if (found !== null) return found;
 		}
+		return null;
 	}
-	for (const child of Object.values(value)) {
+	if (!Array.isArray(value)) return null;
+	for (const child of value) {
 		const found = callbackPhoneOf(child, depth + 1);
 		if (found !== null) return found;
 	}
@@ -5337,6 +5390,7 @@ export const readCallbackPayoutIds = async (
 		),
 	];
 	if (references.length === 0) return new Map();
+	// SAFETY: adapter.findMany without select returns complete payouts rows.
 	const payouts = (await ctx.adapter.findMany({
 		model: "payouts",
 		where: [
@@ -5365,6 +5419,7 @@ const readPayoutsByReference = async (
 	term: string,
 ): Promise<PayoutRow[]> => {
 	const cases = referenceCases(term);
+	// SAFETY: adapter.findMany without select returns complete payouts rows.
 	return (await ctx.adapter.findMany({
 		model: "payouts",
 		where: (
@@ -5507,10 +5562,12 @@ export const readCorrelationSearch = async (
 		});
 	}
 
+	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 	const callbacks = callbackRows as ProviderCallbackRow[];
 	const originators = payouts.map(
 		(payout) => payout.originator_conversation_id,
 	);
+	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 	const linkedCallbacks =
 		originators.length === 0
 			? []
@@ -5532,6 +5589,7 @@ export const readCorrelationSearch = async (
 		}
 	}
 
+	// SAFETY: adapter.findMany without select returns complete payment_receipts rows.
 	for (const row of receiptRows as PaymentReceiptRow[]) {
 		hits.push({
 			type: "receipt",
@@ -5731,6 +5789,7 @@ export const readPaymentMethods = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
+		// SAFETY: adapter.findMany without select returns complete payment_methods rows.
 		const rows = page as PaymentMethodRow[];
 
 		for (const row of rows) {
@@ -5773,6 +5832,7 @@ const readSubscriptionsCharging = async (
 		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete subscriptions rows.
 	const rows = found as SubscriptionChargeRow[];
 	const planNames = await readPlanNames(
 		ctx,
@@ -5799,6 +5859,7 @@ const readInvoicesCharging = async (
 		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete invoices rows.
 	return (found as InvoiceChargeRow[]).map((row) => ({
 		id: `${INVOICE_ID_PREFIX}${row.id}`,
 		number: row.number,
@@ -5832,6 +5893,7 @@ export const readPaymentMethodDetail = async (
 			`no payment method "${paymentMethodId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete payment_methods rows.
 	const row = found as PaymentMethodRow;
 
 	const [customerName, subscriptions, invoices, events] = await Promise.all([
@@ -5880,9 +5942,11 @@ const readCustomerPaymentMethods = async (
 			sortBy: { field: "id", direction: "desc" },
 		}),
 	]);
+	// SAFETY: adapter.findMany without select returns complete payment_methods rows.
 	const [first] = defaults as PaymentMethodRow[];
 	const rows = [
 		...(first === undefined ? [] : [first]),
+		// SAFETY: adapter.findMany without select returns complete payment_methods rows.
 		...(newest as PaymentMethodRow[]).filter((row) => row.id !== first?.id),
 	].slice(0, CUSTOMER_DETAIL_RELATED_LIMIT);
 	return rows.map((row) => ({
@@ -6003,11 +6067,13 @@ const readWorstFulfillments = async (
 		where: [{ field: "benefit_grant_id", value: grantIds, operator: "in" }],
 		limit: UNCAPPED,
 	});
+	// SAFETY: adapter.findMany without select returns complete benefit_fulfillments rows.
 	for (const row of found as BenefitFulfillmentRow[]) {
 		worst.set(
 			row.benefit_grant_id,
 			worseFulfillment(
 				worst.get(row.benefit_grant_id) ?? null,
+				// SAFETY: benefit_fulfillments.status is stored as the BenefitFulfillmentStatus enum.
 				row.status as BenefitFulfillmentStatus,
 			),
 		);
@@ -6026,6 +6092,7 @@ const readBenefitsById = async (
 		where: [{ field: "id", value: unique, operator: "in" }],
 		limit: unique.length,
 	});
+	// SAFETY: adapter.findMany without select returns complete benefits rows.
 	return new Map((found as BenefitRow[]).map((row) => [row.id, row]));
 };
 
@@ -6033,7 +6100,9 @@ const readBenefitProducts = async (
 	ctx: DomainContext,
 	benefitIds: string[],
 ): Promise<Map<string, ProductRow[]>> => {
-	const linked = new Map(benefitIds.map((id) => [id, [] as ProductRow[]]));
+	const linked = new Map<string, ProductRow[]>(
+		benefitIds.map((id) => [id, []]),
+	);
 	if (benefitIds.length === 0) return linked;
 	const found = await ctx.adapter.findMany({
 		model: "product_benefits",
@@ -6041,6 +6110,7 @@ const readBenefitProducts = async (
 		limit: UNCAPPED,
 		sortBy: { field: "id", direction: "asc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete product_benefits rows.
 	const links = found as ProductBenefitRow[];
 	const productIds = [...new Set(links.map((link) => link.product_id))];
 	const products =
@@ -6055,6 +6125,7 @@ const readBenefitProducts = async (
 					limit: productIds.length,
 				});
 	const live = new Map(
+		// SAFETY: adapter.findMany without select returns complete products rows.
 		(products as ProductRow[]).map((product) => [product.id, product]),
 	);
 	for (const link of links) {
@@ -6086,24 +6157,23 @@ const configurationText = (parts: Array<string | undefined>): string | null => {
 	return text === "" ? null : text;
 };
 
-const propertyText = (properties: unknown, key: string): string | undefined => {
-	const value =
-		typeof properties === "object" && properties !== null
-			? (properties as Record<string, unknown>)[key]
-			: undefined;
-	return typeof value === "string" && value !== ""
-		? value
-		: typeof value === "number"
-			? String(value)
-			: undefined;
-};
+const propertyTextValueSchema = z.union([
+	z.string().min(1),
+	z.number().transform((value) => String(value)),
+]);
+const propertyRecordSchema = z.record(z.string(), z.unknown());
 
 export const benefitConfiguration = (
 	type: string,
 	properties: unknown,
 ): string | null => {
-	const text = (key: string): string | undefined =>
-		propertyText(properties, key);
+	const parsedProperties = propertyRecordSchema.safeParse(properties);
+	const record = parsedProperties.success ? parsedProperties.data : null;
+	const text = (key: string): string | undefined => {
+		if (record === null) return undefined;
+		const parsed = propertyTextValueSchema.safeParse(record[key]);
+		return parsed.success ? parsed.data : undefined;
+	};
 	const meter = text("meter_slug");
 	const units = text("units");
 	switch (type) {
@@ -6157,19 +6227,23 @@ const toBenefitSummary = (
 	productCount: number,
 	grantedCount: number,
 	revokedCount: number,
-): BenefitSummary => ({
-	id: `${BENEFIT_ID_PREFIX}${row.id}`,
-	name: row.name,
-	slug: row.slug,
-	type: row.type as BenefitType,
-	state: benefitStateOf(row),
-	description: row.description,
-	productCount,
-	grantedCount,
-	revokedCount,
-	configuration: benefitConfiguration(row.type, row.properties),
-	createdAt: isoFromUnix(unixFromDate(row.created_at)),
-});
+): BenefitSummary => {
+	// SAFETY: benefits.type is constrained by the database schema to BenefitType values.
+	const type = row.type as BenefitType;
+	return {
+		id: `${BENEFIT_ID_PREFIX}${row.id}`,
+		name: row.name,
+		slug: row.slug,
+		type,
+		state: benefitStateOf(row),
+		description: row.description,
+		productCount,
+		grantedCount,
+		revokedCount,
+		configuration: benefitConfiguration(row.type, row.properties),
+		createdAt: isoFromUnix(unixFromDate(row.created_at)),
+	};
+};
 
 export const toBenefitSummaries = async (
 	ctx: DomainContext,
@@ -6233,6 +6307,7 @@ export const readBenefits = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
+		// SAFETY: adapter.findMany without select returns complete benefits rows.
 		const rows = page as BenefitRow[];
 
 		for (const row of rows) {
@@ -6298,12 +6373,16 @@ const toBenefitGrantSummary = (
 			`benefit grant ${row.id} names benefit ${row.benefit_id}, which has no row`,
 		);
 	}
+	// SAFETY: benefit_grants.status and benefits.type are constrained by the database schema to BenefitGrantSummary["status"] and BenefitType.
+	const benefitType = benefit.type as BenefitType;
+	// SAFETY: benefit_grants.status is constrained by the database schema to BenefitGrantSummary["status"].
+	const status = row.status as BenefitGrantSummary["status"];
 	return {
 		id: `${BENEFIT_GRANT_ID_PREFIX}${row.id}`,
-		status: row.status as BenefitGrantSummary["status"],
+		status,
 		benefitId: `${BENEFIT_ID_PREFIX}${row.benefit_id}`,
 		benefitName: benefit.name,
-		benefitType: benefit.type as BenefitType,
+		benefitType,
 		customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
 		customerName:
 			lookups.customerNames.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ??
@@ -6318,7 +6397,7 @@ const toBenefitGrantSummary = (
 				: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
 		fulfillmentStatus: grantFulfillment(
 			row.status,
-			DELIVERED_BENEFIT_TYPES.includes(benefit.type as BenefitType),
+			DELIVERED_BENEFIT_TYPES.includes(benefitType),
 			lookups.fulfillments.get(row.id) ?? null,
 		),
 		grantedAt: isoFromDate(row.granted_at),
@@ -6392,6 +6471,7 @@ export const readBenefitGrants = async (
 			limit: batch,
 			sortBy: { field: "id", direction },
 		});
+		// SAFETY: adapter.findMany without select returns complete benefit_grants rows.
 		const rows = page as BenefitGrantRow[];
 
 		if (wanted === undefined) {
@@ -6452,6 +6532,7 @@ export const readBenefitDetail = async (
 			`no benefit "${benefitId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete benefits rows.
 	const row = found as BenefitRow;
 
 	const ofBenefit: DomainWhere[] = [{ field: "benefit_id", value: row.id }];
@@ -6494,6 +6575,10 @@ export const readBenefitDetail = async (
 	}
 	const linked = products.get(row.id) ?? [];
 
+	// SAFETY: adapter.findMany without select returns complete benefit_grants rows.
+	const grants = grantRows as BenefitGrantRow[];
+	// SAFETY: adapter.findMany without select returns complete benefit_files rows.
+	const files = fileRows as BenefitFileRow[];
 	return {
 		benefit: {
 			...toBenefitSummary(
@@ -6513,10 +6598,10 @@ export const readBenefitDetail = async (
 			active: product.active,
 		})),
 		grantCounts,
-		grants: await toBenefitGrantSummaries(ctx, grantRows as BenefitGrantRow[], {
+		grants: await toBenefitGrantSummaries(ctx, grants, {
 			benefits: new Map([[row.id, row]]),
 		}),
-		files: (fileRows as BenefitFileRow[]).map((file) => ({
+		files: files.map((file) => ({
 			id: `${BENEFIT_FILE_ID_PREFIX}${file.id}`,
 			filename: file.filename,
 			size: Number(file.size),
@@ -6540,6 +6625,7 @@ const readGrantEvents = async (
 		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "created_at", direction: "desc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete events rows.
 	return (found as EventRow[]).map((event) => ({
 		id: `${EVENT_ID_PREFIX}${event.id}`,
 		type: event.type,
@@ -6619,6 +6705,7 @@ const readGrantChain = async (
 		...(firstItem === undefined ? [] : [firstItem.price.product_id]),
 	]);
 
+	// SAFETY: subscriptions.status is constrained by the database schema to SubscriptionStatus values.
 	return {
 		product:
 			grantingProductId === null
@@ -6673,6 +6760,7 @@ export const readBenefitGrantDetail = async (
 			`no benefit grant "${grantId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete benefit_grants rows.
 	const row = found as BenefitGrantRow;
 
 	const ofGrant: DomainWhere[] = [{ field: "benefit_grant_id", value: row.id }];
@@ -6690,8 +6778,12 @@ export const readBenefitGrantDetail = async (
 			sortBy: { field: "created_at", direction: "desc" },
 		}),
 	]);
+	// SAFETY: adapter.findMany without select returns complete benefit_fulfillments rows.
 	const fulfillments = fulfillmentRows as BenefitFulfillmentRow[];
+	// SAFETY: adapter.findMany without select returns complete license_keys rows.
+	const licenseKeyRows = keyRows as LicenseKeyRow[];
 
+	// SAFETY: benefit_fulfillments.status is constrained by the database schema to BenefitFulfillmentStatus values.
 	const [lookups, events, chain] = await Promise.all([
 		readGrantLookups(ctx, [row], {
 			fulfillments: new Map([
@@ -6712,6 +6804,7 @@ export const readBenefitGrantDetail = async (
 		readGrantChain(ctx, row),
 	]);
 
+	// SAFETY: benefit_fulfillments.status is constrained by the database schema to BenefitFulfillmentStatus values.
 	return {
 		grant: {
 			...toBenefitGrantSummary(row, lookups),
@@ -6730,7 +6823,7 @@ export const readBenefitGrantDetail = async (
 			createdAt: isoFromUnix(unixFromDate(fulfillment.created_at)),
 			updatedAt: isoFromDate(fulfillment.updated_at),
 		})),
-		licenseKeys: (keyRows as LicenseKeyRow[]).map((key) => ({
+		licenseKeys: licenseKeyRows.map((key) => ({
 			id: `${LICENSE_KEY_ID_PREFIX}${key.id}`,
 			displayKey: key.display_key,
 			status: key.status,
@@ -6752,6 +6845,7 @@ const readCustomerBenefitGrants = async (
 		limit: CUSTOMER_DETAIL_RELATED_LIMIT,
 		sortBy: { field: "id", direction: "desc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete benefit_grants rows.
 	return toBenefitGrantSummaries(ctx, found as BenefitGrantRow[]);
 };
 
@@ -6778,6 +6872,7 @@ const readCustomerUsageAlerts = async (
 	ctx: DomainContext,
 	customerUuid: string,
 ): Promise<CustomerDetail["usageAlerts"]> => {
+	// SAFETY: adapter.findMany without select returns complete usage_alerts rows.
 	const found = (await ctx.adapter.findMany({
 		model: "usage_alerts",
 		where: [{ field: "customer_id", value: customerUuid }],
@@ -6803,16 +6898,18 @@ const readCustomerUsageAlerts = async (
 				}),
 	]);
 	const meterNames = new Map(
-		(meters as Array<{ id: string; name: string }>).map((meter) => [
-			meter.id,
-			meter.name,
-		]),
+		meters.flatMap((meter) =>
+			meter.id === undefined || meter.name === undefined
+				? []
+				: [[meter.id, meter.name] as const],
+		),
 	);
 	const itemSubscriptions = new Map(
-		(items as Array<{ id: string; subscription_id: string }>).map((item) => [
-			item.id,
-			item.subscription_id,
-		]),
+		items.flatMap((item) =>
+			item.id === undefined || item.subscription_id === undefined
+				? []
+				: [[item.id, item.subscription_id] as const],
+		),
 	);
 	return found.map((row) => {
 		const subscriptionUuid =
@@ -6850,6 +6947,7 @@ const readProductBenefits = async (
 		limit: UNCAPPED,
 		sortBy: { field: "id", direction: "asc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete product_benefits rows.
 	const links = found as ProductBenefitRow[];
 	const benefits = await readBenefitsById(
 		ctx,
@@ -6857,6 +6955,7 @@ const readProductBenefits = async (
 	);
 	return links.flatMap((link) => {
 		const benefit = benefits.get(link.benefit_id);
+		// SAFETY: benefits.type is constrained by the database schema to BenefitType values.
 		return benefit === undefined || benefit.deleted
 			? []
 			: [
@@ -6870,37 +6969,69 @@ const readProductBenefits = async (
 	});
 };
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
+const optionalNonEmptyString = z.string().min(1).catch("");
 
-const nonEmptyString = (value: unknown): string | null =>
-	typeof value === "string" && value !== "" ? value : null;
+const nonEmptyOrNull = (value: string | undefined): string | null =>
+	value !== undefined && value !== "" ? value : null;
+
+const eventDataSchema = z.object({
+	domain: z.string().optional().catch(undefined),
+	resource: z
+		.object({
+			number: optionalNonEmptyString.optional(),
+			name: optionalNonEmptyString.optional(),
+			email: optionalNonEmptyString.optional(),
+			customer_id: optionalNonEmptyString.optional(),
+			customer: optionalNonEmptyString.optional(),
+		})
+		.optional()
+		.catch(undefined),
+	related: z
+		.object({
+			customerId: optionalNonEmptyString.optional(),
+		})
+		.optional()
+		.catch(undefined),
+	request: z
+		.object({
+			method: optionalNonEmptyString.optional(),
+			route: optionalNonEmptyString.optional(),
+			requestId: optionalNonEmptyString.optional(),
+		})
+		.optional()
+		.catch(undefined),
+});
+
+type ParsedEventData = z.infer<typeof eventDataSchema>;
+
+const parseEventData = (value: unknown): ParsedEventData | null => {
+	const parsed = eventDataSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
+};
 
 const objectLabelOf = (
-	resource: Record<string, unknown> | null,
+	resource: ParsedEventData["resource"],
 ): string | null => {
-	if (resource === null) return null;
+	if (resource === undefined) return null;
 	return (
-		nonEmptyString(resource.number) ??
-		nonEmptyString(resource.name) ??
-		nonEmptyString(resource.email) ??
+		nonEmptyOrNull(resource.number) ??
+		nonEmptyOrNull(resource.name) ??
+		nonEmptyOrNull(resource.email) ??
 		null
 	);
 };
 
 const eventCustomerIdOf = (
 	event: SdkEventFull,
-	resource: Record<string, unknown> | null,
-	related: Record<string, unknown> | null,
+	resource: ParsedEventData["resource"],
+	related: ParsedEventData["related"],
 ): string | null => {
 	const found =
 		event.object_type === "customer"
 			? event.object_id
-			: (nonEmptyString(resource?.customer_id) ??
-				nonEmptyString(resource?.customer) ??
-				nonEmptyString(related?.customerId));
+			: (nonEmptyOrNull(resource?.customer_id) ??
+				nonEmptyOrNull(resource?.customer) ??
+				nonEmptyOrNull(related?.customerId));
 	if (found === null) return null;
 	return found.startsWith(CUSTOMER_ID_PREFIX)
 		? found
@@ -6909,15 +7040,15 @@ const eventCustomerIdOf = (
 
 const eventCausedByOf = (
 	event: SdkEventFull,
-	data: Record<string, unknown> | null,
+	data: ParsedEventData | null,
 ): EventList["data"][number]["causedBy"] => {
-	const request = asRecord(data?.request);
-	if (request !== null) {
+	const request = data?.request;
+	if (request !== undefined) {
 		return {
 			kind: "api",
-			method: nonEmptyString(request.method),
-			route: nonEmptyString(request.route),
-			requestId: nonEmptyString(request.requestId) ?? event.request_id,
+			method: nonEmptyOrNull(request.method),
+			route: nonEmptyOrNull(request.route),
+			requestId: nonEmptyOrNull(request.requestId) ?? event.request_id,
 		};
 	}
 	return {
@@ -6933,10 +7064,11 @@ export const toEventListRows = async (
 	events: SdkEventFull[],
 ): Promise<EventList["data"]> => {
 	const extras = events.map((event) => {
-		const data = asRecord(event.data);
-		const resource = asRecord(data?.resource);
-		const related = asRecord(data?.related);
+		const data = parseEventData(event.data);
+		const resource = data?.resource;
+		const related = data?.related;
 		return {
+			event,
 			objectLabel: objectLabelOf(resource),
 			customerId: eventCustomerIdOf(event, resource, related),
 			causedBy: eventCausedByOf(event, data),
@@ -6949,30 +7081,27 @@ export const toEventListRows = async (
 		),
 	);
 
-	return events.map((event, index) => {
-		const extra = extras[index] as (typeof extras)[number];
-		return {
-			...toEventSummary(event),
-			objectLabel: extra.objectLabel,
-			customerId: extra.customerId,
-			customerName:
-				extra.customerId === null
-					? null
-					: (names.get(extra.customerId) ?? null),
-			causedBy: extra.causedBy,
-		};
-	});
+	return extras.map((extra) => ({
+		...toEventSummary(extra.event),
+		objectLabel: extra.objectLabel,
+		customerId: extra.customerId,
+		customerName:
+			extra.customerId === null ? null : (names.get(extra.customerId) ?? null),
+		causedBy: extra.causedBy,
+	}));
+};
+
+type EventFilter = {
+	type?: string;
+	object_type?: string;
+	object_id?: string;
 };
 
 export const readEvents = async (
 	ctx: DomainContext,
 	query: EventListQuery,
 ): Promise<EventList> => {
-	const where: {
-		type?: string;
-		object_type?: string;
-		object_id?: string;
-	} = {};
+	const where: EventFilter = {};
 	if (query.type !== undefined) where.type = query.type;
 	if (query.objectType !== undefined) where.object_type = query.objectType;
 	if (query.objectId !== undefined) where.object_id = query.objectId;
@@ -7050,7 +7179,7 @@ export const readEventDetail = async (
 				event.last_delivered_at === null
 					? null
 					: isoFromUnix(event.last_delivered_at),
-			causedBy: eventCausedByOf(event, asRecord(event.data)),
+			causedBy: eventCausedByOf(event, parseEventData(event.data)),
 		},
 		deliveries: [...deliveries]
 			.sort((a, b) => b.created_at - a.created_at)
@@ -7102,6 +7231,7 @@ const readLastDeliveries = async (
 			return [id, page.data[0]] as const;
 		}),
 	);
+	// SAFETY: webhook_deliveries.status is constrained by the database schema to DeliverySummary["status"].
 	return new Map(
 		latest.flatMap(([id, delivery]) =>
 			delivery === undefined
@@ -7125,12 +7255,14 @@ const readLastDeliveries = async (
 	);
 };
 
+type WebhookEndpointFilter = { is_active?: boolean };
+
 export const readWebhookEndpoints = async (
 	ctx: DomainContext,
 	query: WebhookEndpointListQuery,
 	now: Date,
 ): Promise<WebhookEndpointList> => {
-	const where: { is_active?: boolean } = {};
+	const where: WebhookEndpointFilter = {};
 	if (query.active !== undefined) where.is_active = query.active;
 
 	const page = await ctx.internalAdapter.listWebhookEndpoints(
@@ -7262,7 +7394,7 @@ export const readWebhookDeliveryDetail = async (
 			headers: delivery.headers ?? {},
 			payload: delivery.payload,
 			payloadRedactedAt: isoOrNull(delivery.payload_redacted_at ?? null),
-			updatedAt: isoFromUnix(delivery.updated_at as number),
+			updatedAt: isoFromUnix(delivery.updated_at ?? delivery.created_at),
 		},
 		event: event === null ? null : toEventSummary(event),
 		endpoint: endpoint === null ? null : toEndpointSummary(endpoint),
@@ -7594,6 +7726,7 @@ const readProductSubscriptionCounts = async (
 	productIds: string[],
 ): Promise<Map<string, number>> => {
 	if (productIds.length === 0) return new Map();
+	// SAFETY: adapter.findMany without select returns complete prices rows.
 	const prices = (await ctx.adapter.findMany({
 		model: "prices",
 		where: [
@@ -7628,6 +7761,7 @@ const readProductBenefitCounts = async (
 	productIds: string[],
 ): Promise<Map<string, number>> => {
 	if (productIds.length === 0) return new Map();
+	// SAFETY: adapter.findMany without select returns complete product_benefits rows.
 	const links = (await ctx.adapter.findMany({
 		model: "product_benefits",
 		where: [
@@ -7706,6 +7840,7 @@ const searchProducts = async (
 			limit: SEARCH_SCAN_BATCH,
 			sortBy: { field: "id", direction },
 		});
+		// SAFETY: adapter.findMany without select returns complete products rows.
 		const rows = page as ProductRow[];
 		for (const row of rows) {
 			if (includesTerm(row.name, lowered)) matched.push(row);
@@ -7777,13 +7912,17 @@ const packageDimensionsFrom = (
 	return parsed.success ? parsed.data : null;
 };
 
+const finiteNumberSchema = z.number();
+
 const productTaxPercent = (
 	row: { tax?: unknown; tax_basis_points?: unknown } | undefined,
 ): number | null => {
-	if (typeof row?.tax_basis_points === "number") {
-		return row.tax_basis_points / 100;
+	const basisPoints = finiteNumberSchema.safeParse(row?.tax_basis_points);
+	if (basisPoints.success) {
+		return basisPoints.data / 100;
 	}
-	return typeof row?.tax === "number" ? row.tax : null;
+	const tax = finiteNumberSchema.safeParse(row?.tax);
+	return tax.success ? tax.data : null;
 };
 
 export const readProductDetail = async (
@@ -7840,6 +7979,8 @@ export const readProductDetail = async (
 		readProductSubscriptionCounts(ctx, [productId]),
 	]);
 
+	// SAFETY: adapter.findMany without select returns complete prices rows.
+	const archivedPriceRows = archivedRows as PriceRow[];
 	const defaultPriceId = product.default_price?.id ?? null;
 	return {
 		product: {
@@ -7857,7 +7998,7 @@ export const readProductDetail = async (
 		prices: [...prices]
 			.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 			.map((price) => toPriceSummary(price, defaultPriceId)),
-		archivedPrices: (archivedRows as PriceRow[]).map((row) =>
+		archivedPrices: archivedPriceRows.map((row) =>
 			toPriceSummary(priceFromRow(row), defaultPriceId),
 		),
 		archivedPriceCount,
@@ -7944,6 +8085,7 @@ const toPriceCatalogRows = async (
 	const physicalIds = prices.map((price) =>
 		price.id.slice(PRICE_ID_PREFIX.length),
 	);
+	// SAFETY: adapter.findMany without select returns complete prices rows.
 	const [base, stored, subscribers, tiers] = await Promise.all([
 		toPriceListRows(ctx, prices),
 		ctx.adapter.findMany({
@@ -8112,6 +8254,7 @@ const readPriceUsage = async (
 	const nameOf = (customerUuid: string): string | null =>
 		names.get(`${CUSTOMER_ID_PREFIX}${customerUuid}`) ?? null;
 
+	// SAFETY: subscriptions.status and checkout_sessions.status are constrained by the database schema to SubscriptionStatus and PriceCheckoutSession["status"].
 	return {
 		subscriptions: subscriptionRows.flatMap((row) =>
 			row.id === undefined ||
@@ -8289,12 +8432,14 @@ const toMeterRows = async (
 	}));
 };
 
+type MeterFilter = { active?: boolean; event_name?: string };
+
 export const readMeters = async (
 	ctx: DomainContext,
 	query: MeterListQuery,
 	now: Date,
 ): Promise<MeterList> => {
-	const where: { active?: boolean; event_name?: string } = {};
+	const where: MeterFilter = {};
 	if (query.active !== undefined) where.active = query.active;
 	if (query.eventName !== undefined) where.event_name = query.eventName;
 
@@ -8345,12 +8490,14 @@ const readDiscountCurrencyOptionsMap = async (
 	return result;
 };
 
+type DiscountFilter = { code?: string; active?: boolean };
+
 export const readDiscounts = async (
 	ctx: DomainContext,
 	query: DiscountListQuery,
 	now: Date,
 ): Promise<DiscountList> => {
-	const where: { code?: string; active?: boolean } = {};
+	const where: DiscountFilter = {};
 	if (query.code !== undefined) where.code = query.code;
 	if (query.active !== undefined) where.active = query.active;
 
@@ -8603,6 +8750,7 @@ const readPlanNames = async (
 			continue;
 		}
 		const current = firstItem.get(item.subscription_id);
+		// SAFETY: Guarded above that id, subscription_id, price_id, and created_at are defined.
 		const candidate = item as SubscriptionItemRow;
 		if (
 			current === undefined ||
@@ -8733,6 +8881,7 @@ const readCustomerSnapshots = async (
 		) {
 			continue;
 		}
+		// SAFETY: payment_intents.status is constrained by the database schema to PaymentIntentStatus values.
 		snapshot.lastPayment = {
 			status: intent.status as PaymentIntentStatus,
 			at: intent.created_at.toISOString(),
@@ -8768,6 +8917,7 @@ const readCustomerSnapshots = async (
 		)
 			continue;
 		if (row.created_at === undefined || newest.has(row.customer_id)) continue;
+		// SAFETY: Guarded above that id, customer_id, status, and created_at are defined.
 		newest.set(row.customer_id, row as SubscriptionSnapshotRow);
 	}
 	const planNames = await readPlanNames(
@@ -8778,6 +8928,7 @@ const readCustomerSnapshots = async (
 	for (const [customerUuid, row] of newest) {
 		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${customerUuid}`);
 		if (snapshot === undefined) continue;
+		// SAFETY: subscriptions.status is constrained by the database schema to SubscriptionStatus values.
 		snapshot.subscription = {
 			id: `${SUBSCRIPTION_ID_PREFIX}${row.id}`,
 			status: row.status as SubscriptionStatus,
@@ -8879,6 +9030,7 @@ export const toInvoiceListRows = async (
 		const extra = extraOf.get(bare[index]);
 		const intentId = extra?.payment_intent_id ?? null;
 		const status = intentId === null ? undefined : intentStatus.get(intentId);
+		// SAFETY: payment_intents.status is constrained by the database schema to PaymentIntentStatus values.
 		return {
 			...summary,
 			subscriptionId: invoices[index]?.subscription_id ?? null,
@@ -8920,6 +9072,7 @@ const latestCallbackIds = async (
 	physicalIds: string[],
 ): Promise<Map<string, string>> => {
 	if (physicalIds.length === 0) return new Map();
+	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 	const rows = (await ctx.adapter.findMany({
 		model: "provider_callbacks",
 		where: [{ field, value: physicalIds, operator: "in" }],
@@ -8942,7 +9095,7 @@ const intentCallbackOf = (
 ): PaymentIntentCallback => {
 	if (received) return "received";
 	if (intent.status !== "PROCESSING") return "none";
-	const waited = Date.now() / 1000 - (intent.updated_at as number);
+	const waited = Date.now() / 1000 - (intent.updated_at ?? intent.created_at);
 	return waited < PUSH_CALLBACK_WAIT_SECONDS ? "waiting" : "none";
 };
 
@@ -9020,6 +9173,7 @@ export const toTransactionSummaries = async (
 	const transactionIds = transactions.map((transaction) =>
 		transaction.id.slice(TRANSACTION_ID_PREFIX.length),
 	);
+	// SAFETY: adapter.findMany without select returns complete payment_intents and payment_receipts rows.
 	const [names, intents, receipts, callbackIds] = await Promise.all([
 		readCustomerNames(
 			ctx,
@@ -9307,6 +9461,7 @@ const findInvoiceDunningRow = async (
 		limit: 1,
 		sortBy: { field: "created_at", direction: "asc" },
 	});
+	// SAFETY: adapter.findMany without select returns complete invoices rows.
 	return (rows as InvoiceDunningRow[])[0] ?? null;
 };
 
@@ -9441,7 +9596,9 @@ export const readInvoiceDetail = async (
 	)
 		.flat()
 		.sort((a, b) => b.created_at - a.created_at);
+	// SAFETY: adapter.findMany without select returns complete payment_receipts rows.
 	const receipts = receiptRows as PaymentReceiptRow[];
+	// SAFETY: adapter.findMany without select returns complete invoices rows.
 	const invoiceRow = row as InvoiceRawRow | undefined;
 	const clockId = invoiceRow?.test_clock_id ?? null;
 	const testClock =
@@ -9651,6 +9808,7 @@ export const readCreditNoteDetail = async (
 			`no credit note "${creditNoteId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete credit_notes rows.
 	const row = found as CreditNoteRow;
 	const [[summary], refunds] = await Promise.all([
 		toCreditNoteSummaries(ctx, [row]),
@@ -9662,6 +9820,7 @@ export const readCreditNoteDetail = async (
 					limit: 1,
 				}),
 	]);
+	// SAFETY: adapter.findMany without select returns complete refunds rows.
 	const refund = (refunds as CreditNoteRefundRow[])[0];
 	const [events, invoiceRows] = await Promise.all([
 		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
@@ -9750,6 +9909,7 @@ const readPayoutCallbacks = async (
 ): Promise<Map<string, PayoutCallbackSeen>> => {
 	const references = rows.map((row) => row.originator_conversation_id);
 	if (references.length === 0) return new Map();
+	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
 	const found = (await ctx.adapter.findMany({
 		model: "provider_callbacks",
 		where: [{ field: "provider_reference", value: references, operator: "in" }],
@@ -9843,6 +10003,7 @@ const customerIdsNamed = async (
 	const lead = words.reduce((longest, word) =>
 		word.length > longest.length ? word : longest,
 	);
+	// SAFETY: adapter.findMany without select returns complete customers rows.
 	const rows = (await ctx.adapter.findMany({
 		model: "customers",
 		where: ["first_name", "last_name"].map((field) => ({
@@ -9916,6 +10077,7 @@ export const readPayouts = async (
 		});
 	}
 	if (bound !== null) where.push(pastBound(direction, bound));
+	// SAFETY: adapter.findMany without select returns complete payouts rows.
 	const rows = (await ctx.adapter.findMany({
 		model: "payouts",
 		where: [...where, ...or],
@@ -9970,6 +10132,7 @@ export const readPayoutDetail = async (
 			`no payout "${payoutId}" on this instance.`,
 		);
 	}
+	// SAFETY: adapter.findMany without select returns complete payouts rows.
 	const row = found as PayoutRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
 	const [names, callbacks, callbackRows] = await Promise.all([
@@ -9991,6 +10154,8 @@ export const readPayoutDetail = async (
 	const failure = paymentErrorOf(row.last_error, () =>
 		paymentErrorSource(ctx.paymentRegistry, { provider: row.provider }),
 	);
+	// SAFETY: adapter.findMany without select returns complete provider_callbacks rows.
+	const callbacksList = callbackRows as ProviderCallbackRow[];
 	return {
 		payout: {
 			...toPayoutSummary(row, names.get(customerId) ?? null, callback),
@@ -10009,9 +10174,7 @@ export const readPayoutDetail = async (
 			canceledAt: dateOrNull(row.canceled_at),
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
 		},
-		callbacks: (callbackRows as ProviderCallbackRow[]).map(
-			toProviderCallbackSummary,
-		),
+		callbacks: callbacksList.map(toProviderCallbackSummary),
 	};
 };
 
@@ -10103,20 +10266,23 @@ export const toSubscriptionSummary = (
 	subscription: SdkSubscriptionRow,
 	customerName: string | null,
 	productNames: ReadonlyMap<string, string>,
-): SubscriptionSummary => ({
-	id: subscription.id,
-	customerId: subscription.customer_id,
-	customerName,
-	status: subscription.status as SubscriptionStatus,
-	plan: planOf(subscription.items, productNames),
-	collectionMethod: subscription.collection_method as InvoiceCollectionMethod,
-	cancelAtPeriodEnd: subscription.cancel_at_period_end,
-	canceledAt: isoOrNull(subscription.canceled_at),
-	currentPeriodStart: isoFromUnix(subscription.current_period_start),
-	currentPeriodEnd: isoFromUnix(subscription.current_period_end),
-	trialEnd: isoOrNull(subscription.trial_end),
-	createdAt: isoFromUnix(subscription.created_at),
-});
+): SubscriptionSummary => {
+	// SAFETY: subscriptions.status and collection_method are constrained by the database schema to SubscriptionStatus and InvoiceCollectionMethod.
+	return {
+		id: subscription.id,
+		customerId: subscription.customer_id,
+		customerName,
+		status: subscription.status as SubscriptionStatus,
+		plan: planOf(subscription.items, productNames),
+		collectionMethod: subscription.collection_method as InvoiceCollectionMethod,
+		cancelAtPeriodEnd: subscription.cancel_at_period_end,
+		canceledAt: isoOrNull(subscription.canceled_at),
+		currentPeriodStart: isoFromUnix(subscription.current_period_start),
+		currentPeriodEnd: isoFromUnix(subscription.current_period_end),
+		trialEnd: isoOrNull(subscription.trial_end),
+		createdAt: isoFromUnix(subscription.created_at),
+	};
+};
 
 const readProductNames = async (
 	ctx: DomainContext,
@@ -10196,6 +10362,7 @@ export const toSubscriptionSummaries = async (
 	);
 	return subscriptions.map((subscription, index) => {
 		const [invoice] = latest[index] ?? [];
+		// SAFETY: invoices.status is constrained by the database schema to InvoiceStatus values.
 		return {
 			...toSubscriptionSummary(
 				subscription,
@@ -10470,6 +10637,8 @@ const readSubscriptionExtras = async (
 	]);
 	const paymentMethodId = row?.payment_method_id ?? null;
 	const clockId = row?.test_clock_id ?? null;
+	// SAFETY: adapter.findMany without select returns complete benefit_grants rows.
+	const grantRows = grants as BenefitGrantRow[];
 	const [discounts, [method], clockRefs, benefitGrants] = await Promise.all([
 		Promise.all(
 			discountIds.map((id) => ctx.internalAdapter.findDiscountById(id)),
@@ -10482,9 +10651,10 @@ const readSubscriptionExtras = async (
 					limit: 1,
 				}),
 		readClockRefs(ctx, [clockId]),
-		toBenefitGrantSummaries(ctx, grants as BenefitGrantRow[]),
+		toBenefitGrantSummaries(ctx, grantRows),
 	]);
 
+	// SAFETY: adapter.findMany without select returns complete prices rows.
 	const prices = new Map(
 		(priceRows as PriceRow[]).map((price) => [price.id, price]),
 	);
@@ -10680,6 +10850,7 @@ export const readSubscriptionDetail = async (
 		}),
 		ctx.internalAdapter.findPendingSubscriptionSchedule(subscription.id),
 	]);
+	// SAFETY: adapter.findMany without select returns complete customer_balance_transactions rows.
 	const prorationCredit =
 		credit === undefined ? null : (credit as CustomerBalanceTransactionRow);
 	const pendingPrices = await readPricesById(
@@ -10773,6 +10944,7 @@ export const toCheckoutSessionSummary = (
 ): CheckoutSessionSummary => {
 	const lines = linesInOrder(session);
 	const [first] = lines;
+	// SAFETY: checkout_sessions.mode and status are constrained by the database schema to CheckoutSessionMode and CheckoutSessionStatus.
 	return {
 		id: session.id,
 		customerId: session.customer_id,
@@ -10840,6 +11012,7 @@ const readPricesById = async (
 		],
 		limit: unique.length,
 	});
+	// SAFETY: adapter.findMany without select returns complete prices rows.
 	const rows = found as PriceRow[];
 	const productNames = await readProductNames(
 		ctx,
@@ -11040,7 +11213,7 @@ export const readCheckoutSessionDetail = async (
 				model: "checkout_sessions",
 				where: [{ field: "id", value: physicalId }],
 				limit: 1,
-			}) as Promise<ReadonlyArray<Record<string, unknown>>>,
+			}),
 		]);
 	const invoice = await readSessionInvoice(ctx, session, intent);
 
@@ -11064,8 +11237,7 @@ export const readCheckoutSessionDetail = async (
 	);
 	const currency = lineItems[0]?.currency;
 	const subtotal = lineItems.reduce((total, line) => total + line.amount, 0);
-	const testClockId =
-		typeof rawRow?.test_clock_id === "string" ? rawRow.test_clock_id : null;
+	const testClockId = rawRow?.test_clock_id ?? null;
 	const testClock =
 		testClockId === null
 			? null
@@ -11231,10 +11403,23 @@ export const readPaymentLinks = async (
 	};
 };
 
-const propertyValue = (value: unknown): string | number =>
-	typeof value === "string" || typeof value === "number"
-		? value
-		: JSON.stringify(value);
+const propertyValueSchema = z.union([z.string(), z.number()]);
+
+const propertyValue = (value: unknown): string | number => {
+	const parsed = propertyValueSchema.safeParse(value);
+	return parsed.success ? parsed.data : JSON.stringify(value);
+};
+
+// STRUCTURAL: converts arbitrary JSON usage event property bags into display key/value entries.
+const eventPropertyEntries = (
+	properties: unknown,
+): Array<[string, string | number]> => {
+	if (!(properties instanceof Object) || Array.isArray(properties)) return [];
+	return Object.entries(properties).map(([key, value]) => [
+		key,
+		propertyValue(value),
+	]);
+};
 
 export const toUsageEventSummary = (
 	event: SdkUsageEvent,
@@ -11245,12 +11430,7 @@ export const toUsageEventSummary = (
 	customerName,
 	externalCustomerId: event.external_customer_id,
 	eventName: event.event_name,
-	properties: Object.fromEntries(
-		Object.entries(event.properties).map(([key, value]) => [
-			key,
-			propertyValue(value),
-		]),
-	),
+	properties: Object.fromEntries(eventPropertyEntries(event.properties)),
 	timestamp: isoFromUnix(event.timestamp),
 	createdAt: isoFromUnix(event.created_at),
 });
@@ -11275,22 +11455,21 @@ const toUsageEventSummaries = async (
 	);
 };
 
+// STRUCTURAL: recursively tests JSON containment between arbitrary meter filter and event property trees.
 const jsonContains = (expected: unknown, actual: unknown): boolean => {
-	if (
-		expected === null ||
-		typeof expected !== "object" ||
-		Array.isArray(expected)
-	) {
+	if (!(expected instanceof Object) || Array.isArray(expected)) {
 		return Object.is(expected, actual);
 	}
-	if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+	if (!(actual instanceof Object) || Array.isArray(actual)) {
 		return false;
 	}
+	const actualEntries = new Map(Object.entries(actual));
 	return Object.entries(expected).every(([key, value]) =>
-		jsonContains(value, (actual as Record<string, unknown>)[key]),
+		jsonContains(value, actualEntries.get(key)),
 	);
 };
 
+// STRUCTURAL: passes an unparsed usage event property bag into JSON containment matching against meter.filter.
 const meterAccepts = (meter: SdkMeter, properties: unknown): boolean =>
 	meter.filter === null ||
 	meter.filter === undefined ||
@@ -11441,6 +11620,7 @@ export const readMeterDetail = async (
 		}),
 		scanMeterEvents(ctx, meter),
 	]);
+	// SAFETY: adapter.findMany without select returns complete prices rows.
 	const prices = (priceRows as PriceRow[]).map(priceFromRow);
 	const classified = scanned.map((event) => ({
 		event,
@@ -11599,16 +11779,17 @@ export const readTestClockRecords = async (
 		sortBy: { field: "created_at", direction: "desc" },
 	});
 
-	const subscriptionRows = subscriptions as unknown as Parameters<
-		typeof clockSubscriptions
-	>[0];
 	const advances = await readTestClockAdvances(ctx, testClockId, objectIds);
+	// SAFETY: adapter.findMany without select returns complete customers rows.
+	const customerRows = customers as CustomerRow[];
+	// SAFETY: adapter.findMany without select returns complete events rows.
+	const eventRows = events as EventRow[];
 
 	return {
-		subscriptions: clockSubscriptions(subscriptionRows),
+		subscriptions: clockSubscriptions(subscriptions),
 		advances,
-		customers: (customers as CustomerRow[]).map(rowToCustomerSummary),
-		timeline: (events as EventRow[]).map((row) => ({
+		customers: customerRows.map(rowToCustomerSummary),
+		timeline: eventRows.map((row) => ({
 			id: `${EVENT_ID_PREFIX}${row.id}`,
 			type: row.type,
 			objectType: row.object_type,
@@ -11637,22 +11818,28 @@ const githubRepositoriesAnswerSchema = z.object({
 	),
 });
 
+type GithubRepositoriesRawAnswer = z.input<
+	typeof githubRepositoriesAnswerSchema
+>;
+
+const githubPluginEndpointsSchema = z.object({
+	listRepositories: z.custom<() => Promise<GithubRepositoriesRawAnswer>>(
+		(value) => value instanceof Function,
+	),
+});
+
 export const readGithubRepositories = async (
 	ctx: DomainContext,
 ): Promise<GithubRepositoryList> => {
-	const endpoints = ctx.pluginEndpoints?.get("github");
-	const list =
-		typeof endpoints === "object" &&
-		endpoints !== null &&
-		"listRepositories" in endpoints
-			? endpoints.listRepositories
-			: undefined;
-	if (typeof list !== "function") {
+	const parsedEndpoints = githubPluginEndpointsSchema.safeParse(
+		ctx.pluginEndpoints?.get("github"),
+	);
+	if (!parsedEndpoints.success) {
 		throw new StudioDomainError("github_not_configured", GITHUB_NOT_CONFIGURED);
 	}
-	let answer: unknown;
+	let answer: GithubRepositoriesRawAnswer;
 	try {
-		answer = await list();
+		answer = await parsedEndpoints.data.listRepositories();
 	} catch (error) {
 		throw toGithubRepositoriesDomainError(error);
 	}

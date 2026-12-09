@@ -3,14 +3,16 @@ import * as base from "buffer/index.js";
 const { Buffer } = base;
 
 type ToString = (encoding?: string, start?: number, end?: number) => string;
-type From = (
+// STRUCTURAL: Runtime polyfill wrapper forwarding arbitrary Buffer.from overload arguments.
+type BufferFromOverload = (
 	value: unknown,
 	encodingOrOffset?: unknown,
 	length?: number,
-) => Uint8Array;
+) => InstanceType<typeof Buffer>;
 
 const nativeToString: ToString = Buffer.prototype.toString;
-const nativeFrom = Buffer.from as unknown as From;
+// SAFETY: buffer/index.js implements all Buffer.from runtime overloads on one function accepting (value, encodingOrOffset, length).
+const nativeFrom = Buffer.from as BufferFromOverload;
 
 Object.defineProperty(Buffer.prototype, "toString", {
 	configurable: true,
@@ -29,6 +31,7 @@ Object.defineProperty(Buffer.prototype, "toString", {
 Object.defineProperty(Buffer, "from", {
 	configurable: true,
 	writable: true,
+	// STRUCTURAL: Runtime polyfill wrapper forwarding arbitrary Buffer.from overload arguments.
 	value(value: unknown, encodingOrOffset?: unknown, length?: number) {
 		return nativeFrom.call(
 			Buffer,

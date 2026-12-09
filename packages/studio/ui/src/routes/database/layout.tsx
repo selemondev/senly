@@ -260,13 +260,15 @@ export const DatabaseLayout = (): ReactElement => {
 				<span className="db-tables__schema-label">Schema</span>
 				<Select
 					value={schema}
-					onValueChange={(next: unknown) => chooseSchema(String(next))}
+					onValueChange={(next: string | null) => chooseSchema(String(next))}
 				>
 					<SelectTrigger
 						className="db-tables__schema-trigger"
 						aria-label="Schema"
 					>
-						<SelectValue>{(selected: unknown) => String(selected)}</SelectValue>
+						<SelectValue>
+							{(selected: string | null) => String(selected)}
+						</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
 						{(schemas.length === 0 ? [schema] : schemas).map((name) => (

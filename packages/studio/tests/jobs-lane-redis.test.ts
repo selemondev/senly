@@ -59,6 +59,7 @@ type WorkerClass = new (
 	opts: { connection: TestRedis["connection"] },
 ) => TestWorker;
 
+// SAFETY: bullmq exports a Worker constructor matching the minimal TestWorker test interface.
 const { Worker } = createRequire(
 	new URL("../../senly/package.json", import.meta.url),
 )("bullmq") as { Worker: WorkerClass };
@@ -335,7 +336,9 @@ describe.skipIf(skip !== null)("jobs lane over real Redis", () => {
 			body: { code: "unknown_queue" },
 		});
 
-		const forged = (position: unknown): string =>
+		const forged = (
+			position: { s: string; n: number } | { o: number },
+		): string =>
 			btoa(
 				JSON.stringify({
 					v: 1,

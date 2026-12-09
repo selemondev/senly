@@ -111,13 +111,18 @@ export type ObjectRouteTo =
 	(typeof OBJECT_ROUTES)[keyof typeof OBJECT_ROUTES]["to"];
 export type ObjectRoute = { to: ObjectRouteTo; id: string; objectType: string };
 
+const OBJECT_ROUTE_MAP = new Map<
+	string,
+	(typeof OBJECT_ROUTES)[keyof typeof OBJECT_ROUTES]
+>(Object.entries(OBJECT_ROUTES));
+
 export const objectRoute = (
 	objectType: string | null,
 	objectId: string | null,
 ): ObjectRoute | null => {
 	if (objectType === null || objectId === null) return null;
-	if (!Object.hasOwn(OBJECT_ROUTES, objectType)) return null;
-	const route = OBJECT_ROUTES[objectType as keyof typeof OBJECT_ROUTES];
+	const route = OBJECT_ROUTE_MAP.get(objectType);
+	if (route === undefined) return null;
 	const id = objectId.startsWith(route.prefix)
 		? objectId
 		: `${route.prefix}${objectId}`;

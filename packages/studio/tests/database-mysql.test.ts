@@ -2,7 +2,10 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 
-import type { SchemaSnapshot } from "../src/lanes/database/contract";
+import type {
+	QueryRequest,
+	SchemaSnapshot,
+} from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { resolveSqlExecutor } from "../src/lanes/database/executor";
 import type { SqlExecutor } from "../src/lanes/database/executor";
@@ -14,6 +17,18 @@ import {
 	runQuery,
 	splitStatements,
 } from "../src/lanes/database/run";
+
+const rejection = async <T>(
+	run: () => Promise<T>,
+): Promise<StudioDatabaseError> => {
+	try {
+		await run();
+	} catch (error) {
+		if (error instanceof StudioDatabaseError) return error;
+		throw error;
+	}
+	throw new Error("expected the call to reject with StudioDatabaseError");
+};
 
 type Answer =
 	| { fields: string[]; rows: unknown[][] }
@@ -220,24 +235,20 @@ describe("mysql table reads", () => {
 		],
 	};
 
-	const recording = (): {
-		executor: SqlExecutor;
-		calls: Array<{ text: string; params: readonly unknown[] }>;
-	} => {
+	const recording = () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
-		return {
-			calls,
-			executor: {
-				dialect: "mysql",
-				query: async <T>(text: string, params: readonly unknown[]) => {
-					calls.push({ text, params });
-					return { rows: [{ id: "a", status: "paid", total: "3" }] as T[] };
-				},
-				session: () => {
-					throw new Error("reads never open a session");
-				},
+		const executor: SqlExecutor = {
+			dialect: "mysql",
+			query: async <T>(text: string, params: readonly unknown[]) => {
+				calls.push({ text, params });
+				// SAFETY: test stub returns the fixture row shape expected by readRows/countRows
+				return { rows: [{ id: "a", status: "paid", total: "3" }] as T[] };
+			},
+			session: () => {
+				throw new Error("reads never open a session");
 			},
 		};
+		return { calls, executor };
 	};
 
 	it("quotes with backticks, binds with ? and inlines the page", async () => {
@@ -351,6 +362,7 @@ describe("mysql schema listing", () => {
 			},
 			query: async <T>(text: string) => {
 				if (text.includes("from information_schema.key_column_usage")) {
+					// SAFETY: test stub matches introspectMysql's ForeignKeyRow query
 					return {
 						rows: [
 							{
@@ -368,6 +380,7 @@ describe("mysql schema listing", () => {
 					};
 				}
 				if (text.includes("from information_schema.statistics")) {
+					// SAFETY: test stub matches introspectMysql's IndexRow query
 					return {
 						rows: [
 							["PRIMARY", "id", 0],
@@ -384,10 +397,18 @@ describe("mysql schema listing", () => {
 					};
 				}
 				if (text.includes("from information_schema.columns")) {
+					type ColumnOverrides = {
+						data_type?: string;
+						column_type?: string;
+						character_maximum_length?: string | null;
+						is_nullable?: string;
+						column_default?: string | null;
+						extra?: string;
+					};
 					const column = (
 						column_name: string,
 						ordinal_position: string,
-						extra: Record<string, unknown>,
+						extra: ColumnOverrides,
 					) => ({
 						table_schema: "shop",
 						table_name: "invoices",
@@ -401,6 +422,7 @@ describe("mysql schema listing", () => {
 						ordinal_position,
 						...extra,
 					});
+					// SAFETY: test stub matches introspectMysql's ColumnRow query
 					return {
 						rows: [
 							column("id", "1", {}),
@@ -420,6 +442,7 @@ describe("mysql schema listing", () => {
 					};
 				}
 				if (text.includes("table_rows")) {
+					// SAFETY: test stub matches introspectMysql's EstimateRow query
 					return {
 						rows: [
 							{
@@ -430,6 +453,7 @@ describe("mysql schema listing", () => {
 						] as T[],
 					};
 				}
+				// SAFETY: test stub matches introspectMysql's TableRow query
 				return {
 					rows: [
 						{ table_schema: "shop", table_name: "invoices" },
@@ -521,12 +545,12 @@ describe("mysql executor", () => {
 				},
 		);
 		const executor = resolveSqlExecutor(pool);
-		const failure = await executor
-			.query("select 1 from x", [])
-			.catch((error: unknown) => error);
+		const failure = await rejection(() =>
+			executor.query("select 1 from x", []),
+		);
 		expect(failure).toBeInstanceOf(StudioDatabaseError);
-		expect((failure as StudioDatabaseError).code).toBe("query_failed");
-		expect((failure as StudioDatabaseError).message).toContain("doesn't exist");
+		expect(failure.code).toBe("query_failed");
+		expect(failure.message).toContain("doesn't exist");
 		expect(sent).toContain("rollback");
 		expect(sent.at(-1)).toBe("set session max_execution_time = default");
 	});
@@ -538,10 +562,10 @@ describe("mysql executor", () => {
 					error: { code: "ER_QUERY_TIMEOUT", message: "interrupted" },
 				},
 		);
-		const failure = await resolveSqlExecutor(pool)
-			.query("select sleep(9)", [])
-			.catch((error: unknown) => error);
-		expect((failure as StudioDatabaseError).code).toBe("timeout");
+		const failure = await rejection(() =>
+			resolveSqlExecutor(pool).query("select sleep(9)", []),
+		);
+		expect(failure.code).toBe("timeout");
 	});
 
 	it("refuses to open a session on a pool that accepts two commands", async () => {
@@ -572,11 +596,16 @@ describe("mysql executor", () => {
 });
 
 describe("mysql console runs", () => {
-	const request = (sql: string, confirmationToken?: string) => ({
-		sql,
-		runId: "run-mysql0001",
-		...(confirmationToken === undefined ? {} : { confirmationToken }),
-	});
+	const request = (sql: string, confirmationToken?: string): QueryRequest => {
+		const req: QueryRequest = {
+			sql,
+			runId: "run-mysql0001",
+		};
+		if (confirmationToken !== undefined) {
+			req.confirmationToken = confirmationToken;
+		}
+		return req;
+	};
 
 	it("reads inside one read-only transaction and caps the rows kept", async () => {
 		const manyRows = Array.from({ length: 800 }, (_, index) => [String(index)]);
@@ -618,33 +647,34 @@ describe("mysql console runs", () => {
 		);
 		const executor = resolveSqlExecutor(pool);
 		const sql = "update `invoices` set status = 'void' where id = 'a'";
-		const asked = await runQuery({
-			executor,
-			request: request(sql),
-			signal: new AbortController().signal,
-			schemaHashProvider: () => "hash",
-		}).catch((error: unknown) => error);
+		const asked = await rejection(() =>
+			runQuery({
+				executor,
+				request: request(sql),
+				signal: new AbortController().signal,
+				schemaHashProvider: () => "hash",
+			}),
+		);
 		expect(asked).toMatchObject({
 			code: "confirmation_required",
 			preview: { statements: [{ kind: "update", tables: ["invoices"] }] },
 		});
 		expect(sent).toEqual([]);
 
-		const token = (asked as StudioDatabaseError).preview?.token ?? "";
+		const token = asked.preview?.token ?? "";
 		const confirmations = new Map();
-		const first = await runQuery({
-			executor,
-			request: request(sql),
-			signal: new AbortController().signal,
-			schemaHashProvider: () => "hash",
-			confirmations,
-		}).catch((error: unknown) => error as StudioDatabaseError);
+		const first = await rejection(() =>
+			runQuery({
+				executor,
+				request: request(sql),
+				signal: new AbortController().signal,
+				schemaHashProvider: () => "hash",
+				confirmations,
+			}),
+		);
 		const confirmed = await runQuery({
 			executor,
-			request: request(
-				sql,
-				(first as StudioDatabaseError).preview?.token ?? token,
-			),
+			request: request(sql, first.preview?.token ?? token),
 			signal: new AbortController().signal,
 			schemaHashProvider: () => "hash",
 			confirmations,

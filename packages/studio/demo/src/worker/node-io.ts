@@ -1,21 +1,23 @@
 import type { StudioRequest, StudioResponse } from "@senly/studio/runtime";
 
-type Listener = (...args: never[]) => void;
+type DataListener = (chunk: Uint8Array) => void;
+// STRUCTURAL: matches StudioRequest lifecycle listener signature for end/error/close events.
+type LifecycleListener = (...args: unknown[]) => void;
 
-const createEmitter = () => {
-	const listeners = new Map<string, Set<Listener>>();
+const createLifecycleEmitter = () => {
+	const listeners = new Map<string, Set<LifecycleListener>>();
 	return {
-		on(event: string, listener: Listener): void {
+		on(event: string, listener: LifecycleListener): void {
 			const set = listeners.get(event) ?? new Set();
 			set.add(listener);
 			listeners.set(event, set);
 		},
-		off(event: string, listener: Listener): void {
+		off(event: string, listener: LifecycleListener): void {
 			listeners.get(event)?.delete(listener);
 		},
-		emit(event: string, ...args: unknown[]): void {
+		emit(event: string): void {
 			for (const listener of listeners.get(event) ?? []) {
-				(listener as (...values: unknown[]) => void)(...args);
+				listener();
 			}
 		},
 	};
@@ -29,27 +31,46 @@ export const createWorkerRequest = (input: {
 	headers: Record<string, string>;
 	body: Uint8Array | null;
 }): WorkerRequest => {
-	const emitter = createEmitter();
+	const dataListeners = new Set<DataListener>();
+	const emitter = createLifecycleEmitter();
 	let delivered = false;
 	let closed = false;
 	const deliver = (): void => {
 		if (delivered) return;
 		delivered = true;
 		queueMicrotask(() => {
-			if (input.body !== null && input.body.byteLength > 0)
-				emitter.emit("data", input.body);
+			if (input.body !== null && input.body.byteLength > 0) {
+				for (const listener of dataListeners) {
+					listener(input.body);
+				}
+			}
 			emitter.emit("end");
 		});
 	};
+	function on(event: "data", listener: DataListener): WorkerRequest;
+	function on(
+		event: "end" | "error" | "close",
+		listener: LifecycleListener,
+	): WorkerRequest;
+	function on(
+		event: "data" | "end" | "error" | "close",
+		listener: DataListener | LifecycleListener,
+	): WorkerRequest {
+		if (event === "data") {
+			// SAFETY: The "data" overload constrains listener to DataListener.
+			dataListeners.add(listener as DataListener);
+		} else {
+			// SAFETY: Non-"data" overloads constrain listener to LifecycleListener.
+			emitter.on(event, listener as LifecycleListener);
+			if (event === "end") deliver();
+		}
+		return request;
+	}
 	const request: WorkerRequest = {
 		method: input.method,
 		url: input.url,
 		headers: input.headers,
-		on(event: string, listener: Listener) {
-			emitter.on(event, listener);
-			if (event === "end") deliver();
-			return request;
-		},
+		on,
 		close() {
 			if (closed) return;
 			closed = true;
@@ -73,7 +94,7 @@ export type WorkerResponse = StudioResponse & {
 const encoder = new TextEncoder();
 
 export const createWorkerResponse = (sink: ResponseSink): WorkerResponse => {
-	const emitter = createEmitter();
+	const emitter = createLifecycleEmitter();
 	const headers = new Map<string, string>();
 	let headersSent = false;
 	let ended = false;
@@ -86,7 +107,7 @@ export const createWorkerResponse = (sink: ResponseSink): WorkerResponse => {
 	): void => {
 		headers.set(
 			name.toLowerCase(),
-			typeof value === "object" ? value.join(", ") : String(value),
+			Array.isArray(value) ? value.join(", ") : String(value),
 		);
 	};
 	const sendHead = (): void => {
@@ -126,7 +147,7 @@ export const createWorkerResponse = (sink: ResponseSink): WorkerResponse => {
 			if (ended || closed) return false;
 			sendHead();
 			const data =
-				typeof chunk === "string" ? encoder.encode(chunk) : chunk.slice();
+				chunk instanceof Uint8Array ? chunk.slice() : encoder.encode(chunk);
 			if (data.byteLength > 0) sink.chunk(data);
 			return true;
 		},

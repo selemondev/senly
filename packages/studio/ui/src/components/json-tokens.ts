@@ -9,11 +9,11 @@ export type JsonTokenKind =
 
 export type JsonToken = { kind: JsonTokenKind; text: string };
 
-const WORDS: Record<string, JsonTokenKind> = {
-	true: "boolean",
-	false: "boolean",
-	null: "null",
-};
+const WORDS: ReadonlyMap<string, JsonTokenKind> = new Map([
+	["true", "boolean"],
+	["false", "boolean"],
+	["null", "null"],
+]);
 
 export const tokenizeJson = (source: string): JsonToken[] => {
 	const tokens: JsonToken[] = [];
@@ -62,7 +62,7 @@ export const tokenizeJson = (source: string): JsonToken[] => {
 
 		const word = /^(true|false|null)/.exec(source.slice(index));
 		if (word !== null) {
-			tokens.push({ kind: WORDS[word[0]] ?? "plain", text: word[0] });
+			tokens.push({ kind: WORDS.get(word[0]) ?? "plain", text: word[0] });
 			index += word[0].length;
 			continue;
 		}

@@ -229,9 +229,9 @@ export const WebhookDeliveries = ({
 						/>
 						<Select
 							value={search.endpoint ?? ALL}
-							onValueChange={(value: unknown) =>
+							onValueChange={(value) =>
 								setSearch({
-									endpoint: value === ALL ? undefined : String(value),
+									endpoint: value === null || value === ALL ? undefined : value,
 									...firstPage,
 								})
 							}
@@ -241,11 +241,9 @@ export const WebhookDeliveries = ({
 								aria-label="Filter by endpoint"
 							>
 								<SelectValue>
-									{(value: unknown) =>
-										value === ALL
-											? "All endpoints"
-											: endpointHost(String(value))
-									}
+									{search.endpoint === undefined
+										? "All endpoints"
+										: endpointHost(search.endpoint)}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
@@ -259,7 +257,7 @@ export const WebhookDeliveries = ({
 						</Select>
 						<Select
 							value={search.window ?? "any"}
-							onValueChange={(value: unknown) =>
+							onValueChange={(value) =>
 								setSearch({
 									window: value === "24h" ? "24h" : undefined,
 									...firstPage,
@@ -271,9 +269,7 @@ export const WebhookDeliveries = ({
 								aria-label="Filter by time"
 							>
 								<SelectValue>
-									{(value: unknown) =>
-										value === "24h" ? "Last 24 hours" : "Any time"
-									}
+									{search.window === "24h" ? "Last 24 hours" : "Any time"}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>

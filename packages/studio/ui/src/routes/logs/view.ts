@@ -20,6 +20,10 @@ export type LogsSearch = z.infer<typeof logsSearchSchema>;
 
 export const initialLogsSearch: LogsSearch = { live: true };
 
+const jsonValueSchema = z.json();
+export type LogJsonValue = z.infer<typeof jsonValueSchema>;
+export type LogFields = Record<string, LogJsonValue>;
+
 export type LogRow = {
 	time: string | null;
 	level: string;
@@ -33,33 +37,46 @@ export type LogRow = {
 	statusCode: number | null;
 	durationMs: number | null;
 	requestId: string | null;
-	rest: Record<string, unknown>;
+	rest: LogFields;
 };
 
-const SUMMARY_KEYS: Record<string, true> = {
-	timestamp: true,
-	level: true,
-	domain: true,
-	action: true,
-	outcome: true,
-	message: true,
-};
+const SUMMARY_KEYS: ReadonlySet<string> = new Set([
+	"timestamp",
+	"level",
+	"domain",
+	"action",
+	"outcome",
+	"message",
+]);
 
-const asText = (value: unknown): string | null =>
-	typeof value === "string" && value !== "" ? value : null;
+const nonEmptyTextSchema = z.string().min(1);
+const nullableTextSchema = nonEmptyTextSchema.nullable().catch(null);
+const nullableNumberSchema = z.number().finite().nullable().catch(null);
+const looseObjectSchema = z.looseObject({});
 
-const asNumber = (value: unknown): number | null =>
-	typeof value === "number" && Number.isFinite(value) ? value : null;
+const logSummarySchema = z.object({
+	timestamp: nullableTextSchema,
+	level: nonEmptyTextSchema.catch("info"),
+	domain: nullableTextSchema,
+	action: nullableTextSchema,
+	outcome: nullableTextSchema,
+	message: nullableTextSchema,
+	request: z
+		.object({
+			method: nullableTextSchema,
+			route: nullableTextSchema,
+			statusCode: nullableNumberSchema,
+			durationMs: nullableNumberSchema,
+			requestId: nullableTextSchema,
+		})
+		.optional()
+		.catch(undefined),
+});
 
-const asRecord = (value: unknown): Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
-
-const SOURCE_LABELS: Record<string, string> = {
-	provider: "Provider",
-	queue: "Job",
-};
+const SOURCE_LABELS = new Map<string, string>([
+	["provider", "Provider"],
+	["queue", "Job"],
+]);
 
 const sourceOf = (
 	domain: string | null,
@@ -67,43 +84,59 @@ const sourceOf = (
 ): string | null => {
 	if (route !== null) return "API";
 	if (domain === null) return null;
-	return SOURCE_LABELS[domain] ?? domain;
+	return SOURCE_LABELS.get(domain) ?? domain;
 };
 
-export const logRowFrom = (record: Record<string, unknown>): LogRow => {
-	const rest: Record<string, unknown> = {};
-	for (const key of Object.keys(record)) {
-		if (SUMMARY_KEYS[key] !== true) rest[key] = record[key];
+export const logRowFrom = (record: unknown): LogRow => {
+	const raw = looseObjectSchema.safeParse(record);
+	const rest: LogFields = {};
+	if (raw.success) {
+		for (const [key, value] of Object.entries(raw.data)) {
+			if (!SUMMARY_KEYS.has(key)) {
+				const parsedValue = jsonValueSchema.safeParse(value);
+				if (parsedValue.success) rest[key] = parsedValue.data;
+			}
+		}
 	}
-	const request = asRecord(record.request);
-	const domain = asText(record.domain);
-	const route = asText(request.route);
+	const parsed = logSummarySchema.safeParse(raw.success ? raw.data : {});
+	const summary = parsed.success
+		? parsed.data
+		: {
+				timestamp: null,
+				level: "info",
+				domain: null,
+				action: null,
+				outcome: null,
+				message: null,
+				request: undefined,
+			};
+	const route = summary.request?.route ?? null;
 	return {
-		time: asText(record.timestamp),
-		level: asText(record.level) ?? "info",
-		domain,
-		action: asText(record.action),
-		outcome: asText(record.outcome),
-		message: asText(record.message),
-		source: sourceOf(domain, route),
-		method: asText(request.method),
+		time: summary.timestamp,
+		level: summary.level,
+		domain: summary.domain,
+		action: summary.action,
+		outcome: summary.outcome,
+		message: summary.message,
+		source: sourceOf(summary.domain, route),
+		method: summary.request?.method ?? null,
 		route,
-		statusCode: asNumber(request.statusCode),
-		durationMs: asNumber(request.durationMs),
-		requestId: asText(request.requestId),
+		statusCode: summary.request?.statusCode ?? null,
+		durationMs: summary.request?.durationMs ?? null,
+		requestId: summary.request?.requestId ?? null,
 		rest,
 	};
 };
 
-const LEVEL_TONES: Record<string, StatusTone> = {
-	fatal: "negative",
-	error: "negative",
-	warn: "warning",
-	info: "info",
-};
+const LEVEL_TONES = new Map<string, StatusTone>([
+	["fatal", "negative"],
+	["error", "negative"],
+	["warn", "warning"],
+	["info", "info"],
+]);
 
 export const levelTone = (level: string): StatusTone =>
-	LEVEL_TONES[level.toLowerCase()] ?? "neutral";
+	LEVEL_TONES.get(level.toLowerCase()) ?? "neutral";
 
 export const activeFilters = (
 	search: Pick<LogsSearch, "level" | "domain" | "outcome">,

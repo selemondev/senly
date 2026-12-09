@@ -78,6 +78,7 @@ import type {
 	BenefitField,
 	BenefitFormErrors,
 	BenefitFormValues,
+	GithubPermission,
 } from "./benefit-form";
 import { BENEFIT_TYPE_LABELS } from "./state";
 
@@ -109,7 +110,9 @@ const FIELD_ORDER: readonly string[] = [
 
 const NO_PERMISSION = "none";
 
-const PERMISSION_ITEMS: Record<string, string> = {
+type PermissionChoice = typeof NO_PERMISSION | GithubPermission;
+
+const PERMISSION_ITEMS: Readonly<Record<PermissionChoice, string>> = {
 	[NO_PERMISSION]: "Not set",
 	...GITHUB_PERMISSION_LABELS,
 };
@@ -392,8 +395,8 @@ const PropertyFields = ({
 								values.permission === "" ? NO_PERMISSION : values.permission
 							}
 							disabled={disabled}
-							onValueChange={(next: unknown) => {
-								if (typeof next !== "string") return;
+							onValueChange={(next) => {
+								if (next === null) return;
 								onChange({ permission: next === NO_PERMISSION ? "" : next });
 							}}
 						>

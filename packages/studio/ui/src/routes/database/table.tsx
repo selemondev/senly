@@ -33,9 +33,7 @@ const route = getRouteApi("/database/$table");
 
 const SKELETON_ROWS = 12;
 
-const foreignKeysByColumn = (
-	meta: TableMeta | null,
-): Record<string, { table: string; column: string }> => {
+const foreignKeysByColumn = (meta: TableMeta | null) => {
 	const byColumn: Record<string, { table: string; column: string }> = {};
 	if (meta === null) return byColumn;
 	for (const key of meta.foreignKeys) {

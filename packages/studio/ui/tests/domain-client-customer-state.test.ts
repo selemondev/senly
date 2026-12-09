@@ -47,11 +47,30 @@ const STATE = {
 	],
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
 
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
@@ -105,9 +124,7 @@ describe("domain client customer state", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.fetchCustomerState(CUSTOMER_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.fetchCustomerState(CUSTOMER_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "unknown_customer", status: 404 });

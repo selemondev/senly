@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import type { TestClockDetail, TestClockListRow } from "./contract";
 import type { DomainContext, DomainWhere } from "./read";
 
@@ -56,12 +58,12 @@ type ClockEventRow = {
 	created_at: Date;
 };
 
-type ClockSubscriptionRow = {
-	id: string;
-	customer_id: string;
-	status: string | null;
-	current_period_end: Date | null;
-	trial_end: Date | null;
+export type ClockSubscriptionRow = {
+	id?: string;
+	customer_id?: string | null;
+	status?: string | null;
+	current_period_end?: Date | null;
+	trial_end?: Date | null;
 };
 
 const CLOCK_ADVANCING = "test_clock.advancing";
@@ -69,13 +71,24 @@ const CLOCK_SETTLED = ["test_clock.ready", "test_clock.failed"];
 const ADVANCES_SHOWN = 10;
 const CAUSED_EVENTS_LIMIT = 500;
 
-const clockSeconds = (data: unknown, key: string): string | null => {
-	const value =
-		typeof data === "object" && data !== null
-			? (data as Record<string, unknown>)[key]
+const frozenTimeDataSchema = z.object({ frozen_time: z.number().finite() });
+const advanceTargetDataSchema = z.object({
+	advance_target: z.number().finite(),
+});
+
+const clockSeconds = (
+	data: unknown,
+	key: "frozen_time" | "advance_target",
+): string | null => {
+	if (key === "frozen_time") {
+		const parsed = frozenTimeDataSchema.safeParse(data);
+		return parsed.success
+			? new Date(parsed.data.frozen_time * 1000).toISOString()
 			: null;
-	return typeof value === "number" && Number.isFinite(value)
-		? new Date(value * 1000).toISOString()
+	}
+	const parsed = advanceTargetDataSchema.safeParse(data);
+	return parsed.success
+		? new Date(parsed.data.advance_target * 1000).toISOString()
 		: null;
 };
 
@@ -108,8 +121,8 @@ export const clockSubscriptions = (
 	subscriptions: ReadonlyArray<ClockSubscriptionRow>,
 ): TestClockDetail["subscriptions"] =>
 	subscriptions.map((row) => ({
-		id: `sub_${row.id}`,
-		customerId: `cus_${row.customer_id}`,
+		id: `sub_${row.id ?? ""}`,
+		customerId: `cus_${row.customer_id ?? ""}`,
 		status: row.status ?? "",
 		currentPeriodEnd: row.current_period_end?.toISOString() ?? null,
 		trialEnd: row.trial_end?.toISOString() ?? null,
@@ -123,7 +136,7 @@ export const readTestClockAdvances = async (
 	const physical = testClockId.startsWith(TEST_CLOCK_ID_PREFIX)
 		? testClockId.slice(TEST_CLOCK_ID_PREFIX.length)
 		: testClockId;
-	const found = (await ctx.adapter.findMany({
+	const found = await ctx.adapter.findMany({
 		model: "events",
 		where: [
 			{ field: "object_type", value: "test_clock" },
@@ -140,15 +153,28 @@ export const readTestClockAdvances = async (
 		],
 		limit: 200,
 		sortBy: { field: "created_at", direction: "desc" },
-	})) as ClockEventRow[];
+	});
 
 	const advances: Array<
 		Omit<TestClockDetail["advances"][number], "caused"> & { end: Date | null }
 	> = [];
 	let pending: ClockEventRow | null = null;
 	for (const row of [...found].reverse()) {
-		if (row.type === CLOCK_ADVANCING) {
-			pending ??= row;
+		if (
+			row.id === undefined ||
+			row.type === undefined ||
+			row.created_at === undefined
+		) {
+			continue;
+		}
+		const event: ClockEventRow = {
+			id: row.id,
+			type: row.type,
+			data: row.data,
+			created_at: row.created_at,
+		};
+		if (event.type === CLOCK_ADVANCING) {
+			pending ??= event;
 			continue;
 		}
 		if (pending === null) continue;
@@ -160,10 +186,10 @@ export const readTestClockAdvances = async (
 				startedAt: pending.created_at.toISOString(),
 				from,
 				to,
-				outcome: row.type === "test_clock.ready" ? "ready" : "failed",
-				finishedAt: row.created_at.toISOString(),
-				reachedTime: clockSeconds(row.data, "frozen_time"),
-				end: row.created_at,
+				outcome: event.type === "test_clock.ready" ? "ready" : "failed",
+				finishedAt: event.created_at.toISOString(),
+				reachedTime: clockSeconds(event.data, "frozen_time"),
+				end: event.created_at,
 			});
 		}
 		pending = null;
@@ -208,14 +234,19 @@ export const readTestClockAdvances = async (
 				const events =
 					ownedObjectIds.length === 0
 						? []
-						: ((await ctx.adapter.findMany({
+						: await ctx.adapter.findMany({
 								model: "events",
 								where,
 								limit: CAUSED_EVENTS_LIMIT,
-							})) as ClockEventRow[]);
+							});
 				const counts = new Map<string, number>();
 				for (const event of events) {
-					if (event.type.startsWith("test_clock.")) continue;
+					if (
+						event.type === undefined ||
+						event.type.startsWith("test_clock.")
+					) {
+						continue;
+					}
 					counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
 				}
 				return {

@@ -45,11 +45,14 @@ const startRun = (
 	cancel: "none",
 });
 
+type ConsoleRunTypes = {
+	context: ConsoleRunContext;
+	events: ConsoleRunEvent;
+};
+
 export const consoleRunMachine = setup({
-	types: {} as {
-		context: ConsoleRunContext;
-		events: ConsoleRunEvent;
-	},
+	// SAFETY: xstate reads `types` only at the type level and never reads this value.
+	types: {} as ConsoleRunTypes,
 	guards: {
 		blank: ({ event }) => event.type === "RUN" && event.sql.trim() === "",
 		needsConfirmation: ({ event }) =>

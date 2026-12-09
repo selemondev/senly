@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createStudioHandler } from "../src/runtime";
+import type { StudioHandlerOptions } from "../src/runtime";
 import { StudioEnvironmentError } from "../src/server/handshake";
 
 afterEach(() => {
@@ -11,14 +12,17 @@ afterEach(() => {
 });
 
 const handshakeOf = async (readOnlyOption?: boolean) => {
-	const handler = createStudioHandler({
+	const options: StudioHandlerOptions = {
 		instance: {
 			options: { appName: "runtime-env", version: "2026-11-26", database: {} },
 			handler: () => {},
 		},
 		token: "runtime-token-0123456789",
-		...(readOnlyOption === undefined ? {} : { readOnly: readOnlyOption }),
-	});
+	};
+	if (readOnlyOption !== undefined) {
+		options.readOnly = readOnlyOption;
+	}
+	const handler = createStudioHandler(options);
 	const server = createServer((request, response) => {
 		void handler(request, response);
 	});

@@ -77,8 +77,8 @@ const notesQuery = (overrides: Partial<RowsQuery> = {}): RowsQuery => ({
 	...overrides,
 });
 
-const rejection = async (
-	run: () => Promise<unknown>,
+const rejection = async <T>(
+	run: () => Promise<T>,
 ): Promise<StudioDatabaseError> => {
 	try {
 		await run();
@@ -458,8 +458,20 @@ describe("studio database lane without a readable driver", () => {
 	});
 });
 
+type PlanNode = {
+	"Node Type": string;
+	Plans?: PlanNode[];
+};
+
+type ExplainDocument = { Plan: PlanNode }[];
+
+type DriverRow =
+	| { pid: number; own: boolean }
+	| { n: number }
+	| { "QUERY PLAN": ExplainDocument };
+
 type DriverRows = {
-	rows: Record<string, unknown>[];
+	rows: DriverRow[];
 	fields: { name: string }[];
 };
 
@@ -765,15 +777,15 @@ describe("studio sql console run ownership", () => {
 	});
 });
 
-const nestedPlan = (depth: number): Record<string, unknown> => {
-	let node: Record<string, unknown> = { "Node Type": "Seq Scan" };
+const nestedPlan = (depth: number): PlanNode => {
+	let node: PlanNode = { "Node Type": "Seq Scan" };
 	for (let level = 1; level < depth; level += 1) {
 		node = { "Node Type": "Nested Loop", Plans: [node] };
 	}
 	return node;
 };
 
-const explainPool = (plan: unknown) => ({
+const explainPool = (plan: ExplainDocument) => ({
 	connect: async () => ({
 		query: async ({ text }: PgQuery): Promise<DriverRows> =>
 			text.startsWith("explain")

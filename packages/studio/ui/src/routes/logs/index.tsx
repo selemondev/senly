@@ -163,13 +163,13 @@ export const LogsPage = (): ReactElement => {
 				<Select
 					items={LEVEL_ITEMS}
 					value={search.level ?? ALL}
-					onValueChange={(next: unknown) => {
-						const value = String(next);
+					onValueChange={(next: string | null) => {
+						if (next === null) return;
 						setSearch({
 							level:
-								value === ALL
+								next === ALL
 									? undefined
-									: logsSearchSchema.shape.level.parse(value),
+									: logsSearchSchema.shape.level.parse(next),
 						});
 					}}
 				>

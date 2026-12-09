@@ -91,6 +91,7 @@ const boot = async (options: {
 const laneBody = async (
 	response: Response,
 ): Promise<{ code?: string; message?: string }> => {
+	// SAFETY: studio reference error responses serialize a JSON object with code and message.
 	return (await response.json()) as { code?: string; message?: string };
 };
 
@@ -155,6 +156,7 @@ describe("studio reference api routes", () => {
 		expect(response.headers.get("access-control-allow-origin")).toBe(
 			"https://studio.senly.dev",
 		);
+		// SAFETY: GET /api/studio/reference/versions answers a JSON-serialized ApiVersionList on HTTP 200.
 		const body = (await response.json()) as ApiVersionList;
 		expect(body.versions).toContain("2026-11-26");
 		expect(body.current).toBe("2026-11-26");

@@ -17,9 +17,12 @@ import { rejection } from "./support/rejection";
 const PAYOUT_ID = "po_0199a0a0-0000-7000-8000-000000000060";
 const CUSTOMER_ID = "cus_0199a0a0-0000-7000-8000-000000000061";
 
-const detailOf = vi.fn(
-	async (payoutId: string) =>
-		({ payout: { id: payoutId } }) as unknown as PayoutDetail,
+const detailOf = vi.fn(async (payoutId: string): Promise<PayoutDetail> =>
+	// SAFETY: Payout write functions return detailOf's result directly; tests assert only the payout.id marker.
+	Object.assign({} as PayoutDetail, {
+		// SAFETY: Minimal payout marker holding only id for exact pass-through equality assertions.
+		payout: Object.assign({} as PayoutDetail["payout"], { id: payoutId }),
+	}),
 );
 
 const sdkError = (errorCode: string): Error =>
@@ -32,14 +35,15 @@ const apiWith = (
 	extra: Partial<DomainWriteCallables> = {},
 ): DomainWriteCallables => {
 	const answer: DomainWriteCallable = async () => ({ id: PAYOUT_ID });
-	return {
+	// SAFETY: Payout write tests only invoke payouts and optional balance callables on DomainWriteCallables.
+	return Object.assign({} as DomainWriteCallables, {
 		payouts: {
 			create: payouts.create ?? answer,
 			process: payouts.process ?? answer,
 			cancel: payouts.cancel ?? answer,
 		},
 		...extra,
-	} as unknown as DomainWriteCallables;
+	} satisfies Partial<DomainWriteCallables>);
 };
 
 describe("createPayout", () => {
@@ -143,6 +147,7 @@ describe("createPayout", () => {
 	it("asks for a newer @senly/core when the instance has no payouts resource", async () => {
 		const error = await rejection(() =>
 			createPayout(
+				// SAFETY: Simulates an older @senly/core instance without a payouts resource on $api.
 				{} as DomainWriteCallables,
 				{
 					customerId: CUSTOMER_ID,
@@ -243,13 +248,18 @@ describe("provider account balance", () => {
 	});
 
 	it("keeps null times when no balance has been answered yet", async () => {
-		const snapshot = await readAccountBalance({
-			latestAccountBalance: async () => ({
-				read_at: null,
-				completed_at: null,
-				accounts: [],
-			}),
-		} as unknown as DomainWriteCallables);
+		// SAFETY: readAccountBalance only invokes latestAccountBalance on DomainWriteCallables.
+		const api: DomainWriteCallables = Object.assign(
+			{} as DomainWriteCallables,
+			{
+				latestAccountBalance: async () => ({
+					read_at: null,
+					completed_at: null,
+					accounts: [],
+				}),
+			} satisfies Partial<DomainWriteCallables>,
+		);
+		const snapshot = await readAccountBalance(api);
 
 		expect(snapshot).toEqual({
 			app: null,
@@ -275,19 +285,23 @@ describe("provider account balance", () => {
 	});
 
 	it("maps a missing initiator to the payout setup error", async () => {
-		const error = await rejection(() =>
-			requestAccountBalance({
+		// SAFETY: requestAccountBalance only invokes accountBalance on DomainWriteCallables.
+		const api: DomainWriteCallables = Object.assign(
+			{} as DomainWriteCallables,
+			{
 				accountBalance: async () => {
 					throw sdkError("PAYMENT_CAPABILITY_UNSUPPORTED");
 				},
-			} as unknown as DomainWriteCallables),
+			} satisfies Partial<DomainWriteCallables>,
 		);
+		const error = await rejection(() => requestAccountBalance(api));
 
 		expect(error.code).toBe("payout_initiator_not_configured");
 	});
 
 	it("asks for a newer @senly/core when the instance cannot read balances", async () => {
 		const error = await rejection(() =>
+			// SAFETY: Simulates an older @senly/core instance without latestAccountBalance on $api.
 			readAccountBalance({} as DomainWriteCallables),
 		);
 

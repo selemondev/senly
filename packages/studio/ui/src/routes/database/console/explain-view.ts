@@ -18,6 +18,11 @@ const explainNodesSchema = explainNodeSchema.array();
 
 export type ExplainMisestimate = "none" | "over" | "under";
 
+export type ExplainMisestimateSummary = {
+	verdict: ExplainMisestimate;
+	factor: number | null;
+};
+
 export type ExplainRow = {
 	path: string;
 	depth: number;
@@ -139,9 +144,7 @@ export const slowestPath = (nodes: ExplainNode[]): string | null => {
 	return best;
 };
 
-export const misestimateOf = (
-	node: ExplainNode,
-): { verdict: ExplainMisestimate; factor: number | null } => {
+export const misestimateOf = (node: ExplainNode): ExplainMisestimateSummary => {
 	const planned = node.rowsPlanned;
 	const actual = node.rowsActual;
 	if (planned === null || actual === null || planned <= 0) {
@@ -165,13 +168,13 @@ export const defaultCollapsedPaths = (
 		maxRows: AUTO_COLLAPSE_ROWS,
 		minShare: AUTO_COLLAPSE_SHARE,
 	},
-): Record<string, true> => {
-	const visits = visitPlan(nodes);
-	if (visits.length <= limits.maxRows) return {};
-	const total = planTotalMs(nodes);
-	if (total === null || total <= 0) return {};
-	const slowest = slowestPath(nodes);
+) => {
 	const collapsed: Record<string, true> = {};
+	const visits = visitPlan(nodes);
+	if (visits.length <= limits.maxRows) return collapsed;
+	const total = planTotalMs(nodes);
+	if (total === null || total <= 0) return collapsed;
+	const slowest = slowestPath(nodes);
 	for (const visit of visits) {
 		if (visit.descendants === 0) continue;
 		if (slowest !== null && slowest.startsWith(`${visit.path}.`)) continue;
@@ -182,9 +185,7 @@ export const defaultCollapsedPaths = (
 	return collapsed;
 };
 
-export const collapsiblePaths = (
-	nodes: ExplainNode[],
-): Record<string, true> => {
+export const collapsiblePaths = (nodes: ExplainNode[]) => {
 	const collapsible: Record<string, true> = {};
 	for (const visit of visitPlan(nodes)) {
 		if (visit.depth > 0 && visit.node.children.length > 0) {

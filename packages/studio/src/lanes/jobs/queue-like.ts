@@ -43,7 +43,15 @@ export interface RedisLike {
 }
 
 export const isRedisLike = (client: unknown): client is RedisLike =>
-	typeof (client as Partial<RedisLike> | null)?.zrevrangebyscore === "function";
+	client instanceof Object &&
+	"zrevrangebyscore" in client &&
+	client.zrevrangebyscore instanceof Function;
+
+export interface JobAddOptions {
+	delay?: number;
+	priority?: number;
+	attempts?: number;
+}
 
 export interface QueueLike {
 	name: string;
@@ -73,10 +81,11 @@ export interface QueueLike {
 	pause(): Promise<void>;
 	resume(): Promise<void>;
 	clean(grace: number, limit: number, type?: string): Promise<string[]>;
+	// STRUCTURAL: structural view of BullMQ Queue.add whose job payload has no fixed domain schema.
 	add(
 		name: string,
 		data: unknown,
-		opts?: Record<string, unknown>,
+		opts?: JobAddOptions,
 	): Promise<{ id?: string }>;
 }
 

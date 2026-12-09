@@ -42,6 +42,7 @@ type RefundRow = {
 	currency: string;
 };
 
+// SAFETY: partial DomainContext test double implementing only the adapter and internalAdapter methods called by readCreditNoteDetail.
 const contextWith = (refund: RefundRow | null): DomainContext =>
 	({
 		adapter: {

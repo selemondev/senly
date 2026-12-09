@@ -16,13 +16,13 @@ const TEXT_MAX = 136;
 const cellTextWidth = (characters: number): number =>
 	Math.ceil(characters * CELL_CHAR) + CELL_PADDING;
 
-const TYPE_WIDTHS: Record<string, number> = {
-	uuid: cellTextWidth(9),
-	bool: 72,
-	boolean: 72,
-	json: 104,
-	jsonb: 104,
-};
+const TYPE_WIDTHS: ReadonlyMap<string, number> = new Map([
+	["uuid", cellTextWidth(9)],
+	["bool", 72],
+	["boolean", 72],
+	["json", 104],
+	["jsonb", 104],
+]);
 const TIMESTAMP_WIDTH = cellTextWidth(20);
 
 const TYPE_MIN = HEADER_GAP + Math.ceil(3 * TYPE_CHAR);
@@ -62,7 +62,7 @@ export const initialColumnWidth = (
 	if (column.dataType !== null && !isArrayType(column.dataType)) {
 		if (isTimestampType(column.dataType))
 			return clamp(Math.max(TIMESTAMP_WIDTH, name));
-		const fixed = TYPE_WIDTHS[bareType(column.dataType)];
+		const fixed = TYPE_WIDTHS.get(bareType(column.dataType));
 		if (fixed !== undefined) return clamp(Math.max(fixed, name));
 	}
 	const lengths = samples.map((sample) => sample.length).sort((a, b) => a - b);

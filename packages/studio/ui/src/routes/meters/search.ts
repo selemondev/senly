@@ -76,9 +76,11 @@ export const dayEndIso = (day: string, timeZone: string): string =>
 const DAY_REQUIRED = "Enter a date";
 export const PERIOD_ORDER = "Choose a To date on or after the From date";
 
+type UsagePeriodErrors = { from?: string; to?: string };
+
 export type UsagePeriod =
 	| { state: "idle" }
-	| { state: "invalid"; from?: string; to?: string }
+	| ({ state: "invalid" } & UsagePeriodErrors)
 	| { state: "ready"; query: MeterUsageQuery };
 
 export const usagePeriodQuery = (
@@ -87,7 +89,7 @@ export const usagePeriodQuery = (
 	to: string,
 	timeZone: string,
 ): UsagePeriod => {
-	const errors: { from?: string; to?: string } = {};
+	const errors: UsagePeriodErrors = {};
 	if (!isCalendarDay(from)) errors.from = DAY_REQUIRED;
 	if (!isCalendarDay(to)) errors.to = DAY_REQUIRED;
 	else if (errors.from === undefined && to < from) errors.to = PERIOD_ORDER;

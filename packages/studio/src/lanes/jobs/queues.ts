@@ -3,7 +3,7 @@ import * as z from "zod";
 import type { JobsQueue, QueueLike } from "./queue-like";
 
 export type JobsInstance = {
-	$queues?: Promise<Record<string, unknown> | undefined> | undefined;
+	$queues?: Promise<object | undefined> | undefined;
 	$context?: Promise<unknown> | undefined;
 };
 
@@ -22,8 +22,8 @@ const REQUIRED_METHODS = [
 	"add",
 ] as const satisfies readonly (keyof QueueLike)[];
 
-const method = z.custom<(...args: never[]) => unknown>(
-	(value) => typeof value === "function",
+const method = z.custom<(...args: never[]) => void>(
+	(value) => value instanceof Function,
 );
 
 const servableQueueSchema = z.object({
@@ -32,10 +32,18 @@ const servableQueueSchema = z.object({
 });
 
 const isQueueLike = (value: unknown): value is QueueLike =>
-	typeof value === "object" &&
-	value !== null &&
+	value instanceof Object &&
 	"getBackend" in value &&
 	servableQueueSchema.safeParse(value).success;
+
+const pluginWithQueueSchema = z.object({
+	namespace: z.string(),
+	jobQueue: z.unknown(),
+});
+
+const contextWithPluginsSchema = z.object({
+	plugins: z.array(z.unknown()),
+});
 
 const pluginQueues = async (
 	context: Promise<unknown> | undefined,
@@ -47,18 +55,19 @@ const pluginQueues = async (
 	} catch {
 		return [];
 	}
-	if (typeof ctx !== "object" || ctx === null || !("plugins" in ctx)) {
-		return [];
-	}
-	const plugins: unknown = ctx.plugins;
-	if (!Array.isArray(plugins)) return [];
-	return plugins.flatMap((plugin: unknown) => {
-		if (typeof plugin !== "object" || plugin === null) return [];
-		if (!("namespace" in plugin) || typeof plugin.namespace !== "string") {
+	const parsedContext = contextWithPluginsSchema.safeParse(ctx);
+	if (!parsedContext.success) return [];
+	return parsedContext.data.plugins.flatMap((plugin) => {
+		const parsedPlugin = pluginWithQueueSchema.safeParse(plugin);
+		if (!parsedPlugin.success || parsedPlugin.data.jobQueue == null) {
 			return [];
 		}
-		if (!("jobQueue" in plugin) || plugin.jobQueue == null) return [];
-		return [{ key: `plugin:${plugin.namespace}`, queue: plugin.jobQueue }];
+		return [
+			{
+				key: `plugin:${parsedPlugin.data.namespace}`,
+				queue: parsedPlugin.data.jobQueue,
+			},
+		];
 	});
 };
 

@@ -1,10 +1,10 @@
-import type { HandshakeInfo } from "./handshake";
+import type { HandshakeInfo, StudioEnvironment } from "./handshake";
 
-const BANNER_COLORS: Record<string, string> = {
+const BANNER_COLORS = {
 	development: "#16a34a",
 	test: "#d97706",
 	production: "#dc2626",
-};
+} satisfies Record<StudioEnvironment, string>;
 
 const escapeHtml = (value: string): string =>
 	value

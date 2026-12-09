@@ -69,10 +69,7 @@ export const startStudioConnector = async (options: {
 	});
 
 	const address = server.address();
-	const boundPort =
-		address !== null && typeof address === "object"
-			? address.port
-			: options.port;
+	const boundPort = address instanceof Object ? address.port : options.port;
 
 	const closeServer = (): Promise<void> =>
 		new Promise<void>((resolve, reject) => {

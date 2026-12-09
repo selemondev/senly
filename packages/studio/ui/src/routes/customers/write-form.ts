@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import {
 	customerCreateInputSchema,
 	customerUpdateInputSchema,
@@ -47,28 +49,36 @@ export const nextRowId = (rows: readonly { id: string }[]): string => {
 	return String(highest + 1);
 };
 
-const metadataValue = (text: string): unknown => {
+const metadataValueSchema = z.json();
+const metadataBagSchema = z.record(z.string(), metadataValueSchema.optional());
+
+export type MetadataValue = z.infer<typeof metadataValueSchema>;
+export type MetadataMap = Record<string, MetadataValue>;
+
+const metadataValue = (text: string): MetadataValue => {
 	try {
-		return JSON.parse(text);
+		const parsed = metadataValueSchema.safeParse(JSON.parse(text));
+		return parsed.success ? parsed.data : text;
 	} catch {
 		return text;
 	}
 };
 
-const metadataText = (value: unknown): string => {
-	if (typeof value !== "string") return JSON.stringify(value) ?? "";
+const metadataText = (value: MetadataValue | undefined): string => {
+	const parsed = z.string().safeParse(value);
+	if (!parsed.success) return JSON.stringify(value) ?? "";
+	const text = parsed.data;
 	const survivesRaw =
-		value.trim() === value &&
-		!/[\n\r]/u.test(value) &&
-		metadataValue(value) === value;
-	return survivesRaw ? value : JSON.stringify(value);
+		text.trim() === text &&
+		!/[\n\r]/u.test(text) &&
+		metadataValue(text) === text;
+	return survivesRaw ? text : JSON.stringify(text);
 };
 
 export const metadataRows = (value: unknown): MetadataRow[] => {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return [];
-	}
-	return Object.entries(value).map(([key, entry], index) => ({
+	const record = metadataBagSchema.safeParse(value);
+	if (!record.success) return [];
+	return Object.entries(record.data).map(([key, entry], index) => ({
 		id: String(index),
 		key,
 		value: metadataText(entry),
@@ -168,21 +178,27 @@ export const blankToUndefined = (value: string): string | undefined => {
 	return text === "" ? undefined : text;
 };
 
+const customerFormFieldSchema = z.enum([
+	"first_name",
+	"last_name",
+	"email",
+	"phone_number",
+	"external_id",
+	"time_zone",
+	"metadata",
+]);
+
 const fieldErrors = (
 	issues: readonly { path: PropertyKey[]; message: string }[],
 ): CustomerFormErrors => {
 	const errors: CustomerFormErrors = {};
 	for (const issue of issues) {
-		const field = issue.path[0];
-		if (typeof field !== "string") continue;
-		if (!(field in EMPTY_CUSTOMER_FORM)) continue;
-		const key = field as keyof CustomerFormValues;
-		errors[key] ??= issue.message;
+		const field = customerFormFieldSchema.safeParse(issue.path[0]);
+		if (!field.success) continue;
+		errors[field.data] ??= issue.message;
 	}
 	return errors;
 };
-
-type MetadataMap = Record<string, unknown>;
 
 type MetadataDraft = { map: MetadataMap; rows: Record<string, string> };
 
@@ -190,7 +206,7 @@ export const assembleMetadata = (
 	rows: readonly MetadataRow[],
 	seeded: Record<string, string>,
 ): MetadataDraft => {
-	const entries = new Map<string, unknown>();
+	const entries = new Map<string, MetadataValue>();
 	const rowErrors: Record<string, string> = {};
 	for (const row of rows) {
 		const text = row.value.trim();
@@ -213,11 +229,16 @@ export const assembleMetadata = (
 
 export const NO_SEEDED_KEYS: Record<string, string> = {};
 
-const canonicalJson = (value: unknown): string => {
-	if (value === null || typeof value !== "object") {
+const isMetadataRecord = (
+	value: MetadataValue | undefined,
+): value is Record<string, MetadataValue> =>
+	Object.prototype.toString.call(value) === "[object Object]";
+
+const canonicalJson = (value: MetadataValue | undefined): string => {
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+	if (!isMetadataRecord(value)) {
 		return JSON.stringify(value) ?? "null";
 	}
-	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
 	return `{${Object.entries(value)
 		.filter(([, entry]) => entry !== undefined)
 		.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
@@ -279,12 +300,22 @@ const NOT_CLEARABLE = [
 
 const TEXT_FIELDS = [...NOT_CLEARABLE, "external_id", "time_zone"] as const;
 
+type CustomerUpdateDraft = {
+	first_name?: string;
+	last_name?: string;
+	email?: string;
+	phone_number?: string;
+	external_id?: string | null;
+	time_zone?: string | null;
+	metadata?: MetadataMap;
+};
+
 export const customerUpdatePatch = (
 	form: CustomerEditForm,
 ): CustomerUpdateVerdict => {
 	const { shown: before, values } = form;
 	const errors: CustomerFormErrors = {};
-	const patch: Record<string, unknown> = {};
+	const patch: CustomerUpdateDraft = {};
 
 	for (const field of NOT_CLEARABLE) {
 		const next = values[field].trim();

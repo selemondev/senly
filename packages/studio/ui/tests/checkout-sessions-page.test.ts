@@ -43,7 +43,11 @@ const SESSION = {
 	items: [{ productName: "Usage Credits", quantity: 1 }],
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type AnswerBody =
+	| typeof SESSION
+	| { data: (typeof SESSION)[]; hasMore: boolean };
+
+const answer = (body: AnswerBody, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },

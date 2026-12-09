@@ -15,10 +15,15 @@ import {
 } from "../../components/data-table/search-fields";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 
+const activeParamSchema = z.union([
+	z.boolean(),
+	z.literal("true").transform(() => true),
+	z.literal("false").transform(() => false),
+]);
+
 export const toActive = (value: unknown): boolean | undefined => {
-	if (value === true || value === "true") return true;
-	if (value === false || value === "false") return false;
-	return undefined;
+	const parsed = activeParamSchema.safeParse(value);
+	return parsed.success ? parsed.data : undefined;
 };
 
 export const webhooksSearchSchema = z.object({

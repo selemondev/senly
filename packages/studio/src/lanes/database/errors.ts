@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import type {
 	DatabaseErrorCode,
 	StatementLocation,
@@ -52,10 +54,12 @@ const MYSQL_TIMEOUT_CODES: ReadonlySet<string> = new Set([
 	"ER_QUERY_INTERRUPTED",
 ]);
 
-export const sqlStateOf = (cause: unknown): string | null =>
-	cause instanceof Object && "code" in cause && typeof cause.code === "string"
-		? cause.code
-		: null;
+const sqlStateSchema = z.object({ code: z.string() });
+
+export const sqlStateOf = (cause: unknown): string | null => {
+	const parsed = sqlStateSchema.safeParse(cause);
+	return parsed.success ? parsed.data.code : null;
+};
 
 export const toDatabaseError = (cause: unknown): StudioDatabaseError => {
 	if (cause instanceof StudioDatabaseError) return cause;

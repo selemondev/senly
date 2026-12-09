@@ -49,7 +49,15 @@ const SUBSCRIPTION = {
 	testClock: null,
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },

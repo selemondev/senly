@@ -133,13 +133,9 @@ const ProductPicker = ({
 				items={(results.data?.data ?? []).map((product) => product.id)}
 				value={value ?? null}
 				filter={null}
-				itemToStringLabel={(id: unknown) =>
-					names[String(id)] ?? shortId(String(id))
-				}
+				itemToStringLabel={(id: string) => names[id] ?? shortId(id)}
 				onInputValueChange={(next: string) => box.change(next)}
-				onValueChange={(next: unknown) =>
-					onValueChange(typeof next === "string" ? next : undefined)
-				}
+				onValueChange={(next) => onValueChange(next ?? undefined)}
 			>
 				<ComboboxInput
 					ref={inputRef}

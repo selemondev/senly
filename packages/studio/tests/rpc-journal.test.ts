@@ -65,11 +65,16 @@ const ROUTES: DomainRoute[] = [
 	},
 ];
 
+const parseEntry = (line: string): RpcJournalEntry => {
+	// SAFETY: createRpcJournal writes one JSON-serialized RpcJournalEntry per line.
+	return JSON.parse(line) as RpcJournalEntry;
+};
+
 const readEntries = async (root: string): Promise<RpcJournalEntry[]> =>
 	(await readFile(journalPath(root), "utf8").catch(() => ""))
 		.split("\n")
 		.filter((line) => line !== "")
-		.map((line) => JSON.parse(line) as RpcJournalEntry);
+		.map(parseEntry);
 
 const entries = async (
 	root: string,
@@ -274,11 +279,7 @@ describe("studio rpc journal", () => {
 		const live = await readFile(journalPath(root), "utf8");
 		const rotated = await readFile(`${journalPath(root)}.1`, "utf8");
 		expect(live.trim().split("\n")).toHaveLength(1);
-		expect((JSON.parse(live.trim()) as RpcJournalEntry).op).toBe(
-			"customers.get",
-		);
-		expect((JSON.parse(rotated.trim()) as RpcJournalEntry).op).toBe(
-			"customers.list",
-		);
+		expect(parseEntry(live.trim()).op).toBe("customers.get");
+		expect(parseEntry(rotated.trim()).op).toBe("customers.list");
 	});
 });

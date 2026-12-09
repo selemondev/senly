@@ -118,15 +118,22 @@ describe.skipIf(skip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-catalog-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 			ctx = await senly.$context;
 
-			const create = async (name: string, body: Record<string, unknown>) => {
+			type ProductSeedBody = {
+				tax?: number;
+				active?: boolean;
+				default_price_data?: { unit_amount: number; currency: string };
+			};
+			const create = async (name: string, body: ProductSeedBody) => {
 				const product = await senly.$api.products.create({
 					body: { name, ...body },
 				});
@@ -155,7 +162,7 @@ describe.skipIf(skip !== null)(
 			).id;
 			await senly.$api.products.delete({ params: { id: removed } });
 
-			const price = (body: Record<string, unknown>) =>
+			const price = (body: { active?: boolean }) =>
 				senly.$api.prices.create({
 					body: {
 						product_id: starter,
@@ -191,7 +198,16 @@ describe.skipIf(skip !== null)(
 				})
 			).id;
 
-			const proPrice = async (body: Record<string, unknown>) =>
+			type PriceSeedBody = {
+				type?: string;
+				pricing_model?: string;
+				usage_aggregation?: string;
+				meter_id?: string;
+				unit_amount?: number;
+				billing_interval?: string;
+				billing_interval_count?: number;
+			};
+			const proPrice = async (body: PriceSeedBody) =>
 				(
 					await senly.$api.prices.create({
 						body: { product_id: pro, currency: "KES", ...body },
@@ -228,7 +244,24 @@ describe.skipIf(skip !== null)(
 				await senly.$api.prices.archive({ params: { id } });
 			}
 
-			const discount = async (code: string, body: Record<string, unknown>) => {
+			type DiscountSeedBody = {
+				type?: "PERCENTAGE" | "FIXED_AMOUNT";
+				percent_off?: number;
+				amount_off?: number;
+				currency?: string;
+				minimum_amount?: number;
+				duration?: string;
+				duration_in_months?: number;
+				product_ids?: Array<string | undefined>;
+				starts_at?: number;
+				expires_at?: number;
+				max_uses?: number;
+				max_uses_per_customer?: number;
+				applies_to_all_customers?: boolean;
+				customer_ids?: string[];
+				price_ids?: Array<string | undefined>;
+			};
+			const discount = async (code: string, body: DiscountSeedBody) => {
 				const isFixed = body.type === "FIXED_AMOUNT";
 				const created = await senly.$api.discounts.create({
 					body: {
@@ -524,7 +557,15 @@ describe.skipIf(skip !== null)(
 
 		it("reads a package_dimensions no SDK wrote as none, and still details the product", async () => {
 			const starter = ids["Starter kit"] ?? "";
-			const store = (value: unknown) =>
+			type PackageDimensionsPayload =
+				| { height: number; length: number; weight: number; width: number }
+				| {
+						unit: string;
+						box: { height: number; width: number; length: number };
+						weight: { value: number; unit: string };
+				  }
+				| null;
+			const store = (value: PackageDimensionsPayload) =>
 				kit.pool.query(
 					"update products set package_dimensions = $1 where id = $2",
 					[

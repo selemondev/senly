@@ -75,16 +75,16 @@ const byteLedger = (budget: number): ByteLedger => {
 const columnsOf = (result: SqlStatementResult): string[] =>
 	result.fields.map((field) => field.name);
 
-const TYPE_NAMES: Record<number, string> = {
-	1082: "date",
-	1114: "timestamp",
-	1184: "timestamptz",
-};
+const TYPE_NAMES = new Map<number, string>([
+	[1082, "date"],
+	[1114, "timestamp"],
+	[1184, "timestamptz"],
+]);
 
 const columnTypesOf = (result: SqlStatementResult): (string | null)[] =>
 	result.fields.map((field, index) => {
 		if (field.dataTypeID !== undefined) {
-			const named = TYPE_NAMES[field.dataTypeID];
+			const named = TYPE_NAMES.get(field.dataTypeID);
 			if (named !== undefined) return named;
 		}
 		let seen = false;
@@ -654,8 +654,7 @@ export const runQuery = async (input: {
 					live = false;
 					if (timer !== null) clearTimeout(timer);
 					input.signal.removeEventListener("abort", onAbort);
-					const tag = result.affectedCount;
-					const applied = typeof tag === "number" ? tag : 0;
+					const applied = result.affectedCount ?? 0;
 					const columns = columnsOf(result);
 					const encoded = encodePage(result.rows, ledger, rowLimit);
 					results.push({

@@ -1,8 +1,12 @@
 import pgTypes from "@demo/pg-types";
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, ParserOptions } from "@electric-sql/pglite";
+
+type PgTypeId = Parameters<typeof pgTypes.getTypeParser>[0];
+type PgTypeFormat = Parameters<typeof pgTypes.getTypeParser>[1];
+type TypeParser = ParserOptions[number];
 
 type TypeParserSource = {
-	getTypeParser(oid: number, format?: string): (value: string) => unknown;
+	getTypeParser(oid: number, format?: PgTypeFormat): TypeParser;
 };
 
 type QueryConfig = {
@@ -20,9 +24,11 @@ type QueryResult = {
 	command: string;
 };
 
-type Parsers = Record<number, (value: string) => unknown>;
-
-const nodeParsers = pgTypes as unknown as TypeParserSource;
+const nodeParsers: TypeParserSource = {
+	getTypeParser: (oid, format) =>
+		// SAFETY: pg-types accepts any numeric PostgreSQL OID at runtime, not only TypeId enum members.
+		pgTypes.getTypeParser(oid as PgTypeId, format),
+};
 const noParse = nodeParsers.getTypeParser(0, "text");
 
 const PG_TYPES_OIDS = Array.from({ length: 16384 }, (_, oid) => oid).filter(
@@ -32,13 +38,16 @@ const PG_TYPES_OIDS = Array.from({ length: 16384 }, (_, oid) => oid).filter(
 const parsersFrom = (
 	source: TypeParserSource,
 	oids: readonly number[],
-): Parsers =>
+): ParserOptions =>
 	Object.fromEntries(
 		oids.map((oid) => {
 			const parse = source.getTypeParser(oid, "text");
 			return [oid, (value: string) => parse(value)];
 		}),
 	);
+
+const isSqlText = (value: string | QueryConfig): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
 
 const tick = new MessageChannel();
 const ticking: Array<() => void> = [];
@@ -55,8 +64,8 @@ export const createPglitePool = (db: PGlite) => {
 		...new Set([...Object.keys(db.parsers).map(Number), ...PG_TYPES_OIDS]),
 	].filter(Number.isInteger);
 	const defaultParsers = parsersFrom(nodeParsers, oids);
-	const parsersByTypes = new WeakMap<TypeParserSource, Parsers>();
-	const parsersOf = (types: TypeParserSource | undefined): Parsers => {
+	const parsersByTypes = new WeakMap<TypeParserSource, ParserOptions>();
+	const parsersOf = (types: TypeParserSource | undefined): ParserOptions => {
 		if (types === undefined) return defaultParsers;
 		let parsers = parsersByTypes.get(types);
 		if (parsers === undefined) {
@@ -79,10 +88,9 @@ export const createPglitePool = (db: PGlite) => {
 		textOrConfig: string | QueryConfig,
 		maybeValues?: unknown[],
 	): Promise<QueryResult> => {
-		const config: QueryConfig =
-			typeof textOrConfig === "string"
-				? { text: textOrConfig, values: maybeValues }
-				: textOrConfig;
+		const config: QueryConfig = isSqlText(textOrConfig)
+			? { text: textOrConfig, values: maybeValues }
+			: textOrConfig;
 		const values = config.values ?? maybeValues ?? [];
 		const parsers = parsersOf(config.types);
 		const rowMode = config.rowMode === "array" ? "array" : "object";
@@ -127,7 +135,7 @@ export const createPglitePool = (db: PGlite) => {
 			return {
 				query: (text: string | QueryConfig, values?: unknown[]) =>
 					run(text, values),
-				getTypeParser: (oid: number, format?: string) =>
+				getTypeParser: (oid: number, format?: PgTypeFormat) =>
 					nodeParsers.getTypeParser(oid, format),
 				release: () => {
 					if (released) return;

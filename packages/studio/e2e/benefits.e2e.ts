@@ -16,12 +16,14 @@ const DELETED_BENEFIT = "Legacy reports";
 const HELD_BENEFIT = "API call credits";
 const STATE_CUSTOMER = "cus_019a65b2-ad80-7016-a982-539c47f6ab76";
 
-const SEEDED_FAILURES: Record<string, string> = {
-	"API call credits": "canceling statement due to lock timeout",
-	"Bulk payouts": "could not serialize access due to concurrent update",
-	"Point-of-sale app licence":
+const SEEDED_FAILURES = new Map<string, string>([
+	["API call credits", "canceling statement due to lock timeout"],
+	["Bulk payouts", "could not serialize access due to concurrent update"],
+	[
+		"Point-of-sale app licence",
 		'duplicate key value violates unique constraint "license_keys_key_idx"',
-};
+	],
+]);
 
 const bodyRows = (screen: Screen, table: string): Locator =>
 	screen
@@ -191,7 +193,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		}
 		const benefits = await cellTexts(rows, GRANT_BENEFIT);
 		expect(
-			benefits.filter((name) => name in SEEDED_FAILURES).length,
+			benefits.filter((name) => SEEDED_FAILURES.has(name)).length,
 		).toBeGreaterThan(0);
 	});
 
@@ -208,7 +210,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			.getByRole("link");
 		await expect(link).toBeVisible({ timeout: 15_000 });
 		const benefit = (await link.textContent()) ?? "";
-		const error = SEEDED_FAILURES[benefit];
+		const error = SEEDED_FAILURES.get(benefit);
 		expect(error).toBeDefined();
 		await link.tap();
 

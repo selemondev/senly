@@ -170,6 +170,7 @@ describe("a built studio shell bundle", () => {
 		expect(handshake.status).toBe(200);
 		expect(handshake.headers.get("content-type")).toBe("application/json");
 		expect(guarded.status).toBe(501);
+		// SAFETY: guarded studio routes return a JSON error envelope containing code on HTTP 501.
 		const envelope = (await guarded.json()) as { code?: string };
 		expect(envelope.code).toBe("no_sql_access");
 	});

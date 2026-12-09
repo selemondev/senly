@@ -34,11 +34,29 @@ const CLOCK = {
 	createdAt: "2026-09-01T00:00:00.000Z",
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
 
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
@@ -142,13 +160,12 @@ describe("domain client test clocks", () => {
 		stubFetch(answer({ code: "test_clock_advancing", message }, 409));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.advanceTestClock(CLOCK_ID, { to: "2026-02-01T00:00:00.000Z" })
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.advanceTestClock(CLOCK_ID, { to: "2026-02-01T00:00:00.000Z" }),
+		);
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "test_clock_advancing", status: 409 });
-		if (!(error instanceof Error)) throw new Error("expected an error");
 		expect(explainDomainError(error)).toEqual({
 			title: TEST_CLOCK_ADVANCING_REASON,
 			body: message,
@@ -160,11 +177,8 @@ describe("domain client test clocks", () => {
 		stubFetch(answer({ code: "test_clock_advancing", message }, 409));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.deleteTestClock(CLOCK_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.deleteTestClock(CLOCK_ID));
 
-		if (!(error instanceof Error)) throw new Error("expected an error");
 		expect(explainDomainError(error)).toEqual({
 			title: TEST_CLOCK_ADVANCING_REASON,
 			body: message,

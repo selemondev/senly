@@ -4,7 +4,14 @@ export type SseFrame = { id: string | null; event: string; data: unknown };
 
 export type StreamOutcome = "closed" | { error: ConnectorError };
 
-export const createSseParser = (): { write(chunk: string): SseFrame[] } => {
+export type SseParser = { write(chunk: string): SseFrame[] };
+
+export type SystemStreamHandle = {
+	close(): void;
+	done: Promise<StreamOutcome>;
+};
+
+export const createSseParser = (): SseParser => {
 	let buffer = "";
 	let id: string | null = null;
 	let event = "message";
@@ -69,20 +76,24 @@ export const openSystemStream = (input: {
 	signal: AbortSignal;
 	onFrame: (frame: SseFrame) => void;
 	onOpen: () => void;
-}): { close(): void; done: Promise<StreamOutcome> } => {
+}): SystemStreamHandle => {
 	const controller = new AbortController();
 	const abort = (): void => controller.abort();
 	input.signal.addEventListener("abort", abort);
 
 	const done = (async (): Promise<StreamOutcome> => {
 		try {
-			const headers: Record<string, string> = {
-				"x-studio-token": input.token,
-				accept: "text/event-stream",
-			};
-			if (input.lastEventId !== undefined) {
-				headers["last-event-id"] = input.lastEventId;
-			}
+			const headers: HeadersInit =
+				input.lastEventId === undefined
+					? {
+							"x-studio-token": input.token,
+							accept: "text/event-stream",
+						}
+					: {
+							"x-studio-token": input.token,
+							accept: "text/event-stream",
+							"last-event-id": input.lastEventId,
+						};
 			const response = await fetch(
 				`${input.baseUrl}${input.path}${input.query === "" ? "" : `?${input.query}`}`,
 				{ headers, signal: controller.signal },

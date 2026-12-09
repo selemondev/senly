@@ -19,15 +19,17 @@ const action = (
 	...binding,
 });
 
-const key = (letter: string): KeyboardEvent =>
-	({
+const key = (letter: string): KeyboardEvent => {
+	// SAFETY: createSequenceGuard only reads key, code, and modifier flags from KeyboardEvent.
+	return {
 		key: letter.toLowerCase(),
 		code: `Key${letter.toUpperCase()}`,
 		ctrlKey: false,
 		shiftKey: false,
 		altKey: false,
 		metaKey: false,
-	}) as KeyboardEvent;
+	} as KeyboardEvent;
+};
 
 describe("findHotkeyConflicts", () => {
 	it("reports two actions bound to the same hotkey", () => {

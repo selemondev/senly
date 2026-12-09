@@ -2,6 +2,7 @@ import { createSenly } from "@senly/core";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -235,10 +236,8 @@ describe.skipIf(writeSkip !== null)(
 
 		const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
-		const createdId = async (pending: Promise<unknown>): Promise<string> => {
-			const row = (await pending) as { id: string };
-			return row.id;
-		};
+		const createdId = async (pending: Promise<unknown>): Promise<string> =>
+			z.object({ id: z.string() }).parse(await pending).id;
 
 		const sessionCount = async () =>
 			(
@@ -265,10 +264,12 @@ describe.skipIf(writeSkip !== null)(
 			process.env.SENLY_SECRET = "studio-checkout-writes-test-secret";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-checkout-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

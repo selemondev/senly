@@ -46,8 +46,11 @@ const priceStatus = (value: string): DomainWhere[] =>
 				{ field: "active", value: value === "active" },
 			];
 
-const priceRows = (ctx: DomainContext, raw: RawRow[]) =>
-	toPriceListRows(ctx, (raw as PriceRow[]).map(priceFromRow));
+const priceRows = (ctx: DomainContext, raw: RawRow[]) => {
+	// SAFETY: `priceRows` is only used by `prices` relations, whose rows conform to `PriceRow`.
+	const rows = raw as PriceRow[];
+	return toPriceListRows(ctx, rows.map(priceFromRow));
+};
 
 const linkedIds =
 	(parentColumn: "product_id" | "benefit_id", targetColumn: string) =>
@@ -84,16 +87,33 @@ type SubscriptionItemRaw = {
 
 type LineItemRaw = RawRow & { session_id: string; quantity: number };
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type JsonRecord = { [key: string]: JsonValue };
+
 type UsageEventRaw = {
 	id: string;
 	external_customer_id: string;
 	customer_id: string | null;
 	name: string;
-	properties: Record<string, unknown>;
+	properties: JsonRecord;
 	idempotency_key: string;
 	timestamp: Date;
 	created_at: Date;
 	canceled_at: Date | null;
+};
+
+type BenefitProductRaw = {
+	id: string;
+	name: string;
+	active: boolean;
+	created_at: Date;
 };
 
 type DiscountRedemptionRaw = {
@@ -123,7 +143,11 @@ export const CATALOG_RELATIONS = {
 		columns: { created: "created_at", name: "name" },
 		search: ["name", "slug"],
 		filters: {},
-		rows: (ctx, raw) => toBenefitSummaries(ctx, raw as BenefitRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `products.benefits` queries `benefits`, whose rows conform to `BenefitRow`.
+			const rows = raw as BenefitRow[];
+			return toBenefitSummaries(ctx, rows);
+		},
 	},
 	"products.events": eventsOf("product"),
 
@@ -138,6 +162,7 @@ export const CATALOG_RELATIONS = {
 		search: [],
 		filters: {},
 		rows: async (ctx, raw) => {
+			// SAFETY: `prices.subscriptions` queries `subscription_items`, whose rows conform to `SubscriptionItemRaw`.
 			const items = raw as SubscriptionItemRaw[];
 			if (items.length === 0) return [];
 			const ids = [...new Set(items.map((item) => item.subscription_id))];
@@ -170,12 +195,15 @@ export const CATALOG_RELATIONS = {
 					return [];
 				}
 				const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
+				// SAFETY: The `subscriptions.status` database column stores valid `SubscriptionStatus` enum values.
+				const status =
+					row.status as RelatedRow<"prices.subscriptions">["status"];
 				return [
 					{
 						id: `${SUBSCRIPTION_ID_PREFIX}${row.id}`,
 						customerId,
 						customerName: names.get(customerId) ?? null,
-						status: row.status as RelatedRow<"prices.subscriptions">["status"],
+						status,
 						quantity: item.quantity,
 						currentPeriodEnd: isoFromDate(row.current_period_end ?? null),
 						createdAt: isoFromUnix(unixFromDate(row.created_at)),
@@ -192,6 +220,7 @@ export const CATALOG_RELATIONS = {
 		idSearch: false,
 		filters: {},
 		rows: async (ctx, raw) => {
+			// SAFETY: `prices.checkout-sessions` queries `checkout_session_line_items`, whose rows conform to `LineItemRaw`.
 			const lines = raw as LineItemRaw[];
 			if (lines.length === 0) return [];
 			const ids = [...new Set(lines.map((line) => line.session_id))];
@@ -224,13 +253,15 @@ export const CATALOG_RELATIONS = {
 					return [];
 				}
 				const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
+				// SAFETY: The `checkout_sessions.status` database column stores valid `CheckoutSessionStatus` enum values.
+				const status =
+					row.status as RelatedRow<"prices.checkout-sessions">["status"];
 				return [
 					{
 						id: `${CHECKOUT_SESSION_ID_PREFIX}${row.id}`,
 						customerId,
 						customerName: names.get(customerId) ?? null,
-						status:
-							row.status as RelatedRow<"prices.checkout-sessions">["status"],
+						status,
 						quantity: line.quantity,
 						createdAt: isoFromUnix(unixFromDate(row.created_at)),
 					},
@@ -253,10 +284,12 @@ export const CATALOG_RELATIONS = {
 		columns: { timestamp: "timestamp", created: "created_at" },
 		search: ["external_customer_id", "idempotency_key"],
 		filters: {},
-		rows: (ctx, raw) =>
-			toUsageEventRows(
+		rows: (ctx, raw) => {
+			// SAFETY: `meters.events` queries `usage_events`, whose rows conform to `UsageEventRaw`.
+			const events = raw as UsageEventRaw[];
+			return toUsageEventRows(
 				ctx,
-				(raw as UsageEventRaw[]).map((row): SdkUsageEvent => ({
+				events.map((row): SdkUsageEvent => ({
 					id: `${USAGE_EVENT_ID_PREFIX}${row.id}`,
 					external_customer_id: row.external_customer_id,
 					customer_id: prefixedOrNull(CUSTOMER_ID_PREFIX, row.customer_id),
@@ -268,7 +301,8 @@ export const CATALOG_RELATIONS = {
 					canceled_at:
 						row.canceled_at === null ? null : unixFromDate(row.canceled_at),
 				})),
-			),
+			);
+		},
 	},
 	"meters.prices": {
 		model: "prices",
@@ -285,22 +319,18 @@ export const CATALOG_RELATIONS = {
 		columns: { created: "created_at", name: "name" },
 		search: ["name"],
 		filters: {},
-		rows: (_ctx, raw) =>
-			Promise.resolve(
-				(
-					raw as Array<{
-						id: string;
-						name: string;
-						active: boolean;
-						created_at: Date;
-					}>
-				).map((product) => ({
+		rows: (_ctx, raw) => {
+			// SAFETY: `benefits.products` queries `products`, whose rows conform to `BenefitProductRaw`.
+			const products = raw as BenefitProductRaw[];
+			return Promise.resolve(
+				products.map((product) => ({
 					id: `${PRODUCT_ID_PREFIX}${product.id}`,
 					name: product.name,
 					active: product.active,
 					createdAt: isoFromUnix(unixFromDate(product.created_at)),
 				})),
-			),
+			);
+		},
 	},
 	"benefits.grants": {
 		model: "benefit_grants",
@@ -312,7 +342,11 @@ export const CATALOG_RELATIONS = {
 		},
 		search: [],
 		filters: { status: "status" },
-		rows: (ctx, raw) => toBenefitGrantSummaries(ctx, raw as BenefitGrantRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `benefits.grants` queries `benefit_grants`, whose rows conform to `BenefitGrantRow`.
+			const rows = raw as BenefitGrantRow[];
+			return toBenefitGrantSummaries(ctx, rows);
+		},
 	},
 	"benefits.files": {
 		model: "benefit_files",
@@ -320,16 +354,19 @@ export const CATALOG_RELATIONS = {
 		columns: { created: "created_at", filename: "filename", size: "size" },
 		search: ["filename", "content_type"],
 		filters: {},
-		rows: (_ctx, raw) =>
-			Promise.resolve(
-				(raw as BenefitFileRow[]).map((file) => ({
+		rows: (_ctx, raw) => {
+			// SAFETY: `benefits.files` queries `benefit_files`, whose rows conform to `BenefitFileRow`.
+			const files = raw as BenefitFileRow[];
+			return Promise.resolve(
+				files.map((file) => ({
 					id: `${BENEFIT_FILE_ID_PREFIX}${file.id}`,
 					filename: file.filename,
 					size: Number(file.size),
 					contentType: file.content_type,
 					createdAt: isoFromUnix(unixFromDate(file.created_at)),
 				})),
-			),
+			);
+		},
 	},
 	"benefits.events": eventsOf("benefit"),
 
@@ -343,23 +380,30 @@ export const CATALOG_RELATIONS = {
 		},
 		search: ["external_ref"],
 		filters: { status: "status" },
-		rows: (_ctx, raw) =>
-			Promise.resolve(
-				(raw as BenefitFulfillmentRow[]).map(
-					(fulfillment): RelatedRow<"benefit-grants.fulfillments"> => ({
-						id: `${BENEFIT_FULFILLMENT_ID_PREFIX}${fulfillment.id}`,
-						provider: fulfillment.provider,
-						status:
-							fulfillment.status as RelatedRow<"benefit-grants.fulfillments">["status"],
-						attempts: fulfillment.attempts,
-						lastError: fulfillment.last_error,
-						externalRef: fulfillment.external_ref,
-						deliveredAt: isoFromDate(fulfillment.delivered_at),
-						createdAt: isoFromUnix(unixFromDate(fulfillment.created_at)),
-						updatedAt: isoFromDate(fulfillment.updated_at),
-					}),
+		rows: (_ctx, raw) => {
+			// SAFETY: `benefit-grants.fulfillments` queries `benefit_fulfillments`, whose rows conform to `BenefitFulfillmentRow`.
+			const fulfillments = raw as BenefitFulfillmentRow[];
+			return Promise.resolve(
+				fulfillments.map(
+					(fulfillment): RelatedRow<"benefit-grants.fulfillments"> => {
+						// SAFETY: The `benefit_fulfillments.status` database column stores valid `BenefitFulfillmentStatus` enum values.
+						const status =
+							fulfillment.status as RelatedRow<"benefit-grants.fulfillments">["status"];
+						return {
+							id: `${BENEFIT_FULFILLMENT_ID_PREFIX}${fulfillment.id}`,
+							provider: fulfillment.provider,
+							status,
+							attempts: fulfillment.attempts,
+							lastError: fulfillment.last_error,
+							externalRef: fulfillment.external_ref,
+							deliveredAt: isoFromDate(fulfillment.delivered_at),
+							createdAt: isoFromUnix(unixFromDate(fulfillment.created_at)),
+							updatedAt: isoFromDate(fulfillment.updated_at),
+						};
+					},
 				),
-			),
+			);
+		},
 	},
 	"benefit-grants.license-keys": {
 		model: "license_keys",
@@ -367,16 +411,19 @@ export const CATALOG_RELATIONS = {
 		columns: { created: "created_at", status: "status" },
 		search: ["display_key"],
 		filters: {},
-		rows: (_ctx, raw) =>
-			Promise.resolve(
-				(raw as LicenseKeyRow[]).map((key) => ({
+		rows: (_ctx, raw) => {
+			// SAFETY: `benefit-grants.license-keys` queries `license_keys`, whose rows conform to `LicenseKeyRow`.
+			const keys = raw as LicenseKeyRow[];
+			return Promise.resolve(
+				keys.map((key) => ({
 					id: `${LICENSE_KEY_ID_PREFIX}${key.id}`,
 					displayKey: key.display_key,
 					status: key.status,
 					expiresAt: isoFromDate(key.expires_at),
 					createdAt: isoFromUnix(unixFromDate(key.created_at)),
 				})),
-			),
+			);
+		},
 	},
 	"benefit-grants.events": eventsOf("benefit_grant"),
 
@@ -387,6 +434,7 @@ export const CATALOG_RELATIONS = {
 		search: [],
 		filters: {},
 		rows: async (ctx, raw) => {
+			// SAFETY: `discounts.redemptions` queries `discount_redemptions`, whose rows conform to `DiscountRedemptionRaw`.
 			const redemptions = raw as DiscountRedemptionRaw[];
 			const names = await readCustomerNames(
 				ctx,

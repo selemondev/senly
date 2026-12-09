@@ -124,6 +124,9 @@ const cellClass = (
 		? `senly-cell${modifiers} senly-cell--reference${layout}`
 		: `senly-cell${modifiers}${layout}`;
 
+const isNumberCell = (value: CellValue): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
 export const CellValueView = ({
 	value,
 	dataType,
@@ -148,7 +151,7 @@ export const CellValueView = ({
 		);
 	}
 
-	if (typeof value === "boolean") {
+	if (value === true || value === false) {
 		return (
 			<span
 				className={cellClass(" senly-cell--mono", variant, block)}
@@ -159,7 +162,7 @@ export const CellValueView = ({
 		);
 	}
 
-	if (typeof value === "number") {
+	if (isNumberCell(value)) {
 		return (
 			<span
 				className={cellClass(

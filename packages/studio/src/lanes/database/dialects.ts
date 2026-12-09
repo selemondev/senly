@@ -30,26 +30,27 @@ const PG_PROBE = `select pg_backend_pid() as pid, ${OWN_TRANSACTION_COLUMN}`;
 
 const pidSchema = z.object({ pid: z.coerce.number().int() });
 
-const probeRow = (result: SqlStatementResult): Record<string, unknown> => {
+const probeSession = (
+	result: SqlStatementResult,
+	checkOwn: boolean,
+): SessionProbe => {
 	const row = result.rows[0] ?? [];
-	return Object.fromEntries(
+	const record = Object.fromEntries(
 		result.fields.map((field, index) => [field.name, row[index]]),
 	);
-};
-
-const pidOf = (row: Record<string, unknown>): number | null => {
-	const parsed = pidSchema.safeParse(row);
-	return parsed.success ? parsed.data.pid : null;
+	const parsed = pidSchema.safeParse(record);
+	return {
+		own: checkOwn ? isOwnSession(record) : true,
+		pid: parsed.success ? parsed.data.pid : null,
+	};
 };
 
 const ignore = (): undefined => undefined;
 
 const postgresOps: DialectOps = {
 	serverWriteTimeout: true,
-	probe: async (statement) => {
-		const fence = probeRow(await statement(PG_PROBE, [], { simple: true }));
-		return { own: isOwnSession(fence), pid: pidOf(fence) };
-	},
+	probe: async (statement) =>
+		probeSession(await statement(PG_PROBE, [], { simple: true }), true),
 	beginRead: async (statement, input) => {
 		await statement("set default_transaction_read_only = on", []);
 		await statement("begin read only", []);
@@ -89,10 +90,8 @@ const MYSQL_PROBE = "select connection_id() as pid";
 // Trade-off: a connection leased from a mysql2 pool is idle, so it cannot be inside another transaction, and MySQL offers no cheap way to ask.
 const mysqlOps: DialectOps = {
 	serverWriteTimeout: false,
-	probe: async (statement) => {
-		const fence = probeRow(await statement(MYSQL_PROBE, [], { simple: true }));
-		return { own: true, pid: pidOf(fence) };
-	},
+	probe: async (statement) =>
+		probeSession(await statement(MYSQL_PROBE, [], { simple: true }), false),
 	beginRead: async (statement, input) => {
 		await statement("start transaction read only", []);
 		await statement(`set session max_execution_time = ${input.timeoutMs}`, []);

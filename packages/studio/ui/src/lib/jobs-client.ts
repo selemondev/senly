@@ -100,11 +100,9 @@ export const createJobsClient = (
 		response: Response,
 		path: string,
 	): Promise<never> => {
-		let body: unknown = null;
-		try {
-			body = await response.json();
-		} catch {}
-		const parsed = jobsErrorSchema.safeParse(body);
+		const parsed = jobsErrorSchema.safeParse(
+			await response.json().catch(() => null),
+		);
 		if (parsed.success) {
 			throw new JobsLaneError(
 				parsed.data.code,
@@ -132,10 +130,13 @@ export const createJobsClient = (
 		signal: AbortSignal | undefined,
 		write?: Write,
 	): Promise<T> => {
-		const headers: Record<string, string> = {
-			"x-studio-token": pairing.token,
-		};
-		if (write?.body !== undefined) headers["content-type"] = "application/json";
+		const headers: HeadersInit =
+			write?.body === undefined
+				? { "x-studio-token": pairing.token }
+				: {
+						"x-studio-token": pairing.token,
+						"content-type": "application/json",
+					};
 
 		let response: Response;
 		try {

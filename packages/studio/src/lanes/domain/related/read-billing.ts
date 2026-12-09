@@ -4,7 +4,6 @@ import type {
 	DomainContext,
 	DomainWhere,
 	PaymentReceiptRow,
-	PayoutRow,
 	ProviderCallbackRow,
 	RefundRow,
 } from "../read";
@@ -22,7 +21,7 @@ import {
 	toTransactionSummaries,
 } from "../read";
 import type { RelatedKey } from "./contract";
-import type { RawAdapter } from "./read";
+import { rawAdapter } from "./read";
 import {
 	eventsOf,
 	hydrate,
@@ -33,12 +32,20 @@ import type { RawRow, RelationDef } from "./read-shared";
 
 const ID_BATCH = 1000;
 
+type SubscriptionSeatRow = {
+	id: string;
+	external_seat_id: string;
+	assigned_at: Date;
+	status: "ASSIGNED" | "REVOKED";
+	revoked_at: Date | null;
+};
+
 const idsWhere = async (
 	ctx: DomainContext,
 	model: string,
 	where: DomainWhere[],
 ): Promise<string[]> => {
-	const adapter = ctx.adapter as unknown as RawAdapter;
+	const adapter = rawAdapter(ctx);
 	const ids: string[] = [];
 	let last: string | null = null;
 	for (;;) {
@@ -63,6 +70,7 @@ const isoSeconds = (date: Date): string =>
 	new Date(Math.floor(date.getTime() / 1000) * 1000).toISOString();
 
 const callbackListRows = async (ctx: DomainContext, raw: RawRow[]) => {
+	// SAFETY: `callbackListRows` is only used by `provider_callbacks` relations, whose rows conform to `ProviderCallbackRow`.
 	const rows = raw as ProviderCallbackRow[];
 	const payoutIds = await readCallbackPayoutIds(ctx, rows);
 	return rows.map((row) =>
@@ -157,6 +165,7 @@ export const BILLING_RELATIONS = {
 		],
 		filters: {},
 		rows: async (ctx, raw) => {
+			// SAFETY: `invoices.receipts` queries `payment_receipts`, whose rows conform to `PaymentReceiptRow`.
 			const rows = raw as PaymentReceiptRow[];
 			return toReceiptSummaries(
 				ctx,
@@ -171,7 +180,11 @@ export const BILLING_RELATIONS = {
 		columns: AMOUNT_COLUMNS,
 		search: ["number", "memo"],
 		filters: { status: "status", outcome: "outcome" },
-		rows: (ctx, raw) => toCreditNoteListRows(ctx, raw as CreditNoteRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `invoices.credit-notes` queries `credit_notes`, whose rows conform to `CreditNoteRow`.
+			const rows = raw as CreditNoteRow[];
+			return toCreditNoteListRows(ctx, rows);
+		},
 	},
 	"invoices.events": eventsOf("invoice"),
 
@@ -202,7 +215,11 @@ export const BILLING_RELATIONS = {
 		},
 		search: [],
 		filters: { status: "status" },
-		rows: (ctx, raw) => toBenefitGrantSummaries(ctx, raw as BenefitGrantRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `subscriptions.benefit-grants` queries `benefit_grants`, whose rows conform to `BenefitGrantRow`.
+			const rows = raw as BenefitGrantRow[];
+			return toBenefitGrantSummaries(ctx, rows);
+		},
 	},
 	"subscriptions.seats": {
 		model: "subscription_seats",
@@ -218,15 +235,17 @@ export const BILLING_RELATIONS = {
 		columns: { assigned: "assigned_at", status: "status" },
 		search: ["external_seat_id"],
 		filters: { status: "status" },
-		rows: async (_ctx, raw) =>
-			raw.map((row) => ({
+		rows: async (_ctx, raw) => {
+			// SAFETY: `subscriptions.seats` queries `subscription_seats`, whose rows conform to `SubscriptionSeatRow`.
+			const seats = raw as SubscriptionSeatRow[];
+			return seats.map((row) => ({
 				id: `seat_${row.id}`,
-				externalSeatId: row.external_seat_id as string,
-				assignedAt: isoSeconds(row.assigned_at as Date),
-				status: row.status as "ASSIGNED" | "REVOKED",
-				revokedAt:
-					row.revoked_at === null ? null : isoSeconds(row.revoked_at as Date),
-			})),
+				externalSeatId: row.external_seat_id,
+				assignedAt: isoSeconds(row.assigned_at),
+				status: row.status,
+				revokedAt: row.revoked_at === null ? null : isoSeconds(row.revoked_at),
+			}));
+		},
 	},
 	"subscriptions.events": eventsOf("subscription"),
 
@@ -252,8 +271,10 @@ export const BILLING_RELATIONS = {
 		columns: AMOUNT_COLUMNS,
 		search: [],
 		filters: {},
-		rows: async (ctx, raw) =>
-			(raw as RefundRow[]).map((row) =>
+		rows: async (ctx, raw) => {
+			// SAFETY: `payment-intents.refunds` queries `refunds`, whose rows conform to `RefundRow`.
+			const refunds = raw as RefundRow[];
+			return refunds.map((row) =>
 				toRefundSummary(
 					{
 						id: `ref_${row.id}`,
@@ -269,7 +290,8 @@ export const BILLING_RELATIONS = {
 					},
 					ctx.paymentRegistry,
 				),
-			),
+			);
+		},
 	},
 	"payment-intents.events": eventsOf("payment_intent"),
 
@@ -309,8 +331,7 @@ export const BILLING_RELATIONS = {
 				where: [{ field: "id", value: parentId }],
 				limit: 1,
 			});
-			const reference = (found as Partial<PayoutRow> | undefined)
-				?.originator_conversation_id;
+			const reference = found?.originator_conversation_id;
 			if (reference === undefined || reference === "") return null;
 			return [{ field: "provider_reference", value: reference }];
 		},

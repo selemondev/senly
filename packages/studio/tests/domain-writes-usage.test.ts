@@ -14,7 +14,11 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import type { MeterSummary } from "../src/lanes/domain/contract";
+import type {
+	MeterSummary,
+	MeterUsage,
+	UsageEventSummary,
+} from "../src/lanes/domain/contract";
 import {
 	readMeterDetail,
 	readMeters,
@@ -357,7 +361,13 @@ describe("meter and usage event writes", () => {
 
 	it("refuses a bad body and a malformed id before any callable or read", async () => {
 		const { api, customerOf, calls } = meterApi({});
-		const refused: Array<[string, () => Promise<unknown>, string]> = [
+		const refused: Array<
+			[
+				string,
+				() => Promise<MeterSummary | MeterUsage | UsageEventSummary>,
+				string,
+			]
+		> = [
 			[
 				"COUNT with a property",
 				() =>
@@ -470,10 +480,12 @@ describe.skipIf(writeSkip !== null)(
 			process.env.SENLY_SECRET = "studio-usage-writes-test-secret-ab";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: createSenly accepts the pg Pool and redis adapter here and exposes $context, $api, and $queues with the declared test shapes.
 			senly = createSenly({
 				appName: "studio-usage-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis client satisfies the structural client contract expected by ioRedisAdapter.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

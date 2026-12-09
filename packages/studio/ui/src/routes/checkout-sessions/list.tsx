@@ -49,10 +49,11 @@ import { useNow } from "../../lib/use-now";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
+import { DomainErrorPanel } from "../customers/errors";
+import { metadataText } from "../customers/format";
 
 import "../domain.css";
 import "../payment-links/payment-links.css";
-import { DomainErrorPanel } from "../customers/errors";
 import { itemsText } from "../payment-links/list";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
@@ -257,17 +258,7 @@ const sessionColumns = (
 		priority: 3,
 		hiddenByDefault: true,
 		cell: (session) => (
-			<TextCell
-				value={
-					session.metadata === null ||
-					(typeof session.metadata === "object" &&
-						Object.keys(session.metadata).length === 0)
-						? null
-						: JSON.stringify(session.metadata)
-				}
-				clip
-				identifier
-			/>
+			<TextCell value={metadataText(session.metadata)} clip identifier />
 		),
 	},
 	idColumn((session) => session.id),

@@ -16,13 +16,17 @@ export const PAGE_SIZES = [25, 50, 100, 200] as const;
 const SORT_PATTERN = /^[^:]+:(?:asc|desc)$/;
 const FILTER_PATTERN = /^[^:]+:[a-z_]+:/;
 
+const filterEntrySchema = z.string().regex(FILTER_PATTERN);
+const rawFilterInputSchema = z.union([filterEntrySchema, z.array(z.unknown())]);
+
 const toFilterList = (value: unknown): string[] => {
-	const raw = Array.isArray(value) ? value : [value];
+	const parsed = rawFilterInputSchema.safeParse(value);
+	if (!parsed.success) return [];
+	if (!Array.isArray(parsed.data)) return [parsed.data];
 	const filters: string[] = [];
-	for (const item of raw) {
-		if (typeof item === "string" && FILTER_PATTERN.test(item)) {
-			filters.push(item);
-		}
+	for (const item of parsed.data) {
+		const entry = filterEntrySchema.safeParse(item);
+		if (entry.success) filters.push(entry.data);
 	}
 	return filters;
 };

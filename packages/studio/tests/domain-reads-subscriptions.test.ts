@@ -35,10 +35,12 @@ const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
+type CreatedResource = { id: string };
+
 type Callable = (context: {
-	body?: unknown;
+	body?: Record<string, string | number>;
 	params?: Record<string, string>;
-}) => Promise<unknown>;
+}) => Promise<CreatedResource>;
 
 const rowId = (publicId: string) => publicId.replace(/^[a-z]+_/, "");
 
@@ -95,10 +97,12 @@ describe.skipIf(skip !== null)(
 				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: the test only reads $context, $api and $queues, which createSenly returns with these shapes.
 			senly = createSenly({
 				appName: "studio-subscription-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis 6 client matches the adapter's structural client contract.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 			ctx = await senly.$context;
@@ -120,20 +124,24 @@ describe.skipIf(skip !== null)(
 			const recurring = async (
 				role: string,
 				name: string,
-				body: Record<string, unknown>,
+				body: {
+					unit_amount: number;
+					currency: string;
+					billing_interval: string;
+				},
 			) => {
-				const product = (await senly.$api.products.create({
+				const product = await senly.$api.products.create({
 					body: { name },
-				})) as { id: string };
+				});
 				products[role] = product.id;
-				const price = (await senly.$api.prices.create({
+				const price = await senly.$api.prices.create({
 					body: {
 						product_id: product.id,
 						type: "RECURRING",
 						billing_interval_count: 1,
 						...body,
 					},
-				})) as { id: string };
+				});
 				prices[role] = price.id;
 			};
 			await recurring("growth", "Growth", {
@@ -238,13 +246,13 @@ describe.skipIf(skip !== null)(
 			]);
 
 			for (const customer of [ada, ada]) {
-				const created = (await senly.$api.invoices.create({
+				const created = await senly.$api.invoices.create({
 					body: {
 						customer_id: customer,
 						subscription_id: sub("seated"),
 						currency: "KES",
 					},
-				})) as { id: string };
+				});
 				invoices.push(created.id);
 			}
 			await senly.$api.invoices.create({

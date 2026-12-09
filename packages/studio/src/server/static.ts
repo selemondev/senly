@@ -26,25 +26,25 @@ export type ReferenceAssets = StaticAssets;
 export const defaultReferenceRoot = (): string =>
 	join(studioPackageDir(), "reference", "dist");
 
-const CONTENT_TYPES: Record<string, string> = {
-	".css": "text/css; charset=utf-8",
-	".html": "text/html; charset=utf-8",
-	".ico": "image/x-icon",
-	".jpeg": "image/jpeg",
-	".jpg": "image/jpeg",
-	".js": "text/javascript; charset=utf-8",
-	".json": "application/json; charset=utf-8",
-	".map": "application/json; charset=utf-8",
-	".mjs": "text/javascript; charset=utf-8",
-	".png": "image/png",
-	".svg": "image/svg+xml",
-	".txt": "text/plain; charset=utf-8",
-	".wasm": "application/wasm",
-	".webp": "image/webp",
-	".woff": "font/woff",
-	".woff2": "font/woff2",
-	".yaml": "text/yaml; charset=utf-8",
-};
+const CONTENT_TYPES = new Map<string, string>([
+	[".css", "text/css; charset=utf-8"],
+	[".html", "text/html; charset=utf-8"],
+	[".ico", "image/x-icon"],
+	[".jpeg", "image/jpeg"],
+	[".jpg", "image/jpeg"],
+	[".js", "text/javascript; charset=utf-8"],
+	[".json", "application/json; charset=utf-8"],
+	[".map", "application/json; charset=utf-8"],
+	[".mjs", "text/javascript; charset=utf-8"],
+	[".png", "image/png"],
+	[".svg", "image/svg+xml"],
+	[".txt", "text/plain; charset=utf-8"],
+	[".wasm", "application/wasm"],
+	[".webp", "image/webp"],
+	[".woff", "font/woff"],
+	[".woff2", "font/woff2"],
+	[".yaml", "text/yaml; charset=utf-8"],
+]);
 
 export const textAsset = (status: number, body: string): StaticAsset => ({
 	status,
@@ -93,7 +93,8 @@ const hit = (
 	return {
 		status: 200,
 		headers: {
-			"content-type": CONTENT_TYPES[extension] ?? "application/octet-stream",
+			"content-type":
+				CONTENT_TYPES.get(extension) ?? "application/octet-stream",
 			"content-length": String(sent.byteLength),
 			"cache-control": html
 				? "no-store"

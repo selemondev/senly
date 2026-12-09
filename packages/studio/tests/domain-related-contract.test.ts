@@ -15,18 +15,33 @@ import {
 	relatedKeys,
 	relatedPath,
 } from "../src/lanes/domain/related/contract";
+import type {
+	RelatedKey,
+	RelatedPage,
+	RelatedQuery,
+} from "../src/lanes/domain/related/contract";
 import { RELATIONS } from "../src/lanes/domain/related/read";
 
 const CUSTOMER = "cus_00000000-0000-4000-8000-000000000001";
 
 const recordingLane = () => {
-	const calls: Array<{ key: string; parentId: string; query: unknown }> = [];
-	const lane = {
-		listRelated: (key: string, parentId: string, query: unknown) => {
+	const calls: Array<{
+		key: RelatedKey;
+		parentId: string;
+		query: RelatedQuery;
+	}> = [];
+	const partial: Partial<DomainLane> = {
+		listRelated: <K extends RelatedKey>(
+			key: K,
+			parentId: string,
+			query: RelatedQuery<K>,
+		): Promise<RelatedPage<K>> => {
 			calls.push({ key, parentId, query });
 			return Promise.resolve({ data: [], hasMore: false, total: 0 });
 		},
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only related routes (which invoke listRelated) are exercised on this test double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
@@ -170,11 +185,10 @@ describe("studio related-record contract", () => {
 	});
 
 	it("answers the parent's unknown_* error for a malformed parent id", async () => {
+		// SAFETY: malformed parent ids fail validation before any adapter method is invoked.
+		const ctx = { adapter: {}, internalAdapter: {} } as never;
 		const lane = createDomainLane({
-			ctxPromise: Promise.resolve({
-				adapter: {},
-				internalAdapter: {},
-			} as never),
+			ctxPromise: Promise.resolve(ctx),
 			api: null,
 		});
 		const routes = domainRoutes(lane);

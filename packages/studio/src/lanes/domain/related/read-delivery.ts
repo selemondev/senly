@@ -41,8 +41,11 @@ export const DELIVERY_RELATIONS = {
 		columns: { created: "created_at" },
 		search: ["email", "first_name", "last_name", "phone_number", "external_id"],
 		filters: {},
-		rows: (ctx, raw) =>
-			withSnapshots(ctx, (raw as CustomerRow[]).map(rowToCustomerSummary)),
+		rows: (ctx, raw) => {
+			// SAFETY: `test-clocks.customers` queries `customers`, whose rows conform to `CustomerRow`.
+			const customers = raw as CustomerRow[];
+			return withSnapshots(ctx, customers.map(rowToCustomerSummary));
+		},
 	},
 	"test-clocks.subscriptions": {
 		model: "subscriptions",
@@ -54,12 +57,7 @@ export const DELIVERY_RELATIONS = {
 		},
 		search: [],
 		filters: { status: "status" },
-		rows: (_ctx, raw) =>
-			Promise.resolve(
-				clockSubscriptions(
-					raw as unknown as Parameters<typeof clockSubscriptions>[0],
-				),
-			),
+		rows: (_ctx, raw) => Promise.resolve(clockSubscriptions(raw)),
 	},
 } satisfies {
 	[

@@ -126,11 +126,29 @@ const GRANT_DETAIL = {
 	],
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
 
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
@@ -150,7 +168,7 @@ const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 };
 
 const headersOf = (init: RequestInit): Record<string, string> =>
-	init.headers as Record<string, string>;
+	Object.fromEntries(new Headers(init.headers).entries());
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -240,7 +258,7 @@ describe("domain client benefits", () => {
 		expect(url).toBe(BENEFITS);
 		expect(init.method).toBe("POST");
 		expect(headersOf(init)["content-type"]).toBe("application/json");
-		expect(JSON.parse(init.body as string)).toEqual(input);
+		expect(JSON.parse(String(init.body))).toEqual(input);
 	});
 
 	it("updates a benefit with a PUT of the patch", async () => {
@@ -254,7 +272,7 @@ describe("domain client benefits", () => {
 		const [url, init] = onlyCall(calls);
 		expect(url).toBe(BENEFIT_URL);
 		expect(init.method).toBe("PUT");
-		expect(JSON.parse(init.body as string)).toEqual(patch);
+		expect(JSON.parse(String(init.body))).toEqual(patch);
 	});
 
 	it("deletes a benefit with a bodiless DELETE", async () => {
@@ -280,7 +298,7 @@ describe("domain client benefits", () => {
 		const [url, init] = onlyCall(calls);
 		expect(url).toBe(`${BENEFIT_URL}/products`);
 		expect(init.method).toBe("POST");
-		expect(JSON.parse(init.body as string)).toEqual({ productId: PRODUCT_ID });
+		expect(JSON.parse(String(init.body))).toEqual({ productId: PRODUCT_ID });
 	});
 
 	it("detaches a product with a bodiless DELETE of that product's path", async () => {
@@ -313,12 +331,10 @@ describe("domain client benefits", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.deleteBenefit(BENEFIT_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.deleteBenefit(BENEFIT_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
-		expect(isStaleBenefitWrite(error as Error)).toBe(true);
+		expect(isStaleBenefitWrite(error)).toBe(true);
 	});
 
 	it("explains a missing benefit as not found", async () => {
@@ -330,13 +346,11 @@ describe("domain client benefits", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.getBenefit(BENEFIT_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.getBenefit(BENEFIT_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "unknown_benefit", status: 404 });
-		expect(isStaleBenefitWrite(error as Error)).toBe(true);
+		expect(isStaleBenefitWrite(error)).toBe(true);
 	});
 });
 
@@ -410,9 +424,7 @@ describe("domain client benefit grants", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.getBenefitGrant(GRANT_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.getBenefitGrant(GRANT_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "unknown_benefit_grant", status: 404 });

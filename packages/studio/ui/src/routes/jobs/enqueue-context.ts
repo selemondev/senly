@@ -1,10 +1,12 @@
 import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import type { EnqueueInput } from "../../../../src/lanes/jobs/contract";
+
 export type JobDraft = {
 	queue?: string;
 	name?: string;
-	data?: Record<string, unknown>;
+	data?: EnqueueInput["data"];
 	delayMs?: number;
 	priority?: number;
 	attempts?: number;

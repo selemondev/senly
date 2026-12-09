@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DomainContext } from "../src/lanes/domain";
 import { readPayoutDetail, readPayouts } from "../src/lanes/domain/read";
-import type { PayoutRow } from "../src/lanes/domain/read";
+import type { DomainWhere, PayoutRow } from "../src/lanes/domain/read";
 import { payoutNoticesOf } from "../src/lanes/domain/read";
 import { MPESA_REGISTRY } from "./support/payment-registry";
 import { rejection } from "./support/rejection";
@@ -40,6 +40,13 @@ const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
 	...patch,
 });
 
+type FindManyCall = {
+	model: string;
+	where?: DomainWhere[];
+	limit?: number;
+	sortBy?: { field: string; direction: "asc" | "desc" };
+};
+
 const contextOver = (
 	rows: PayoutRow[],
 	customers: Array<{
@@ -52,21 +59,19 @@ const contextOver = (
 		outcome_code: string | null;
 	}> = [],
 ) => {
-	const calls: unknown[] = [];
+	const calls: FindManyCall[] = [];
 	const customerReads: string[][] = [];
-	const ctx = {
+	// SAFETY: partial DomainContext test double implementing only paymentRegistry, adapter.findMany and internalAdapter.findCustomersByIds used by payout reads.
+	const ctx: DomainContext = {
 		paymentRegistry: MPESA_REGISTRY,
 		adapter: {
-			findMany: async (data: unknown) => {
-				if ((data as { model: string }).model === "provider_callbacks") {
+			findMany: async (data: FindManyCall) => {
+				if (data.model === "provider_callbacks") {
 					return callbacks;
 				}
 				calls.push(data);
-				if ((data as { model: string }).model === "customers") return customers;
-				const { limit, sortBy } = data as {
-					limit: number;
-					sortBy?: { direction: "asc" | "desc" };
-				};
+				if (data.model === "customers") return customers;
+				const { limit, sortBy } = data;
 				const ordered = [...rows].sort((a, b) =>
 					sortBy?.direction === "asc"
 						? a.id.localeCompare(b.id)
@@ -89,7 +94,7 @@ const contextOver = (
 				];
 			},
 		},
-	} as unknown as DomainContext;
+	} as never;
 	return { ctx, calls, customerReads };
 };
 
@@ -151,7 +156,7 @@ describe("readPayouts", () => {
 
 		await readPayouts(ctx, { limit: 25, search: term });
 
-		const where = (calls[0] as { where: Array<{ value: string }> }).where;
+		const where = calls[0]?.where;
 		expect(calls).toHaveLength(1);
 		expect(where).toEqual([
 			{
@@ -256,7 +261,7 @@ describe("readPayouts", () => {
 
 		await readPayouts(ctx, { limit: 25, search: "UK12ABC345" });
 
-		const where = (calls[0] as { where: Array<{ field: string }> }).where;
+		const where = calls[0]?.where ?? [];
 		expect(where.map((clause) => clause.field)).toEqual([
 			"provider_reference",
 			"conversation_id",

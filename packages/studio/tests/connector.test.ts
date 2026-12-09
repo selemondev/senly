@@ -2,12 +2,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import type { DomainRoute } from "../src/lanes/domain";
 import { DOMAIN_LANE_BASE } from "../src/lanes/domain";
 import { buildHandshake, startStudioConnector } from "../src/server/connector";
 import { generatePairingToken } from "../src/server/security";
 import { bootOnFreePort } from "./support/free-port";
+
+const handshakeResponseSchema = z.object({
+	protocolVersion: z.string(),
+	apiVersion: z.string(),
+	testClocks: z.boolean(),
+});
+
+const errorResponseSchema = z.object({
+	code: z.string(),
+	message: z.string(),
+});
+
+type StreamingRequestInit = RequestInit & { duplex: "half" };
 
 const servers: Array<() => Promise<void>> = [];
 
@@ -91,7 +105,7 @@ describe("studio connector", () => {
 			headers: { "x-studio-token": token },
 		});
 		expect(granted.status).toBe(200);
-		const info = (await granted.json()) as Record<string, unknown>;
+		const info = handshakeResponseSchema.parse(await granted.json());
 		expect(info.protocolVersion).toBe("1.0");
 		expect(info.apiVersion).toBe("2026-11-26");
 		expect(info.testClocks).toBe(false);
@@ -260,12 +274,13 @@ describe("studio connector domain dispatch", () => {
 			},
 		});
 
-		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
+		const init: StreamingRequestInit = {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
 			duplex: "half",
-		} as RequestInit);
+		};
+		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, init);
 
 		expect(response.status).toBe(403);
 		expect(await response.json()).toMatchObject({ code: "read_only" });
@@ -299,7 +314,7 @@ describe("studio connector domain dispatch", () => {
 		);
 
 		expect(response.status).toBe(400);
-		const body = (await response.json()) as { code: string; message: string };
+		const body = errorResponseSchema.parse(await response.json());
 		expect(body.code).toBe("invalid_input");
 		expect(body.message).toMatch(/65536 bytes/);
 		expect(seen).toEqual([]);
@@ -322,18 +337,16 @@ describe("studio connector domain dispatch", () => {
 			},
 		});
 
-		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
+		const init: StreamingRequestInit = {
 			method: "POST",
 			headers: { "x-studio-token": token, "content-type": "application/json" },
 			body,
 			duplex: "half",
-		} as RequestInit);
+		};
+		const response = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, init);
 
 		expect(response.status).toBe(400);
-		const refused = (await response.json()) as {
-			code: string;
-			message: string;
-		};
+		const refused = errorResponseSchema.parse(await response.json());
 		expect(refused.code).toBe("invalid_input");
 		expect(refused.message).toMatch(/65536 bytes/);
 		expect(seen).toEqual([]);

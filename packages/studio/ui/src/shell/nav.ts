@@ -302,18 +302,18 @@ export const activeNavTo = (pathname: string): string | undefined => {
 	return active;
 };
 
-const JOBS_TAB_TITLES: Record<string, string> = {
-	runs: "Runs",
-	errors: "Errors",
-	metrics: "Metrics",
-	schedulers: "Schedulers",
-};
+const JOBS_TAB_TITLES = new Map([
+	["runs", "Runs"],
+	["errors", "Errors"],
+	["metrics", "Metrics"],
+	["schedulers", "Schedulers"],
+]);
 
-const SIBLING_TAB_TITLES: Record<string, string> = {
+const SIBLING_TAB_TITLES = {
 	"/benefit-grants": "Grants",
 	"/payment-links": "Payment links",
 	"/promotion-codes": "Promotion codes",
-};
+} as const;
 
 const siblingTab = (
 	pathname: string,
@@ -338,7 +338,7 @@ const sectionTitleParts = (to: string, rest: string): string[] => {
 	if (to === "/database") return [rest];
 	if (to === "/jobs") {
 		const [tab = "", , id] = rest.split("/");
-		const title = JOBS_TAB_TITLES[tab];
+		const title = JOBS_TAB_TITLES.get(tab);
 		if (title !== undefined) {
 			return id === undefined ? [title] : [shortId(decodeSegment(id)), title];
 		}

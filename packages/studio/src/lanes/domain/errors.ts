@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { TEST_CLOCK_ADVANCING_REASON } from "./contract";
 import type { DomainErrorCode } from "./contract";
 
@@ -107,16 +109,28 @@ const FALLBACK: Record<"domain_unavailable" | "write_failed", string> = {
 const RATE_LIMITED =
 	"the instance is rate-limiting studio's writes right now; wait a moment and try again.";
 
-const apiStatus = (cause: unknown): number | null => {
+const causeLinkSchema = z.object({ cause: z.unknown().optional() });
+
+const findInCauseChain = <T>(
+	cause: unknown,
+	maxDepth: number,
+	schema: z.ZodType<T>,
+): T | null => {
 	let current: unknown = cause;
-	for (let depth = 0; depth < 4; depth += 1) {
-		if (current === null || typeof current !== "object") return null;
-		const candidate = current as { statusCode?: unknown; cause?: unknown };
-		if (typeof candidate.statusCode === "number") return candidate.statusCode;
-		current = candidate.cause;
+	for (let depth = 0; depth < maxDepth; depth += 1) {
+		const matched = schema.safeParse(current);
+		if (matched.success) return matched.data;
+		const link = causeLinkSchema.safeParse(current);
+		if (!link.success) return null;
+		current = link.data.cause;
 	}
 	return null;
 };
+
+const apiStatusSchema = z.object({ statusCode: z.number() });
+
+const apiStatus = (cause: unknown): number | null =>
+	findInCauseChain(cause, 4, apiStatusSchema)?.statusCode ?? null;
 
 type DriverConstraint = {
 	code: string;
@@ -125,32 +139,17 @@ type DriverConstraint = {
 	detail?: string | undefined;
 };
 
-const driverConstraint = (cause: unknown): DriverConstraint | null => {
-	let current: unknown = cause;
-	for (let depth = 0; depth < 5; depth += 1) {
-		if (current === null || typeof current !== "object") return null;
-		const candidate = current as {
-			code?: unknown;
-			table?: unknown;
-			column?: unknown;
-			detail?: unknown;
-			cause?: unknown;
-		};
-		if (typeof candidate.code === "string") {
-			return {
-				code: candidate.code,
-				table:
-					typeof candidate.table === "string" ? candidate.table : undefined,
-				column:
-					typeof candidate.column === "string" ? candidate.column : undefined,
-				detail:
-					typeof candidate.detail === "string" ? candidate.detail : undefined,
-			};
-		}
-		current = candidate.cause;
-	}
-	return null;
-};
+const optionalStringSchema = z.string().optional().catch(undefined);
+
+const driverConstraintSchema = z.object({
+	code: z.string(),
+	table: optionalStringSchema,
+	column: optionalStringSchema,
+	detail: optionalStringSchema,
+});
+
+const driverConstraint = (cause: unknown): DriverConstraint | null =>
+	findInCauseChain(cause, 5, driverConstraintSchema);
 
 const constraintMessage = (violation: DriverConstraint): string | null => {
 	const field =
@@ -217,16 +216,14 @@ export const toDomainError = (
 	return new StudioDomainError(fallback, FALLBACK[fallback]);
 };
 
-const apiErrorCode = (cause: unknown): string | null => {
-	let current: unknown = cause;
-	for (let depth = 0; depth < 4; depth += 1) {
-		if (current === null || typeof current !== "object") return null;
-		const candidate = current as { errorCode?: unknown; cause?: unknown };
-		if (typeof candidate.errorCode === "string") return candidate.errorCode;
-		current = candidate.cause;
-	}
-	return null;
-};
+export interface SdkRefusalMessages {
+	readonly [sdkCode: string]: string | undefined;
+}
+
+const apiErrorCodeSchema = z.object({ errorCode: z.string() });
+
+const apiErrorCode = (cause: unknown): string | null =>
+	findInCauseChain(cause, 4, apiErrorCodeSchema)?.errorCode ?? null;
 
 const recodeBySdkCode = (
 	cause: unknown,
@@ -246,27 +243,17 @@ const CUSTOMER_ERROR_CODES = {
 	CUSTOMER_HAS_BALANCE: "customer_has_balance",
 } as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
+const heldByBalanceRefundsSchema = z.object({
+	errorCode: z.literal("CUSTOMER_HAS_BALANCE"),
+	context: z.object({
+		balances: z.array(z.unknown()).length(0),
+		in_flight_refunds: z.array(z.unknown()),
+	}),
+});
+
 const heldOnlyByBalanceRefunds = (cause: unknown): boolean => {
-	let current: unknown = cause;
-	for (let depth = 0; depth < 4; depth += 1) {
-		if (current === null || typeof current !== "object") return false;
-		if (
-			"errorCode" in current &&
-			current.errorCode === "CUSTOMER_HAS_BALANCE" &&
-			"context" in current &&
-			typeof current.context === "object" &&
-			current.context !== null &&
-			"balances" in current.context &&
-			Array.isArray(current.context.balances) &&
-			current.context.balances.length === 0 &&
-			"in_flight_refunds" in current.context &&
-			Array.isArray(current.context.in_flight_refunds)
-		) {
-			return current.context.in_flight_refunds.length > 0;
-		}
-		current = "cause" in current ? current.cause : null;
-	}
-	return false;
+	const matched = findInCauseChain(cause, 4, heldByBalanceRefundsSchema);
+	return matched !== null && matched.context.in_flight_refunds.length > 0;
 };
 
 export const toCustomerDomainError = (cause: unknown): StudioDomainError => {
@@ -276,7 +263,7 @@ export const toCustomerDomainError = (cause: unknown): StudioDomainError => {
 		: translated;
 };
 
-const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+const INVOICE_ERROR_CODES = {
 	INVOICE_NOT_FOUND: "unknown_invoice",
 	INVOICE_ITEM_NOT_FOUND: "unknown_invoice_line",
 	INVOICE_NOT_DRAFT: "invoice_not_draft",
@@ -291,7 +278,7 @@ const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	PRICE_NOT_FOUND: "invalid_input",
 	PRICE_NOT_ACTIVE: "invalid_input",
 	PRODUCT_NOT_ACTIVE: "invalid_input",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toInvoiceDomainError = (
 	cause: unknown,
@@ -299,9 +286,7 @@ export const toInvoiceDomainError = (
 ): StudioDomainError =>
 	recodeBySdkCode(cause, { ...INVOICE_ERROR_CODES, ...overrides });
 
-export const SUBSCRIPTION_ERROR_CODES: Readonly<
-	Record<string, DomainErrorCode>
-> = {
+export const SUBSCRIPTION_ERROR_CODES = {
 	SUBSCRIPTION_NOT_FOUND: "unknown_subscription",
 	INVALID_STATUS_TRANSITION: "subscription_status_changed",
 	SUBSCRIPTION_ALREADY_PAUSED: "subscription_status_changed",
@@ -310,22 +295,22 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	SUBSCRIPTION_ALREADY_CANCELED: "subscription_already_canceled",
 	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
 
-export const BALANCE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+export const BALANCE_ERROR_CODES = {
 	CUSTOMER_NOT_FOUND: "unknown_customer",
 	CUSTOMER_BALANCE_INSUFFICIENT: "customer_balance_insufficient",
 	IDEMPOTENCY_IN_PROGRESS: "balance_write_in_progress",
 	IDEMPOTENCY_KEY_REUSE: "balance_write_reused",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toBalanceDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, BALANCE_ERROR_CODES);
 
-export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+export const RECEIPT_ERROR_CODES = {
 	PAYMENT_RECEIPT_NOT_FOUND: "unknown_receipt",
 	PAYMENT_RECEIPT_ALREADY_APPLIED: "receipt_already_applied",
 	PAYMENT_RECEIPT_UNVERIFIED: "receipt_unverified",
@@ -347,14 +332,12 @@ export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_CUSTOMER_MISMATCH: "invalid_input",
 	INVOICE_NOT_OPEN: "invoice_status_changed",
 	INVOICE_PAYMENT_IN_PROGRESS: "payment_in_progress",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toReceiptDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, RECEIPT_ERROR_CODES);
 
-export const CREDIT_NOTE_ERROR_CODES: Readonly<
-	Record<string, DomainErrorCode>
-> = {
+export const CREDIT_NOTE_ERROR_CODES = {
 	INVOICE_NOT_FOUND: "unknown_invoice",
 	CREDIT_NOTE_NOT_FOUND: "unknown_credit_note",
 	CREDIT_NOTE_INVOICE_NOT_CREDITABLE: "invoice_status_changed",
@@ -366,12 +349,12 @@ export const CREDIT_NOTE_ERROR_CODES: Readonly<
 	REFUND_AMOUNT_OFF_STEP: "credit_note_refund_not_whole",
 	INVOICE_PAYMENT_IN_PROGRESS: "payment_in_progress",
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toCreditNoteDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, CREDIT_NOTE_ERROR_CODES);
 
-export const PAYOUT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+export const PAYOUT_ERROR_CODES = {
 	PAYOUT_NOT_FOUND: "unknown_payout",
 	PAYOUT_ALREADY_PROCESSING: "payout_already_processing",
 	PAYOUT_ALREADY_SUCCEEDED: "payout_status_changed",
@@ -387,7 +370,7 @@ export const PAYOUT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	PAYOUT_DAILY_LIMIT_EXCEEDED: "payout_daily_limit_exceeded",
 	CUSTOMER_BALANCE_INSUFFICIENT: "customer_balance_insufficient",
 	CUSTOMER_NOT_FOUND: "unknown_customer",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toPayoutDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, PAYOUT_ERROR_CODES);
@@ -402,9 +385,7 @@ const X402_PAYMENT_ERROR_CODES = {
 export const toX402PaymentDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, X402_PAYMENT_ERROR_CODES);
 
-export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
-	Record<string, DomainErrorCode>
-> = {
+export const CHECKOUT_SESSION_ERROR_CODES = {
 	CHECKOUT_SESSION_NOT_FOUND: "unknown_checkout_session",
 	SESSION_NOT_OPEN: "checkout_session_not_open",
 	IDEMPOTENCY_IN_PROGRESS: "checkout_create_in_progress",
@@ -413,27 +394,25 @@ export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	PRICE_NOT_ACTIVE: "invalid_input",
 	PRODUCT_NOT_ACTIVE: "invalid_input",
 	PRICE_TYPE_MISMATCH: "invalid_input",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toCheckoutSessionDomainError = (
 	cause: unknown,
 ): StudioDomainError => recodeBySdkCode(cause, CHECKOUT_SESSION_ERROR_CODES);
 
-export const METER_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+export const METER_ERROR_CODES = {
 	METER_NOT_FOUND: "unknown_meter",
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	NO_ACTIVE_METER: "invalid_input",
 	INVALID_METER_PROPERTY: "invalid_input",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
 export const toMeterDomainError = (
 	cause: unknown,
 	fallback: "domain_unavailable" | "write_failed" = "write_failed",
 ): StudioDomainError => recodeBySdkCode(cause, METER_ERROR_CODES, fallback);
 
-export const PAYMENT_METHOD_ERROR_CODES: Readonly<
-	Record<string, DomainErrorCode>
-> = {
+export const PAYMENT_METHOD_ERROR_CODES = {
 	PAYMENT_METHOD_NOT_FOUND: "unknown_payment_method",
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	PAYMENT_METHOD_IN_USE: "invalid_input",
@@ -441,9 +420,9 @@ export const PAYMENT_METHOD_ERROR_CODES: Readonly<
 	PAYMENT_METHOD_ALREADY_ATTACHED: "invalid_input",
 	PAYMENT_METHOD_ALREADY_DETACHED: "invalid_input",
 	PAYMENT_METHOD_CHANGED: "payment_method_changed",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
-export const PAYMENT_METHOD_REFUSALS: Readonly<Record<string, string>> = {
+export const PAYMENT_METHOD_REFUSALS: SdkRefusalMessages = {
 	CUSTOMER_NOT_FOUND: "No customer has this id. Pick another customer.",
 	PAYMENT_METHOD_IN_USE:
 		"An active subscription charges this payment method. Cancel the subscription or change its payment method first.",
@@ -473,7 +452,7 @@ export const toPaymentMethodDomainError = (
 		: new StudioDomainError(translated.code, sentence);
 };
 
-export const BENEFIT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+export const BENEFIT_ERROR_CODES = {
 	BENEFIT_NOT_FOUND: "unknown_benefit",
 	BENEFIT_SLUG_CONFLICT: "invalid_input",
 	BENEFIT_HAS_ACTIVE_GRANTS: "invalid_input",
@@ -483,9 +462,9 @@ export const BENEFIT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	BENEFIT_ALREADY_ATTACHED: "invalid_input",
 	BENEFIT_NOT_ATTACHED: "invalid_input",
 	PRODUCT_NOT_FOUND: "invalid_input",
-};
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
-export const BENEFIT_REFUSALS: Readonly<Record<string, string>> = {
+export const BENEFIT_REFUSALS: SdkRefusalMessages = {
 	BENEFIT_SLUG_CONFLICT: "Another benefit already uses this slug.",
 	BENEFIT_HAS_ACTIVE_GRANTS:
 		"Customers still hold this benefit. Deactivate it instead, or wait until their grants are revoked.",
@@ -507,32 +486,22 @@ export const toBenefitDomainError = (cause: unknown): StudioDomainError => {
 		: new StudioDomainError(translated.code, sentence);
 };
 
-export const TEST_CLOCK_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
-	{
-		TEST_CLOCK_NOT_FOUND: "unknown_test_clock",
-		TEST_CLOCK_ADVANCING: "test_clock_advancing",
-		TEST_CLOCKS_DISABLED: "test_clocks_disabled",
-	};
+export const TEST_CLOCK_ERROR_CODES = {
+	TEST_CLOCK_NOT_FOUND: "unknown_test_clock",
+	TEST_CLOCK_ADVANCING: "test_clock_advancing",
+	TEST_CLOCKS_DISABLED: "test_clocks_disabled",
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
-const latestAllowedTo = (cause: unknown): number | null => {
-	let current: unknown = cause;
-	for (let depth = 0; depth < 4; depth += 1) {
-		if (current === null || typeof current !== "object") return null;
-		if (
-			"errorCode" in current &&
-			current.errorCode === "TEST_CLOCK_ADVANCE_TOO_FAR" &&
-			"context" in current &&
-			typeof current.context === "object" &&
-			current.context !== null &&
-			"latest_allowed_to" in current.context &&
-			typeof current.context.latest_allowed_to === "number"
-		) {
-			return current.context.latest_allowed_to;
-		}
-		current = "cause" in current ? current.cause : null;
-	}
-	return null;
-};
+const testClockAdvanceTooFarSchema = z.object({
+	errorCode: z.literal("TEST_CLOCK_ADVANCE_TOO_FAR"),
+	context: z.object({
+		latest_allowed_to: z.number(),
+	}),
+});
+
+const latestAllowedTo = (cause: unknown): number | null =>
+	findInCauseChain(cause, 4, testClockAdvanceTooFarSchema)?.context
+		.latest_allowed_to ?? null;
 
 export const toTestClockDomainError = (
 	cause: unknown,
@@ -548,13 +517,12 @@ export const toTestClockDomainError = (
 			);
 };
 
-const TEST_CLOCK_DELETE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
-	{
-		...TEST_CLOCK_ERROR_CODES,
-		PAYMENT_IN_PROGRESS: "test_clock_payment_in_progress",
-	};
+const TEST_CLOCK_DELETE_ERROR_CODES = {
+	...TEST_CLOCK_ERROR_CODES,
+	PAYMENT_IN_PROGRESS: "test_clock_payment_in_progress",
+} as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
-const TEST_CLOCK_DELETE_REFUSALS: Readonly<Record<string, string>> = {
+const TEST_CLOCK_DELETE_REFUSALS: SdkRefusalMessages = {
 	TEST_CLOCK_ADVANCING: `${TEST_CLOCK_ADVANCING_REASON}. Wait for the advance to finish, then delete the clock.`,
 	PAYMENT_IN_PROGRESS:
 		"A payment or refund on this clock is still in progress, or an invoice is partly paid. Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock.",
@@ -574,27 +542,19 @@ export const toTestClockDeleteDomainError = (
 
 const GITHUB_REPOSITORIES_UNAVAILABLE = "GITHUB_REPOSITORIES_UNAVAILABLE";
 
-const githubRefusal = (cause: unknown): string | null => {
-	let current: unknown = cause;
-	for (let depth = 0; depth < 4; depth += 1) {
-		if (current === null || typeof current !== "object") return null;
-		const candidate = current as {
-			errorCode?: unknown;
-			code?: unknown;
-			message?: unknown;
-			cause?: unknown;
-		};
-		if (
-			(candidate.errorCode === GITHUB_REPOSITORIES_UNAVAILABLE ||
-				candidate.code === GITHUB_REPOSITORIES_UNAVAILABLE) &&
-			typeof candidate.message === "string"
-		) {
-			return candidate.message;
-		}
-		current = candidate.cause;
-	}
-	return null;
-};
+const githubRefusalSchema = z.union([
+	z.object({
+		errorCode: z.literal(GITHUB_REPOSITORIES_UNAVAILABLE),
+		message: z.string(),
+	}),
+	z.object({
+		code: z.literal(GITHUB_REPOSITORIES_UNAVAILABLE),
+		message: z.string(),
+	}),
+]);
+
+const githubRefusal = (cause: unknown): string | null =>
+	findInCauseChain(cause, 4, githubRefusalSchema)?.message ?? null;
 
 export const toGithubRepositoriesDomainError = (
 	cause: unknown,

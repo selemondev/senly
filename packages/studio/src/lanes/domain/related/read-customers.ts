@@ -71,7 +71,11 @@ export const CUSTOMER_RELATIONS = {
 		columns: { created: "created_at", amount: "amount", status: "status" },
 		search: ["number", "memo"],
 		filters: { status: "status", outcome: "outcome" },
-		rows: (ctx, raw) => toCreditNoteListRows(ctx, raw as CreditNoteRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `customers.credit-notes` queries `credit_notes`, whose rows conform to `CreditNoteRow`.
+			const rows = raw as CreditNoteRow[];
+			return toCreditNoteListRows(ctx, rows);
+		},
 	},
 	"customers.payment-intents": {
 		model: "payment_intents",
@@ -97,8 +101,11 @@ export const CUSTOMER_RELATIONS = {
 		columns: { created: "created_at", lastUsed: "last_used_at" },
 		search: ["payer_identifier"],
 		filters: {},
-		rows: (ctx, raw) =>
-			toPaymentMethodSummaries(ctx, raw as PaymentMethodRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `customers.payment-methods` queries `payment_methods`, whose rows conform to `PaymentMethodRow`.
+			const rows = raw as PaymentMethodRow[];
+			return toPaymentMethodSummaries(ctx, rows);
+		},
 	},
 	"customers.transactions": {
 		model: "transactions",
@@ -124,7 +131,11 @@ export const CUSTOMER_RELATIONS = {
 			"provider_reference",
 		],
 		filters: { status: "status" },
-		rows: (ctx, raw) => toPayoutRows(ctx, raw as PayoutRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `customers.payouts` queries `payouts`, whose rows conform to `PayoutRow`.
+			const rows = raw as PayoutRow[];
+			return toPayoutRows(ctx, rows);
+		},
 	},
 	"customers.events": eventsOf("customer"),
 	"customers.benefit-grants": {
@@ -137,7 +148,11 @@ export const CUSTOMER_RELATIONS = {
 		},
 		search: [],
 		filters: { status: "status" },
-		rows: (ctx, raw) => toBenefitGrantSummaries(ctx, raw as BenefitGrantRow[]),
+		rows: (ctx, raw) => {
+			// SAFETY: `customers.benefit-grants` queries `benefit_grants`, whose rows conform to `BenefitGrantRow`.
+			const rows = raw as BenefitGrantRow[];
+			return toBenefitGrantSummaries(ctx, rows);
+		},
 	},
 	"customers.checkout-sessions": {
 		model: "checkout_sessions",

@@ -57,12 +57,15 @@ export const connectionInput = (result: HandshakeResult): ConnectionInput => {
 		at: event === null ? null : event.at,
 	};
 };
+type ConnectionMachineTypes = {
+	context: ConnectionContext;
+	events: ConnectionEvent;
+	input: ConnectionInput;
+};
+
 export const connectionMachine = setup({
-	types: {} as {
-		context: ConnectionContext;
-		events: ConnectionEvent;
-		input: ConnectionInput;
-	},
+	// SAFETY: XState v5 setup({ types }) uses an empty runtime object solely to carry phantom machine type parameters.
+	types: {} as ConnectionMachineTypes,
 	guards: {
 		lostConnection: ({ context }) =>
 			context.failures + 1 >= LOST_AFTER_FAILURES,

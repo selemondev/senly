@@ -61,10 +61,12 @@ describe.skipIf(skip !== null)(
 			process.env.SENLY_SECRET = SECRET;
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-draft-invoice-number-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 
@@ -101,11 +103,16 @@ describe.skipIf(skip !== null)(
 		it("leaves no committed draft behind when it reports the create as failed", async () => {
 			const ada = await customer();
 
-			const outcome = await createInvoice(
-				senly.$api,
-				{ customer_id: ada, currency: "KES" },
-				nameOf,
-			).catch((error: unknown) => error);
+			let outcome: Awaited<ReturnType<typeof createInvoice>> | Error;
+			try {
+				outcome = await createInvoice(
+					senly.$api,
+					{ customer_id: ada, currency: "KES" },
+					nameOf,
+				);
+			} catch (error) {
+				outcome = error instanceof Error ? error : new Error(String(error));
+			}
 
 			const { rows } = await kit.pool.query<{ n: number }>(
 				`select count(*)::int as n from invoices where customer_id = $1 and status = 'DRAFT'`,

@@ -28,15 +28,16 @@ const LINE_ID = "il_7";
 
 type Recorded = { method: string; args: unknown[] };
 
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	const partial: Partial<DomainLane> = {
 		listInvoices: record("listInvoices"),
 		getInvoice: record("getInvoice"),
 		createInvoice: record("createInvoice"),
@@ -47,7 +48,9 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		createInvoiceLine: record("createInvoiceLine"),
 		updateInvoiceLine: record("updateInvoiceLine"),
 		deleteInvoiceLine: record("deleteInvoiceLine"),
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only the invoice routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
@@ -294,11 +297,19 @@ describe("studio domain invoice refusals over the routes", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
+		const partialCtx: Partial<DomainContext> = {};
+		// SAFETY: invoice write refusal paths throw from the write callables before touching DomainContext.
+		const ctx = partialCtx as DomainContext;
 		const lane = createDomainLane({
-			ctxPromise: Promise.resolve({} as DomainContext),
+			ctxPromise: Promise.resolve(ctx),
 			api,
 		});
-		const request = async (method: string, path: string, body?: unknown) => {
+		type InvoiceRequestBody = { description?: string; quantity?: number };
+		const request = async (
+			method: string,
+			path: string,
+			body?: InvoiceRequestBody,
+		) => {
 			const url = domainUrl(path);
 			const match = matchDomainRoute(domainRoutes(lane), url, method);
 			if (!match.ok) throw new Error(`expected ${method} ${path} to match`);
@@ -312,7 +323,7 @@ describe("studio domain invoice refusals over the routes", () => {
 			refusal: [number, string];
 			method: string;
 			path: string;
-			body?: unknown;
+			body?: { description?: string; quantity?: number };
 			answer: [number, string];
 		}> = [
 			{
@@ -403,7 +414,10 @@ describe("studio domain invoice writes on a read-only connector", () => {
 		(await readFile(journalPath(root), "utf8").catch(() => ""))
 			.split("\n")
 			.filter((line) => line !== "")
-			.map((line) => JSON.parse(line) as RpcJournalEntry);
+			.map((line) => {
+				// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+				return JSON.parse(line) as RpcJournalEntry;
+			});
 
 	const entries = async (
 		root: string,

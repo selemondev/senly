@@ -274,7 +274,15 @@ describe("domain client GitHub repositories", () => {
 		vi.unstubAllGlobals();
 	});
 
-	const stub = (body: unknown, status: number): string[] => {
+	type JsonValue =
+		| string
+		| number
+		| boolean
+		| null
+		| readonly JsonValue[]
+		| { readonly [key: string]: JsonValue };
+
+	const stub = (body: JsonValue, status: number): string[] => {
 		const urls: string[] = [];
 		vi.stubGlobal("fetch", (url: string) => {
 			urls.push(url);
@@ -286,6 +294,16 @@ describe("domain client GitHub repositories", () => {
 			);
 		});
 		return urls;
+	};
+
+	const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+		try {
+			await promise;
+		} catch (cause) {
+			if (cause instanceof Error) return cause;
+			throw new Error(`expected rejection with Error, got ${String(cause)}`);
+		}
+		throw new Error("expected promise to reject");
 	};
 
 	it("reads the list from the benefits lane", async () => {
@@ -302,9 +320,9 @@ describe("domain client GitHub repositories", () => {
 			{ code: "github_not_configured", message: GITHUB_NOT_CONFIGURED },
 			404,
 		);
-		const failure = await createDomainClient(CONNECTOR, PAIRING)
-			.listGithubRepositories()
-			.catch((error: unknown) => error);
+		const failure = await rejectedError(
+			createDomainClient(CONNECTOR, PAIRING).listGithubRepositories(),
+		);
 		expect(failure).toBeInstanceOf(DomainLaneError);
 		expect(failure).toMatchObject({
 			code: "github_not_configured",

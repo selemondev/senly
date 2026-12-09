@@ -86,11 +86,29 @@ const DETACHED = {
 	invoices: [],
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
 
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
@@ -110,7 +128,7 @@ const onlyCall = (calls: [string, RequestInit][]): [string, RequestInit] => {
 };
 
 const headersOf = (init: RequestInit): Record<string, string> =>
-	init.headers as Record<string, string>;
+	Object.fromEntries(new Headers(init.headers).entries());
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -204,7 +222,7 @@ describe("domain client payment methods", () => {
 		expect(url).toBe(BASE);
 		expect(init.method).toBe("POST");
 		expect(headersOf(init)["content-type"]).toBe("application/json");
-		expect(JSON.parse(init.body as string)).toEqual(input);
+		expect(JSON.parse(String(init.body))).toEqual(input);
 	});
 
 	it("updates a payment method's metadata with a PUT", async () => {
@@ -218,7 +236,7 @@ describe("domain client payment methods", () => {
 		const [url, init] = onlyCall(calls);
 		expect(url).toBe(METHOD_URL);
 		expect(init.method).toBe("PUT");
-		expect(JSON.parse(init.body as string)).toEqual(patch);
+		expect(JSON.parse(String(init.body))).toEqual(patch);
 	});
 
 	it("attaches a payment method to a customer with a POST to its attach path", async () => {
@@ -229,7 +247,7 @@ describe("domain client payment methods", () => {
 		const [url, init] = onlyCall(calls);
 		expect(url).toBe(`${METHOD_URL}/attach`);
 		expect(init.method).toBe("POST");
-		expect(JSON.parse(init.body as string)).toEqual({
+		expect(JSON.parse(String(init.body))).toEqual({
 			customer_id: CUSTOMER_ID,
 		});
 	});
@@ -289,12 +307,12 @@ describe("domain client payment methods", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.makeDefaultPaymentMethod(METHOD_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.makeDefaultPaymentMethod(METHOD_ID),
+		);
 
 		expect(error).toBeInstanceOf(DomainLaneError);
-		expect(isStalePaymentMethodWrite(error as Error)).toBe(true);
+		expect(isStalePaymentMethodWrite(error)).toBe(true);
 	});
 
 	it("explains a missing payment method as not found", async () => {
@@ -309,9 +327,7 @@ describe("domain client payment methods", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.getPaymentMethod(METHOD_ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.getPaymentMethod(METHOD_ID));
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({

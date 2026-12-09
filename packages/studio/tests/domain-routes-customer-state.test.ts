@@ -18,18 +18,21 @@ const STATE_PATH = `/customers/${CUSTOMER_ID}/state`;
 
 type Recorded = { method: string; args: unknown[] };
 
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: tests assert the route forwards the raw sentinel payload from this lane double.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	const partial: Partial<DomainLane> = {
 		getCustomer: record("getCustomer"),
 		getCustomerState: record("getCustomerState"),
-	} as unknown as DomainLane;
+	};
+	// SAFETY: only the customer state routes under test are invoked on this recording double.
+	const lane = partial as DomainLane;
 	return { lane, calls };
 };
 
@@ -99,7 +102,10 @@ describe("studio domain customer state on a read-only connector", () => {
 			const found = (await readFile(journalPath(root), "utf8").catch(() => ""))
 				.split("\n")
 				.filter((line) => line !== "")
-				.map((line) => JSON.parse(line) as RpcJournalEntry);
+				.map((line) => {
+					// SAFETY: createRpcJournal serializes RpcJournalEntry objects as JSONL lines.
+					return JSON.parse(line) as RpcJournalEntry;
+				});
 			if (found.length >= 1) return found;
 			const { promise, resolve } = Promise.withResolvers<void>();
 			setTimeout(resolve, 25);

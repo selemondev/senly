@@ -38,6 +38,7 @@ const NO_ASSETS: StaticAssets = {
 export const createStudioHandler = (
 	options: StudioHandlerOptions,
 ): ((request: StudioRequest, response: StudioResponse) => Promise<void>) => {
+	// SAFETY: callers pass a Senly instance created by createSenly, which exposes options and optional $schema/$context/$api/$queues matching StudioInstance.
 	const instance = options.instance as StudioInstance;
 	const apiVersion = resolveApiVersion(instance);
 	const nodeEnv = process.env.NODE_ENV;

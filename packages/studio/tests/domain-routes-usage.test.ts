@@ -44,15 +44,17 @@ const USAGE = `/meters/${METER_ID}/usage?customer=${CUSTOMER_ID}&start=${SEPT}&e
 
 type Recorded = { method: string; args: unknown[] };
 
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: Stub lane methods return a synthetic marker object inspected by route tests as JSON.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	// SAFETY: Meter and usage event route tests only invoke these seven methods on DomainLane.
+	const lane: DomainLane = Object.assign({} as DomainLane, {
 		listMeters: record("listMeters"),
 		getMeter: record("getMeter"),
 		createMeter: record("createMeter"),
@@ -60,7 +62,7 @@ const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
 		getMeterUsage: record("getMeterUsage"),
 		listUsageEvents: record("listUsageEvents"),
 		createUsageEvent: record("createUsageEvent"),
-	} as unknown as DomainLane;
+	} satisfies Partial<DomainLane>);
 	return { lane, calls };
 };
 
@@ -321,24 +323,36 @@ describe("studio domain meter and usage event refusals over the routes", () => {
 			},
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
-		const ctx = {
-			internalAdapter: {
-				findCustomerById: async () => ({
-					id: CUSTOMER_ID,
-					email: "ada@example.com",
-					phone_number: null,
-					first_name: "Ada",
-					last_name: "Lovelace",
-					external_id: externalId,
-					created_at: 1_700_000_000,
-				}),
-			},
-		} as unknown as DomainContext;
+		// SAFETY: Refusal tests only read customer external_id via internalAdapter.findCustomerById.
+		const ctx: DomainContext = Object.assign({} as DomainContext, {
+			internalAdapter: Object.assign(
+				// SAFETY: Only findCustomerById is exercised by the refusal tests in this suite.
+				{} as DomainContext["internalAdapter"],
+				{
+					findCustomerById: async () => ({
+						id: CUSTOMER_ID,
+						email: "ada@example.com",
+						phone_number: null,
+						first_name: "Ada",
+						last_name: "Lovelace",
+						external_id: externalId,
+						created_at: 1_700_000_000,
+					}),
+				} satisfies Partial<DomainContext["internalAdapter"]>,
+			),
+		} satisfies Partial<DomainContext>);
 		const lane = createDomainLane({ ctxPromise: Promise.resolve(ctx), api });
+		type JsonValue =
+			| string
+			| number
+			| boolean
+			| null
+			| JsonValue[]
+			| { [key: string]: JsonValue };
 		const request = async (
 			method: "GET" | "POST",
 			path: string,
-			body?: unknown,
+			body?: JsonValue,
 		) => {
 			const url = domainUrl(path);
 			const match = matchDomainRoute(domainRoutes(lane), url, method);
@@ -353,7 +367,7 @@ describe("studio domain meter and usage event refusals over the routes", () => {
 			refusal: [number, string];
 			method: "GET" | "POST";
 			path: string;
-			body?: unknown;
+			body?: typeof CREATE | typeof RECORD | { name: string };
 			answer: [number, string];
 		}> = [
 			{
@@ -460,7 +474,10 @@ describe("studio domain meter and usage event writes on a read-only connector", 
 		(await readFile(journalPath(root), "utf8").catch(() => ""))
 			.split("\n")
 			.filter((line) => line !== "")
-			.map((line) => JSON.parse(line) as RpcJournalEntry);
+			.map((line) => {
+				// SAFETY: Every line in the test journal file was serialized by createRpcJournal from RpcJournalEntry.
+				return JSON.parse(line) as RpcJournalEntry;
+			});
 
 	const entries = async (
 		root: string,

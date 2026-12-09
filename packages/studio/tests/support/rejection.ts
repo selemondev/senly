@@ -1,5 +1,6 @@
 import { StudioDomainError } from "../../src/lanes/domain/errors";
 
+// STRUCTURAL: rejection discards any resolved value from arbitrary domain calls and only verifies rejection with StudioDomainError.
 export const rejection = async (
 	run: () => Promise<unknown>,
 ): Promise<StudioDomainError> => {

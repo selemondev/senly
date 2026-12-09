@@ -14,7 +14,10 @@ import {
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
 
-import type { PaymentMethodDetail } from "../src/lanes/domain/contract";
+import type {
+	PaymentMethodDeleted,
+	PaymentMethodDetail,
+} from "../src/lanes/domain/contract";
 import {
 	DETACH_BEFORE_DELETE,
 	PAYMENT_METHOD_REFUSALS,
@@ -284,7 +287,10 @@ describe("payment method writes without an instance", () => {
 				number,
 				string,
 				string,
-				(api: DomainWriteCallables, detailOf: PaymentMethodDetailOf) => unknown,
+				(
+					api: DomainWriteCallables,
+					detailOf: PaymentMethodDetailOf,
+				) => Promise<PaymentMethodDetail | PaymentMethodDeleted>,
 				string,
 				string,
 			]
@@ -700,10 +706,12 @@ describe.skipIf(writeSkip !== null)(
 			process.env.NODE_ENV = "development";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-payment-method-writes-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 

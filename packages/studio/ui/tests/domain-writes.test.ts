@@ -26,11 +26,29 @@ const CUSTOMER = {
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
-const answer = (body: unknown, status = 200): Response =>
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+const answer = (body: JsonValue, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
 		headers: { "content-type": "application/json" },
 	});
+
+const rejectedError = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected rejection with Error, got ${String(cause)}`);
+	}
+	throw new Error("expected promise to reject");
+};
 
 const stubFetch = (response: Response) => {
 	const calls: [string, RequestInit][] = [];
@@ -113,9 +131,9 @@ describe("domain client writes", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.createCustomer({ first_name: "Ruth", email: "ruth@mailbox.test" })
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.createCustomer({ first_name: "Ruth", email: "ruth@mailbox.test" }),
+		);
 
 		expect(error).toBeInstanceOf(DomainLaneError);
 		expect(error).toMatchObject({ code: "read_only", status: 403 });
@@ -125,9 +143,7 @@ describe("domain client writes", () => {
 		stubFetch(answer({ error: "origin not allowed" }, 403));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.deleteCustomer(ID)
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(client.deleteCustomer(ID));
 
 		expect(error).toBeInstanceOf(ConnectorError);
 		expect(error).toMatchObject({ kind: "forbidden" });
@@ -145,12 +161,12 @@ describe("domain client writes", () => {
 		);
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
-		const error = await client
-			.createCustomer({ first_name: "Ruth", email: "nope" })
-			.catch((thrown: unknown) => thrown);
+		const error = await rejectedError(
+			client.createCustomer({ first_name: "Ruth", email: "nope" }),
+		);
 
 		expect(error).toMatchObject({ code: "invalid_input", status: 400 });
-		expect(explainDomainError(error as Error).title).not.toBe(
+		expect(explainDomainError(error).title).not.toBe(
 			explainDomainError(new DomainLaneError("read_only", "read-only.", 403))
 				.title,
 		);

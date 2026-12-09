@@ -51,9 +51,15 @@ const KIND_STRUCTURED = 4;
 
 const NUMERIC_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
+const isStringCell = (value: CellValue): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isNumberCell = (value: CellValue): value is number =>
+	Number.isFinite(value);
+
 const kindOf = (value: CellValue): number => {
 	if (Number.isFinite(value)) return KIND_NUMBER;
-	if (typeof value === "string") {
+	if (isStringCell(value)) {
 		return NUMERIC_TEXT.test(value) ? KIND_NUMBER : KIND_TEXT;
 	}
 	if (value === true || value === false) return KIND_BOOLEAN;
@@ -118,7 +124,7 @@ const compareDecimalText = (left: string, right: string): number => {
 const EXPONENT = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/;
 
 const plainDecimal = (value: CellValue): string => {
-	if (typeof value === "string") return value;
+	if (isStringCell(value)) return value;
 	const text = String(value);
 	const parts = EXPONENT.exec(text);
 	if (parts === null) return text;
@@ -134,7 +140,7 @@ const plainDecimal = (value: CellValue): string => {
 };
 
 const compareNumbers = (left: CellValue, right: CellValue): number => {
-	if (typeof left === "number" && typeof right === "number") {
+	if (isNumberCell(left) && isNumberCell(right)) {
 		return left - right;
 	}
 	return compareDecimalText(plainDecimal(left), plainDecimal(right));

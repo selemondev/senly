@@ -27,22 +27,24 @@ const CUSTOMER_ID = "cus_00000000-0000-4000-8000-000000007401";
 
 type Recorded = { method: string; args: unknown[] };
 
-const recordingLane = (): { lane: DomainLane; calls: Recorded[] } => {
+const recordingLane = () => {
 	const calls: Recorded[] = [];
 	const record =
 		(method: string) =>
 		(...args: unknown[]): Promise<never> => {
 			calls.push({ method, args });
+			// SAFETY: Stub lane methods return a synthetic marker object inspected by route tests as JSON.
 			return Promise.resolve({ recorded: method } as never);
 		};
-	const lane = {
+	// SAFETY: Subscription route tests only invoke the six subscription methods on DomainLane.
+	const lane: DomainLane = Object.assign({} as DomainLane, {
 		listSubscriptions: record("listSubscriptions"),
 		getSubscription: record("getSubscription"),
 		cancelSubscription: record("cancelSubscription"),
 		keepSubscription: record("keepSubscription"),
 		pauseSubscription: record("pauseSubscription"),
 		resumeSubscription: record("resumeSubscription"),
-	} as unknown as DomainLane;
+	} satisfies Partial<DomainLane>);
 	return { lane, calls };
 };
 
@@ -274,10 +276,17 @@ describe("studio domain subscription refusals over the routes", () => {
 			benefits: { create: unexpected, update: unexpected, delete: unexpected },
 		};
 		const lane = createDomainLane({
+			// SAFETY: Refusal tests only exercise write callables on api and never read DomainContext.
 			ctxPromise: Promise.resolve({} as DomainContext),
 			api,
 		});
-		const request = async (path: string, body?: unknown) => {
+		type SubscriptionActionBody = {
+			atPeriodEnd?: boolean;
+			prorate?: boolean;
+			invoices?: string;
+			billRestOfPeriod?: boolean | string;
+		};
+		const request = async (path: string, body?: SubscriptionActionBody) => {
 			const url = domainUrl(path);
 			const match = matchDomainRoute(domainRoutes(lane), url, "POST");
 			if (!match.ok) throw new Error(`expected POST ${path} to match`);
@@ -292,7 +301,12 @@ describe("studio domain subscription refusals over the routes", () => {
 		const cases: Array<{
 			refusal: [number, string];
 			path: string;
-			body?: unknown;
+			body?: {
+				atPeriodEnd?: boolean;
+				prorate?: boolean;
+				invoices?: string;
+				billRestOfPeriod?: boolean;
+			};
 			answer: [number, string];
 		}> = [
 			{
@@ -396,7 +410,10 @@ describe("studio domain subscription actions on a read-only connector", () => {
 		(await readFile(journalPath(root), "utf8").catch(() => ""))
 			.split("\n")
 			.filter((line) => line !== "")
-			.map((line) => JSON.parse(line) as RpcJournalEntry);
+			.map((line) => {
+				// SAFETY: Every line in the test journal file was serialized by createRpcJournal from RpcJournalEntry.
+				return JSON.parse(line) as RpcJournalEntry;
+			});
 
 	const entries = async (
 		root: string,

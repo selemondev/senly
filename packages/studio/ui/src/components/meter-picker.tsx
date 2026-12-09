@@ -82,13 +82,9 @@ export const MeterPicker = ({
 			items={rows.map((meter) => meter.id)}
 			value={value}
 			disabled={disabled || meters.isPending}
-			itemToStringLabel={(id: unknown) =>
-				byId.get(String(id))?.name ?? String(id)
-			}
-			onValueChange={(next: unknown) =>
-				onValueChange(
-					typeof next === "string" ? (byId.get(next) ?? null) : null,
-				)
+			itemToStringLabel={(id: string) => byId.get(id)?.name ?? id}
+			onValueChange={(next: string | null) =>
+				onValueChange(next === null ? null : (byId.get(next) ?? null))
 			}
 		>
 			<ComboboxInput

@@ -12,7 +12,7 @@ import { createWorkerRequest, createWorkerResponse } from "./node-io";
 
 type Client = {
 	postMessage(message: BootMessage): void;
-	onmessage: ((event: MessageEvent<RequestMessage>) => void) | null;
+	setOnMessage(handler: (event: MessageEvent<RequestMessage>) => void): void;
 };
 
 const clients = new Set<Client>();
@@ -34,6 +34,7 @@ const booted: Promise<DemoServices> = bootDemo((progress) => {
 		publish({ type: "boot", state: "ready", timings });
 		return services;
 	},
+	// STRUCTURAL: Promise rejection handler receives arbitrary thrown boot errors.
 	(error: unknown) => {
 		const message = error instanceof Error ? error.message : String(error);
 		publish({ type: "boot", state: "error", message });
@@ -50,6 +51,7 @@ const post = (port: MessagePort, message: ResponseMessage): void => {
 	port.postMessage(message);
 };
 
+// STRUCTURAL: Formats arbitrary thrown catch/rejection values into an error message string.
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
@@ -162,13 +164,14 @@ const CANCEL_PATH = "/api/studio/database/cancel";
 
 let queue: Promise<void> = Promise.resolve();
 
+// STRUCTURAL: Logs arbitrary rejected promise reasons from background request handling.
 const reportFailure = (error: unknown): void =>
 	console.error("senly-studio-demo:", error);
 
 const attach = (client: Client): void => {
 	clients.add(client);
 	client.postMessage(bootState);
-	client.onmessage = (event) => {
+	client.setOnMessage((event) => {
 		if (event.data.type !== "request") return;
 		const message = event.data;
 		const cancel =
@@ -180,20 +183,26 @@ const attach = (client: Client): void => {
 			return;
 		}
 		queue = queue.then(() => serve(message)).catch(reportFailure);
-	};
+	});
 };
 
-type SharedScope = { onconnect: ((event: MessageEvent) => void) | null };
-
-const scope = globalThis as unknown as Partial<SharedScope> & Client;
-
-if ("onconnect" in scope) {
-	scope.onconnect = (event) => {
+if ("onconnect" in globalThis) {
+	Reflect.set(globalThis, "onconnect", (event: MessageEvent) => {
 		const [port] = event.ports;
 		if (port === undefined) return;
-		attach(port as unknown as Client);
+		attach({
+			postMessage: (message) => port.postMessage(message),
+			setOnMessage: (handler) => {
+				port.onmessage = handler;
+			},
+		});
 		port.start();
-	};
+	});
 } else {
-	attach(scope);
+	attach({
+		postMessage: (message) => globalThis.postMessage(message),
+		setOnMessage: (handler) => {
+			globalThis.onmessage = handler;
+		},
+	});
 }

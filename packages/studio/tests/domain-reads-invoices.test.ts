@@ -28,10 +28,10 @@ const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
-type Callable = (context: {
+type Callable<TResult = void> = (context: {
 	body?: unknown;
 	params?: Record<string, string>;
-}) => Promise<unknown>;
+}) => Promise<TResult>;
 
 type Created = { id: string; number: string };
 
@@ -46,9 +46,13 @@ describe.skipIf(skip !== null)(
 		let senly: {
 			$context: Promise<DomainContext>;
 			$api: {
-				products: { create: Callable };
-				invoices: { create: Callable; finalize: Callable; void: Callable };
-				invoiceItems: { create: Callable };
+				products: { create: Callable<{ default_price: { id: string } }> };
+				invoices: {
+					create: Callable<Created>;
+					finalize: Callable<Created>;
+					void: Callable<void>;
+				};
+				invoiceItems: { create: Callable<void> };
 			};
 			$queues: Promise<Record<string, { close(): Promise<void> }> | undefined>;
 		};
@@ -79,10 +83,12 @@ describe.skipIf(skip !== null)(
 				"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 			client = new Redis({ host: cache.host, port: cache.port });
 
+			// SAFETY: integration harness passes a real pg Pool and ioredis client into createSenly and narrows the returned handle to the fields read by this test.
 			senly = createSenly({
 				appName: "studio-invoice-reads-test",
 				baseURL: "http://127.0.0.1:4983",
 				database: kit.pool,
+				// SAFETY: ioredis Redis satisfies the structural client interface expected by ioRedisAdapter across workspace type versions.
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
 			ctx = await senly.$context;
@@ -101,22 +107,34 @@ describe.skipIf(skip !== null)(
 				})
 			).id;
 
-			const product = (await senly.$api.products.create({
+			const product = await senly.$api.products.create({
 				body: {
 					name: "Consulting",
 					tax: 16,
 					default_price_data: { unit_amount: 10_000, currency: "KES" },
 				},
-			})) as { default_price: { id: string } };
+			});
 			priceId = product.default_price.id;
 
-			const create = async (role: string, body: Record<string, unknown>) => {
-				invoices[role] = (await senly.$api.invoices.create({
+			type InvoiceSeedBody = {
+				customer_id: string;
+				collection_method?: string;
+				days_until_due?: number;
+				description?: string;
+			};
+			type InvoiceLineSeedBody = {
+				description: string;
+				unit_amount: number;
+				quantity?: number;
+				price_id?: string;
+			};
+			const create = async (role: string, body: InvoiceSeedBody) => {
+				invoices[role] = await senly.$api.invoices.create({
 					body: { currency: "KES", ...body },
-				})) as Created;
+				});
 				return invoice(role).id;
 			};
-			const line = (invoiceId: string, body: Record<string, unknown>) =>
+			const line = (invoiceId: string, body: InvoiceLineSeedBody) =>
 				senly.$api.invoiceItems.create({
 					body: { invoice_id: invoiceId, currency: "KES", ...body },
 				});
@@ -139,10 +157,9 @@ describe.skipIf(skip !== null)(
 
 			const open = await create("open", { customer_id: ada });
 			await line(open, { description: "Support", unit_amount: 7_500 });
-			// SAFETY: the finalize route answers the finalized invoice, which carries its number.
 			invoices.open = {
 				...invoice("open"),
-				number: ((await finalize(open)) as Created).number,
+				number: (await finalize(open)).number,
 			};
 
 			const voided = await create("voided", { customer_id: bob });
@@ -398,9 +415,9 @@ describe.skipIf(skip !== null)(
 					last_name: "Patra",
 				})
 			).id;
-			const created = (await senly.$api.invoices.create({
+			const created = await senly.$api.invoices.create({
 				body: { customer_id: cleo, currency: "KES" },
-			})) as Created;
+			});
 			await kit.internalAdapter.deleteCustomer(cleo);
 
 			const listed = await list({ customer: cleo });

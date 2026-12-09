@@ -117,12 +117,6 @@ const DURATION_ITEMS: Record<DiscountDuration, string> = {
 	REPEATING: "Repeating",
 };
 
-const isType = (value: unknown): value is DiscountType =>
-	value === "PERCENTAGE" || value === "FIXED_AMOUNT";
-
-const isDuration = (value: unknown): value is DiscountDuration =>
-	value === "ONCE" || value === "FOREVER" || value === "REPEATING";
-
 const CREATE_NOTE =
 	"Code, type, value, duration and who it applies to can't change after the discount is created.";
 
@@ -401,8 +395,8 @@ const CreateFields = ({
 							items={TYPE_ITEMS}
 							value={values.type}
 							disabled={disabled}
-							onValueChange={(next: unknown) => {
-								if (isType(next)) onChange({ type: next });
+							onValueChange={(next: DiscountType | null) => {
+								if (next !== null) onChange({ type: next });
 							}}
 						>
 							<SelectTrigger aria-label="Type">
@@ -626,8 +620,8 @@ const CreateFields = ({
 								items={DURATION_ITEMS}
 								value={values.duration}
 								disabled={disabled}
-								onValueChange={(next: unknown) => {
-									if (isDuration(next)) onChange({ duration: next });
+								onValueChange={(next: DiscountDuration | null) => {
+									if (next !== null) onChange({ duration: next });
 								}}
 							>
 								<SelectTrigger aria-label="Duration">

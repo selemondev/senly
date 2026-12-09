@@ -8,25 +8,29 @@ import { sha256, sha512 } from "@noble/hashes/sha2.js";
 
 type Encoding = "utf8" | "hex" | "base64" | "base64url" | "latin1" | "binary";
 
-const HASHES = { sha256, sha512, sha1, md5 } as const;
+const HASHES = new Map([
+	["sha256", sha256],
+	["sha512", sha512],
+	["sha1", sha1],
+	["md5", md5],
+]);
 
 const pick = (algorithm: string) => {
-	const hash =
-		HASHES[algorithm.toLowerCase().replace("-", "") as keyof typeof HASHES];
+	const hash = HASHES.get(algorithm.toLowerCase().replace("-", ""));
 	if (hash === undefined)
 		throw new Error(`crypto-lite: unsupported hash ${algorithm}`);
 	return hash;
 };
 
 const bytes = (data: string | Uint8Array, encoding?: Encoding): Uint8Array =>
-	typeof data === "string" ? Buffer.from(data, encoding ?? "utf8") : data;
+	data instanceof Uint8Array ? data : Buffer.from(data, encoding ?? "utf8");
 
 const output = (digest: Uint8Array, encoding?: Encoding) => {
 	const buffer = Buffer.from(digest);
 	return encoding === undefined ? buffer : buffer.toString(encoding);
 };
 
-type Hasher = { update(data: Uint8Array): unknown; digest(): Uint8Array };
+type Hasher = { update(data: Uint8Array): void; digest(): Uint8Array };
 
 const wrap = (hasher: Hasher) => {
 	const api = {
