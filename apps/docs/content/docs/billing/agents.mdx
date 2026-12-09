@@ -23,6 +23,15 @@ Pick an item below to test policy caps, missing-currency refusals, identity revo
 
 <AgentOrderDemo />
 
+## Two agent payment models
+
+Senly supports supervised agent orders for catalog purchases and x402 paid routes for pay-per-request HTTP endpoints. Both require an `ACTIVE` agent identity and an active authorization policy.
+
+| Model                               | Best for                                       | Approval flow                                   | Pricing and currencies                                                    |
+| ----------------------------------- | ---------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
+| [Agent orders](/docs/agents/orders) | Subscriptions, invoices, and catalog purchases | Requires human approval before checkout         | Fixed `unit_amount` prices in any supported currency                      |
+| [x402 paid routes](/docs/x402)      | Pay-per-call API endpoints                     | Pre-authorized by policy limits on each request | One-off, tax-free `USD` prices from `0.01 USDC/USDT` to `10.00 USDC/USDT` |
+
 ## Flow
 
 1. Create an **agent identity** (`agi_...`) for each agent.
@@ -138,9 +147,9 @@ Every change emits a webhook event: `agent_identity.*`, `agent_authorization_pol
 
 <Cards>
 	<Card
-		title="How agent payments work"
-		description="Compare supervised agent orders with x402 paid routes."
-		href="/docs/agents/how-it-works"
+		title="Agent identities"
+		description="Create, list, and revoke identities for autonomous buyers."
+		href="/docs/agents/identities"
 	/>
 	<Card
 		title="x402 paid routes"

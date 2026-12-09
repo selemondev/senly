@@ -104,21 +104,6 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		"/docs/benefit-types/slack",
 		<FrameworkMark key="slack" mark={iconifyMark("slack-icon")} />,
 	],
-	[
-		"/docs/plugins/built-in/discord",
-		<FrameworkMark key="plugin-discord" mark={iconifyMark("discord-icon")} />,
-	],
-	[
-		"/docs/plugins/built-in/github",
-		<FrameworkMark
-			key="plugin-github"
-			mark={iconifyMark("github-icon", [['fill="#161614"', ""]])}
-		/>,
-	],
-	[
-		"/docs/plugins/built-in/slack",
-		<FrameworkMark key="plugin-slack" mark={iconifyMark("slack-icon")} />,
-	],
 	// UI framework pages
 	[
 		"/docs/senly-ui/react",
