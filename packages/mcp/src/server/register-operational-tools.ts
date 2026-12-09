@@ -3,24 +3,22 @@ import { z } from "zod";
 
 import {
 	auditLedgerEntries,
-	type LedgerEntryRecord,
+	type LedgerEntryInput,
 } from "../billing/ledger-auditor";
-import type { CredentialProxy } from "../security/credential-proxy";
-import type { PolicyGate } from "../security/policy-gate";
-import type { SecretRedactor } from "../security/secret-redactor";
+import type { CredentialProxyResponse } from "../security/credential-proxy";
+import { ReadOnlySqlGuard } from "../security/sql-guard";
+import type { GuardedRequester } from "./guarded-request";
+import type { SenlyMcpRuntime } from "./runtime";
 import {
-	ReadOnlySqlGuard,
-	type SqlQueryExecutor,
-} from "../security/sql-guard";
+	createTextErrorResult,
+	type JsonToolResultFormatter,
+	type ToolTextResult,
+} from "./tool-results";
 
 export interface OperationalToolsContext {
-	readonly credentialProxy: CredentialProxy | null;
-	readonly policyGate: PolicyGate;
-	readonly redactor: SecretRedactor;
-	readonly sqlExecutor?: SqlQueryExecutor;
-	readonly formatJsonToolResult: (payload: unknown) => {
-		content: Array<{ type: "text"; text: string }>;
-	};
+	readonly runtime: SenlyMcpRuntime;
+	readonly guardedRequest: GuardedRequester;
+	readonly formatJsonToolResult: JsonToolResultFormatter;
 }
 
 interface DiagnosticAnomaly {
@@ -29,90 +27,121 @@ interface DiagnosticAnomaly {
 	readonly message: string;
 }
 
-const extractCollectionItems = (
-	responseBody: unknown,
-): ReadonlyArray<Record<string, unknown>> => {
-	if (Array.isArray(responseBody)) {
-		return responseBody.filter(
-			(item): item is Record<string, unknown> =>
-				typeof item === "object" && item !== null,
-		);
+/** Senly ledger accounts, as `GET /ledger/entries?account=` accepts them. */
+const LEDGER_ACCOUNTS = [
+	"PROVIDER_CLEARING",
+	"CUSTOMER_RECEIVABLE",
+	"REVENUE",
+	"DEFERRED_REVENUE",
+	"REFUNDS_PAYABLE",
+	"CREDITS_LIABILITY",
+	"VAT_PAYABLE",
+	"CUSTOMER_BALANCE",
+	"PROVIDER_PAYOUT_FLOAT",
+	"PAYOUTS_PAYABLE",
+	"PROVIDER_FEES",
+	"ROUNDING_DIFFERENCES",
+] as const;
+
+/** The largest page `GET /ledger/entries` serves. */
+export const LEDGER_PAGE_LIMIT = 100;
+
+const WEBHOOK_DELIVERY_STATUSES = [
+	"PENDING",
+	"PROCESSING",
+	"SUCCEEDED",
+	"FAILED",
+	"RETRYING",
+] as const;
+
+const STATUS_ITEM_SCHEMA = z.object({
+	id: z.string().optional(),
+	status: z.string().optional(),
+});
+
+type StatusItem = z.infer<typeof STATUS_ITEM_SCHEMA>;
+
+const STATUS_LIST_SCHEMA = z.union([
+	z.array(STATUS_ITEM_SCHEMA),
+	z.object({ data: z.array(STATUS_ITEM_SCHEMA) }),
+]);
+
+const LEDGER_API_ITEM_SCHEMA = z.object({
+	id: z.string().optional(),
+	entry_group_id: z.string().optional(),
+	account: z.string().optional(),
+	direction: z.string().optional(),
+	amount: z.number().optional(),
+	currency: z.string().optional(),
+});
+
+export type LedgerApiItem = z.infer<typeof LEDGER_API_ITEM_SCHEMA>;
+
+const LEDGER_LIST_RESPONSE_SCHEMA = z.object({
+	data: z.array(LEDGER_API_ITEM_SCHEMA),
+	has_more: z.boolean().optional(),
+});
+
+const parseStatusList = (
+	body: z.infer<typeof STATUS_LIST_SCHEMA> | null,
+): readonly StatusItem[] => {
+	if (body === null) {
+		return [];
 	}
-	if (typeof responseBody === "object" && responseBody !== null) {
-		const record = responseBody as Record<string, unknown>;
-		for (const collectionKey of ["data", "items", "entries", "rows", "results"]) {
-			const candidate = record[collectionKey];
-			if (Array.isArray(candidate)) {
-				return candidate.filter(
-					(item): item is Record<string, unknown> =>
-						typeof item === "object" && item !== null,
-				);
-			}
-		}
-	}
-	return [];
+	return Array.isArray(body) ? body : body.data;
 };
 
-const normalizeLedgerEntries = (
-	rawItems: ReadonlyArray<Record<string, unknown>>,
-): readonly LedgerEntryRecord[] =>
-	rawItems.map((item) => {
-		const rawAmount =
-			item.amountMinorUnits ?? item.amount_minor_units ?? item.amount ?? 0;
-		const rawDirection = String(item.direction ?? "").toLowerCase();
-		return {
-			id: typeof item.id === "string" ? item.id : undefined,
-			journalEntryId:
-				typeof item.journalEntryId === "string"
-					? item.journalEntryId
-					: typeof item.journal_entry_id === "string"
-						? item.journal_entry_id
-						: undefined,
-			transactionId:
-				typeof item.transactionId === "string"
-					? item.transactionId
-					: typeof item.transaction_id === "string"
-						? item.transaction_id
-						: undefined,
-			accountId:
-				typeof item.accountId === "string"
-					? item.accountId
-					: typeof item.account_id === "string"
-						? item.account_id
-						: undefined,
-			direction: rawDirection === "credit" ? "credit" : "debit",
-			amountMinorUnits: Number(rawAmount),
-			currency: typeof item.currency === "string" ? item.currency : "",
-		};
-	});
-
-const LEDGER_ENTRY_INPUT_SCHEMA = z.object({
-	id: z.string().optional(),
-	journalEntryId: z.string().optional(),
-	transactionId: z.string().optional(),
-	accountId: z.string().optional(),
-	direction: z.enum(["debit", "credit"]),
-	amountMinorUnits: z.number().int().nonnegative(),
-	currency: z.string().length(3),
+/** Turns one `GET /ledger/entries` item into an auditor input without hiding bad data. */
+export const toLedgerEntryInput = (item: LedgerApiItem): LedgerEntryInput => ({
+	id: item.id,
+	journalEntryId: item.entry_group_id,
+	accountId: item.account,
+	direction:
+		item.direction === undefined ? "undefined" : item.direction.toLowerCase(),
+	amountMinorUnits: item.amount ?? Number.NaN,
+	currency: item.currency ?? "",
 });
+
+/**
+ * Accepts an ISO-8601 time or unix seconds and returns unix seconds, as the
+ * Senly test clock API expects.
+ */
+export const toUnixSeconds = (value: string): number | null => {
+	const trimmed = value.trim();
+	if (/^\d{1,12}$/.test(trimmed)) {
+		return Number(trimmed);
+	}
+	const milliseconds = Date.parse(trimmed);
+	return Number.isNaN(milliseconds) ? null : Math.floor(milliseconds / 1000);
+};
+
+interface DiagnosticSnapshotEntry {
+	readonly status?: number;
+	readonly ok: boolean;
+	readonly body?: unknown;
+	readonly error?: string;
+}
 
 export const registerOperationalTools = (
 	server: McpServer,
 	context: OperationalToolsContext,
 ): void => {
-	const { credentialProxy, policyGate, redactor, sqlExecutor, formatJsonToolResult } =
-		context;
+	const { runtime, guardedRequest, formatJsonToolResult } = context;
+	const { credentialProxy, redactor, sqlExecutor } = runtime;
 	const sqlGuard = new ReadOnlySqlGuard({ redactor });
+	const textError = createTextErrorResult(redactor);
 
-	const createMissingProxyResult = (toolName: string) => ({
-		isError: true as const,
-		content: [
-			{
-				type: "text" as const,
-				text: `${toolName} requires a configured Senly API base URL (SENLY_BASE_URL or --base-url).`,
-			},
-		],
-	});
+	const missingProxy = (toolName: string): ToolTextResult =>
+		textError(
+			`${toolName} requires a configured Senly API base URL (SENLY_BASE_URL or --base-url).`,
+		);
+
+	const read = (
+		toolName: string,
+		path: string,
+		query?: Readonly<Record<string, string | number | boolean>>,
+	): Promise<ToolTextResult> =>
+		guardedRequest({ toolName, method: "GET", path, query, dryRun: false });
 
 	// 8. Correlated billing diagnostics
 	server.registerTool(
@@ -120,7 +149,7 @@ export const registerOperationalTools = (
 		{
 			title: "Diagnose Senly billing entity",
 			description:
-				"Correlates customer, subscription, invoice, payment, and webhook delivery records into one redacted diagnostic report with detected anomalies.",
+				"Correlates a customer's subscriptions, invoices, and payment intents, or one subscription or invoice, into one redacted diagnostic report with detected anomalies.",
 			annotations: {
 				readOnlyHint: true,
 				destructiveHint: false,
@@ -128,12 +157,18 @@ export const registerOperationalTools = (
 				openWorldHint: true,
 			},
 			inputSchema: z.object({
-				customerId: z.string().optional().describe("Customer identifier (e.g. cus_...)."),
+				customerId: z
+					.string()
+					.optional()
+					.describe("Customer identifier (e.g. cus_...)."),
 				subscriptionId: z
 					.string()
 					.optional()
 					.describe("Subscription identifier (e.g. sub_...)."),
-				invoiceId: z.string().optional().describe("Invoice identifier (e.g. inv_...)."),
+				invoiceId: z
+					.string()
+					.optional()
+					.describe("Invoice identifier (e.g. in_...)."),
 			}),
 		},
 		async ({ customerId, subscriptionId, invoiceId }) => {
@@ -142,114 +177,151 @@ export const registerOperationalTools = (
 				subscriptionId === undefined &&
 				invoiceId === undefined
 			) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: "Provide at least one of customerId, subscriptionId, or invoiceId.",
-						},
-					],
-				};
+				return textError(
+					"Provide at least one of customerId, subscriptionId, or invoiceId.",
+				);
 			}
-
 			if (credentialProxy === null) {
-				return createMissingProxyResult("senly_diagnose");
+				return missingProxy("senly_diagnose");
 			}
 
-			const snapshot: Record<string, unknown> = {};
+			const snapshot = new Map<string, DiagnosticSnapshotEntry>();
 			const anomalies: DiagnosticAnomaly[] = [];
 
-			const safeFetch = async (
+			const fetchInto = async <T>(
 				label: string,
 				path: string,
-				query?: Readonly<Record<string, string>>,
-			): Promise<unknown> => {
+				schema: z.ZodType<T>,
+				query?: Readonly<Record<string, string | number>>,
+			): Promise<T | null> => {
 				try {
 					const response = await credentialProxy.execute({
 						method: "GET",
 						path,
 						query,
 					});
-					snapshot[label] = {
+					snapshot.set(label, {
 						status: response.status,
 						ok: response.ok,
 						body: response.body,
-					};
-					return response.body;
+					});
+					if (!response.ok) {
+						anomalies.push({
+							severity: "error",
+							resource: label,
+							message: `GET ${path} answered HTTP ${response.status}.`,
+						});
+						return null;
+					}
+					const parsed = schema.safeParse(response.body);
+					return parsed.success ? parsed.data : null;
 				} catch (error) {
-					const message =
-						error instanceof Error ? error.message : String(error);
-					snapshot[label] = {
+					snapshot.set(label, {
 						ok: false,
-						error: redactor.redactText(message),
-					};
+						error: error instanceof Error ? error.message : String(error),
+					});
+					anomalies.push({
+						severity: "error",
+						resource: label,
+						message: error instanceof Error ? error.message : String(error),
+					});
 					return null;
 				}
 			};
 
+			const flagSubscription = (subscription: StatusItem): void => {
+				const status = (subscription.status ?? "").toUpperCase();
+				if (
+					status === "PAST_DUE" ||
+					status === "UNPAID" ||
+					status === "INCOMPLETE_EXPIRED"
+				) {
+					anomalies.push({
+						severity: "warning",
+						resource: `subscription:${subscription.id ?? "unknown"}`,
+						message: `Subscription is ${status}.`,
+					});
+				}
+			};
+
+			const flagInvoice = (invoice: StatusItem): void => {
+				const status = (invoice.status ?? "").toUpperCase();
+				if (status === "OPEN" || status === "UNCOLLECTIBLE") {
+					anomalies.push({
+						severity: status === "UNCOLLECTIBLE" ? "error" : "warning",
+						resource: `invoice:${invoice.id ?? "unknown"}`,
+						message: `Invoice is ${status}.`,
+					});
+				}
+			};
+
 			if (customerId !== undefined) {
-				await safeFetch("customer", `/customers/${encodeURIComponent(customerId)}`);
-				const subscriptionsBody = await safeFetch("subscriptions", "/subscriptions", {
-					customerId,
-				});
-				const invoicesBody = await safeFetch("invoices", "/invoices", {
-					customerId,
-				});
-				const paymentsBody = await safeFetch("payments", "/payments", {
-					customerId,
-				});
-
-				for (const sub of extractCollectionItems(subscriptionsBody)) {
-					const status = String(sub.status ?? "");
-					if (status === "past_due" || status === "unpaid") {
-						anomalies.push({
-							severity: "warning",
-							resource: `subscription:${String(sub.id ?? "unknown")}`,
-							message: `Subscription is in '${status}' state.`,
-						});
-					}
+				const filter = { customer_id: customerId, limit: 100 };
+				await fetchInto(
+					"customer",
+					`/customers/${encodeURIComponent(customerId)}`,
+					STATUS_ITEM_SCHEMA,
+				);
+				for (const subscription of parseStatusList(
+					await fetchInto(
+						"subscriptions",
+						"/subscriptions",
+						STATUS_LIST_SCHEMA,
+						filter,
+					),
+				)) {
+					flagSubscription(subscription);
 				}
-
-				for (const inv of extractCollectionItems(invoicesBody)) {
-					const status = String(inv.status ?? "");
-					if (status === "open" || status === "uncollectible") {
-						anomalies.push({
-							severity: status === "uncollectible" ? "error" : "warning",
-							resource: `invoice:${String(inv.id ?? "unknown")}`,
-							message: `Invoice is '${status}'.`,
-						});
-					}
+				for (const invoice of parseStatusList(
+					await fetchInto("invoices", "/invoices", STATUS_LIST_SCHEMA, filter),
+				)) {
+					flagInvoice(invoice);
 				}
-
-				for (const payment of extractCollectionItems(paymentsBody)) {
-					const status = String(payment.status ?? "");
-					if (status === "failed") {
+				for (const intent of parseStatusList(
+					await fetchInto(
+						"paymentIntents",
+						"/payment_intents",
+						STATUS_LIST_SCHEMA,
+						filter,
+					),
+				)) {
+					if ((intent.status ?? "").toUpperCase() === "FAILED") {
 						anomalies.push({
 							severity: "error",
-							resource: `payment:${String(payment.id ?? "unknown")}`,
-							message: "Payment attempt failed.",
+							resource: `payment_intent:${intent.id ?? "unknown"}`,
+							message: "Payment intent failed.",
 						});
 					}
 				}
 			}
 
 			if (subscriptionId !== undefined) {
-				await safeFetch(
+				const subscription = await fetchInto(
 					"subscription",
 					`/subscriptions/${encodeURIComponent(subscriptionId)}`,
+					STATUS_ITEM_SCHEMA,
 				);
+				if (subscription !== null) {
+					flagSubscription(subscription);
+				}
 			}
 
 			if (invoiceId !== undefined) {
-				await safeFetch("invoice", `/invoices/${encodeURIComponent(invoiceId)}`);
+				const invoice = await fetchInto(
+					"invoice",
+					`/invoices/${encodeURIComponent(invoiceId)}`,
+					STATUS_ITEM_SCHEMA,
+				);
+				if (invoice !== null) {
+					flagInvoice(invoice);
+				}
 			}
 
 			return formatJsonToolResult({
 				target: { customerId, subscriptionId, invoiceId },
 				anomalyCount: anomalies.length,
 				anomalies,
-				snapshot,
+				snapshot: Object.fromEntries(snapshot),
 			});
 		},
 	);
@@ -260,7 +332,7 @@ export const registerOperationalTools = (
 		{
 			title: "Audit double-entry ledger balance",
 			description:
-				"Verifies double-entry debit/credit balance per ISO-4217 currency in integer minor units with zero currency conversion. Audits either inline entries or live entries from /ledger/entries.",
+				"Verifies that every ledger entry group balances, debits against credits, per ISO-4217 currency in integer minor units with zero currency conversion. Audits inline entries, or pages through live entries from /ledger/entries and leaves out a group the last page may have cut.",
 			annotations: {
 				readOnlyHint: true,
 				destructiveHint: false,
@@ -269,7 +341,16 @@ export const registerOperationalTools = (
 			},
 			inputSchema: z.object({
 				entries: z
-					.array(LEDGER_ENTRY_INPUT_SCHEMA)
+					.array(
+						z.object({
+							id: z.string().optional(),
+							journalEntryId: z.string().optional(),
+							accountId: z.string().optional(),
+							direction: z.string(),
+							amountMinorUnits: z.number(),
+							currency: z.string(),
+						}),
+					)
 					.optional()
 					.describe(
 						"Optional inline ledger entries to verify offline. When omitted, fetches live entries from /ledger/entries.",
@@ -278,51 +359,132 @@ export const registerOperationalTools = (
 					.string()
 					.length(3)
 					.optional()
-					.describe("Optional ISO-4217 currency filter when fetching live entries."),
-				accountId: z
-					.string()
+					.describe(
+						"Optional ISO-4217 currency: audits only the live entries in it.",
+					),
+				account: z
+					.enum(LEDGER_ACCOUNTS)
 					.optional()
-					.describe("Optional ledger account ID filter when fetching live entries."),
-				limit: z
+					.describe(
+						"Optional ledger account filter. With it, groups are incomplete by design, so only entry checks run.",
+					),
+				maxEntries: z
 					.number()
 					.int()
 					.min(1)
 					.max(1000)
-					.default(200)
-					.describe("Maximum number of live entries to fetch (1-1000)."),
+					.default(500)
+					.describe(
+						"Maximum number of live entries to read (1-1000), 100 per page.",
+					),
 			}),
 		},
-		async ({ entries, currency, accountId, limit }) => {
+		async ({ entries, currency, account, maxEntries }) => {
 			if (entries !== undefined) {
-				const report = auditLedgerEntries(entries);
-				return formatJsonToolResult({ source: "inline", report });
+				return formatJsonToolResult({
+					source: "inline",
+					report: auditLedgerEntries(entries),
+				});
 			}
-
 			if (credentialProxy === null) {
-				return createMissingProxyResult("senly_ledger_audit");
+				return missingProxy("senly_ledger_audit");
 			}
 
-			const query: Record<string, string | number> = { limit };
-			if (currency !== undefined) {
-				query.currency = currency.toUpperCase();
-			}
-			if (accountId !== undefined) {
-				query.accountId = accountId;
+			const items: LedgerApiItem[] = [];
+			let startingAfter: string | undefined;
+			let hasMore = true;
+			let pages = 0;
+			while (hasMore && items.length < maxEntries) {
+				const query = new Map<string, string | number>([
+					["limit", Math.min(LEDGER_PAGE_LIMIT, maxEntries - items.length)],
+				]);
+				if (account !== undefined) {
+					query.set("account", account);
+				}
+				if (startingAfter !== undefined) {
+					query.set("starting_after", startingAfter);
+				}
+				let response: CredentialProxyResponse;
+				try {
+					response = await credentialProxy.execute({
+						method: "GET",
+						path: "/ledger/entries",
+						query: Object.fromEntries(query),
+					});
+				} catch (error) {
+					return formatJsonToolResult(
+						{
+							source: "live_api",
+							error: error instanceof Error ? error.message : String(error),
+						},
+						true,
+					);
+				}
+				const parsedPage = response.ok
+					? LEDGER_LIST_RESPONSE_SCHEMA.safeParse(response.body)
+					: null;
+				if (parsedPage === null || !parsedPage.success) {
+					return formatJsonToolResult(
+						{
+							source: "live_api",
+							httpStatus: response.status,
+							error:
+								"GET /ledger/entries did not answer with a ledger entry list, so nothing was audited.",
+							body: response.body,
+						},
+						true,
+					);
+				}
+				const page = parsedPage.data.data;
+				items.push(...page);
+				pages += 1;
+				hasMore = parsedPage.data.has_more === true && page.length > 0;
+				const last = page.at(-1);
+				startingAfter = last?.id;
+				if (startingAfter === undefined) {
+					hasMore = false;
+				}
 			}
 
-			const response = await credentialProxy.execute({
-				method: "GET",
-				path: "/ledger/entries",
-				query,
-			});
+			// Entries come newest first. If more entries remain, the oldest
+			// group read may have legs on the next page, so it is left out.
+			const cutGroup =
+				hasMore && account === undefined
+					? items.at(-1)?.entry_group_id
+					: undefined;
+			const normalized: LedgerEntryInput[] = [];
+			const upperCurrency = currency?.toUpperCase();
+			for (const item of items) {
+				if (cutGroup !== undefined && item.entry_group_id === cutGroup) {
+					continue;
+				}
+				const entry = toLedgerEntryInput(item);
+				if (
+					upperCurrency !== undefined &&
+					entry.currency.toUpperCase() !== upperCurrency
+				) {
+					continue;
+				}
+				normalized.push(entry);
+			}
 
-			const normalizedEntries = normalizeLedgerEntries(
-				extractCollectionItems(response.body),
+			const report = auditLedgerEntries(
+				account === undefined
+					? normalized
+					: normalized.map((entry) => ({
+							...entry,
+							journalEntryId: undefined,
+						})),
+				{ checkBalances: account === undefined },
 			);
-			const report = auditLedgerEntries(normalizedEntries);
 			return formatJsonToolResult({
 				source: "live_api",
-				httpStatus: response.status,
+				pagesRead: pages,
+				entriesRead: items.length,
+				moreEntriesRemain: hasMore,
+				excludedPossiblyCutGroup: cutGroup ?? null,
+				balanceChecks:
+					account === undefined ? "applied" : "skipped: filtered by account",
 				report,
 			});
 		},
@@ -334,7 +496,7 @@ export const registerOperationalTools = (
 		{
 			title: "Inspect or advance Senly test clocks",
 			description:
-				"Lists, inspects, creates, or advances Senly test clocks. Read actions work in read-only mode; mutations require dev or operate mode and support dryRun.",
+				"Lists, inspects, creates, or advances Senly test clocks through /test_clocks. Read actions work in read-only mode; create and advance require dev or operate mode, support dryRun, and are recorded in the audit log.",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
@@ -343,88 +505,106 @@ export const registerOperationalTools = (
 			},
 			inputSchema: z.object({
 				action: z.enum(["list", "get", "create", "advance"]),
-				clockId: z.string().optional().describe("Test clock ID (required for get and advance)."),
-				frozenTimeIso: z
+				clockId: z
 					.string()
 					.optional()
-					.describe("ISO-8601 target timestamp for create or advance."),
-				name: z.string().optional().describe("Optional name for create."),
+					.describe("Test clock ID (required for get and advance)."),
+				name: z
+					.string()
+					.min(1)
+					.max(100)
+					.optional()
+					.describe("Clock name (required for create)."),
+				frozenTime: z
+					.string()
+					.optional()
+					.describe(
+						"Start time for create, as ISO-8601 or unix seconds (required for create).",
+					),
+				advanceTo: z
+					.string()
+					.optional()
+					.describe("Target time for advance, as ISO-8601 or unix seconds."),
+				nextEvent: z
+					.boolean()
+					.optional()
+					.describe(
+						"For advance: jump to the clock's next scheduled event instead of advanceTo.",
+					),
 				dryRun: z
 					.boolean()
 					.default(false)
 					.describe("Preview mutating actions without executing them."),
 			}),
 		},
-		async ({ action, clockId, frozenTimeIso, name, dryRun }) => {
-			if (credentialProxy === null) {
-				return createMissingProxyResult("senly_test_clock");
-			}
-
+		async ({
+			action,
+			clockId,
+			name,
+			frozenTime,
+			advanceTo,
+			nextEvent,
+			dryRun,
+		}) => {
 			if (action === "list") {
-				const response = await credentialProxy.execute({
-					method: "GET",
-					path: "/test-clocks",
-				});
-				return formatJsonToolResult(response);
+				return read("senly_test_clock", "/test_clocks");
 			}
-
 			if (action === "get") {
 				if (clockId === undefined) {
-					return {
-						isError: true,
-						content: [{ type: "text", text: "clockId is required for action 'get'." }],
-					};
+					return textError("clockId is required for action 'get'.");
 				}
-				const response = await credentialProxy.execute({
-					method: "GET",
-					path: `/test-clocks/${encodeURIComponent(clockId)}`,
+				return read(
+					"senly_test_clock",
+					`/test_clocks/${encodeURIComponent(clockId)}`,
+				);
+			}
+			if (action === "create") {
+				if (name === undefined || frozenTime === undefined) {
+					return textError(
+						"name and frozenTime are required for action 'create'.",
+					);
+				}
+				const frozen = toUnixSeconds(frozenTime);
+				if (frozen === null) {
+					return textError(
+						"frozenTime must be an ISO-8601 time or unix seconds.",
+					);
+				}
+				return guardedRequest({
+					toolName: "senly_test_clock",
+					method: "POST",
+					path: "/test_clocks",
+					body: { name, frozen_time: frozen },
+					dryRun,
 				});
-				return formatJsonToolResult(response);
 			}
-
-			const targetPath =
-				action === "create"
-					? "/test-clocks"
-					: `/test-clocks/${encodeURIComponent(clockId ?? "")}/advance`;
-
-			if (action === "advance" && (clockId === undefined || frozenTimeIso === undefined)) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: "Both clockId and frozenTimeIso are required for action 'advance'.",
-						},
-					],
-				};
+			if (clockId === undefined) {
+				return textError("clockId is required for action 'advance'.");
 			}
-
-			const decision = policyGate.evaluate({
-				httpMethod: "POST",
-				path: targetPath,
+			if ((advanceTo === undefined) === (nextEvent !== true)) {
+				return textError(
+					"Send exactly one of advanceTo and nextEvent for action 'advance'.",
+				);
+			}
+			let body: { readonly to: number } | { readonly next_event: true } = {
+				next_event: true,
+			};
+			if (advanceTo !== undefined) {
+				const target = toUnixSeconds(advanceTo);
+				if (target === null) {
+					return textError(
+						"advanceTo must be an ISO-8601 time or unix seconds.",
+					);
+				}
+				body = { to: target };
+			}
+			return guardedRequest({
+				toolName: "senly_test_clock",
+				method: "POST",
+				path: `/test_clocks/${encodeURIComponent(clockId)}/advance`,
+				body,
 				dryRun,
 			});
-
-			if (decision.status !== "allowed") {
-				return formatJsonToolResult({
-					policyDecision: decision,
-					plannedRequest: {
-						method: "POST",
-						path: targetPath,
-						body: { frozenTime: frozenTimeIso, name },
-					},
-				});
-			}
-
-			const response = await credentialProxy.execute({
-				method: "POST",
-				path: targetPath,
-				body:
-					action === "create"
-						? { frozenTime: frozenTimeIso, name }
-						: { frozenTime: frozenTimeIso },
-			});
-			return formatJsonToolResult({ policyDecision: decision, response });
 		},
 	);
 
@@ -434,7 +614,7 @@ export const registerOperationalTools = (
 		{
 			title: "Inspect or replay Senly webhooks",
 			description:
-				"Lists webhook endpoints, inspects delivery attempts with redacted secrets, or replays a failed delivery (gated by PolicyGate and dryRun).",
+				"Lists webhook endpoints, inspects delivery attempts with redacted secrets, or replays a delivery (gated by PolicyGate and dryRun, and recorded in the audit log).",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
@@ -442,177 +622,84 @@ export const registerOperationalTools = (
 				openWorldHint: true,
 			},
 			inputSchema: z.object({
-				action: z.enum(["list_endpoints", "list_deliveries", "replay_delivery"]),
-				endpointId: z.string().optional().describe("Optional webhook endpoint ID filter."),
+				action: z.enum([
+					"list_endpoints",
+					"list_deliveries",
+					"replay_delivery",
+				]),
+				endpointId: z
+					.string()
+					.optional()
+					.describe("Optional webhook endpoint ID filter (we_...)."),
+				eventId: z
+					.string()
+					.optional()
+					.describe("Optional event ID filter (evt_...)."),
 				deliveryId: z
 					.string()
 					.optional()
 					.describe("Delivery ID (required for replay_delivery)."),
 				status: z
-					.enum(["pending", "succeeded", "failed"])
+					.enum(WEBHOOK_DELIVERY_STATUSES)
 					.optional()
 					.describe("Optional delivery status filter."),
+				limit: z.number().int().min(1).max(100).default(20),
 				dryRun: z
 					.boolean()
 					.default(false)
 					.describe("Preview replay without dispatching it."),
 			}),
 		},
-		async ({ action, endpointId, deliveryId, status, dryRun }) => {
-			if (credentialProxy === null) {
-				return createMissingProxyResult("senly_webhooks");
-			}
-
+		async ({
+			action,
+			endpointId,
+			eventId,
+			deliveryId,
+			status,
+			limit,
+			dryRun,
+		}) => {
 			if (action === "list_endpoints") {
-				const response = await credentialProxy.execute({
-					method: "GET",
-					path: "/webhook-endpoints",
-				});
-				return formatJsonToolResult(response);
+				return read("senly_webhooks", "/webhook-endpoints", { limit });
 			}
-
 			if (action === "list_deliveries") {
-				const query: Record<string, string> = {};
+				const query = new Map<string, string | number>([["limit", limit]]);
 				if (endpointId !== undefined) {
-					query.endpointId = endpointId;
+					query.set("endpoint_id", endpointId);
+				}
+				if (eventId !== undefined) {
+					query.set("event_id", eventId);
 				}
 				if (status !== undefined) {
-					query.status = status;
+					query.set("status", status);
 				}
-				const response = await credentialProxy.execute({
-					method: "GET",
-					path: "/webhook-deliveries",
-					query,
-				});
-				return formatJsonToolResult(response);
+				return read(
+					"senly_webhooks",
+					"/webhook-deliveries",
+					Object.fromEntries(query),
+				);
 			}
-
 			if (deliveryId === undefined) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: "deliveryId is required for action 'replay_delivery'.",
-						},
-					],
-				};
+				return textError(
+					"deliveryId is required for action 'replay_delivery'.",
+				);
 			}
-
-			const replayPath = `/webhook-deliveries/${encodeURIComponent(deliveryId)}/replay`;
-			const decision = policyGate.evaluate({
-				httpMethod: "POST",
-				path: replayPath,
+			return guardedRequest({
+				toolName: "senly_webhooks",
+				method: "POST",
+				path: `/webhook-deliveries/${encodeURIComponent(deliveryId)}/replay`,
 				dryRun,
 			});
-
-			if (decision.status !== "allowed") {
-				return formatJsonToolResult({
-					policyDecision: decision,
-					plannedRequest: { method: "POST", path: replayPath },
-				});
-			}
-
-			const response = await credentialProxy.execute({
-				method: "POST",
-				path: replayPath,
-			});
-			return formatJsonToolResult({ policyDecision: decision, response });
 		},
 	);
 
-	// 12. Background job queue inspection & failed job retry
-	server.registerTool(
-		"senly_jobs",
-		{
-			title: "Inspect or retry Senly background jobs",
-			description:
-				"Inspects background queue depths and failed jobs, or retries a specific failed job (gated by PolicyGate and dryRun).",
-			annotations: {
-				readOnlyHint: false,
-				destructiveHint: false,
-				idempotentHint: false,
-				openWorldHint: true,
-			},
-			inputSchema: z.object({
-				action: z.enum(["list_queues", "list_failed", "retry_job"]),
-				queueName: z.string().optional().describe("Optional queue name filter."),
-				jobId: z.string().optional().describe("Job ID (required for retry_job)."),
-				dryRun: z
-					.boolean()
-					.default(false)
-					.describe("Preview retry without enqueueing it."),
-			}),
-		},
-		async ({ action, queueName, jobId, dryRun }) => {
-			if (credentialProxy === null) {
-				return createMissingProxyResult("senly_jobs");
-			}
-
-			if (action === "list_queues") {
-				const response = await credentialProxy.execute({
-					method: "GET",
-					path: "/jobs/queues",
-				});
-				return formatJsonToolResult(response);
-			}
-
-			if (action === "list_failed") {
-				const query: Record<string, string> = {};
-				if (queueName !== undefined) {
-					query.queue = queueName;
-				}
-				const response = await credentialProxy.execute({
-					method: "GET",
-					path: "/jobs/failed",
-					query,
-				});
-				return formatJsonToolResult(response);
-			}
-
-			if (jobId === undefined) {
-				return {
-					isError: true,
-					content: [
-						{ type: "text", text: "jobId is required for action 'retry_job'." },
-					],
-				};
-			}
-
-			const retryPath = `/jobs/${encodeURIComponent(jobId)}/retry`;
-			const decision = policyGate.evaluate({
-				httpMethod: "POST",
-				path: retryPath,
-				dryRun,
-			});
-
-			if (decision.status !== "allowed") {
-				return formatJsonToolResult({
-					policyDecision: decision,
-					plannedRequest: {
-						method: "POST",
-						path: retryPath,
-						body: queueName !== undefined ? { queue: queueName } : undefined,
-					},
-				});
-			}
-
-			const response = await credentialProxy.execute({
-				method: "POST",
-				path: retryPath,
-				body: queueName !== undefined ? { queue: queueName } : undefined,
-			});
-			return formatJsonToolResult({ policyDecision: decision, response });
-		},
-	);
-
-	// 13. Read-only, secret-redacted SQL inspection
+	// 12. Read-only, secret-redacted SQL inspection
 	server.registerTool(
 		"senly_query_sql",
 		{
 			title: "Execute read-only redacted SQL query",
 			description:
-				"Executes a strictly validated read-only SQL query (SELECT, WITH, EXPLAIN, SHOW) through a host-supplied read-only executor and redacts all sensitive columns and secret values before returning rows.",
+				"Executes one validated read-only SQL statement (SELECT, WITH, EXPLAIN, SHOW) through a host-supplied executor that runs it in a READ ONLY transaction with a timeout, and redacts sensitive columns and secret values before returning rows.",
 			annotations: {
 				readOnlyHint: true,
 				destructiveHint: false,
@@ -623,7 +710,9 @@ export const registerOperationalTools = (
 				sql: z
 					.string()
 					.min(1)
-					.describe("Single read-only SQL statement (SELECT, WITH, EXPLAIN, or SHOW)."),
+					.describe(
+						"Single read-only SQL statement (SELECT, WITH, EXPLAIN, or SHOW).",
+					),
 				maxRows: z
 					.number()
 					.int()
@@ -636,44 +725,23 @@ export const registerOperationalTools = (
 		async ({ sql, maxRows }) => {
 			const validation = sqlGuard.validate(sql);
 			if (!validation.allowed) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: `SQL query rejected by ReadOnlySqlGuard: ${validation.reason}`,
-						},
-					],
-				};
+				return textError(
+					`SQL query rejected by ReadOnlySqlGuard: ${validation.reason}`,
+				);
 			}
-
 			if (sqlExecutor === undefined) {
-				return {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: "No read-only sqlExecutor is configured on this @senly/mcp server. Supply sqlExecutor in createSenlyMcpServer() backed by a read-only database role; never inspect DATABASE_URL directly.",
-						},
-					],
-				};
+				return textError(
+					"No read-only sqlExecutor is configured on this @senly/mcp server. Set SENLY_MCP_DATABASE_URL to a read-only database role, or supply sqlExecutor (createPostgresReadOnlyExecutor) in createSenlyMcpServer().",
+				);
 			}
-
 			try {
-				const queryResult = await sqlGuard.execute(sqlExecutor, sql, maxRows);
-				return formatJsonToolResult(queryResult);
+				return formatJsonToolResult(
+					await sqlGuard.execute(sqlExecutor, sql, maxRows),
+				);
 			} catch (error) {
-				const message =
-					error instanceof Error ? error.message : String(error);
-				return {
-					isError: true,
-					content: [
-						{
-							type: "text",
-							text: `SQL query execution failed: ${redactor.redactText(message)}`,
-						},
-					],
-				};
+				return textError(
+					`SQL query execution failed: ${error instanceof Error ? error.message : String(error)}`,
+				);
 			}
 		},
 	);

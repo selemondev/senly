@@ -10,6 +10,20 @@ export interface LedgerEntryRecord {
 	readonly currency: string;
 }
 
+/**
+ * An entry as read from a source the auditor does not trust: the direction
+ * and amount are checked, not assumed.
+ */
+export interface LedgerEntryInput {
+	readonly id?: string;
+	readonly journalEntryId?: string;
+	readonly transactionId?: string;
+	readonly accountId?: string;
+	readonly direction: string;
+	readonly amountMinorUnits: number;
+	readonly currency: string;
+}
+
 export interface CurrencyLedgerAuditSummary {
 	readonly currency: string;
 	readonly entryCount: number;
@@ -35,10 +49,20 @@ export interface LedgerValidationError {
 
 export interface LedgerAuditReport {
 	readonly totalEntriesAudited: number;
+	/** False when no valid entry was audited: an empty audit proves nothing. */
 	readonly isBalancedAcrossAllCurrencies: boolean;
+	readonly balanceChecksApplied: boolean;
 	readonly currencySummaries: readonly CurrencyLedgerAuditSummary[];
 	readonly unbalancedJournals: readonly UnbalancedJournalIssue[];
 	readonly validationErrors: readonly LedgerValidationError[];
+}
+
+export interface LedgerAuditOptions {
+	/**
+	 * When false, entries are only validated. Use it when the entries are a
+	 * filtered slice, such as one account, where groups cannot balance.
+	 */
+	readonly checkBalances?: boolean;
 }
 
 interface BalanceAccumulator {
@@ -47,13 +71,17 @@ interface BalanceAccumulator {
 	creditsMinorUnits: number;
 }
 
+const CURRENCY_PATTERN = /^[A-Z]{3}$/;
+
 /**
  * Verifies double-entry ledger invariants strictly per currency in integer
  * minor units. Never converts, sums, or compares amounts across currencies.
  */
 export const auditLedgerEntries = (
-	entries: readonly LedgerEntryRecord[],
+	entries: readonly LedgerEntryInput[],
+	options: LedgerAuditOptions = {},
 ): LedgerAuditReport => {
+	const checkBalances = options.checkBalances ?? true;
 	const totalsByCurrency = new Map<string, BalanceAccumulator>();
 	const totalsByJournalAndCurrency = new Map<
 		string,
@@ -65,6 +93,7 @@ export const auditLedgerEntries = (
 		}
 	>();
 	const validationErrors: LedgerValidationError[] = [];
+	let validEntryCount = 0;
 
 	for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
 		const entry = entries[entryIndex];
@@ -73,7 +102,7 @@ export const auditLedgerEntries = (
 		}
 
 		const normalizedCurrency = entry.currency.trim().toUpperCase();
-		if (normalizedCurrency.length !== 3) {
+		if (!CURRENCY_PATTERN.test(normalizedCurrency)) {
 			validationErrors.push({
 				entryIndex,
 				entryId: entry.id,
@@ -82,7 +111,10 @@ export const auditLedgerEntries = (
 			continue;
 		}
 
-		if (!Number.isInteger(entry.amountMinorUnits) || entry.amountMinorUnits < 0) {
+		if (
+			!Number.isSafeInteger(entry.amountMinorUnits) ||
+			entry.amountMinorUnits < 0
+		) {
 			validationErrors.push({
 				entryIndex,
 				entryId: entry.id,
@@ -91,14 +123,17 @@ export const auditLedgerEntries = (
 			continue;
 		}
 
-		if (entry.direction !== "debit" && entry.direction !== "credit") {
+		const direction = entry.direction.trim().toLowerCase();
+		if (direction !== "debit" && direction !== "credit") {
 			validationErrors.push({
 				entryIndex,
 				entryId: entry.id,
-				reason: `Invalid ledger direction '${String(entry.direction)}'. Expected 'debit' or 'credit'.`,
+				reason: `Invalid ledger direction '${entry.direction}'. Expected 'debit' or 'credit'.`,
 			});
 			continue;
 		}
+
+		validEntryCount += 1;
 
 		let currencyAccumulator = totalsByCurrency.get(normalizedCurrency);
 		if (currencyAccumulator === undefined) {
@@ -109,16 +144,19 @@ export const auditLedgerEntries = (
 			};
 			totalsByCurrency.set(normalizedCurrency, currencyAccumulator);
 		}
-
 		currencyAccumulator.entryCount += 1;
-		if (entry.direction === "debit") {
+		if (direction === "debit") {
 			currencyAccumulator.debitsMinorUnits += entry.amountMinorUnits;
 		} else {
 			currencyAccumulator.creditsMinorUnits += entry.amountMinorUnits;
 		}
 
 		const journalId = entry.journalEntryId ?? entry.transactionId;
-		if (journalId !== undefined && journalId.trim().length > 0) {
+		if (
+			checkBalances &&
+			journalId !== undefined &&
+			journalId.trim().length > 0
+		) {
 			const compositeKey = `${journalId}::${normalizedCurrency}`;
 			let journalAccumulator = totalsByJournalAndCurrency.get(compositeKey);
 			if (journalAccumulator === undefined) {
@@ -130,7 +168,7 @@ export const auditLedgerEntries = (
 				};
 				totalsByJournalAndCurrency.set(compositeKey, journalAccumulator);
 			}
-			if (entry.direction === "debit") {
+			if (direction === "debit") {
 				journalAccumulator.debitsMinorUnits += entry.amountMinorUnits;
 			} else {
 				journalAccumulator.creditsMinorUnits += entry.amountMinorUnits;
@@ -138,9 +176,9 @@ export const auditLedgerEntries = (
 		}
 	}
 
-	const currencySummaries: CurrencyLedgerAuditSummary[] = Array.from(
-		totalsByCurrency.entries(),
-	)
+	const currencySummaries: CurrencyLedgerAuditSummary[] = [
+		...totalsByCurrency.entries(),
+	]
 		.sort(([leftCurrency], [rightCurrency]) =>
 			leftCurrency.localeCompare(rightCurrency),
 		)
@@ -153,7 +191,7 @@ export const auditLedgerEntries = (
 				totalDebitsMinorUnits: accumulator.debitsMinorUnits,
 				totalCreditsMinorUnits: accumulator.creditsMinorUnits,
 				netImbalanceMinorUnits,
-				isBalanced: netImbalanceMinorUnits === 0,
+				isBalanced: !checkBalances || netImbalanceMinorUnits === 0,
 			};
 		});
 
@@ -174,6 +212,8 @@ export const auditLedgerEntries = (
 	}
 
 	const isBalancedAcrossAllCurrencies =
+		checkBalances &&
+		validEntryCount > 0 &&
 		validationErrors.length === 0 &&
 		unbalancedJournals.length === 0 &&
 		currencySummaries.every((summary) => summary.isBalanced);
@@ -181,6 +221,7 @@ export const auditLedgerEntries = (
 	return {
 		totalEntriesAudited: entries.length,
 		isBalancedAcrossAllCurrencies,
+		balanceChecksApplied: checkBalances,
 		currencySummaries,
 		unbalancedJournals,
 		validationErrors,

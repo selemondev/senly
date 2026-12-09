@@ -3,6 +3,8 @@ export {
 	type CurrencyLedgerAuditSummary,
 	type LedgerAuditReport,
 	type LedgerDirection,
+	type LedgerAuditOptions,
+	type LedgerEntryInput,
 	type LedgerEntryRecord,
 	type LedgerValidationError,
 	type UnbalancedJournalIssue,
@@ -19,8 +21,13 @@ export {
 	type OpenApiSearchResult,
 } from "./openapi/operation-index";
 export {
+	AUDIT_GENESIS_HASH,
 	AuditLog,
+	computeAuditEntryHash,
+	parseAuditEntry,
+	verifyAuditChain,
 	type AuditChainVerification,
+	type AuditPolicyStatus,
 	type AuditLogEntry,
 	type AuditLogInput,
 	type AuditLogOptions,
@@ -28,6 +35,9 @@ export {
 } from "./security/audit-log";
 export {
 	CredentialProxy,
+	deriveIdempotencyKey,
+	PathRejectedError,
+	validateRelativePath,
 	type CredentialProxyOptions,
 	type CredentialProxyRequest,
 	type CredentialProxyResponse,
@@ -41,6 +51,8 @@ export {
 export {
 	auditEnvironment,
 	collectSensitiveEnvironmentValues,
+	isSensitiveEnvironmentName,
+	PUBLIC_ENVIRONMENT_NAMES,
 	parseVarlockEnvSchema,
 	renderVarlockEnvSchema,
 	SENLY_ENV_SPECIFICATIONS,
@@ -52,6 +64,7 @@ export {
 	type SenlyProviderGroup,
 } from "./security/env-schema";
 export {
+	isLocalEnvFile,
 	scanContentForSecretLeaks,
 	scanDirectoryForSecretLeaks,
 	type ScanDirectoryOptions,
@@ -59,9 +72,17 @@ export {
 	type SecretLeakScanReport,
 } from "./security/leak-scanner";
 export {
+	resolveMonetaryImpact,
+	type MoneyRecordLookup,
+	type MoneyRequest,
+} from "./security/money-impact";
+export {
 	PolicyGate,
+	totalPerCurrency,
+	type ApprovalImpact,
 	type McpExecutionMode,
 	type MonetaryAmount,
+	type MonetaryResolution,
 	type PolicyDecision,
 	type PolicyDecisionStatus,
 	type PolicyEvaluationInput,
@@ -73,8 +94,14 @@ export {
 	type SecretRedactorOptions,
 } from "./security/secret-redactor";
 export {
+	createPostgresReadOnlyExecutor,
 	ReadOnlySqlGuard,
+	tokenizePostgres,
+	type PostgresClientLike,
+	type PostgresPoolLike,
+	type PostgresQueryResultLike,
 	type ReadOnlySqlQueryResult,
+	type SqlExecutionOptions,
 	type SqlQueryExecutor,
 	type SqlValidationResult,
 } from "./security/sql-guard";
@@ -89,7 +116,27 @@ export {
 	type SenlyMcpHttpHandler,
 } from "./server/http-handler";
 export {
+	schemaDiffFromMigrationPlan,
+	SUPPORTED_TRIGGER_EVENTS,
+} from "./server/register-advanced-tools";
+export {
+	LEDGER_PAGE_LIMIT,
+	toLedgerEntryInput,
+	toUnixSeconds,
+} from "./server/register-operational-tools";
+export {
+	createSenlyMcpRuntime,
+	type McpSessionKind,
 	type SchemaDiffOperation,
 	type SchemaDiffPreview,
 	type SchemaDiffProvider,
-} from "./server/register-advanced-tools";
+	type SenlyMcpRuntime,
+} from "./server/runtime";
+export {
+	createSenlyCliRunner,
+	findSenlyCliBinary,
+	parseCliJson,
+	SenlyCliUnavailableError,
+	type SenlyCliResult,
+	type SenlyCliRunner,
+} from "./server/senly-cli";

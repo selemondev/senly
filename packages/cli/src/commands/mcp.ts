@@ -25,6 +25,8 @@ export const buildMcpLaunchArgs = (options: {
 	readonly path?: string;
 	readonly stateful?: boolean;
 	readonly auditLog?: string;
+	readonly openApiFile?: string;
+	readonly allowedOrigin?: string;
 }): string[] => {
 	const args = [
 		"--mode",
@@ -42,9 +44,18 @@ export const buildMcpLaunchArgs = (options: {
 		if (options.port !== undefined) args.push("--port", options.port);
 		if (options.path !== undefined) args.push("--path", options.path);
 		if (options.stateful) args.push("--stateful");
+		if (
+			options.allowedOrigin !== undefined &&
+			options.allowedOrigin.trim() !== ""
+		) {
+			args.push("--allowed-origin", options.allowedOrigin.trim());
+		}
 	}
 	if (options.auditLog !== undefined && options.auditLog.trim() !== "") {
 		args.push("--audit-log", options.auditLog.trim());
+	}
+	if (options.openApiFile !== undefined && options.openApiFile.trim() !== "") {
+		args.push("--openapi-file", options.openApiFile.trim());
 	}
 	return args;
 };
@@ -71,7 +82,8 @@ export default defineCommand({
 		host: {
 			type: "string",
 			hint: "<HOST>",
-			summary: "HTTP bind host when --transport http is set (default 127.0.0.1)",
+			summary:
+				"HTTP bind host when --transport http is set (default 127.0.0.1)",
 		},
 		port: {
 			type: "string",
@@ -91,6 +103,18 @@ export default defineCommand({
 			type: "string",
 			hint: "<FILE>",
 			summary: "Append hash-chained JSONL audit entries to this file path",
+		},
+		"openapi-file": {
+			type: "string",
+			hint: "<FILE>",
+			summary:
+				"Read the Senly OpenAPI document from this JSON file (production apps do not serve it)",
+		},
+		"allowed-origin": {
+			type: "string",
+			hint: "<ORIGIN>",
+			summary:
+				"Browser Origin allowed to call the HTTP transport, such as an MCP inspector",
 		},
 		"print-config": {
 			type: "string",
@@ -186,6 +210,8 @@ export default defineCommand({
 			path: options.path,
 			stateful: options.stateful,
 			auditLog: options["audit-log"],
+			openApiFile: options["openapi-file"],
+			allowedOrigin: options["allowed-origin"],
 		});
 
 		const [cmd, ...args] = runCommand(packageManager, "@senly/mcp", mcpArgs);

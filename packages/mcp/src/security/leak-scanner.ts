@@ -1,7 +1,6 @@
+import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
-
-import { REDACTED_PLACEHOLDER } from "./secret-redactor";
 
 const IGNORED_DIRECTORY_NAMES = new Set([
 	".git",
@@ -61,11 +60,18 @@ const LEAK_DETECTION_RULES: readonly LeakDetectionRule[] = [
 	{
 		ruleId: "provider_secret_key",
 		description: "Hardcoded live or test API secret key",
-		pattern: /\b(?:sk_live|sk_test|rk_live|rk_test|re)_[A-Za-z0-9_-]{16,}\b/g,
+		pattern: /\b(?:sk_live|sk_test|rk_live|rk_test)_[A-Za-z0-9_-]{16,}\b/g,
+	},
+	{
+		ruleId: "resend_api_key",
+		description: "Hardcoded Resend API key",
+		pattern:
+			/\bre_(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{20,}\b/g,
 	},
 	{
 		ruleId: "database_url_with_password",
-		description: "Database or Redis connection string containing inline password",
+		description:
+			"Database or Redis connection string containing inline password",
 		pattern:
 			/\b(?:postgres(?:ql)?|mysql|rediss?):\/\/[^/\s:@]+:[^/\s@]{4,}@[^\s"'`]+/gi,
 	},
@@ -87,7 +93,44 @@ export interface SecretLeakFinding {
 export interface SecretLeakScanReport {
 	readonly scannedFileCount: number;
 	readonly findings: readonly SecretLeakFinding[];
+	/** Local env files skipped on purpose: they are where secrets belong. */
+	readonly skippedEnvFiles: readonly string[];
+	/** Paths that could not be read; the scan went on without them. */
+	readonly unreadablePaths: readonly string[];
 }
+
+/**
+ * `.env`, `.env.local`, `.env.production` and the like hold real secrets by
+ * design and stay out of git. Templates such as `.env.example` are shared,
+ * so they are scanned.
+ */
+const ENV_TEMPLATE_SUFFIXES = new Set([
+	"example",
+	"sample",
+	"template",
+	"schema",
+	"dist",
+	"defaults",
+]);
+
+export const isLocalEnvFile = (fileName: string): boolean => {
+	if (fileName !== ".env" && !fileName.startsWith(".env.")) {
+		return false;
+	}
+	const suffixes = fileName.split(".").slice(2);
+	return !suffixes.some((suffix) =>
+		ENV_TEMPLATE_SUFFIXES.has(suffix.toLowerCase()),
+	);
+};
+
+const redactLine = (lineText: string): string => {
+	let redacted = lineText;
+	for (const rule of LEAK_DETECTION_RULES) {
+		rule.pattern.lastIndex = 0;
+		redacted = redacted.replace(rule.pattern, `[REDACTED:${rule.ruleId}]`);
+	}
+	return redacted;
+};
 
 export interface ScanDirectoryOptions {
 	readonly maxFiles?: number;
@@ -102,17 +145,11 @@ export const scanContentForSecretLeaks = (
 
 	for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
 		const lineText = lines[lineIndex] ?? "";
-		if (lineText.includes(REDACTED_PLACEHOLDER)) {
-			continue;
-		}
+		const redactedPreview = redactLine(lineText).trim().slice(0, 140);
 		for (const rule of LEAK_DETECTION_RULES) {
 			rule.pattern.lastIndex = 0;
 			const match = rule.pattern.exec(lineText);
 			if (match !== null) {
-				const redactedPreview = lineText
-					.replace(rule.pattern, `[REDACTED:${rule.ruleId}]`)
-					.trim()
-					.slice(0, 140);
 				findings.push({
 					filePath: relativeFilePath,
 					lineNumber: lineIndex + 1,
@@ -133,20 +170,29 @@ export const scanDirectoryForSecretLeaks = async (
 ): Promise<SecretLeakScanReport> => {
 	const maxFiles = options.maxFiles ?? 1000;
 	const findings: SecretLeakFinding[] = [];
+	const skippedEnvFiles: string[] = [];
+	const unreadablePaths: string[] = [];
 	let scannedFileCount = 0;
 
 	const walkDirectory = async (currentDirectory: string): Promise<void> => {
 		if (scannedFileCount >= maxFiles) {
 			return;
 		}
-		const directoryEntries = await readdir(currentDirectory, {
-			withFileTypes: true,
-		});
+		let directoryEntries: Dirent[];
+		try {
+			directoryEntries = await readdir(currentDirectory, {
+				withFileTypes: true,
+			});
+		} catch {
+			unreadablePaths.push(relative(rootDirectory, currentDirectory) || ".");
+			return;
+		}
 		for (const entry of directoryEntries) {
 			if (scannedFileCount >= maxFiles) {
 				return;
 			}
 			const fullPath = join(currentDirectory, entry.name);
+			const relativeFilePath = relative(rootDirectory, fullPath);
 			if (entry.isDirectory()) {
 				if (IGNORED_DIRECTORY_NAMES.has(entry.name)) {
 					continue;
@@ -157,20 +203,31 @@ export const scanDirectoryForSecretLeaks = async (
 			if (!entry.isFile()) {
 				continue;
 			}
+			if (isLocalEnvFile(entry.name)) {
+				skippedEnvFiles.push(relativeFilePath);
+				continue;
+			}
 			if (
 				IGNORED_FILE_NAMES.has(entry.name) ||
 				BINARY_EXTENSIONS.has(extname(entry.name).toLowerCase())
 			) {
 				continue;
 			}
-			const fileStats = await stat(fullPath);
-			if (fileStats.size > MAXIMUM_SCANNED_FILE_BYTES) {
+			let fileContent: string;
+			try {
+				const fileStats = await stat(fullPath);
+				if (fileStats.size > MAXIMUM_SCANNED_FILE_BYTES) {
+					continue;
+				}
+				fileContent = await readFile(fullPath, "utf8");
+			} catch {
+				unreadablePaths.push(relativeFilePath);
 				continue;
 			}
-			const fileContent = await readFile(fullPath, "utf8");
 			scannedFileCount += 1;
-			const relativeFilePath = relative(rootDirectory, fullPath);
-			findings.push(...scanContentForSecretLeaks(relativeFilePath, fileContent));
+			findings.push(
+				...scanContentForSecretLeaks(relativeFilePath, fileContent),
+			);
 		}
 	};
 
@@ -179,5 +236,7 @@ export const scanDirectoryForSecretLeaks = async (
 	return {
 		scannedFileCount,
 		findings,
+		skippedEnvFiles,
+		unreadablePaths,
 	};
 };

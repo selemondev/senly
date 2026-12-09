@@ -67,7 +67,11 @@ export class OperationIndex {
 
 	public search(
 		query: string,
-		options: { readonly tag?: string; readonly method?: string; readonly limit?: number } = {},
+		options: {
+			readonly tag?: string;
+			readonly method?: string;
+			readonly limit?: number;
+		} = {},
 	): OpenApiSearchResult[] {
 		const queryTokens = query
 			.toLowerCase()
@@ -80,10 +84,7 @@ export class OperationIndex {
 		const scoredMatches: OpenApiSearchResult[] = [];
 
 		for (const operation of this.orderedOperations) {
-			if (
-				requiredMethod !== undefined &&
-				operation.method !== requiredMethod
-			) {
+			if (requiredMethod !== undefined && operation.method !== requiredMethod) {
 				continue;
 			}
 			if (

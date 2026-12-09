@@ -84,9 +84,15 @@ const parseFrontmatter = (
 	for (const line of frontmatterBlock.split(/\r?\n/)) {
 		const trimmed = line.trim();
 		if (trimmed.startsWith("title:")) {
-			title = trimmed.slice(6).trim().replace(/^["']|["']$/g, "");
+			title = trimmed
+				.slice(6)
+				.trim()
+				.replace(/^["']|["']$/g, "");
 		} else if (trimmed.startsWith("description:")) {
-			description = trimmed.slice(12).trim().replace(/^["']|["']$/g, "");
+			description = trimmed
+				.slice(12)
+				.trim()
+				.replace(/^["']|["']$/g, "");
 		}
 	}
 

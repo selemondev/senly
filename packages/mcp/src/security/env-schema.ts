@@ -56,7 +56,8 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 	},
 	{
 		name: "REDIS_URL",
-		description: "Redis connection string for BullMQ job queues and rate limits.",
+		description:
+			"Redis connection string for BullMQ job queues and rate limits.",
 		group: "redis",
 		valueType: "redisUrl",
 		required: false,
@@ -139,6 +140,13 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 		sensitive: true,
 	},
 ];
+
+/** The built-in Senly variables whose values are safe to show. */
+export const PUBLIC_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
+	SENLY_ENV_SPECIFICATIONS.flatMap((specification) =>
+		specification.sensitive ? [] : [specification.name],
+	),
+);
 
 export type EnvVariableStatus = "configured" | "missing" | "invalid";
 
@@ -225,6 +233,11 @@ export const auditEnvironment = (
 	let invalidCount = 0;
 
 	for (const specification of specifications) {
+		// A caller-supplied schema cannot mark a variable public: only the
+		// built-in non-sensitive Senly variables ever show their value.
+		const sensitive =
+			specification.sensitive ||
+			!PUBLIC_ENVIRONMENT_NAMES.has(specification.name);
 		const rawValue = environmentMap[specification.name]?.trim();
 		if (rawValue === undefined || rawValue === "") {
 			if (specification.required) {
@@ -234,7 +247,7 @@ export const auditEnvironment = (
 				name: specification.name,
 				group: specification.group,
 				required: specification.required,
-				sensitive: specification.sensitive,
+				sensitive,
 				status: "missing",
 				validationIssue: specification.required
 					? "Required environment variable is not set."
@@ -250,7 +263,7 @@ export const auditEnvironment = (
 				name: specification.name,
 				group: specification.group,
 				required: specification.required,
-				sensitive: specification.sensitive,
+				sensitive,
 				status: "invalid",
 				validationIssue,
 			});
@@ -262,9 +275,9 @@ export const auditEnvironment = (
 			name: specification.name,
 			group: specification.group,
 			required: specification.required,
-			sensitive: specification.sensitive,
+			sensitive,
 			status: "configured",
-			publicPreview: specification.sensitive ? undefined : rawValue,
+			publicPreview: sensitive ? undefined : rawValue,
 		});
 	}
 
@@ -278,21 +291,51 @@ export const auditEnvironment = (
 	};
 };
 
+/**
+ * Environment variable names whose values are secrets even when no schema
+ * names them, such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`.
+ */
+const SENSITIVE_ENVIRONMENT_NAME_PATTERN =
+	/(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSKEY|PASSPHRASE|PRIVATE|CREDENTIAL|API_?KEY|ACCESS_?KEY|AUTH|SESSION|COOKIE|SIGNING|ENCRYPTION|SALT|DSN|DATABASE_URL|REDIS_URL|_KEY$|^KEY$)/i;
+
+const CREDENTIAL_URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
+
+export const isSensitiveEnvironmentName = (name: string): boolean =>
+	SENSITIVE_ENVIRONMENT_NAME_PATTERN.test(name);
+
+/**
+ * Collects every environment value the redactor must hide: the values of
+ * sensitive schema variables, of variables whose names look secret, and of
+ * any URL that carries a password.
+ */
 export const collectSensitiveEnvironmentValues = (
 	environmentMap: Readonly<Record<string, string | undefined>>,
 	specifications: readonly EnvVariableSpecification[] = SENLY_ENV_SPECIFICATIONS,
 ): string[] => {
-	const sensitiveValues: string[] = [];
-	for (const specification of specifications) {
-		if (!specification.sensitive) {
+	const sensitiveNames = new Set(
+		specifications.flatMap((specification) =>
+			specification.sensitive ? [specification.name] : [],
+		),
+	);
+	const sensitiveValues = new Set<string>();
+	for (const [name, value] of Object.entries(environmentMap)) {
+		const rawValue = value?.trim();
+		if (
+			rawValue === undefined ||
+			rawValue === "" ||
+			PUBLIC_ENVIRONMENT_NAMES.has(name)
+		) {
 			continue;
 		}
-		const rawValue = environmentMap[specification.name]?.trim();
-		if (rawValue !== undefined && rawValue !== "") {
-			sensitiveValues.push(rawValue);
+		if (
+			sensitiveNames.has(name) ||
+			isSensitiveEnvironmentName(name) ||
+			CREDENTIAL_URL_PATTERN.test(rawValue)
+		) {
+			sensitiveValues.add(rawValue);
 		}
 	}
-	return sensitiveValues;
+	return [...sensitiveValues];
 };
 
 export const parseVarlockEnvSchema = (
@@ -358,7 +401,8 @@ export const parseVarlockEnvSchema = (
 			parsedSpecifications.push({
 				name: variableName,
 				description:
-					pendingDescription.join(" ") || `Environment variable ${variableName}`,
+					pendingDescription.join(" ") ||
+					`Environment variable ${variableName}`,
 				group: "core",
 				valueType: pendingType,
 				required: pendingRequired,

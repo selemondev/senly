@@ -5,53 +5,29 @@ import {
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
 import { z } from "zod";
 
-import { DocsIndex, resolveDocsDirectory } from "../docs/docs-index";
-import { OperationIndex } from "../openapi/operation-index";
-import { AuditLog } from "../security/audit-log";
-import {
-	CredentialProxy,
-	type HttpFetchFunction,
-} from "../security/credential-proxy";
-import { requestHumanApproval } from "../security/elicitation-approver";
+import type { AuditLog } from "../security/audit-log";
+import type { CredentialProxy } from "../security/credential-proxy";
 import {
 	auditEnvironment,
-	collectSensitiveEnvironmentValues,
 	parseVarlockEnvSchema,
 	renderVarlockEnvSchema,
 	SENLY_ENV_SPECIFICATIONS,
 	type SenlyProviderGroup,
 } from "../security/env-schema";
 import { scanDirectoryForSecretLeaks } from "../security/leak-scanner";
-import {
-	PolicyGate,
-	type McpExecutionMode,
-	type MonetaryAmount,
-} from "../security/policy-gate";
-import { SecretRedactor } from "../security/secret-redactor";
-import type { SqlQueryExecutor } from "../security/sql-guard";
-import {
-	registerAdvancedTools,
-	type SchemaDiffProvider,
-} from "./register-advanced-tools";
+import type { PolicyGate } from "../security/policy-gate";
+import type { SecretRedactor } from "../security/secret-redactor";
+import { createGuardedRequester } from "./guarded-request";
+import { registerAdvancedTools } from "./register-advanced-tools";
 import { registerOperationalTools } from "./register-operational-tools";
+import {
+	createSenlyMcpRuntime,
+	type CreateSenlyMcpServerOptions,
+	type SenlyMcpRuntime,
+} from "./runtime";
+import { createJsonToolResultFormatter } from "./tool-results";
 
-export interface CreateSenlyMcpServerOptions {
-	readonly serverName?: string;
-	readonly serverVersion?: string;
-	readonly workspaceDirectory?: string;
-	readonly environment?: Readonly<Record<string, string | undefined>>;
-	readonly mode?: McpExecutionMode;
-	readonly baseUrl?: string;
-	readonly bearerToken?: string;
-	readonly currencyCapsMinorUnits?: Readonly<Record<string, number>>;
-	readonly openApiDocument?: unknown;
-	readonly openApiPath?: string;
-	readonly docsDirectory?: string;
-	readonly auditLogPath?: string;
-	readonly fetchImplementation?: HttpFetchFunction;
-	readonly sqlExecutor?: SqlQueryExecutor;
-	readonly schemaDiffProvider?: SchemaDiffProvider;
-}
+export type { CreateSenlyMcpServerOptions } from "./runtime";
 
 const PROVIDER_GROUP_ENUM = z.enum([
 	"core",
@@ -65,8 +41,12 @@ const PROVIDER_GROUP_ENUM = z.enum([
 
 const HTTP_METHOD_ENUM = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
-const ERROR_CODE_CATALOG: Readonly<Record<string, string>> =
-	SENLY_BASE_ERROR_CODES as unknown as Readonly<Record<string, string>>;
+const ERROR_CODE_CATALOG: Readonly<Record<string, string>> = Object.fromEntries(
+	Object.entries(SENLY_BASE_ERROR_CODES).map(([code, entry]) => [
+		code,
+		entry.message,
+	]),
+);
 
 export interface SenlyMcpServerHandle {
 	readonly server: McpServer;
@@ -74,92 +54,40 @@ export interface SenlyMcpServerHandle {
 	readonly policyGate: PolicyGate;
 	readonly credentialProxy: CredentialProxy | null;
 	readonly auditLog: AuditLog;
+	readonly runtime: SenlyMcpRuntime;
 }
 
+/**
+ * Builds one MCP server. Pass a shared `runtime` to keep one audit chain,
+ * redactor and index across many servers, as the stateless HTTP handler does.
+ */
 export const createSenlyMcpServer = (
 	options: CreateSenlyMcpServerOptions = {},
+	runtime: SenlyMcpRuntime = createSenlyMcpRuntime(options),
 ): SenlyMcpServerHandle => {
-	const runtimeEnvironment = options.environment ?? process.env;
-	const workspaceDirectory = options.workspaceDirectory ?? process.cwd();
-	const mode: McpExecutionMode =
-		options.mode ??
-		(runtimeEnvironment.SENLY_MCP_MODE === "dev" ||
-		runtimeEnvironment.SENLY_MCP_MODE === "operate"
-			? runtimeEnvironment.SENLY_MCP_MODE
-			: "read-only");
-
-	const redactor = new SecretRedactor({
-		sensitiveValues: collectSensitiveEnvironmentValues(runtimeEnvironment),
-	});
-
-	const policyGate = new PolicyGate({
-		mode,
-		currencyCapsMinorUnits: options.currencyCapsMinorUnits,
-	});
-
-	const auditLog = new AuditLog({
+	const {
+		environment: runtimeEnvironment,
+		workspaceDirectory,
 		redactor,
-		filePath: options.auditLogPath ?? runtimeEnvironment.SENLY_MCP_AUDIT_LOG,
-	});
+		policyGate,
+		auditLog,
+		credentialProxy,
+		docsIndex,
+		resolveOperationIndex,
+	} = runtime;
 
-	const configuredBaseUrl =
-		options.baseUrl ?? runtimeEnvironment.SENLY_BASE_URL;
-	const configuredBearerToken =
-		options.bearerToken ?? runtimeEnvironment.SENLY_MCP_AGENT_TOKEN;
-
-	const credentialProxy =
-		configuredBaseUrl !== undefined && configuredBaseUrl.trim() !== ""
-			? new CredentialProxy({
-					baseUrl: configuredBaseUrl,
-					bearerToken: configuredBearerToken,
-					redactor,
-					fetchImplementation: options.fetchImplementation,
-				})
-			: null;
-
-	let cachedOperationIndex: OperationIndex | null =
-		options.openApiDocument !== undefined
-			? new OperationIndex(options.openApiDocument)
-			: null;
-
-	const openApiPath = options.openApiPath ?? "/openapi.json";
-
-	const resolveOperationIndex = async (): Promise<OperationIndex> => {
-		if (cachedOperationIndex !== null) {
-			return cachedOperationIndex;
-		}
-		if (credentialProxy === null) {
-			throw new Error(
-				"No Senly base URL is configured. Set SENLY_BASE_URL or pass --base-url to inspect live OpenAPI operations.",
-			);
-		}
-		const response = await credentialProxy.execute({
-			method: "GET",
-			path: openApiPath,
-		});
-		if (!response.ok) {
-			throw new Error(
-				`Failed to load OpenAPI specification from ${openApiPath} (HTTP ${response.status}).`,
-			);
-		}
-		cachedOperationIndex = new OperationIndex(response.body);
-		return cachedOperationIndex;
-	};
-
-	const formatJsonToolResult = (payload: unknown, isError = false) => ({
-		isError,
-		content: [
-			{
-				type: "text" as const,
-				text: JSON.stringify(redactor.redactValue(payload), null, 2),
-			},
-		],
-	});
+	const formatJsonToolResult = createJsonToolResultFormatter(redactor);
 
 	const server = new McpServer({
 		name: options.serverName ?? "@senly/mcp",
 		version: options.serverVersion ?? "0.1.0",
 	});
+
+	const guardedRequest = createGuardedRequester(
+		server,
+		runtime,
+		formatJsonToolResult,
+	);
 
 	// 1. Varlock-native environment audit (zero secret values ever returned)
 	server.registerTool(
@@ -185,7 +113,7 @@ export const createSenlyMcpServer = (
 					.string()
 					.optional()
 					.describe(
-						"Optional Varlock .env.schema text to validate against instead of the built-in Senly schema.",
+						"Optional Varlock .env.schema text to validate against instead of the built-in Senly schema. Values are never shown for variables outside the built-in non-sensitive Senly set.",
 					),
 			}),
 		},
@@ -293,9 +221,7 @@ export const createSenlyMcpServer = (
 			const exactMatch = ERROR_CODE_CATALOG[query.trim().toUpperCase()];
 			if (exactMatch !== undefined) {
 				return formatJsonToolResult({
-					matches: [
-						{ code: query.trim().toUpperCase(), message: exactMatch },
-					],
+					matches: [{ code: query.trim().toUpperCase(), message: exactMatch }],
 				});
 			}
 			const matches = Object.entries(ERROR_CODE_CATALOG)
@@ -400,7 +326,7 @@ export const createSenlyMcpServer = (
 		{
 			title: "Execute a Senly API request through the credential proxy",
 			description:
-				"Calls a Senly API endpoint through the zero-secret CredentialProxy and PolicyGate. Enforces read-only mode, per-currency spend caps, dry-run previews, automatic idempotency keys, and full response redaction.",
+				"Calls a Senly API endpoint through the zero-secret CredentialProxy and PolicyGate. The server works out the amount and currency a request moves from the request body and the records it names, enforces read-only mode and per-currency spend caps on that, asks a human when a cap is missing or exceeded, and redacts every response. A mutating request gets an Idempotency-Key derived from the request, so retrying the same call never moves money twice; pass a new idempotencyKey to send an identical request again on purpose.",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: true,
@@ -412,7 +338,9 @@ export const createSenlyMcpServer = (
 				path: z
 					.string()
 					.min(1)
-					.describe("Relative API path on the configured Senly base URL."),
+					.describe(
+						"Relative API path on the configured Senly base URL, such as /customers/cus_123. It must not contain '..', '?' or '#'; pass query parameters through query.",
+					),
 				query: z
 					.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
 					.optional()
@@ -441,12 +369,14 @@ export const createSenlyMcpServer = (
 					})
 					.optional()
 					.describe(
-						"Declare monetary impact for money-moving requests so per-currency spend caps are enforced.",
+						"Optional cross-check: the amount you expect the request to move. Caps never trust it; the server works out the amount itself and refuses the request when this does not match.",
 					),
 				idempotencyKey: z
 					.string()
 					.optional()
-					.describe("Optional explicit Idempotency-Key override."),
+					.describe(
+						"Optional Idempotency-Key. Leave it out to reuse the key of an identical earlier request; pass a new one to repeat a request on purpose.",
+					),
 			}),
 		},
 		async ({
@@ -457,169 +387,28 @@ export const createSenlyMcpServer = (
 			dryRun,
 			monetaryImpact,
 			idempotencyKey,
-		}) => {
-			if (credentialProxy === null) {
-				return formatJsonToolResult(
-					{
-						error:
-							"No Senly base URL is configured. Set SENLY_BASE_URL or pass --base-url.",
-					},
-					true,
-				);
-			}
-
-			const policyDecision = policyGate.evaluate({
-				httpMethod: method,
+		}) =>
+			guardedRequest({
+				toolName: "senly_call_api",
+				method,
 				path,
+				query,
+				body,
 				dryRun,
-				monetaryImpact: monetaryImpact as MonetaryAmount | undefined,
-			});
-
-			let humanApprovalStatus: "not_needed" | "approved" | "declined" | "unsupported" =
-				"not_needed";
-			let operatorNote: string | undefined;
-
-			if (!policyDecision.allowedToExecute) {
-				if (policyDecision.status === "approval_required" && !dryRun) {
-					const approval = await requestHumanApproval(server, {
-						actionSummary: `${method} ${path}`,
-						httpMethod: method,
-						path,
-						reason: policyDecision.reason,
-						monetaryImpact: monetaryImpact as MonetaryAmount | undefined,
-					});
-					humanApprovalStatus = approval.status;
-					operatorNote = approval.operatorNote;
-
-					if (approval.status !== "approved") {
-						auditLog.record({
-							toolName: "senly_call_api",
-							mode: policyGate.getMode(),
-							policyStatus: policyDecision.status,
-							outcome:
-								approval.status === "declined"
-									? "declined_by_human"
-									: "blocked",
-							httpMethod: method,
-							path,
-							monetaryImpact: monetaryImpact as MonetaryAmount | undefined,
-							operatorNote,
-							summary: policyDecision.reason,
-						});
-						return formatJsonToolResult(
-							{
-								policyDecision,
-								humanApproval: approval,
-								preview: {
-									origin: credentialProxy.getOriginSummary(),
-									method,
-									path,
-									query: query ?? null,
-									body: body ?? null,
-								},
-							},
-							true,
-						);
-					}
-				} else {
-					auditLog.record({
-						toolName: "senly_call_api",
-						mode: policyGate.getMode(),
-						policyStatus: policyDecision.status,
-						outcome:
-							policyDecision.status === "dry_run_only" ? "dry_run" : "blocked",
-						httpMethod: method,
-						path,
-						monetaryImpact: monetaryImpact as MonetaryAmount | undefined,
-						summary: policyDecision.reason,
-					});
-					return formatJsonToolResult(
-						{
-							policyDecision,
-							preview: {
-								origin: credentialProxy.getOriginSummary(),
-								method,
-								path,
-								query: query ?? null,
-								body: body ?? null,
-							},
-						},
-						policyDecision.status !== "dry_run_only",
-					);
-				}
-			}
-
-			try {
-				const response = await credentialProxy.execute({
-					method,
-					path,
-					query,
-					body,
-					idempotencyKey,
-				});
-				auditLog.record({
-					toolName: "senly_call_api",
-					mode: policyGate.getMode(),
-					policyStatus: policyDecision.status,
-					outcome:
-						humanApprovalStatus === "approved"
-							? "approved_by_human"
-							: response.ok
-								? "succeeded"
-								: "failed",
-					httpMethod: method,
-					path,
-					monetaryImpact: monetaryImpact as MonetaryAmount | undefined,
-					operatorNote,
-					summary: `${method} ${path} -> HTTP ${response.status}`,
-				});
-				return formatJsonToolResult(
-					{
-						policyDecision,
-						...(humanApprovalStatus === "approved"
-							? {
-									humanApproval: {
-										status: "approved",
-										operatorNote,
-									},
-								}
-							: {}),
-						response,
-					},
-					!response.ok,
-				);
-			} catch (error) {
-				const errorMessage =
-					error instanceof Error ? error.message : String(error);
-				auditLog.record({
-					toolName: "senly_call_api",
-					mode: policyGate.getMode(),
-					policyStatus: policyDecision.status,
-					outcome: "failed",
-					httpMethod: method,
-					path,
-					monetaryImpact: monetaryImpact as MonetaryAmount | undefined,
-					summary: errorMessage,
-				});
-				return formatJsonToolResult({ error: errorMessage }, true);
-			}
-		},
+				declaredImpact: monetaryImpact,
+				idempotencyKey,
+			}),
 	);
 
 	// MCP Resources (read-only contextual endpoints per official MCP specification)
 	registerOperationalTools(server, {
-		credentialProxy,
-		policyGate,
-		redactor,
-		sqlExecutor: options.sqlExecutor,
+		runtime,
+		guardedRequest,
 		formatJsonToolResult,
 	});
 
 	registerAdvancedTools(server, {
-		auditLog,
-		credentialProxy,
-		policyGate,
-		schemaDiffProvider: options.schemaDiffProvider,
+		runtime,
 		formatJsonToolResult,
 	});
 
@@ -717,10 +506,6 @@ export const createSenlyMcpServer = (
 				],
 			};
 		},
-	);
-
-	const docsIndex = new DocsIndex(
-		resolveDocsDirectory(workspaceDirectory, options.docsDirectory),
 	);
 
 	// 14. Search Senly documentation
@@ -887,5 +672,6 @@ export const createSenlyMcpServer = (
 		policyGate,
 		credentialProxy,
 		auditLog,
+		runtime,
 	};
 };

@@ -3,7 +3,7 @@ export const REDACTED_PLACEHOLDER = "[REDACTED]";
 const MINIMUM_LITERAL_SECRET_LENGTH = 6;
 
 const SENSITIVE_FIELD_NAME_PATTERN =
-	/^(?:.*(?:secret|password|passwd|passkey|private[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|bearer|client[_-]?secret|signing[_-]?key|webhook[_-]?secret|encryption[_-]?key|master[_-]?key|session[_-]?token)|authorization|x-api-key|cookie|set-cookie)$/i;
+	/^(?:.*(?:secret|password|passwd|passkey|passphrase|private[_-]?key|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|bearer|client[_-]?secret|signing[_-]?key|webhook[_-]?secret|encryption[_-]?key|master[_-]?key|session[_-]?token|credential)|(?:.*[_-])?token|authorization|proxy-authorization|x-api-key|cookie|set-cookie)$/i;
 
 interface TokenRedactionRule {
 	readonly identifier: string;
@@ -32,7 +32,14 @@ const TOKEN_REDACTION_RULES: readonly TokenRedactionRule[] = [
 	{
 		identifier: "prefixed_api_or_webhook_secret",
 		pattern:
-			/\b(?:whsec|sk_live|sk_test|rk_live|rk_test|pk_live|senly_sk|re)_[A-Za-z0-9_-]{12,}\b/g,
+			/\b(?:whsec|sk_live|sk_test|rk_live|rk_test|pk_live|senly_sk)_[A-Za-z0-9_-]{12,}\b/g,
+		replacement: "[REDACTED:SECRET]",
+	},
+	{
+		// Resend keys mix letters and digits after `re_`; plain snake_case words do not.
+		identifier: "resend_api_key",
+		pattern:
+			/\bre_(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{20,}\b/g,
 		replacement: "[REDACTED:SECRET]",
 	},
 	{
