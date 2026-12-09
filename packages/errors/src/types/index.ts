@@ -111,10 +111,23 @@ export type PaymentError = {
 	details?: { field: string };
 };
 
+export type ErrorContextValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| null
+	| undefined
+	| Date
+	| readonly ErrorContextValue[]
+	| { readonly [key: string]: ErrorContextValue };
+
+export type ErrorContext = Readonly<Record<string, ErrorContextValue>>;
+
 export type PersistenceErrorRequestContext = {
 	readonly path?: string;
 	readonly method?: string;
-	readonly body?: Record<string, unknown>;
+	readonly body?: ErrorContext;
 	readonly requestId?: string;
 };
 

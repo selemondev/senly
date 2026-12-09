@@ -58,6 +58,7 @@ export const defineErrorCodes = <
 >(
 	codes: ValidateErrorCodes<T>,
 ): R => {
+	// SAFETY: Object.fromEntries widens keys to string, but each entry preserves its key from `codes` as a RawError<K>.
 	return Object.fromEntries(
 		Object.entries(codes).map(([key, value]) => [
 			key,

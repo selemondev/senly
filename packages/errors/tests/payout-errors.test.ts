@@ -130,7 +130,7 @@ describe("payout registry entries", () => {
 			"after_wait",
 			"none",
 		]).toContain(entry.agent.retry);
-		expect(typeof entry.agent.needs_customer).toBe("boolean");
+		expect([true, false]).toContain(entry.agent.needs_customer);
 		for (const text of [entry.message, entry.action, entry.agent.instruction]) {
 			expect(text).not.toMatch(/\b(you|your|we|our)\b/i);
 		}
