@@ -4,6 +4,7 @@ import geistMonoFont from "@fontsource-variable/geist-mono/files/geist-mono-lati
 import geistFont from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import { rehypeCodeDefaultOptions, structure } from "fumadocs-core/mdx-plugins";
+import { flexsearchFromSource } from "fumadocs-core/search/flexsearch";
 import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import * as Twoslash from "fumadocs-twoslash/ui";
@@ -20,7 +21,6 @@ import { fumadocsMdx } from "fumapress/adapters/mdx";
 import { metaSchema, pageSchema } from "fumapress/adapters/mdx/schema";
 import { createNotebookLayoutPage } from "fumapress/layouts/notebook";
 import { createRootLayout } from "fumapress/layouts/root";
-import { flexsearchPlugin } from "fumapress/plugins/flexsearch";
 import { linkValidationPlugin } from "fumapress/plugins/link-validation";
 import { llmsPlugin } from "fumapress/plugins/llms.txt";
 import { takumiPlugin } from "fumapress/plugins/takumi";
@@ -34,7 +34,6 @@ import {
 	type ReactNode,
 } from "react";
 import remarkMdx from "remark-mdx";
-import { siGithub } from "simple-icons";
 
 import {
 	ArchitectureFlow,
@@ -47,24 +46,12 @@ import {
 	StepRail,
 } from "./src/components/docs";
 import {
-	AgentOrderDemo,
-	X402RouteDemo,
-} from "./src/components/docs/agent-demos";
-import {
 	ApiEndpoint,
 	ApiMethodBadge,
 	ApiStatusBadge,
 } from "./src/components/docs/api-reference-ui";
 import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
 import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
-import {
-	ComponentPlayground,
-	ComponentPreview,
-	PreviewGrid,
-	PreviewTile,
-} from "./src/components/docs/component-preview";
-import { FrameworkPicker } from "./src/components/docs/framework-picker";
-import { SecretGenerator } from "./src/components/docs/secret-generator";
 import { SectionNav } from "./src/components/docs/section-nav";
 import {
 	docsSections,
@@ -84,8 +71,9 @@ import { SenlyNotFound } from "./src/components/site/not-found";
 import { OgImage } from "./src/components/site/og-image";
 import { SenlySearchDialog } from "./src/components/site/search-dialog";
 import { FullSearchTrigger } from "./src/components/site/search-trigger";
+import { siGithubPath } from "./src/lib/brand-paths";
 import { GITHUB_URL } from "./src/lib/site";
-import { createTwoslashTransformer } from "./src/lib/twoslash";
+import { getSharedTwoslashTransformer } from "./src/lib/twoslash";
 
 const SITE_NAME = "Senly";
 const DOCS_FOLDER = "docs";
@@ -132,7 +120,7 @@ const GITHUB_LINK: LinkItemType = {
 	external: true,
 	icon: (
 		<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-			<path d={siGithub.path} />
+			<path d={siGithubPath} />
 		</svg>
 	),
 };
@@ -221,6 +209,78 @@ function remarkDropIncludePath() {
 	};
 }
 
+function compactApiTables(markdown: string): string {
+	const lines = markdown.split(/\r?\n/);
+	const out: string[] = [];
+	let i = 0;
+
+	while (i < lines.length) {
+		const line = lines[i] ?? "";
+		if (!line.startsWith("|")) {
+			out.push(line);
+			i += 1;
+			continue;
+		}
+
+		const tableLines: string[] = [];
+		while (i < lines.length && (lines[i] ?? "").startsWith("|")) {
+			tableLines.push(lines[i] ?? "");
+			i += 1;
+		}
+
+		const header = (tableLines[0] ?? "").toLowerCase();
+		const isPropertyTable =
+			header.includes("| field |") ||
+			header.includes("| name |") ||
+			header.includes("| status |");
+
+		if (!isPropertyTable) {
+			out.push(...tableLines);
+			continue;
+		}
+
+		const keys = new Set<string>();
+		for (const row of tableLines.slice(2)) {
+			const firstCell = row.split("|")[1]?.trim() ?? "";
+			const cleaned = firstCell.replaceAll("`", "").trim();
+			if (cleaned && !cleaned.startsWith("<")) {
+				const leaf = cleaned.split(".").at(-1)?.replaceAll("[]", "") ?? cleaned;
+				if (leaf) keys.add(leaf);
+			}
+		}
+		if (keys.size > 0) {
+			out.push(`Fields: ${[...keys].join(", ")}`);
+		}
+	}
+
+	return out.join("\n");
+}
+
+const BOILERPLATE_API_HEADING_RE =
+	/^###\s+(?:Parameters|Request body|Example request|Response(?: fields)?\s*\([^)]+\)|Example response\s*\([^)]+\)|Responses)\s*$/gm;
+
+function prepareSearchMarkdown(source: string, url: string): string {
+	let cleaned = source
+		.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
+		.replaceAll(/<include\b[\s\S]*?<\/include>/g, "")
+		.replaceAll(/<details>[\s\S]*?<\/details>/g, "")
+		.replaceAll(/```[\s\S]*?```/g, "")
+		.replaceAll(
+			/<ApiEndpoint\s+method="([^"]+)"\s+path="([^"]+)"\s*\/>/g,
+			"$1 $2",
+		)
+		.replaceAll(/<ApiMethodBadge\s+method="([^"]+)"\s*\/>/g, "$1")
+		.replaceAll(/<ApiStatusBadge\s+status="([^"]+)"\s*\/>/g, "$1");
+
+	if (url.startsWith("/docs/api/")) {
+		cleaned = compactApiTables(
+			cleaned.replaceAll(BOILERPLATE_API_HEADING_RE, ""),
+		);
+	}
+
+	return cleaned;
+}
+
 const docs = defineDocs({
 	dir: "content",
 	docs: {
@@ -243,7 +303,7 @@ const docs = defineDocs({
 				},
 				transformers: [
 					...(rehypeCodeDefaultOptions.transformers ?? []),
-					createTwoslashTransformer(),
+					getSharedTwoslashTransformer(),
 				],
 			},
 		}),
@@ -345,19 +405,50 @@ export default defineConfig({
 					page.data.title,
 					groupNameOf(loader.getPageTree(page.locale), page.url),
 				]);
+				const previewComponents = page.url.startsWith("/docs/senly-ui/")
+					? await import("./src/components/docs/component-preview").then(
+							(m) => ({
+								ComponentPlayground: m.ComponentPlayground,
+								ComponentPreview: m.ComponentPreview,
+								PreviewGrid: m.PreviewGrid,
+								PreviewTile: m.PreviewTile,
+							}),
+						)
+					: {};
+				const agentComponents =
+					page.url === "/docs/billing/agents" || page.url === "/docs/x402"
+						? await import("./src/components/docs/agent-demos").then((m) => ({
+								AgentOrderDemo: m.AgentOrderDemo,
+								X402RouteDemo: m.X402RouteDemo,
+							}))
+						: {};
+				const pickerComponents =
+					page.url === "/docs"
+						? await import("./src/components/docs/framework-picker").then(
+								(m) => ({
+									FrameworkPicker: m.FrameworkPicker,
+								}),
+							)
+						: {};
+				const secretComponents =
+					page.url === "/docs/manual-setup"
+						? await import("./src/components/docs/secret-generator").then(
+								(m) => ({
+									SecretGenerator: m.SecretGenerator,
+								}),
+							)
+						: {};
 				return {
 					...defaultMdxComponents,
 					...Twoslash,
-					AgentOrderDemo,
+					...previewComponents,
+					...agentComponents,
+					...pickerComponents,
+					...secretComponents,
 					ApiEndpoint,
 					ApiMethodBadge,
 					ApiStatusBadge,
 					ArchitectureFlow,
-					ComponentPlayground,
-					ComponentPreview,
-					PreviewGrid,
-					PreviewTile,
-					X402RouteDemo,
 					DocsHero: (props: ComponentProps<typeof DocsHero>) => (
 						<DocsHero
 							{...props}
@@ -366,8 +457,6 @@ export default defineConfig({
 					),
 					FeatureGrid,
 					FeatureTile,
-					FrameworkPicker,
-					SecretGenerator,
 					RailCard,
 					RailCardGrid,
 					StepItem,
@@ -390,46 +479,57 @@ export default defineConfig({
 	.plugins(
 		linkValidationPlugin(),
 		llmsPlugin(),
-		flexsearchPlugin({
-			async buildIndex(page) {
-				const loader = await this.getLoader();
-				const placement = placementOf(
-					loader.getPageTree(page.locale),
-					page.url,
-				);
-				const overview = page.data.title === "Overview" && placement?.group;
-				const entry = {
-					id: page.url,
-					title: overview || (page.data.title ?? page.path),
-					description: page.data.description,
-					url: page.url,
-					breadcrumbs: [
-						overview
-							? placement?.section
-							: placement?.group || placement?.section,
-					].filter((name): name is string => Boolean(name)),
-				};
-				if (page.absolutePath?.endsWith(".mdx")) {
-					const source = await readFile(page.absolutePath, "utf8");
-					return {
-						...entry,
-						structuredData: structure(
-							source
-								.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
-								.replaceAll(/<include\b[\s\S]*?<\/include>/g, ""),
-							[remarkMdx],
-						),
-					};
-				}
-				for (const adapter of this.adapters) {
-					const structuredData = await adapter[
-						"core:get-structured-data"
-					]?.call(this, page);
-					if (structuredData !== undefined) return { ...entry, structuredData };
-				}
-				throw new Error(`No search content for ${page.path}`);
+		{
+			name: "core:flexsearch",
+			createPages({ createApiIsomorphic }) {
+				const render = this.mode === "default" ? "dynamic" : this.mode;
+				const server = flexsearchFromSource(this.getLoader, {
+					document: { tokenize: "forward" },
+					buildIndex: async (page) => {
+						const loader = await this.getLoader();
+						const placement = placementOf(
+							loader.getPageTree(page.locale),
+							page.url,
+						);
+						const overview = page.data.title === "Overview" && placement?.group;
+						const entry = {
+							id: page.url,
+							title: overview || (page.data.title ?? page.path),
+							description: page.data.description,
+							url: page.url,
+							breadcrumbs: [
+								overview
+									? placement?.section
+									: placement?.group || placement?.section,
+							].filter((name): name is string => Boolean(name)),
+						};
+						if (page.absolutePath?.endsWith(".mdx")) {
+							const source = await readFile(page.absolutePath, "utf8");
+							return {
+								...entry,
+								structuredData: structure(
+									prepareSearchMarkdown(source, page.url),
+									[remarkMdx],
+								),
+							};
+						}
+						for (const adapter of this.adapters) {
+							const structuredData = await adapter[
+								"core:get-structured-data"
+							]?.call(this, page);
+							if (structuredData !== undefined)
+								return { ...entry, structuredData };
+						}
+						throw new Error(`No search content for ${page.path}`);
+					},
+				});
+				createApiIsomorphic({
+					render,
+					path: "/api/search",
+					handler: render === "static" ? server.staticGET : server.GET,
+				});
 			},
-		}),
+		},
 		{
 			name: "senly-head",
 			configure() {

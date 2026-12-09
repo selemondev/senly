@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
-import { siExpress, siNextdotjs, siTanstack } from "simple-icons";
 
 import elysiaSvg from "../../../public/logos/elysia.svg?raw";
 import nitroSvg from "../../../public/logos/nitro.svg?raw";
+import {
+	siExpressPath,
+	siNextdotjsPath,
+	siTanstackPath,
+} from "../../lib/brand-paths";
 import {
 	fileMark,
 	iconifyMark,
@@ -28,8 +32,8 @@ interface FrameworkSpec {
 	mark: { viewBox: string; body: string } | { src: string };
 }
 
-function simpleIcon(icon: { path: string }): VectorMark {
-	return { viewBox: "0 0 24 24", body: `<path d="${icon.path}"/>` };
+function simpleIcon(path: string): VectorMark {
+	return { viewBox: "0 0 24 24", body: `<path d="${path}"/>` };
 }
 
 const FRAMEWORKS: FrameworkSpec[] = [
@@ -39,7 +43,7 @@ const FRAMEWORKS: FrameworkSpec[] = [
 		name: "Next.js",
 		category: "Full-stack",
 		palette: "#131316,#ff5800,#6366f1",
-		mark: simpleIcon(siNextdotjs),
+		mark: simpleIcon(siNextdotjsPath),
 	},
 	{
 		id: "hono",
@@ -89,7 +93,7 @@ const FRAMEWORKS: FrameworkSpec[] = [
 		name: "Express",
 		category: "Backend",
 		palette: "#131316,#52525b,#ff5800",
-		mark: simpleIcon(siExpress),
+		mark: simpleIcon(siExpressPath),
 	},
 	{
 		id: "tanstack-start",
@@ -97,7 +101,7 @@ const FRAMEWORKS: FrameworkSpec[] = [
 		name: "TanStack Start",
 		category: "Full-stack",
 		palette: "#ef4444,#f59e0b,#10b981",
-		mark: simpleIcon(siTanstack),
+		mark: simpleIcon(siTanstackPath),
 	},
 	{
 		id: "react-router",
@@ -173,9 +177,28 @@ export async function FrameworkPicker() {
 	return <FrameworkPickerClient items={items} />;
 }
 
+const SIDEBAR_ICON_SRCS: Partial<Record<FrameworkId, string>> = {
+	hono: "/logos/sidebar/hono.svg",
+	nuxt: "/logos/sidebar/nuxt-icon.svg",
+	sveltekit: "/logos/sidebar/svelte-icon.svg",
+	elysia: "/logos/elysia.svg",
+	"react-router": "/logos/sidebar/react-router.svg",
+	solidstart: "/logos/sidebar/solidjs-icon.svg",
+	nitro: "/logos/nitro.svg",
+	waku: "/logos/waku.png",
+	nodejs: "/logos/sidebar/nodejs-icon.svg",
+	bun: "/logos/sidebar/bun.svg",
+};
+
 export const FRAMEWORK_SIDEBAR_MARKS = new Map<string, ReactNode>(
-	FRAMEWORKS.map((framework): [string, ReactNode] => [
-		`/docs/integrations/${framework.slug}`,
-		<FrameworkMark key={framework.slug} mark={framework.mark} />,
-	]),
+	FRAMEWORKS.map((framework): [string, ReactNode] => {
+		const src = SIDEBAR_ICON_SRCS[framework.id];
+		return [
+			`/docs/integrations/${framework.slug}`,
+			<FrameworkMark
+				key={framework.slug}
+				mark={src ? { src } : framework.mark}
+			/>,
+		];
+	}),
 );

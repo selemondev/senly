@@ -13,9 +13,22 @@ const UI_NODE_MODULES = resolve("../../packages/ui/node_modules").replaceAll(
 );
 const PACKAGES_DIR = resolve("../../packages").replaceAll("\\", "/");
 
-const SNIPPET_MODULES = ["billing", "db", "auth"] as const;
-const PARENTS = ["", "../", "../../", "../../../", "../../../../"];
-const FOLDERS = ["", "src/", "lib/", "utils/", "server/", "lib/server/"];
+const SNIPPET_RELATIVE_FILES: readonly { path: string; module: string }[] = [
+	{ path: "auth.ts", module: "auth" },
+	{ path: "billing.ts", module: "billing" },
+	{ path: "db.ts", module: "db" },
+	{ path: "../billing.ts", module: "billing" },
+	{ path: "../lib/billing.ts", module: "billing" },
+	{ path: "../lib/billing.server.ts", module: "billing" },
+	{ path: "../src/billing.ts", module: "billing" },
+	{ path: "../src/db.ts", module: "db" },
+	{ path: "../utils/billing.ts", module: "billing" },
+	{ path: "../../billing.ts", module: "billing" },
+	{ path: "../../lib/billing.ts", module: "billing" },
+	{ path: "../../utils/billing.ts", module: "billing" },
+	{ path: "../../../lib/billing.ts", module: "billing" },
+	{ path: "../../../../lib/billing.ts", module: "billing" },
+];
 
 type ExtraFiles = NonNullable<
 	NonNullable<TransformerTwoslashOptions["twoslashOptions"]>["extraFiles"]
@@ -42,14 +55,8 @@ function snippetFiles(): ExtraFiles {
 			"",
 		].join("\n"),
 	};
-	for (const name of SNIPPET_MODULES) {
-		const source = `export * from "${SNIPPETS_DIR}/${name}";`;
-		for (const parent of PARENTS) {
-			for (const folder of FOLDERS) {
-				files[`${parent}${folder}${name}.ts`] = source;
-				files[`${parent}${folder}${name}.server.ts`] = source;
-			}
-		}
+	for (const entry of SNIPPET_RELATIVE_FILES) {
+		files[entry.path] = `export * from "${SNIPPETS_DIR}/${entry.module}";`;
 	}
 	return files;
 }
@@ -69,6 +76,9 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 			types: ["node"],
 			paths: {
 				"@/*": [`${SNIPPETS_DIR}/*`],
+				"@/lib/*": [`${SNIPPETS_DIR}/*`],
+				"~/*": [`${SNIPPETS_DIR}/*`],
+				"~/lib/*": [`${SNIPPETS_DIR}/*`],
 				"$lib/server/*": [`${SNIPPETS_DIR}/*`],
 				"~~/server/utils/*": [`${SNIPPETS_DIR}/*`],
 				recharts: [`${UI_NODE_MODULES}/recharts/types/index.d.ts`],
@@ -88,7 +98,20 @@ export const twoslashOptions: TransformerTwoslashOptions = {
 			!ANY_TYPE.test(node.text) ||
 			VUE_COMPONENT_TYPE.test(node.text),
 	},
+	rendererRich: {
+		processHoverInfo: (hover) =>
+			hover.replace(/(: TableBuilder)<[\s\S]*>/, "$1<…>"),
+	},
 };
+
+const SHARED_TWOSLASH_KEY = Symbol.for("senly.docs.sharedTwoslash");
+
+export function getSharedTwoslashTransformer(): ShikiTransformer {
+	// SAFETY: globalThis holds one shared Shiki Twoslash transformer so Vite RSC/SSR reloads reuse a single tsc daemon.
+	const store = globalThis as Record<symbol, ShikiTransformer | undefined>;
+	store[SHARED_TWOSLASH_KEY] ??= createTwoslashTransformer();
+	return store[SHARED_TWOSLASH_KEY];
+}
 
 const SCRIPT_BLOCK = /<script\b[^>]*>([\s\S]*?)<\/script>/;
 
@@ -106,6 +129,9 @@ export function createTwoslashTransformer(
 		...base,
 		name: "senly:twoslash",
 		preprocess(code, shikiOptions) {
+			if (shikiOptions.meta?.__raw?.includes("notwoslash")) {
+				return code;
+			}
 			const lang = shikiOptions.lang;
 			if (lang !== "vue" && lang !== "svelte") {
 				return base.preprocess?.call(this, code, shikiOptions);
@@ -154,6 +180,9 @@ export function createTwoslashTransformer(
 			return code;
 		},
 		code(hast) {
+			if (this.options.meta?.__raw?.includes("notwoslash")) {
+				return;
+			}
 			const lang = this.options.lang;
 			if (lang !== "vue" && lang !== "svelte") {
 				return base.code?.call(this, hast);
