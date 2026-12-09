@@ -70,7 +70,10 @@ import {
 } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	GenericEndpointContext,
+	PaymentContext,
+} from "@/core/types/context";
 import type {
 	AttemptCheckJobData,
 	InternalQueues,
@@ -86,6 +89,7 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -99,6 +103,7 @@ import {
 	seedStkPrompt,
 	seedStkRound,
 } from "@/test-support/stk-prompt-attempts";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const paymentRegistry = createTestPaymentRegistry();
 
@@ -139,11 +144,11 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-rail-stress-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: raw,
 						keyPrefix: `rail-stress-${Date.now()}:`,
 					}),
 				},
@@ -161,13 +166,12 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_rail_stress",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -197,11 +201,7 @@ describe.skipIf(skip !== null)(
 		const transactionStatusQueries: string[] = [];
 		const stkPhone = new Map<string, string>();
 		const stkQueryClient = testDarajaAdapterFor({
-			stkQuery: async ({
-				checkout_request_id,
-			}: {
-				checkout_request_id: string;
-			}) => ({
+			stkQuery: async ({ checkout_request_id }) => ({
 				ResponseCode: "0",
 				ResponseDescription: "accepted",
 				MerchantRequestID: `mr_${checkout_request_id}`,
@@ -209,7 +209,7 @@ describe.skipIf(skip !== null)(
 				ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
 				ResultDesc: "STK query result",
 			}),
-			transactionStatusQuery: async (request: { transaction_id?: string }) => {
+			transactionStatusQuery: async (request) => {
 				transactionStatusQueries.push(request.transaction_id ?? "");
 				return {
 					OriginatorConversationID: `oc_status_${request.transaction_id}`,
@@ -218,7 +218,7 @@ describe.skipIf(skip !== null)(
 					ResponseDescription: "Accept the service request successfully.",
 				};
 			},
-		} as never);
+		});
 
 		let seq = 0;
 		const seedCustomer = async () => {
@@ -397,21 +397,24 @@ describe.skipIf(skip !== null)(
 			const result = await processC2BConfirmation(context, body);
 			if (result.matched && result.invoice_id) {
 				await confirmMatchedDarajaC2BPayment(
-					{ context, body } as never,
+					partialFake<GenericEndpointContext>({ context, body }),
 					result,
 					result.callback.normalized_msisdn ?? result.callback.msisdn,
 					confirmedBy("transaction_status"),
 				);
 			} else if (!result.duplicate) {
-				await recoverPulledC2BTransaction({ context } as never, {
-					transaction_id: args.transId,
-					trx_date: "2026-10-11 12:00:00",
-					transaction_at: Date.UTC(2026, 9, 11, 9, 0, 0),
-					msisdn: args.msisdn,
-					transaction_type: "Pay Bill",
-					bill_ref_number: args.billRef,
-					amount: args.amountMinor,
-				});
+				await recoverPulledC2BTransaction(
+					partialFake<GenericEndpointContext>({ context }),
+					{
+						transaction_id: args.transId,
+						trx_date: "2026-10-11 12:00:00",
+						transaction_at: Date.UTC(2026, 9, 11, 9, 0, 0),
+						msisdn: args.msisdn,
+						transaction_type: "Pay Bill",
+						bill_ref_number: args.billRef,
+						amount: args.amountMinor,
+					},
+				);
 			}
 			return result;
 		};
@@ -501,7 +504,7 @@ describe.skipIf(skip !== null)(
 						ResultCode: "0",
 						ResultDesc: "The service request is processed successfully.",
 					}),
-				} as never),
+				}),
 			);
 			await drainCallbacks();
 			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
@@ -516,15 +519,18 @@ describe.skipIf(skip !== null)(
 			msisdn: string;
 			atMs?: number;
 		}) =>
-			recoverPulledC2BTransaction({ context } as never, {
-				transaction_id: args.transId,
-				trx_date: "",
-				transaction_at: args.atMs ?? Date.now(),
-				msisdn: args.msisdn,
-				transaction_type: "Pay Bill Online",
-				bill_ref_number: args.billRef,
-				amount: args.amountMinor,
-			});
+			recoverPulledC2BTransaction(
+				partialFake<GenericEndpointContext>({ context }),
+				{
+					transaction_id: args.transId,
+					trx_date: "",
+					transaction_at: args.atMs ?? Date.now(),
+					msisdn: args.msisdn,
+					transaction_type: "Pay Bill Online",
+					bill_ref_number: args.billRef,
+					amount: args.amountMinor,
+				},
+			);
 
 		const startRefund = async (
 			intentId: string,
@@ -600,7 +606,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				breakers,
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 
 		const sendRefund = (
@@ -635,9 +641,9 @@ describe.skipIf(skip !== null)(
 		const refundRow = async (refundId: string) => {
 			const { rows } = await kit.pool.query<{
 				status: string;
-				last_error: Record<string, unknown> | null;
+				last_error: JsonObject | null;
 				provider_reference: string | null;
-				provider_metadata: Record<string, unknown> | null;
+				provider_metadata: JsonObject | null;
 			}>(
 				"select status, last_error, provider_reference, provider_metadata from refunds where id = $1",
 				[stripPrefix(refundId)],
@@ -883,7 +889,7 @@ describe.skipIf(skip !== null)(
 						ResultCode: "0",
 						ResultDesc: "The service request is processed successfully.",
 					}),
-				} as never),
+				}),
 			);
 			expect(await drainCallbacks()).toBe(1);
 
@@ -2264,7 +2270,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				breakers,
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 
 			expect(reverse).toHaveBeenCalledTimes(1);
@@ -2313,14 +2319,16 @@ describe.skipIf(skip !== null)(
 								`QKR${String(index).padStart(7, "0")}`,
 							)
 						: stkBody(intent.checkoutRequestId, 1032, 0, "");
-					const steps: (() => Promise<unknown>)[] = [];
+					const steps: (() => Promise<void>)[] = [];
 					const deliveries = 1 + Math.floor(rng() * 4);
 					for (let d = 0; d < deliveries; d++) {
-						steps.push(() => processStkCallback(context, truth));
+						steps.push(async () => {
+							await processStkCallback(context, truth);
+						});
 					}
 					if (rng() < 0.5) {
-						steps.push(() =>
-							handlePaymentStatusCheck(
+						steps.push(async () => {
+							await handlePaymentStatusCheck(
 								{
 									payment_intent_id: intent.id,
 									provider: "DARAJA",
@@ -2343,21 +2351,21 @@ describe.skipIf(skip !== null)(
 										ResultCode: intent.paid ? "0" : "1032",
 										ResultDesc: intent.paid ? "Success" : "Cancelled",
 									}),
-								} as never),
-							),
-						);
+								}),
+							);
+						});
 					}
 					if (rng() < 0.3) {
-						steps.push(() =>
-							kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+						steps.push(async () => {
+							await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 								intent.id,
 								[PaymentIntentStatus.PROCESSING],
 								{
 									status: PaymentIntentStatus.CANCELED,
 									canceled_at: new Date(),
 								},
-							),
-						);
+							);
+						});
 					}
 					for (let s = steps.length - 1; s > 0; s--) {
 						const j = Math.floor(rng() * (s + 1));

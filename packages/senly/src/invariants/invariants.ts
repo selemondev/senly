@@ -12,6 +12,7 @@ import type {
 	StatusTransition,
 	SubscriptionRow,
 	Violation,
+	ViolationEvidence,
 } from "./types";
 import { TERMINAL_STATES } from "./types";
 
@@ -202,7 +203,7 @@ export const integerMoney: Invariant = {
 	severity: "CRITICAL",
 	check: (snapshot) => {
 		const violations: Violation[] = [];
-		const flag = (context: Record<string, unknown>, value: number) => {
+		const flag = (context: ViolationEvidence, value: number) => {
 			if (!isNonNegativeInteger(value)) {
 				violations.push({
 					invariant: "I5_INTEGER_MONEY",

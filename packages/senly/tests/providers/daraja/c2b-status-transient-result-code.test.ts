@@ -10,10 +10,12 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const memoryRedis = () => {
 	const store = new Map<string, unknown>();
 	return {
+		// SAFETY: callers read back the same type T they wrote under key.
 		get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
 		set: async <T>(key: string, value: T) => {
 			store.set(key, value);
@@ -58,7 +60,7 @@ describe("C2B Transaction Status Results with a temporary or initiator ResultCod
 				transaction_id: confirmation.TransID,
 				confirmation,
 				attempt: 0,
-			} as C2BTransactionStatusVerificationJobData;
+			};
 			const deps = {
 				isSettled: async () => false,
 				isConflicting: async () => false,
@@ -86,11 +88,10 @@ describe("C2B Transaction Status Results with a temporary or initiator ResultCod
 				storeUnverified: async () => undefined,
 				review: async () => null,
 			};
-			// SAFETY: the C2B branch reads only options.redis, secret and logger.
-			const context = {
+			const context = partialFake<PaymentContext>({
 				options: { redis },
 				secret: "s".repeat(32),
-			} as unknown as PaymentContext;
+			});
 
 			await verifyC2BWithTransactionStatus(job, deps);
 			await processTransactionStatusResult(

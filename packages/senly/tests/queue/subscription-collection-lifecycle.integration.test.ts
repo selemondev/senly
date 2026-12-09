@@ -36,6 +36,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -64,7 +65,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-collection-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
@@ -79,12 +80,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -217,11 +217,14 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 
-		const autoChargeJob = (invoiceId: string, id: string) =>
-			({
+		const autoChargeJob = (invoiceId: string, id: string) => {
+			// SAFETY: the auto-charge handler reads only id and data from the job.
+			const job = {
 				id,
 				data: { type: "auto_charge", data: { invoice_id: invoiceId } },
-			}) as Job<InvoiceJobData>;
+			} as Job<InvoiceJobData>;
+			return job;
+		};
 
 		describe("after an immediate cancel", () => {
 			test("an open send-invoice invoice past its due date gets no reminder", async () => {
@@ -352,18 +355,20 @@ describe.skipIf(skip !== null)(
 					"update subscriptions set status = 'ACTIVE', current_period_start = $2, current_period_end = $3, billing_cycle_anchor = $2 where id = $1",
 					[id, start, end],
 				);
+				// SAFETY: the renewal handler reads only id and data from the job.
+				const renewalJob = {
+					id: "renewal-before-cancel",
+					data: {
+						type: "renewal",
+						data: {
+							subscription_id: subscription.id,
+							period_end: end.toISOString(),
+						},
+					},
+				} as Job<SubscriptionJobData>;
 				await handleSubscriptionRenewal(
 					context,
-					{
-						id: "renewal-before-cancel",
-						data: {
-							type: "renewal",
-							data: {
-								subscription_id: subscription.id,
-								period_end: end.toISOString(),
-							},
-						},
-					} as Job<SubscriptionJobData>,
+					renewalJob,
 					kit.internalAdapter,
 					queues,
 					kit.adapter,
@@ -376,12 +381,14 @@ describe.skipIf(skip !== null)(
 				await queues.invoice.obliterate({ force: true });
 
 				await cancelNow(subscription.id);
+				// SAFETY: the finalize handler reads only id and data from the job.
+				const finalizeJob = {
+					id: "finalize-after-cancel",
+					data: { type: "finalize", data: { invoice_id: renewal!.id } },
+				} as Job<InvoiceJobData>;
 				await handleInvoiceFinalize(
 					context,
-					{
-						id: "finalize-after-cancel",
-						data: { type: "finalize", data: { invoice_id: renewal!.id } },
-					} as Job<InvoiceJobData>,
+					finalizeJob,
 					kit.internalAdapter,
 					queues,
 					kit.adapter,
@@ -542,7 +549,7 @@ describe.skipIf(skip !== null)(
 
 			const unpaidEvents = async (subscriptionId: string) => {
 				const { rows } = await kit.pool.query<{
-					data: { previous_attributes: Record<string, unknown> };
+					data: { previous_attributes: { status?: string } };
 				}>(
 					"select data from events where type = 'subscription.updated' and object_id = $1",
 					[stripPrefix(subscriptionId)],
@@ -563,18 +570,20 @@ describe.skipIf(skip !== null)(
 					kit.adapter,
 					DEFAULT_VERSION,
 				);
+				// SAFETY: the renewal handler reads only id and data from the job.
+				const renewalJob = {
+					id: "renew-after-uncollectible",
+					data: {
+						type: "renewal",
+						data: {
+							subscription_id: subscription.id,
+							period_end: periodEnd.toISOString(),
+						},
+					},
+				} as Job<SubscriptionJobData>;
 				await handleSubscriptionRenewal(
 					context,
-					{
-						id: "renew-after-uncollectible",
-						data: {
-							type: "renewal",
-							data: {
-								subscription_id: subscription.id,
-								period_end: periodEnd.toISOString(),
-							},
-						},
-					} as Job<SubscriptionJobData>,
+					renewalJob,
 					kit.internalAdapter,
 					queues,
 					kit.adapter,

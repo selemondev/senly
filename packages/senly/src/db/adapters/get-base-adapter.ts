@@ -9,7 +9,7 @@ export const getBaseAdapter = async (
 ): Promise<DBAdapter<SenlyOptions>> => {
 	let adapter: DBAdapter<SenlyOptions>;
 
-	if (typeof options.database === "function") {
+	if (options.database instanceof Function) {
 		adapter = options.database(options);
 	} else {
 		adapter = await handleDirectDatabase(options);

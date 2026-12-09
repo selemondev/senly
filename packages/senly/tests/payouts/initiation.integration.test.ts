@@ -11,6 +11,7 @@ import {
 	test,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
@@ -42,8 +43,20 @@ import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
 
+const payoutMetaSchema = z.looseObject({
+	payout_attempts: z.number().optional(),
+	payout_ack: z
+		.object({
+			response_code: z.string(),
+			response_description: z.string(),
+		})
+		.optional(),
+	initiation_outcome: z.string().optional(),
+	payout_requested_at_ms: z.number().optional(),
+});
+
 const meta = (payout: PayoutRecord) =>
-	(payout.provider_metadata ?? {}) as Record<string, unknown>;
+	payoutMetaSchema.parse(payout.provider_metadata ?? {});
 
 describe.skipIf(skip !== null)("payout initiation (real PostgreSQL)", () => {
 	setDefaultTimeout(60_000);

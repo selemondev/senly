@@ -31,6 +31,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
+import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import { toBaseUnits } from "@/core/payments/asset-amount";
 import {
 	deliverToSenly,
@@ -41,6 +42,7 @@ import type {
 	EventResponse,
 	TestClockAdvance,
 	TestClockCreate,
+	TestClockDeleteResponse,
 	TestClockList,
 	TestClockOutcomes,
 	TestClockTransfer,
@@ -191,7 +193,7 @@ const scriptOutboundTransfer = (
 const emitTestClockRuntimeEvent = (
 	context: RouteContext,
 	action: string,
-	resource: unknown,
+	resource: TestClockResponse | TestClockDeleteResponse,
 	event: Pick<EventResponse, "id" | "type"> | null,
 ) =>
 	emitEvent(context, {
@@ -298,6 +300,7 @@ export const createTestClock = (r: RateLimiters) =>
 			body: testClockCreateSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as TestClockCreate },
 				openapi: openapi({
 					summary: "Create a test clock",
@@ -359,6 +362,7 @@ export const listTestClocks = (r: RateLimiters) =>
 			query: testClockListSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as TestClockList },
 				openapi: openapi({
 					summary: "List test clocks",
@@ -474,17 +478,19 @@ export const deleteTestClock = (r: RateLimiters) =>
 				() =>
 					atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
 						requireTransaction: true,
-						execute: () =>
-							deleteTestClockInTransaction(ctx.context, clock, {
+						execute: () => {
+							const audit: VoidInvoiceWriter["audit"] = {
+								actor_type: AuditActor.API,
+							};
+							if (ctx.context.requestId) {
+								audit.metadata = { request_id: ctx.context.requestId };
+							}
+							return deleteTestClockInTransaction(ctx.context, clock, {
 								apiVersion: ctx.context.version,
 								requestId: ctx.context.requestId,
-								audit: {
-									actor_type: AuditActor.API,
-									...(ctx.context.requestId
-										? { metadata: { request_id: ctx.context.requestId } }
-										: {}),
-								},
-							}),
+								audit,
+							});
+						},
 						event: () => ({
 							type: EventsEnum.TEST_CLOCK_DELETED,
 							data: deleted,
@@ -522,6 +528,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 			body: testClockAdvanceSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as TestClockAdvance },
 				openapi: openapi({
 					summary: "Advance a test clock",
@@ -701,6 +708,7 @@ export const queueTestClockOutcomes = (r: RateLimiters) =>
 			body: testClockOutcomesSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as TestClockOutcomes },
 				openapi: openapi({
 					summary: "Queue payment outcomes",

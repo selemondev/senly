@@ -2,7 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import { getRouterEndpoints } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
-import type { SenlyPlugin, SenlyPluginContext } from "@/core/plugins";
+import type {
+	SenlyPlugin,
+	SenlyPluginContext,
+	SenlyPluginEndpointTree,
+} from "@/core/plugins";
 import {
 	betterAuth,
 	cloudflare,
@@ -12,6 +16,7 @@ import {
 } from "@/core/plugins/builtin";
 import { pluginIdToNamespace } from "@/core/plugins/collect";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
 const PUBLIC_ROUTES = [
 	"DELETE /test_clocks/:id",
@@ -69,10 +74,9 @@ const PUBLIC_ROUTES = [
 
 const passthrough = createPaymentMiddleware(async () => ({}));
 
-// SAFETY: building the bundled plugins' endpoint trees reads only rateLimit from the plugin context.
-const pluginContext = {
+const pluginContext = partialFake<SenlyPluginContext>({
 	rateLimit: () => passthrough,
-} as unknown as SenlyPluginContext;
+});
 
 const plugins: SenlyPlugin[] = [
 	betterAuth({ auth: { api: { getSession: async () => null } } }),
@@ -82,16 +86,16 @@ const plugins: SenlyPlugin[] = [
 	cloudflare(),
 ];
 
-// SAFETY: getRouterEndpoints reads only options and pluginNamespaces.
-const context = {
+const context = partialFake<PaymentContext>({
 	options: { appName: "Acme", version: "2026-11-26" },
 	pluginNamespaces: Object.fromEntries(
-		plugins.map((plugin) => [
+		plugins.map((plugin): [string, SenlyPluginEndpointTree] => [
 			pluginIdToNamespace(plugin.id),
-			plugin.endpoints?.(pluginContext) ?? {},
+			// SAFETY: bundled plugin endpoints are StrictEndpoint trees matching SenlyPluginEndpointTree.
+			(plugin.endpoints?.(pluginContext) ?? {}) as SenlyPluginEndpointTree,
 		]),
 	),
-} as unknown as PaymentContext;
+});
 
 type RoutedEndpoint = {
 	path: string;
@@ -103,7 +107,7 @@ describe("routes billing.handler serves", () => {
 		const served = Object.values(getRouterEndpoints(context))
 			.filter(
 				(value): value is RoutedEndpoint =>
-					typeof value === "function" && "path" in value && "options" in value,
+					value instanceof Function && "path" in value && "options" in value,
 			)
 			.filter((endpoint) => endpoint.options.metadata?.SERVER_ONLY !== true)
 			.flatMap((endpoint) =>

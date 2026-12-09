@@ -13,6 +13,11 @@ import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { createDarajaRegistry } from "@/test-support/daraja";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -21,22 +26,41 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const INVOICE_TOTAL = 100_000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type PaymentIntentEndpoint =
+	| ReturnType<typeof createPaymentIntent>
+	| ReturnType<typeof updatePaymentIntent>
+	| ReturnType<typeof confirmPaymentIntent>;
+
+interface PaymentIntentBody {
+	id?: string;
+	amount?: number;
+	invoice_id?: string | null;
+	status?: string;
+	metadata?: Record<string, string | number | boolean | null>;
+}
+
+interface CreatePaymentIntentBody {
+	amount: number;
+	customer_id: string;
+	invoice_id?: string;
+	provider?: string;
+	description?: string;
+}
 
 interface Outcome {
 	status: number;
 	code: string | null;
 	message: string | null;
-	body: Record<string, unknown> | null;
+	body: PaymentIntentBody | null;
 }
 
 describe.skipIf(skip !== null)(
@@ -47,7 +71,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -61,12 +85,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -74,11 +97,14 @@ describe.skipIf(skip !== null)(
 		});
 
 		const invoke = async (
-			endpoint: unknown,
-			input: Record<string, unknown>,
+			endpoint: PaymentIntentEndpoint,
+			input: DirectEndpointInput,
 		): Promise<Outcome> => {
 			try {
-				const response = (await (endpoint as DirectEndpoint)({
+				// SAFETY: better-call endpoints accept direct invocation with context, request, and asResponse.
+				const call = endpoint as DirectEndpoint;
+				// SAFETY: asResponse: true makes the better-call endpoint resolve to a Web Response.
+				const response = (await call({
 					context,
 					...input,
 					request: new Request("https://merchant.example.com", {
@@ -87,11 +113,13 @@ describe.skipIf(skip !== null)(
 					}),
 					asResponse: true,
 				})) as Response;
+				// SAFETY: payment intent endpoints return JSON matching PaymentIntentBody.
+				const body = (await response.json()) as PaymentIntentBody;
 				return {
 					status: response.status,
 					code: null,
 					message: null,
-					body: (await response.json()) as Record<string, unknown>,
+					body,
 				};
 			} catch (error) {
 				const cause = error instanceof EndpointError ? error.cause : error;
@@ -140,7 +168,7 @@ describe.skipIf(skip !== null)(
 			return open;
 		};
 
-		const create = (body: Record<string, unknown>) =>
+		const create = (body: CreatePaymentIntentBody) =>
 			invoke(createPaymentIntent(rateLimiters), {
 				method: "POST",
 				body: {
@@ -315,8 +343,11 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const invoice = await seedInvoice(customer.id);
 			const key = `replay-${crypto.randomUUID()}`;
-			const send = () =>
-				(createPaymentIntent(rateLimiters) as unknown as DirectEndpoint)({
+			// SAFETY: better-call endpoints accept direct invocation with context, body, request, and asResponse.
+			const callCreate = createPaymentIntent(rateLimiters) as DirectEndpoint;
+			const send = async (): Promise<Response> => {
+				// SAFETY: asResponse: true makes the better-call endpoint resolve to a Web Response.
+				return (await callCreate({
 					method: "POST",
 					body: {
 						amount: INVOICE_TOTAL,
@@ -331,7 +362,8 @@ describe.skipIf(skip !== null)(
 						headers: { "idempotency-key": key },
 					}),
 					asResponse: true,
-				}) as Promise<Response>;
+				})) as Response;
+			};
 
 			const first = await send();
 			await kit.internalAdapter.payInvoiceIfCurrent(

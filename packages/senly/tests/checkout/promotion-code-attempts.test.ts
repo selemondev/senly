@@ -16,6 +16,7 @@ import {
 } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 const redis = { answers: false, calls: 0, count: 0 };
 const warnings: string[] = [];
@@ -40,19 +41,21 @@ describe("promotion code attempts while Redis does not answer", () => {
 	});
 
 	it("lets an attempt through after the time limit and counts attempts again once Redis answers", async () => {
-		initializeRedis({
-			async consumeAll(buckets: RateLimitBucket[]) {
-				redis.calls += 1;
-				if (!redis.answers) return new Promise<never>(() => {});
-				redis.count += 1;
-				return buckets.map(({ maxRequests, windowSeconds }) => ({
-					admitted: redis.count <= maxRequests,
-					count: Math.min(redis.count, maxRequests),
-					remaining: Math.max(0, maxRequests - redis.count),
-					reset: Date.now() + windowSeconds * 1000,
-				}));
-			},
-		} as unknown as RedisClient);
+		initializeRedis(
+			partialFake<RedisClient>({
+				async consumeAll(buckets: readonly RateLimitBucket[]) {
+					redis.calls += 1;
+					if (!redis.answers) return new Promise<never>(() => {});
+					redis.count += 1;
+					return buckets.map(({ maxRequests, windowSeconds }) => ({
+						admitted: redis.count <= maxRequests,
+						count: Math.min(redis.count, maxRequests),
+						remaining: Math.max(0, maxRequests - redis.count),
+						reset: Date.now() + windowSeconds * 1000,
+					}));
+				},
+			}),
+		);
 
 		const started = performance.now();
 		await expect(attempt()).resolves.toBeNull();
@@ -68,9 +71,15 @@ describe("promotion code attempts while Redis does not answer", () => {
 		for (let count = 0; count < PROMOTION_CODE_ATTEMPT_LIMIT; count += 1) {
 			await attempt();
 		}
-		const refused = await attempt().catch((error: unknown) => error);
+		let refused: unknown;
+		try {
+			await attempt();
+		} catch (error) {
+			refused = error;
+		}
 		expect(refused).toBeInstanceOf(ApiError);
-		expect((refused as ApiError).errorCode).toBe("RATE_LIMIT_EXCEEDED");
+		if (!(refused instanceof ApiError)) return;
+		expect(refused.errorCode).toBe("RATE_LIMIT_EXCEEDED");
 	});
 });
 
@@ -82,30 +91,31 @@ describe("promotion code attempts across sessions", () => {
 	const countingRedis = () => {
 		const sentKeys: string[][] = [];
 		const windows = new Map<string, string[]>();
-		// SAFETY: the promotion code limiter calls only consumeAll and an optional release.
-		initializeRedis({
-			async consumeAll(buckets: readonly RateLimitBucket[]) {
-				sentKeys.push(buckets.map(({ key }) => key));
-				const member = `m${sentKeys.length}`;
-				const admitted = buckets.every(
-					({ key, maxRequests }) =>
-						(windows.get(key)?.length ?? 0) < maxRequests,
-				);
-				return buckets.map(({ key, maxRequests, windowSeconds }) => {
-					const hits = windows.get(key) ?? [];
-					const hasRoom = hits.length < maxRequests;
-					if (admitted) hits.push(member);
-					windows.set(key, hits);
-					return {
-						admitted: hasRoom,
-						count: hits.length,
-						remaining: Math.max(0, maxRequests - hits.length),
-						reset: Date.now() + windowSeconds * 1000,
-						...(admitted && { member }),
-					};
-				});
-			},
-		} as unknown as RedisClient);
+		initializeRedis(
+			partialFake<RedisClient>({
+				async consumeAll(buckets: readonly RateLimitBucket[]) {
+					sentKeys.push(buckets.map(({ key }) => key));
+					const member = `m${sentKeys.length}`;
+					const admitted = buckets.every(
+						({ key, maxRequests }) =>
+							(windows.get(key)?.length ?? 0) < maxRequests,
+					);
+					return buckets.map(({ key, maxRequests, windowSeconds }) => {
+						const hits = windows.get(key) ?? [];
+						const hasRoom = hits.length < maxRequests;
+						if (admitted) hits.push(member);
+						windows.set(key, hits);
+						return {
+							admitted: hasRoom,
+							count: hits.length,
+							remaining: Math.max(0, maxRequests - hits.length),
+							reset: Date.now() + windowSeconds * 1000,
+							...(admitted && { member }),
+						};
+					});
+				},
+			}),
+		);
 		return sentKeys;
 	};
 
@@ -132,23 +142,22 @@ describe("promotion code attempts across sessions", () => {
 			},
 		};
 		for (let n = 0; n < count; n += 1) {
-			outcomes.push(
-				await consumePromotionCodeAttempt({
+			try {
+				const reservation = await consumePromotionCodeAttempt({
 					...input(n),
 					options: { trustedIpHeaders: ["cf-connecting-ip"], rateLimit },
 					requestId: "req_promo",
 					logger,
-				}).then(
-					async (attempt) => {
-						if (code === "valid") {
-							await releasePromotionCodeAttempt(attempt, logger);
-						}
-						return "counted";
-					},
-					(error: unknown) =>
-						error instanceof ApiError ? error.errorCode : String(error),
-				),
-			);
+				});
+				if (code === "valid") {
+					await releasePromotionCodeAttempt(reservation, logger);
+				}
+				outcomes.push("counted");
+			} catch (error) {
+				outcomes.push(
+					error instanceof ApiError ? error.errorCode : String(error),
+				);
+			}
 		}
 		return { outcomes, logged };
 	};

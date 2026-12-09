@@ -32,6 +32,12 @@ interface EventRow {
 	request_id: string | null;
 }
 
+interface ThinDeliveryPayload {
+	type: string;
+	object_type: string;
+	object_id: string;
+}
+
 describe.skipIf(skip !== null)(
 	"customer.state_changed emitter (real PostgreSQL)",
 	() => {
@@ -141,7 +147,7 @@ describe.skipIf(skip !== null)(
 			expect(event?.object_id).toBe(stripPrefix(customer.id));
 
 			const { rows } = await kit.pool.query<{
-				payload: Record<string, unknown>;
+				payload: ThinDeliveryPayload;
 			}>("select payload from webhook_deliveries where endpoint_id = $1", [
 				stripPrefix(thin.id),
 			]);
@@ -221,7 +227,9 @@ describe.skipIf(skip !== null)(
 
 			for (const versions of [first, second]) {
 				for (let i = 1; i < versions.length; i++) {
-					expect(versions[i]).toBeGreaterThan(versions[i - 1] as number);
+					const previous = versions[i - 1];
+					if (previous === undefined) throw new Error("missing prior version");
+					expect(versions[i]).toBeGreaterThan(previous);
 				}
 			}
 			const expected = Array.from({ length: ITERATIONS * 2 }, (_, i) => i + 1);

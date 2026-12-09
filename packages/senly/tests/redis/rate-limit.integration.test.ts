@@ -28,7 +28,7 @@ describe.skipIf(skip !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			adapter = ioRedisAdapter({ client: raw as never, keyPrefix: "rl-test:" });
+			adapter = ioRedisAdapter({ client: raw, keyPrefix: "rl-test:" });
 		}, 60_000);
 
 		afterAll(async () => {

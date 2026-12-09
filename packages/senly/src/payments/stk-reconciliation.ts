@@ -76,9 +76,10 @@ export const flagStkReconciliation = async (
 			: (attemptProviderMetadata(state.attempt ?? undefined) ?? {});
 	if (stkReconciliation({ provider_metadata: intentMetadata })) return null;
 	const holder = addPrefix("payment_intents", receipt.holderPaymentIntentId);
-	const movement = receipt.sameMoney
-		? null
-		: await creditBalance(
+	let movement: CustomerBalanceMovement | null = null;
+	if (!receipt.sameMoney) {
+		try {
+			movement = await creditBalance(
 				internalAdapter,
 				adapter,
 				{
@@ -95,15 +96,15 @@ export const flagStkReconciliation = async (
 					description: `M-PESA prompt payment that repeated paybill receipt ${receipt.receiptNumber}`,
 				},
 				writer,
-			).catch((error: unknown) => {
-				if (
-					error instanceof ApiError &&
-					error.errorCode === "CUSTOMER_NOT_FOUND"
-				) {
-					return null;
-				}
+			);
+		} catch (error) {
+			if (
+				!(error instanceof ApiError && error.errorCode === "CUSTOMER_NOT_FOUND")
+			) {
 				throw error;
-			});
+			}
+		}
+	}
 	const flaggedAt = nowUnix();
 	const reconciliation: StkReconciliation = {
 		receipt_number: receipt.receiptNumber,

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runWithTransaction } from "@/core/context/transaction";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import type { DatabaseRuntime } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { claimIdempotencyRecord } from "@/core/idempotency";
@@ -25,6 +25,7 @@ import {
 const REQUESTS = 20;
 const ROUNDS = 10;
 
+// STRUCTURAL: walks arbitrary thrown Error cause chains from Promise.allSettled.
 const describeFailure = (reason: unknown): string => {
 	const chain: string[] = [];
 	for (
@@ -32,7 +33,8 @@ const describeFailure = (reason: unknown): string => {
 		current instanceof Error;
 		current = current.cause
 	) {
-		const { code, errno } = current as { code?: unknown; errno?: unknown };
+		const code = "code" in current ? current.code : "";
+		const errno = "errno" in current ? current.errno : "";
 		chain.push(`${current.name} ${String(code ?? "")} ${String(errno ?? "")}`);
 	}
 	return chain.join(" <- ");
@@ -70,7 +72,7 @@ const openMySql = async (): Promise<Store> => {
 		generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 	);
 	return storeFor(
-		await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+		await createMySqlRuntime(mysql.pool, {
 			portableSchema: senlySchema,
 		}),
 		() => mysql.teardown(),

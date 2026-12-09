@@ -32,6 +32,7 @@ import {
 	updateSubscription,
 } from "@/core/api/routes/subscriptions/index";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
@@ -58,6 +59,8 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -73,14 +76,37 @@ const AMOUNT = 40_000;
 const MAX_DUNNING_ATTEMPTS = 4;
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createSubscriptionRoute = createSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const updateSubscriptionRoute = updateSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const cancelSubscriptionRoute = cancelSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const pauseSubscriptionRoute = pauseSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const resumeSubscriptionRoute = resumeSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const setEntitlementOverrideRoute = setEntitlementOverride(
+	rateLimiters,
+) as DirectEndpoint;
 
 describe.skipIf(skip !== null)(
 	"customer.state_changed from subscription changes (real PostgreSQL + Redis)",
@@ -97,8 +123,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-state-events-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			// SAFETY: the routes and handlers under test read only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -113,13 +138,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -138,14 +162,14 @@ describe.skipIf(skip !== null)(
 		});
 
 		const invoke = async (
-			endpoint: unknown,
+			endpoint: DirectEndpoint,
 			input: {
 				method: "POST" | "PUT";
-				body: Record<string, unknown>;
+				body: Record<string, JsonRecordValue>;
 				params?: Record<string, string>;
 			},
 		) => {
-			const response = (await (endpoint as DirectEndpoint)({
+			const response = await endpoint({
 				...input,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -153,15 +177,20 @@ describe.skipIf(skip !== null)(
 					headers: { "idempotency-key": crypto.randomUUID() },
 				}),
 				asResponse: true,
-			})) as Response;
+			});
+			if (!(response instanceof Response)) {
+				throw new TypeError("route did not return a Response");
+			}
+			// SAFETY: subscription routes return a JSON object carrying id and status.
+			const body = (await response.json()) as { id: string; status: string };
 			return {
 				status: response.status,
-				body: (await response.json()) as { id: string; status: string },
+				body,
 			};
 		};
 
 		const job = (id: string, data: SubscriptionJobData) =>
-			({ id, data }) as Job<SubscriptionJobData>;
+			partialFake<Job<SubscriptionJobData>>({ id, data });
 
 		let seq = 0;
 		const seedPlan = async () => {
@@ -192,14 +221,20 @@ describe.skipIf(skip !== null)(
 
 		const seedSubscription = async (options: { trialDays?: number } = {}) => {
 			const plan = await seedPlan();
-			const subscription = await kit.internalAdapter.createSubscription({
+			const subscriptionInput: Parameters<
+				typeof kit.internalAdapter.createSubscription
+			>[0] = {
 				customer_id: plan.customer.id,
 				items: [{ price_id: plan.price.id, quantity: 1 }],
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 				cancel_at_period_end: false,
-				...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
-			});
+			};
+			if (options.trialDays) {
+				subscriptionInput.trial_period_days = options.trialDays;
+			}
+			const subscription =
+				await kit.internalAdapter.createSubscription(subscriptionInput);
 			return { ...plan, subscription, key: stripPrefix(subscription.id) };
 		};
 
@@ -360,7 +395,7 @@ describe.skipIf(skip !== null)(
 			test("create writes one state_changed with subscription.created", async () => {
 				const { customer, price } = await seedPlan();
 
-				const created = await invoke(createSubscription(rateLimiters), {
+				const created = await invoke(createSubscriptionRoute, {
 					method: "POST",
 					body: {
 						customer_id: customer.id,
@@ -384,7 +419,7 @@ describe.skipIf(skip !== null)(
 			test("update with cancel_at_period_end writes one state_changed with subscription.updated", async () => {
 				const { customer, subscription } = await seedActiveSubscription();
 
-				const updated = await invoke(updateSubscription(rateLimiters), {
+				const updated = await invoke(updateSubscriptionRoute, {
 					method: "PUT",
 					params: { id: subscription.id },
 					body: { cancel_at_period_end: true },
@@ -401,7 +436,7 @@ describe.skipIf(skip !== null)(
 			test("cancel writes one state_changed with subscription.canceled", async () => {
 				const { customer, subscription, key } = await seedActiveSubscription();
 
-				const canceled = await invoke(cancelSubscription(rateLimiters), {
+				const canceled = await invoke(cancelSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { cancel_at_period_end: false, prorate: false },
@@ -419,7 +454,7 @@ describe.skipIf(skip !== null)(
 			test("pause writes one state_changed with subscription.paused", async () => {
 				const { customer, subscription, key } = await seedActiveSubscription();
 
-				const paused = await invoke(pauseSubscription(rateLimiters), {
+				const paused = await invoke(pauseSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { pause_behavior: "KEEP_AS_DRAFT" },
@@ -436,13 +471,13 @@ describe.skipIf(skip !== null)(
 
 			test("resume writes one state_changed with subscription.resumed", async () => {
 				const { customer, subscription, key } = await seedActiveSubscription();
-				await invoke(pauseSubscription(rateLimiters), {
+				await invoke(pauseSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { pause_behavior: "KEEP_AS_DRAFT" },
 				});
 
-				const resumed = await invoke(resumeSubscription(rateLimiters), {
+				const resumed = await invoke(resumeSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { proration_behavior: "NONE" },
@@ -549,7 +584,7 @@ describe.skipIf(skip !== null)(
 					);
 
 					const [canceled] = await Promise.all([
-						invoke(cancelSubscription(rateLimiters), {
+						invoke(cancelSubscriptionRoute, {
 							method: "POST",
 							params: { id: subscription.id },
 							body: { cancel_at_period_end: false, prorate: false },
@@ -1011,7 +1046,7 @@ describe.skipIf(skip !== null)(
 					periodStartUnix,
 				);
 
-				const paused = await invoke(pauseSubscription(rateLimiters), {
+				const paused = await invoke(pauseSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { pause_behavior: "KEEP_AS_DRAFT" },
@@ -1023,7 +1058,7 @@ describe.skipIf(skip !== null)(
 					periodStartUnix,
 				);
 
-				const resumed = await invoke(resumeSubscription(rateLimiters), {
+				const resumed = await invoke(resumeSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { proration_behavior: "NONE" },
@@ -1045,7 +1080,7 @@ describe.skipIf(skip !== null)(
 					job("pause-benefits", {
 						type: "pause",
 						data: { subscription_id: subscription.id },
-					} as SubscriptionJobData),
+					}),
 					kit.internalAdapter,
 					kit.adapter,
 					DEFAULT_VERSION,
@@ -1061,7 +1096,7 @@ describe.skipIf(skip !== null)(
 					job("resume-benefits", {
 						type: "resume",
 						data: { subscription_id: subscription.id },
-					} as SubscriptionJobData),
+					}),
 					kit.internalAdapter,
 					queues,
 					kit.adapter,
@@ -1072,14 +1107,14 @@ describe.skipIf(skip !== null)(
 
 			test("an entitlement override on a paused subscription is refused", async () => {
 				const { subscription } = await seedMeteredBenefitSubscription();
-				await invoke(pauseSubscription(rateLimiters), {
+				await invoke(pauseSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { pause_behavior: "KEEP_AS_DRAFT" },
 				});
 
 				await expect(
-					invoke(setEntitlementOverride(rateLimiters), {
+					invoke(setEntitlementOverrideRoute, {
 						method: "PUT",
 						params: { id: subscription.id },
 						body: { key: "seats", limit: 5 },
@@ -1183,14 +1218,14 @@ describe.skipIf(skip !== null)(
 					await seedCreditsSubscriptionWithEndedPeriod();
 				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
 
-				await invoke(pauseSubscription(rateLimiters), {
+				await invoke(pauseSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { pause_behavior: "KEEP_AS_DRAFT" },
 				});
 				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
 
-				const resumed = await invoke(resumeSubscription(rateLimiters), {
+				const resumed = await invoke(resumeSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { proration_behavior: "NONE" },
@@ -1203,13 +1238,13 @@ describe.skipIf(skip !== null)(
 			test("a paused subscription keeps its credits so the final invoice at cancel spends them", async () => {
 				const { customer, subscription } =
 					await seedCreditsSubscriptionWithEndedPeriod();
-				await invoke(pauseSubscription(rateLimiters), {
+				await invoke(pauseSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { pause_behavior: "KEEP_AS_DRAFT" },
 				});
 
-				const canceled = await invoke(cancelSubscription(rateLimiters), {
+				const canceled = await invoke(cancelSubscriptionRoute, {
 					method: "POST",
 					params: { id: subscription.id },
 					body: { cancel_at_period_end: false, prorate: false },

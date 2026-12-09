@@ -31,15 +31,22 @@ import { createRefund } from "@/core/api/routes/refunds/index";
 import { createSubscriptionItem } from "@/core/api/routes/subscription-items/index";
 import { assignSubscriptionSeat } from "@/core/api/routes/subscription-seats/index";
 import { createSubscription } from "@/core/api/routes/subscriptions/index";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import type { ModelName } from "@/core/db/hooks/model-map";
 import { stripPrefix } from "@/core/db/utils";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -56,14 +63,22 @@ const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 const CONCURRENCY = 20;
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type RouteEndpoint =
+	| ReturnType<typeof createRefund>
+	| ReturnType<typeof createPaymentIntent>
+	| ReturnType<typeof confirmPaymentIntent>
+	| ReturnType<typeof createCheckoutSession>
+	| ReturnType<typeof createSubscription>
+	| ReturnType<typeof createSubscriptionItem>
+	| ReturnType<typeof assignSubscriptionSeat>
+	| ReturnType<typeof payInvoice>;
 type Body = "a" | "b";
 
 interface Outcome {
@@ -80,12 +95,15 @@ interface RouteUnderTest {
 }
 
 const invoke = async (
-	endpoint: unknown,
-	input: Record<string, unknown>,
+	endpoint: RouteEndpoint,
+	input: DirectEndpointInput,
 	key: string | null,
 ): Promise<Outcome> => {
 	try {
-		const response = (await (endpoint as DirectEndpoint)({
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const directEndpoint = endpoint as DirectEndpoint;
+		// SAFETY: passing asResponse: true instructs better-call to return a Fetch Response.
+		const response = (await directEndpoint({
 			...input,
 			request: new Request("https://merchant.example.com", {
 				method: "POST",
@@ -93,6 +111,7 @@ const invoke = async (
 			}),
 			asResponse: true,
 		})) as Response;
+		// SAFETY: API route responses are JSON objects with optional id, code, or error.code.
 		const body = (await response.json()) as {
 			id?: string;
 			code?: string;
@@ -138,12 +157,12 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `idempotency-routes-${process.pid}`,
 			});
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: "2026-11-26",
 					redis: {
 						get: async () => null,
-						consumeAll: async (limits: unknown[]) =>
+						consumeAll: async (limits) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
 				},
@@ -156,17 +175,16 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				paymentRegistry: createTestPaymentRegistry(),
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				requestId: "idempotency-routes-test",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -525,7 +543,8 @@ describe.skipIf(skip !== null)(
 				key,
 			);
 			expect(record?.status, summary).toBe("completed");
-			expect(await route.send(winnerBody as Body, key)).toEqual(winner);
+			if (!winnerBody) throw new Error(summary);
+			expect(await route.send(winnerBody, key)).toEqual(winner);
 		};
 
 		describe.each([
@@ -751,7 +770,7 @@ describe.skipIf(skip !== null)(
 			expect(first.ok).toBe(true);
 		}, 60_000);
 		describe("requests that fail after claiming their key", () => {
-			const post = async (path: string, body: unknown, key: string) => {
+			const post = async (path: string, body: UnknownRecord, key: string) => {
 				const response = await router(
 					{
 						...context,
@@ -768,12 +787,14 @@ describe.skipIf(skip !== null)(
 						body: JSON.stringify(body),
 					}),
 				);
+				// SAFETY: router JSON responses are objects with optional id or error.code.
+				const parsedBody = (await response.json()) as {
+					id?: string;
+					error?: { code?: string };
+				};
 				return {
 					status: response.status,
-					body: (await response.json()) as {
-						id?: string;
-						error?: { code?: string };
-					},
+					body: parsedBody,
 				};
 			};
 

@@ -25,7 +25,7 @@ const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "test",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -33,13 +33,17 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
-const rejection = (call: Promise<unknown>): Promise<unknown> =>
-	call.then(
-		() => null,
-		(error: unknown) => error,
-	);
+// STRUCTURAL: captures any rejected promise reason so callers can assert on statusCode and errorCode.
+const rejection = async (call: Promise<unknown>): Promise<unknown> => {
+	try {
+		await call;
+		return null;
+	} catch (error) {
+		return error;
+	}
+};
 
 let phoneSeq = 0;
 const uniquePhone = () =>

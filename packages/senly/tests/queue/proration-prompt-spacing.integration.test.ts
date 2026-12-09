@@ -22,6 +22,7 @@ import {
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -55,7 +56,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			kit = await createTestDatabase();
 			const noop = () => {};
 			const registry = createTestPaymentRegistry();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -68,13 +69,21 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				}),
 				internalQueues: {
 					payment: {
-						add: async (
-							name: string,
-							data: Added["data"],
-							opts: Added["opts"],
-						) => {
-							added.push({ name, data, opts });
-							return { id: opts.jobId };
+						add: async (name, data, opts) => {
+							if (data.type === "attempt_send") {
+								added.push({
+									name,
+									data: {
+										data: {
+											attempt_id: data.data.attempt_id,
+											payment_intent_id: data.data.payment_intent_id ?? "",
+											network: data.data.network ?? "",
+										},
+									},
+									opts: { jobId: opts?.jobId, delay: opts?.delay },
+								});
+							}
+							return { id: opts?.jobId };
 						},
 					},
 				},
@@ -83,8 +92,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				requestId: "proration-spacing-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: { debug: noop, info: noop, warn: noop, error: noop },
-			} as unknown as PaymentContext;
+				logger: { info: noop, warn: noop, error: noop },
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -221,6 +230,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		it("queues every prompt without delay for a test-clock subscription", async () => {
 			const subscription = await seedSubscription(3);
+			// SAFETY: inserting into test_clocks always returns the created record with an id column.
 			const clock = (await kit.adapter.create({
 				model: "test_clocks",
 				data: {

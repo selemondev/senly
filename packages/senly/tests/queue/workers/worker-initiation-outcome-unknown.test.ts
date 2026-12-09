@@ -7,9 +7,12 @@ import { processStkCallback } from "@/core/providers/daraja/process";
 import { handlePaymentInitiation } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
-import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
-import type { $fetch } from "@/core/utils/fetch";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
@@ -25,15 +28,16 @@ import {
 	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const workerContext = {
+const workerContext = partialFake<PaymentContext>({
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
-	logger: { debug() {}, info() {}, warn() {}, error() {} },
+	logger: { info() {}, warn() {}, error() {} },
 	adapter: fakeTransactionAdapter,
 	paymentRegistry: createTestPaymentRegistry(),
-} as never;
+});
 
 const jobFor = (initiationAttempt: string): PaymentInitiationJobData => ({
 	payment_intent_id: "pi_1",
@@ -118,21 +122,29 @@ const intentStore = (intents: UnconfirmedIntent[]) =>
 		findPaymentIntentsAwaitingStkResult: async () => structuredClone(intents),
 	});
 
+interface RecordedPaymentJobData {
+	payment_intent_id?: string;
+	provider_transaction_id?: string;
+	verify_with_provider?: boolean;
+}
+
+interface RecordedPaymentJob {
+	type: string;
+	data: RecordedPaymentJobData;
+}
+
 const recordingQueues = () => {
-	const added: Array<{ type: string; data: Record<string, unknown> }> = [];
+	const added: RecordedPaymentJob[] = [];
 	return {
 		added,
-		queues: {
+		queues: partialFake<InternalQueues>({
 			payment: {
-				add: async (
-					_name: string,
-					job: { type: string; data: Record<string, unknown> },
-				) => {
+				add: async (_name: string, job: RecordedPaymentJob) => {
 					added.push(job);
 					return {};
 				},
 			},
-		},
+		}),
 	};
 };
 
@@ -161,7 +173,7 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 			jobFor(round),
 			workerContext,
 			asInternalAdapter(adapter),
-			queues as never,
+			queues,
 			breakers,
 			testDarajaAdapterFor(client),
 		);
@@ -177,12 +189,11 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 		shutdownBreakers(breakers);
 
 		const settlement = recordingQueues();
-		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
 		const callback = await processStkCallback(
 			{
 				internalAdapter: asInternalAdapter(adapter),
-				internalQueues: settlement.queues as never,
-				options: { version: DEFAULT_VERSION } as SenlyOptions,
+				internalQueues: settlement.queues,
+				options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 			},
 			stkSuccessCallback(1),
 		);
@@ -214,8 +225,8 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 			added,
 			context: {
 				internalAdapter: asInternalAdapter(adapter),
-				internalQueues: queues as never,
-				options: { version: DEFAULT_VERSION } as SenlyOptions,
+				internalQueues: queues,
+				options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 			},
 		};
 	};
@@ -318,10 +329,10 @@ describe("STK push answered by a gateway 5xx", () => {
 
 	test("BullMQ retries of one initiation job send exactly one STK push", async () => {
 		const pushes: unknown[] = [];
-		const fetch = (async (path: string, init: { body: string }) => {
+		const fetch = async (path: string, init: { body: string }) => {
 			if (path.includes("stkpush")) pushes.push(JSON.parse(init.body));
 			return { data: null, error: { status: 504, statusText: "Gateway" } };
-		}) as unknown as typeof $fetch;
+		};
 		const client = createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 			fetch,
@@ -335,7 +346,7 @@ describe("STK push answered by a gateway 5xx", () => {
 					jobFor(round),
 					workerContext,
 					asInternalAdapter(adapter),
-					{} as never,
+					partialFake<InternalQueues>({}),
 					createPassThroughBreakers(),
 					testDarajaAdapterFor(client),
 				);

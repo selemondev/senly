@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import { slackErrors } from "./errors";
 import type {
 	CreateSlackClientConfig,
@@ -11,19 +13,19 @@ const DEFAULT_API_BASE = "https://slack.com/api";
 const summarize = (detail: string): string =>
 	`slack api: ${detail.slice(0, 300)}`;
 
-type SlackEnvelope = {
-	ok: boolean;
-	error?: string;
-	invite_id?: string;
-	invite?: { id?: string };
-};
+const slackEnvelopeSchema = z.object({
+	ok: z.boolean(),
+	error: z.string().optional(),
+	invite_id: z.string().optional(),
+	invite: z.object({ id: z.string().optional() }).optional(),
+});
 
 export const createSlackClient = (
 	config: CreateSlackClientConfig = {},
 ): SlackClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
 	const doFetch: SlackFetch =
-		config.fetchImpl ?? (fetch as unknown as SlackFetch);
+		config.fetchImpl ?? ((url, init) => fetch(url, init));
 
 	const inviteToChannel = async (input: {
 		channel: string;
@@ -51,7 +53,7 @@ export const createSlackClient = (
 			});
 		}
 
-		const data = (await response.json()) as SlackEnvelope;
+		const data = slackEnvelopeSchema.parse(await response.json());
 		if (!data.ok) {
 			throw slackErrors.inviteFailed({
 				message: summarize(data.error ?? "unknown_error"),

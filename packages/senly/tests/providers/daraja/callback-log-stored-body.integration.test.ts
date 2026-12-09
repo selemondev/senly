@@ -20,12 +20,17 @@ import { receiveDarajaC2BConfirmation } from "@/core/api/routes/providers/daraja
 import { stripPrefix } from "@/core/db/utils";
 import { recordStkAttemptPrompt } from "@/core/payments/attempts/attempt-rounds";
 import { signCallbackToken } from "@/core/providers/daraja/callback-token";
-import type { PaymentContext } from "@/core/types/context";
+import { createRuntimeEvents } from "@/core/runtime/events";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createPaybillRegistry } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -65,7 +70,31 @@ const stkSuccess = (
 	...extra,
 });
 
-const paybillConfirmation = (overrides: Record<string, unknown> = {}) => ({
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue | undefined };
+
+type PaybillConfirmationOverrides = Partial<{
+	TransactionType: string;
+	TransID: string;
+	TransTime: string;
+	TransAmount: string;
+	BusinessShortCode: string;
+	BillRefNumber: string;
+	InvoiceNumber: string;
+	OrgAccountBalance: string;
+	ThirdPartyTransID: string;
+	MSISDN: string;
+	FirstName: string;
+	MiddleName: string;
+	LastName: string;
+}>;
+
+const paybillConfirmation = (overrides: PaybillConfirmationOverrides = {}) => ({
 	TransactionType: "Pay Bill",
 	TransID: "RKTQDM7W6S",
 	TransTime: "20191122063845",
@@ -96,9 +125,10 @@ type StoredCallback = {
 	response_body: unknown;
 	outcome: string;
 	outcome_code: string | null;
-	[column: string]: unknown;
+	provider_code: string | null;
 };
 
+// STRUCTURAL: maps any thrown error from an endpoint call to its HTTP status code.
 const statusOf = (error: unknown) => {
 	const cause = error instanceof EndpointError ? error.cause : error;
 	if (cause instanceof ApiError) return Number(cause.statusCode);
@@ -115,12 +145,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the callback routes read only these context fields.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					trustedIpHeaders: ["x-real-ip"],
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				secret: "callback-log-secret-0123456789abcdef",
 				version: DEFAULT_VERSION,
@@ -130,23 +159,23 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				paymentRegistry: createPaybillRegistry("600000"),
-				internalQueues: {
+				internalQueues: partialFake<InternalQueues>({
 					payment: {
 						add: async (name: string) => ({ id: name }),
-						getJob: async () => null,
+						getJob: async () => undefined,
 					},
-				} as unknown as InternalQueues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				}),
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_callback_log",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					logWarning: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -199,11 +228,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		const postStk = async (
-			body: unknown,
+			body: JsonValue,
 			query = "",
 			headers: Record<string, string> = {},
 		) => {
 			try {
+				// SAFETY: DirectEndpoint invokes the better-call endpoint directly in tests.
 				await (receiveDarajaCallback() as DirectEndpoint)({
 					context,
 					request: new Request(
@@ -226,8 +256,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 		};
 
-		const postPaybill = async (body: unknown, query = "") => {
+		const postPaybill = async (body: JsonValue, query = "") => {
 			try {
+				// SAFETY: DirectEndpoint invokes the better-call endpoint directly in tests.
 				await (receiveDarajaC2BConfirmation() as DirectEndpoint)({
 					context,
 					request: new Request(
@@ -263,7 +294,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		const maskedStk = (extra: { Padding?: string } = {}) =>
-			stkSuccess("****001", extra) as unknown;
+			stkSuccess("****001", extra);
 
 		const columnsHolding = (row: StoredCallback, needles: string[]) => {
 			const holding: string[] = [];

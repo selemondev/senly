@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { createProviderLog } from "@senly/logger";
+import { createProviderLog, type LogFieldInput } from "@senly/logger";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -182,8 +182,8 @@ const isC2BMutablePaymentIntent = (
 	paymentIntent: PaymentIntentResponse,
 	providerTransactionId: string | null,
 ): boolean =>
-	C2B_MUTABLE_PAYMENT_INTENT_STATUSES.includes(
-		paymentIntent.status as (typeof C2B_MUTABLE_PAYMENT_INTENT_STATUSES)[number],
+	C2B_MUTABLE_PAYMENT_INTENT_STATUSES.some(
+		(status) => status === paymentIntent.status,
 	) && !providerTransactionId;
 
 const getInvoicePaymentDescription = (invoice: InvoiceResponse) =>
@@ -343,6 +343,7 @@ type C2BConfirmationAtomicResult = {
 	wakeRefunds?: boolean;
 };
 
+// STRUCTURAL: rawBody is the unparsed Daraja callback payload passed through to redactCallbackBody.
 const c2bReceiptRawPayload = (
 	secret: string,
 	callback: ParsedC2BCallback,
@@ -350,9 +351,10 @@ const c2bReceiptRawPayload = (
 ) => ({
 	callback: c2bReceiptCallback(callback, secret),
 	// SAFETY: redactCallbackBody maps the posted JSON object to a JSON object.
-	payload: redactCallbackBody(rawBody) as Record<string, unknown>,
+	payload: redactCallbackBody(rawBody) as PaymentReceiptRecord["raw"],
 });
 
+// STRUCTURAL: rawBody is the unparsed Daraja callback payload forwarded solely to c2bReceiptRawPayload.
 const buildC2BReceiptInput = (
 	secret: string,
 	result: C2BProcessResult,
@@ -408,6 +410,7 @@ const primaryC2BEvent = (events: CoreEventInput[]) =>
 	events[0] ??
 	null;
 
+// STRUCTURAL: rawBody is the unparsed Daraja callback payload forwarded solely to buildC2BReceiptInput.
 const unlinkedC2BReceiptInput = (
 	secret: string,
 	result: C2BProcessResult,
@@ -1725,6 +1728,7 @@ const unmatchedC2BReceiptEvent = (
 	};
 };
 
+// STRUCTURAL: body is the unparsed Daraja callback payload forwarded solely to buildC2BReceiptInput.
 const storeUnmatchedC2BReceipt = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
@@ -2167,11 +2171,12 @@ export const settleHeldC2BConfirmation = async (
 	queues: InternalQueues,
 	held: C2BHeldConfirmationJobData,
 ): Promise<PulledRecoveryOutcome | "verifying"> => {
-	const body = restoreC2BConfirmation(
-		held.confirmation,
-		ctx.context.secret,
-		ctx.context.logger,
-	);
+	const body = restoreC2BConfirmation(held.confirmation, ctx.context.secret, {
+		warn: (message, fields) => {
+			// SAFETY: restoreC2BConfirmation only logs string fields compatible with LogFieldInput.
+			ctx.context.logger.warn(message, fields as LogFieldInput | undefined);
+		},
+	});
 	const callback = parseC2BCallbackBody(body);
 	if (callback.business_short_code !== darajaPaybillShortCode()) {
 		await recordCallbackOutcome(ctx.context, held.provider_callback_id, {

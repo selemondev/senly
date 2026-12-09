@@ -10,6 +10,8 @@ import {
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
 
+type QueryRow = Awaited<ReturnType<QueryFn>>["rows"][number];
+
 const schema = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
 	tables: resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables,
@@ -26,10 +28,11 @@ describe.skipIf(mysqlUnavailableReason() !== null)(
 			mysql = await createMySQLHarness();
 			query = async (sql, params) => {
 				const [rows] = await mysql.connection.query(sql, params);
-				// SAFETY: a select resolves to row objects; DDL resolves to a result header.
-				return {
-					rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
-				};
+				if (!Array.isArray(rows)) {
+					return { rows: [] };
+				}
+				// SAFETY: a select resolves to row objects matching QueryRow; DDL resolves to a result header.
+				return { rows: rows as QueryRow[] };
 			};
 		}, 240_000);
 
@@ -45,14 +48,12 @@ describe.skipIf(mysqlUnavailableReason() !== null)(
 				acceptDataLoss: false,
 			});
 
-		const liveTables = async () =>
-			(
-				(await query(
-					"select table_name as name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE'",
-				).then((result) => result.rows)) as Array<{ name: string }>
-			)
-				.map((row) => row.name)
-				.sort();
+		const liveTables = async () => {
+			const result = await query(
+				"select table_name as name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE'",
+			);
+			return result.rows.map((row) => String(row.name)).sort();
+		};
 
 		it("keeps the changes it made, and the next run plans only the rest and ends up to date", async () => {
 			const first = await plan();

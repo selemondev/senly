@@ -7,6 +7,7 @@ import {
 	IdempotencyRecordExpiredError,
 	MPESA_ERROR_SOURCE,
 } from "@senly/errors";
+import type { LogFieldInput } from "@senly/logger";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse, StoredErrorResponse } from "@/core/api/error-response";
@@ -183,14 +184,27 @@ class MemoryIdempotencyAdapter {
 const scope = "refund.create:pi_1";
 const requestHash = hashIdempotencyRequest({ amount: 100 });
 
+type RefusalPremise = { status?: number; retry?: string };
+
+const captureRejection = async <T>(
+	promise: Promise<T>,
+): Promise<Error | null> => {
+	try {
+		await promise;
+		return null;
+	} catch (error) {
+		return error instanceof Error ? error : new Error(String(error));
+	}
+};
+
 const contextFor = (adapter: MemoryIdempotencyAdapter) => {
-	const logged: { error: Error; fields: Record<string, unknown> }[] = [];
+	const logged: { error: Error | string; fields?: LogFieldInput }[] = [];
 	return {
 		logged,
 		context: {
 			internalAdapter: adapter,
 			logger: {
-				error: (error: Error, fields: Record<string, unknown>) => {
+				error: (error: Error | string, fields?: LogFieldInput) => {
 					logged.push({ error, fields });
 				},
 			},
@@ -277,8 +291,11 @@ describe("settleIdempotencyFailure when the store itself fails", () => {
 			}),
 		).resolves.toBe(original);
 		expect(logged).toHaveLength(1);
-		expect(logged[0]?.error).toBeInstanceOf(Error);
-		expect(logged[0]?.error.message).toBe("socket closed");
+		const loggedError = logged[0]?.error;
+		expect(loggedError).toBeInstanceOf(Error);
+		expect(loggedError instanceof Error ? loggedError.message : "").toBe(
+			"socket closed",
+		);
 	});
 
 	test.each([
@@ -311,15 +328,15 @@ describe("settleIdempotencyFailure when the store itself fails", () => {
 		],
 	])(
 		"%s whose key cannot be released resolves to the original error, logs once, and leaves the key pending",
-		async (_label, original, premise: { status?: number; retry?: string }) => {
+		async (_label, original, premise: RefusalPremise) => {
 			const adapter = new MemoryIdempotencyAdapter();
 			const owner = await claimOwner(adapter, "idem_release_down");
 			const { context, logged } = contextFor(adapter);
 			const response = errorResponse(original, "req_x");
-			expect({
-				...(premise.status ? { status: response.status } : {}),
-				...(premise.retry ? { retry: response.body.error.agent?.retry } : {}),
-			}).toEqual(premise);
+			const actual: RefusalPremise = {};
+			if (premise.status) actual.status = response.status;
+			if (premise.retry) actual.retry = response.body.error.agent?.retry;
+			expect(actual).toEqual(premise);
 			adapter.deleteError = connectionLost();
 
 			const outcome = await settleIdempotencyFailure(context, {
@@ -438,9 +455,7 @@ describe("findIdempotencyReplay", () => {
 		const adapter = new MemoryIdempotencyAdapter();
 		await claimOwner(adapter, "idem_live");
 
-		const refusal = await find(adapter, "idem_live").catch(
-			(error: unknown) => error,
-		);
+		const refusal = await captureRejection(find(adapter, "idem_live"));
 
 		expect(refusal).toBeInstanceOf(IdempotencyInProgressError);
 		expect(errorResponse(refusal, "req").status).toBe(409);
@@ -460,14 +475,16 @@ describe("findIdempotencyReplay", () => {
 		});
 		expect(stored).toBeInstanceOf(StoredErrorResponse);
 
-		const refusal = await find(adapter, "idem_failed").catch(
-			(error: unknown) => error,
-		);
+		const refusal = await captureRejection(find(adapter, "idem_failed"));
 
 		expect(refusal).toBeInstanceOf(StoredErrorResponse);
-		expect((refusal as StoredErrorResponse).envelope).toEqual(
-			(stored as StoredErrorResponse).envelope,
-		);
+		if (
+			!(refusal instanceof StoredErrorResponse) ||
+			!(stored instanceof StoredErrorResponse)
+		) {
+			throw new Error("expected StoredErrorResponse");
+		}
+		expect(refusal.envelope).toEqual(stored.envelope);
 	});
 
 	test("throws key reuse when the stored request differs, whatever the record state", async () => {

@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import type { LogFieldInput } from "@senly/logger";
 import {
 	CheckoutSessionMode,
 	CollectionMethod,
@@ -42,6 +43,11 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -57,14 +63,41 @@ import {
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createSubscriptionRoute = createSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createSubscriptionItemRoute = createSubscriptionItem(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createCheckoutSessionRoute = createCheckoutSession(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createPaymentIntentRoute = createPaymentIntent(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createRefundRoute = createRefund(rateLimiters) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const confirmPaymentIntentRoute = confirmPaymentIntent(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const payInvoiceRoute = payInvoice(rateLimiters) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const assignSubscriptionSeatRoute = assignSubscriptionSeat(
+	rateLimiters,
+) as DirectEndpoint;
 
 interface Outcome {
 	ok: boolean;
@@ -80,13 +113,19 @@ interface Deferred {
 
 const deferred = (): Deferred => Promise.withResolvers<void>();
 
+type InvokeInput = Pick<
+	DirectEndpointInput,
+	"body" | "params" | "query" | "context"
+>;
+
 const invoke = async (
-	endpoint: unknown,
-	input: Record<string, unknown>,
+	endpoint: DirectEndpoint,
+	input: InvokeInput,
 	key: string | null,
 ): Promise<Outcome> => {
 	try {
-		const response = (await (endpoint as DirectEndpoint)({
+		// SAFETY: calling with asResponse: true returns a Response.
+		const response = (await endpoint({
 			...input,
 			request: new Request("https://merchant.example.com", {
 				method: "POST",
@@ -94,6 +133,7 @@ const invoke = async (
 			}),
 			asResponse: true,
 		})) as Response;
+		// SAFETY: API routes return JSON with id, code, or error.code fields.
 		const body = (await response.json()) as {
 			id?: string;
 			code?: string;
@@ -122,8 +162,6 @@ const invoke = async (
 const absent = (id: string) =>
 	id.replace(/_.*$/, "_01923f3a-7c2e-7000-8000-0000000000ff");
 
-type RecordPatch = { status?: string };
-
 describe.skipIf(skip !== null)(
 	"idempotency claim order and settle behaviour on the money routes (real PostgreSQL)",
 	() => {
@@ -135,7 +173,7 @@ describe.skipIf(skip !== null)(
 		let completionReached: Deferred | null = null;
 		let failFailedStore = false;
 		let failRelease = false;
-		let logged: { error: Error; fields: Record<string, unknown> }[] = [];
+		let logged: { error: Error | string; fields?: LogFieldInput }[] = [];
 		let emitted: { type: string }[] = [];
 
 		beforeAll(async () => {
@@ -154,7 +192,7 @@ describe.skipIf(skip !== null)(
 			const faulty: typeof base = {
 				...base,
 				updateIdempotencyRecordIfCurrent: async (...args) => {
-					const patch = args[2] as RecordPatch;
+					const patch = args[2];
 					if (completionGate && patch.status === "completed") {
 						completionReached?.resolve();
 						await completionGate.promise;
@@ -171,12 +209,12 @@ describe.skipIf(skip !== null)(
 					return base.deleteIdempotencyRecordIfCurrent(...args);
 				},
 			};
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: "2026-11-26",
 					redis: {
 						get: async () => null,
-						consumeAll: async (limits: unknown[]) =>
+						consumeAll: async (limits) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
 				},
@@ -199,14 +237,13 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
-					error: (error: Error, fields: Record<string, unknown>) => {
+					error: (error, fields) => {
 						logged.push({ error, fields });
 					},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -354,10 +391,16 @@ describe.skipIf(skip !== null)(
 				corrected: (key: string) => Promise<Outcome>;
 			}
 
+			type SubscriptionBodyExtra = {
+				collection_method?: CollectionMethod;
+				days_until_due?: number;
+				payment_method_id?: string;
+			};
+
 			const subscriptionBody = (
 				customerId: string,
 				priceId: string,
-				extra: Record<string, unknown> = {},
+				extra: SubscriptionBodyExtra = {},
 			) => ({
 				customer_id: customerId,
 				items: [{ price_id: priceId, quantity: 1 }],
@@ -376,8 +419,8 @@ describe.skipIf(skip !== null)(
 					payer: { type: "phone", value: "+254711111111" },
 					provider: "DARAJA",
 				});
-				const post = (body: Record<string, unknown>, key: string) =>
-					invoke(createSubscription(rateLimiters), { body, context }, key);
+				const post = (body: ReturnType<typeof subscriptionBody>, key: string) =>
+					invoke(createSubscriptionRoute, { body, context }, key);
 				const corrected = (key: string) =>
 					post(subscriptionBody(customer.id, monthly!.id), key);
 				return [
@@ -417,30 +460,30 @@ describe.skipIf(skip !== null)(
 				const {
 					prices: [secondAddOn],
 				} = await seedPlans([7_000]);
-				const post = (body: Record<string, unknown>, key: string) =>
-					invoke(createSubscriptionItem(rateLimiters), { body, context }, key);
-				const body = (subscriptionId: string, priceId: string) => ({
+				const itemBody = (subscriptionId: string, priceId: string) => ({
 					subscription_id: subscriptionId,
 					price_id: priceId,
 					quantity: 1,
 				});
+				const post = (body: ReturnType<typeof itemBody>, key: string) =>
+					invoke(createSubscriptionItemRoute, { body, context }, key);
 				const corrected = (key: string) =>
-					post(body(subscription.id, addOn.id), key);
+					post(itemBody(subscription.id, addOn.id), key);
 				return [
 					{
 						name: "POST /subscription_items with a missing subscription",
 						expected: { status: 404, code: "SUBSCRIPTION_NOT_FOUND" },
 						refused: (key) =>
-							post(body(absent(subscription.id), addOn.id), key),
+							post(itemBody(absent(subscription.id), addOn.id), key),
 						corrected,
 					},
 					{
 						name: "POST /subscription_items with a missing price",
 						expected: { status: 404, code: "PRICE_NOT_FOUND" },
 						refused: (key) =>
-							post(body(subscription.id, absent(secondAddOn!.id)), key),
+							post(itemBody(subscription.id, absent(secondAddOn!.id)), key),
 						corrected: (key) =>
-							post(body(subscription.id, secondAddOn!.id), key),
+							post(itemBody(subscription.id, secondAddOn!.id), key),
 					},
 				];
 			};
@@ -453,12 +496,10 @@ describe.skipIf(skip !== null)(
 					payer: { type: "phone", value: "+254711111111" },
 					provider: "DARAJA",
 				});
-				const post = (body: Record<string, unknown>, key: string) =>
-					invoke(createCheckoutSession(rateLimiters), { body, context }, key);
-				const body = (
+				const checkoutBody = (
 					customerId: string,
 					priceId: string,
-					extra: Record<string, unknown> = {},
+					extra: { payment_method_id?: string } = {},
 				) => ({
 					mode: CheckoutSessionMode.PAYMENT,
 					customer_id: customerId,
@@ -467,19 +508,23 @@ describe.skipIf(skip !== null)(
 					line_items: [{ price_id: priceId, quantity: 1 }],
 					...extra,
 				});
+				const post = (body: ReturnType<typeof checkoutBody>, key: string) =>
+					invoke(createCheckoutSessionRoute, { body, context }, key);
 				const corrected = (key: string) =>
-					post(body(customer.id, price.id), key);
+					post(checkoutBody(customer.id, price.id), key);
 				return [
 					{
 						name: "POST /checkout/sessions with a missing customer",
 						expected: { status: 404, code: "CUSTOMER_NOT_FOUND" },
-						refused: (key) => post(body(absent(customer.id), price.id), key),
+						refused: (key) =>
+							post(checkoutBody(absent(customer.id), price.id), key),
 						corrected,
 					},
 					{
 						name: "POST /checkout/sessions with a missing price",
 						expected: { status: 404, code: "PRICE_NOT_FOUND" },
-						refused: (key) => post(body(customer.id, absent(price.id)), key),
+						refused: (key) =>
+							post(checkoutBody(customer.id, absent(price.id)), key),
 						corrected,
 					},
 					{
@@ -487,7 +532,7 @@ describe.skipIf(skip !== null)(
 						expected: { status: 404, code: "PAYMENT_METHOD_NOT_FOUND" },
 						refused: (key) =>
 							post(
-								body(customer.id, price.id, {
+								checkoutBody(customer.id, price.id, {
 									payment_method_id: absent(method.id),
 								}),
 								key,
@@ -500,11 +545,9 @@ describe.skipIf(skip !== null)(
 			const paymentIntentCases = async (): Promise<Case[]> => {
 				const { customer, subscription } = await seedSendInvoiceSubscription();
 				const { invoice } = await seedOpenInvoice();
-				const post = (body: Record<string, unknown>, key: string) =>
-					invoke(createPaymentIntent(rateLimiters), { body, context }, key);
-				const body = (
+				const intentBody = (
 					customerId: string,
-					extra: Record<string, unknown> = {},
+					extra: { subscription_id?: string; invoice_id?: string } = {},
 				) => ({
 					amount: 10_000,
 					currency: Currency.KES,
@@ -513,12 +556,14 @@ describe.skipIf(skip !== null)(
 					provider: "DARAJA",
 					...extra,
 				});
-				const corrected = (key: string) => post(body(customer.id), key);
+				const post = (body: ReturnType<typeof intentBody>, key: string) =>
+					invoke(createPaymentIntentRoute, { body, context }, key);
+				const corrected = (key: string) => post(intentBody(customer.id), key);
 				return [
 					{
 						name: "POST /payment_intents with a missing customer",
 						expected: { status: 404, code: "CUSTOMER_NOT_FOUND" },
-						refused: (key) => post(body(absent(customer.id)), key),
+						refused: (key) => post(intentBody(absent(customer.id)), key),
 						corrected,
 					},
 					{
@@ -526,7 +571,9 @@ describe.skipIf(skip !== null)(
 						expected: { status: 404, code: "SUBSCRIPTION_NOT_FOUND" },
 						refused: (key) =>
 							post(
-								body(customer.id, { subscription_id: absent(subscription.id) }),
+								intentBody(customer.id, {
+									subscription_id: absent(subscription.id),
+								}),
 								key,
 							),
 						corrected,
@@ -535,7 +582,10 @@ describe.skipIf(skip !== null)(
 						name: "POST /payment_intents with a missing invoice",
 						expected: { status: 404, code: "INVOICE_NOT_FOUND" },
 						refused: (key) =>
-							post(body(customer.id, { invoice_id: absent(invoice.id) }), key),
+							post(
+								intentBody(customer.id, { invoice_id: absent(invoice.id) }),
+								key,
+							),
 						corrected,
 					},
 				];
@@ -545,7 +595,7 @@ describe.skipIf(skip !== null)(
 				const { intent } = await seedSucceededIntent();
 				const post = (paymentIntentId: string, key: string) =>
 					invoke(
-						createRefund(rateLimiters),
+						createRefundRoute,
 						{
 							body: { payment_intent_id: paymentIntentId, amount: 10_000 },
 							context,
@@ -573,7 +623,7 @@ describe.skipIf(skip !== null)(
 				});
 				const post = (paymentIntentId: string, key: string) =>
 					invoke(
-						confirmPaymentIntent(rateLimiters),
+						confirmPaymentIntentRoute,
 						{ params: { id: paymentIntentId }, query: {}, body: {}, context },
 						key,
 					);
@@ -596,7 +646,7 @@ describe.skipIf(skip !== null)(
 					key: string,
 				) =>
 					invoke(
-						payInvoice(rateLimiters),
+						payInvoiceRoute,
 						{
 							params: { id: invoiceId },
 							body: { payment_method_id: paymentMethodId },
@@ -629,7 +679,7 @@ describe.skipIf(skip !== null)(
 					);
 				const post = (itemId: string, key: string) =>
 					invoke(
-						assignSubscriptionSeat(rateLimiters),
+						assignSubscriptionSeatRoute,
 						{
 							params: { id: itemId },
 							body: { external_seat_id: "seat-a" },
@@ -697,7 +747,7 @@ describe.skipIf(skip !== null)(
 				} = await seedPlans([30_000]);
 				const send = () =>
 					invoke(
-						createSubscription(rateLimiters),
+						createSubscriptionRoute,
 						{
 							body: {
 								customer_id: customer.id,
@@ -730,7 +780,7 @@ describe.skipIf(skip !== null)(
 				const price = await seedOneTimePrice();
 				const send = () =>
 					invoke(
-						createCheckoutSession(rateLimiters),
+						createCheckoutSessionRoute,
 						{
 							body: {
 								mode: CheckoutSessionMode.PAYMENT,
@@ -763,7 +813,7 @@ describe.skipIf(skip !== null)(
 				const { subscription, addOn } = await seedSendInvoiceSubscription();
 				const send = () =>
 					invoke(
-						createSubscriptionItem(rateLimiters),
+						createSubscriptionItemRoute,
 						{
 							body: {
 								subscription_id: subscription.id,
@@ -828,7 +878,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /refunds",
 						send: (key) =>
 							invoke(
-								createRefund(rateLimiters),
+								createRefundRoute,
 								{
 									body: {
 										payment_intent_id: refundSeed.intent.id,
@@ -849,7 +899,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /payment_intents",
 						send: (key) =>
 							invoke(
-								createPaymentIntent(rateLimiters),
+								createPaymentIntentRoute,
 								{
 									body: {
 										amount: 10_000,
@@ -873,7 +923,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /payment_intents/:id/confirm",
 						send: (key) =>
 							invoke(
-								confirmPaymentIntent(rateLimiters),
+								confirmPaymentIntentRoute,
 								{
 									params: { id: confirmIntent.id },
 									query: {},
@@ -893,7 +943,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /checkout/sessions",
 						send: (key) =>
 							invoke(
-								createCheckoutSession(rateLimiters),
+								createCheckoutSessionRoute,
 								{
 									body: {
 										mode: CheckoutSessionMode.PAYMENT,
@@ -917,7 +967,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /subscriptions",
 						send: (key) =>
 							invoke(
-								createSubscription(rateLimiters),
+								createSubscriptionRoute,
 								{
 									body: {
 										customer_id: subCustomer.id,
@@ -940,7 +990,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /subscription_items",
 						send: (key) =>
 							invoke(
-								createSubscriptionItem(rateLimiters),
+								createSubscriptionItemRoute,
 								{
 									body: {
 										subscription_id: itemSeed.subscription.id,
@@ -962,7 +1012,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /subscription_items/:id/seats",
 						send: (key) =>
 							invoke(
-								assignSubscriptionSeat(rateLimiters),
+								assignSubscriptionSeatRoute,
 								{
 									params: { id: seatItem!.id },
 									body: { external_seat_id: "seat-a" },
@@ -981,7 +1031,7 @@ describe.skipIf(skip !== null)(
 						name: "POST /invoices/:id/pay",
 						send: (key) =>
 							invoke(
-								payInvoice(rateLimiters),
+								payInvoiceRoute,
 								{
 									params: { id: paySeed.invoice.id },
 									body: { payment_method_id: paySeed.method.id },
@@ -1056,7 +1106,7 @@ describe.skipIf(skip !== null)(
 				);
 				const send = (key: string) =>
 					invoke(
-						payInvoice(rateLimiters),
+						payInvoiceRoute,
 						{
 							params: { id: invoice.id },
 							body: { payment_method_id: method.id },
@@ -1102,7 +1152,10 @@ describe.skipIf(skip !== null)(
 					await kit.internalAdapter.findSubscriptionItemsBySubscription(
 						subscription.id,
 					);
-				const createBody = (extra: Record<string, unknown>) => ({
+				const createBody = (extra: {
+					subscription_id?: string;
+					invoice_id?: string;
+				}) => ({
 					amount: 10_000,
 					currency: Currency.KES,
 					customer_id: customer.id,
@@ -1112,7 +1165,7 @@ describe.skipIf(skip !== null)(
 				});
 				const outcomes = [
 					await invoke(
-						createPaymentIntent(rateLimiters),
+						createPaymentIntentRoute,
 						{
 							body: createBody({ subscription_id: absent(subscription.id) }),
 							context,
@@ -1120,7 +1173,7 @@ describe.skipIf(skip !== null)(
 						"named-1",
 					),
 					await invoke(
-						createPaymentIntent(rateLimiters),
+						createPaymentIntentRoute,
 						{
 							body: createBody({ invoice_id: absent(invoice.id) }),
 							context,
@@ -1128,7 +1181,7 @@ describe.skipIf(skip !== null)(
 						"named-2",
 					),
 					await invoke(
-						confirmPaymentIntent(rateLimiters),
+						confirmPaymentIntentRoute,
 						{
 							params: { id: absent(invoice.id).replace("in_", "pi_") },
 							query: {},
@@ -1138,7 +1191,7 @@ describe.skipIf(skip !== null)(
 						"named-3",
 					),
 					await invoke(
-						assignSubscriptionSeat(rateLimiters),
+						assignSubscriptionSeatRoute,
 						{
 							params: { id: absent(item!.id) },
 							body: { external_seat_id: "seat-a" },
@@ -1173,7 +1226,7 @@ describe.skipIf(skip !== null)(
 				);
 				const send = () =>
 					invoke(
-						createSubscription(rateLimiters),
+						createSubscriptionRoute,
 						{
 							body: {
 								customer_id: customer.id,
@@ -1219,7 +1272,7 @@ describe.skipIf(skip !== null)(
 				failRelease = true;
 
 				const outcome = await invoke(
-					createRefund(rateLimiters),
+					createRefundRoute,
 					{
 						body: { payment_intent_id: intent.id, amount: 90_000 },
 						context,
@@ -1263,7 +1316,7 @@ describe.skipIf(skip !== null)(
 				failFailedStore = true;
 
 				const outcome = await invoke(
-					createRefund(rateLimiters),
+					createRefundRoute,
 					{
 						body: { payment_intent_id: intent.id, amount: 10_000 },
 						context,

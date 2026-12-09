@@ -1,3 +1,4 @@
+import type { ErrorContext } from "@senly/errors";
 import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -21,7 +22,7 @@ const AMOUNT_DUE = 10_000;
 const MINIMUM = 1_000;
 
 type ErrorBody = {
-	error: { code: string; message: string; context?: Record<string, unknown> };
+	error: { code: string; message: string; context?: ErrorContext };
 };
 type Invoice = { id: string; status: string; amount_due: number };
 type Setting = "allowed" | "disallowed";
@@ -101,11 +102,7 @@ describe.skipIf(skip !== null)(
 		const readInvoice = async (id: string) =>
 			(await app.request<Invoice>("GET", `/invoices/${id}`)).json;
 
-		const pay = async (
-			channel: Channel,
-			invoiceId: string,
-			amount: unknown,
-		) => {
+		const pay = async (channel: Channel, invoiceId: string, amount: number) => {
 			if (channel === "pay call") {
 				return app.request<ErrorBody>("POST", `/invoices/${invoiceId}/pay`, {
 					payment_method_id: methodId,
@@ -132,33 +129,39 @@ describe.skipIf(skip !== null)(
 		const channels: Channel[] = ["pay call", "payment link"];
 
 		describe.each(channels)("through the %s", (channel) => {
-			const refusals = [
+			const refusals: {
+				reason: string;
+				amount: number;
+				status: number;
+				setting: Setting;
+				minimum: number;
+			}[] = [
 				{
 					reason: "exceeds_amount_due",
 					amount: AMOUNT_DUE + 100,
 					status: 422,
-					setting: "allowed" as Setting,
+					setting: "allowed",
 					minimum: MINIMUM,
 				},
 				{
 					reason: "not_whole_shillings",
 					amount: 5_050,
 					status: 422,
-					setting: "allowed" as Setting,
+					setting: "allowed",
 					minimum: MINIMUM,
 				},
 				{
 					reason: "below_minimum",
 					amount: 500,
 					status: 422,
-					setting: "allowed" as Setting,
+					setting: "allowed",
 					minimum: MINIMUM,
 				},
 				{
 					reason: "partial_payments_disallowed",
 					amount: 5_000,
 					status: 422,
-					setting: "disallowed" as Setting,
+					setting: "disallowed",
 					minimum: AMOUNT_DUE,
 				},
 			];

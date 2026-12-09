@@ -1,12 +1,18 @@
+import type { BenefitFulfillmentStatus } from "@senly/shared";
+import type { JobsOptions } from "bullmq";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { discord } from "@/core/plugins/discord";
 import type { DiscordClient } from "@/core/plugins/discord/types";
+import type { BenefitOauthLinkResponse } from "@/core/schemas";
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
+import type { InternalAdapter } from "@/core/types/context";
 import { startFlow } from "@/test-support/oauth-flow";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
@@ -33,9 +39,14 @@ type ClientCalls = {
 	removeGuildMemberRole: unknown[];
 };
 
+type FakeDiscordClient = {
+	client: DiscordClient;
+	calls: ClientCalls;
+};
+
 const makeFakeClient = (
 	overrides: Partial<DiscordClient> = {},
-): { client: DiscordClient; calls: ClientCalls } => {
+): FakeDiscordClient => {
 	const calls: ClientCalls = {
 		exchangeCode: [],
 		getCurrentUser: [],
@@ -78,36 +89,50 @@ const makeFakeClient = (
 	return { client, calls };
 };
 
-type EnqueuedJob = { name: string; payload: unknown; options?: unknown };
+type FulfillmentPatch = Parameters<
+	InternalAdapter["updateBenefitFulfillmentStatusIfCurrent"]
+>[2];
+type OauthLinkUpsert = Parameters<InternalAdapter["upsertBenefitOauthLink"]>[0];
+type CreateFulfillmentInput = Parameters<
+	InternalAdapter["createBenefitFulfillment"]
+>[0];
+type RecordedEvent = Parameters<InternalAdapter["createEvent"]>[0];
+type AdapterOverrides = Fake<SenlyPluginContext["internalAdapter"]>;
+
+type EnqueuedJob = { name: string; payload: unknown; options?: JobsOptions };
 type AdapterUpdate = {
 	id: string;
-	currentStatuses: string[];
-	patch: Record<string, unknown>;
+	currentStatuses: BenefitFulfillmentStatus[];
+	patch: FulfillmentPatch;
 };
 
 type CtxParts = {
 	ctx: SenlyPluginContext;
 	enqueued: EnqueuedJob[];
 	updates: AdapterUpdate[];
-	upserts: Record<string, unknown>[];
-	created: unknown[];
-	events: Record<string, unknown>[];
+	upserts: OauthLinkUpsert[];
+	created: CreateFulfillmentInput[];
+	events: RecordedEvent[];
 	commits: string[][];
 };
 
+const FailedEventDataSchema = z.object({
+	error: z.object({ message: z.string() }),
+});
+
 const buildCtx = (
-	adapterOverrides: Record<string, unknown> = {},
+	adapterOverrides: AdapterOverrides = {},
 	{ failEventType }: { failEventType?: string } = {},
 ): CtxParts => {
 	const enqueued: EnqueuedJob[] = [];
 	const updates: AdapterUpdate[] = [];
-	const upserts: Record<string, unknown>[] = [];
-	const created: unknown[] = [];
-	const events: Record<string, unknown>[] = [];
+	const upserts: OauthLinkUpsert[] = [];
+	const created: CreateFulfillmentInput[] = [];
+	const events: RecordedEvent[] = [];
 	const tx = createStagedTransaction();
 	let stateVersion = 0;
 
-	const internalAdapter = {
+	const internalAdapter = partialFake<SenlyPluginContext["internalAdapter"]>({
 		findPortalSessionById: async (_kind: string, id: string) =>
 			id === PORTAL_SESSION_ID
 				? {
@@ -121,28 +146,28 @@ const buildCtx = (
 			id === CUSTOMER_ID ? { id, deleted_at: null } : null,
 		updateBenefitFulfillmentStatusIfCurrent: async (
 			id: string,
-			currentStatuses: string[],
-			patch: Record<string, unknown>,
+			currentStatuses: BenefitFulfillmentStatus[],
+			patch: FulfillmentPatch,
 		) => {
 			tx.write(`status:${patch.status}`, () =>
 				updates.push({ id, currentStatuses, patch }),
 			);
-			return { id, ...patch };
+			return { id };
 		},
-		upsertBenefitOauthLink: async (input: Record<string, unknown>) => {
+		upsertBenefitOauthLink: async (input: OauthLinkUpsert) => {
 			tx.write("upsert:link", () => upserts.push(input));
-			return { id: "bol_0001", ...input };
+			return { id: "bol_0001" };
 		},
-		createBenefitFulfillment: async (input: unknown) => {
+		createBenefitFulfillment: async (input: CreateFulfillmentInput) => {
 			created.push(input);
-			return { id: FULFILLMENT_ID, ...(input as object) };
+			return { id: FULFILLMENT_ID };
 		},
-		createEvent: async (input: Record<string, unknown>) => {
+		createEvent: async (input: RecordedEvent) => {
 			if (input.type === failEventType) {
 				throw new Error(`forced ${input.type} failure`);
 			}
 			tx.write(`event:${input.type}`, () => events.push(input));
-			return { id: "evt_discord_0001", ...input };
+			return { id: "evt_discord_0001" };
 		},
 		bumpCustomerStateVersion: async (customerId: string) => {
 			tx.write(`bump:${customerId}`, () => {});
@@ -156,9 +181,9 @@ const buildCtx = (
 			status: "GRANTED",
 		}),
 		...adapterOverrides,
-	} as unknown as SenlyPluginContext["internalAdapter"];
+	});
 
-	const ctx = {
+	const ctx = partialFake<SenlyPluginContext>({
 		pluginId: "discord",
 		namespace: "discord",
 		appName: "Test",
@@ -166,9 +191,14 @@ const buildCtx = (
 		version: "2026-11-26",
 		secret: SECRET,
 		options: { version: "2026-11-26" },
-		adapter: tx.adapter,
+		adapter: {
+			transaction: (callback) =>
+				tx.adapter.transaction(() =>
+					callback(partialFake<Parameters<typeof callback>[0]>({})),
+				),
+		},
 		internalAdapter,
-		runtimeEvents: { emit: (event: unknown) => event },
+		runtimeEvents: { emit: <T>(event: T) => event },
 		logger: {
 			set() {},
 			debug() {},
@@ -178,11 +208,16 @@ const buildCtx = (
 		},
 		rateLimit: () => passthrough,
 		jobs: {
-			enqueue: async (name: string, payload: unknown, options?: unknown) => {
+			enqueue: async <Payload>(
+				name: string,
+				payload: Payload,
+				options?: JobsOptions,
+			) => {
 				enqueued.push({ name, payload, options });
+				return null;
 			},
 		},
-	} as unknown as SenlyPluginContext;
+	});
 
 	return {
 		ctx,
@@ -195,9 +230,9 @@ const buildCtx = (
 	};
 };
 
-const discordBenefit = (props: Record<string, unknown>) => ({
+const discordBenefit = (props: { guild_id?: string; role_id?: string }) => ({
 	id: BENEFIT_ID,
-	type: "DISCORD",
+	type: "DISCORD" as const,
 	slug: "discord",
 	name: "Community",
 	properties: props,
@@ -246,12 +281,15 @@ describe("discord oauthCallback", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing Discord endpoints");
 		const endpoint = endpointTree.oauthCallback;
-		const res = (await endpoint({
+		const res = await endpoint({
 			query: { code: "auth-code", state },
 			headers,
 			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(res instanceof Response)) {
+			throw new TypeError("expected Response");
+		}
 
 		expect(res.status).toBe(302);
 		expect(res.headers.get("Location")).toBe(
@@ -262,11 +300,10 @@ describe("discord oauthCallback", () => {
 		expect(calls.getCurrentUser).toEqual(["user-access-token"]);
 
 		expect(upserts).toHaveLength(1);
-		const link = upserts[0] as {
-			external_id: string;
-			access_token: string;
-			refresh_token: string;
-		};
+		const link = upserts[0];
+		if (!link?.access_token || !link.refresh_token) {
+			throw new Error("expected sealed OAuth link upsert");
+		}
 		expect(link.external_id).toBe(DISCORD_USER_ID);
 		expect(isSealed(link.access_token)).toBe(true);
 		expect(isSealed(link.refresh_token)).toBe(true);
@@ -373,12 +410,15 @@ describe("discord oauthCallback", () => {
 		);
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing Discord endpoints");
-		const res = (await endpointTree.oauthCallback({
+		const res = await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
 			headers,
 			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(res instanceof Response)) {
+			throw new TypeError("expected Response");
+		}
 
 		expect(res.status).toBe(302);
 		expect(upserts).toHaveLength(1);
@@ -407,12 +447,15 @@ describe("discord oauthCallback", () => {
 		);
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing Discord endpoints");
-		const res = (await endpointTree.oauthCallback({
+		const res = await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
 			headers,
 			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(res instanceof Response)) {
+			throw new TypeError("expected Response");
+		}
 
 		expect(res.status).toBe(302);
 		expect(commits).toEqual([
@@ -439,11 +482,14 @@ describe("discord oauthCallback", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing Discord endpoints");
 		const endpoint = endpointTree.oauthCallback;
-		const res = (await endpoint({
+		const res = await endpoint({
 			query: { code: "auth-code", state: "not-a-valid-signed-state" },
 			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(res instanceof Response)) {
+			throw new TypeError("expected Response");
+		}
 
 		expect(res.status).toBe(400);
 		expect(upserts).toHaveLength(0);
@@ -465,27 +511,35 @@ describe("Discord OAuth browser binding", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing Discord endpoints");
 		const portalToken = portalTokenFor(SECRET);
-		const callback = (
+		const callback = async (
 			state: string,
 			headers?: Headers,
 			code: string | null = "auth-code",
-		) =>
-			endpointTree.oauthCallback({
+		): Promise<Response> => {
+			const res = await endpointTree.oauthCallback({
 				query: { code: code ?? undefined, state },
 				headers,
 				context: { options: { version: "2026-11-26" } },
 				asResponse: true,
-			}) as Promise<Response>;
+			});
+			if (!(res instanceof Response)) {
+				throw new TypeError("expected Response");
+			}
+			return res;
+		};
 		return { endpointTree, portalToken, callback, calls, upserts };
 	};
 
 	it("sets a nonce cookie on connect and signs a state that only that cookie completes", async () => {
 		const { endpointTree, portalToken, callback, upserts } = setup();
-		const res = (await endpointTree.connect({
+		const res = await endpointTree.connect({
 			query: { token: portalToken },
 			context: { options: { version: "2026-11-26" } },
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(res instanceof Response)) {
+			throw new TypeError("expected Response");
+		}
 
 		expect(res.status).toBe(302);
 		const setCookie = res.headers.get("Set-Cookie") ?? "";
@@ -629,9 +683,9 @@ describe("Discord OAuth browser binding", () => {
 describe("discord deliver job", () => {
 	it("removes terminal jobs so the OAuth-connect / sweep re-enqueue is not deduped away", () => {
 		const plugin = discord({ clientId: "c", clientSecret: "s", botToken: "b" });
-		const jobs = plugin.jobs?.() as any;
-		expect(jobs.deliver.options?.removeOnComplete).toBe(true);
-		expect(jobs.deliver.options?.removeOnFail).toBe(true);
+		const jobs = plugin.jobs?.();
+		expect(jobs?.deliver.options?.removeOnComplete).toBe(true);
+		expect(jobs?.deliver.options?.removeOnFail).toBe(true);
 	});
 
 	it("never adds the guild member when the grant was revoked", async () => {
@@ -714,8 +768,7 @@ describe("discord deliver job", () => {
 			botToken: "bot-token",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -771,8 +824,7 @@ describe("discord deliver job", () => {
 			botToken: "b",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -820,10 +872,9 @@ describe("discord deliver job", () => {
 			botToken: "b",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
 
 		await expect(
-			jobs.deliver.handler(
+			plugin.jobs?.().deliver.handler(
 				{
 					benefitGrantId: GRANT_ID,
 					benefitId: BENEFIT_ID,
@@ -844,13 +895,16 @@ describe("discord deliver job", () => {
 		);
 		expect(failedEvent).toBeDefined();
 		expect(failedEvent?.object_id).toBe(FULFILLMENT_ID);
-		expect((failedEvent?.data as any)?.error?.message).toContain(
-			"discord api 500",
-		);
+		expect(
+			FailedEventDataSchema.parse(failedEvent?.data).error.message,
+		).toContain("discord api 500");
 	});
 
 	describe("expired access token", () => {
-		const expiredLink = (overrides: Record<string, unknown> = {}) => ({
+		type OauthLinkFixture = Fake<BenefitOauthLinkResponse>;
+		const expiredLink = (
+			overrides: OauthLinkFixture = {},
+		): OauthLinkFixture => ({
 			id: "bol_0001",
 			customer_id: CUSTOMER_ID,
 			provider: "DISCORD",
@@ -867,7 +921,7 @@ describe("discord deliver job", () => {
 			benefitId: BENEFIT_ID,
 			customerId: CUSTOMER_ID,
 		};
-		const contextFor = (link: Record<string, unknown>) =>
+		const contextFor = (link: OauthLinkFixture) =>
 			buildCtx({
 				findBenefitById: async () =>
 					discordBenefit({ guild_id: "guild-1", role_id: "role-1" }),
@@ -915,16 +969,17 @@ describe("discord deliver job", () => {
 				accessToken: "fresh-access-token",
 			});
 			expect(upserts).toHaveLength(1);
-			const saved = upserts[0] as Record<string, string | Date>;
-			expect(isSealed(saved.access_token as string)).toBe(true);
-			expect(isSealed(saved.refresh_token as string)).toBe(true);
-			expect(openSecret(saved.access_token as string, SECRET)).toBe(
-				"fresh-access-token",
-			);
-			expect(openSecret(saved.refresh_token as string, SECRET)).toBe(
+			const saved = upserts[0];
+			if (!saved?.access_token || !saved.refresh_token || !saved.expires_at) {
+				throw new Error("expected refreshed OAuth link upsert");
+			}
+			expect(isSealed(saved.access_token)).toBe(true);
+			expect(isSealed(saved.refresh_token)).toBe(true);
+			expect(openSecret(saved.access_token, SECRET)).toBe("fresh-access-token");
+			expect(openSecret(saved.refresh_token, SECRET)).toBe(
 				"fresh-refresh-token",
 			);
-			expect((saved.expires_at as Date).getTime()).toBeGreaterThan(Date.now());
+			expect(saved.expires_at.getTime()).toBeGreaterThan(Date.now());
 			expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeDefined();
 		});
 
@@ -1026,8 +1081,7 @@ describe("discord deliver job", () => {
 			botToken: "b",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -1044,7 +1098,7 @@ describe("discord deliver job", () => {
 describe("discord deliver job transactions", () => {
 	const linkedDeliver = (
 		clientOverrides: Partial<DiscordClient> = {},
-		adapterOverrides: Record<string, unknown> = {},
+		adapterOverrides: AdapterOverrides = {},
 		failEventType?: string,
 	) => {
 		const { client } = makeFakeClient(clientOverrides);
@@ -1198,8 +1252,7 @@ describe("discord revoke job", () => {
 			botToken: "bot-token",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.revoke.handler(
+		await plugin.jobs?.().revoke.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,

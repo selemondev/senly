@@ -1,11 +1,25 @@
+import * as z from "zod";
+
 import { getCurrentAdapter } from "@/core/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 
 import type { CustomerAuthLink } from "./types";
 
+// SAFETY: `customerAuthLinks` is registered by this plugin's schema and is not in core `ModelMap`.
 const MODEL = "customerAuthLinks" as Parameters<
 	DBAdapter["findOne"]
 >[0]["model"];
+
+const customerAuthLinkSchema = z.object({
+	id: z.string(),
+	auth_provider: z.string(),
+	auth_subject_id: z.string(),
+	customer_id: z.string(),
+	organization_id: z.string().nullable().default(null),
+	created_at: z.union([z.date(), z.string()]).default(""),
+});
+
+const customerAuthLinkListSchema = z.array(customerAuthLinkSchema);
 
 const bySubject = (provider: string, subjectId: string): Where[] => [
 	{ field: "auth_provider", value: provider },
@@ -23,7 +37,7 @@ export const findLinkBySubject = async (
 		where: bySubject(provider, subjectId),
 	});
 
-	return (row as CustomerAuthLink | null) ?? null;
+	return row ? customerAuthLinkSchema.parse(row) : null;
 };
 
 export const findLinksByCustomer = async (
@@ -40,7 +54,7 @@ export const findLinksByCustomer = async (
 		],
 	});
 
-	return rows as unknown as CustomerAuthLink[];
+	return customerAuthLinkListSchema.parse(rows);
 };
 
 export const createLink = async (
@@ -53,17 +67,19 @@ export const createLink = async (
 	},
 ): Promise<CustomerAuthLink> => {
 	const currentAdapter = await getCurrentAdapter(adapter);
+	// SAFETY: `customerAuthLinks` insert fields match this plugin's schema; core `ModelMap` does not include plugin tables.
+	const data = {
+		auth_provider: link.auth_provider,
+		auth_subject_id: link.auth_subject_id,
+		customer_id: link.customer_id,
+		organization_id: link.organization_id ?? null,
+	} as never;
 	const row = await currentAdapter.create({
 		model: MODEL,
-		data: {
-			auth_provider: link.auth_provider,
-			auth_subject_id: link.auth_subject_id,
-			customer_id: link.customer_id,
-			organization_id: link.organization_id ?? null,
-		} as never,
+		data,
 	});
 
-	return row as unknown as CustomerAuthLink;
+	return customerAuthLinkSchema.parse(row);
 };
 
 export const deleteLinksBySubject = async (

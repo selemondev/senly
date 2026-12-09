@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
 import { createProviderLog } from "@senly/logger";
+import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import type { RedisClient } from "@/core/types/redis";
@@ -126,7 +127,7 @@ const requestToken = async (credentials: string): Promise<TokenAttempt> => {
 	}
 };
 
-const lifetimeFrom = (expiresIn: unknown): number => {
+const lifetimeFrom = (expiresIn: string | number | undefined): number => {
 	const seconds = Number(expiresIn);
 	return Number.isFinite(seconds) && seconds > 0
 		? Math.min(seconds * 1000, config.ttl)
@@ -207,10 +208,13 @@ const sharedKeys = (app: DarajaApp): SharedKeys => {
 	};
 };
 
+const errorWithCodeSchema = z.object({
+	code: z.string(),
+});
+
 const errorCodeOf = (cause: unknown): string => {
-	if (typeof cause === "object" && cause !== null && "code" in cause) {
-		if (typeof cause.code === "string") return cause.code;
-	}
+	const parsed = errorWithCodeSchema.safeParse(cause);
+	if (parsed.success) return parsed.data.code;
 	return cause instanceof Error ? cause.name : "unknown";
 };
 
@@ -248,15 +252,14 @@ const refreshSharedToken = async (
 		) {
 			return current;
 		}
-		const issued = await issueToken(app, deadline).catch(
-			async (error: unknown) => {
-				const message = error instanceof Error ? error.message : String(error);
-				await fromRedis(() =>
-					store.set(keys.failure, message, FAILURE_COOLDOWN),
-				);
-				throw error;
-			},
-		);
+		let issued: TokenData;
+		try {
+			issued = await issueToken(app, deadline);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			await fromRedis(() => store.set(keys.failure, message, FAILURE_COOLDOWN));
+			throw error;
+		}
 		await fromRedis(() =>
 			store.set(
 				keys.token,
@@ -293,7 +296,9 @@ const sharedToken = async (
 			}
 		}
 		const failure = await fromRedis(() => store.get<string>(keys.failure));
-		if (typeof failure === "string") throw tokenFetchFailure(failure);
+		if (!(failure instanceof RedisUnavailable) && failure !== null) {
+			throw tokenFetchFailure(failure);
+		}
 		const lease = randomUUID();
 		const acquired = await fromRedis(() =>
 			store.setIfAbsent(keys.lease, lease, SHARED_REFRESH_LEASE),

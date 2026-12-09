@@ -10,7 +10,11 @@ export const RATE_LIMIT_REDIS_RETRY_MS = 1_000;
 
 let redisDownUntil: number | null = null;
 
-const unlessRedisDown = async <T extends object>(
+type TimedRedisResult<T> =
+	| { ok: true; value: T }
+	| { ok: false; message: string };
+
+const unlessRedisDown = async <T>(
 	call: () => Promise<T>,
 	logger: Pick<PublicLogger, "logWarning">,
 ): Promise<T | null> => {
@@ -19,22 +23,32 @@ const unlessRedisDown = async <T extends object>(
 		if (startedAt < redisDownUntil) return null;
 		redisDownUntil = startedAt + RATE_LIMIT_REDIS_TIMEOUT_MS;
 	}
-	const timeLimit = Promise.withResolvers<string>();
+	const timeLimit = Promise.withResolvers<TimedRedisResult<T>>();
 	const timer = setTimeout(
 		() =>
-			timeLimit.resolve(
-				`Redis did not answer within ${RATE_LIMIT_REDIS_TIMEOUT_MS} ms.`,
-			),
+			timeLimit.resolve({
+				ok: false,
+				message: `Redis did not answer within ${RATE_LIMIT_REDIS_TIMEOUT_MS} ms.`,
+			}),
 		RATE_LIMIT_REDIS_TIMEOUT_MS,
 	);
-	const answer = await Promise.race([call(), timeLimit.promise])
-		.catch((error: unknown) =>
-			error instanceof Error ? error.message : String(error),
-		)
-		.finally(() => clearTimeout(timer));
-	if (typeof answer !== "string") {
+	let answer: TimedRedisResult<T>;
+	try {
+		answer = await Promise.race([
+			call().then((value): TimedRedisResult<T> => ({ ok: true, value })),
+			timeLimit.promise,
+		]);
+	} catch (error) {
+		answer = {
+			ok: false,
+			message: error instanceof Error ? error.message : String(error),
+		};
+	} finally {
+		clearTimeout(timer);
+	}
+	if (answer.ok) {
 		redisDownUntil = null;
-		return answer;
+		return answer.value;
 	}
 	if (redisDownUntil === null) {
 		logger.logWarning(
@@ -43,7 +57,7 @@ const unlessRedisDown = async <T extends object>(
 				domain: "runtime",
 				action: "rate_limit.redis_unavailable",
 				outcome: "degraded",
-				error: { message: answer },
+				error: { message: answer.message },
 			},
 		);
 	}

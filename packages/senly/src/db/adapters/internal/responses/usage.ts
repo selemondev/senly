@@ -13,10 +13,12 @@ export const meterResponse = (result: DbMeter): MeterResponse => ({
 	name: result.name,
 	slug: result.slug,
 	event_name: result.event_name,
+	// SAFETY: meters.filter is validated by metadataSchema before write.
 	filter: (result.filter ?? null) as Metadata | null,
 	aggregation: result.aggregation,
 	aggregation_property: result.aggregation_property,
 	active: result.active,
+	// SAFETY: meters.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? {}) as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -32,6 +34,7 @@ export const usageEventResponse = (
 		? addPrefix("customers", result.customer_id)
 		: null,
 	event_name: result.name,
+	// SAFETY: usage_events.properties is validated by metadataSchema before write.
 	properties: result.properties as Metadata,
 	idempotency_key: result.idempotency_key,
 	timestamp: Math.floor(result.timestamp.getTime() / 1000),
@@ -50,6 +53,7 @@ export const usageRecordResponse = (result: DbUsageRecord) => ({
 	quantity: result.quantity,
 	recorded_at: Math.floor(result.recorded_at.getTime() / 1000),
 	idempotency_key: result.idempotency_key,
+	// SAFETY: usage_records.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	canceled_at: toUnix(result.canceled_at ?? null),

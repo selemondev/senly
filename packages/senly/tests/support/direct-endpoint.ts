@@ -11,4 +11,5 @@ export type DirectEndpointInput = {
 	returnStatus?: boolean;
 };
 
+// STRUCTURAL: type-erased direct-call signature for any endpoint whose response shape varies by route and call mode.
 export type DirectEndpoint = (input: DirectEndpointInput) => Promise<unknown>;

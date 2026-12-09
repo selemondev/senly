@@ -23,10 +23,17 @@ const errorEnvelope = (status: number, message: string, code = 1) =>
 	);
 
 type RecordedRequest = { path: string; init?: RequestInit };
+type CloudflareTestClient = {
+	client: CloudflareClient;
+	requests: RecordedRequest[];
+};
+
+const jsonBody = (request: RecordedRequest | undefined) =>
+	JSON.parse(String(request?.init?.body ?? ""));
 
 const clientWith = (
 	handler: (request: RecordedRequest) => Response | Promise<Response>,
-): { client: CloudflareClient; requests: RecordedRequest[] } => {
+): CloudflareTestClient => {
 	const requests: RecordedRequest[] = [];
 	const client = createCloudflareClient({
 		accountId: "acct1",
@@ -83,8 +90,17 @@ describe("relay script", () => {
 			"https://api.cloudflare.com/client/v4/accounts/acct1/workers/scripts/senly-app",
 		);
 		expect(request?.init?.headers).toEqual({ Authorization: "Bearer tok" });
-		const form = request?.init?.body as FormData;
-		const metadata = JSON.parse(await (form.get("metadata") as Blob).text());
+		const form = request?.init?.body;
+		expect(form).toBeInstanceOf(FormData);
+		if (!(form instanceof FormData)) {
+			throw new Error("expected FormData body");
+		}
+		const metadataEntry = form.get("metadata");
+		expect(metadataEntry).toBeInstanceOf(Blob);
+		if (!(metadataEntry instanceof Blob)) {
+			throw new Error("expected Blob metadata");
+		}
+		const metadata = JSON.parse(await metadataEntry.text());
 		expect(metadata).toEqual({
 			main_module: "worker.js",
 			compatibility_date: "2025-09-01",
@@ -92,7 +108,11 @@ describe("relay script", () => {
 			bindings: [{ type: "plain_text", name: "SENLY_RELAY_HASH", text: "h1" }],
 			exports: { SenlyRelay: { type: "durable-object", storage: "sqlite" } },
 		});
-		const module = form.get("worker.js") as File;
+		const module = form.get("worker.js");
+		expect(module).toBeInstanceOf(File);
+		if (!(module instanceof File)) {
+			throw new Error("expected File module");
+		}
 		expect(module.type).toBe("application/javascript+module");
 		expect(module.name).toBe("worker.js");
 		expect(await module.text()).toBe("export default {};");
@@ -103,19 +123,23 @@ describe("relay script", () => {
 			errorEnvelope(403, "Authentication error"),
 		);
 
-		const error = await client
-			.uploadRelay({
+		let error: Error | null = null;
+		try {
+			await client.uploadRelay({
 				scriptName: "senly-app",
 				source: "",
 				hash: "h",
 				bindings: [],
-			})
-			.catch((caught: unknown) => caught);
+			});
+		} catch (caught) {
+			error = caught instanceof Error ? caught : new Error(String(caught));
+		}
 
 		expect(error).toBeInstanceOf(CloudflarePermissionError);
-		expect((error as CloudflarePermissionError).message).toContain(
-			"Workers Scripts Write (account)",
-		);
+		if (!(error instanceof CloudflarePermissionError)) {
+			throw new Error("expected CloudflarePermissionError");
+		}
+		expect(error.message).toContain("Workers Scripts Write (account)");
 	});
 });
 
@@ -256,7 +280,14 @@ describe("tunnel permission probe", () => {
 });
 
 describe("DNS record", () => {
-	const record = (overrides: Record<string, unknown>) => ({
+	type DnsRecordFixture = {
+		id: string;
+		type: string;
+		name: string;
+		content: string;
+		proxied: boolean;
+	};
+	const record = (overrides: Partial<DnsRecordFixture>): DnsRecordFixture => ({
 		id: "r1",
 		type: "CNAME",
 		name: "pay.myapp.dev",
@@ -270,7 +301,7 @@ describe("DNS record", () => {
 		tunnelName: "senly-my-app",
 	};
 	const withRecords = (
-		records: unknown[],
+		records: DnsRecordFixture[],
 		tunnel: { name: string } | null = { name: "senly-my-app" },
 	) =>
 		clientWith((request) => {
@@ -290,7 +321,7 @@ describe("DNS record", () => {
 		expect(requests[0]?.path).toContain(
 			"/zones/z1/dns_records?name.exact=pay.myapp.dev",
 		);
-		expect(JSON.parse(requests[1]?.init?.body as string)).toEqual({
+		expect(jsonBody(requests[1])).toEqual({
 			type: "AAAA",
 			name: "pay.myapp.dev",
 			content: "100::",
@@ -318,7 +349,7 @@ describe("DNS record", () => {
 		expect(requests[1]?.path).toContain("/accounts/acct1/cfd_tunnel/abc-123");
 		expect(requests[2]?.init?.method).toBe("PUT");
 		expect(requests[2]?.path).toContain("/zones/z1/dns_records/r1");
-		expect(JSON.parse(requests[2]?.init?.body as string)).toMatchObject({
+		expect(jsonBody(requests[2])).toMatchObject({
 			type: "AAAA",
 			content: "100::",
 			proxied: true,
@@ -431,7 +462,7 @@ describe("route", () => {
 		);
 
 		expect(await client.ensureRoute(route)).toBe("created");
-		expect(JSON.parse(requests[1]?.init?.body as string)).toEqual({
+		expect(jsonBody(requests[1])).toEqual({
 			pattern: "pay.myapp.dev/*",
 			script: "senly-app",
 		});

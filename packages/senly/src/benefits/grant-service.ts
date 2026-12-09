@@ -9,6 +9,7 @@ import {
 	LicenseKeyStatus,
 	RefundStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -109,12 +110,17 @@ const purchaseStillEntitles = async (
 const isUniqueViolation = (cause: unknown): boolean =>
 	isUniqueConstraintViolation(cause);
 
+const creditsGrantPropertiesSchema = z.object({
+	meter_slug: z.string().min(1),
+	units: z.number(),
+});
+
 const runGrantAction = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
 	grant: BenefitGrantResponse,
 ): Promise<void> => {
-	const properties = (grant.properties ?? {}) as Record<string, unknown>;
+	const properties = grant.properties ?? {};
 
 	switch (benefit.type) {
 		case BenefitType.CREDITS: {
@@ -124,15 +130,15 @@ const runGrantAction = async (
 			) {
 				return;
 			}
-			const meterSlug = properties.meter_slug as string | undefined;
-			const units = properties.units as number | undefined;
-			if (!meterSlug || typeof units !== "number") {
+			const parsedCredits = creditsGrantPropertiesSchema.safeParse(properties);
+			if (!parsedCredits.success) {
 				throw new ApiError(
 					`Credits benefit ${benefit.id} is missing meter_slug/units`,
 					"BENEFIT_GRANT_INVALID_PROPERTIES",
 					400,
 				);
 			}
+			const { meter_slug: meterSlug, units } = parsedCredits.data;
 			const meter = await ctx.internalAdapter.findMeterBySlug(meterSlug);
 			if (!meter) {
 				throw new ApiError(
@@ -141,21 +147,24 @@ const runGrantAction = async (
 					404,
 				);
 			}
+			const parsedExpiresDays = z.number().safeParse(properties.expires_days);
 			await ctx.internalAdapter.insertCustomerMeterCredit({
 				customer_id: grant.customer_id,
 				meter_id: meter.id,
 				amount: units,
 				benefit_grant_id: grant.id,
 				description: `Credits from benefit ${benefit.slug}`,
-				expires_in_days:
-					typeof properties.expires_days === "number"
-						? properties.expires_days
-						: null,
+				expires_in_days: parsedExpiresDays.success
+					? parsedExpiresDays.data
+					: null,
 			});
 			return;
 		}
 		case BenefitType.LICENSE_KEYS: {
-			const expiresDays = properties.expires_days as number | undefined;
+			const parsedExpiresDays = z.number().safeParse(properties.expires_days);
+			const expiresDays = parsedExpiresDays.success
+				? parsedExpiresDays.data
+				: undefined;
 			const expiresAt = expiresDays
 				? new Date(now().getTime() + expiresDays * 24 * 60 * 60 * 1000)
 				: null;
@@ -184,11 +193,20 @@ const runGrantAction = async (
 					return;
 				}
 			}
-			const prefix =
-				(properties.prefix as string | undefined) ?? DEFAULT_LICENSE_KEY_PREFIX;
-			const limitActivations =
-				(properties.limit_activations as number | undefined) ?? null;
-			const limitUsage = (properties.limit_usage as number | undefined) ?? null;
+			const parsedPrefix = z.string().safeParse(properties.prefix);
+			const prefix = parsedPrefix.success
+				? parsedPrefix.data
+				: DEFAULT_LICENSE_KEY_PREFIX;
+			const parsedLimitActivations = z
+				.number()
+				.safeParse(properties.limit_activations);
+			const limitActivations = parsedLimitActivations.success
+				? parsedLimitActivations.data
+				: null;
+			const parsedLimitUsage = z.number().safeParse(properties.limit_usage);
+			const limitUsage = parsedLimitUsage.success
+				? parsedLimitUsage.data
+				: null;
 			const key = generateLicenseKey(prefix);
 			await ctx.internalAdapter.createLicenseKey({
 				benefit_grant_id: grant.id,
@@ -261,7 +279,7 @@ const findOrCreatePendingGrant = async (
 			subscription_id: subscriptionId,
 			payment_intent_id: input.paymentIntentId ?? null,
 			subscription_seat_id: seatId,
-			properties: (benefit.properties ?? {}) as Record<string, unknown>,
+			properties: benefit.properties ?? {},
 		});
 	} catch (error) {
 		if (isUniqueViolation(error)) {

@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import * as z from "zod";
 
 import {
 	createTestRedis,
@@ -25,15 +26,36 @@ const run = promisify(execFile);
 const repoRoot = resolve(import.meta.dirname, "../../../..");
 const tsc = join(repoRoot, "node_modules/.bin/tsc");
 
-type Manifest = {
-	name: string;
-	private?: boolean;
-	main?: string;
-	module?: string;
-	types?: string;
-	bin?: string | Record<string, string>;
-	exports?: Record<string, unknown>;
-};
+type ExportTarget =
+	| string
+	| null
+	| readonly ExportTarget[]
+	| { [condition: string]: ExportTarget };
+
+const exportTargetSchema: z.ZodType<ExportTarget> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.null(),
+		z.array(exportTargetSchema),
+		z.record(z.string(), exportTargetSchema),
+	]),
+);
+
+const manifestSchema = z.object({
+	name: z.string(),
+	private: z.boolean().optional(),
+	main: z.string().optional(),
+	module: z.string().optional(),
+	types: z.string().optional(),
+	bin: z.union([z.string(), z.record(z.string(), z.string())]).optional(),
+	exports: z.record(z.string(), exportTargetSchema).optional(),
+});
+
+const visibilitySchema = z.object({
+	private: z.boolean().optional(),
+});
+
+type Manifest = z.output<typeof manifestSchema>;
 
 type Packed = {
 	name: string;
@@ -59,20 +81,26 @@ const packed: Packed[] = [];
 const LEAKED_PATH =
 	/(^|\/)(tests?|__tests__|__mocks__|node_modules|\.turbo)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tsconfig[^/]*\.json|\.env[^/]*|vitest\.config\.[cm]?[jt]s|\.DS_Store)$/;
 
-const releaseTargets = (value: unknown): string[] => {
-	if (typeof value === "string") return [value];
-	if (typeof value !== "object" || value === null) return [];
-	return Object.entries(value).flatMap(([condition, target]) =>
+const releaseTargets = (value: ExportTarget): string[] => {
+	const text = z.string().safeParse(value);
+	if (text.success) return [text.data];
+	if (value === null) return [];
+	if (Array.isArray(value)) return value.flatMap(releaseTargets);
+	const map = z.record(z.string(), exportTargetSchema).safeParse(value);
+	if (!map.success) return [];
+	return Object.entries(map.data).flatMap(([condition, target]) =>
 		condition === "dev-source" ? [] : releaseTargets(target),
 	);
 };
 
 const manifestTargets = (manifest: Manifest): string[] => {
 	const targets = [manifest.main, manifest.module, manifest.types].filter(
-		(target): target is string => typeof target === "string",
+		(target): target is string => target !== undefined,
 	);
-	if (typeof manifest.bin === "string") targets.push(manifest.bin);
-	else if (manifest.bin) targets.push(...Object.values(manifest.bin));
+	const binString = z.string().safeParse(manifest.bin);
+	const binMap = z.record(z.string(), z.string()).safeParse(manifest.bin);
+	if (binString.success) targets.push(binString.data);
+	else if (binMap.success) targets.push(...Object.values(binMap.data));
 	for (const [subpath, value] of Object.entries(manifest.exports ?? {})) {
 		if (subpath === "./package.json") continue;
 		targets.push(...releaseTargets(value));
@@ -106,13 +134,13 @@ const publishedPackageDirs = async (): Promise<string[]> => {
 	const dirs: string[] = [];
 	for (const entry of entries) {
 		if (!entry.isDirectory()) continue;
-		const manifest = JSON.parse(
-			await readFile(
-				join(repoRoot, "packages", entry.name, "package.json"),
-				"utf8",
-			).catch(() => "null"),
-		) as Manifest | null;
-		if (manifest && !manifest.private) dirs.push(entry.name);
+		const raw = await readFile(
+			join(repoRoot, "packages", entry.name, "package.json"),
+			"utf8",
+		).catch(() => null);
+		if (!raw) continue;
+		const parsed = visibilitySchema.safeParse(JSON.parse(raw));
+		if (parsed.success && !parsed.data.private) dirs.push(entry.name);
 	}
 	return dirs.sort();
 };
@@ -145,9 +173,9 @@ beforeAll(async () => {
 			extracted,
 			"--strip-components=1",
 		]);
-		const manifest = JSON.parse(
-			await readFile(join(extracted, "package.json"), "utf8"),
-		) as Manifest;
+		const manifest = manifestSchema.parse(
+			JSON.parse(await readFile(join(extracted, "package.json"), "utf8")),
+		);
 		overrides[manifest.name] = `file:${tarball}`;
 		packed.push({ name: manifest.name, dir: extracted, manifest, files });
 	}

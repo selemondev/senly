@@ -287,18 +287,17 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 	);
 
 	try {
+		// SAFETY: INT8 overrides only the text parser for bigint columns; all other OIDs delegate to pg-types.
+		const getTypeParser = ((oid: number, format?: "text" | "binary") => {
+			if (oid === pgTypes.builtins.INT8) return Number;
+			return format === "binary"
+				? pgTypes.getTypeParser(oid, "binary")
+				: pgTypes.getTypeParser(oid, format);
+		}) as typeof pgTypes.getTypeParser;
 		const pool = new Pool({
 			connectionString,
 			max: 10,
-			types: {
-				getTypeParser: ((oid: number, format?: "text" | "binary") =>
-					oid === pgTypes.builtins.INT8
-						? Number
-						: pgTypes.getTypeParser(
-								oid,
-								format as "text",
-							)) as typeof pgTypes.getTypeParser,
-			},
+			types: { getTypeParser },
 		});
 		const db = drizzle(pool, { schema });
 		const adapterFactory = drizzleAdapter(db, {
@@ -307,6 +306,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			transaction: true,
 		});
 		const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
+		// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 		const adapter = adapterFactory(options) as DBAdapter<SenlyOptions>;
 		const internalAdapter = createInternalAdapter(adapter, {
 			instanceSecret: "pg-harness-instance-secret-0123456789abcdef",

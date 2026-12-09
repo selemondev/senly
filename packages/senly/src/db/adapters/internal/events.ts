@@ -59,7 +59,7 @@ export const createEventsMethods = (
 					created_at: realClock.now(),
 				});
 			});
-			const response = eventResponse(result) as EventResponse<T>;
+			const response = eventResponse<T>(result);
 			const endpoints = await findAll("webhook_endpoints", [
 				{ field: "is_active", value: true },
 				{ field: "deleted", value: false },

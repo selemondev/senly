@@ -25,6 +25,7 @@ import { createTestRedis } from "@/test-support/redis-harness";
 import type {
 	ApiResult,
 	CustomerResponse,
+	JsonObject,
 	TestClockApp,
 } from "@/test-support/test-clock-harness";
 import {
@@ -54,8 +55,17 @@ type ThresholdPayload = {
 	period_start: number;
 };
 
+type UsageAlertBody = {
+	customer_id: string;
+	meter_id: string;
+	limit: number;
+	thresholds: Array<{ type: string; value: number }>;
+	channels: string[];
+};
+
 interface GraceApp {
-	request: <T = Record<string, unknown>>(
+	// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+	request: <T = JsonObject>(
 		method: string,
 		path: string,
 		body?: unknown,
@@ -66,14 +76,14 @@ interface GraceApp {
 	teardown: () => Promise<void>;
 }
 
-const ENV: Record<string, string> = {
+const ENV = {
 	NODE_ENV: "development",
 	SENLY_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string>;
 
 const createGraceApp = async (minutes: number): Promise<GraceApp> => {
 	const saved: Record<string, string | undefined> = {};
@@ -103,7 +113,8 @@ const createGraceApp = async (minutes: number): Promise<GraceApp> => {
 	});
 	const senly = createSenly<SenlyOptions>(options(minutes));
 	await senly.$context;
-	const request = async <T = Record<string, unknown>>(
+	// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+	const request = async <T = JsonObject>(
 		method: string,
 		path: string,
 		body?: unknown,
@@ -154,7 +165,8 @@ const createGraceApp = async (minutes: number): Promise<GraceApp> => {
 };
 
 interface Requester {
-	request: <T = Record<string, unknown>>(
+	// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+	request: <T = JsonObject>(
 		method: string,
 		path: string,
 		body?: unknown,
@@ -163,6 +175,7 @@ interface Requester {
 
 const makeFlows = (api: Requester) => {
 	let phone = 254709200000;
+	// STRUCTURAL: forwards arbitrary JSON POST bodies to api.request.
 	const created = async <T>(path: string, body: unknown): Promise<T> => {
 		const result = await api.request<T>("POST", path, body);
 		expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
@@ -508,7 +521,7 @@ describe.skipIf(unavailable !== null)(
 				return found;
 			};
 
-			const createAlert = async (body: Record<string, unknown>) =>
+			const createAlert = async (body: UsageAlertBody) =>
 				flows.created<UsageAlert>("/usage_alerts", body);
 
 			it("two alerts on the same customer, meter and 50% threshold each send one event to their own channel", async () => {

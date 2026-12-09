@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
+import {
+	type IssuedRequest,
+	issuedRequestKey,
+} from "@/core/providers/daraja/issued-requests";
 import { findLastAccountBalance } from "@/core/providers/daraja/last-account-balance";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
+import type { PayoutResultJobData } from "@/core/types/queues.interface";
 
 const NOW = new Date("2030-01-01T12:00:00.000Z");
 const PAYOUT = { id: "po_1" };
@@ -67,9 +71,27 @@ const statusResult = (input: {
 	},
 });
 
+interface CapturedAccountBalanceEvent {
+	type: string;
+	object_type?: string;
+	object_id?: string;
+	data: {
+		account_balance?: {
+			object: string;
+			app: string;
+			read_at: number;
+		};
+	};
+}
+
+interface CapturedPayoutJob {
+	type: string;
+	data: Partial<PayoutResultJobData> & { payout_id: string };
+}
+
 const setup = (
 	options: {
-		issued?: Record<string, unknown> | null;
+		issued?: IssuedRequest | null;
 		payout?: { id: string } | null;
 		queues?: boolean;
 	} = {},
@@ -82,18 +104,21 @@ const setup = (
 		);
 	}
 	const redis = {
-		get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
+		get: async <T>(key: string) => {
+			// SAFETY: callers read back the type previously stored under this test key.
+			return (store.get(key) ?? null) as T | null;
+		},
 		set: async <T>(key: string, value: T) => {
 			store.set(key, value);
 		},
 	};
-	const events: Array<Record<string, any>> = [];
+	const events: CapturedAccountBalanceEvent[] = [];
 	const payout = options.payout === undefined ? PAYOUT : options.payout;
 	const internalAdapter = {
 		findPayoutByOriginatorConversationId: vi.fn(async (id: string) =>
 			id === ORIGINATOR ? payout : null,
 		),
-		createEvent: vi.fn(async (event: Record<string, any>) => {
+		createEvent: vi.fn(async (event: CapturedAccountBalanceEvent) => {
 			events.push(event);
 			return { id: `evt_${events.length}` };
 		}),
@@ -101,8 +126,15 @@ const setup = (
 		findTransactionByProviderReference: vi.fn(async () => null),
 		findProviderEventRecord: vi.fn(async () => null),
 	};
-	const add = vi.fn(async (..._args: unknown[]) => ({ id: "job_1" }));
-	const context = {
+	const add = vi.fn(
+		async (
+			_name: string,
+			_job: CapturedPayoutJob,
+			_opts?: { jobId?: string },
+		) => ({ id: "job_1" }),
+	);
+	// SAFETY: processDarajaCallback only accesses internalAdapter, internalQueues, and options.redis in these tests.
+	const context: Parameters<typeof processDarajaCallback>[0] = {
 		internalAdapter,
 		internalQueues: options.queues === false ? undefined : { payment: { add } },
 		options: { redis },
@@ -111,9 +143,7 @@ const setup = (
 };
 
 const jobs = (add: ReturnType<typeof setup>["add"]) =>
-	add.mock.calls.map(
-		(call) => call[1] as { type: string; data: Record<string, any> },
-	);
+	add.mock.calls.map((call) => call[1]);
 
 beforeEach(() => {
 	vi.useFakeTimers();

@@ -6,6 +6,7 @@ import {
 	ledgerEntryListRequestSchema,
 } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { partialFake } from "@/test-support/partial-fake";
 
 const PAYMENT = "11111111-1111-4111-8111-111111111111";
 const OTHER_PAYMENT = "22222222-2222-4222-8222-222222222222";
@@ -57,12 +58,8 @@ const rows: Row[] = [
 	leg("refund", REFUND, "REVENUE", "DEBIT"),
 ];
 
-const adapter = {
-	findMany: async (input: {
-		where?: { field: string; value: unknown; operator?: string }[];
-		sortBy?: { field: string; direction: "asc" | "desc" };
-		limit?: number;
-	}) => {
+const adapter = partialFake<DBAdapter>({
+	findMany: async (input) => {
 		const eq = (input.where ?? []).filter(
 			(clause) => clause.operator === undefined || clause.operator === "eq",
 		);
@@ -70,7 +67,7 @@ const adapter = {
 			.filter((row) =>
 				eq.every(
 					(clause) =>
-						(row as unknown as Record<string, unknown>)[clause.field] ===
+						Object.entries(row).find(([key]) => key === clause.field)?.[1] ===
 						clause.value,
 				),
 			)
@@ -81,7 +78,7 @@ const adapter = {
 			);
 		return ordered.slice(0, input.limit);
 	},
-} as unknown as DBAdapter;
+});
 
 const page = { limit: 100 };
 

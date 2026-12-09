@@ -80,12 +80,12 @@ const providerMetadata = z.looseObject({
 	reversal_requested_at_ms: z.unknown().optional(),
 });
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const darajaError = (code: string, status: number) => {
 	try {
@@ -102,10 +102,12 @@ type Outcome = { status: number; code: string | null; body: RefundBody | null };
 const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 	try {
 		const response = await operation();
+		// SAFETY: successful refund route responses serialize as RefundBody JSON.
+		const body = (await response.json()) as RefundBody;
 		return {
 			status: response.status,
 			code: null,
-			body: (await response.json()) as RefundBody,
+			body,
 		};
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
@@ -321,7 +323,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 				context,
 				kit.internalAdapter,
 				kit.adapter,
-				VERSION as never,
+				VERSION,
 			);
 		}
 		return pending.length;
@@ -714,7 +716,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				),
 			),
 		);
@@ -1406,7 +1408,7 @@ describe.skipIf(skip !== null)("refund reversals (real PostgreSQL)", () => {
 			const { aId, b, bId } = await failedThenReplacement();
 			await claimHeldByFailedRefund(aId);
 			await processDarajaCallback(
-				context as never,
+				context,
 				reversalResult({
 					originator: b,
 					conversation: `AG_${b}`,

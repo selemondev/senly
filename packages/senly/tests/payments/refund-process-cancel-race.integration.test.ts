@@ -24,35 +24,45 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import {
 	createDarajaRegistry,
 	createPassThroughBreakers,
 	createTestDarajaAdapter,
+	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-11-26";
+const VERSION = "2026-11-26" as const;
 const REFUND_AMOUNT = 100_000;
 const RUNS = 20;
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+type RefundEndpoint =
+	| ReturnType<typeof createRefund>
+	| ReturnType<typeof processRefund>
+	| ReturnType<typeof cancelRefund>;
 
 type Outcome = { status: number; code: string | null; refundId: string | null };
 
@@ -63,6 +73,7 @@ type QueuedJob = { data: PaymentJobData };
 const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 	try {
 		const response = await operation();
+		// SAFETY: successful refund routes return a JSON object with an id field.
 		const body = (await response.json()) as { id: string };
 		return { status: response.status, code: null, refundId: body.id };
 	} catch (error) {
@@ -92,8 +103,7 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the fake answers only the reversal request the worker sends.
-			const fakeDaraja = {
+			const fakeDaraja: Partial<DarajaClient> = {
 				reversalRequest: async (request: ReversalRequest) => {
 					reversalRequests.push(request);
 					const originator = `oc_${randomUUID()}`;
@@ -104,12 +114,11 @@ describe.skipIf(skip !== null)(
 						ConversationID: `AG_${originator}`,
 					};
 				},
-			} as unknown as DarajaClient;
-			// SAFETY: the refund routes and the initiation worker read only these context fields.
-			context = {
+			};
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: VERSION,
 				appName: "test",
@@ -130,7 +139,6 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
@@ -138,7 +146,7 @@ describe.skipIf(skip !== null)(
 				paymentRegistry: createDarajaRegistry(
 					createTestDarajaAdapter(fakeDaraja),
 				),
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -158,40 +166,36 @@ describe.skipIf(skip !== null)(
 				headers: { "idempotency-key": randomUUID() },
 			});
 
-		const create = (body: Record<string, unknown>) =>
-			settle(
-				async () =>
-					(await (createRefund(rateLimiters) as DirectEndpoint)({
-						body,
-						context,
-						request: request("POST"),
-						asResponse: true,
-					})) as Response,
-			);
+		const callRefund = (
+			endpoint: RefundEndpoint,
+			input: { body: JsonObject; params?: { id: string } },
+		) =>
+			settle(async () => {
+				// SAFETY: better-call endpoints accept direct-call input objects in integration tests.
+				const direct = endpoint as DirectEndpoint;
+				// SAFETY: `asResponse: true` makes better-call resolve with a Response.
+				return (await direct({
+					...input,
+					context,
+					request: request("POST"),
+					asResponse: true,
+				})) as Response;
+			});
+
+		const create = (body: JsonObject) =>
+			callRefund(createRefund(rateLimiters), { body });
 
 		const processRequest = (refundId: string) =>
-			settle(
-				async () =>
-					(await (processRefund(rateLimiters) as DirectEndpoint)({
-						body: {},
-						params: { id: refundId },
-						context,
-						request: request("POST"),
-						asResponse: true,
-					})) as Response,
-			);
+			callRefund(processRefund(rateLimiters), {
+				body: {},
+				params: { id: refundId },
+			});
 
 		const cancelRequest = (refundId: string) =>
-			settle(
-				async () =>
-					(await (cancelRefund(rateLimiters) as DirectEndpoint)({
-						body: {},
-						params: { id: refundId },
-						context,
-						request: request("POST"),
-						asResponse: true,
-					})) as Response,
-			);
+			callRefund(cancelRefund(rateLimiters), {
+				body: {},
+				params: { id: refundId },
+			});
 
 		let seededCustomers = 0;
 		const seedPendingRefund = async () => {
@@ -264,9 +268,9 @@ describe.skipIf(skip !== null)(
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 					createPassThroughBreakers(),
-					{} as never,
+					testDarajaAdapterFor({}),
 				);
 			}
 			return queued.length;

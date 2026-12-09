@@ -1,12 +1,14 @@
 import { EndpointError } from "@senly/errors";
 import { Discount, DiscountDuration } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { z } from "zod";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createDiscount } from "@/core/api/routes/discounts/index";
+import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { DiscountResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -14,30 +16,13 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-} as unknown as RateLimiters;
+const rateLimiters = createRateLimiters({ rateLimit: { enabled: false } });
 
-const failureOf = (error: unknown) => {
-	const cause = error instanceof EndpointError ? error.cause : error;
-	// SAFETY: both APIError classes expose statusCode and a code.
-	const { statusCode, errorCode, body } = cause as {
-		statusCode?: unknown;
-		errorCode?: string;
-		body?: { code?: string };
-	};
-	if (typeof statusCode !== "number") throw error;
-	return {
-		status: statusCode,
-		body: { error: { code: errorCode ?? body?.code } },
-	};
-};
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+const routeErrorSchema = z.object({
+	statusCode: z.number(),
+	errorCode: z.string().optional(),
+	body: z.object({ code: z.string().optional() }).optional(),
+});
 
 const INT32_MAX = 2_147_483_647;
 const FIELDS = [
@@ -55,7 +40,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -68,12 +53,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -94,12 +78,23 @@ describe.skipIf(skip !== null)(
 				[field]: amount,
 			};
 			try {
-				const response = (await (
-					createDiscount(rateLimiters) as unknown as DirectEndpoint
-				)({ body, context, asResponse: true })) as Response;
+				// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+				const endpoint = createDiscount(rateLimiters) as DirectEndpoint;
+				const response = await endpoint({ body, context, asResponse: true });
+				if (!(response instanceof Response)) {
+					throw new Error("expected Response");
+				}
 				return { status: response.status, body: await response.json() };
 			} catch (error) {
-				return failureOf(error);
+				const cause = error instanceof EndpointError ? error.cause : error;
+				const parsed = routeErrorSchema.safeParse(cause);
+				if (!parsed.success) throw error;
+				return {
+					status: parsed.data.statusCode,
+					body: {
+						error: { code: parsed.data.errorCode ?? parsed.data.body?.code },
+					},
+				};
 			}
 		};
 
@@ -126,6 +121,7 @@ describe.skipIf(skip !== null)(
 				const result = await post(field, INT32_MAX);
 
 				expect(result.status).toBe(201);
+				// SAFETY: HTTP 201 from POST /discounts returns a DiscountResponse body.
 				const discount = result.body as DiscountResponse;
 				expect(discount[field]).toBe(INT32_MAX);
 				const stored = await kit.internalAdapter.findDiscountById(discount.id);

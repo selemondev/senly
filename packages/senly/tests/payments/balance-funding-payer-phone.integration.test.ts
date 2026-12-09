@@ -13,6 +13,7 @@ import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -31,7 +32,7 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			stubDarajaCollectEnv();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -45,12 +46,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_balance_phone",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -67,15 +67,19 @@ describe.skipIf(skip !== null)(
 				email: `balance-phone-${Date.now()}@example.com`,
 				first_name: "Akinyi",
 			});
-			await recoverPulledC2BTransaction({ context } as never, {
-				transaction_id: "QKPHONE001",
-				trx_date: "",
-				transaction_at: Date.now() - 60_000,
-				msisdn: "254712345678",
-				transaction_type: "Pay Bill",
-				bill_ref_number: "NOMATCH",
-				amount: 50_000,
-			});
+			await recoverPulledC2BTransaction(
+				// SAFETY: recoverPulledC2BTransaction reads only ctx.context.
+				{ context } as Parameters<typeof recoverPulledC2BTransaction>[0],
+				{
+					transaction_id: "QKPHONE001",
+					trx_date: "",
+					transaction_at: Date.now() - 60_000,
+					msisdn: "254712345678",
+					transaction_type: "Pay Bill",
+					bill_ref_number: "NOMATCH",
+					amount: 50_000,
+				},
+			);
 			const { rows } = await kit.pool.query<{ id: string }>(
 				"select id from payment_receipts where provider_transaction_id = $1",
 				["QKPHONE001"],

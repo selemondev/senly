@@ -456,9 +456,10 @@ export const createDiscountsMethods = (
 				{ field: "discount_id", value: discountId },
 			]);
 
-			return results.map((record) =>
-				addPrefix("customers", record.customer_id as string),
-			);
+			return results.map((record) => {
+				// SAFETY: discount_customers.customer_id is a NOT NULL uuid column.
+				return addPrefix("customers", record.customer_id as string);
+			});
 		},
 
 		createDiscountRedemption: async (

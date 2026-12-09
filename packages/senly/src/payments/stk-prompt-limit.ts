@@ -118,34 +118,35 @@ export const consumeStkPromptAllowance = async (
 			...configured.perPhone,
 		},
 	];
-	const outcomes = await context.options.redis
-		.consumeAll(
+	let outcomes: Awaited<ReturnType<typeof context.options.redis.consumeAll>>;
+	try {
+		outcomes = await context.options.redis.consumeAll(
 			limits.map(({ key, maxPrompts, windowSeconds }) => ({
 				key,
 				maxRequests: maxPrompts,
 				windowSeconds,
 			})),
-		)
-		.catch((error: unknown) => {
-			context.logger.logWarning(
-				"An M-PESA prompt was refused because Redis could not count prompts for the payment link.",
-				{
-					domain: "payment",
-					action: "stk_prompt_limit.redis_failed",
-					outcome: "failed",
-					error: {
-						message: error instanceof Error ? error.message : String(error),
-					},
+		);
+	} catch (error) {
+		context.logger.logWarning(
+			"An M-PESA prompt was refused because Redis could not count prompts for the payment link.",
+			{
+				domain: "payment",
+				action: "stk_prompt_limit.redis_failed",
+				outcome: "failed",
+				error: {
+					message: error instanceof Error ? error.message : String(error),
 				},
-			);
-			throw new ApiError(
-				"Payments are unavailable right now. Try again in a few minutes.",
-				"SERVICE_UNAVAILABLE",
-				503,
-				undefined,
-				context.requestId,
-			);
-		});
+			},
+		);
+		throw new ApiError(
+			"Payments are unavailable right now. Try again in a few minutes.",
+			"SERVICE_UNAVAILABLE",
+			503,
+			undefined,
+			context.requestId,
+		);
+	}
 
 	const refused = limits.flatMap((limit, index) => {
 		const outcome = outcomes[index];

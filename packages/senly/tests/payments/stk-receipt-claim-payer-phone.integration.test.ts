@@ -31,8 +31,12 @@ import {
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentCallbackJobData,
@@ -44,6 +48,7 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -84,11 +89,13 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-stk-claim-phone-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			// SAFETY: ioredis Redis implements the runtime client contract expected by ioRedisAdapter.
+			const redisClient = raw as never;
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: redisClient,
 						keyPrefix: `stk-claim-phone-${Date.now()}:`,
 					}),
 				},
@@ -101,18 +108,20 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_stk_claim_phone",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					set: () => {},
+					logWarning: () => {},
+					flush: async () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -217,8 +226,10 @@ describe.skipIf(skip !== null)(
 			])) {
 				if (job?.data.type !== "callback") continue;
 				await job.remove();
+				// SAFETY: the guard above verified job.data.type === "callback".
+				const callbackData = job.data.data as PaymentCallbackJobData;
 				await handlePaymentCallbackDurable(
-					job.data.data as PaymentCallbackJobData,
+					callbackData,
 					context,
 					kit.internalAdapter,
 					kit.adapter,
@@ -250,15 +261,20 @@ describe.skipIf(skip !== null)(
 			amountMinor: number;
 			msisdn: string;
 		}) =>
-			recoverPulledC2BTransaction({ context } as never, {
-				transaction_id: args.transId,
-				trx_date: "",
-				transaction_at: Date.now(),
-				msisdn: args.msisdn,
-				transaction_type: "Pay Bill Online",
-				bill_ref_number: args.billRef,
-				amount: args.amountMinor,
-			});
+			recoverPulledC2BTransaction(
+				partialFake<Parameters<typeof recoverPulledC2BTransaction>[0]>({
+					context,
+				}),
+				{
+					transaction_id: args.transId,
+					trx_date: "",
+					transaction_at: Date.now(),
+					msisdn: args.msisdn,
+					transaction_type: "Pay Bill Online",
+					bill_ref_number: args.billRef,
+					amount: args.amountMinor,
+				},
+			);
 
 		const receiptHolder = async (transId: string) => {
 			const { rows } = await kit.pool.query<{
@@ -312,7 +328,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				breakers,
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 			return reverse.mock.calls.map(([input]) => input.transaction_id);
 		};
@@ -400,7 +416,7 @@ describe.skipIf(skip !== null)(
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "2600",
-			} as never);
+			});
 
 			const resolved = await resolveReversalTransactionId(
 				context,

@@ -23,6 +23,7 @@ import type {
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbSubscriptionItemInsert } from "@/core/types/db/schema/db";
 import { type Metadata } from "@/core/utils/metadata";
 
 type SubscriptionItemsMethodKeys =
@@ -248,13 +249,14 @@ export const createSubscriptionItemsMethods = (
 						...createTimestampPair(),
 					});
 				}
+				const patch: Partial<DbSubscriptionItemInsert> = { ...data };
+				if (price) {
+					patch.meter_id = price.meter_id;
+				}
 				const result = await update(
 					"subscription_items",
 					[{ field: "id", value: itemId }],
-					{
-						...data,
-						...(price ? { meter_id: price.meter_id } : {}),
-					},
+					patch,
 				);
 
 				if (!result) {

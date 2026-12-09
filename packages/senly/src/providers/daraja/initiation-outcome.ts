@@ -31,13 +31,13 @@ const SUBSCRIBER_BUSY_CODE = "transaction_in_progress";
 const unsentFailures = new WeakSet<object>();
 
 export const markRequestNotSent = (cause: unknown): void => {
-	if (typeof cause === "object" && cause !== null) {
+	if (cause instanceof Object) {
 		unsentFailures.add(cause);
 	}
 };
 
 const failedBeforeSend = (cause: unknown): boolean => {
-	if (typeof cause !== "object" || cause === null) return false;
+	if (!(cause instanceof Object)) return false;
 	if (unsentFailures.has(cause)) return true;
 	if (cause instanceof ApiError) {
 		return cause.errorCode === DARAJA_TOKEN_FETCH_FAILURE_CODE;
@@ -60,12 +60,11 @@ export const classifyProviderInitiationFailure = (
 	) {
 		return { kind: "ambiguous_transport_failure" };
 	}
-	const providerCode = cause.context?.provider_code;
-	const outcomeUnknown =
-		typeof providerCode === "string"
-			? SERVER_ERROR_CODE.test(providerCode) &&
-				!DEFINITIVE_SERVER_ERROR_CODES.has(providerCode)
-			: cause.statusCode >= 500;
+	const parsedProviderCode = z.string().safeParse(cause.context?.provider_code);
+	const outcomeUnknown = parsedProviderCode.success
+		? SERVER_ERROR_CODE.test(parsedProviderCode.data) &&
+			!DEFINITIVE_SERVER_ERROR_CODES.has(parsedProviderCode.data)
+		: cause.statusCode >= 500;
 	return outcomeUnknown
 		? { kind: "ambiguous_transport_failure" }
 		: { kind: "definitive_rejection" };
@@ -103,5 +102,5 @@ const initiationOutcomeSchema = z.object({
 });
 
 export const isInitiationOutcomeUnknown = (providerMetadata: unknown) =>
-	initiationOutcomeSchema.safeParse(providerMetadata ?? {}).data
+	initiationOutcomeSchema.safeParse(providerMetadata).data
 		?.initiation_outcome === "unknown";

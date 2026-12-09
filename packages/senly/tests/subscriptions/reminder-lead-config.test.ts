@@ -3,17 +3,14 @@ import { describe, expect, test } from "vitest";
 
 import { initSenly } from "@/core/init/base";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 type Subscriptions = NonNullable<SenlyOptions["subscriptions"]>;
 
 const neverInit = () => new Promise<never>(() => {});
 
 const startWith = (subscriptions: Subscriptions) =>
-	initSenly(
-		// SAFETY: reminder lead validation runs before any other option is read.
-		{ subscriptions } as unknown as SenlyOptions,
-		neverInit,
-	);
+	initSenly(partialFake<SenlyOptions>({ subscriptions }), neverInit);
 
 const refused: [string, Subscriptions][] = [
 	["trialWillEndDays", { trialWillEndDays: 0 }],

@@ -40,10 +40,12 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import {
 	createTestDatabase,
@@ -79,15 +81,22 @@ const DIALECTS: DialectName[] = ["pg", "mysql"];
 const BUYERS = 20;
 const PRICE = 5_000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
-
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly.
+const createCheckoutSessionRoute = createCheckoutSession(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly.
+const payCheckoutSessionRoute = payCheckoutSessionByPublicToken(
+	rateLimiters,
+) as DirectEndpoint;
 
 const silent = {
 	debug: () => {},
@@ -100,9 +109,11 @@ type Outcome =
 	| { ok: true; status: string | undefined }
 	| { ok: false; code: string };
 
-const settle = async (operation: () => Promise<unknown>): Promise<Outcome> => {
+const settle = async (
+	operation: () => Promise<{ status?: string }>,
+): Promise<Outcome> => {
 	try {
-		const body = (await operation()) as { status?: string };
+		const body = await operation();
 		return { ok: true, status: body.status };
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
@@ -135,7 +146,7 @@ const startDatabase: Record<DialectName, () => Promise<StartedDatabase>> = {
 			);
 			return {
 				runtime: await createMySqlRuntime(
-					harness.pool as unknown as MySqlPool,
+					partialFake<MySqlPool>(harness.pool),
 					{
 						portableSchema: senlySchema,
 					},
@@ -172,10 +183,11 @@ describeLive.each(DIALECTS)(
 				connection: redis.connection,
 				prefix: `last-use-${dialect}-${process.pid}`,
 			});
-			const options = {
+			const options = partialFake<SenlyOptions>({
 				version: DEFAULT_VERSION,
 				redis: ioRedisAdapter({ client: redisClient }),
-			} as unknown as SenlyOptions;
+			});
+			// SAFETY: drizzleAdapter returns a DBAdapter bound to the provided SenlyOptions.
 			const adapter = drizzleAdapter(database.runtime)(
 				options,
 			) as DBAdapter<SenlyOptions>;
@@ -183,7 +195,7 @@ describeLive.each(DIALECTS)(
 			backend = {
 				adapter,
 				internal,
-				context: {
+				context: partialFake<PaymentContext & { requestId: string }>({
 					options,
 					version: DEFAULT_VERSION,
 					appName: "last-use",
@@ -199,7 +211,7 @@ describeLive.each(DIALECTS)(
 					plugins: [],
 					pluginEvents: {},
 					logger: silent,
-				} as unknown as PaymentContext,
+				}),
 			};
 		}, 600_000);
 
@@ -257,9 +269,8 @@ describeLive.each(DIALECTS)(
 				first_name: "Wanjiru",
 				phone_number: phone,
 			});
-			const session = (await (
-				createCheckoutSession(rateLimiters) as unknown as DirectEndpoint
-			)({
+			// SAFETY: createCheckoutSession returns a CheckoutSessionResponse body.
+			const session = (await createCheckoutSessionRoute({
 				context: backend.context,
 				headers: { "idempotency-key": crypto.randomUUID() },
 				body: {
@@ -280,16 +291,17 @@ describeLive.each(DIALECTS)(
 				Array.from({ length: BUYERS }, () => openSession(priceId, discountId)),
 			);
 
-		const pay = (buyer: { session: CheckoutSessionResponse; phone: string }) =>
-			(
-				payCheckoutSessionByPublicToken(
-					rateLimiters,
-				) as unknown as DirectEndpoint
-			)({
+		const pay = async (buyer: {
+			session: CheckoutSessionResponse;
+			phone: string;
+		}) => {
+			// SAFETY: payCheckoutSessionByPublicToken returns a response payload with status.
+			return (await payCheckoutSessionRoute({
 				context: backend.context,
 				params: { token: buyer.session.public_token },
 				body: { phone_number: buyer.phone },
-			});
+			})) as { status?: string };
+		};
 
 		const succeeded = (
 			intentId: string,

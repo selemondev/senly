@@ -13,14 +13,17 @@ import type { TestDatabase } from "@/test-support/pg-harness";
 import { createTestDatabase } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
-import { testClockUnavailable } from "@/test-support/test-clock-harness";
+import {
+	type JsonObject,
+	testClockUnavailable,
+} from "@/test-support/test-clock-harness";
 
 const skip = testClockUnavailable();
 const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"6e2a4c8b0d1f3a5c7e9b1d3f5a7c9e0b2d4f6a8c0e1b3d5f7a9c2e4b6d8f0a1c";
 const FULL_PHONE = "+254712345678";
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -28,7 +31,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 type ErrorBody = { error: { code: string } };
 
@@ -81,7 +84,7 @@ describe.skipIf(skip !== null)(
 			}
 		}, 120_000);
 
-		const send = (method: string, path: string, body?: unknown) =>
+		const send = (method: string, path: string, body?: JsonObject) =>
 			senly.handler(
 				new Request(`${BASE_URL}/api/billing${path}`, {
 					method,
@@ -94,14 +97,19 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const response = await send("POST", path, body);
-			const json = (await response.json()) as T;
+			const json: T = await response.json();
 			expect(
 				[200, 201],
 				`${path}: ${response.status} ${JSON.stringify(json)}`,
 			).toContain(response.status);
 			return json;
+		};
+
+		const errorCodeOf = async (response: Response): Promise<string> => {
+			const body: ErrorBody = await response.json();
+			return body.error.code;
 		};
 
 		const draftInvoice = async (lines: number[], phone?: string) => {
@@ -175,7 +183,7 @@ describe.skipIf(skip !== null)(
 			const id = await draftInvoice([5_000]);
 
 			const response = await send("GET", `/invoices/${id}/pdf`);
-			const body = (await response.json()) as ErrorBody;
+			const body: ErrorBody = await response.json();
 
 			expect([response.status, body.error.code]).toEqual([
 				409,
@@ -233,9 +241,9 @@ describe.skipIf(skip !== null)(
 
 			expect(voided.status).toBe(200);
 			expect([
-				[unknown.status, ((await unknown.json()) as ErrorBody).error.code],
-				[open.status, ((await open.json()) as ErrorBody).error.code],
-				[gone.status, ((await gone.json()) as ErrorBody).error.code],
+				[unknown.status, await errorCodeOf(unknown)],
+				[open.status, await errorCodeOf(open)],
+				[gone.status, await errorCodeOf(gone)],
 			]).toEqual([
 				[404, "PAYMENT_LINK_NOT_FOUND"],
 				[409, "RECEIPT_NOT_AVAILABLE"],

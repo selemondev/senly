@@ -22,6 +22,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import * as webhookRequest from "@/core/queue/workers/webhook-request";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -29,6 +30,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -58,21 +60,23 @@ describe.skipIf(skip !== null)(
 			prefix = `test-webhook-health-${randomUUID().slice(0, 8)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			workers = createWorkers({
-				context: {
+				context: partialFake<PaymentContext>({
 					options: { version: DEFAULT_VERSION },
 					version: DEFAULT_VERSION,
 					adapter: database.adapter,
 					internalAdapter: database.internalAdapter,
-					runtimeEvents: { emit: <T>(value: T) => value },
+					runtimeEvents: createRuntimeEvents(),
 					plugins: [],
 					pluginEvents: {},
 					logger: {
-						debug: () => {},
 						info: () => {},
 						warn: () => {},
 						error: () => {},
+						set: () => {},
+						logWarning: () => {},
+						flush: async () => {},
 					},
-				} as unknown as PaymentContext,
+				}),
 				connection: redis.connection,
 				prefix,
 				adapter: database.adapter,
@@ -102,7 +106,7 @@ describe.skipIf(skip !== null)(
 			posts.length = 0;
 			respond = () => new Response("ok", { status: 200 });
 			vi.spyOn(webhookRequest, "validateWebhookDestination").mockResolvedValue(
-				undefined as never,
+				undefined,
 			);
 			vi.spyOn(webhookRequest, "postWebhook").mockImplementation(
 				async (url) => {

@@ -1,4 +1,4 @@
-import { ApiError, SenlyError } from "@senly/errors";
+import { ApiError, type ErrorContextValue, SenlyError } from "@senly/errors";
 import type { SchemaInput } from "@senly/schema/engine";
 import type { Column, SQL } from "drizzle-orm";
 import {
@@ -22,7 +22,9 @@ import {
 	sql,
 	sum,
 } from "drizzle-orm";
+import * as z from "zod";
 
+import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import type {
 	DatabaseConnection,
 	DatabaseRuntime,
@@ -43,6 +45,10 @@ import type {
 import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface";
 import type { SenlyOptions } from "@/core/types/init";
 
+import type {
+	DrizzleFieldValue,
+	DrizzleSchemaSource,
+} from "../../runtime/database-runtime";
 import type { SchemaIR } from "../../runtime/drizzle-ir";
 import { databaseTime } from "../database-time";
 import { createSavepointRunner } from "../savepoint";
@@ -51,8 +57,18 @@ export type DB = DatabaseConnection;
 
 type SchemaModel = Record<string, Column>;
 
+type ModelWriteValues =
+	| ModelMap[ModelName]["insert"]
+	| ModelMap[ModelName]["update"];
+
+const DRIZZLE_NAME_SYMBOL = Symbol.for("drizzle:Name");
+
+interface DrizzleNamedTable {
+	readonly [key: symbol]: string | undefined;
+}
+
 export interface DrizzleAdapterConfig {
-	schema?: Record<string, unknown>;
+	schema?: DrizzleSchemaSource;
 	portableSchema?: SchemaIR | SchemaInput;
 	provider?: "pg" | "mysql";
 	transaction?: boolean;
@@ -61,53 +77,114 @@ export interface DrizzleAdapterConfig {
 const isDatabaseRuntime = (
 	value: DatabaseConnection | DatabaseRuntime,
 ): value is DatabaseRuntime =>
-	typeof (value as DatabaseRuntime).schemaSource === "function" &&
-	typeof (value as DatabaseRuntime).transaction === "function" &&
+	"schemaSource" in value &&
+	value.schemaSource instanceof Function &&
+	"transaction" in value &&
+	value.transaction instanceof Function &&
 	"client" in value &&
 	"dialect" in value;
 
 interface MySqlResultHeader {
-	insertId: number;
-	affectedRows: number;
+	insertId?: number;
 }
 
-// SAFETY: mysql2 resolves a write to [ResultSetHeader, fields], and the header carries insertId and affectedRows.
+const mysqlResultHeaderSchema = z.object({
+	insertId: z.number().optional(),
+});
+
+const mysqlWriteResultSchema = z.union([
+	z
+		.tuple([mysqlResultHeaderSchema], z.unknown())
+		.transform(([header]) => header),
+	mysqlResultHeaderSchema,
+]);
+
 const resultHeader = (result: unknown): MySqlResultHeader =>
-	(Array.isArray(result) ? result[0] : result) as MySqlResultHeader;
+	mysqlWriteResultSchema.parse(result);
 
 const WRITE_COUNT_ERRORS = {
 	updateMany: "DRIZZLE_ADAPTER_UPDATE_MANY_INVALID_RESULT",
 	deleteMany: "DRIZZLE_ADAPTER_DELETE_MANY_INVALID_RESULT",
 } as const;
 
-const countFrom = (res: unknown): unknown => {
-	if (Array.isArray(res)) return res.length;
-	if (!res || typeof res !== "object") return undefined;
-	if ("rowCount" in res) return res.rowCount;
-	if ("affectedRows" in res) return res.affectedRows;
-	if ("rowsAffected" in res) return res.rowsAffected;
-	if ("changes" in res) return res.changes;
-	return undefined;
+const writeResultCountSchema = z.union([
+	z.array(z.unknown()).transform((rows) => rows.length),
+	z.object({ rowCount: z.number() }).transform((result) => result.rowCount),
+	z
+		.object({ affectedRows: z.number() })
+		.transform((result) => result.affectedRows),
+	z
+		.object({ rowsAffected: z.number() })
+		.transform((result) => result.rowsAffected),
+	z.object({ changes: z.number() }).transform((result) => result.changes),
+]);
+
+const errorContextPrimitiveSchema = z.union([
+	z.string(),
+	z.number(),
+	z.boolean(),
+	z.bigint(),
+	z.null(),
+	z.undefined(),
+	z.date(),
+]);
+
+// STRUCTURAL: converts an unexpected driver write result into a serializable ErrorContextValue for diagnostic errors.
+const toErrorContextValue = (value: unknown): ErrorContextValue => {
+	const seen = new WeakSet<object>();
+	// STRUCTURAL: walks arbitrary nested driver result values while breaking reference cycles.
+	const convert = (current: unknown): ErrorContextValue => {
+		const primitive = errorContextPrimitiveSchema.safeParse(current);
+		if (primitive.success) return primitive.data;
+		if (current instanceof Object) {
+			if (seen.has(current)) return "[Circular]";
+			seen.add(current);
+			if (Array.isArray(current)) return current.map(convert);
+			const entries = Object.entries(current).map(
+				([key, entry]): [string, ErrorContextValue] => [key, convert(entry)],
+			);
+			return Object.fromEntries(entries);
+		}
+		return String(current);
+	};
+	return convert(value);
 };
 
+// STRUCTURAL: Drizzle write queries resolve to driver-specific result objects (pg QueryResult, mysql2 [ResultSetHeader, fields], or row arrays).
 const affectedRowCount = (
 	raw: unknown,
 	supportsReturning: boolean,
 	operation: keyof typeof WRITE_COUNT_ERRORS,
-	context: { model: string; where: unknown },
+	context: { model: string; where: Where[] },
 ): number => {
-	const res = supportsReturning ? raw : resultHeader(raw);
-	const count = countFrom(res);
-	if (typeof count !== "number") {
+	const res = !supportsReturning && Array.isArray(raw) ? raw[0] : raw;
+	const parsed = writeResultCountSchema.safeParse(res);
+	if (!parsed.success) {
 		throw new ApiError(
 			`[Drizzle Adapter] The result of the ${operation} operation is not a number. ` +
 				"This is likely a bug in the adapter. Please report this issue to the Senly team.",
 			WRITE_COUNT_ERRORS[operation],
 			500,
-			{ res, ...context },
+			{
+				res: toErrorContextValue(res),
+				model: context.model,
+				where: toErrorContextValue(context.where),
+			},
 		);
 	}
-	return count;
+	return parsed.data;
+};
+
+const asAggregateKey = (value: DrizzleFieldValue): string | number => {
+	// SAFETY: GROUP BY columns in countBy/sumBy/sumByBucket hold string or numeric keys.
+	return value as string | number;
+};
+
+const asAggregateSum = (
+	value: DrizzleFieldValue,
+): number | string | bigint | null => {
+	// SAFETY: SQL SUM() returns a number, decimal string, bigint, or null when no rows match.
+	return value as number | string | bigint | null;
 };
 
 export const drizzleAdapter = (
@@ -128,16 +205,21 @@ export const drizzleAdapter = (
 					);
 				}
 
-				if (schemaSource[model]) return schemaSource[model] as SchemaModel;
+				const entries = Object.entries(schemaSource);
+				const direct = entries.find(([key]) => key === model)?.[1];
+				if (direct) {
+					// SAFETY: Drizzle schema entries keyed by model name are SchemaModel table objects.
+					return direct as SchemaModel;
+				}
 
-				for (const [, value] of Object.entries(schemaSource)) {
-					if (
-						value &&
-						typeof value === "object" &&
-						Symbol.for("drizzle:Name") in value &&
-						(value as Record<symbol, unknown>)[Symbol.for("drizzle:Name")] ===
-							model
-					) {
+				for (const [, value] of entries) {
+					if (!(value instanceof Object) || !(DRIZZLE_NAME_SYMBOL in value)) {
+						continue;
+					}
+					// SAFETY: DRIZZLE_NAME_SYMBOL is present on value, identifying a Drizzle table whose symbol holds its SQL table name.
+					const named = value as DrizzleNamedTable;
+					if (named[DRIZZLE_NAME_SYMBOL] === model) {
+						// SAFETY: Drizzle table objects matched by drizzle:Name map column property names to Column instances.
 						return value as SchemaModel;
 					}
 				}
@@ -157,10 +239,7 @@ export const drizzleAdapter = (
 
 				return Object.entries(schemaModel).find(
 					([, value]) =>
-						value &&
-						typeof value === "object" &&
-						"name" in value &&
-						value.name === field,
+						value instanceof Object && "name" in value && value.name === field,
 				);
 			};
 
@@ -186,14 +265,15 @@ export const drizzleAdapter = (
 
 			const toSchemaValues = (
 				schemaModel: SchemaModel,
-				values: Record<string, unknown>,
+				values: ModelWriteValues,
 			): DrizzleRow => {
-				const next: DrizzleRow = {};
+				const entries: Array<[string, DrizzleFieldValue]> = [];
 				for (const [field, value] of Object.entries(values)) {
 					const entry = findColumnEntry(schemaModel, field);
-					next[entry?.[0] ?? field] = value;
+					// SAFETY: ModelWriteValues properties are column values assignable to DrizzleFieldValue.
+					entries.push([entry?.[0] ?? field, value as DrizzleFieldValue]);
 				}
-				return next;
+				return Object.fromEntries(entries);
 			};
 
 			const toPhysicalRow = (
@@ -205,8 +285,7 @@ export const drizzleAdapter = (
 				const next: DrizzleRow = { ...row };
 				for (const [propertyName, value] of Object.entries(schemaModel)) {
 					if (
-						!value ||
-						typeof value !== "object" ||
+						!(value instanceof Object) ||
 						!("name" in value) ||
 						value.name === propertyName ||
 						!(propertyName in row)
@@ -356,15 +435,15 @@ export const drizzleAdapter = (
 			const checkMissingFields = (
 				schemaModel: SchemaModel,
 				model: string,
-				values: Record<string, unknown>,
+				values: ModelWriteValues,
 			): void => {
 				if (!schemaModel) {
 					throw new SenlyError(
 						"Drizzle adapter failed to initialize. Drizzle Schema not found. Please provide a schema object in the adapter options object.",
 					);
 				}
-				for (const key in values) {
-					if (values[key] !== undefined && !findColumnEntry(schemaModel, key)) {
+				for (const [key, value] of Object.entries(values)) {
+					if (value !== undefined && !findColumnEntry(schemaModel, key)) {
 						throw new SenlyError(
 							`The field "${key}" does not exist in the "${model}" Drizzle schema. Please update your drizzle schema.`,
 						);
@@ -377,7 +456,11 @@ export const drizzleAdapter = (
 				clause: SQL | undefined,
 			): DrizzleQueryBuilder => (clause ? builder.where(clause) : builder);
 
-			const asModel = <T>(value: unknown): T => value as T;
+			// STRUCTURAL: Drizzle query builders execute against dynamic runtime tables, so row shapes are asserted to the caller's model type here.
+			const asModel = <T>(value: unknown): T => {
+				// SAFETY: the query ran against the SchemaModel for the caller's model and mapped columns back to physical names.
+				return value as T;
+			};
 
 			return {
 				async create({ model, data: values }) {
@@ -395,7 +478,8 @@ export const drizzleAdapter = (
 					const keys = primaryKeyOf(schemaModel, model);
 					for (const [field, column] of keys) {
 						if (schemaValues[field] === undefined && column.defaultFn) {
-							schemaValues[field] = column.defaultFn();
+							// SAFETY: Drizzle column defaultFn produces a value matching the column's DrizzleFieldValue type.
+							schemaValues[field] = column.defaultFn() as DrizzleFieldValue;
 						}
 					}
 					const header = resultHeader(
@@ -454,7 +538,7 @@ export const drizzleAdapter = (
 							([propertyName, column]) => column.name !== propertyName,
 						);
 						if (renamed.length > 0) {
-							for (const row of rows as DrizzleRow[]) {
+							for (const row of rows) {
 								for (const [propertyName, column] of renamed) {
 									row[column.name] = row[propertyName];
 								}
@@ -479,20 +563,14 @@ export const drizzleAdapter = (
 
 				async update({ model, where, update: values }) {
 					const clause = convertWhereClause(where, model);
-					const schemaValues = toSchemaValues(
-						getSchema(model),
-						values as Record<string, unknown>,
-					);
+					const schemaValues = toSchemaValues(getSchema(model), values);
 					return asModel(await updateReturning(model, clause, schemaValues));
 				},
 
 				async updateMany({ model, where, update: values }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
-					const schemaValues = toSchemaValues(
-						schemaModel,
-						values as Record<string, unknown>,
-					);
+					const schemaValues = toSchemaValues(schemaModel, values);
 					return affectedRowCount(
 						await db.update(schemaModel).set(schemaValues).where(clause),
 						runtime.supportsReturning,
@@ -579,8 +657,8 @@ export const drizzleAdapter = (
 					).groupBy(col);
 
 					return res.map((r: DrizzleRow) => ({
-						key: r.key as string | number,
-						count: typeof r.count === "number" ? r.count : Number(r.count),
+						key: asAggregateKey(r.key),
+						count: Number(r.count),
 					}));
 				},
 
@@ -596,8 +674,8 @@ export const drizzleAdapter = (
 					).groupBy(col);
 
 					return res.map((r: DrizzleRow) => ({
-						key: r.key as string | number,
-						sum: r.sum as number | string | bigint | null,
+						key: asAggregateKey(r.key),
+						sum: asAggregateSum(r.sum),
 					}));
 				},
 
@@ -622,9 +700,9 @@ export const drizzleAdapter = (
 					).groupBy(col, index);
 
 					return res.map((r: DrizzleRow) => ({
-						key: r.key as string | number,
+						key: asAggregateKey(r.key),
 						bucket: Number(r.bucket),
-						sum: r.sum as number | string | bigint | null,
+						sum: asAggregateSum(r.sum),
 					}));
 				},
 
@@ -632,22 +710,24 @@ export const drizzleAdapter = (
 					const [first, ...rest] = sums;
 					if (!first) return [];
 					const firstModel = getSchema(first.model);
-					const fields: Record<string, unknown> = {
-						s0: sum(getColumn(firstModel, first.model, first.field)),
-					};
+					const fieldEntries: Array<[string, SQL]> = [
+						["s0", sum(getColumn(firstModel, first.model, first.field))],
+					];
 					rest.forEach(({ model, field, where }, index) => {
 						const schemaModel = getSchema(model);
 						const clause = convertWhereClause(where, model);
-						fields[`s${index + 1}`] =
-							sql`(select sum(${getColumn(schemaModel, model, field)}) from ${schemaModel}${clause ? sql` where ${clause}` : sql``})`;
+						fieldEntries.push([
+							`s${index + 1}`,
+							sql`(select sum(${getColumn(schemaModel, model, field)}) from ${schemaModel}${clause ? sql` where ${clause}` : sql``})`,
+						]);
 					});
+					const fields = Object.fromEntries(fieldEntries);
 					const [row] = await applyWhere(
 						db.select(fields).from(firstModel),
 						convertWhereClause(first.where, first.model),
 					);
-					return sums.map(
-						(_, index) =>
-							(row?.[`s${index}`] ?? null) as number | string | bigint | null,
+					return sums.map((_, index) =>
+						asAggregateSum(row?.[`s${index}`] ?? null),
 					);
 				},
 
@@ -716,7 +796,7 @@ export const drizzleAdapter = (
 			supportsUUIDs: runtime.supportsUUIDs,
 			supportsArrays: runtime.supportsArrays,
 			transaction:
-				typeof runtime.client.transaction === "function"
+				runtime.client.transaction instanceof Function
 					? (cb) =>
 							runtime.transaction((tx) => {
 								const adapter = createAdapterFactory({
@@ -740,13 +820,13 @@ export const drizzleAdapter = (
 
 	const adapter = createAdapterFactory(adapterOptions);
 
-	const factory = (options: SenlyOptions): DBAdapter => {
-		lazyOptions = options;
-		return adapter(options);
-	};
-
-	(factory as unknown as { schema?: Record<string, unknown> }).schema =
-		config.schema;
+	const factory = Object.assign(
+		(options: SenlyOptions): DBAdapter => {
+			lazyOptions = options;
+			return adapter(options);
+		},
+		{ schema: config.schema },
+	);
 
 	return factory;
 };

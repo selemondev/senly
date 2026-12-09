@@ -26,12 +26,14 @@ import {
 } from "@/core/benefits/grant-service";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
+	type BenefitResponse,
 	meterCreateSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -50,7 +52,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -62,12 +64,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -94,7 +95,9 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const seedLicenseBenefit = (properties: Record<string, unknown> = {}) => {
+		const seedLicenseBenefit = (
+			properties: BenefitResponse["properties"] = {},
+		) => {
 			seq += 1;
 			return kit.internalAdapter.createBenefit({
 				type: BenefitType.LICENSE_KEYS,

@@ -14,7 +14,7 @@ import { runWithTransaction } from "@/core/context";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { paymentAttemptRecord } from "@/core/db/adapters/internal/payment-attempts";
-import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import type { DatabaseRuntime } from "@/core/db/runtime";
 import {
 	createMySqlRuntime,
 	createPostgresRuntime,
@@ -30,7 +30,10 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentAttempt } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
-import type { MigratedDatabase } from "@/test-support/migrated-database";
+import type {
+	DatabaseRow,
+	MigratedDatabase,
+} from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
 	refusalOf,
@@ -55,10 +58,27 @@ const PG_NUMERIC_OID = 1700;
 
 const fullLength = (length: number) => FOUR_BYTE_CHAR.repeat(length);
 
+type AttemptRowFields = {
+	status?: string;
+	asset_unit?: string;
+	currency?: string;
+	dunning_attempt?: number;
+	receipt_id?: string | null;
+	asset_offset?: string;
+	asset_amount_received?: string;
+	created_at?: Date;
+	updated_at?: Date;
+	provider?: string;
+	network?: string;
+	account?: string;
+	asset_id?: string;
+	provider_reference?: string | null;
+};
+
 const attemptRow = (
 	paymentIntentId: string,
-	fields: Record<string, unknown> = {},
-): Record<string, unknown> => ({
+	fields: AttemptRowFields = {},
+) => ({
 	id: uuidv7(),
 	payment_intent_id: paymentIntentId,
 	provider: "DARAJA",
@@ -103,8 +123,9 @@ const fullLengthKeys = () => ({
 	provider_reference: fullLength(255),
 });
 
+// STRUCTURAL: extracts the driver error code from any rejected promise reason.
 const errorCode = (reason: unknown): string =>
-	reason && typeof reason === "object" && "code" in reason
+	reason instanceof Object && "code" in reason
 		? String(reason.code)
 		: String(reason);
 
@@ -120,9 +141,8 @@ const settledCodes = (results: PromiseSettledResult<unknown>[]) => ({
 type Stores = { adapter: DBAdapter; internalAdapter: InternalAdapter };
 
 const storesFor = (runtime: DatabaseRuntime): Stores => {
-	// SAFETY: these tests call only payment attempt methods and transactions, which read no other option.
 	const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
-	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
+	const adapter = drizzleAdapter(runtime)(options);
 	return { adapter, internalAdapter: createInternalAdapter(adapter) };
 };
 
@@ -242,14 +262,15 @@ const expectRoundTrips = async (
 };
 
 describe("payment attempt row mapper", () => {
-	// SAFETY: attemptRow plus these fields fills every column the mapper reads.
-	const row = attemptRow(uuidv7(), {
-		asset_offset: "0",
-		asset_amount_received: "0",
-		receipt_id: null,
-		created_at: new Date(),
-		updated_at: new Date(),
-	}) as DbPaymentAttempt;
+	const row = partialFake<DbPaymentAttempt>(
+		attemptRow(uuidv7(), {
+			asset_offset: "0",
+			asset_amount_received: "0",
+			receipt_id: null,
+			created_at: new Date(),
+			updated_at: new Date(),
+		}),
+	);
 
 	it.each([
 		["asset_amount", 150_000],
@@ -297,7 +318,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 			return intentId;
 		};
 
-		const insert = async (row: Record<string, unknown>): Promise<void> => {
+		const insert = async (row: DatabaseRow): Promise<void> => {
 			const columns = Object.keys(row);
 			await db.pool.query(
 				`insert into payment_attempts (${columns.map((column) => `"${column}"`).join(", ")}) values (${columns.map((_, index) => `$${index + 1}`).join(", ")})`,
@@ -420,7 +441,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 			try {
 				const file = join(directory, "schema.ts");
 				writeFileSync(file, source);
-				const schema: Record<string, unknown> = await import(file);
+				const schema = await import(file);
 				await expectNumericParserRefusal(
 					internalAdapterFor(await createPostgresRuntime(db.pool, { schema })),
 				);
@@ -471,7 +492,7 @@ describe
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
 			stores = storesFor(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
 			);
@@ -497,7 +518,7 @@ describe
 		};
 
 		const insert = async (
-			row: Record<string, unknown>,
+			row: DatabaseRow,
 			{ foreignKeys }: { foreignKeys: boolean } = { foreignKeys: false },
 		): Promise<void> => {
 			const connection = await mysql.pool.getConnection();
@@ -512,7 +533,7 @@ describe
 			}
 		};
 
-		const select = async (id: unknown) => {
+		const select = async (id: string) => {
 			const [rows] = await mysql.pool.query<RowDataPacket[]>(
 				"select * from `payment_attempts` where id = ?",
 				[id],
@@ -614,7 +635,7 @@ describe
 			});
 			try {
 				const numbers = internalAdapterFor(
-					await createMySqlRuntime(numberPool as unknown as MySqlPool, {
+					await createMySqlRuntime(numberPool, {
 						portableSchema: senlySchema,
 					}),
 				);

@@ -19,7 +19,18 @@ import type {
 	DbSubscription,
 } from "@/core/types/db/schema/db";
 
-export type UnknownRecord = Record<string, unknown>;
+export type JsonRecordValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| Date
+	| null
+	| undefined
+	| readonly JsonRecordValue[]
+	| { readonly [key: string]: JsonRecordValue };
+
+export type UnknownRecord = Record<string, JsonRecordValue>;
 
 export type CustomerCreate = PublicCustomerCreate & {
 	test_clock_id?: string;

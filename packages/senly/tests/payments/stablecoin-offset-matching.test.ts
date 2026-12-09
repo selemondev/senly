@@ -1787,8 +1787,17 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 					...data,
 					status: data.status ?? "SUCCEEDED",
 				}),
-			createTransaction: async (data) =>
-				partialFake({ id: `txn_bf_${intents.size}`, ...data }),
+			createTransaction: async (data) => ({
+				id: `txn_bf_${intents.size}`,
+				customer_id: data.customer_id,
+				payment_intent_id: data.payment_intent_id,
+				amount: data.amount,
+				type: data.type,
+				status: data.status,
+				payment_provider: data.provider,
+				provider_reference: data.provider_reference,
+				description: data.description,
+			}),
 			updatePaymentAttemptStatusIfCurrent: async (id, statuses, data) => {
 				if (
 					id !== attemptRecord.id ||
@@ -2116,8 +2125,17 @@ describe("part payments (HELD, remainder key, single capture, allocations, and e
 					...data,
 					status: data.status ?? "SUCCEEDED",
 				}),
-			createTransaction: async (data) =>
-				partialFake({ id: `txn_bf_retry_${intents.size}`, ...data }),
+			createTransaction: async (data) => ({
+				id: `txn_bf_retry_${intents.size}`,
+				customer_id: data.customer_id,
+				payment_intent_id: data.payment_intent_id,
+				amount: data.amount,
+				type: data.type,
+				status: data.status,
+				payment_provider: data.provider,
+				provider_reference: data.provider_reference,
+				description: data.description,
+			}),
 			updatePaymentIntentStatusIfCurrent: async (id, statuses, data) => {
 				const cur = intents.get(id);
 				if (!cur || !statuses.includes(cur.status)) return null;
@@ -3180,11 +3198,17 @@ describe("duplicate successes on a paid intent and provider auto-refunds with in
 					...data,
 					status: data.status ?? "SUCCEEDED",
 				}),
-			createTransaction: async (data) =>
-				partialFake({
-					id: `txn_bf_${intents.size}`,
-					...data,
-				}),
+			createTransaction: async (data) => ({
+				id: `txn_bf_${intents.size}`,
+				customer_id: data.customer_id,
+				payment_intent_id: data.payment_intent_id,
+				amount: data.amount,
+				type: data.type,
+				status: data.status,
+				payment_provider: data.provider,
+				provider_reference: data.provider_reference,
+				description: data.description,
+			}),
 			claimPaymentReceipt: async (receiptId, paymentIntentId, settledAt) => {
 				const row = receipts.get(receiptId);
 				if (!row || row.payment_intent_id !== null) return null;

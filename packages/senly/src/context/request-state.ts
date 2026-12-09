@@ -3,15 +3,20 @@ import { getAsyncLocalStorage } from "../hooks";
 import type { RequestStateWeakMap } from "../types/context";
 import { __getSenlyGlobal } from "./global";
 
-const ensureAsyncStorage = async () => {
+const ensureAsyncStorage = async (): Promise<
+	AsyncLocalStorage<RequestStateWeakMap>
+> => {
 	const senlyGlobal = __getSenlyGlobal();
-	if (!senlyGlobal.context.requestStateAsyncStorage) {
-		const AsyncLocalStorage = await getAsyncLocalStorage();
-		senlyGlobal.context.requestStateAsyncStorage =
-			new AsyncLocalStorage<RequestStateWeakMap>();
+	const existing = senlyGlobal.context.requestStateAsyncStorage;
+	if (existing) {
+		return existing;
 	}
-	return senlyGlobal.context
-		.requestStateAsyncStorage as AsyncLocalStorage<RequestStateWeakMap>;
+	const AsyncLocalStorage = await getAsyncLocalStorage();
+	const storage =
+		senlyGlobal.context.requestStateAsyncStorage ??
+		new AsyncLocalStorage<RequestStateWeakMap>();
+	senlyGlobal.context.requestStateAsyncStorage = storage;
+	return storage;
 };
 
 export const getRequestStateAsyncLocalStorage = () => ensureAsyncStorage();

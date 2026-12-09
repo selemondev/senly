@@ -28,28 +28,18 @@ const SNAPSHOT_DIR = join(
 	"api-snapshots",
 );
 
-const RESPONSE_SCHEMAS_WITHOUT_SUFFIX: Record<string, true> = {
-	customerStateSchema: true,
-};
+const RESPONSE_SCHEMAS_WITHOUT_SUFFIX = new Set(["customerStateSchema"]);
 
-const DOCUMENTATION_KEYS: Record<string, true> = {
-	description: true,
-	$schema: true,
-	default: true,
-};
+const DOCUMENTATION_KEYS = new Set(["description", "$schema", "default"]);
 
-const SCHEMA_MAP_KEYS: Record<string, true> = {
-	properties: true,
-	$defs: true,
-	definitions: true,
-	patternProperties: true,
-};
+const SCHEMA_MAP_KEYS = new Set([
+	"properties",
+	"$defs",
+	"definitions",
+	"patternProperties",
+]);
 
-const VALUE_KEYS: Record<string, true> = {
-	const: true,
-	enum: true,
-	examples: true,
-};
+const VALUE_KEYS = new Set(["const", "enum", "examples"]);
 
 export const responseSnapshotPath = (version: RegisteredSchemaVersion) =>
 	join(SNAPSHOT_DIR, `${version}.json`);
@@ -70,7 +60,10 @@ const snapshotFileSchema = z.record(z.string(), jsonValueSchema);
 const missingFileSchema = z.object({ code: z.literal("ENOENT") });
 
 const isObject = (value: JsonValue | undefined): value is JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+	value instanceof Object && !Array.isArray(value);
+
+const isString = (value: JsonValue | undefined): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
 
 const byCodeUnit = ([a]: [string, unknown], [b]: [string, unknown]) =>
 	a < b ? -1 : a > b ? 1 : 0;
@@ -80,11 +73,11 @@ const withoutDocumentation = (node: JsonValue): JsonValue => {
 	if (!isObject(node)) return node;
 	return Object.fromEntries(
 		Object.entries(node)
-			.filter(([key]) => DOCUMENTATION_KEYS[key] !== true)
+			.filter(([key]) => !DOCUMENTATION_KEYS.has(key))
 			.sort(byCodeUnit)
 			.map(([key, value]) => {
-				if (VALUE_KEYS[key] === true) return [key, value];
-				if (SCHEMA_MAP_KEYS[key] === true && isObject(value)) {
+				if (VALUE_KEYS.has(key)) return [key, value];
+				if (SCHEMA_MAP_KEYS.has(key) && isObject(value)) {
 					return [
 						key,
 						Object.fromEntries(
@@ -102,33 +95,34 @@ const withoutDocumentation = (node: JsonValue): JsonValue => {
 export const snapshotResponseSchemas = (
 	version: RegisteredSchemaVersion,
 ): ResponseSnapshot => {
-	const snapshot: ResponseSnapshot = {};
 	const exported = Object.entries(resolveSchemaVersion(version))
 		.flatMap(([name, value]): [string, z.ZodType][] =>
 			(/ResponseSchema$/i.test(name) ||
-				RESPONSE_SCHEMAS_WITHOUT_SUFFIX[name] === true) &&
+				RESPONSE_SCHEMAS_WITHOUT_SUFFIX.has(name)) &&
 			value instanceof z.ZodType
 				? [[name, value]]
 				: [],
 		)
 		.sort(byCodeUnit);
-	for (const [name, schema] of exported) {
-		snapshot[name] = withoutDocumentation(
-			jsonValueSchema.parse(
-				JSON.parse(
-					JSON.stringify(
-						z.toJSONSchema(schema, {
-							io: "output",
-							unrepresentable: "any",
-							cycles: "ref",
-							reused: "inline",
-						}),
+	return Object.fromEntries(
+		exported.map(([name, schema]): [string, JsonValue] => [
+			name,
+			withoutDocumentation(
+				jsonValueSchema.parse(
+					JSON.parse(
+						JSON.stringify(
+							z.toJSONSchema(schema, {
+								io: "output",
+								unrepresentable: "any",
+								cycles: "ref",
+								reused: "inline",
+							}),
+						),
 					),
 				),
 			),
-		);
-	}
-	return snapshot;
+		]),
+	);
 };
 
 export const readResponseSnapshot = (
@@ -146,8 +140,8 @@ export const readResponseSnapshot = (
 
 const stringList = (value: JsonValue | undefined): string[] =>
 	Array.isArray(value)
-		? value.filter((item): item is string => typeof item === "string")
-		: typeof value === "string"
+		? value.filter(isString)
+		: isString(value)
 			? [value]
 			: [];
 
@@ -161,8 +155,20 @@ const flatten = (node: JsonObject): JsonObject[] =>
 
 const constKind = (value: JsonValue) => `const:${JSON.stringify(value)}`;
 
-const baseKind = (value: JsonValue) =>
-	value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+const baseKind = (value: JsonValue): string => {
+	if (value === null) return "null";
+	if (Array.isArray(value)) return "array";
+	switch (Object.prototype.toString.call(value)) {
+		case "[object String]":
+			return "string";
+		case "[object Number]":
+			return "number";
+		case "[object Boolean]":
+			return "boolean";
+		default:
+			return "object";
+	}
+};
 
 const valueKinds = (node: JsonObject): Set<string> => {
 	const kinds = new Set<string>();
@@ -172,7 +178,7 @@ const valueKinds = (node: JsonObject): Set<string> => {
 		if (Array.isArray(part.enum)) {
 			for (const value of part.enum) kinds.add(constKind(value));
 		}
-		if (typeof part.$ref === "string") kinds.add(`ref:${part.$ref}`);
+		if (isString(part.$ref)) kinds.add(`ref:${part.$ref}`);
 	}
 	return kinds;
 };
@@ -198,7 +204,7 @@ const keywordValues = (node: JsonObject, keyword: string): string[] =>
 		...new Set(
 			flatten(node).flatMap((part) => {
 				const value = part[keyword];
-				return typeof value === "string" ? [value] : [];
+				return isString(value) ? [value] : [];
 			}),
 		),
 	].sort();

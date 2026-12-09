@@ -1,14 +1,19 @@
 import { describe, expect, test } from "vitest";
 
 import { createBillingThresholds } from "@/core/db/adapters/internal/billing-thresholds";
+import { partialFake } from "@/test-support/partial-fake";
 
 const PERIOD_START = new Date("2030-01-01T00:00:00Z");
 const PERIOD_END = new Date("2030-02-01T00:00:00Z");
 
 type Line = { discount_id: string; discount_amount: number };
+type LineRowValue = string | number | Date | undefined;
 type Filter = { field: string; value: unknown; operator?: string };
 
-const matches = (row: Record<string, unknown>, filters: Filter[]): boolean =>
+const matches = (
+	row: Record<string, LineRowValue>,
+	filters: Filter[],
+): boolean =>
 	filters.every(({ field, value, operator }) => {
 		if (operator === "in") {
 			return Array.isArray(value) && value.includes(row[field]);
@@ -42,11 +47,12 @@ const thresholdsWithLines = (lines: Line[], invoices = 1) => {
 		}
 		return [];
 	};
-	// SAFETY: periodDiscountAmount reads only invoices and invoice_line_items through findMany.
-	return createBillingThresholds({
-		findMany,
-		findOne: async () => null,
-	} as unknown as Parameters<typeof createBillingThresholds>[0]);
+	return createBillingThresholds(
+		partialFake<Parameters<typeof createBillingThresholds>[0]>({
+			findMany,
+			findOne: async () => null,
+		}),
+	);
 };
 
 const percentage = (maximum: number | null) => ({

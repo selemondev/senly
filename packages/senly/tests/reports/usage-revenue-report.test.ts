@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import { buildUsageRevenueReport } from "@/core/reports/build";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import { partialFake } from "@/test-support/partial-fake";
 
-type Clause = { field: string; value: unknown; operator?: string };
+type FixtureValue = string | number | Date | null;
+type FixtureRow = Record<string, FixtureValue>;
+
+const isString = (
+	value: FixtureValue | Where["value"] | undefined,
+): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
 
 const UUID = (tail: number) =>
 	`00000000-0000-4000-8000-${String(tail).padStart(12, "0")}`;
@@ -55,17 +63,30 @@ const lines = [
 	{ invoice_id: UUID(14), meter_id: API, quantity: 400, amount: 800 },
 ];
 
-const matches = (row: Record<string, unknown>, clause: Clause) => {
+const matches = (row: FixtureRow, clause: Where) => {
 	const actual = row[clause.field];
 	switch (clause.operator) {
 		case "in":
-			return (clause.value as unknown[]).includes(actual);
+			return (
+				Array.isArray(clause.value) &&
+				clause.value.some((entry) => entry === actual)
+			);
 		case "gte":
-			return (actual as Date) >= (clause.value as Date);
+			return (
+				actual instanceof Date &&
+				clause.value instanceof Date &&
+				actual >= clause.value
+			);
 		case "lt":
-			return (actual as Date) < (clause.value as Date);
+			return (
+				actual instanceof Date &&
+				clause.value instanceof Date &&
+				actual < clause.value
+			);
 		case "gt":
-			return (actual as string) > (clause.value as string);
+			return (
+				isString(actual) && isString(clause.value) && actual > clause.value
+			);
 		case "ne":
 			return actual !== clause.value;
 		default:
@@ -73,13 +94,13 @@ const matches = (row: Record<string, unknown>, clause: Clause) => {
 	}
 };
 
-const adapter = {
-	findMany: async (input: {
-		model: string;
-		where?: Clause[];
+const adapter = partialFake<DBAdapter>({
+	findMany: async <M extends ModelName>(input: {
+		model: M;
+		where?: Where[];
 		limit?: number;
 	}) => {
-		const source: Record<string, unknown>[] =
+		const source: FixtureRow[] =
 			input.model === "invoices"
 				? invoices
 				: input.model === "invoice_line_items"
@@ -90,14 +111,16 @@ const adapter = {
 								{ id: SMS, name: "SMS sent" },
 							]
 						: [];
-		return source
+		const rows = source
 			.filter((row) =>
 				(input.where ?? []).every((clause) => matches(row, clause)),
 			)
 			.sort((a, b) => String(a.id).localeCompare(String(b.id)))
 			.slice(0, input.limit);
+		// SAFETY: each fixture table matches the columns buildUsageRevenueReport selects for model M.
+		return rows as ModelMap[M]["select"][];
 	},
-} as unknown as DBAdapter;
+});
 
 const request = {
 	start: unix("2026-01-01T00:00:00Z"),

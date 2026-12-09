@@ -3,9 +3,11 @@ import { describe, expect, test, vi } from "vitest";
 
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import { mapStkQueryResult } from "@/core/providers/daraja";
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import type { STKQueryResponse } from "@/core/providers/daraja/types";
-import type { $fetch } from "@/core/utils/fetch";
 import {
 	createTestDarajaAdapter,
 	NO_CANCEL,
@@ -102,15 +104,16 @@ describe("status sweep over a Daraja query", () => {
 
 describe("M-PESA adapter unreceipted query", () => {
 	test("an HTTP 500.001.1001 query answer rejects instead of settling the intent", async () => {
-		const fetch = vi.fn().mockResolvedValue({
+		const error = {
+			status: 500,
+			requestId: "ws_CO_281020261854402708374149",
+			errorCode: "500.001.1001",
+			errorMessage: "The transaction does not Exist",
+		};
+		const fetch: DarajaFetch = vi.fn(async () => ({
 			data: null,
-			error: {
-				status: 500,
-				requestId: "ws_CO_281020261854402708374149",
-				errorCode: "500.001.1001",
-				errorMessage: "The transaction does not Exist",
-			},
-		}) as unknown as typeof $fetch;
+			error,
+		}));
 		const adapter = createTestDarajaAdapter(
 			createDarajaClient({ fetch, settings: () => TEST_DARAJA_SETTINGS }),
 		);

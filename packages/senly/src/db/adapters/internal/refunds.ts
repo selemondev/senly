@@ -17,7 +17,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
 import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
 import { payerHash } from "@/core/security/instance-key";
-import type { InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, ProviderMetadata } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import { type Metadata } from "@/core/utils/metadata";
 
@@ -334,7 +334,7 @@ export const createRefundsMethods = (
 				provider_reference?: string | null;
 				send_status?: ProviderRequestStatus;
 				sent_at?: Date | null;
-				provider_metadata?: Record<string, unknown>;
+				provider_metadata?: ProviderMetadata;
 				last_error?: PaymentError | null;
 				metadata?: Metadata;
 			},

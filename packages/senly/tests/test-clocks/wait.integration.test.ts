@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import { waitForTestClockAdvance } from "@/core/test-clocks/wait";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -21,8 +22,7 @@ describe.skipIf(skip !== null)(
 		let jobReads = 0;
 
 		const contextFor = () =>
-			// SAFETY: the wait and the lost-advance check read only these fields; a full PaymentContext needs Redis.
-			({
+			partialFake<PaymentContext>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -44,12 +44,23 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			}) as unknown as PaymentContext;
+			});
+
+		const waitFailure = async (
+			clockId: string,
+			timeoutMs: number,
+		): Promise<Error | null> => {
+			try {
+				await waitForTestClockAdvance(contextFor(), clockId, timeoutMs);
+				return null;
+			} catch (caught) {
+				return caught instanceof Error ? caught : new Error(String(caught));
+			}
+		};
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -84,14 +95,7 @@ describe.skipIf(skip !== null)(
 			const clock = await advancingClock(120_000);
 			const started = performance.now();
 
-			const error = await waitForTestClockAdvance(
-				contextFor(),
-				clock.id,
-				10_000,
-			).then(
-				() => null,
-				(caught: unknown) => caught,
-			);
+			const error = await waitFailure(clock.id, 10_000);
 
 			expect(performance.now() - started).toBeLessThan(5_000);
 			expect(error).toBeInstanceOf(TestClockAdvanceFailedError);
@@ -112,14 +116,7 @@ describe.skipIf(skip !== null)(
 			queuedClockIds = [clock.id];
 			jobReads = 0;
 
-			const error = await waitForTestClockAdvance(
-				contextFor(),
-				clock.id,
-				1_000,
-			).then(
-				() => null,
-				(caught: unknown) => caught,
-			);
+			const error = await waitFailure(clock.id, 1_000);
 
 			expect(error).toMatchObject({
 				errorCode: "TEST_CLOCK_WAIT_TIMEOUT",
@@ -135,14 +132,7 @@ describe.skipIf(skip !== null)(
 			queuedClockIds = [];
 			const clock = await advancingClock(0);
 
-			const error = await waitForTestClockAdvance(
-				contextFor(),
-				clock.id,
-				300,
-			).then(
-				() => null,
-				(caught: unknown) => caught,
-			);
+			const error = await waitFailure(clock.id, 300);
 
 			expect(error).toMatchObject({ errorCode: "TEST_CLOCK_WAIT_TIMEOUT" });
 		});

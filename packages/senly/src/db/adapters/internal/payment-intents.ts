@@ -41,7 +41,7 @@ import type {
 	PaymentIntentConfirmRequest,
 	PaymentIntentResponse as PublicPaymentIntentResponse,
 } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, ProviderMetadata } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbPaymentIntent,
@@ -336,7 +336,7 @@ export const createPaymentIntentsMethods = (
 				description?: string;
 				metadata?: Metadata;
 				provider_transaction_id?: string;
-				provider_metadata?: Record<string, unknown>;
+				provider_metadata?: ProviderMetadata;
 				last_error?: PaymentError | null;
 				completed_at?: Date;
 				canceled_at?: Date;
@@ -428,7 +428,7 @@ export const createPaymentIntentsMethods = (
 				phone_number?: string;
 				description?: string;
 				metadata?: Metadata;
-				provider_metadata?: Record<string, unknown>;
+				provider_metadata?: ProviderMetadata;
 			},
 		) => {
 			const { phone_number, provider_metadata, metadata, ...intentFields } =
@@ -935,7 +935,7 @@ export const createPaymentIntentsMethods = (
 				status: PaymentIntentStatus;
 				metadata?: Metadata;
 				provider_transaction_id?: string;
-				provider_metadata?: Record<string, unknown>;
+				provider_metadata?: ProviderMetadata;
 				last_error?: PaymentError | null;
 				completed_at?: Date | null;
 				canceled_at?: Date | null;

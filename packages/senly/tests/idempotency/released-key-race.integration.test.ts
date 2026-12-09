@@ -10,12 +10,19 @@ import {
 	test,
 	vi,
 } from "vitest";
+import * as z from "zod";
 
 import { errorResponse } from "@/core/api/error-response";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createCustomerBalanceTransaction } from "@/core/api/routes/customer-balance-transactions/index";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -24,25 +31,25 @@ import {
 
 const skip = integrationUnavailableReason();
 
-const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: every limiter lets the request through; the route under test only calls them as middleware.
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+	validate: passthrough,
+};
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
-
-const send = async (input: Record<string, unknown>, key: string) => {
+const send = async (input: DirectEndpointInput, key: string) => {
 	try {
-		// SAFETY: better-call endpoints are callable with their input object.
-		const response = (await (
-			createCustomerBalanceTransaction(
-				rateLimiters,
-			) as unknown as DirectEndpoint
-		)({
+		// SAFETY: better-call endpoints are callable with DirectEndpointInput and return Response when asResponse is true.
+		const endpoint = createCustomerBalanceTransaction(
+			rateLimiters,
+		) as DirectEndpoint;
+		// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+		const response = (await endpoint({
 			...input,
 			request: new Request("https://merchant.example.com", {
 				method: "POST",
@@ -60,12 +67,14 @@ const send = async (input: Record<string, unknown>, key: string) => {
 		}
 		let current: unknown = cause;
 		let driverCode = "unknown";
-		while (current && typeof current === "object") {
-			if ("code" in current && typeof current.code === "string") {
-				driverCode = current.code;
+		while (current instanceof Object) {
+			if ("code" in current) {
+				const code = z.string().safeParse(current.code);
+				if (code.success) driverCode = code.data;
 			}
-			if ("constraint" in current && typeof current.constraint === "string") {
-				driverCode = `${driverCode} ${current.constraint}`;
+			if ("constraint" in current) {
+				const constraint = z.string().safeParse(current.constraint);
+				if (constraint.success) driverCode = `${driverCode} ${constraint.data}`;
 			}
 			current = "cause" in current ? current.cause : null;
 		}
@@ -85,8 +94,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the balance route reads only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -99,12 +107,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {

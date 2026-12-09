@@ -14,6 +14,7 @@ import type {
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbLicenseKeyInsert } from "@/core/types/db/schema/db";
 
 type LicenseKeysMethodKeys =
 	| "createLicenseKey"
@@ -155,7 +156,7 @@ export const createLicenseKeysMethods = (
 		},
 
 		updateLicenseKey: async (licenseKeyId, input) => {
-			const data: Record<string, unknown> = {};
+			const data: Partial<DbLicenseKeyInsert> = {};
 			if (input.limit_activations !== undefined)
 				data.limit_activations = input.limit_activations;
 			if (input.limit_usage !== undefined) data.limit_usage = input.limit_usage;

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
+import * as z from "zod";
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { partialFake } from "@/test-support/partial-fake";
 
 interface Call {
 	limit: number | undefined;
@@ -15,30 +17,29 @@ const stubAdapter = (total: number) => {
 		String(index + 1).padStart(6, "0"),
 	);
 	const calls: Call[] = [];
-	const adapter = {
-		findMany: async (input: {
-			limit?: number;
-			where?: Array<{ field: string; value: unknown; operator?: string }>;
-			sortBy?: { field: string; direction: string };
-			lock?: string;
-		}) => {
-			const after = input.where?.find(
+	const adapter = partialFake<DBAdapter>({
+		findMany: async (input) => {
+			const afterValue = input.where?.find(
 				(clause) => clause.field === "id" && clause.operator === "gt",
 			)?.value;
+			const parsedAfter = z.string().safeParse(afterValue);
+			const after = parsedAfter.success ? parsedAfter.data : undefined;
 			calls.push({
 				limit: input.limit,
-				after: typeof after === "string" ? after : undefined,
+				after,
 				sortBy: input.sortBy,
 				lock: input.lock,
 			});
 			return ids
-				.filter((id) => typeof after !== "string" || id > after)
+				.filter((id) => after === undefined || id > after)
 				.slice(0, input.limit)
-				.map((id) => ({ id }));
+				.map((id) => {
+					// SAFETY: findAll only reads the `id` cursor field from each returned row.
+					return { id } as never;
+				});
 		},
-	};
-	// SAFETY: findAll only calls findMany on the adapter.
-	return { adapter: adapter as unknown as DBAdapter, calls };
+	});
+	return { adapter, calls };
 };
 
 describe("findAll", () => {

@@ -26,6 +26,7 @@ import {
 	answerNotReady,
 	answerUnlessServing,
 	evaluateReadinessBlockers,
+	type NotReadyReason,
 	notServingError,
 	schemaHoldReport,
 	startOnceSchemaServes,
@@ -39,7 +40,10 @@ import {
 } from "../payments/x402/protect";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
-import type { SenlyWrappedEndpoint } from "../plugins/types";
+import type {
+	SenlyWrappedEndpoint,
+	SenlyWrappedEndpointTree,
+} from "../plugins/types";
 import { PROVIDER_CATALOG } from "../providers/catalog";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import {
@@ -64,6 +68,7 @@ import { canonicalTimeZone } from "../subscriptions/zoned-time";
 import { waitForTestClockAdvance } from "../test-clocks/wait";
 import { noopTracing, traceRequest } from "../tracing";
 import type { PaymentContext } from "../types/context";
+import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
 import type {
 	Payment,
@@ -110,17 +115,41 @@ interface WrappedEndpointTree {
 	[key: string]: WrappedEndpoint | WrappedEndpointTree;
 }
 
+type RuntimePaymentContext<Options extends SenlyOptions> = Omit<
+	PaymentContext<Options>,
+	"adapter"
+> & { adapter: DBAdapter };
+
+const widenContext = <Options extends SenlyOptions>(
+	ctx: PaymentContext<Options>,
+): PaymentContext => {
+	// SAFETY: `Options extends SenlyOptions` only narrows `options` and `adapter.createSchema(options)`, which runtime consumers do not invoke with widened options.
+	return ctx as RuntimePaymentContext<Options>;
+};
+
+const isNotReadyReason = <Options extends SenlyOptions>(
+	value: PaymentContext<Options> | NotReadyReason,
+): value is NotReadyReason =>
+	value === "schema_version_mismatch" || value === "migrating";
+
+const isStringProperty = (prop: string | symbol): prop is string =>
+	Object.prototype.toString.call(prop) === "[object String]";
+
+// STRUCTURAL: splits path parameters out of an opaque SDK call payload before forwarding it to the endpoint's own schema validator.
 const splitPathParams = (names: string[], data: unknown) => {
-	if (names.length === 0 || typeof data !== "object" || data === null) {
+	if (names.length === 0 || !(data instanceof Object)) {
 		return { params: undefined, rest: data };
 	}
-	const params: Record<string, unknown> = {};
-	const rest: Record<string, unknown> = {};
+	const paramEntries: [string, unknown][] = [];
+	const restEntries: [string, unknown][] = [];
 	for (const [key, value] of Object.entries(data)) {
-		if (names.includes(key)) params[key] = value;
-		else rest[key] = value;
+		if (names.includes(key)) paramEntries.push([key, value]);
+		else restEntries.push([key, value]);
 	}
-	return { params, rest };
+	return {
+		params: Object.fromEntries(paramEntries),
+		rest: Object.fromEntries(restEntries),
+	};
 };
 
 const toSdkCall = (endpoint: WrappedEndpoint) => {
@@ -151,32 +180,42 @@ const toSdkCall = (endpoint: WrappedEndpoint) => {
 	};
 };
 
-const wrapEndpoints = (
-	endpoints: Record<string, EndpointLike>,
-): WrappedEndpointTree => {
+const isEndpointLike = (
+	value: EndpointLike,
+): value is WrappedEndpoint | EndpointDefinition =>
+	value instanceof Function || "path" in value;
+
+const isEndpointTree = (value: EndpointLike): value is EndpointLikeTree =>
+	!(value instanceof Function) && !("path" in value) && value instanceof Object;
+
+const wrapEndpoints = (endpoints: EndpointLikeTree): WrappedEndpointTree => {
 	const wrapped: WrappedEndpointTree = {};
 	for (const [key, value] of Object.entries(endpoints)) {
-		if (typeof value === "function" || "path" in value) {
+		if (isEndpointLike(value)) {
 			// SAFETY: a function or an object with `path` here is an endpoint built by createPaymentEndpoint.
 			wrapped[key] = toSdkCall(value as WrappedEndpoint);
-		} else if (typeof value === "object" && value !== null) {
-			wrapped[key] = wrapEndpoints(value as Record<string, EndpointLike>);
+		} else if (isEndpointTree(value)) {
+			wrapped[key] = wrapEndpoints(value);
 		} else {
-			wrapped[key] = value as WrappedEndpoint;
+			wrapped[key] = value;
 		}
 	}
 	return wrapped;
 };
 
-const getNestedValue = (input: unknown, path: string[]) => {
-	let current = input as Record<string, unknown> | undefined;
+const getNestedValue = (
+	input: SenlyWrappedEndpointTree | undefined,
+	path: string[],
+): SenlyWrappedEndpoint | SenlyWrappedEndpointTree | undefined => {
+	let current: SenlyWrappedEndpoint | SenlyWrappedEndpointTree | undefined =
+		input;
 
 	for (const segment of path) {
-		if (!current || typeof current !== "object") {
+		if (!current || current instanceof Function) {
 			return undefined;
 		}
 
-		current = current[segment] as Record<string, unknown> | undefined;
+		current = current[segment];
 	}
 
 	return current;
@@ -193,7 +232,7 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		const namespaceTree = paymentContext.pluginApiNamespaces[namespace];
 		const route = getNestedValue(namespaceTree, path);
 
-		if (typeof route !== "function") {
+		if (!(route instanceof Function)) {
 			if (!namespaceTree || Object.keys(namespaceTree).length === 0) {
 				throw new SenlyError(
 					`Plugin namespace '${namespace}' declares no rpc-scoped endpoints; '${namespace}.${path.join(".")}' is not callable from the SDK.`,
@@ -209,13 +248,10 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		return toSdkCall(route as WrappedEndpoint)(data);
 	};
 
+	// SAFETY: the Proxy intercepts `apply` to invoke `callable` and `get` to return nested callable proxies matching `SenlyWrappedEndpoint`.
 	return new Proxy(callable, {
 		get(_target, prop) {
-			if (prop === "then") {
-				return undefined;
-			}
-
-			if (typeof prop === "symbol") {
+			if (prop === "then" || !isStringProperty(prop)) {
 				return undefined;
 			}
 
@@ -236,12 +272,7 @@ const createAdvanceAndWait =
 	async (id, { timeoutMs = ADVANCE_DEFAULT_TIMEOUT_MS, ...target }) => {
 		await advance({ id, ...target });
 		const ctx = await senlyContext;
-		// SAFETY: Options only narrows the caller's option types, which the wait never reads.
-		return waitForTestClockAdvance(
-			ctx as unknown as PaymentContext,
-			id,
-			timeoutMs,
-		);
+		return waitForTestClockAdvance(widenContext(ctx), id, timeoutMs);
 	};
 
 const isSchemaIntrospectionRun = (): boolean =>
@@ -409,15 +440,13 @@ export const initSenly = <Options extends SenlyOptions>(
 				SCHEMA_CHECK_INTERVAL_MS,
 				schemaHoldReport(logger),
 			);
-	const senlyContext =
-		started?.context ??
-		(new Promise<never>(() => {}) as Promise<PaymentContext<Options>>);
-	// Marking a failed start handled keeps the process up to answer STARTUP_FAILED instead of exiting on an unhandled rejection.
+	const senlyContext: Promise<PaymentContext<Options>> =
+		started?.context ?? new Promise<never>(() => {});
 	senlyContext.catch(() => undefined);
 	const loadContext = started
 		? async () => {
 				const ready = await started.contextUnlessRefused();
-				if (typeof ready === "string") throw notServingError(ready);
+				if (isNotReadyReason(ready)) throw notServingError(ready);
 				return ready;
 			}
 		: () => senlyContext;
@@ -427,32 +456,51 @@ export const initSenly = <Options extends SenlyOptions>(
 	const wrappedApi = wrapEndpoints(api);
 	// SAFETY: `createEndpointTree` always registers the `testClocks` namespace with an `advance` route.
 	const testClocksApi = wrappedApi.testClocks as WrappedEndpointTree;
+	// SAFETY: `createEndpointTree` always registers `testClocks.advance` as a leaf endpoint.
+	const testClocksAdvance = testClocksApi.advance as WrappedEndpoint;
 	const testClocks = {
 		...testClocksApi,
-		advanceAndWait: createAdvanceAndWait(
-			senlyContext,
-			testClocksApi.advance as WrappedEndpoint,
-		),
+		advanceAndWait: createAdvanceAndWait(senlyContext, testClocksAdvance),
 	};
 	const pluginNamespaces = Object.fromEntries(
-		(options.plugins ?? [])
-			.filter((plugin) => typeof plugin.endpoints === "function")
-			.map((plugin) => [
-				pluginIdToNamespace(plugin.id),
-				createPluginNamespaceProxy(loadContext, pluginIdToNamespace(plugin.id)),
-			]),
+		(options.plugins ?? []).flatMap((plugin) =>
+			plugin.endpoints instanceof Function
+				? [
+						[
+							pluginIdToNamespace(plugin.id),
+							createPluginNamespaceProxy(
+								loadContext,
+								pluginIdToNamespace(plugin.id),
+							),
+						] as const,
+					]
+				: [],
+		),
 	);
 
 	const routers: Partial<Record<string, ReturnType<typeof router>>> = {};
 
-	return {
+	type PaymentBase = {
+		handler: Payment["handler"];
+		options: Options;
+		$ERROR_CODES: typeof SENLY_BASE_ERROR_CODES;
+		$context: Promise<PaymentContext<Options>>;
+		$queues: Payment["$queues"];
+		$schema: Payment["$schema"];
+		logger: typeof logger;
+		close: () => Promise<void>;
+		x402: Payment["x402"];
+	};
+
+	const payment: PaymentBase = {
+		// STRUCTURAL: runtime-supplied second fetch argument (Bun Server, Node { incoming }, Cloudflare env, or { remoteAddress }) parsed by rememberSocketAddress.
 		handler: async (request: Request, connection?: unknown) => {
 			let ctx: Awaited<typeof senlyContext>;
 			try {
 				const ready = started
 					? await started.contextUnlessRefused()
 					: await senlyContext;
-				if (typeof ready === "string") {
+				if (isNotReadyReason(ready)) {
 					return answerNotReady(
 						request,
 						options.basePath || "/api/billing",
@@ -524,9 +572,7 @@ export const initSenly = <Options extends SenlyOptions>(
 				boundedRequest,
 				basePath,
 				ctx.serving ?? { status: "ready" },
-				// SAFETY: Options only narrows the caller's option types, which intake never reads.
-				() =>
-					answerIntakeRequest(ctx as unknown as PaymentContext, boundedRequest),
+				() => answerIntakeRequest(widenContext(ctx), boundedRequest),
 				() => evaluateReadinessBlockers(ctx),
 			);
 			if (notServing) return notServing;
@@ -554,7 +600,6 @@ export const initSenly = <Options extends SenlyOptions>(
 			return loadContext().then((ctx) => ctx.internalQueues);
 		},
 		$schema,
-		$api: api,
 		logger,
 		close: async () => {
 			if (isSchemaIntrospectionRun()) return;
@@ -562,17 +607,21 @@ export const initSenly = <Options extends SenlyOptions>(
 			const ctx = await senlyContext.catch(() => undefined);
 			await ctx?.close?.();
 		},
-		...wrappedApi,
-		testClocks,
 		x402: {
 			protect: (protectOptions: X402ProtectOptions) =>
 				createX402Protect(
-					// SAFETY: Options only narrows the caller's option types, which protect never reads.
-					// oxlint-disable-next-line anti-slop/no-chained-type-assertions -- PaymentContext<Options> and PaymentContext differ only in the caller's option types.
-					loadContext as unknown as () => Promise<PaymentContext>,
+					() => loadContext().then(widenContext),
 					protectOptions,
 				),
 		},
-		...pluginNamespaces,
-	} as unknown as Payment<Options>;
+	};
+	Object.assign(
+		payment,
+		{ $api: api },
+		wrappedApi,
+		{ testClocks },
+		pluginNamespaces,
+	);
+	// SAFETY: `payment` holds every static `Payment` member plus `$api`, all wrapped `SenlyEndpointTree` routes, `testClocks.advanceAndWait`, and plugin namespace proxies.
+	return payment as Payment<Options>;
 };

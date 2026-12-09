@@ -26,6 +26,7 @@ import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -56,13 +57,15 @@ describe.skipIf(skip !== null)(
 			queues = createQueues({ connection: redis.connection, prefix });
 
 			const dependencies: WorkerDependencies = {
-				context: { options: {} } as unknown as PaymentContext,
+				context: partialFake<PaymentContext>({
+					options: partialFake<PaymentContext["options"]>({}),
+				}),
 				connection: redis.connection,
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
 				darajaAdapter: createTestDarajaAdapter({}),
-				breakers: {} as ProviderCircuitBreakers,
+				breakers: partialFake<ProviderCircuitBreakers>({}),
 				queues,
 				apiVersion: DEFAULT_VERSION,
 				webhookSecret: "test_webhook_secret",
@@ -104,6 +107,7 @@ describe.skipIf(skip !== null)(
 				"check-ledger-conservation",
 				LEDGER_CONSERVATION_JOB,
 			);
+			// SAFETY: ledger_conservation_check worker resolves to { violations: number }.
 			return (await job.waitUntilFinished(paymentEvents)) as {
 				violations: number;
 			};

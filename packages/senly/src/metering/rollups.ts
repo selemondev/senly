@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type { AdapterOperations } from "@/core/db/hooks";
@@ -9,6 +11,7 @@ import type {
 	DbUsageEvent,
 } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
+import type { JsonValue } from "@/core/utils/metadata";
 
 export const ROLLUP_BUCKET_MS = 60 * 60 * 1000;
 
@@ -40,20 +43,24 @@ interface UsagePartial {
 	unique: Set<string> | null;
 }
 
+// STRUCTURAL: narrows arbitrary stored JSON values to plain non-array objects before key traversal.
+const isPlainJsonObject = (
+	value: unknown,
+): value is Record<string, JsonValue> =>
+	value instanceof Object &&
+	!Array.isArray(value) &&
+	!(value instanceof Function);
+
 // STRUCTURAL: compares two arbitrary stored JSON values for containment.
 export const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
-	if (
-		expected === null ||
-		typeof expected !== "object" ||
-		Array.isArray(expected)
-	) {
+	if (!isPlainJsonObject(expected)) {
 		return Object.is(expected, actual);
 	}
-	if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+	if (!isPlainJsonObject(actual)) {
 		return false;
 	}
 	return Object.entries(expected).every(([key, value]) =>
-		isJsonSubset(value, (actual as Record<string, unknown>)[key]),
+		isJsonSubset(value, actual[key]),
 	);
 };
 
@@ -61,33 +68,40 @@ export const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 const readMeterPath = (properties: unknown, property: string): unknown => {
 	let value: unknown = properties;
 	for (const segment of property.split(".")) {
-		if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		if (!isPlainJsonObject(value)) {
 			return undefined;
 		}
-		value = (value as Record<string, unknown>)[segment];
+		value = value[segment];
 	}
 	return value;
 };
 
+// STRUCTURAL: reads a non-negative safe integer from arbitrary JSON event properties at a dotted path.
 export const readMeterProperty = (
 	properties: unknown,
 	property: string,
 ): number | undefined => {
-	const value = readMeterPath(properties, property);
-	return Number.isSafeInteger(value) && (value as number) >= 0
-		? (value as number)
+	const parsed = z.number().safeParse(readMeterPath(properties, property));
+	return parsed.success && Number.isSafeInteger(parsed.data) && parsed.data >= 0
+		? parsed.data
 		: undefined;
 };
 
+// STRUCTURAL: reads a string or safe integer identifier from arbitrary JSON event properties at a dotted path.
 export const readUniqueMeterValue = (
 	properties: unknown,
 	property: string,
 ): string | undefined => {
 	const value = readMeterPath(properties, property);
-	if (typeof value === "string") return value;
-	return Number.isSafeInteger(value) ? String(value) : undefined;
+	const parsedString = z.string().safeParse(value);
+	if (parsedString.success) return parsedString.data;
+	const parsedNumber = z.number().safeParse(value);
+	return parsedNumber.success && Number.isSafeInteger(parsedNumber.data)
+		? String(parsedNumber.data)
+		: undefined;
 };
 
+// STRUCTURAL: matches a meter's JSON subset filter against arbitrary JSON event properties.
 export const meterAcceptsEvent = (
 	meter: DbMeter,
 	properties: unknown,
@@ -163,7 +177,9 @@ const addEvent = (
 	});
 };
 
-const storedInteger = (value: unknown): bigint | null =>
+const storedInteger = (
+	value: string | number | bigint | null | undefined,
+): bigint | null =>
 	value === null || value === undefined ? null : BigInt(String(value));
 
 const rollupPartial = (row: DbMeterUsageRollup): UsagePartial => {
@@ -603,7 +619,7 @@ export const nextRollupCustomer = async (
 		byCustomer,
 	);
 	const candidates = [event?.customer_id, rollup?.customer_id].filter(
-		(id): id is string => typeof id === "string",
+		(id): id is string => id !== undefined && id !== null,
 	);
 	if (candidates.length === 0) return null;
 	return candidates.reduce((lowest, id) => (id < lowest ? id : lowest));

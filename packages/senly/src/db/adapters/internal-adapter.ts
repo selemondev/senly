@@ -77,6 +77,7 @@ export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
 	options: InternalAdapterOptions = {},
 ): InternalAdapter => {
+	// SAFETY: populated with all InternalAdapter methods via Object.assign before returning.
 	const internalAdapter = {} as InternalAdapter;
 	const base = createBaseHelpers(adapter, options, internalAdapter);
 	const testClocks = createTestClocksHelpers({ ...base });

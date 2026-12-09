@@ -57,6 +57,7 @@ import {
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbInvoice,
+	DbInvoiceInsert,
 	DbInvoiceLineItem,
 	DbPrice,
 	DbRefund,
@@ -157,9 +158,9 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		},
 		guards: Where[],
 	): Promise<DbInvoice | null> => {
-		const { days_until_due, ...rest } = data;
+		const { days_until_due, collection_method, metadata, ...rest } = data;
 		let dueDate: Date | null | undefined =
-			data.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+			collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
 				? null
 				: undefined;
 		if (days_until_due !== undefined) {
@@ -167,21 +168,31 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 				{ field: "id", value: invoiceId },
 			]);
 			if (!existing) return null;
-			const collectionMethod =
-				data.collection_method ?? existing.collection_method;
-			if (collectionMethod === CollectionMethod.SEND_INVOICE) {
+			const resolvedCollectionMethod =
+				collection_method ?? existing.collection_method;
+			if (resolvedCollectionMethod === CollectionMethod.SEND_INVOICE) {
 				dueDate = addDaysToDate(
 					invoiceIssuedAt(existing) ?? now(),
 					days_until_due,
 				);
 			}
 		}
-		return update("invoices", [{ field: "id", value: invoiceId }, ...guards], {
+		const patch: Partial<DbInvoiceInsert> = {
 			...rest,
-			...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
-			collection_method: data.collection_method as CollectionMethod | undefined,
 			due_date: dueDate,
-		});
+		};
+		if (metadata !== undefined) {
+			patch.metadata = metadata;
+		}
+		if (collection_method !== undefined) {
+			// SAFETY: invoice update request validates collection_method against CollectionMethod.
+			patch.collection_method = collection_method as CollectionMethod;
+		}
+		return update(
+			"invoices",
+			[{ field: "id", value: invoiceId }, ...guards],
+			patch,
+		);
 	};
 
 	const invoiceLineTax = (customerId: string): InvoiceLineTax | undefined =>

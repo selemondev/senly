@@ -90,7 +90,11 @@ describeIntegration("instance in-process api surface", () => {
 		await database.reset();
 	});
 
+	// STRUCTURAL: captures any rejected promise value for error assertions.
+	const captureRejection = (thrown: unknown) => thrown;
+
 	const createThroughApi = async (email: string) => {
+		// SAFETY: customers.create returns the created customer resource with id, first_name and email.
 		const created = (await senly.$api.customers.create({
 			body: { email, first_name: "Ada" },
 		})) as { id: string; first_name: string; email: string };
@@ -102,6 +106,7 @@ describeIntegration("instance in-process api surface", () => {
 	it("drives POST /customers and PUT /customers/:id in process", async () => {
 		const created = await createThroughApi("studio-writes@example.com");
 
+		// SAFETY: customers.update returns the updated customer resource with id and first_name.
 		const updated = (await senly.$api.customers.update({
 			params: { id: created.id },
 			body: { first_name: "Grace" },
@@ -170,7 +175,7 @@ describeIntegration("instance in-process api surface", () => {
 
 		const error = await senly.checkout.sessions
 			.create(body)
-			.catch((thrown: unknown) => thrown);
+			.catch(captureRejection);
 
 		expect(error).toMatchObject({
 			errorCode: "IDEMPOTENCY_KEY_REQUIRED",
@@ -199,7 +204,7 @@ describeIntegration("instance in-process api surface", () => {
 				phone_number: "+254700000001",
 				customer_id,
 			})
-			.catch((thrown: unknown) => thrown);
+			.catch(captureRejection);
 
 		expect(error).toMatchObject({
 			errorCode: "IDEMPOTENCY_KEY_REQUIRED",
@@ -246,12 +251,8 @@ describeIntegration("instance in-process api surface", () => {
 			const intent = await seedSucceededIntent();
 			const body = { payment_intent_id: intent.id, amount: 10_000 };
 
-			const first = await senly.refunds
-				.create(body)
-				.catch((thrown: unknown) => thrown);
-			const second = await senly.refunds
-				.create(body)
-				.catch((thrown: unknown) => thrown);
+			const first = await senly.refunds.create(body).catch(captureRejection);
+			const second = await senly.refunds.create(body).catch(captureRejection);
 
 			for (const error of [first, second]) {
 				expect(error).toMatchObject({
@@ -259,6 +260,7 @@ describeIntegration("instance in-process api surface", () => {
 					statusCode: 400,
 				});
 			}
+			// SAFETY: refunds.list returns a list envelope with a data array.
 			const listed = (await senly.refunds.list({
 				payment_intent_id: intent.id,
 			})) as { data: unknown[] };
@@ -278,6 +280,7 @@ describeIntegration("instance in-process api surface", () => {
 				payment_intent_id: intent.id,
 			});
 			expect(second.id).toBe(first.id);
+			// SAFETY: refunds.list returns a list envelope with a data array.
 			const listed = (await senly.refunds.list({
 				payment_intent_id: intent.id,
 			})) as { data: unknown[] };
@@ -288,7 +291,7 @@ describeIntegration("instance in-process api surface", () => {
 	it("rejects a missing customer with an ApiError carrying the code and status", async () => {
 		const error = await senly.customers
 			.retrieve({ id: "cus_01923f3a-7c2e-7000-8000-0000000000ff" })
-			.catch((thrown: unknown) => thrown);
+			.catch(captureRejection);
 
 		expect(isApiError(error)).toBe(true);
 		expect(error).toMatchObject({
@@ -300,7 +303,7 @@ describeIntegration("instance in-process api surface", () => {
 	it("rejects invalid input with a VALIDATION_ERROR ApiError naming the field", async () => {
 		const error = await senly.customers
 			.create({ email: "not-an-email", first_name: "Ada" })
-			.catch((thrown: unknown) => thrown);
+			.catch(captureRejection);
 
 		expect(isApiError(error)).toBe(true);
 		expect(error).toMatchObject({

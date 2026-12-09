@@ -135,6 +135,7 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: invoiceItemCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as InvoiceItemCreateRequest },
 				openapi: openapi({
 					summary: "Create an invoice item",
@@ -169,16 +170,19 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 			try {
 				const { invoice_id, price_id, ...rest } = ctx.body;
 				if (price_id) await refuseUnsellableItemPrice(ctx, price_id);
+				const itemInput: InvoiceItemCreateRequest = {
+					...rest,
+					invoice_id: stripPrefix(invoice_id),
+				};
+				if (price_id) {
+					itemInput.price_id = stripPrefix(price_id);
+				}
 				const { item: result, event } = await runWithTransaction(
 					ctx.context.adapter,
 					() =>
 						createInvoiceItemInTransaction(
 							ctx.context.internalAdapter,
-							{
-								...rest,
-								invoice_id: stripPrefix(invoice_id),
-								...(price_id ? { price_id: stripPrefix(price_id) } : {}),
-							},
+							itemInput,
 							{
 								apiVersion: ctx.context.version,
 								requestId: ctx.context.requestId,
@@ -261,6 +265,7 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 			params: invoiceItemRetrieveSchema,
 			body: invoiceItemUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as InvoiceItemUpdateRequest },
 				openapi: openapi({
 					summary: "Update an invoice item",
@@ -324,14 +329,13 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 							) {
 								await refuseUnsellableItemPrice(ctx, price_id);
 							}
+							const updateInput: InvoiceItemUpdateRequest = { ...rest };
+							if (price_id !== undefined) {
+								updateInput.price_id = price_id ? stripPrefix(price_id) : null;
+							}
 							const item = await ctx.context.internalAdapter.updateInvoiceItem(
 								id,
-								{
-									...rest,
-									...(price_id !== undefined
-										? { price_id: price_id ? stripPrefix(price_id) : null }
-										: {}),
-								},
+								updateInput,
 							);
 							return {
 								item,
@@ -505,6 +509,7 @@ export const listInvoiceItems = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: invoiceItemListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as InvoiceItemListRequest },
 				openapi: openapi({
 					summary: "List invoice items",

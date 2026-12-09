@@ -14,7 +14,16 @@ export const reportLedgerConservation = (
 			new Error(
 				`Ledger conservation violated: ${violations.length} finding(s)`,
 			),
-			{ ledger: { violations } },
+			{
+				ledger: {
+					violations: violations.map((violation) => ({
+						invariant: violation.invariant,
+						severity: violation.severity,
+						detail: violation.detail,
+						evidence: violation.evidence,
+					})),
+				},
+			},
 		);
 	}
 	return violations.length;

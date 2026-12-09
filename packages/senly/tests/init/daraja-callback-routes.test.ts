@@ -9,11 +9,14 @@ import {
 	resolveReversalUrls,
 	resolveTransactionStatusUrls,
 } from "@/core/providers/daraja/utils";
+import type { JsonValue } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 import { createPaybillRegistry } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -67,22 +70,24 @@ const RESULT = {
 };
 
 type AdapterCall = { method: string; args: unknown[] };
+type AdapterAnswers = Record<string, JsonValue>;
 
-// SAFETY: the callback handlers read only through internalAdapter; lookups answer "not found" unless answers supplies a record.
 const startSenly = (
 	calls: AdapterCall[],
-	answers: Record<string, unknown> = {},
+	answers: AdapterAnswers = {},
 	overrides: Partial<SenlyOptions> = {},
 	contextExtras: Partial<PaymentContext> = {},
 ) => {
-	const options = {
-		database: {},
-		redis: {},
-		trustedIpHeaders: ["x-real-ip"],
-		...overrides,
-	} as unknown as SenlyOptions;
+	const options: SenlyOptions = Object.assign(
+		partialFake<SenlyOptions>({
+			database: {},
+			redis: {},
+			trustedIpHeaders: ["x-real-ip"],
+		}),
+		overrides,
+	);
 	const internalAdapter = new Proxy(
-		{},
+		partialFake<PaymentContext["internalAdapter"]>({}),
 		{
 			get:
 				(_target, method) =>
@@ -96,22 +101,31 @@ const startSenly = (
 				},
 		},
 	);
-	const context = {
-		options: { ...options, baseURL: "https://acme.test" },
-		baseURL: BASE_URL,
-		secret: SECRET,
-		pluginNamespaces: {},
-		adapter: {},
-		internalAdapter,
-		paymentRegistry: createPaybillRegistry(SHORT_CODE),
-		runtimeEvents: { emit: <T>(event: T) => event },
-		logger: { debug() {}, info() {}, warn() {}, error() {}, logWarning() {} },
-		...contextExtras,
-	} as unknown as PaymentContext;
+	const context: PaymentContext = Object.assign(
+		partialFake<PaymentContext>({
+			baseURL: BASE_URL,
+			secret: SECRET,
+			pluginNamespaces: {},
+			adapter: {},
+			runtimeEvents: { emit: <T>(event: T) => event },
+			logger: { info() {}, warn() {}, error() {}, logWarning() {} },
+		}),
+		{
+			options: { ...options, baseURL: "https://acme.test" },
+			internalAdapter,
+			paymentRegistry: createPaybillRegistry(SHORT_CODE),
+		},
+		contextExtras,
+	);
 	return initSenly(options, async () => context);
 };
 
-const post = (senly: Payment, url: string, body: unknown, ip = SAFARICOM_IP) =>
+const post = (
+	senly: Payment,
+	url: string,
+	body: JsonValue,
+	ip = SAFARICOM_IP,
+) =>
 	senly.handler(
 		new Request(url, {
 			method: "POST",
@@ -131,12 +145,12 @@ const CALLBACK_LOG_METHODS = new Set([
 const withoutCallbackLog = (calls: AdapterCall[]) =>
 	calls.filter((call) => !CALLBACK_LOG_METHODS.has(call.method));
 
-// SAFETY: the callback paths under test call only get, set and consume on the Redis client.
 const createMemoryRedis = () => {
 	const values = new Map<string, unknown>();
 	const counts = new Map<string, number>();
-	return {
+	return partialFake<RedisClient>({
 		async get<T>(key: string) {
+			// SAFETY: tests only read each key with the same type they stored under it.
 			return (values.get(key) ?? null) as T | null;
 		},
 		async set<T>(key: string, value: T) {
@@ -157,7 +171,7 @@ const createMemoryRedis = () => {
 				reset: Date.now() + windowSeconds * 1000,
 			};
 		},
-	} as unknown as RedisClient;
+	});
 };
 
 describe("Daraja callback routes over HTTP", () => {
@@ -326,7 +340,7 @@ describe("Daraja callback routes over HTTP", () => {
 			calls,
 			{ findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 } },
 			{},
-			{ internalQueues: { payment: { add } } as never },
+			{ internalQueues: partialFake<InternalQueues>({ payment: { add } }) },
 		);
 
 		const response = await post(
@@ -445,8 +459,8 @@ describe("Daraja callback routes over HTTP", () => {
 		expect(lookedUp(calls, "findPaymentAttemptByProviderReference")).toEqual([
 			["DARAJA", "ws_CO_191220191020363925"],
 		]);
-		expect(typeof senly.providers.daraja.c2b.validation).toBe("function");
-		expect(typeof senly.providers.daraja.c2b.confirmation).toBe("function");
+		expect(senly.providers.daraja.c2b.validation).toBeInstanceOf(Function);
+		expect(senly.providers.daraja.c2b.confirmation).toBeInstanceOf(Function);
 	});
 
 	test("counts each untrusted callback and answers the 11th from that source with 429 and no row", async () => {

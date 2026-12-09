@@ -41,20 +41,30 @@ describe.skipIf(skip !== null)(
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
 			});
+			interface CheckoutSessionBody {
+				mode: "SUBSCRIPTION";
+				customer_id: string;
+				trial_period_days?: number;
+				success_url: string;
+				cancel_url: string;
+				line_items: Array<{ price_id: string; quantity: number }>;
+				checkout: { base_url: string };
+			}
+			const sessionBody: CheckoutSessionBody = {
+				mode: "SUBSCRIPTION",
+				customer_id: customer.json.id,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+				line_items: [{ price_id: price.json.id, quantity: 1 }],
+				checkout: { base_url: "https://shop.example.co.ke" },
+			};
+			if (trialPeriodDays !== null) {
+				sessionBody.trial_period_days = trialPeriodDays;
+			}
 			const session = await app.request<{ id: string; public_token: string }>(
 				"POST",
 				"/checkout/sessions",
-				{
-					mode: "SUBSCRIPTION",
-					customer_id: customer.json.id,
-					...(trialPeriodDays === null
-						? {}
-						: { trial_period_days: trialPeriodDays }),
-					success_url: "/thanks",
-					cancel_url: "/cancel",
-					line_items: [{ price_id: price.json.id, quantity: 1 }],
-					checkout: { base_url: "https://shop.example.co.ke" },
-				},
+				sessionBody,
 			);
 			expect(session.status, JSON.stringify(session.json)).toBe(201);
 			return { session: session.json, phone };

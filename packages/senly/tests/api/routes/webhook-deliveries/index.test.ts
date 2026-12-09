@@ -2,6 +2,7 @@ import { WebHookStatus, WebHookTrigger } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import {
 	listWebhookDeliveries,
 	replayFailedWebhookDeliveries,
@@ -9,14 +10,60 @@ import {
 	retrieveWebhookDelivery,
 } from "@/core/api/routes/webhook-deliveries/index";
 import type { PaymentContext } from "@/core/types/context";
+import type { WebhookJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
 
-const passthrough = createPaymentMiddleware(async () => ({}));
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
 
-const rateLimiters = {
+const rateLimiters: RateLimiters = {
 	read: passthrough,
+	create: passthrough,
 	update: passthrough,
-} as unknown as RateLimiters;
+	delete: passthrough,
+	validate: passthrough,
+};
+
+// SAFETY: DirectEndpoint invokes better-call routes directly with a partial test context.
+const retrieveEndpoint = retrieveWebhookDelivery(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: DirectEndpoint invokes better-call routes directly with a partial test context.
+const listEndpoint = listWebhookDeliveries(rateLimiters) as DirectEndpoint;
+// SAFETY: DirectEndpoint invokes better-call routes directly with a partial test context.
+const replayEndpoint = replayWebhookDelivery(rateLimiters) as DirectEndpoint;
+// SAFETY: DirectEndpoint invokes better-call routes directly with a partial test context.
+const replayFailedEndpoint = replayFailedWebhookDeliveries(
+	rateLimiters,
+) as DirectEndpoint;
+
+const callAsResponse = async (
+	endpoint: DirectEndpoint,
+	input: DirectEndpointInput,
+): Promise<Response> => {
+	// SAFETY: callers pass asResponse: true so better-call returns a Response.
+	return (await endpoint({ ...input, asResponse: true })) as Response;
+};
+
+type ListDeliveriesArgs = Parameters<
+	PaymentContext["internalAdapter"]["listWebhookDeliveries"]
+>;
+
+type TestWebhookQueues = {
+	webhook: {
+		remove: () => Promise<number>;
+		add: (
+			name: string,
+			data: WebhookJobData,
+			opts: { jobId: string },
+		) => Promise<void>;
+	};
+};
 const id = "whd_01923f3a-7c2e-7000-8000-000000000001";
 const delivery = {
 	id,
@@ -39,17 +86,23 @@ const delivery = {
 	updated_at: null,
 	payload_redacted_at: null,
 };
-const context = (adapter: Partial<PaymentContext["internalAdapter"]>) =>
-	({
+const context = (
+	adapter: Partial<PaymentContext["internalAdapter"]>,
+	internalQueues?: TestWebhookQueues,
+): PaymentContext => {
+	// SAFETY: webhook delivery routes only read version, options.version, internalAdapter, and internalQueues.
+	return {
 		version: "2026-11-26",
 		options: { version: "2026-11-26" },
 		internalAdapter: adapter,
-	}) as unknown as PaymentContext;
+		internalQueues,
+	} as never;
+};
 
 describe("webhook delivery routes", () => {
 	test("retrieves and maps public ID", async () => {
 		let received = "";
-		const response = (await retrieveWebhookDelivery(rateLimiters)({
+		const response = await callAsResponse(retrieveEndpoint, {
 			params: { id },
 			context: context({
 				findWebhookDeliveryById: async (value) => {
@@ -57,15 +110,14 @@ describe("webhook delivery routes", () => {
 					return delivery;
 				},
 			}),
-			asResponse: true,
-		} as never)) as Response;
+		});
 		expect(response.status).toBe(200);
 		expect(received).not.toBe(id);
 		expect(await response.json()).toEqual(delivery);
 	});
 	test("lists filters and forwards cursors", async () => {
-		let args: unknown[] = [];
-		const response = (await listWebhookDeliveries(rateLimiters)({
+		let args: ListDeliveriesArgs | undefined;
+		const response = await callAsResponse(listEndpoint, {
 			query: {
 				limit: 2,
 				starting_after: id,
@@ -81,25 +133,21 @@ describe("webhook delivery routes", () => {
 					};
 				},
 			}),
-			asResponse: true,
-		} as never)) as Response;
+		});
 		expect(response.status).toBe(200);
-		expect(args[0]).toBe(2);
-		expect(args[1]).not.toBe(id);
-		expect((args[3] as Record<string, string>).endpoint_id).not.toBe(
-			delivery.endpoint_id,
-		);
+		expect(args?.[0]).toBe(2);
+		expect(args?.[1]).not.toBe(id);
+		expect(args?.[3]?.endpoint_id).not.toBe(delivery.endpoint_id);
 	});
 	test("replays by delivery ID and maps not found", async () => {
 		let received = "";
 		await expect(
-			retrieveWebhookDelivery(rateLimiters)({
+			callAsResponse(retrieveEndpoint, {
 				params: { id },
 				context: context({ findWebhookDeliveryById: async () => null }),
-				asResponse: true,
-			} as never),
+			}),
 		).rejects.toThrow("not found");
-		const response = (await replayWebhookDelivery(rateLimiters)({
+		const response = await callAsResponse(replayEndpoint, {
 			params: { id },
 			context: context({
 				findWebhookDeliveryById: async () => delivery,
@@ -111,16 +159,14 @@ describe("webhook delivery routes", () => {
 					return delivery;
 				},
 			}),
-			asResponse: true,
-		} as never)) as Response;
+		});
 		expect(response.status).toBe(200);
 		expect(received).not.toBe(id);
 		await expect(
-			retrieveWebhookDelivery(rateLimiters)({
+			callAsResponse(retrieveEndpoint, {
 				params: { id },
 				context: context({ findWebhookDeliveryById: async () => null }),
-				asResponse: true,
-			} as never),
+			}),
 		).rejects.toThrow("not found");
 	});
 
@@ -139,25 +185,30 @@ describe("webhook delivery routes", () => {
 		) => {
 			const retried: string[] = [];
 			const jobs: string[] = [];
-			const listed: unknown[][] = [];
-			const queues = {
+			const listed: Array<
+				[ListDeliveriesArgs[0], ListDeliveriesArgs[1], ListDeliveriesArgs[3]]
+			> = [];
+			const queues: TestWebhookQueues = {
 				webhook: {
 					remove: async () => 0,
 					add: async (
 						_name: string,
-						_data: unknown,
+						_data: WebhookJobData,
 						opts: { jobId: string },
 					) => {
 						jobs.push(opts.jobId);
 					},
 				},
 			};
-			const call = replayFailedWebhookDeliveries(rateLimiters)({
+			const call = callAsResponse(replayFailedEndpoint, {
 				params: { id: endpointId },
-				context: {
-					...context({
-						findWebhookEndpointById: async () =>
-							endpoint && ({ id: endpointId, ...endpoint } as never),
+				context: context(
+					{
+						findWebhookEndpointById: async () => {
+							if (!endpoint) return null;
+							// SAFETY: replay reads only id and is_active from the endpoint row.
+							return { id: endpointId, ...endpoint } as never;
+						},
 						listWebhookDeliveries: async (
 							limit,
 							startingAfter,
@@ -182,11 +233,10 @@ describe("webhook delivery routes", () => {
 								id: `whd_${value}`,
 							}));
 						},
-					}),
-					internalQueues: queues,
-				} as unknown as PaymentContext,
-				asResponse: true,
-			} as never) as Promise<Response>;
+					},
+					queues,
+				),
+			});
 			return { call, retried, jobs, listed };
 		};
 
@@ -205,9 +255,7 @@ describe("webhook delivery routes", () => {
 			expect(jobs).toHaveLength(250);
 			expect(listed.length).toBeGreaterThan(1);
 			expect(listed[0]![0]).toBe(100);
-			expect((listed[0]![2] as { status: string }).status).toBe(
-				WebHookStatus.FAILED,
-			);
+			expect(listed[0]![2]?.status).toBe(WebHookStatus.FAILED);
 		});
 
 		test("leaves out a delivery whose payload was removed", async () => {

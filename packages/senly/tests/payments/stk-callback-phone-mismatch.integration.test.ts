@@ -15,6 +15,7 @@ import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -24,41 +25,69 @@ import {
 
 const skip = integrationUnavailableReason();
 
-const stkBody = (phone: number | undefined, resultCode = 0) => ({
+interface StkCallbackMetadataItem {
+	Name: string;
+	Value: string | number;
+}
+
+interface StkCallbackPayload {
 	Body: {
 		stkCallback: {
-			MerchantRequestID: "mr_phone",
-			CheckoutRequestID: "ws_CO_phone",
-			ResultCode: resultCode,
-			ResultDesc:
-				resultCode === 0
-					? "The service request is processed successfully."
-					: "Request cancelled by user",
-			...(resultCode === 0
-				? {
-						CallbackMetadata: {
-							Item: [
-								{ Name: "Amount", Value: 10 },
-								{ Name: "MpesaReceiptNumber", Value: "QKT1PHONE1" },
-								{ Name: "TransactionDate", Value: 20261105120000 },
-								...(phone === undefined
-									? []
-									: [{ Name: "PhoneNumber", Value: phone }]),
-							],
-						},
-					}
-				: {}),
-		},
-	},
-});
+			MerchantRequestID: string;
+			CheckoutRequestID: string;
+			ResultCode: number;
+			ResultDesc: string;
+			CallbackMetadata?: { Item: StkCallbackMetadataItem[] };
+		};
+	};
+}
+
+const stkBody = (
+	phone: number | undefined,
+	resultCode = 0,
+): StkCallbackPayload => {
+	const stkCallback: StkCallbackPayload["Body"]["stkCallback"] = {
+		MerchantRequestID: "mr_phone",
+		CheckoutRequestID: "ws_CO_phone",
+		ResultCode: resultCode,
+		ResultDesc:
+			resultCode === 0
+				? "The service request is processed successfully."
+				: "Request cancelled by user",
+	};
+	if (resultCode === 0) {
+		const items: StkCallbackMetadataItem[] = [
+			{ Name: "Amount", Value: 10 },
+			{ Name: "MpesaReceiptNumber", Value: "QKT1PHONE1" },
+			{ Name: "TransactionDate", Value: 20261105120000 },
+		];
+		if (phone !== undefined) {
+			items.push({ Name: "PhoneNumber", Value: phone });
+		}
+		stkCallback.CallbackMetadata = { Item: items };
+	}
+	return { Body: { stkCallback } };
+};
 
 describe("the phone_mismatch flag on a queued STK callback", () => {
 	const queued = async (
 		body: ReturnType<typeof stkBody>,
 		intentPhone: string,
 	) => {
-		const add = vi.fn(async () => ({ id: "job_1" }));
-		const prompt = {
+		const add = vi.fn<
+			(
+				name: string,
+				payload: { data: PaymentCallbackJobData },
+			) => Promise<{ id: string }>
+		>(async () => ({ id: "job_1" }));
+		type AttemptRecord = NonNullable<
+			Awaited<
+				ReturnType<
+					PaymentContext["internalAdapter"]["findPaymentAttemptByProviderReference"]
+				>
+			>
+		>;
+		const prompt = partialFake<AttemptRecord>({
 			id: "pat_1",
 			payment_intent_id: "pi_1",
 			provider: "DARAJA",
@@ -68,10 +97,9 @@ describe("the phone_mismatch flag on a queued STK callback", () => {
 			payer_type: "phone",
 			payer_identifier: intentPhone,
 			last_error: null,
-		};
+		});
 		await processDarajaCallback(
-			// SAFETY: the STK path reads only these context members.
-			{
+			partialFake<PaymentContext>({
 				internalAdapter: {
 					findPaymentAttemptByProviderReference: async () => prompt,
 					findPaymentIntentById: async () => ({
@@ -83,16 +111,16 @@ describe("the phone_mismatch flag on a queued STK callback", () => {
 						new Map(ids.map((id) => [id, prompt])),
 					findPaymentIntentPayer: async () => null,
 				},
-				internalQueues: { payment: { add, getJob: async () => null } },
+				internalQueues: { payment: { add, getJob: async () => undefined } },
 				options: {},
-			} as never,
+			}),
 			body,
 		);
-		const [, job] = add.mock.calls[0] as unknown as [
-			string,
-			{ data: PaymentCallbackJobData },
-		];
-		return job.data.phone_mismatch;
+		const firstCall = add.mock.calls[0];
+		if (!firstCall) {
+			throw new Error("Expected a queued payment callback job");
+		}
+		return firstCall[1].data.phone_mismatch;
 	};
 
 	test.each([
@@ -125,16 +153,15 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(120_000);
 		let database: TestDatabase;
 		const warnings: string[] = [];
-		const context = {
+		const context = partialFake<PaymentContext>({
 			options: {},
 			logger: {
 				warn: (message: string) => warnings.push(message),
 				info: () => {},
 				error: () => {},
-				debug: () => {},
 			},
 			paymentRegistry: createTestPaymentRegistry(),
-		} as unknown as PaymentContext;
+		});
 
 		beforeAll(async () => {
 			database = await createTestDatabase();
@@ -192,10 +219,10 @@ describe.skipIf(skip !== null)(
 
 		const callbackFor = (
 			intentId: string,
-			extra: Record<string, unknown>,
-		): PaymentCallbackJobData =>
-			// SAFETY: the extra fields are phone_mismatch, result_code or the legacy phone_number.
-			({
+			extra: Partial<PaymentCallbackJobData> & { phone_number?: string },
+		): PaymentCallbackJobData => {
+			// SAFETY: extra only adds phone_mismatch, result overrides, or the legacy phone_number field.
+			return {
 				provider: "DARAJA",
 				provider_account_id: "600000",
 				payment_intent_id: intentId,
@@ -207,7 +234,8 @@ describe.skipIf(skip !== null)(
 				result_description: "The service request is processed successfully.",
 				amount: 1_000,
 				...extra,
-			}) as PaymentCallbackJobData;
+			} as PaymentCallbackJobData;
+		};
 
 		const run = (job: PaymentCallbackJobData) =>
 			handlePaymentCallbackDurable(

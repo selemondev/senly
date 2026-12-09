@@ -13,6 +13,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -225,8 +226,8 @@ const refuseTrialEndBeyondLimit = (trialEnd: number): void => {
 	});
 };
 
-// STRUCTURAL: a caught throwable has no type; unrecognised ones are returned for the caller to rethrow.
-const mapSubscriptionRouteError = (cause: unknown): unknown => {
+// STRUCTURAL: caught throwable checked against CodedError before mapping to ApiError.
+const toMappedSubscriptionApiError = (cause: unknown): ApiError | null => {
 	if (cause instanceof CodedError) {
 		switch (cause.code) {
 			case "PRORATION_CREDIT_NOT_SUPPORTED":
@@ -243,8 +244,12 @@ const mapSubscriptionRouteError = (cause: unknown): unknown => {
 		}
 	}
 
-	return cause;
+	return null;
 };
+
+// STRUCTURAL: a caught throwable has no type; unrecognised ones are returned for the caller to rethrow.
+const mapSubscriptionRouteError = (cause: unknown): unknown =>
+	toMappedSubscriptionApiError(cause) ?? cause;
 
 const requireSubscriptionApiEvent = (
 	event: SubscriptionApiEventMeta | null,
@@ -256,18 +261,26 @@ const requireSubscriptionApiEvent = (
 	return event;
 };
 
+type SubscriptionAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
 const getSubscriptionAuditContext = (
 	ctx: SubscriptionRouteContext,
 	apiVersion: string,
-) => {
-	return {
+): SubscriptionAuditContext => {
+	const context: SubscriptionAuditContext = {
 		api_version: apiVersion,
 		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-		...(ctx.context.requestId
-			? { metadata: { request_id: ctx.context.requestId } }
-			: {}),
 	};
+	if (ctx.context.requestId) {
+		context.metadata = { request_id: ctx.context.requestId };
+	}
+	return context;
 };
 
 export const finalizeSubscriptionDrafts = (
@@ -302,6 +315,20 @@ const emitSubscriptionStateChanged = (
 		customerId,
 	);
 
+type SubscriptionFailureInput =
+	| SubscriptionCreateRequest
+	| SubscriptionUpdateRequest
+	| SubscriptionCancelRequest
+	| SubscriptionPauseRequest
+	| SubscriptionResumeRequest
+	| {
+			customer_id?: string;
+			status?: string;
+			limit?: number;
+			starting_after?: string;
+			ending_before?: string;
+	  };
+
 const emitSubscriptionFailure = (
 	ctx: SubscriptionRouteContext,
 	options: {
@@ -310,7 +337,7 @@ const emitSubscriptionFailure = (
 		startedAt: number;
 		error: unknown;
 		subscriptionId?: string | null;
-		input?: Record<string, unknown>;
+		input?: SubscriptionFailureInput;
 	},
 ) => {
 	const normalizedError = mapSubscriptionRouteError(options.error);
@@ -474,10 +501,12 @@ const pendingProrationInvoices = async (
 	);
 	return openInvoices.data
 		.flatMap((invoice) => {
-			const purpose = invoice?.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY];
+			const parsedPurpose = z
+				.string()
+				.safeParse(invoice?.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY]);
 			return invoice?.payment_intent_id &&
 				(purposes.size === 0 ||
-					(typeof purpose === "string" && purposes.has(purpose)))
+					(parsedPurpose.success && purposes.has(parsedPurpose.data)))
 				? [{ ...invoice, payment_intent_id: invoice.payment_intent_id }]
 				: [];
 		})
@@ -522,7 +551,7 @@ export const startSubscriptionProrationAutoCharge = async (
 		subscriptionId,
 		purposes,
 	);
-	let firstFailure: unknown = null;
+	let firstFailure: unknown;
 	for (const invoice of invoices) {
 		try {
 			await chargeProrationInvoice(ctx, subscriptionId, invoice);
@@ -610,6 +639,18 @@ const chargeProrationInvoice = async (
 					: null,
 			afterEvent: async ({ result: updatedPaymentIntent, event }) => {
 				if (!updatedPaymentIntent) return;
+				const auditMetadata: NonNullable<
+					Parameters<
+						typeof ctx.context.internalAdapter.createAuditLog
+					>[0]["metadata"]
+				> = {
+					source: "subscription_proration_auto_charge",
+					subscription_id: subscriptionId,
+					invoice_id: invoice.id,
+				};
+				if (ctx.context.requestId) {
+					auditMetadata.request_id = ctx.context.requestId;
+				}
 				await ctx.context.internalAdapter.createAuditLog({
 					action: AuditAction.UPDATE,
 					actor_type: AuditActor.API,
@@ -622,14 +663,7 @@ const chargeProrationInvoice = async (
 					api_version: event.api_version,
 					ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 					user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-					metadata: {
-						source: "subscription_proration_auto_charge",
-						...(ctx.context.requestId
-							? { request_id: ctx.context.requestId }
-							: {}),
-						subscription_id: subscriptionId,
-						invoice_id: invoice.id,
-					},
+					metadata: auditMetadata,
 				});
 			},
 		},
@@ -766,6 +800,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 			body: subscriptionCreateRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as SubscriptionCreateRequest,
 				},
 				openapi: openapi({
@@ -1476,8 +1511,7 @@ const changesSubscription = (
 		(data.dunning !== undefined &&
 			!isDeepStrictEqual(data.dunning, current.dunning)) ||
 		data.trial_end === "now" ||
-		(typeof data.trial_end === "number" &&
-			data.trial_end !== current.trial_end) ||
+		(data.trial_end !== undefined && data.trial_end !== current.trial_end) ||
 		(data.trial_settings !== undefined &&
 			data.trial_settings.end_behavior.missing_payment_method !==
 				current.trial_settings.end_behavior.missing_payment_method)
@@ -1495,6 +1529,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 			body: subscriptionUpdateRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as SubscriptionUpdateRequest,
 				},
 				openapi: openapi({
@@ -1659,7 +1694,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					return ctx.json({ ...existing, schedule }, { status: 200 });
 				}
 
-				const previousAttributes: Record<string, unknown> = {};
+				const previousAttributes: Partial<SubscriptionResponse> = {};
 				if (trial_end !== undefined) {
 					previousAttributes.trial_end = existing.trial_end;
 					previousAttributes.current_period_end = existing.current_period_end;
@@ -1947,15 +1982,15 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (typeof trial_end === "number") {
+						if (trial_end !== undefined && trial_end !== "now") {
 							refuseTrialEndBeyondLimit(trial_end);
-						}
-						if (typeof trial_end === "number" && trial_end <= nowUnix()) {
-							throw new ApiError(
-								`trial_end ${trial_end} is not in the future; send "now" to end the trial at once`,
-								"TRIAL_END_IN_PAST",
-								400,
-							);
+							if (trial_end <= nowUnix()) {
+								throw new ApiError(
+									`trial_end ${trial_end} is not in the future; send "now" to end the trial at once`,
+									"TRIAL_END_IN_PAST",
+									400,
+								);
+							}
 						}
 
 						if (cancel_at_period_end !== undefined) {
@@ -2324,6 +2359,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 			body: subscriptionCancelRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as SubscriptionCancelRequest,
 				},
 				openapi: openapi({
@@ -2408,15 +2444,15 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						existing.test_clock_id,
 					),
 					async () => {
-						transitionSubscription(existing.status as SubscriptionStatus, {
+						// SAFETY: subscriptions.status is stored as a SubscriptionStatus enum value.
+						const currentStatus = existing.status as SubscriptionStatus;
+						transitionSubscription(currentStatus, {
 							type: "CANCEL",
 						});
 
 						if (
 							cancel_at_period_end &&
-							!SCHEDULED_CANCEL_SOURCES.includes(
-								existing.status as SubscriptionStatus,
-							)
+							!SCHEDULED_CANCEL_SOURCES.includes(currentStatus)
 						) {
 							throw new ApiError(
 								`Subscription '${id}' is '${existing.status}' and can only be canceled immediately`,
@@ -2845,6 +2881,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 			body: subscriptionPauseRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as SubscriptionPauseRequest,
 				},
 				openapi: openapi({
@@ -2931,6 +2968,7 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
+						// SAFETY: subscriptions.status is stored as a SubscriptionStatus enum value.
 						transitionSubscription(existing.status as SubscriptionStatus, {
 							type: "PAUSE",
 						});
@@ -3111,6 +3149,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 			body: subscriptionResumeRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as SubscriptionResumeRequest,
 				},
 				openapi: openapi({
@@ -3186,6 +3225,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						existing.test_clock_id,
 					),
 					async () => {
+						// SAFETY: subscriptions.status is stored as a SubscriptionStatus enum value.
 						transitionSubscription(existing.status as SubscriptionStatus, {
 							type: "RESUME",
 						});
@@ -3526,7 +3566,11 @@ export const listSubscriptions = (rateLimiter: RateLimiters) =>
 						limit,
 						starting_after,
 						ending_before,
-						{ customer_id, status: status as SubscriptionStatus },
+						{
+							customer_id,
+							// SAFETY: subscriptionListRequestSchema validates status against SubscriptionStatus values.
+							status: status as SubscriptionStatus,
+						},
 					);
 
 				emitEvent(ctx.context, {

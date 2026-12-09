@@ -253,6 +253,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			body: webhookEndpointCreateRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as WebhookEndpointCreateRequest,
 				},
 				openapi: openapi({
@@ -514,6 +515,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 			body: webhookEndpointRotateSecretRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as WebhookEndpointRotateSecretRequest,
 				},
 				openapi: openapi({
@@ -734,6 +736,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			body: webhookEndpointUpdateRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as WebhookEndpointUpdateRequest,
 				},
 				openapi: openapi({
@@ -847,7 +850,9 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				return ctx.json(existing, { status: 200 });
 			}
 
-			const updateData: Record<string, unknown> = {};
+			const updateData: Parameters<
+				typeof ctx.context.internalAdapter.updateWebhookEndpoint
+			>[1] = {};
 			if (url !== undefined) updateData.url = url;
 			if (description !== undefined) updateData.description = description;
 			if (enabled_events !== undefined)
@@ -857,7 +862,18 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 			if (api_version !== undefined) updateData.api_version = api_version;
 			if (metadata !== undefined) updateData.metadata = metadata;
 
-			const previousAttributes: Record<string, unknown> = {};
+			const previousAttributes: Partial<
+				Pick<
+					typeof existing,
+					| "url"
+					| "description"
+					| "enabled_events"
+					| "is_active"
+					| "event_shape"
+					| "api_version"
+					| "metadata"
+				>
+			> = {};
 			if (url !== undefined) previousAttributes.url = existing.url;
 			if (description !== undefined)
 				previousAttributes.description = existing.description;
@@ -1089,6 +1105,7 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 			query: webhookEndpointListRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as WebhookEndpointListRequest,
 				},
 				openapi: openapi({

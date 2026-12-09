@@ -1,21 +1,25 @@
-import type { LogDrainRecord, LoggerOptions } from "@senly/logger";
+import type {
+	LogDrainRecord,
+	LogFieldInput,
+	LoggerOptions,
+} from "@senly/logger";
 import type { WideEvent } from "evlog";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 const neverInit = () => new Promise<never>(() => {});
 
-// SAFETY: the context never resolves, so nothing reads the stub database or Redis client.
 const startWithLogger = (logger: LoggerOptions) =>
 	initSenly(
-		{
+		partialFake<SenlyOptions>({
 			database: {},
 			redis: {},
 			baseURL: "http://localhost:3000",
 			logger,
-		} as unknown as SenlyOptions,
+		}),
 		neverInit,
 	);
 
@@ -26,14 +30,19 @@ const drained = () => {
 	};
 	const requestLogsOf = (event: WideEvent): Array<{ message?: string }> =>
 		Array.isArray(event.requestLogs) ? event.requestLogs : [];
+	const hasErrorMessage = (event: WideEvent, message: string): boolean => {
+		const error = event.error;
+		return (
+			error instanceof Object && "message" in error && error.message === message
+		);
+	};
 	const find = (message: string) =>
 		records
 			.map((record) => record.event)
 			.find(
 				(event) =>
 					requestLogsOf(event).some((log) => log.message === message) ||
-					(event.error as { message?: string } | undefined)?.message ===
-						message,
+					hasErrorMessage(event, message),
 			);
 	return { drain, find };
 };
@@ -72,7 +81,7 @@ describe("billing.logger", () => {
 	test("a record logged before logging is configured keeps the fields it was logged with", async () => {
 		const { drain, find } = drained();
 		const billing = startWithLogger({ drain });
-		const fields: Record<string, unknown> = { stage: "packed" };
+		const fields: LogFieldInput = { stage: "packed" };
 
 		billing.logger.info("order moved", fields);
 		fields.stage = "delivered";

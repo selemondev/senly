@@ -16,6 +16,8 @@ import {
 	integrationUnavailableReason as pgUnavailableReason,
 } from "@/test-support/pg-harness";
 
+type QueryRow = Awaited<ReturnType<QueryFn>>["rows"][number];
+
 const schema = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
 	tables: resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables,
@@ -28,7 +30,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		let pg: TestDatabase;
 		let emptyPg: Pool;
 		let mysql: MySQLHarness;
-		const queries = {} as Record<"postgres" | "mysql", QueryFn>;
+		let queries: Record<"postgres" | "mysql", QueryFn>;
 
 		beforeAll(async () => {
 			[pg, mysql] = await Promise.all([
@@ -38,16 +40,19 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			emptyPg = new Pool({
 				connectionString: await pg.createSiblingDatabase("senly_empty"),
 			});
-			queries.postgres = async (sql, params) => {
-				const result = await emptyPg.query(sql, params as unknown[]);
-				return { rows: result.rows ?? [] };
-			};
-			queries.mysql = async (sql, params) => {
-				const [rows] = await mysql.connection.query(sql, params);
-				// SAFETY: a select resolves to row objects; DDL resolves to a result header.
-				return {
-					rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
-				};
+			queries = {
+				postgres: async (sql, params) => {
+					const result = await emptyPg.query<QueryRow>(sql, params);
+					return { rows: result.rows ?? [] };
+				},
+				mysql: async (sql, params) => {
+					const [rows] = await mysql.connection.query(sql, params);
+					if (!Array.isArray(rows)) {
+						return { rows: [] };
+					}
+					// SAFETY: a select resolves to row objects matching QueryRow; DDL resolves to a result header.
+					return { rows: rows as QueryRow[] };
+				},
 			};
 		}, 240_000);
 

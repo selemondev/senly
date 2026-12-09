@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { EventsEnum, WebHookStatus } from "@senly/shared";
 import { type Job, UnrecoverableError, Worker } from "bullmq";
-import { Redis, type RedisOptions } from "ioredis";
+import { Redis } from "ioredis";
 import {
 	afterAll,
 	beforeAll,
@@ -34,8 +34,10 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -46,10 +48,10 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	update: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"webhook delivery replay (real BullMQ + Postgres)",
@@ -143,17 +145,21 @@ describe.skipIf(skip !== null)(
 			expect(await queues.webhook.getJobState(jobId)).toBe(outcome);
 		};
 
-		const replay = (deliveryId: string) =>
-			replayWebhookDelivery(rateLimiters)({
+		// SAFETY: replayWebhookDelivery returns a callable endpoint matching DirectEndpoint.
+		const replayRoute = replayWebhookDelivery(rateLimiters) as DirectEndpoint;
+		const replay = async (deliveryId: string): Promise<Response> => {
+			// SAFETY: calling with asResponse: true returns a Response.
+			return (await replayRoute({
 				params: { id: deliveryId },
-				context: {
+				context: partialFake<PaymentContext>({
 					version: DEFAULT_VERSION,
 					options: { version: DEFAULT_VERSION },
 					internalAdapter: database.internalAdapter,
 					internalQueues: queues,
-				} as unknown as PaymentContext,
+				}),
 				asResponse: true,
-			} as never) as Promise<Response>;
+			})) as Response;
+		};
 
 		test.each([
 			["failed", WebHookStatus.FAILED],
@@ -380,7 +386,7 @@ describe.skipIf(skip !== null)(
 					new Error("socket hang up"),
 				);
 				expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.RETRYING);
-				const client = new Redis(redis.connection as RedisOptions);
+				const client = new Redis({ host: redis.host, port: redis.port });
 				try {
 					await client.hset(
 						`${queues.webhook.qualifiedName}:wh-${delivery.id}`,

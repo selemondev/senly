@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import type { DatabaseDriverError } from "@senly/errors/types";
+import * as z from "zod";
 
 import {
 	NAME_KEYS,
@@ -102,24 +102,43 @@ export const getApiEventMeta = (
 const UNEXPECTED_ERROR_MESSAGE = "An unexpected error occurred";
 const SQLSTATE_PATTERN = /^[0-9A-DF-Z][0-9A-Z]{4}$/;
 
+const sqlDriverErrorSchema = z.object({
+	code: z.string().optional(),
+	table: z.string().optional(),
+	constraint: z.string().optional(),
+	cause: z.unknown().optional(),
+});
+
 const getSqlErrorMeta = (
 	cause: unknown,
 ): Pick<SenlyErrorEventMeta, "sqlState" | "table" | "constraint"> => {
 	const seen = new Set<unknown>();
-	let current = cause as DatabaseDriverError | undefined;
-	while (current && typeof current === "object" && !seen.has(current)) {
+	let current: unknown = cause;
+	while (current instanceof Object && !seen.has(current)) {
 		seen.add(current);
-		if (
-			typeof current.code === "string" &&
-			SQLSTATE_PATTERN.test(current.code)
-		) {
-			return {
-				sqlState: current.code,
-				...(current.table && { table: current.table }),
-				...(current.constraint && { constraint: current.constraint }),
-			};
+		const parsed = sqlDriverErrorSchema.safeParse(current);
+		if (!parsed.success) {
+			break;
 		}
-		current = current.cause as DatabaseDriverError | undefined;
+		if (
+			parsed.data.code !== undefined &&
+			SQLSTATE_PATTERN.test(parsed.data.code)
+		) {
+			const meta: Pick<
+				SenlyErrorEventMeta,
+				"sqlState" | "table" | "constraint"
+			> = {
+				sqlState: parsed.data.code,
+			};
+			if (parsed.data.table) {
+				meta.table = parsed.data.table;
+			}
+			if (parsed.data.constraint) {
+				meta.constraint = parsed.data.constraint;
+			}
+			return meta;
+		}
+		current = parsed.data.cause;
 	}
 	return {};
 };
@@ -160,11 +179,12 @@ const PHONE_NUMBER_REFERENCE = /^\+?[\d\s-]+$/;
 
 // STRUCTURAL: event data is whatever the emitter passed, including raw provider fields.
 const redactEventPhone = (value: unknown): unknown => {
-	if (value === null || value === undefined || typeof value === "boolean") {
+	const tag = Object.prototype.toString.call(value);
+	if (value === null || value === undefined || tag === "[object Boolean]") {
 		return value;
 	}
 	if (
-		(typeof value === "string" || typeof value === "number") &&
+		(tag === "[object String]" || tag === "[object Number]") &&
 		String(value).replace(/\D/g, "").length < MIN_FULL_PHONE_DIGITS
 	) {
 		return value;
@@ -186,9 +206,10 @@ const redactEventEntry = (key: string, value: unknown): unknown => {
 	if (PHONE_KEY_PARTS.some((part) => normalized.includes(part))) {
 		return redactEventPhone(value);
 	}
+	const valueTag = Object.prototype.toString.call(value);
 	if (
 		ACCOUNT_REFERENCE_KEYS.has(normalized) &&
-		(typeof value === "string" || typeof value === "number") &&
+		(valueTag === "[object String]" || valueTag === "[object Number]") &&
 		PHONE_NUMBER_REFERENCE.test(String(value).trim()) &&
 		String(value).replace(/\D/g, "").length >= MIN_FULL_PHONE_DIGITS
 	) {
@@ -203,23 +224,31 @@ export const redactEventValue = <T = unknown>(value: T): T => {
 		return value.map((item) => redactEventValue(item)) as T;
 	}
 
-	if (!value || typeof value !== "object") {
+	if (!(value instanceof Object) || value instanceof Function) {
 		return value;
 	}
 
-	// SAFETY: the checks above leave a non-null, non-array object.
-	const record = value as Record<string, unknown>;
-	const redacted: Record<string, unknown> = Object.fromEntries(
-		Object.entries(record).map(([key, entryValue]) => [
-			key,
-			redactEventEntry(key, entryValue),
-		]),
-	);
-	const label = record.Name ?? record.Key;
-	if ("Value" in record && typeof label === "string") {
-		redacted.Value = redactEventEntry(label, record.Value);
+	const redacted = new Map<string, unknown>();
+	let nameValue: unknown;
+	let keyValue: unknown;
+	let hasValueKey = false;
+	let rawValue: unknown;
+	for (const [key, entryValue] of Object.entries(value)) {
+		redacted.set(key, redactEventEntry(key, entryValue));
+		if (key === "Name") {
+			nameValue = entryValue;
+		} else if (key === "Key") {
+			keyValue = entryValue;
+		} else if (key === "Value") {
+			hasValueKey = true;
+			rawValue = entryValue;
+		}
+	}
+	const parsedLabel = z.string().safeParse(nameValue ?? keyValue);
+	if (hasValueKey && parsedLabel.success) {
+		redacted.set("Value", redactEventEntry(parsedLabel.data, rawValue));
 	}
 
 	// SAFETY: the copy keeps every key; only redacted leaves change type.
-	return redacted as T;
+	return Object.fromEntries(redacted) as T;
 };

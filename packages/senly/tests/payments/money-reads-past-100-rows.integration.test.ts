@@ -22,7 +22,9 @@ import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_DARAJA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -31,15 +33,14 @@ import {
 
 const skip = integrationUnavailableReason();
 const ROWS = 101;
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"money reads on objects with more than 100 child rows (real PostgreSQL)",
@@ -51,7 +52,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -67,12 +68,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -313,10 +313,9 @@ describe.skipIf(skip !== null)(
 		};
 
 		const cancelNow = async (subscriptionId: string, refund: boolean) => {
-			// SAFETY: route endpoints are directly callable with a request-like input.
-			const cancel = cancelSubscription(
-				rateLimiters,
-			) as unknown as DirectEndpoint;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const cancel = cancelSubscription(rateLimiters) as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes the direct endpoint return a Response.
 			const response = (await cancel({
 				method: "POST",
 				params: { id: subscriptionId },

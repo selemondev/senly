@@ -13,9 +13,17 @@ import {
 	resolveTablesAtVersion,
 } from "@/core/schema-registry";
 
-const canonical = (value: unknown): string =>
-	JSON.stringify(value, (_, entry: unknown) =>
-		typeof entry === "bigint" ? `${entry}n` : entry,
+type CanonicalNode =
+	| SchemaIR["tables"][number]
+	| SchemaIR["tables"][number]["checks"][number]
+	| SchemaIR["tables"][number]["mutationGuard"]
+	| undefined;
+
+const canonical = (value: CanonicalNode): string =>
+	JSON.stringify(value, (_, entry) =>
+		Object.prototype.toString.call(entry) === "[object BigInt]"
+			? `${entry}n`
+			: entry,
 	);
 
 const compiledTablesByName = (schema: SchemaIR) =>

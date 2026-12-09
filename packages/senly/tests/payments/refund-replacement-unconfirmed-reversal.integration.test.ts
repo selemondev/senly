@@ -13,6 +13,7 @@ import {
 	vi,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
@@ -22,12 +23,15 @@ import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
+import type { DarajaAdapterResolver } from "@/core/queue/workers/provider-calls";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/refunds";
-import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
+import type { PaymentRequestContext } from "@/core/types/context";
+import type { PaymentJobData } from "@/core/types/queues.interface";
+import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import type { ApiVersion } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
 	stubDarajaReversal,
@@ -35,6 +39,7 @@ import {
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -45,20 +50,30 @@ import {
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-11-26";
+const VERSION: ApiVersion = "2026-11-26";
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+const IdBodySchema = z.object({ id: z.string() });
+
+type CreateRefundBody = {
+	payment_intent_id: string;
+	amount: number;
+};
 
 type Outcome = {
 	status: number;
 	code: string | null;
 	body: { id: string } | null;
+};
+
+const unusedDarajaAdapter: DarajaAdapterResolver = () => {
+	throw new Error("unexpected darajaAdapterFor call");
 };
 
 const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
@@ -67,7 +82,7 @@ const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 		return {
 			status: response.status,
 			code: null,
-			body: (await response.json()) as { id: string },
+			body: IdBodySchema.parse(await response.json()),
 		};
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
@@ -87,8 +102,8 @@ describe.skipIf(skip !== null)(
 	() => {
 		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
-		let context: PaymentContext;
-		const jobs: Array<{ data: { type: string; data: never } }> = [];
+		let context: PaymentRequestContext;
+		const jobs: Array<{ data: PaymentJobData }> = [];
 		let refuseStatusCheck = false;
 
 		beforeAll(async () => {
@@ -96,11 +111,13 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the refund routes and workers read only these context fields.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: partialFake<RedisClient>({
+						get: async () => null,
+						set: async () => {},
+					}),
 				},
 				version: VERSION,
 				appName: "test",
@@ -110,7 +127,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
-						add: async (name: string, data: never) => {
+						add: async (name: string, data: PaymentJobData) => {
 							if (
 								refuseStatusCheck &&
 								(name === "payment:refund_check" ||
@@ -129,13 +146,13 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
+					logWarning: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -153,33 +170,44 @@ describe.skipIf(skip !== null)(
 			vi.restoreAllMocks();
 		});
 
-		const create = (body: Record<string, unknown>) =>
-			settle(
-				async () =>
-					(await (createRefund(rateLimiters) as DirectEndpoint)({
-						body,
-						context,
-						request: new Request("https://merchant.example.com", {
-							method: "POST",
-							headers: { "idempotency-key": randomUUID() },
-						}),
-						asResponse: true,
-					})) as Response,
-			);
+		// SAFETY: createPaymentEndpoint returns a callable endpoint with this signature.
+		const createRefundRoute = createRefund(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint with this signature.
+		const processRefundRoute = processRefund(rateLimiters) as DirectEndpoint;
+
+		const create = (body: CreateRefundBody) =>
+			settle(async () => {
+				const response = await createRefundRoute({
+					body,
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+					asResponse: true,
+				});
+				if (!(response instanceof Response)) {
+					throw new TypeError("route did not return a Response");
+				}
+				return response;
+			});
 
 		const process = (refundId: string) =>
-			settle(
-				async () =>
-					(await (processRefund(rateLimiters) as DirectEndpoint)({
-						body: {},
-						params: { id: refundId },
-						context,
-						request: new Request("https://merchant.example.com", {
-							method: "POST",
-						}),
-						asResponse: true,
-					})) as Response,
-			);
+			settle(async () => {
+				const response = await processRefundRoute({
+					body: {},
+					params: { id: refundId },
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+					}),
+					asResponse: true,
+				});
+				if (!(response instanceof Response)) {
+					throw new TypeError("route did not return a Response");
+				}
+				return response;
+			});
 
 		const seedSucceededIntent = async (amount: number) => {
 			const phone = `+2547001${String(Math.floor(Math.random() * 1e5)).padStart(5, "0")}`;
@@ -240,15 +268,15 @@ describe.skipIf(skip !== null)(
 				context,
 				kit.internalAdapter,
 				kit.adapter,
-				VERSION as never,
+				VERSION,
 				createPassThroughBreakers(),
-				{} as never,
+				unusedDarajaAdapter,
 			);
 
 		const deliverFailedResult = async (refundId: string) => {
 			const refund = await kit.internalAdapter.findRefundById(refundId);
 			const originator = refund!.provider_reference!;
-			await processDarajaCallback(context as never, {
+			await processDarajaCallback(context, {
 				Result: {
 					ResultType: 0,
 					ResultCode: 1,
@@ -258,15 +286,14 @@ describe.skipIf(skip !== null)(
 					TransactionID: `RVS_${originator.slice(3, 11)}`,
 				},
 			});
-			for (const job of jobs
-				.splice(0)
-				.filter((queued) => queued.data.type === "refund_result")) {
+			for (const job of jobs.splice(0)) {
+				if (job.data.type !== "refund_result") continue;
 				await handleRefundResult(
 					job.data.data,
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				);
 			}
 		};
@@ -280,15 +307,15 @@ describe.skipIf(skip !== null)(
 					...context,
 					options: {
 						...context.options,
-						redis: {
+						redis: partialFake<RedisClient>({
 							get: async (key: string) =>
 								key === issuedTransactionStatusQueryKey(query)
 									? { original_conversation_id: originator }
 									: null,
-							set: async () => "OK",
-						},
+							set: async () => {},
+						}),
 					},
-				} as never,
+				},
 				{
 					Result: {
 						ResultType: 0,
@@ -307,15 +334,14 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			);
-			for (const job of jobs
-				.splice(0)
-				.filter((queued) => queued.data.type === "refund_result")) {
+			for (const job of jobs.splice(0)) {
+				if (job.data.type !== "refund_result") continue;
 				await handleRefundResult(
 					job.data.data,
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				);
 			}
 		};
@@ -358,7 +384,7 @@ describe.skipIf(skip !== null)(
 			const originator = (await kit.internalAdapter.findRefundById(
 				refund.body!.id,
 			))!.provider_reference!;
-			await processDarajaCallback(context as never, {
+			await processDarajaCallback(context, {
 				Result: {
 					ResultType: 0,
 					ResultCode: 1,
@@ -368,16 +394,21 @@ describe.skipIf(skip !== null)(
 					TransactionID: `RVS_${originator.slice(3, 11)}`,
 				},
 			});
-			const [resultJob] = jobs
-				.splice(0)
-				.filter((queued) => queued.data.type === "refund_result");
+			const resultJob = jobs.splice(0).find(
+				(
+					queued,
+				): queued is {
+					data: Extract<PaymentJobData, { type: "refund_result" }>;
+				} => queued.data.type === "refund_result",
+			);
+			if (!resultJob) throw new Error("expected refund_result job");
 			const runResultJob = () =>
 				handleRefundResult(
-					resultJob!.data.data,
+					resultJob.data.data,
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				);
 
 			refuseStatusCheck = true;

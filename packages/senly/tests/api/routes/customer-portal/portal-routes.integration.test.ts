@@ -65,6 +65,7 @@ describe.skipIf(unavailable !== null)(
 			vi.useRealTimers();
 		});
 
+		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
@@ -344,7 +345,7 @@ describe.skipIf(unavailable !== null)(
 			await created(`/customer_portal/sessions/${spent.id}/revoke`, {});
 
 			const list = await app.request<{
-				data: Record<string, unknown>[];
+				data: { id: string; token?: string; url?: string }[];
 				has_more: boolean;
 			}>("GET", `/customer_portal/sessions?customer_id=${a.id}`);
 			const revoked = await created<{ object: string; revoked: number }>(

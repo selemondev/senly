@@ -28,6 +28,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -61,7 +62,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				defaultJobOptions: { attempts: 1 },
 			});
-			context = {
+			context = partialFake<PaymentContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
@@ -73,7 +74,7 @@ describe.skipIf(skip !== null)(
 								? { original_conversation_id: issuedQueries.get(query) }
 								: null;
 						},
-						set: async () => "OK",
+						set: async () => {},
 					},
 				},
 				version: DEFAULT_VERSION,
@@ -88,12 +89,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 			workers = createWorkers({
 				context,
 				connection: redis.connection,
@@ -101,7 +101,7 @@ describe.skipIf(skip !== null)(
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
 				darajaAdapter: createTestDarajaAdapter({}),
-				breakers: {} as ProviderCircuitBreakers,
+				breakers: partialFake<ProviderCircuitBreakers>({}),
 				queues,
 				apiVersion: DEFAULT_VERSION,
 				webhookSecret: "test_webhook_secret",
@@ -173,7 +173,7 @@ describe.skipIf(skip !== null)(
 		const deliverSweepResult = (originator: string) => {
 			const query = `oc_query_${randomUUID()}`;
 			issuedQueries.set(query, originator);
-			return processDarajaCallback(context as never, {
+			return processDarajaCallback(context, {
 				Result: {
 					ResultType: 0,
 					ResultCode: 0,

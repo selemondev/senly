@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { LogContext } from "@senly/logger";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -25,6 +26,7 @@ import {
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { PaymentContext } from "@/core/types/context";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -41,29 +43,32 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 		const store = new Map<string, unknown>();
 		const redis = {
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
+			get: async <T>(key: string): Promise<T | null> => {
+				// SAFETY: in-memory test redis returns the value previously stored under key.
+				return (store.get(key) ?? null) as T | null;
+			},
 			set: async <T>(key: string, value: T) => {
 				store.set(key, value);
 			},
 		};
-		const warnings: Array<{ message: string; fields: unknown }> = [];
+		const warnings: Array<{ message: string; fields: LogContext | undefined }> =
+			[];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: "2026-11-26", redis },
 				version: "2026-11-26",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				logger: {
-					debug: () => {},
 					info: () => {},
-					warn: (message: string, fields?: unknown) => {
+					warn: (message: string, fields?: LogContext) => {
 						warnings.push({ message, fields });
 					},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {

@@ -14,6 +14,7 @@ import type {
 import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
 import type { PluginHookDeliveryRecord } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { partialFake } from "@/test-support/partial-fake";
 
 type StoredDelivery = PluginHookDeliveryRecord & {
 	status: PluginHookDeliveryStatus;
@@ -32,8 +33,7 @@ const createStore = (): StoreKit => {
 	const deliveries: StoredDelivery[] = [];
 	const events = new Map<string, StoredEvent>();
 	let sequence = 0;
-	const store = {
-		// SAFETY: the invoice hooks read only the invoice id and its customer_id.
+	const store = partialFake<LifecycleRecordReader & PluginHookDeliveryStore>({
 		findInvoiceById: async (id: string) => ({ id, customer_id: "cus_1" }),
 		findCustomerById: async (id: string) => ({ id }),
 		findRefundById: async () => null,
@@ -101,7 +101,7 @@ const createStore = (): StoreKit => {
 				)
 				.slice(0, limit)
 				.map(({ status: _status, error: _error, ...row }) => ({ ...row })),
-	} as unknown as LifecycleRecordReader & PluginHookDeliveryStore;
+	});
 	return { store, deliveries, events };
 };
 
@@ -121,7 +121,7 @@ const nextTurn = () => {
 };
 
 const resolvedPlugin = (calls: string[]): ResolvedSenlyPlugin =>
-	({
+	partialFake<ResolvedSenlyPlugin>({
 		id: "observer",
 		plugin: {
 			id: "observer",
@@ -165,7 +165,7 @@ const resolvedPlugin = (calls: string[]): ResolvedSenlyPlugin =>
 			},
 		},
 		pluginContext: {},
-	}) as unknown as ResolvedSenlyPlugin;
+	});
 
 describe("plugin lifecycle bridge", () => {
 	test("maps durable core events to the advertised lifecycle hooks", async () => {
@@ -230,7 +230,7 @@ describe("plugin lifecycle bridge", () => {
 
 	test("runs hooks only after the surrounding transaction commits", async () => {
 		const calls: string[] = [];
-		const adapter = {} as DBAdapter;
+		const adapter = partialFake<DBAdapter>({});
 		adapter.transaction = async (callback) => callback(adapter);
 
 		await runWithTransaction(adapter, async () => {
@@ -270,7 +270,7 @@ describe("plugin lifecycle bridge", () => {
 
 	test("moves on to the next hook after one never finishes", async () => {
 		const calls: string[] = [];
-		const plugin = {
+		const plugin = partialFake<ResolvedSenlyPlugin>({
 			id: "tax",
 			hookTimeoutMs: 20,
 			plugin: {
@@ -284,7 +284,7 @@ describe("plugin lifecycle bridge", () => {
 				},
 			},
 			pluginContext: {},
-		} as unknown as ResolvedSenlyPlugin;
+		});
 
 		await queuePluginLifecycleHook([plugin], "onCustomerCreated", {
 			customerId: "cus_hangs",
@@ -332,11 +332,11 @@ describe("plugin lifecycle bridge", () => {
 			event: StoredEvent,
 		) => {
 			kit.events.set(event.id, event);
-			const adapter = {} as DBAdapter;
+			const adapter = partialFake<DBAdapter>({});
 			adapter.transaction = async (callback) => callback(adapter);
 			const stopped = vi
 				.spyOn(globalThis, "setImmediate")
-				.mockImplementation((() => ({})) as never);
+				.mockImplementation(() => partialFake<NodeJS.Immediate>({}));
 			try {
 				await runWithTransaction(adapter, () =>
 					queueEvent(plugins, kit.store, event),
@@ -410,7 +410,7 @@ describe("plugin lifecycle bridge", () => {
 
 		test("keeps one failed row with the error for a hook that throws, and does not replay it", async () => {
 			const kit = createStore();
-			const throwing = {
+			const throwing = partialFake<ResolvedSenlyPlugin>({
 				id: "thrower",
 				plugin: {
 					id: "thrower",
@@ -421,7 +421,7 @@ describe("plugin lifecycle bridge", () => {
 					},
 				},
 				pluginContext: {},
-			} as unknown as ResolvedSenlyPlugin;
+			});
 			const event = customerEvent("evt_fail", "cus_fail");
 			kit.events.set(event.id, event);
 

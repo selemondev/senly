@@ -1,4 +1,4 @@
-import { API_ERROR_GUIDANCE, type ApiError } from "@senly/errors";
+import { API_ERROR_GUIDANCE, ApiError } from "@senly/errors";
 import { describe, expect, test, vi } from "vitest";
 
 import { errorResponse } from "@/core/api/error-response";
@@ -15,14 +15,19 @@ import {
 } from "@/core/payments/provider-registry";
 import { activate } from "@/core/providers/activation";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
-import type { EnvSnapshot } from "@/core/providers/types";
 import { callDarajaThroughBreaker } from "@/core/queue/workers/provider-calls";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { PaymentAttemptRecord } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import {
 	createDarajaBreakers,
 	createDarajaRegistry,
@@ -35,6 +40,21 @@ import {
 
 type ServedNetwork = Pick<ProviderNetwork, "id" | "flow">;
 
+interface FakeCollectPort {
+	send?: () => Promise<Record<string, never>>;
+	query?: () => Promise<Record<string, never>>;
+}
+
+interface FakeAdapterStub {
+	id: string;
+	describe: () => {
+		networks: Array<ServedNetwork & { assets: Array<{ unit: string }> }>;
+	};
+	collect: FakeCollectPort;
+	inbound: { routes: Record<string, InboundRoute> } | undefined;
+	observe?: Record<string, never>;
+}
+
 const fakeAdapter = (
 	id: string,
 	networks: readonly ServedNetwork[],
@@ -44,8 +64,11 @@ const fakeAdapter = (
 		observe?: boolean;
 		routes?: readonly InboundRoute[];
 	},
-): PaymentProviderAdapter =>
-	({
+): PaymentProviderAdapter => {
+	const collect: FakeCollectPort = {};
+	if (ports.send) collect.send = async () => ({});
+	if (ports.query) collect.query = async () => ({});
+	const adapter: FakeAdapterStub = {
 		id,
 		describe: () => ({
 			networks: networks.map((network) => ({
@@ -53,10 +76,7 @@ const fakeAdapter = (
 				assets: [{ unit: "KES" }],
 			})),
 		}),
-		collect: {
-			...(ports.send ? { send: async () => ({}) } : {}),
-			...(ports.query ? { query: async () => ({}) } : {}),
-		},
+		collect,
 		inbound: ports.routes
 			? {
 					routes: Object.fromEntries(
@@ -64,8 +84,11 @@ const fakeAdapter = (
 					),
 				}
 			: undefined,
-		...(ports.observe ? { observe: {} } : {}),
-	}) as unknown as PaymentProviderAdapter;
+	};
+	if (ports.observe) adapter.observe = {};
+	// SAFETY: ProviderRegistry only inspects id, describe(), and port presence during registration tests.
+	return adapter as never;
+};
 
 const callback = (path: string, network = "acme"): InboundRoute => ({
 	method: "POST",
@@ -74,7 +97,7 @@ const callback = (path: string, network = "acme"): InboundRoute => ({
 	handle: async () => ({ kind: "ignored", reason: "duplicate" }),
 });
 
-const registrationCode = (register: () => unknown): string | null => {
+const registrationCode = (register: () => void): string | null => {
 	try {
 		register();
 		return null;
@@ -87,7 +110,7 @@ const registrationCode = (register: () => unknown): string | null => {
 const darajaReport = (env: Record<string, string>) =>
 	activate({
 		catalog: PROVIDER_CATALOG,
-		env: { NODE_ENV: "test", ...env } as EnvSnapshot,
+		env: { NODE_ENV: "test", ...env },
 		baseURL: null,
 		storedMode: null,
 		peers: {},
@@ -102,22 +125,24 @@ const MPESA_COLLECT = {
 };
 
 const captureQueues = () => {
-	const added: Array<{ name: string; data: unknown }> = [];
-	const queues = {
+	const added: Array<{ name: string; data: PaymentJobData }> = [];
+	// SAFETY: enqueueAttemptSend only calls queues.payment.add on InternalQueues.
+	const queues: InternalQueues = {
 		payment: {
-			add: async (name: string, data: unknown) => {
+			add: async (name: string, data: PaymentJobData) => {
 				added.push({ name, data });
 				return { id: "job_1" };
 			},
 		},
-	} as unknown as InternalQueues;
+	} as never;
 	return { queues, added };
 };
 
 const intent = (
 	overrides: Partial<PaymentIntentResponse> = {},
-): PaymentIntentResponse =>
-	({
+): PaymentIntentResponse => {
+	// SAFETY: resolveConfirm and enqueueAttemptSend only read these intent fields.
+	return {
 		id: "pi_1",
 		provider: "DARAJA",
 		phone_number: "+254700000000",
@@ -127,7 +152,8 @@ const intent = (
 		invoice_id: null,
 		subscription_id: null,
 		...overrides,
-	}) as PaymentIntentResponse;
+	} as PaymentIntentResponse;
+};
 
 // SAFETY: the round lookup reads only id, flow and raw from an attempt.
 const confirmedAttempt = {
@@ -346,7 +372,8 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		try {
 			registry.assertActive("DARAJA", audience);
 		} catch (error) {
-			return error as ApiError;
+			if (!(error instanceof ApiError)) throw error;
+			return error;
 		}
 		throw new Error("expected assertActive to throw");
 	};
@@ -459,13 +486,11 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 
 describe("refuseDarajaRequests", () => {
 	test("an inactive network refuses every send and makes no HTTP call", async () => {
-		const fetch = vi.fn();
+		const fetch = vi.fn<DarajaFetch>();
 		const registry = new ProviderRegistry(darajaReport({}));
 		const client = refuseDarajaRequests(
 			createDarajaClient({
-				fetch: fetch as unknown as NonNullable<
-					Parameters<typeof createDarajaClient>[0]
-				>["fetch"],
+				fetch,
 			}),
 			() => registry.refusal("DARAJA", "operator"),
 		);
@@ -530,10 +555,14 @@ describe("refuseDarajaRequests", () => {
 				),
 		] as const;
 
-		for (const send of sends) {
-			const error = await (send as () => Promise<unknown>)().catch(
-				(cause: unknown) => cause,
-			);
+		for (const invoke of sends) {
+			let error: Error | null = null;
+			try {
+				await invoke();
+			} catch (cause) {
+				if (!(cause instanceof Error)) throw cause;
+				error = cause;
+			}
 			expect(error).toMatchObject({
 				errorCode: "PAYMENT_METHOD_INACTIVE",
 				message: expect.stringContaining(
@@ -579,8 +608,13 @@ describe("payment start", () => {
 		await send(createDarajaRegistry(), queues, intent());
 
 		expect(added).toHaveLength(1);
-		expect(added[0]!.name).toBe("payment:attempt_send");
-		const data = (added[0]!.data as { data: Record<string, unknown> }).data;
+		const first = added[0]!;
+		expect(first.name).toBe("payment:attempt_send");
+		expect(first.data.type).toBe("attempt_send");
+		if (first.data.type !== "attempt_send") {
+			throw new Error("expected attempt_send job");
+		}
+		const data = first.data.data;
 		expect(data.payment_intent_id).toBe("pi_1");
 		expect(data.attempt_id).toBe("pat_first");
 		expect(data.network).toBe("mpesa");

@@ -39,6 +39,7 @@ const reportEndpoint =
 				use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 				query: reportRequestSchema,
 				metadata: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					$Infer: { query: {} as ReportRequest },
 					openapi: openapi({
 						summary: input.summary,
@@ -129,6 +130,7 @@ const reportExportEndpoint =
 				use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 				query: reportRequestSchema,
 				metadata: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					$Infer: { query: {} as ReportRequest },
 					openapi: openapi({
 						summary: input.summary,

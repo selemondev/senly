@@ -129,6 +129,7 @@ export const evaluateReadinessBlockers = async (
 	return blockers;
 };
 
+// STRUCTURAL: classifies arbitrary thrown start failures from catch blocks where TypeScript types caught values as unknown.
 export const servingStateOfStartFailure = (
 	error: unknown,
 ): ServingState | null => {

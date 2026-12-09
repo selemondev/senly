@@ -110,7 +110,8 @@ describe("resolveSecurityCredential", () => {
 			"production",
 		);
 		expect(credential).toBeDefined();
-		expect(Buffer.from(credential as string, "base64").byteLength).toBe(
+		if (credential === undefined) throw new Error("Expected credential");
+		expect(Buffer.from(credential, "base64").byteLength).toBe(
 			modulusBytes(PRODUCTION_CERTIFICATE),
 		);
 	});

@@ -20,7 +20,13 @@ const internalServerError = {
 	errorMessage: "Internal Server Error",
 };
 
-type Reply = { status: number; body: Record<string, unknown> };
+type ErrorBody = {
+	requestId: string;
+	errorCode: string;
+	errorMessage: string;
+};
+
+type Reply = { status: number; body: ErrorBody };
 
 let replies: Reply[] = [];
 let oauthCalls: Array<{ url: string; authorization: string | null }> = [];

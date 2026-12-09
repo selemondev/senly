@@ -29,6 +29,8 @@ import type {
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -37,30 +39,41 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type CancelBody = {
+	cancel_at_period_end: boolean;
+	prorate?: boolean;
+};
+
+type UpdateBody = {
+	cancel_at_period_end?: boolean;
+	items?: Array<{ price_id: string; quantity: number }>;
+	proration_behavior?: ProrationBehavior;
+};
+
+type EmittedEvent = {
+	type?: string;
+	data?: { resource?: { id?: string } | null };
+};
 
 describe.skipIf(skip !== null)(
 	"subscription cancel side effects (real PostgreSQL)",
 	() => {
 		let kit: TestDatabase;
 		let context: PaymentContext;
-		const emittedEvents: Array<{
-			type?: string;
-			data?: { resource?: Record<string, unknown> | null };
-		}> = [];
+		const emittedEvents: EmittedEvent[] = [];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -70,7 +83,8 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				runtimeEvents: {
 					emit: <T>(value: T) => {
-						emittedEvents.push(value as (typeof emittedEvents)[number]);
+						// SAFETY: runtime events emitted during subscription cancel carry type and data.resource.
+						emittedEvents.push(value as EmittedEvent);
 						return value;
 					},
 				},
@@ -78,12 +92,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -91,14 +104,15 @@ describe.skipIf(skip !== null)(
 		});
 
 		const invoke = async <T>(
-			endpoint: unknown,
+			endpoint: DirectEndpoint,
 			input: {
 				method: "POST" | "PUT";
-				body?: Record<string, unknown>;
+				body?: CancelBody | UpdateBody;
 				params?: Record<string, string>;
 			},
 		): Promise<T> => {
-			const response = (await (endpoint as DirectEndpoint)({
+			// SAFETY: passing asResponse: true makes the direct endpoint return a Response.
+			const response = (await endpoint({
 				...input,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -107,22 +121,29 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: test callers specify the JSON response shape expected for the route.
 			return (await response.json()) as T;
 		};
 
-		const cancel = <T>(id: string, body: Record<string, unknown>) =>
-			invoke<T>(cancelSubscription(rateLimiters), {
+		const cancel = <T>(id: string, body: CancelBody) => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const endpoint = cancelSubscription(rateLimiters) as DirectEndpoint;
+			return invoke<T>(endpoint, {
 				method: "POST",
 				params: { id },
 				body,
 			});
+		};
 
-		const update = <T>(id: string, body: Record<string, unknown>) =>
-			invoke<T>(updateSubscription(rateLimiters), {
+		const update = <T>(id: string, body: UpdateBody) => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const endpoint = updateSubscription(rateLimiters) as DirectEndpoint;
+			return invoke<T>(endpoint, {
 				method: "PUT",
 				params: { id },
 				body,
 			});
+		};
 
 		let seq = 0;
 		const seedPlan = async (unitAmount: number) => {
@@ -357,13 +378,16 @@ describe.skipIf(skip !== null)(
 						prorate: false,
 					}).then(
 						() => null,
-						(error: unknown) =>
+						(error: Error) =>
 							error instanceof EndpointError ? error.cause : error,
 					);
 
 					expect(failure).toBeInstanceOf(ApiError);
-					expect((failure as ApiError).errorCode).toBe("PAYMENT_IN_PROGRESS");
-					expect(Number((failure as ApiError).statusCode)).toBe(409);
+					if (!(failure instanceof ApiError)) {
+						throw new Error("Expected ApiError");
+					}
+					expect(failure.errorCode).toBe("PAYMENT_IN_PROGRESS");
+					expect(Number(failure.statusCode)).toBe(409);
 					const { rows } = await kit.pool.query<{ status: string }>(
 						"select status from subscriptions where id = $1",
 						[stripPrefix(subscription.id)],
@@ -489,7 +513,12 @@ describe.skipIf(skip !== null)(
 				answer.canceled_at,
 			);
 			const { rows: events } = await kit.pool.query<{
-				data: { previous_attributes: Record<string, unknown> };
+				data: {
+					previous_attributes: {
+						cancel_at_period_end: boolean;
+						canceled_at: number | null;
+					};
+				};
 			}>(
 				"select data from events where type = 'subscription.updated' and object_id = $1",
 				[stripPrefix(subscription.id)],
@@ -515,9 +544,9 @@ describe.skipIf(skip !== null)(
 				}
 			};
 
-			const creditBehindLineWrite = async (
+			const creditBehindLineWrite = async <T>(
 				invoiceId: string,
-				credit: () => Promise<unknown>,
+				credit: () => Promise<T>,
 			) => {
 				const holder = await kit.pool.connect();
 				try {
@@ -791,18 +820,17 @@ describe.skipIf(skip !== null)(
 					prorate: true,
 				}).then(
 					() => null,
-					(error: unknown) =>
+					(error: Error) =>
 						error instanceof EndpointError ? error.cause : error,
 				);
 
 				expect(failure).toBeInstanceOf(ApiError);
-				expect((failure as ApiError).errorCode).toBe(
-					"PRORATION_CREDIT_NOT_SUPPORTED",
-				);
-				expect(Number((failure as ApiError).statusCode)).toBe(400);
-				expect((failure as ApiError).message).toContain(
-					"Cancel without prorate",
-				);
+				if (!(failure instanceof ApiError)) {
+					throw new Error("Expected ApiError");
+				}
+				expect(failure.errorCode).toBe("PRORATION_CREDIT_NOT_SUPPORTED");
+				expect(Number(failure.statusCode)).toBe(400);
+				expect(failure.message).toContain("Cancel without prorate");
 				expect(await invoiceMoney(invoiceId)).toEqual(before);
 				expect(before?.amount_due).toBe(charging);
 				const { rows } = await kit.pool.query<{ status: string }>(

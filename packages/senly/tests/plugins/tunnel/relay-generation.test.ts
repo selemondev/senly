@@ -3,10 +3,15 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { openFrame } from "@/core/plugins/tunnel/worker/protocol";
-import type { RelayState } from "@/core/plugins/tunnel/worker/relay";
+import type { RelayEnv, RelayState } from "@/core/plugins/tunnel/worker/relay";
 import { SenlyRelay } from "@/core/plugins/tunnel/worker/relay";
+import { partialFake } from "@/test-support/partial-fake";
 
 import { KEY } from "./relay-harness";
+
+type RelaySqlRow = ReturnType<
+	ReturnType<RelayState["storage"]["sql"]["exec"]>["toArray"]
+>[number];
 
 class FakeSocket {
 	sent: string[] = [];
@@ -14,16 +19,28 @@ class FakeSocket {
 
 	constructor(public tags: string[]) {}
 
-	send(message: string): void {
-		this.sent.push(message);
+	send(message: string | ArrayBufferLike | Blob | ArrayBufferView): void {
+		this.sent.push(String(message));
 	}
 
-	close(code: number, reason: string): void {
-		this.closed = { code, reason };
+	close(code?: number, reason?: string): void {
+		this.closed = { code: code ?? 1000, reason: reason ?? "" };
 	}
 }
 
-const asSocket = (socket: FakeSocket) => socket as unknown as WebSocket;
+const fakeBySocket = new WeakMap<WebSocket, FakeSocket>();
+
+const asSocket = (socket: FakeSocket): WebSocket => {
+	const wrapped = partialFake<WebSocket>(socket);
+	fakeBySocket.set(wrapped, socket);
+	return wrapped;
+};
+
+const toFakeSocket = (socket: WebSocket): FakeSocket => {
+	const fake = fakeBySocket.get(socket);
+	if (!fake) throw new Error("unexpected non-fake WebSocket");
+	return fake;
+};
 
 const makeRelay = () => {
 	const database = new DatabaseSync(":memory:");
@@ -35,8 +52,10 @@ const makeRelay = () => {
 					const statement = database.prepare(query);
 					if (query.trimStart().toUpperCase().startsWith("SELECT")) {
 						return {
-							toArray: () =>
-								statement.all(...bindings) as Record<string, unknown>[],
+							toArray: () => {
+								// SAFETY: node:sqlite statement.all() returns row objects whose column names match RelaySqlRow.
+								return statement.all(...bindings) as RelaySqlRow[];
+							},
 						};
 					}
 					statement.run(...bindings);
@@ -50,7 +69,7 @@ const makeRelay = () => {
 			void callback();
 		},
 		acceptWebSocket(socket: WebSocket, tags: string[]) {
-			(socket as unknown as FakeSocket).tags = tags;
+			toFakeSocket(socket).tags = tags;
 		},
 		getWebSockets: (tag?: string) =>
 			sockets.flatMap((socket) =>
@@ -58,11 +77,11 @@ const makeRelay = () => {
 					? [asSocket(socket)]
 					: [],
 			),
-		getTags: (socket: WebSocket) => (socket as unknown as FakeSocket).tags,
+		getTags: (socket: WebSocket) => toFakeSocket(socket).tags,
 		setWebSocketAutoResponse() {},
 	} satisfies RelayState;
 	const relay = new SenlyRelay(state, {
-		RELAY: {} as never,
+		RELAY: partialFake<RelayEnv["RELAY"]>({}),
 		CALLBACK_PATHS: "[]",
 		ALLOWED_IPS: "[]",
 		RELAY_KEY: KEY,
@@ -94,7 +113,7 @@ describe("app socket replacement", () => {
 		const newBrowser = join(["c:new", "g:2"]);
 
 		const answer = relay.fetch(new Request("https://dev.test/page"));
-		const { id } = lastFrame(newApp) as { id: string };
+		const { id } = lastFrame(newApp);
 		await relay.webSocketClose(asSocket(oldApp), 1012, "replaced");
 
 		expect(newBrowser.closed).toBeUndefined();
@@ -129,7 +148,7 @@ describe("app socket replacement", () => {
 		const newApp = join(["app", "g:2"]);
 
 		const answer = relay.fetch(new Request("https://dev.test/page"));
-		const { id } = lastFrame(newApp) as { id: string };
+		const { id } = lastFrame(newApp);
 		await relay.webSocketMessage(
 			asSocket(oldApp),
 			JSON.stringify({ t: "rerr", id, message: "stale" }),

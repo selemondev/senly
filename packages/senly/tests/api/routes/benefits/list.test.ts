@@ -1,30 +1,42 @@
 import { describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { listBenefits } from "@/core/api/routes/benefits";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+	validate: passthrough,
+};
+
+type ListBenefitsFilter = Parameters<
+	PaymentContext["internalAdapter"]["listBenefits"]
+>[3];
 
 const listWith = async (query: Record<string, string>) => {
-	const filters: unknown[] = [];
-	const context = {
+	const filters: Array<ListBenefitsFilter> = [];
+	const context = partialFake<PaymentContext>({
 		options: { version: "2026-11-26" },
 		internalAdapter: {
-			listBenefits: async (...args: unknown[]) => {
-				filters.push(args[3]);
-				return { object: "list", data: [], has_more: false, url: "/benefits" };
+			listBenefits: async (_limit, _startingAfter, _endingBefore, filter) => {
+				filters.push(filter);
+				return { object: "list", data: [], has_more: false };
 			},
 		},
-	} as unknown as PaymentContext;
-	await listBenefits(rateLimiters)({ query: query as never, context });
+	});
+	// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+	const endpoint = listBenefits(rateLimiters) as DirectEndpoint;
+	await endpoint({ query, context });
 	return filters[0];
 };
 

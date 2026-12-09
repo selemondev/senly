@@ -11,6 +11,7 @@ import {
 	parseCurrency,
 	SubscriptionStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -72,6 +73,7 @@ export interface CheckoutSubscriptionWriter {
 
 export class CheckoutSubscriptionSuperseded extends Error {}
 
+// STRUCTURAL: normalizes unknown thrown values from catch blocks into an ApiError.
 const subscriptionRefusal = (error: unknown): ApiError =>
 	error instanceof ApiError
 		? error
@@ -427,7 +429,7 @@ export const isCheckoutCollectingInvoice = async (
 		await internalAdapter.findSubscriptionById(subscriptionId);
 	return (
 		subscription?.status === SubscriptionStatus.INCOMPLETE &&
-		typeof subscription.metadata?.checkout_session_id === "string"
+		z.string().safeParse(subscription.metadata?.checkout_session_id).success
 	);
 };
 

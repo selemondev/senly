@@ -26,6 +26,7 @@ import {
 	markPayoutResultNotReceived,
 	PAYOUT_STATUS_STALE_AFTER_MS,
 	payoutSendState,
+	readPayoutMetadataObject,
 } from "./send-state";
 
 type DarajaClientResolver = (
@@ -81,7 +82,7 @@ export const handlePayoutStatusCheck = async (
 					realClock.now(),
 				),
 				provider_metadata: {
-					...(current.provider_metadata as Record<string, unknown>),
+					...readPayoutMetadataObject(current.provider_metadata),
 					...outcomeUnknownMetadata,
 				},
 			}),

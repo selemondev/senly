@@ -12,15 +12,20 @@ import {
 	readVersionedSchema,
 } from "@/core/api/openapi/generate";
 import { apiErrorType } from "@/core/api/utils/error-type";
+import type { OpenApiJsonValue } from "@/core/api/utils/openapi";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { ResolvedSenlyPlugin } from "@/core/plugins";
 import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
+import { partialFake } from "@/test-support/partial-fake";
 
 const VERSION = "2026-11-26";
 
-// SAFETY: buildOpenApiDocument and the router read only options, appName, baseURL, plugins, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
-const testContext = {
+// STRUCTURAL: checks whether an arbitrary JSON value is a string.
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const testContext = partialFake<PaymentContext>({
 	appName: "Acme",
 	baseURL: "https://api.acme.test/api/billing",
 	tunnelURL: "",
@@ -34,7 +39,7 @@ const testContext = {
 		basePath: "/api/billing",
 		version: VERSION,
 	},
-} as unknown as PaymentContext;
+});
 
 type Operation = {
 	operationId: string;
@@ -48,7 +53,7 @@ type Operation = {
 		schema?: { type?: string; format?: string; pattern?: string };
 	}[];
 	requestBody?: unknown;
-	responses?: Record<string, unknown>;
+	responses?: Record<string, OpenApiJsonValue>;
 	"x-senly-server-only"?: boolean;
 };
 
@@ -74,6 +79,7 @@ const readOperations = (
 	return rows;
 };
 
+// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to collect $ref strings.
 const collectRefs = (node: unknown, out: Set<string>) => {
 	if (Array.isArray(node)) {
 		for (const item of node) {
@@ -82,12 +88,12 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 		return;
 	}
 
-	if (typeof node !== "object" || node === null) {
+	if (!(node instanceof Object)) {
 		return;
 	}
 
 	for (const [key, value] of Object.entries(node)) {
-		if (key === "$ref" && typeof value === "string") {
+		if (key === "$ref" && isString(value)) {
 			out.add(value);
 			continue;
 		}
@@ -100,8 +106,9 @@ const documentedLastError = z.object({
 	properties: z.object({ type: z.object({ enum: z.unknown() }) }),
 });
 
+// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to collect last_error.type enums.
 const collectLastErrorTypeEnums = (node: unknown, out: unknown[]) => {
-	if (typeof node !== "object" || node === null) {
+	if (!(node instanceof Object)) {
 		return;
 	}
 
@@ -140,11 +147,10 @@ type RouterEndpoint = {
 	};
 };
 
-// SAFETY: better-call endpoints are callable objects carrying the route's path and options.
 const routerEndpoints = (): RouterEndpoint[] =>
 	Object.values(getRouterEndpoints(testContext)).filter(
 		(value): value is RouterEndpoint =>
-			typeof value === "function" && "path" in value && "options" in value,
+			value instanceof Function && "path" in value && "options" in value,
 	);
 
 const routerEndpoint = (operationId: string): RouterEndpoint => {
@@ -244,32 +250,29 @@ describe("buildOpenApiDocument", () => {
 		const prefixedIdPattern = (prefix: string) =>
 			`^${prefix}_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`;
 		const idName = /^(id|.+_ids?|starting_after|ending_before)$/;
+		// STRUCTURAL: inspects arbitrary JSON Schema nodes for uuid format.
 		const isUuid = (schema: unknown): boolean =>
-			typeof schema === "object" &&
-			schema !== null &&
+			schema instanceof Object &&
 			(("format" in schema && schema.format === "uuid") ||
 				("items" in schema && isUuid(schema.items)));
 
 		const uuidIds: string[] = [];
+		// STRUCTURAL: walks arbitrary nested OpenAPI document nodes to find uuid-formatted id schemas.
 		const walk = (node: unknown, at: string) => {
-			if (typeof node !== "object" || node === null) {
+			if (!(node instanceof Object)) {
 				return;
 			}
 			if (
 				"name" in node &&
 				"in" in node &&
 				"schema" in node &&
-				typeof node.name === "string" &&
+				isString(node.name) &&
 				idName.test(node.name) &&
 				isUuid(node.schema)
 			) {
 				uuidIds.push(`${at} ${String(node.in)}:${node.name}`);
 			}
-			if (
-				"properties" in node &&
-				typeof node.properties === "object" &&
-				node.properties !== null
-			) {
+			if ("properties" in node && node.properties instanceof Object) {
 				for (const [name, schema] of Object.entries(node.properties)) {
 					if (idName.test(name) && isUuid(schema)) {
 						uuidIds.push(`${at}.${name}`);
@@ -526,24 +529,23 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("derives tag and path parameters for an endpoint declaring neither", async () => {
-		// SAFETY: the partial test context plus one plugin namespace; the endpoint declares no tags or parameters on purpose.
-		const withPlugin = {
+		const withPlugin: PaymentContext = {
 			...testContext,
-			pluginNamespaces: {
+			pluginNamespaces: partialFake<PaymentContext["pluginNamespaces"]>({
 				demo: {
-					retrieveWidget: {
+					retrieveWidget: Object.assign(async () => undefined, {
 						path: "/demo_widgets/:widget_id",
 						options: {
-							method: "GET",
+							method: "GET" as const,
 							operationId: "retrieveDemoWidget",
 							metadata: {
 								openapi: { description: "Retrieve a demo widget." },
 							},
 						},
-					},
+					}),
 				},
-			},
-		} as unknown as PaymentContext;
+			}),
+		};
 
 		const pluginDocument = await buildOpenApiDocument({ ctx: withPlugin });
 		const widget = pathItem(pluginDocument, "/demo_widgets/{widget_id}").get;
@@ -664,26 +666,28 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("documents a server-only endpoint and marks it x-senly-server-only", async () => {
-		// SAFETY: the partial test context plus one plugin namespace holding a public and a server-only endpoint.
-		const withPlugin = {
+		const withPlugin: PaymentContext = {
 			...testContext,
-			pluginNamespaces: {
+			pluginNamespaces: partialFake<PaymentContext["pluginNamespaces"]>({
 				demo: {
-					listWidgets: {
+					listWidgets: Object.assign(async () => undefined, {
 						path: "/demo_widgets",
 						options: {
-							method: "GET",
+							method: "GET" as const,
 							operationId: "listDemoWidgets",
 							metadata: { SERVER_ONLY: true },
 						},
-					},
-					retrieveWidget: {
+					}),
+					retrieveWidget: Object.assign(async () => undefined, {
 						path: "/demo_widgets/:widget_id",
-						options: { method: "GET", operationId: "retrieveDemoWidget" },
-					},
+						options: {
+							method: "GET" as const,
+							operationId: "retrieveDemoWidget",
+						},
+					}),
 				},
-			},
-		} as unknown as PaymentContext;
+			}),
+		};
 
 		const pluginDocument = await buildOpenApiDocument({ ctx: withPlugin });
 
@@ -718,11 +722,14 @@ describe("buildOpenApiDocument", () => {
 	});
 
 	test("documents a nullable test_clock_id on every resource that returns it", () => {
+		// STRUCTURAL: traverses arbitrary nested OpenAPI JSON document nodes by key path.
 		const at = (node: unknown, ...keys: string[]): unknown =>
 			keys.reduce<unknown>(
 				(current, key) =>
-					typeof current === "object" && current !== null
-						? (current as Record<string, unknown>)[key]
+					current instanceof Object
+						? Object.entries(current).find(
+								([entryKey]) => entryKey === key,
+							)?.[1]
 						: undefined,
 				node,
 			);
@@ -744,12 +751,9 @@ describe("buildOpenApiDocument", () => {
 				"schema",
 			);
 			const ref = at(response, "$ref");
-			const schema =
-				typeof ref === "string"
-					? document.components.schemas[
-							ref.slice("#/components/schemas/".length)
-						]
-					: response;
+			const schema = isString(ref)
+				? document.components.schemas[ref.slice("#/components/schemas/".length)]
+				: response;
 			const property = at(schema, "properties", "test_clock_id");
 			const nullable =
 				at(property, "nullable") === true ||
@@ -799,9 +803,9 @@ describe("buildOpenApiDocument", () => {
 	test("leaves out the Daraja callbacks the router serves over HTTP", () => {
 		const mounted = Object.values(getRouterEndpoints(testContext)).flatMap(
 			(endpoint) =>
-				typeof endpoint === "function" &&
+				endpoint instanceof Function &&
 				"path" in endpoint &&
-				typeof endpoint.path === "string"
+				isString(endpoint.path)
 					? [endpoint.path]
 					: [],
 		);

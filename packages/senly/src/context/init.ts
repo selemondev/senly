@@ -1,4 +1,3 @@
-import type { EmailAdapter } from "@senly/email";
 import {
 	SchemaMigratingError,
 	SchemaVersionMismatchError,
@@ -67,6 +66,7 @@ import { isIntakeRun, logIntakeStart } from "../runtime/intake";
 import { recordCoreBoot } from "../telemetry/boot";
 import { createTracing } from "../tracing";
 import type { PaymentContext } from "../types/context";
+import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
 import { initFetch } from "../utils/fetch";
 import type { ApiVersion } from "../utils/version";
@@ -84,20 +84,42 @@ const wrapPluginRoutes = (
 	ctx: PaymentContext,
 ): SenlyWrappedEndpointTree => toPaymentEndpoints(routes, ctx);
 
-const isEndpoint = (
-	value: unknown,
-): value is {
-	path: string;
-	options?: {
-		method?: string | string[] | undefined;
-	};
-} => typeof value === "function" && value !== null && "path" in value;
+type RuntimePaymentContext<Options extends SenlyOptions> = Omit<
+	PaymentContext<Options>,
+	"adapter"
+> & { adapter: DBAdapter };
 
-const getRouteMethods = (method: string | string[] | undefined) =>
+const widenContext = <Options extends SenlyOptions>(
+	ctx: PaymentContext<Options>,
+): PaymentContext => {
+	// SAFETY: `Options extends SenlyOptions` only narrows `options` and `adapter.createSchema(options)`, which runtime helpers do not invoke with widened options.
+	return ctx as RuntimePaymentContext<Options>;
+};
+
+type RouteEndpoint = {
+	readonly path: string;
+	readonly options?: {
+		readonly method?: string | readonly string[] | undefined;
+	};
+};
+
+type RouteNode = RouteEndpoint | RouteTree;
+
+interface RouteTree {
+	readonly [key: string]: RouteNode;
+}
+
+const isEndpoint = (value: RouteNode): value is RouteEndpoint =>
+	value instanceof Function && "path" in value;
+
+const isRouteTree = (value: RouteNode): value is RouteTree =>
+	!(value instanceof Function) && value instanceof Object;
+
+const getRouteMethods = (method: string | readonly string[] | undefined) =>
 	Array.isArray(method) ? method : [method ?? "GET"];
 
 const collectRouteSignatures = (
-	input: Record<string, unknown>,
+	input: RouteTree,
 	owner: string,
 	seen: Map<string, string>,
 ) => {
@@ -118,8 +140,8 @@ const collectRouteSignatures = (
 			continue;
 		}
 
-		if (typeof value === "object" && value !== null) {
-			collectRouteSignatures(value as Record<string, unknown>, owner, seen);
+		if (isRouteTree(value)) {
+			collectRouteSignatures(value, owner, seen);
 		}
 	}
 };
@@ -161,7 +183,9 @@ const startSenly = async <Options extends SenlyOptions>(
 		);
 	}
 	if (reader && !intake) {
-		await refuseUnservableSchema(reader).catch((error: unknown) => {
+		try {
+			await refuseUnservableSchema(reader);
+		} catch (error) {
 			if (
 				error instanceof SchemaMigratingError ||
 				error instanceof SchemaVersionMismatchError ||
@@ -179,7 +203,7 @@ const startSenly = async <Options extends SenlyOptions>(
 				outcome: "failed",
 			});
 			throw unreadable;
-		});
+		}
 		try {
 			await refuseLossyDecimals(reader);
 		} catch (error) {
@@ -198,7 +222,7 @@ const startSenly = async <Options extends SenlyOptions>(
 			throw refused;
 		}
 	}
-	const runtimeCtx = ctx as unknown as PaymentContext;
+	const runtimeCtx = widenContext(ctx);
 
 	let storedMode: InstanceMode | null = null;
 	let storedPins: Readonly<Record<string, string>> | undefined;
@@ -330,10 +354,7 @@ const startSenly = async <Options extends SenlyOptions>(
 
 	const routeSignatures = new Map<string, string>();
 	collectRouteSignatures(
-		createEndpointTree(createRateLimiters(ctx.options)) as Record<
-			string,
-			unknown
-		>,
+		createEndpointTree(createRateLimiters(ctx.options)),
 		"core",
 		routeSignatures,
 	);
@@ -444,14 +465,15 @@ const startSenly = async <Options extends SenlyOptions>(
 		running.own(async () => {
 			breakers.webhook.shutdown();
 		});
+		// SAFETY: ctx.version is validated as a supported ApiVersion during context initialization.
+		const apiVersion = ctx.version as ApiVersion;
 		try {
 			await convertLegacyQueueJobs({
 				queues: internalQueues,
 				context: runtimeCtx,
 				adapter: runtimeCtx.adapter,
 				internalAdapter: ctx.internalAdapter,
-				// SAFETY: ctx.version is validated as a supported ApiVersion during context initialization.
-				apiVersion: ctx.version as ApiVersion,
+				apiVersion,
 			});
 		} catch (error) {
 			ctx.logger.error(
@@ -466,13 +488,13 @@ const startSenly = async <Options extends SenlyOptions>(
 			prefix: "senly",
 			adapter: runtimeCtx.adapter,
 			internalAdapter: ctx.internalAdapter,
-			apiVersion: ctx.version as ApiVersion,
+			apiVersion,
 			darajaAdapter,
 			darajaAdapterFor,
 			breakers,
 			queues: internalQueues,
 			webhookSecret: ctx.secret,
-			emailAdapter: options.email as EmailAdapter | undefined,
+			emailAdapter: options.email,
 			tracing,
 		});
 		running.own(() => shutdownWorkers(workers));
@@ -532,7 +554,7 @@ const startSenly = async <Options extends SenlyOptions>(
 	}
 
 	void recordCoreBoot(options, runtimeCtx);
-	return ctx as PaymentContext<Options>;
+	return ctx;
 };
 
 export const init = async <Options extends SenlyOptions>(

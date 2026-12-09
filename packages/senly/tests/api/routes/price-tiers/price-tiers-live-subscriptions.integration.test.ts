@@ -35,6 +35,8 @@ import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -43,14 +45,17 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type PriceTierEndpoint =
+	| ReturnType<typeof createPriceTiers>
+	| ReturnType<typeof replacePriceTiers>
+	| ReturnType<typeof deletePriceTiers>;
 
 const TIERS = [
 	{ up_to: 10, unit_amount: 100, flat_amount: 0 },
@@ -70,7 +75,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -83,12 +88,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -100,17 +104,22 @@ describe.skipIf(skip !== null)(
 		});
 
 		const call = async (
-			endpoint: unknown,
+			endpoint: PriceTierEndpoint,
 			priceId: string,
-			body?: Record<string, unknown>,
+			body?: { tiers: typeof NEW_TIERS },
 		) => {
 			try {
-				const response = (await (endpoint as DirectEndpoint)({
+				// SAFETY: better-call endpoints accept direct-call input objects in integration tests.
+				const direct = endpoint as DirectEndpoint;
+				const response = await direct({
 					params: { price_id: priceId },
 					body,
 					context,
 					asResponse: true,
-				})) as Response;
+				});
+				if (!(response instanceof Response)) {
+					throw new Error("expected Response");
+				}
 				return { status: response.status, code: null };
 			} catch (error) {
 				const cause = error instanceof EndpointError ? error.cause : error;

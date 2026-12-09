@@ -211,6 +211,7 @@ export const createProductsMethods = (
 				const createProduct = await create("products", {
 					name: product.name,
 					description: product.description ?? null,
+					// SAFETY: product creation schema validates type against Product enum.
 					type: product.type as Product,
 					images: product.images ?? [],
 					active: product.active,
@@ -252,15 +253,20 @@ export const createProductsMethods = (
 						product_id: createProduct.id,
 						meter_id: product.default_price_data.meter_id ?? null,
 						unit_amount: product.default_price_data.unit_amount,
+						// SAFETY: default_price_data schema validates currency against published Currency values.
 						currency: product.default_price_data.currency as Currency,
+						// SAFETY: default_price_data schema validates type against Price enum.
 						type: product.default_price_data.type as Price,
+						// SAFETY: default_price_data schema validates pricing_model against Model enum.
 						model: product.default_price_data.pricing_model as Model,
+						// SAFETY: default_price_data schema validates billing_interval against BillingInterval enum.
 						billing_interval: product.default_price_data
 							.billing_interval as BillingInterval,
 						billing_interval_count:
 							product.default_price_data.billing_interval_count ?? undefined,
 						trial_period_days:
 							product.default_price_data.trial_period_days ?? null,
+						// SAFETY: default_price_data schema validates usage_aggregation against UsageAggregation enum.
 						usage_aggregation: product.default_price_data
 							.usage_aggregation as UsageAggregation,
 						transform_quantity_divide_by:
@@ -352,7 +358,10 @@ export const createProductsMethods = (
 				if (data.name !== undefined) patch.name = data.name;
 				if (data.description !== undefined)
 					patch.description = data.description;
-				if (data.type !== undefined) patch.type = data.type as Product;
+				if (data.type !== undefined) {
+					// SAFETY: product update schema validates type against Product enum.
+					patch.type = data.type as Product;
+				}
 				if (data.images !== undefined) patch.images = data.images;
 				if (data.active !== undefined) patch.active = data.active;
 				if (data.metadata !== undefined) patch.metadata = data.metadata;
@@ -401,15 +410,20 @@ export const createProductsMethods = (
 						product_id: productId,
 						meter_id: data.default_price_data.meter_id ?? null,
 						unit_amount: data.default_price_data.unit_amount,
+						// SAFETY: default_price_data schema validates currency against published Currency values.
 						currency: data.default_price_data.currency as Currency,
+						// SAFETY: default_price_data schema validates type against Price enum.
 						type: data.default_price_data.type as Price,
+						// SAFETY: default_price_data schema validates pricing_model against Model enum.
 						model: data.default_price_data.pricing_model as Model,
+						// SAFETY: default_price_data schema validates billing_interval against BillingInterval enum.
 						billing_interval: data.default_price_data
 							.billing_interval as BillingInterval,
 						billing_interval_count:
 							data.default_price_data.billing_interval_count ?? undefined,
 						trial_period_days:
 							data.default_price_data.trial_period_days ?? null,
+						// SAFETY: default_price_data schema validates usage_aggregation against UsageAggregation enum.
 						usage_aggregation: data.default_price_data
 							.usage_aggregation as UsageAggregation,
 						transform_quantity_divide_by:
@@ -822,7 +836,7 @@ export const createProductsMethods = (
 				throw new Error(`Price not found: ${priceId}`);
 			}
 
-			if (![Model.TIERED, Model.VOLUME].includes(price.model as Model)) {
+			if (price.model !== Model.TIERED && price.model !== Model.VOLUME) {
 				throw new Error(
 					"Price tiers only allowed for TIERED or VOLUME pricing models",
 				);
@@ -1020,7 +1034,7 @@ export const createProductsMethods = (
 				throw new Error(`Price not found: ${priceId}`);
 			}
 
-			if (![Model.TIERED, Model.VOLUME].includes(price.model as Model)) {
+			if (price.model !== Model.TIERED && price.model !== Model.VOLUME) {
 				throw new Error(
 					"Price tiers only allowed for TIERED or VOLUME pricing models",
 				);

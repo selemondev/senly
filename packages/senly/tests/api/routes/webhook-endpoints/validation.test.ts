@@ -1,41 +1,48 @@
 import { describe, expect, test } from "vitest";
 
 import { router } from "@/core/api";
+import type { JsonValue } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const VERSION = "2026-11-26";
 const UUID = "01a17e77-ad88-7df2-8959-8b82e2ba9e5c";
 
-// SAFETY: with rate limiting off, the routes reach only the two lookups stubbed here.
-const testContext = {
-	appName: "Acme",
-	baseURL: "https://api.acme.test/api/billing",
-	tunnelURL: "",
-	version: "0.0.0-test",
-	pluginNamespaces: {},
-	paymentRegistry: createTestPaymentRegistry(),
-	pluginEvents: {
-		"better-auth": {
-			customerLinked: { name: "better_auth.customer_linked", webhook: true },
-		},
-	},
-	internalAdapter: {
-		findWebhookEndpointByUrl: async () => ({ id: `we_${UUID}` }),
-		findWebhookEndpointById: async () => null,
-	},
-	options: {
+const testContext: PaymentContext = {
+	...partialFake<PaymentContext>({
 		appName: "Acme",
-		baseURL: "https://api.acme.test",
-		basePath: "/api/billing",
-		version: VERSION,
-		rateLimit: { enabled: false },
-	},
-} as unknown as PaymentContext;
+		baseURL: "https://api.acme.test/api/billing",
+		tunnelURL: "",
+		version: "0.0.0-test",
+		pluginNamespaces: {},
+		pluginEvents: {
+			"better-auth": {
+				customerLinked: { name: "better_auth.customer_linked", webhook: true },
+			},
+		},
+		internalAdapter: {
+			findWebhookEndpointByUrl: async () => ({ id: `we_${UUID}` }),
+			findWebhookEndpointById: async () => null,
+		},
+		options: {
+			appName: "Acme",
+			baseURL: "https://api.acme.test",
+			basePath: "/api/billing",
+			version: VERSION,
+			rateLimit: { enabled: false },
+		},
+	}),
+	paymentRegistry: createTestPaymentRegistry(),
+};
 
 const { handler } = router(testContext, { routeServerOnly: "all" });
 
-const send = async (method: "POST" | "PUT", path: string, body: unknown) => {
+const send = async (
+	method: "POST" | "PUT",
+	path: string,
+	body: Record<string, JsonValue>,
+) => {
 	const response = await handler(
 		new Request(`https://api.acme.test/api/billing${path}`, {
 			method,

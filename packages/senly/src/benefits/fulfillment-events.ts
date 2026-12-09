@@ -9,7 +9,10 @@ import {
 	runWithTransaction,
 } from "@/core/context/transaction";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
-import type { BenefitFulfillmentResponse } from "@/core/schemas";
+import type {
+	BenefitFulfillmentResponse,
+	BenefitGrantResponse,
+} from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -46,11 +49,16 @@ const EVENT_TYPE_BY_KIND = {
 
 export type FulfillmentEventKind = keyof typeof EVENT_TYPE_BY_KIND;
 
+export interface FulfillmentEventExtra {
+	error?: { message: string };
+	benefit_grant?: BenefitGrantResponse;
+}
+
 export const emitBenefitFulfillmentEvent = async (
 	ctx: FulfillmentEventContext,
 	fulfillment: BenefitFulfillmentResponse,
 	kind: FulfillmentEventKind,
-	extra?: Record<string, unknown>,
+	extra?: FulfillmentEventExtra,
 ): Promise<void> => {
 	const type = EVENT_TYPE_BY_KIND[kind];
 	const data = { benefit_fulfillment: fulfillment, ...extra };
@@ -70,7 +78,8 @@ export const emitBenefitFulfillmentEvent = async (
 	});
 
 	await queueAfterTransactionHook(async () => {
-		emitEvent(ctx as unknown as PaymentContext, { type, data });
+		// SAFETY: emitEvent only accesses runtimeEvents, appName, baseURL, tunnelURL, version, and requestId, all present on FulfillmentEventContext.
+		emitEvent(ctx as PaymentContext, { type, data });
 	});
 };
 
@@ -83,7 +92,7 @@ interface FulfillmentTransitionInput {
 	patch: Parameters<
 		InternalAdapter["updateBenefitFulfillmentStatusIfCurrent"]
 	>[2];
-	event?: { kind: FulfillmentEventKind; extra?: Record<string, unknown> };
+	event?: { kind: FulfillmentEventKind; extra?: FulfillmentEventExtra };
 }
 
 export const recordFulfillmentTransition = async (

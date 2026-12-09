@@ -188,7 +188,11 @@ const emitPaymentMethodFailure = (
 		startedAt: number;
 		error: unknown;
 		paymentMethodId?: string | null;
-		input?: Record<string, unknown>;
+		input?:
+			| PaymentMethodCreateRequest
+			| PaymentMethodUpdateRequest
+			| PaymentMethodAttachRequest
+			| PaymentMethodListRequest;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -226,6 +230,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 			body: paymentMethodCreateRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PaymentMethodCreateRequest,
 				},
 				openapi: openapi({
@@ -469,6 +474,7 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 			body: paymentMethodUpdateRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PaymentMethodUpdateRequest,
 				},
 				openapi: openapi({
@@ -512,7 +518,9 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const previousAttributes: Record<string, unknown> = {};
+				const previousAttributes: Partial<
+					Pick<PaymentMethodResponse, "metadata">
+				> = {};
 
 				if (metadata !== undefined) {
 					previousAttributes.metadata = existing.metadata;
@@ -626,6 +634,7 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 			body: paymentMethodAttachRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PaymentMethodAttachRequest,
 				},
 				openapi: openapi({
@@ -1165,6 +1174,7 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 			query: paymentMethodListRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as PaymentMethodListRequest,
 				},
 				openapi: openapi({

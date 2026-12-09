@@ -24,6 +24,7 @@ import {
 	agentQuoteCreateRequestSchema,
 } from "@/core/schemas";
 import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
 const policy = {
 	active: true,
@@ -31,7 +32,7 @@ const policy = {
 	limits: [{ currency: Currency.KES, max_amount: 10_000 }],
 };
 
-const errorCode = (operation: () => unknown): string | undefined => {
+const errorCode = (operation: () => void): string | undefined => {
 	try {
 		operation();
 		return undefined;
@@ -87,11 +88,11 @@ describe("agent authorization policy", () => {
 	});
 
 	test("rejects inactive prices", async () => {
-		const context = {
+		const context = partialFake<PaymentContext>({
 			adapter: tableAdapter({
 				prices: [{ id: "01923f3a-7c2e-7000-8000-000000000003", active: false }],
 			}),
-		} as unknown as PaymentContext;
+		});
 
 		try {
 			await buildAgentQuoteSnapshot(context, [
@@ -102,7 +103,8 @@ describe("agent authorization policy", () => {
 			]);
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("PRICE_NOT_ACTIVE");
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("PRICE_NOT_ACTIVE");
 			return;
 		}
 		throw new Error("Expected inactive price rejection");
@@ -110,7 +112,7 @@ describe("agent authorization policy", () => {
 
 	test("rejects prices of inactive products", async () => {
 		const productId = "prod_01923f3a-7c2e-7000-8000-000000000004";
-		const context = {
+		const context = partialFake<PaymentContext>({
 			adapter: tableAdapter({
 				products: [
 					{
@@ -131,7 +133,7 @@ describe("agent authorization policy", () => {
 					},
 				],
 			}),
-		} as unknown as PaymentContext;
+		});
 
 		try {
 			await buildAgentQuoteSnapshot(context, [
@@ -142,10 +144,9 @@ describe("agent authorization policy", () => {
 			]);
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("PRODUCT_NOT_ACTIVE");
-			expect((error as ApiError).message).toBe(
-				`Product '${productId}' is not active`,
-			);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("PRODUCT_NOT_ACTIVE");
+			expect(error.message).toBe(`Product '${productId}' is not active`);
 			return;
 		}
 		throw new Error("Expected inactive product rejection");
@@ -167,7 +168,7 @@ describe("agent authorization policy", () => {
 			...overrides,
 		});
 		const contextFor = (prices: Record<string, TableRow>) =>
-			({
+			partialFake<PaymentContext>({
 				options: {},
 				adapter: tableAdapter({
 					products: [
@@ -181,7 +182,7 @@ describe("agent authorization policy", () => {
 					],
 					prices: Object.values(prices),
 				}),
-			}) as unknown as PaymentContext;
+			});
 		const refusal = async (
 			context: PaymentContext,
 			lineItems: Array<{ price_id: string; quantity: number }>,
@@ -326,10 +327,10 @@ describe("agent authorization policy", () => {
 	});
 
 	test("counts distinct attestations before approval and supports rejection or expiry", () => {
-		const order = {
+		const order = partialFake<AgentOrderRecord>({
 			status: AgentOrderStatus.REQUIRES_APPROVAL,
 			required_approvals: 2,
-		} as AgentOrderRecord;
+		});
 
 		expect(
 			getAgentApprovalUpdate(order, {
@@ -376,21 +377,20 @@ describe("agent authorization policy", () => {
 	});
 
 	test("refuses an agent order move the lifecycle forbids and allows a replaced checkout", () => {
-		const approved = {
+		const approved = partialFake<AgentOrderRecord>({
 			status: AgentOrderStatus.APPROVED,
 			required_approvals: 2,
-		} as AgentOrderRecord;
+		});
 
 		try {
 			getCompletedAgentOrderUpdate(approved);
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe(
-				"AGENT_ORDER_INVALID_STATE_TRANSITION",
-			);
-			expect((error as ApiError).statusCode).toBe(409);
-			expect((error as ApiError).message).toBe(
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("AGENT_ORDER_INVALID_STATE_TRANSITION");
+			expect(error.statusCode).toBe(409);
+			expect(error.message).toBe(
 				"Agent order cannot transition from APPROVED to COMPLETED during agent order completion",
 			);
 		}

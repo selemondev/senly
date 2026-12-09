@@ -24,7 +24,7 @@ type PiEvent = (typeof PI_EVENTS)[number];
 const driveLegalPaymentIntent = (
 	events: readonly PiEvent[],
 ): StatusTransition[] => {
-	let status = PaymentIntentStatus.REQUIRES_CONFIRMATION as PaymentIntentStatus;
+	let status: PaymentIntentStatus = PaymentIntentStatus.REQUIRES_CONFIRMATION;
 	const log: StatusTransition[] = [];
 	let seq = 0;
 	for (const event of events) {
@@ -65,8 +65,8 @@ describe("property: invariant preservation under legal operation sequences", () 
 			fc.property(
 				fc.array(fc.constantFrom(...PI_EVENTS), { maxLength: 40 }),
 				(events) => {
-					let status =
-						PaymentIntentStatus.REQUIRES_CONFIRMATION as PaymentIntentStatus;
+					let status: PaymentIntentStatus =
+						PaymentIntentStatus.REQUIRES_CONFIRMATION;
 					const terminals = TERMINAL_STATES.payment_intent;
 					for (const event of events) {
 						if (terminals.has(status)) {

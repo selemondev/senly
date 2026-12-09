@@ -1,4 +1,4 @@
-import type { PaymentError } from "@senly/errors/types";
+import type { ErrorContext, PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
 	PaymentAttemptStatus,
@@ -69,6 +69,7 @@ import type { PortalSessionMethods } from "@/core/db/adapters/internal/portal-se
 import type { ProviderNetworkHealthMethods } from "@/core/db/adapters/internal/provider-network-health";
 import type { ProviderWatchCursorMethods } from "@/core/db/adapters/internal/provider-watch-cursors";
 import type { AsyncLocalStorage } from "@/core/hooks";
+import type { Violation } from "@/core/invariants";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { VatBasis } from "@/core/ledger/tax-allocation";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
@@ -304,7 +305,7 @@ export type TestClockOutcome = {
 export type TestClockFailure = {
 	code: string;
 	message: string;
-	context: Record<string, unknown>;
+	context: ErrorContext;
 };
 
 /** One phase to store on a new schedule; it starts where the previous phase's iterations end. */
@@ -412,6 +413,8 @@ export interface PaymentReceiptRecord {
 	created_at: number;
 	updated_at: number;
 }
+
+export type ProviderMetadata = PaymentAttemptRecord["raw"];
 
 export type PaymentReceiptReviewReason =
 	| "unverified"
@@ -828,10 +831,12 @@ export interface RequestState<T> {
 export interface SenlyGlobal {
 	version: string;
 	epoch: number;
-	context: { clockAsyncStorage?: AsyncLocalStorage<Clock> } & Record<
-		string,
-		AsyncLocalStorage<unknown>
-	>;
+	context: {
+		clockAsyncStorage?: AsyncLocalStorage<Clock>;
+		endpointContextAsyncStorage?: AsyncLocalStorage<PaymentEndpointContext>;
+		requestStateAsyncStorage?: AsyncLocalStorage<RequestStateWeakMap>;
+		adapterAsyncStorage?: AsyncLocalStorage<HookContext>;
+	} & Record<string, AsyncLocalStorage<unknown>>;
 }
 
 export interface SubscriptionResumeResult {
@@ -866,7 +871,7 @@ export type LedgerFindingInput = {
 	invariant: string;
 	severity: LedgerFindingResponse["severity"];
 	detail: string;
-	evidence: Record<string, unknown>;
+	evidence: Violation["evidence"];
 };
 
 export type UsageAlertTarget =
@@ -1256,10 +1261,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		actor_id?: string;
 		object_type: string;
 		object_id: string;
-		changes?: {
-			before?: Record<string, unknown>;
-			after?: Record<string, unknown>;
-		};
+		changes?: NonNullable<AuditLogResponse["changes"]>;
 		ip_address?: string;
 		user_agent?: string;
 		api_version?: string;
@@ -1558,7 +1560,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			description?: string;
 			metadata?: Metadata;
 			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 			last_error?: PaymentError | null;
 			completed_at?: Date;
 			canceled_at?: Date;
@@ -1572,7 +1574,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			phone_number?: string;
 			description?: string;
 			metadata?: Metadata;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 		},
 	): Promise<PaymentIntentResponse | null>;
 	confirmPaymentIntent(
@@ -1650,7 +1652,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			status: PaymentIntentStatus;
 			metadata?: Metadata;
 			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 			last_error?: PaymentError | null;
 			completed_at?: Date | null;
 			canceled_at?: Date | null;
@@ -1718,7 +1720,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	updatePaymentIntentUnderLock(
 		payment_intent_id: string,
 		change: (current: PaymentIntentResponse) => {
-			provider_metadata: Record<string, unknown>;
+			provider_metadata: ProviderMetadata;
 			provider_transaction_id?: string;
 			last_error?: PaymentError | null;
 		} | null,
@@ -1757,7 +1759,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			provider_reference?: string | null;
 			send_status?: ProviderRequestStatus;
 			sent_at?: Date | null;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 			last_error?: PaymentError | null;
 			metadata?: Metadata;
 		},
@@ -1771,7 +1773,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			provider_reference?: string | null;
 			send_status?: ProviderRequestStatus;
 			sent_at?: Date | null;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 			last_error?: PaymentError | null;
 			succeeded_at?: Date | null;
 			failed_at?: Date | null;
@@ -1828,7 +1830,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			provider_reference?: string | null;
 			send_status?: ProviderRequestStatus;
 			sent_at?: Date | null;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 			last_error?: PaymentError | null;
 			metadata?: Metadata;
 		},
@@ -1843,7 +1845,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			provider_reference?: string | null;
 			send_status?: ProviderRequestStatus;
 			sent_at?: Date | null;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 			last_error?: PaymentError | null;
 			fee?: number | null;
 			succeeded_at?: Date | null;
@@ -1876,7 +1878,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		name: string;
 		slug: string;
 		description?: string | null;
-		properties: Record<string, unknown>;
+		properties: BenefitResponse["properties"];
 		active?: boolean;
 		metadata?: Metadata | null;
 	}): Promise<BenefitResponse>;
@@ -1887,7 +1889,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: {
 			name?: string;
 			description?: string | null;
-			properties?: Record<string, unknown>;
+			properties?: BenefitResponse["properties"];
 			active?: boolean;
 			metadata?: Metadata | null;
 		},
@@ -1970,7 +1972,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		subscription_id?: string | null;
 		payment_intent_id?: string | null;
 		subscription_seat_id?: string | null;
-		properties: Record<string, unknown>;
+		properties: BenefitGrantResponse["properties"];
 		metadata?: Metadata | null;
 	}): Promise<BenefitGrantResponse>;
 	updateBenefitGrantStatusIfCurrent(
@@ -2579,7 +2581,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		status: TransactionStatus;
 		provider: string;
 		provider_reference: string;
-		provider_metadata?: Record<string, unknown>;
+		provider_metadata?: ProviderMetadata;
 		description?: string;
 		metadata?: Metadata;
 	}): Promise<TransactionResponse>;
@@ -2611,7 +2613,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		currentStatuses: TransactionStatus[],
 		data: {
 			status: TransactionStatus;
-			provider_metadata?: Record<string, unknown>;
+			provider_metadata?: ProviderMetadata;
 		},
 	): Promise<TransactionResponse | null>;
 
@@ -3147,7 +3149,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		endpoint_id: string;
 		event_id: string;
 		url: string;
-		payload: Record<string, unknown>;
+		payload: WebhookDeliveryResponse["payload"];
 		headers?: Record<string, string>;
 		trigger?: WebHookTrigger;
 	}): Promise<WebhookDeliveryResponse>;

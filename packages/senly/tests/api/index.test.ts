@@ -33,12 +33,9 @@ describe("versioned endpoint validation", () => {
 		let error: unknown;
 		try {
 			await endpoint({
+				// SAFETY: intentionally passes an incomplete customer body to trigger validation.
 				body: { name: "Acme" } as never,
-				context: {
-					options: {
-						version: "2026-11-26",
-					},
-				} as any,
+				context: versionContext(),
 				asResponse: true,
 			});
 		} catch (caught) {
@@ -46,8 +43,9 @@ describe("versioned endpoint validation", () => {
 		}
 
 		expect(error).toBeInstanceOf(APIError);
-		expect((error as APIError).statusCode).toBe(400);
-		expect((error as APIError).body?.code).toBe("VALIDATION_ERROR");
+		if (!(error instanceof APIError)) throw new Error("Expected APIError");
+		expect(error.statusCode).toBe(400);
+		expect(error.body?.code).toBe("VALIDATION_ERROR");
 	});
 
 	test("hands the handler the body the version schema parsed", async () => {
@@ -62,6 +60,7 @@ describe("versioned endpoint validation", () => {
 		);
 
 		await endpoint({
+			// SAFETY: intentionally passes an undeclared key to verify schema stripping.
 			body: { ...meterEventBody, unknown_key: "strip me" } as never,
 			context: versionContext(),
 		});
@@ -84,6 +83,7 @@ describe("versioned endpoint validation", () => {
 		);
 
 		await endpoint({
+			// SAFETY: intentionally passes an ISO string to verify timestamp coercion.
 			body: {
 				...meterEventBody,
 				timestamp: "2026-09-01T00:00:00.000Z",
@@ -107,8 +107,10 @@ describe("versioned endpoint validation", () => {
 			},
 		);
 
+		// SAFETY: intentionally passes an empty query to verify schema defaults.
 		await endpoint({ query: {} as never, context: versionContext() });
 		await endpoint({
+			// SAFETY: intentionally passes a string limit to verify query coercion.
 			query: { limit: "5" } as never,
 			context: versionContext(),
 		});

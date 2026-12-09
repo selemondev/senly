@@ -1,3 +1,7 @@
+import type { JsonValue } from "../utils/metadata";
+
+export type StandardJsonObject = { readonly [key: string]: JsonValue };
+
 export interface StandardTypedV1<Input = unknown, Output = Input> {
 	readonly "~standard": StandardTypedV1.Props<Input, Output>;
 }
@@ -32,6 +36,7 @@ export declare namespace StandardSchemaV1 {
 		Input = unknown,
 		Output = Input,
 	> extends StandardTypedV1.Props<Input, Output> {
+		// STRUCTURAL: Standard Schema v1 validate() accepts arbitrary unparsed external input before schema validation.
 		readonly validate: (
 			value: unknown,
 			options?: StandardSchemaV1.Options | undefined,
@@ -47,7 +52,7 @@ export declare namespace StandardSchemaV1 {
 	}
 
 	export interface Options {
-		readonly libraryOptions?: Record<string, unknown> | undefined;
+		readonly libraryOptions?: StandardJsonObject | undefined;
 	}
 
 	export interface FailureResult {
@@ -91,11 +96,11 @@ export declare namespace StandardJSONSchemaV1 {
 		/** Converts the input type to JSON Schema. */
 		readonly input: (
 			options: StandardJSONSchemaV1.Options,
-		) => Record<string, unknown>;
+		) => StandardJsonObject;
 		/** Converts the output type to JSON Schema. */
 		readonly output: (
 			options: StandardJSONSchemaV1.Options,
-		) => Record<string, unknown>;
+		) => StandardJsonObject;
 	}
 
 	/** Target version of the generated JSON Schema. */
@@ -109,7 +114,7 @@ export declare namespace StandardJSONSchemaV1 {
 		/** Target version of the generated JSON Schema. */
 		readonly target: Target;
 
-		readonly libraryOptions?: Record<string, unknown> | undefined;
+		readonly libraryOptions?: StandardJsonObject | undefined;
 	}
 
 	export interface Types<

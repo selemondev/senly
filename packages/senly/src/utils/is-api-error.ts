@@ -1,19 +1,21 @@
 import { ApiError } from "@senly/errors";
 import { APIError as BaseAPIError } from "better-call";
+import * as z from "zod";
 
 type APIErrorWithHeaders = {
 	statusCode: number;
 	headers?: HeadersInit;
 };
 
-export const isAPIErrorWithHeaders = (e: unknown): e is APIErrorWithHeaders => {
-	if (!e || typeof e !== "object") return false;
+const statusCodeSchema = z.object({ statusCode: z.number() });
+const namedApiErrorSchema = z.object({
+	name: z.literal("APIError"),
+	statusCode: z.number(),
+});
 
-	const candidate = e as { name?: unknown; statusCode?: unknown };
-	return (
-		(e instanceof BaseAPIError ||
-			e instanceof ApiError ||
-			candidate.name === "APIError") &&
-		typeof candidate.statusCode === "number"
-	);
+export const isAPIErrorWithHeaders = (e: unknown): e is APIErrorWithHeaders => {
+	if (e instanceof BaseAPIError || e instanceof ApiError) {
+		return statusCodeSchema.safeParse(e).success;
+	}
+	return namedApiErrorSchema.safeParse(e).success;
 };

@@ -10,7 +10,10 @@ import { stripPrefix } from "@/core/db/utils";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -37,6 +40,7 @@ type PublicSession = {
 	payment: { status: string } | null;
 };
 type ErrorBody = { error?: { code: string } };
+type PayResponse = ErrorBody & { status?: string };
 type IntentRow = {
 	id: string;
 	status: string;
@@ -66,7 +70,7 @@ describe.skipIf(unavailable !== null)(
 
 		const created = async <T extends { id: string }>(
 			path: string,
-			body: unknown,
+			body: JsonObject,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(
@@ -92,11 +96,12 @@ describe.skipIf(unavailable !== null)(
 				clock.id,
 				`25471300${String(n).padStart(4, "0")}`,
 			);
-			const product = await created<{ id: string }>("/products", {
+			const productBody: JsonObject = {
 				name: `Pro ${n}`,
 				type: Product.SERVICE,
-				...(tax === undefined ? {} : { tax }),
-			});
+			};
+			if (tax !== undefined) productBody.tax = tax;
+			const product = await created<{ id: string }>("/products", productBody);
 			const price = await created<{ id: string }>(
 				"/prices",
 				mode === "PAYMENT"
@@ -115,20 +120,21 @@ describe.skipIf(unavailable !== null)(
 							billing_interval_count: 1,
 						},
 			);
-			const session = await created<Session>("/checkout/sessions", {
+			const sessionBody: JsonObject = {
 				mode,
 				customer_id: customer.id,
 				success_url: "/thanks",
 				cancel_url: "/cancel",
 				line_items: [{ price_id: price.id, quantity: 1 }],
 				checkout: { base_url: "https://shop.example.co.ke" },
-				...(discountId ? { discounts: [{ discount_id: discountId }] } : {}),
-			});
+			};
+			if (discountId) sessionBody.discounts = [{ discount_id: discountId }];
+			const session = await created<Session>("/checkout/sessions", sessionBody);
 			return { clock, customer, product, price, session };
 		};
 
 		const pay = (token: string, phone: string) =>
-			app.request<ErrorBody & Record<string, unknown>>(
+			app.request<PayResponse>(
 				"POST",
 				`/checkout/sessions/public/${token}/pay`,
 				{ phone_number: phone },
@@ -203,7 +209,7 @@ describe.skipIf(unavailable !== null)(
 
 		const pushesOn = async (clockId: string) => {
 			const { rows } = await app.database.pool.query<{
-				simulated_results: Record<string, unknown> | null;
+				simulated_results: JsonObject | null;
 			}>("select simulated_results from test_clocks where id = $1", [
 				stripPrefix(clockId),
 			]);

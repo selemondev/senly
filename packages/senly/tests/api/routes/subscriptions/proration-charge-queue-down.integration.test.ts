@@ -10,6 +10,7 @@ import {
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -45,10 +46,11 @@ const closedPort = async () => {
 	const address = server.address();
 	server.close();
 	await once(server, "close");
-	if (!address || typeof address === "string") {
+	const parsed = z.object({ port: z.number() }).safeParse(address);
+	if (!parsed.success) {
 		throw new Error("no TCP port was assigned");
 	}
-	return address.port;
+	return parsed.data.port;
 };
 
 describe.skipIf(integrationUnavailableReason() !== null)(
@@ -57,7 +59,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let kit: TestDatabase;
 		let queues: InternalQueues;
 		let port: number;
-		const queueErrors: unknown[] = [];
+		const queueErrors: Error[] = [];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -71,7 +73,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				prefix: `proration-queue-down-${port}`,
 			});
 			for (const queue of Object.values(queues)) {
-				queue.on("error", (error: unknown) => queueErrors.push(error));
+				queue.on("error", (error: Error) => queueErrors.push(error));
 			}
 		}, 120_000);
 
@@ -161,8 +163,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			]);
 			const loggedErrors = vi.fn();
 			const noop = () => {};
-			// SAFETY: the auto-charge reads only these context fields.
-			const context = {
+			const context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -176,29 +177,36 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				requestId: "proration-queue-down-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: { debug: noop, info: noop, warn: noop, error: loggedErrors },
-			} as unknown as PaymentContext;
+				logger: { info: noop, warn: noop, error: loggedErrors },
+			});
 
-			const thrown = await startSubscriptionProrationAutoCharge(
-				{ context },
-				subscription.id,
-				new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
-			).then(
-				() => null,
-				(error: unknown) => error,
-			);
+			let thrown: ApiError | null = null;
+			try {
+				await startSubscriptionProrationAutoCharge(
+					{ context },
+					subscription.id,
+					new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+				);
+			} catch (error) {
+				if (error instanceof ApiError) {
+					thrown = error;
+				} else {
+					throw error;
+				}
+			}
 
 			expect(thrown).toBeInstanceOf(ApiError);
-			const refusal = thrown as ApiError;
-			expect(Number(refusal.statusCode)).toBe(503);
-			expect(refusal.errorCode).toBe("PAYMENT_INITIATION_FAILED");
-			expect(refusal.message).toBe("The payment prompt could not be queued.");
-			expect(JSON.stringify(refusal)).not.toContain(String(port));
+			if (!thrown) throw new Error("expected ApiError");
+			expect(Number(thrown.statusCode)).toBe(503);
+			expect(thrown.errorCode).toBe("PAYMENT_INITIATION_FAILED");
+			expect(thrown.message).toBe("The payment prompt could not be queued.");
+			expect(JSON.stringify(thrown)).not.toContain(String(port));
 
 			expect(loggedErrors).toHaveBeenCalledTimes(1);
 			const [logged, fields] = loggedErrors.mock.calls[0] ?? [];
 			expect(logged).toBeInstanceOf(Error);
-			expect((logged as Error).message).toContain(`127.0.0.1:${port}`);
+			if (!(logged instanceof Error)) throw new Error("expected logged Error");
+			expect(logged.message).toContain(`127.0.0.1:${port}`);
 			expect(fields).toMatchObject({
 				details: { operation: "subscription_proration_auto_charge" },
 			});
@@ -212,8 +220,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const added = vi.fn();
 			const fetchSpy = vi.spyOn(globalThis, "fetch");
 			const noop = () => {};
-			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
-			const context = {
+			const context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -227,8 +234,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				requestId: "proration-inactive-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: { debug: noop, info: noop, warn: noop, error: noop },
-			} as unknown as PaymentContext;
+				logger: { info: noop, warn: noop, error: noop },
+			});
 
 			const refusal = await inactiveRefusal(() =>
 				startSubscriptionProrationAutoCharge(
@@ -334,8 +341,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					},
 				},
 			};
-			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
-			const context = {
+			const context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -349,20 +355,26 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				requestId: "proration-claimed-prompt-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: { debug: noop, info: noop, warn: noop, error: noop },
-			} as unknown as PaymentContext;
+				logger: { info: noop, warn: noop, error: noop },
+			});
 
-			const thrown = await startSubscriptionProrationAutoCharge(
-				{ context },
-				subscription.id,
-				new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
-			).then(
-				() => null,
-				(error: unknown) => error,
-			);
+			let thrown: ApiError | null = null;
+			try {
+				await startSubscriptionProrationAutoCharge(
+					{ context },
+					subscription.id,
+					new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+				);
+			} catch (error) {
+				if (error instanceof ApiError) {
+					thrown = error;
+				} else {
+					throw error;
+				}
+			}
 
 			expect({
-				code: (thrown as ApiError | null)?.errorCode,
+				code: thrown?.errorCode,
 				intents: await prorationIntents(subscription.id),
 			}).toMatchObject({
 				code: "PAYMENT_INITIATION_FAILED",

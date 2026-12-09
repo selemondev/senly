@@ -16,7 +16,6 @@ import {
 	renewIdempotencyLock,
 	settleIdempotencyFailure,
 } from "@/core/idempotency/index";
-import type { IdempotencyRecord } from "@/core/types/context";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -52,7 +51,10 @@ describe.skipIf(skip !== null)(
 			result: Awaited<ReturnType<typeof acquireIdempotencyRecord>>,
 		) => {
 			expect(result.kind).toBe("acquired");
-			return result as { kind: "acquired"; record: IdempotencyRecord };
+			if (result.kind !== "acquired") {
+				throw new Error(`expected acquired, got ${result.kind}`);
+			}
+			return result;
 		};
 
 		test("fences a stale completion after a legitimate takeover", async () => {

@@ -114,9 +114,10 @@ type ReceiptFields = Pick<
 	settled_at?: number | Date | null;
 };
 
-// SAFETY: a payment_receipts row holds every ReceiptFields column; the model map types rows as an open record.
-const asReceiptFields = (row: Record<string, unknown>): ReceiptFields =>
-	row as ReceiptFields;
+// SAFETY: a payment_receipts row holds every ReceiptFields column; the model map types rows as DbPaymentReceipt.
+const asReceiptFields = (
+	row: ReceiptFields | DbPaymentReceipt,
+): ReceiptFields => row as ReceiptFields;
 
 type ReceiptLinks = {
 	fundsBalance: boolean;
@@ -193,13 +194,15 @@ export const findStkPaymentIntentForReceipt = async (
 		});
 		const pageAttempts = await latestAttemptsOf(findMany, page);
 		for (const candidate of page) {
+			// SAFETY: payment_intents.metadata is stored as a JSON object or null.
+			const candidateMetadata = candidate.metadata as Metadata | null;
 			if (
 				quantizeToAmountStep(
 					candidate.amount,
 					defaultAmountStep(candidate.currency),
 				) !== receipt.amount ||
 				isBalanceFundingIntent({
-					metadata: candidate.metadata as Metadata | null,
+					metadata: candidateMetadata,
 				})
 			) {
 				continue;
@@ -472,12 +475,14 @@ const resolveReceiptLinks = async (
 			const invoice = receipt.matched_invoice_id
 				? invoiceById.get(stripPrefix(receipt.matched_invoice_id))
 				: undefined;
+			// SAFETY: payment_intents.metadata is stored as a JSON object or null.
+			const intentMetadata = (intent?.metadata ?? null) as Metadata | null;
 			return [
 				receipt.id,
 				{
 					fundsBalance: intent
 						? isBalanceFundingIntent({
-								metadata: intent.metadata as Metadata | null,
+								metadata: intentMetadata,
 							})
 						: false,
 					customerId: intent?.customer_id ?? invoice?.customer_id ?? null,
@@ -931,6 +936,10 @@ export const creditPaymentReceipt = async (
 				(await internalAdapter.findPaymentIntentById(created.id)) ??
 				transitioned;
 
+			const transactionMetadata: Metadata = {
+				payment_receipt_id: publicReceiptId,
+			};
+			if (invoice) transactionMetadata.invoice_number = invoice.number;
 			const transaction = await internalAdapter.createTransaction({
 				customer_id: customerId,
 				payment_intent_id: paymentIntent.id,
@@ -942,10 +951,7 @@ export const creditPaymentReceipt = async (
 				provider_reference: receiptNumber,
 				provider_metadata: { payment_receipt_id: publicReceiptId },
 				description: `Daraja paybill payment ${receiptNumber} kept as customer balance`,
-				metadata: {
-					payment_receipt_id: publicReceiptId,
-					...(invoice ? { invoice_number: invoice.number } : {}),
-				},
+				metadata: transactionMetadata,
 			});
 
 			const settledAt = realClock.now();
@@ -986,14 +992,20 @@ export const creditPaymentReceipt = async (
 						)
 					: null;
 
-			const record = await internalAdapter.updatePaymentReceipt(row.id, {
+			const receiptUpdate: Parameters<
+				InternalAdapter["updatePaymentReceipt"]
+			>[1] = {
 				payment_intent_id: paymentIntent.id,
 				transaction_record_id: transaction.id,
 				settled_at: settledAt,
-				...(invoice && application && application.applied > 0
-					? { matched_invoice_id: invoice.id }
-					: {}),
-			});
+			};
+			if (invoice && application && application.applied > 0) {
+				receiptUpdate.matched_invoice_id = invoice.id;
+			}
+			const record = await internalAdapter.updatePaymentReceipt(
+				row.id,
+				receiptUpdate,
+			);
 			await recordReceiptAllocation(adapter, {
 				receiptId: row.id,
 				paymentIntentId: paymentIntent.id,

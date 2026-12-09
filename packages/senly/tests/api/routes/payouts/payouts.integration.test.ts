@@ -55,12 +55,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type PayoutBody = z.output<typeof payoutResponseSchema>;
 type PayoutCreateBody = z.output<typeof payoutCreateRequestSchema>;
@@ -71,23 +71,27 @@ const B2C_FLOAT_KEY = "provider:daraja:account_balance:b2c";
 
 const memoryRedis = (): RedisClient => {
 	const values = new Map<string, unknown>();
-	return {
-		async get<T>(key: string) {
+	return partialFake<RedisClient>({
+		async get<T>(key: string): Promise<T | null> {
+			// SAFETY: callers read back the exact type previously stored under key.
 			return (values.get(key) ?? null) as T | null;
 		},
 		async set<T>(key: string, value: T) {
 			values.set(key, value);
 		},
-	} as unknown as RedisClient;
+	});
 };
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = toCallError(error);
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) throw new Error("Expected ApiError");
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };

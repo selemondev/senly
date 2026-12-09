@@ -21,6 +21,7 @@ import {
 	test,
 	vi,
 } from "vitest";
+import * as z from "zod";
 
 import {
 	grantBenefitsForPurchase,
@@ -40,6 +41,7 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -59,7 +61,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -71,12 +73,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -758,7 +759,7 @@ describe.skipIf(skip !== null)(
 		test("two packs through invoices, voids, a revoke, a regrant and a refund keep each pack's remainder", async () => {
 			const packs = await packsOnOneMeter();
 			const balances: number[] = [];
-			const step = async (action: () => Promise<unknown>) => {
+			const step = async <T>(action: () => Promise<T>) => {
 				await action();
 				balances.push(await packs.balance());
 			};
@@ -919,15 +920,19 @@ describe.skipIf(skip !== null)(
 		test("an announcement that fails for one revoked grant still announces the others", async () => {
 			const { customer, intent } = await grantPurchase();
 			const announced: string[] = [];
-			const logged: Array<{ operation?: unknown; grantId?: unknown }> = [];
-			const announcingContext = {
+			const revokeFailureDetailsSchema = z.object({
+				operation: z.string().optional(),
+				grantId: z.string().optional(),
+			});
+			const logged: Array<z.infer<typeof revokeFailureDetailsSchema>> = [];
+			const announcingContext = partialFake<PaymentContext>({
 				...context,
 				plugins: [
 					{
 						id: "revoke-listener",
 						plugin: {
 							hooks: {
-								onBenefitRevoked: (event: { benefitGrantId: string }) => {
+								onBenefitRevoked: (event) => {
 									announced.push(event.benefitGrantId);
 								},
 							},
@@ -937,14 +942,14 @@ describe.skipIf(skip !== null)(
 				],
 				logger: {
 					...context.logger,
-					error: (
-						_error: unknown,
-						fields?: { details?: (typeof logged)[0] },
-					) => {
-						if (fields?.details) logged.push(fields.details);
+					error: (_error, fields) => {
+						const parsed = revokeFailureDetailsSchema.safeParse(
+							fields?.details,
+						);
+						if (parsed.success) logged.push(parsed.data);
 					},
 				},
-			} as unknown as PaymentContext;
+			});
 			const runResultJob = await fullRefundResult(
 				customer.id,
 				intent.id,

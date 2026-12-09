@@ -17,8 +17,7 @@ describe("query schemas accept string-encoded numbers (HTTP reality)", () => {
 		(_name, schema) => {
 			const result = schema.safeParse({ limit: "2" });
 			expect(result.success).toBe(true);
-			if (result.success)
-				expect((result.data as { limit: number }).limit).toBe(2);
+			if (result.success) expect(result.data).toMatchObject({ limit: 2 });
 		},
 	);
 

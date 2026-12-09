@@ -1,4 +1,6 @@
-import type { Column } from "drizzle-orm";
+import type { Column, SQL } from "drizzle-orm";
+
+import type { DBPrimitive } from "@/core/types/db/db.interface";
 
 import type {
 	CompiledDrizzleSchema,
@@ -8,17 +10,29 @@ import type {
 
 export type DatabaseConnection = object;
 
-export type DrizzleRow = Record<string, unknown>;
+export type DrizzleSchemaSource = object;
+
+export type DrizzleFieldValue =
+	| DBPrimitive
+	| bigint
+	| SQL
+	| Uint8Array
+	| readonly string[]
+	| readonly number[];
+
+export type DrizzleRow = Record<string, DrizzleFieldValue>;
 
 export type DrizzleTable = Record<string, Column>;
 
+export type DrizzleSelectFields = Record<string, Column | SQL>;
+
 export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 	from(table: DrizzleTable): DrizzleQueryBuilder;
-	where(clause: unknown): DrizzleQueryBuilder;
+	where(clause: SQL | undefined): DrizzleQueryBuilder;
 	limit(value: number): DrizzleQueryBuilder;
 	offset(value: number): DrizzleQueryBuilder;
-	orderBy(...columns: unknown[]): DrizzleQueryBuilder;
-	groupBy(...columns: unknown[]): DrizzleQueryBuilder;
+	orderBy(...columns: Array<Column | SQL>): DrizzleQueryBuilder;
+	groupBy(...columns: Array<Column | SQL>): DrizzleQueryBuilder;
 	values(values: DrizzleRow): DrizzleQueryBuilder;
 	set(values: DrizzleRow): DrizzleQueryBuilder;
 	returning(): DrizzleQueryBuilder;
@@ -28,7 +42,7 @@ export interface DrizzleQueryBuilder extends PromiseLike<DrizzleRow[]> {
 
 /** STRUCTURAL: `execute` takes and returns driver-specific objects Senly can't name across Drizzle, `pg` and `mysql2`. */
 export interface RuntimeClient {
-	select(fields?: Record<string, unknown>): DrizzleQueryBuilder;
+	select(fields?: DrizzleSelectFields): DrizzleQueryBuilder;
 	insert(table: DrizzleTable): DrizzleQueryBuilder;
 	update(table: DrizzleTable): DrizzleQueryBuilder;
 	delete(table: DrizzleTable): DrizzleQueryBuilder;
@@ -37,7 +51,7 @@ export interface RuntimeClient {
 		callback: (tx: RuntimeClient) => Promise<T>,
 		config?: { isolationLevel: "read committed" },
 	): Promise<T>;
-	readonly _?: { readonly fullSchema?: Record<string, unknown> };
+	readonly _?: { readonly fullSchema?: DrizzleSchemaSource };
 }
 
 export interface DatabaseRuntime {
@@ -55,7 +69,7 @@ export interface DatabaseRuntime {
 
 	readonly compiledSchema: CompiledDrizzleSchema | null;
 
-	schemaSource(): Record<string, unknown> | undefined;
+	schemaSource(): DrizzleSchemaSource | undefined;
 
 	transaction<R>(run: (tx: DatabaseRuntime) => Promise<R>): Promise<R>;
 }

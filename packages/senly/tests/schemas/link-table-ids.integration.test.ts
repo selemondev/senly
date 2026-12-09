@@ -86,9 +86,11 @@ describeIntegration.each(bindings)(
 		});
 
 		const createProduct = async (name: string) =>
+			// SAFETY: products.create without asResponse returns the created product payload with id.
 			(await senly.$api.products.create({ body: { name } })) as { id: string };
 
 		const createTieredPrice = async (productId: string) =>
+			// SAFETY: prices.create without asResponse returns the created price payload with id.
 			(await senly.$api.prices.create({
 				body: {
 					product_id: productId,
@@ -109,6 +111,7 @@ describeIntegration.each(bindings)(
 			const product = await createProduct("Tiered API calls");
 			const price = await createTieredPrice(product.id);
 
+			// SAFETY: prices.tiers.create without asResponse returns a tier list payload.
 			const created = (await senly.$api.prices.tiers.create({
 				params: { price_id: price.id },
 				body: {
@@ -128,6 +131,7 @@ describeIntegration.each(bindings)(
 				created.data.map((tier) => tier.id).sort((a, b) => a - b),
 			);
 
+			// SAFETY: prices.tiers.list without asResponse returns a tier list payload.
 			const listed = (await senly.$api.prices.tiers.list({
 				params: { price_id: price.id },
 				query: {},
@@ -148,6 +152,7 @@ describeIntegration.each(bindings)(
 			async (field, table) => {
 				const product = await createProduct("Scoped workshop");
 				const price = await createTieredPrice(product.id);
+				// SAFETY: customers.create without asResponse returns the created customer payload with id.
 				const customer = (await senly.$api.customers.create({
 					body: { email: "scoped@example.com", first_name: "Ada" },
 				})) as { id: string };
@@ -178,9 +183,11 @@ describeIntegration.each(bindings)(
 		it("returns a discount's linked ids with their public prefixes and unlinks them on delete", async () => {
 			const product = await createProduct("Scoped workshop");
 			const price = await createTieredPrice(product.id);
+			// SAFETY: customers.create without asResponse returns the created customer payload with id.
 			const customer = (await senly.$api.customers.create({
 				body: { email: "scoped@example.com", first_name: "Ada" },
 			})) as { id: string };
+			// SAFETY: discounts.create without asResponse returns the created discount payload with id.
 			const discount = (await senly.$api.discounts.create({
 				body: {
 					code: "SCOPED10",
@@ -214,6 +221,7 @@ describeIntegration.each(bindings)(
 
 		it("attaches a benefit to a product through POST /products/:id/benefits", async () => {
 			const product = await createProduct("Benefit carrier");
+			// SAFETY: benefits.create without asResponse returns the created benefit payload with id.
 			const benefit = (await senly.$api.benefits.create({
 				body: { type: "CUSTOM", name: "Priority support", slug: "priority" },
 			})) as { id: string };

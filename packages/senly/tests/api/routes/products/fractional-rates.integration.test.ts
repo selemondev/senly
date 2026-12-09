@@ -7,6 +7,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createDiscount } from "@/core/api/routes/discounts/index";
 import { createInvoiceItem } from "@/core/api/routes/invoice-items/index";
 import { createProduct } from "@/core/api/routes/products/index";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix } from "@/core/db/utils";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
 import type {
@@ -15,8 +16,13 @@ import type {
 	ProductResponse,
 } from "@/core/schemas";
 import { priceCreateSchema } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -25,14 +31,18 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type RoutePayload = Record<string, JsonRecordValue>;
+type PostEndpoint =
+	| ReturnType<typeof createProduct>
+	| ReturnType<typeof createInvoiceItem>
+	| ReturnType<typeof createDiscount>;
 
 describe.skipIf(skip !== null)(
 	"fractional tax rates and percentage discounts (real PostgreSQL)",
@@ -43,8 +53,10 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
-				options: { version: "2026-11-26" },
+			context = partialFake<PaymentRequestContext>({
+				options: partialFake<PaymentContext["options"]>({
+					version: "2026-11-26",
+				}),
 				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -55,13 +67,12 @@ describe.skipIf(skip !== null)(
 				requestId: "fractional-rates-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
 					warn: () => {},
 					error: () => {},
-				},
-			} as unknown as PaymentContext;
+				}),
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -69,10 +80,12 @@ describe.skipIf(skip !== null)(
 		});
 
 		const post = async <T>(
-			endpoint: unknown,
-			body: Record<string, unknown>,
+			endpoint: PostEndpoint,
+			body: RoutePayload,
 		): Promise<T> => {
-			const response = (await (endpoint as DirectEndpoint)({
+			// SAFETY: direct-call test invocation of a better-call route endpoint.
+			const call = endpoint as DirectEndpoint;
+			const response = await call({
 				method: "POST",
 				body,
 				context,
@@ -80,8 +93,12 @@ describe.skipIf(skip !== null)(
 					method: "POST",
 				}),
 				asResponse: true,
-			})) as Response;
-			return (await response.json()) as T;
+			});
+			if (!(response instanceof Response)) {
+				throw new Error("Expected Response");
+			}
+			const json: T = await response.json();
+			return json;
 		};
 
 		const draftInvoice = async () => {
@@ -169,7 +186,7 @@ describe.skipIf(skip !== null)(
 			expect(line).toMatchObject({ amount: 999, tax_amount: 160 });
 		});
 
-		const discountBody = (extra: Record<string, unknown>) => {
+		const discountBody = (extra: RoutePayload) => {
 			seq += 1;
 			return {
 				code: `FRACTION${seq}${Date.now()}`,
@@ -245,14 +262,19 @@ describe.skipIf(skip !== null)(
 				{ type: "PERCENTAGE", percent_off: 100.01 },
 				{ type: "PERCENTAGE", percent_off: 0.001 },
 			]) {
-				const outcome = await (
-					createDiscount(rateLimiters) as unknown as DirectEndpoint
-				)({
+				// SAFETY: direct-call test invocation of the discount creation endpoint.
+				const endpoint = createDiscount(rateLimiters) as DirectEndpoint;
+				const outcome = await endpoint({
 					body: discountBody(body),
 					context,
 					asResponse: true,
 				}).then(
-					(response) => (response as Response).status,
+					(response) => {
+						if (!(response instanceof Response)) {
+							throw new Error("Expected Response");
+						}
+						return response.status;
+					},
 					(error: { statusCode?: number; cause?: { statusCode?: number } }) =>
 						error.statusCode ?? error.cause?.statusCode,
 				);

@@ -18,27 +18,28 @@ const linesOf = (count: number) =>
 const snapshotData = z.record(z.string(), z.record(z.string(), z.unknown()));
 
 const snapshot = (type: string, data: UnknownRecord) => {
-	const payload = webhookEventPayload(
-		{
-			id: "evt_1",
-			object: "event",
-			type,
-			data,
-			object_type: "invoice",
-			object_id: "in_1",
-			api_version: "2026-08-27",
-			idempotency_key: "key",
-			delivery_count: 0,
-			last_delivered_at: null,
-			last_delivery_status: null,
-			successful_deliveries: 0,
-			failed_deliveries: 0,
-			request_id: null,
-			created_at: 1_700_000_000,
-			redacted_at: null,
-		} as EventResponse,
-		"snapshot" as Parameters<typeof webhookEventPayload>[1],
-	);
+	// SAFETY: test constructs a minimal EventResponse fixture for payload capping.
+	const event = {
+		id: "evt_1",
+		object: "event",
+		type,
+		data,
+		object_type: "invoice",
+		object_id: "in_1",
+		api_version: "2026-08-27",
+		idempotency_key: "key",
+		delivery_count: 0,
+		last_delivered_at: null,
+		last_delivery_status: null,
+		successful_deliveries: 0,
+		failed_deliveries: 0,
+		request_id: null,
+		created_at: 1_700_000_000,
+		redacted_at: null,
+	} as EventResponse;
+	// SAFETY: "snapshot" is the snapshot delivery payload format accepted by webhookEventPayload.
+	const payloadFormat = "snapshot" as Parameters<typeof webhookEventPayload>[1];
+	const payload = webhookEventPayload(event, payloadFormat);
 	return snapshotData.parse("data" in payload ? payload.data : undefined);
 };
 

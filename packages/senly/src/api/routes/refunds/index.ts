@@ -165,17 +165,27 @@ const getRefundRequestMeta = (
 	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
 });
 
+type RefundAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
 const getRefundAuditContext = (
 	ctx: RefundRouteContext,
 	apiVersion: string,
-) => ({
-	api_version: apiVersion,
-	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+): RefundAuditContext => {
+	const context: RefundAuditContext = {
+		api_version: apiVersion,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	};
+	if (ctx.context.requestId) {
+		context.metadata = { request_id: ctx.context.requestId };
+	}
+	return context;
+};
 
 const requireRefundQueues = (ctx: RefundRouteContext): InternalQueues => {
 	const queues = ctx.context.internalQueues;
@@ -347,6 +357,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: refundCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as RefundCreateRequest },
 				openapi: openapi({
 					summary: "Create a refund",
@@ -768,6 +779,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											customer_id: intent.customer_id,
 											amount: requestedAmount,
 											currency: intent.currency,
+											// SAFETY: refundCreateRequestSchema validates reason against RefundReason values.
 											reason: reason as RefundReason | undefined,
 											provider: intentProvider,
 											description,
@@ -1320,6 +1332,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				existing.status === RefundStatus.FAILED
 					? ({ type: "RETRY" } as const)
 					: ({ type: "PROCESS" } as const);
+			// SAFETY: refunds.status is stored as a RefundStatus enum value.
 			transitionRefund(existing.status as RefundStatus, event);
 			ctx.context.paymentRegistry.assertActive(
 				existing.provider,
@@ -1385,6 +1398,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						const transitioned =
 							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 								id,
+								// SAFETY: previousStatus comes from refunds.status, a RefundStatus enum value.
 								[previousStatus as RefundStatus],
 								{
 									status: RefundStatus.PROCESSING,
@@ -1402,6 +1416,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							const current =
 								await ctx.context.internalAdapter.findRefundById(id);
 							if (current) {
+								// SAFETY: refunds.status is stored as a RefundStatus enum value.
 								transitionRefund(current.status as RefundStatus, event);
 							}
 							throw new ApiError(
@@ -1461,16 +1476,19 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						});
 					},
 				},
-			).catch((error: unknown) => {
-				if (violatesConstraint(error, "refunds_in_flight_idx")) {
-					throw new ApiError(
-						`A refund is already in flight for payment intent ${existing.payment_intent_id}`,
-						"REFUND_ALREADY_IN_FLIGHT",
-						409,
-					);
-				}
-				throw error;
-			});
+			).catch(
+				// STRUCTURAL: Promise rejection reason from catch handler has no domain type.
+				(error: unknown) => {
+					if (violatesConstraint(error, "refunds_in_flight_idx")) {
+						throw new ApiError(
+							`A refund is already in flight for payment intent ${existing.payment_intent_id}`,
+							"REFUND_ALREADY_IN_FLIGHT",
+							409,
+						);
+					}
+					throw error;
+				},
+			);
 
 			try {
 				await enqueueRefundSendJob(requireRefundQueues(ctx), {
@@ -1538,6 +1556,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			params: refundRetrieveRequestSchema,
 			body: refundCancelRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as RefundCancelRequest },
 				openapi: openapi({
 					summary: "Cancel a refund",
@@ -1598,6 +1617,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 				),
 				async () => {
 					const previousStatus = existing.status;
+					// SAFETY: refunds.status is stored as a RefundStatus enum value.
 					transitionRefund(existing.status as RefundStatus, {
 						type: "CANCEL",
 						reversalClaimedByAnotherRefund:
@@ -1635,6 +1655,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 									);
 								if (!canceled) {
 									if (current) {
+										// SAFETY: refunds.status is stored as a RefundStatus enum value.
 										transitionRefund(current.status as RefundStatus, {
 											type: "CANCEL",
 											reversalClaimedByAnotherRefund,
@@ -1685,6 +1706,16 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 								),
 							}),
 							afterEvent: async ({ event }) => {
+								type RefundCancelAuditAfter = {
+									status: RefundStatus;
+									cancellation_reason?: string;
+								};
+								const afterState: RefundCancelAuditAfter = {
+									status: RefundStatus.CANCELED,
+								};
+								if (cancellation_reason) {
+									afterState.cancellation_reason = cancellation_reason;
+								}
 								await ctx.context.internalAdapter.createAuditLog({
 									action: AuditAction.CANCEL,
 									actor_type: AuditActor.API,
@@ -1692,10 +1723,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 									object_id: id,
 									changes: {
 										before: { status: previousStatus },
-										after: {
-											status: RefundStatus.CANCELED,
-											...(cancellation_reason ? { cancellation_reason } : {}),
-										},
+										after: afterState,
 									},
 									...getRefundAuditContext(ctx, event.api_version),
 								});
@@ -1821,6 +1849,7 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: refundListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as RefundListRequest },
 				openapi: openapi({
 					summary: "List refunds",
@@ -1862,6 +1891,7 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 				{
 					payment_intent_id,
 					customer_id,
+					// SAFETY: refundListRequestSchema validates status against RefundStatus values.
 					status: status as RefundStatus | undefined,
 					created_gt: toDate(createdGt),
 					created_gte: toDate(createdGte),

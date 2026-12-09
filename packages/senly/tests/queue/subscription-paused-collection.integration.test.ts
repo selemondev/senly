@@ -34,6 +34,8 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -45,12 +47,12 @@ import { createTestRedis } from "@/test-support/redis-harness";
 const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"collection of a paused subscription's invoices (real PostgreSQL + Redis)",
@@ -67,7 +69,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-paused-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
@@ -81,12 +83,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -163,7 +164,23 @@ describe.skipIf(skip !== null)(
 		};
 
 		const invoiceJob = (data: InvoiceJobData) =>
-			({ id: "paused-collection-test", data }) as Job<InvoiceJobData>;
+			partialFake<Job<InvoiceJobData>>({ id: "paused-collection-test", data });
+
+		const callResumeSubscription = (subscriptionId: string) => {
+			// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+			const endpoint = resumeSubscription(rateLimiters) as DirectEndpoint;
+			return endpoint({
+				method: "POST",
+				params: { id: subscriptionId },
+				body: {},
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
+				}),
+				asResponse: true,
+			});
+		};
 
 		test("finalize leaves a paused subscription's draft alone", async () => {
 			const { subscription, invoiceId } = await seedSubscription();
@@ -273,21 +290,7 @@ describe.skipIf(skip !== null)(
 				{ jobId: `inv-ac-${invoiceId}` },
 			);
 
-			await (
-				resumeSubscription(rateLimiters) as unknown as (
-					input: Record<string, unknown>,
-				) => Promise<unknown>
-			)({
-				method: "POST",
-				params: { id: subscription.id },
-				body: {},
-				context,
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-					headers: { "idempotency-key": crypto.randomUUID() },
-				}),
-				asResponse: true,
-			});
+			await callResumeSubscription(subscription.id);
 
 			const charges = (
 				await queues.invoice.getJobs(["waiting", "delayed", "prioritized"])
@@ -351,21 +354,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(subscription.id), pausedAt],
 			);
 
-			await (
-				resumeSubscription(rateLimiters) as unknown as (
-					input: Record<string, unknown>,
-				) => Promise<unknown>
-			)({
-				method: "POST",
-				params: { id: subscription.id },
-				body: {},
-				context,
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-					headers: { "idempotency-key": crypto.randomUUID() },
-				}),
-				asResponse: true,
-			});
+			await callResumeSubscription(subscription.id);
 			await handleInvoiceDunningSweep(
 				context,
 				kit.internalAdapter,

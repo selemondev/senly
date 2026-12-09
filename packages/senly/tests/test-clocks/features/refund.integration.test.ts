@@ -4,6 +4,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
 	createTestClockApp,
+	type JsonObject,
 	testClockUnavailable,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
@@ -16,7 +17,7 @@ type Refund = {
 	id: string;
 	status: string;
 	amount: number;
-	last_error: Record<string, unknown> | null;
+	last_error: JsonObject | null;
 };
 
 describe.skipIf(unavailable !== null)(
@@ -36,6 +37,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: body is forwarded to TestClockApp.request for any route payload.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], JSON.stringify(result.json)).toContain(result.status);

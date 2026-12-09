@@ -4,17 +4,14 @@ import { describe, expect, test } from "vitest";
 import { initSenly } from "@/core/init/base";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 type DunningInput = NonNullable<SenlyOptions["dunning"]>;
 
 const neverInit = () => new Promise<never>(() => {});
 
 const startWith = (dunning?: DunningInput) =>
-	initSenly(
-		// SAFETY: dunning validation runs before any other option is read.
-		{ dunning } as unknown as SenlyOptions,
-		neverInit,
-	);
+	initSenly(partialFake<SenlyOptions>({ dunning }), neverInit);
 
 const range = (count: number, from: number): number[] =>
 	Array.from({ length: count }, (_, index) => from + index);

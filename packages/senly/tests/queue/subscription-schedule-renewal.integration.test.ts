@@ -18,6 +18,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleSubscriptionRenewal } from "@/core/queue/workers/subscriptions";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
@@ -25,6 +26,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -51,8 +53,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-schedule-renewal-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			// SAFETY: the handlers under test read only the adapter, queues, options and logger.
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -61,16 +62,18 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					set: () => {},
+					logWarning: () => {},
+					flush: async () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {

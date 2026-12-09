@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
@@ -31,12 +30,13 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	() => {
 		let pg: TestDatabase;
 		let mysql: MySQLHarness;
-		const built = {} as Record<"mysql" | "kysely", DBAdapter<SenlyOptions>>;
+		let mysqlAdapter: DBAdapter<SenlyOptions>;
+		let pgKyselyAdapter: DBAdapter<SenlyOptions>;
 
 		const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
 			["drizzle pg", () => pg.adapter],
-			["drizzle mysql", () => built.mysql],
-			["kysely pg", () => built.kysely],
+			["drizzle mysql", () => mysqlAdapter],
+			["kysely pg", () => pgKyselyAdapter],
 		];
 
 		beforeAll(async () => {
@@ -50,12 +50,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			built.mysql = drizzleAdapter(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+			mysqlAdapter = drizzleAdapter(
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
-			)(options) as DBAdapter<SenlyOptions>;
-			built.kysely = kyselyAdapter(
+			)(options);
+			pgKyselyAdapter = kyselyAdapter(
 				new Kysely({ dialect: new PostgresDialect({ pool: pg.pool }) }),
 			)(options);
 		}, 240_000);

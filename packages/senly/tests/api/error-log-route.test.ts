@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { router } from "@/core/api";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const BASE = "https://api.acme.test/api/billing";
@@ -12,15 +13,14 @@ const record = (...args: unknown[]) => {
 	logged.push(args);
 };
 
-// SAFETY: the router reads only these fields before a handler runs; with no database adapter the pay handler throws and answers through onError.
-const testContext = {
+const testContext = partialFake<PaymentContext>({
 	appName: "Acme",
 	baseURL: BASE,
 	tunnelURL: "",
 	version: "0.0.0-test",
 	pluginNamespaces: {},
 	paymentRegistry: createTestPaymentRegistry(),
-	logger: { error: record, warn: record, info: record, debug: record },
+	logger: { error: record, warn: record, info: record },
 	options: {
 		appName: "Acme",
 		baseURL: "https://api.acme.test",
@@ -28,7 +28,7 @@ const testContext = {
 		version: "2026-11-26",
 		rateLimit: { enabled: false },
 	},
-} as unknown as PaymentContext;
+});
 
 describe("error logs for public checkout routes", () => {
 	const { handler } = router(testContext, { routeServerOnly: "all" });

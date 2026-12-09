@@ -75,6 +75,7 @@ export interface CatalogPeer {
 	name: string;
 	range: string;
 	purpose: string;
+	// STRUCTURAL: dynamic import() resolves an arbitrary optional peer package module whose exports vary per package.
 	load: () => Promise<unknown>;
 }
 

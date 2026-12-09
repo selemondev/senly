@@ -8,6 +8,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { updateSubscriptionItem } from "@/core/api/routes/subscription-items/index";
@@ -23,6 +24,8 @@ import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -31,22 +34,44 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+const seatRouteBodySchema = z.object({
+	id: z.string().optional(),
+	object: z.string().optional(),
+	subscription_item_id: z.string().optional(),
+	external_seat_id: z.string().optional(),
+	customer_id: z.string().nullable().optional(),
+	status: z.string().optional(),
+	quantity: z.number().optional(),
+});
+
+type SeatRouteBody = z.infer<typeof seatRouteBodySchema>;
+
+type SeatRouteInput = {
+	method: "POST" | "PUT" | "DELETE";
+	body?: {
+		external_seat_id?: string;
+		customer_id?: string;
+		quantity?: number;
+	};
+	params?: Record<string, string>;
+};
 
 type Outcome =
-	| { ok: true; body: Record<string, unknown> }
+	| { ok: true; body: SeatRouteBody }
 	| { ok: false; code: string; status: number };
 
-const settle = async (operation: () => Promise<unknown>): Promise<Outcome> => {
+const settle = async (
+	operation: () => Promise<SeatRouteBody>,
+): Promise<Outcome> => {
 	try {
-		return { ok: true, body: (await operation()) as Record<string, unknown> };
+		return { ok: true, body: await operation() };
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		if (!(cause instanceof ApiError)) throw cause;
@@ -64,7 +89,7 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26" },
 			version: "2026-11-26",
 			appName: "test",
@@ -77,27 +102,31 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
 		await kit?.teardown();
 	});
 
+	// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+	const assignEndpoint = assignSubscriptionSeat(rateLimiters) as DirectEndpoint;
+	// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+	const revokeEndpoint = revokeSubscriptionSeat(rateLimiters) as DirectEndpoint;
+	// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+	const updateItemEndpoint = updateSubscriptionItem(
+		rateLimiters,
+	) as DirectEndpoint;
+
 	const invoke = async (
-		endpoint: unknown,
-		input: {
-			method: "POST" | "PUT" | "DELETE";
-			body?: Record<string, unknown>;
-			params?: Record<string, string>;
-		},
-	) => {
-		const response = (await (endpoint as DirectEndpoint)({
+		endpoint: DirectEndpoint,
+		input: SeatRouteInput,
+	): Promise<SeatRouteBody> => {
+		const response = await endpoint({
 			...input,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -105,8 +134,11 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 				headers: { "idempotency-key": crypto.randomUUID() },
 			}),
 			asResponse: true,
-		})) as Response;
-		return response.json();
+		});
+		if (!(response instanceof Response)) {
+			throw new Error("expected endpoint to return a Response");
+		}
+		return seatRouteBodySchema.parse(await response.json());
 	};
 
 	const assign = (
@@ -115,7 +147,7 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 		customerId?: string,
 	) =>
 		settle(() =>
-			invoke(assignSubscriptionSeat(rateLimiters), {
+			invoke(assignEndpoint, {
 				method: "POST",
 				params: { id: itemId },
 				body: { external_seat_id: externalSeatId, customer_id: customerId },
@@ -124,7 +156,7 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 
 	const revoke = (itemId: string, seatId: string) =>
 		settle(() =>
-			invoke(revokeSubscriptionSeat(rateLimiters), {
+			invoke(revokeEndpoint, {
 				method: "DELETE",
 				params: { id: itemId, seatId },
 			}),
@@ -132,7 +164,7 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 
 	const setQuantity = (itemId: string, quantity: number) =>
 		settle(() =>
-			invoke(updateSubscriptionItem(rateLimiters), {
+			invoke(updateItemEndpoint, {
 				method: "PUT",
 				params: { id: itemId },
 				body: { quantity },
@@ -321,7 +353,7 @@ describe.skipIf(skip !== null)("subscription seats (real PostgreSQL)", () => {
 		const outcomes = await Promise.all(
 			Array.from({ length: 4 }, () =>
 				settle(() =>
-					invoke(revokeSubscriptionSeat(rateLimiters), {
+					invoke(revokeEndpoint, {
 						method: "DELETE",
 						params: { id: item.id, seatId },
 					}),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { SenlySpan, SenlyTracer } from "@/core/tracing";
+import type { SenlySpan, SenlySpanOptions, SenlyTracer } from "@/core/tracing";
 import { createTracing } from "@/core/tracing";
 
 const recordingTracer = () => {
@@ -13,22 +13,25 @@ const recordingTracer = () => {
 		},
 		recordException: (exception) => {
 			exported.push(
-				typeof exception === "string"
-					? exception
-					: `${exception.message}\n${exception.stack ?? ""}`,
+				exception instanceof Error
+					? `${exception.message}\n${exception.stack ?? ""}`
+					: exception,
 			);
 		},
 		updateName: () => span,
 		end: () => {},
 	};
-	// SAFETY: startActiveSpan hands the callback one span and returns its result, which is the OpenTelemetry contract.
-	const tracer = {
-		startActiveSpan: (
+	const tracer: SenlyTracer = {
+		// STRUCTURAL: mirrors SenlyTracer.startActiveSpan generic callback constraint.
+		startActiveSpan<F extends (s: SenlySpan) => unknown>(
 			_name: string,
-			_options: unknown,
-			fn: (s: SenlySpan) => unknown,
-		) => fn(span),
-	} as SenlyTracer;
+			_options: SenlySpanOptions,
+			fn: F,
+		): ReturnType<F> {
+			// SAFETY: calling the caller's callback fn with span produces ReturnType<F>.
+			return fn(span) as ReturnType<F>;
+		},
+	};
 	return { tracer, exported };
 };
 

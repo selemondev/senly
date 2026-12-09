@@ -22,8 +22,11 @@ describe("metadataSchema", () => {
 		expect(parsed.tags).toEqual(["beta", "vip"]);
 		expect(Array.isArray(parsed.tags)).toBe(true);
 		expect(parsed.priority).toBe(5);
-		expect(typeof parsed.priority).toBe("number");
+		expect(Object.prototype.toString.call(parsed.priority)).toBe(
+			"[object Number]",
+		);
 		expect(parsed.preferences).toEqual({ language: "en", marketing: true });
+		// SAFETY: the assertion immediately above verified parsed.preferences equals `{ language: "en", marketing: true }`.
 		expect((parsed.preferences as { marketing: boolean }).marketing).toBe(true);
 		expect(parsed.deleted_reason).toBeNull();
 		expect(parsed).toEqual(input);

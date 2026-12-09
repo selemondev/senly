@@ -8,10 +8,10 @@ import {
 } from "@/core/providers/daraja/initiation-outcome";
 import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetch = partialFake<typeof $fetch>(fetchMock);
 
 const client = () =>
 	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
@@ -26,15 +26,17 @@ const stkPush = () =>
 		NO_CANCEL,
 	);
 
-const rejection = async (call: () => Promise<unknown>) => {
-	const error = await call().then(
-		() => {
-			throw new Error("expected the call to reject");
-		},
-		(cause: unknown) => cause,
-	);
-	expect(error).toBeInstanceOf(ApiError);
-	return error as ApiError;
+const rejection = async <T>(call: () => Promise<T>): Promise<ApiError> => {
+	try {
+		await call();
+	} catch (error) {
+		expect(error).toBeInstanceOf(ApiError);
+		if (!(error instanceof ApiError)) {
+			throw new Error("expected ApiError");
+		}
+		return error;
+	}
+	throw new Error("expected the call to reject");
 };
 
 beforeEach(() => {

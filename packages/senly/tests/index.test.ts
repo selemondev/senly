@@ -32,11 +32,11 @@ describe("senly package facade", () => {
 	});
 
 	it("exposes the SDK entry point", () => {
-		expect(typeof createSenly).toBe("function");
-		expect(typeof createSenlyEndpoint).toBe("function");
+		expect(createSenly).toBeInstanceOf(Function);
+		expect(createSenlyEndpoint).toBeInstanceOf(Function);
 	});
 
 	it("exposes the plugin-authoring toolkit", () => {
-		expect(typeof defineSenlyPlugin).toBe("function");
+		expect(defineSenlyPlugin).toBeInstanceOf(Function);
 	});
 });

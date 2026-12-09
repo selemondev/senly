@@ -1,3 +1,4 @@
+import type { ErrorContext } from "@senly/errors";
 import {
 	CollectionMethod,
 	CreditNoteOutcome,
@@ -28,7 +29,14 @@ const skip = testClockUnavailable();
 const PHONE_PREFIX = "+2547080";
 
 type ErrorBody = {
-	error: { code: string; message: string; context?: Record<string, unknown> };
+	error: { code: string; message: string; context?: ErrorContext };
+};
+type CreditNoteBody = {
+	invoice_id: string;
+	outcome: CreditNoteOutcome;
+	amount?: number;
+	reason?: CreditNoteReason;
+	lines?: Array<{ invoice_item_id: string; amount: number }>;
 };
 type Line = { id: string; amount: number; tax_amount: number };
 type Invoice = {
@@ -158,7 +166,7 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		const credit = (body: Record<string, unknown>) =>
+		const credit = (body: CreditNoteBody) =>
 			app.request<CreditNote & ErrorBody>("POST", "/credit_notes", body);
 
 		const creditNoteCount = async () =>
@@ -305,7 +313,10 @@ describe.skipIf(skip !== null)(
 			expect(open).toMatchObject({ total: 17_400, tax: 2_400 });
 			const [large, small] = open.lines
 				.slice()
-				.sort((a, b) => b.amount - a.amount) as [Line, Line];
+				.sort((a, b) => b.amount - a.amount);
+			if (!large || !small) {
+				throw new Error("Expected two invoice lines");
+			}
 
 			const both = await credit({
 				invoice_id: open.id,
@@ -357,7 +368,10 @@ describe.skipIf(skip !== null)(
 
 		test("credits that do not divide the VAT evenly still sum to exactly the invoice VAT", async () => {
 			const open = await openInvoice([10_000]);
-			const [line] = open.lines as [Line];
+			const [line] = open.lines;
+			if (!line) {
+				throw new Error("Expected one invoice line");
+			}
 			const notes: CreditNote[] = [];
 
 			for (const amount of [3_867, 3_867, 3_866]) {

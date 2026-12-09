@@ -33,6 +33,8 @@ import {
 	createPassThroughBreakers,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -69,7 +71,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-phone-change-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -83,13 +85,12 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_phone_change",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: (message: string) => warnings.push(message),
 					error: (message: Error | string) => warnings.push(String(message)),
 				},
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -113,20 +114,20 @@ describe.skipIf(skip !== null)(
 		});
 
 		const passthrough = createPaymentMiddleware(async () => ({}));
-		const rateLimiters = {
+		const rateLimiters = partialFake<RateLimiters>({
 			read: passthrough,
 			create: passthrough,
 			update: passthrough,
 			delete: passthrough,
-		} as unknown as RateLimiters;
+		});
 		const routeContext = () =>
-			({
+			partialFake<PaymentContext & { requestId: string }>({
 				...context,
 				secret: "whsec_test",
 				options: {
 					...context.options,
 					redis: {
-						consumeAll: async (buckets: unknown[]) =>
+						consumeAll: async (buckets) =>
 							buckets.map(() => ({
 								admitted: true,
 								count: 0,
@@ -135,14 +136,24 @@ describe.skipIf(skip !== null)(
 							})),
 					},
 				},
-			}) as unknown as PaymentContext;
-		const callRoute = (endpoint: unknown, input: Record<string, unknown>) =>
-			(endpoint as (input: Record<string, unknown>) => Promise<unknown>)({
+			});
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const updateIntentRoute = updatePaymentIntent(
+			rateLimiters,
+		) as DirectEndpoint;
+		const callRoute = (
+			endpoint: DirectEndpoint,
+			input: {
+				params: { id: string };
+				body: { phone_number: string };
+			},
+		) =>
+			endpoint({
 				context: routeContext(),
 				...input,
 			}).then(
-				(value) => ({ ok: true as const, value }),
-				(error: unknown) => ({ ok: false as const, error }),
+				() => ({ ok: true as const }),
+				(error: Error) => ({ ok: false as const, error }),
 			);
 
 		const breakers = createPassThroughBreakers();
@@ -237,7 +248,7 @@ describe.skipIf(skip !== null)(
 				label: "phone-change",
 			});
 
-			const edit = await callRoute(updatePaymentIntent(rateLimiters), {
+			const edit = await callRoute(updateIntentRoute, {
 				params: { id: intent.id },
 				body: { phone_number: NEW_PHONE },
 			});
@@ -245,32 +256,24 @@ describe.skipIf(skip !== null)(
 				true,
 			);
 
-			await processStkCallback(
-				{
-					internalAdapter: kit.internalAdapter,
-					internalQueues: queues,
-					options: {},
-					logger: context.logger,
-				} as never,
-				{
-					Body: {
-						stkCallback: {
-							MerchantRequestID: "mr_late",
-							CheckoutRequestID: "ws_CO_late",
-							ResultCode: 0,
-							ResultDesc: "The service request is processed successfully.",
-							CallbackMetadata: {
-								Item: [
-									{ Name: "Amount", Value: 10 },
-									{ Name: "MpesaReceiptNumber", Value: "TK1LATE001" },
-									{ Name: "TransactionDate", Value: 20261109120000 },
-									{ Name: "PhoneNumber", Value: 254712345678 },
-								],
-							},
+			await processStkCallback(context, {
+				Body: {
+					stkCallback: {
+						MerchantRequestID: "mr_late",
+						CheckoutRequestID: "ws_CO_late",
+						ResultCode: 0,
+						ResultDesc: "The service request is processed successfully.",
+						CallbackMetadata: {
+							Item: [
+								{ Name: "Amount", Value: 10 },
+								{ Name: "MpesaReceiptNumber", Value: "TK1LATE001" },
+								{ Name: "TransactionDate", Value: 20261109120000 },
+								{ Name: "PhoneNumber", Value: 254712345678 },
+							],
 						},
 					},
 				},
-			);
+			});
 
 			const jobs = (
 				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
@@ -317,20 +320,12 @@ describe.skipIf(skip !== null)(
 				...LATE_PROMPT,
 				label: "third-phone",
 			});
-			await callRoute(updatePaymentIntent(rateLimiters), {
+			await callRoute(updateIntentRoute, {
 				params: { id: intent.id },
 				body: { phone_number: NEW_PHONE },
 			});
 
-			await processStkCallback(
-				{
-					internalAdapter: kit.internalAdapter,
-					internalQueues: queues,
-					options: {},
-					logger: context.logger,
-				} as never,
-				lateCallbackBody(254733999000),
-			);
+			await processStkCallback(context, lateCallbackBody(254733999000));
 			const jobs = (
 				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
 			).filter((job) => job?.data.type === "callback");
@@ -377,17 +372,16 @@ describe.skipIf(skip !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				() =>
-					({
-						stkQuery: async () => ({
-							ResponseCode: "0",
-							ResponseDescription: "accepted",
-							MerchantRequestID: "mr_pushed",
-							CheckoutRequestID: "ws_CO_pushed",
-							ResultCode: "1037",
-							ResultDesc: "DS timeout",
-						}),
-					}) as never,
+				testDarajaAdapterFor({
+					stkQuery: async () => ({
+						ResponseCode: "0",
+						ResponseDescription: "accepted",
+						MerchantRequestID: "mr_pushed",
+						CheckoutRequestID: "ws_CO_pushed",
+						ResultCode: "1037",
+						ResultDesc: "DS timeout",
+					}),
+				}),
 			);
 
 			const rows = await kit.internalAdapter.listPaymentAttemptsForIntent(

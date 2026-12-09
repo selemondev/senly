@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import type { RegisteredSchemaVersion } from "../src/schemas/registry";
 import { SCHEMA_VERSION_REGISTRY } from "../src/schemas/registry";
 import {
 	describeBreakingChanges,
@@ -12,9 +11,7 @@ import {
 } from "../src/schemas/response-snapshot";
 
 let refused = false;
-for (const version of Object.keys(
-	SCHEMA_VERSION_REGISTRY,
-) as RegisteredSchemaVersion[]) {
+for (const { version } of Object.values(SCHEMA_VERSION_REGISTRY)) {
 	const current = snapshotResponseSchemas(version);
 	const committed = readResponseSnapshot(version);
 	const breaking = committed ? findBreakingChanges(committed, current) : [];

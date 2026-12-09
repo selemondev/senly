@@ -5,6 +5,7 @@ import { compileDrizzleSchema, providerToDialect } from "./compiler";
 import type {
 	DatabaseConnection,
 	DatabaseRuntime,
+	DrizzleSchemaSource,
 	RuntimeClient,
 } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
@@ -14,13 +15,13 @@ import { resolveProvider } from "./provider";
 export interface DrizzleRuntimeOptions {
 	provider?: DrizzleProvider;
 
-	schema?: Record<string, unknown>;
+	schema?: DrizzleSchemaSource;
 
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
 const isDrizzleIR = (value: SchemaIR | SchemaInput): value is SchemaIR =>
-	typeof value === "object" && value !== null && "irVersion" in value;
+	value instanceof Object && "irVersion" in value;
 
 export const createDrizzleRuntime = (
 	connection: DatabaseConnection,
@@ -29,6 +30,7 @@ export const createDrizzleRuntime = (
 	const provider = resolveProvider(connection, options.provider);
 	const dialect = providerToDialect(provider);
 
+	// SAFETY: resolveProvider validated the Drizzle connection; RuntimeClient names the Drizzle query methods used by this runtime.
 	const client = connection as RuntimeClient;
 
 	const compiledSchema: CompiledDrizzleSchema | null = options.portableSchema
@@ -54,7 +56,7 @@ export const createDrizzleRuntime = (
 		compiledSchema,
 		schemaSource: () => explicitSchema ?? target._?.fullSchema,
 		transaction: async (run) => {
-			if (typeof target.transaction !== "function") return run(bind(target));
+			if (!(target.transaction instanceof Function)) return run(bind(target));
 			return target.transaction(
 				(tx: RuntimeClient) => run(bind(tx)),
 				isPostgres ? undefined : { isolationLevel: "read committed" },

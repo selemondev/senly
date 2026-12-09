@@ -9,6 +9,8 @@ import { stripPrefix } from "@/core/db/utils";
 import type { LicenseKeyResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -17,14 +19,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+});
 
 type PatchBody = {
 	status?: "GRANTED" | "DISABLED" | "REVOKED";
@@ -53,7 +53,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -66,12 +66,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -108,9 +107,9 @@ describe.skipIf(skip !== null)(
 
 		const patch = async (id: string, body: PatchBody): Promise<Patched> => {
 			try {
-				const response = (await (
-					updateLicenseKey(rateLimiters) as unknown as DirectEndpoint
-				)({
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+				const endpoint = updateLicenseKey(rateLimiters) as DirectEndpoint;
+				const response = await endpoint({
 					method: "PATCH",
 					params: { id },
 					body,
@@ -119,11 +118,16 @@ describe.skipIf(skip !== null)(
 						method: "PATCH",
 					}),
 					asResponse: true,
-				})) as Response;
+				});
+				if (!(response instanceof Response)) {
+					throw new Error("Expected Response");
+				}
+				// SAFETY: updateLicenseKey responds with a serialized LicenseKeyResponse.
+				const key = (await response.json()) as LicenseKeyResponse;
 				return {
 					ok: true,
 					status: response.status,
-					key: (await response.json()) as LicenseKeyResponse,
+					key,
 				};
 			} catch (error) {
 				const cause = error instanceof EndpointError ? error.cause : error;

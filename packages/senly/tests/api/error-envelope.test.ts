@@ -4,6 +4,7 @@ import {
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
 	guidanceForErrorCode,
 } from "@senly/errors";
+import type { EndpointOptions } from "better-call";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { DatabaseError } from "pg";
 import { describe, expect, test, vi } from "vitest";
@@ -11,8 +12,13 @@ import * as z from "zod";
 
 import { createPaymentEndpoint, router, toCallError } from "@/core/api";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
+import type { SenlyPluginEndpointTree } from "@/core/plugins/types";
 import type { PaymentContext } from "@/core/types/context";
 import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
+
+type JsonBody = Record<string, JsonRecordValue>;
 
 const BASE = "https://api.acme.test/api/billing";
 
@@ -94,143 +100,161 @@ const DRIVER_ERRORS = {
 const logged = vi.fn();
 const warned = vi.fn();
 
-// SAFETY: with rate limiting off, these routes fail before Redis or any lookup beyond a checkout token that matches no session.
-const testContext = {
-	logger: { error: logged, warn: warned },
+type ProbeEndpoint = { path: string; options: EndpointOptions };
+type ProbeNamespaces = Record<
+	string,
+	Record<string, ProbeEndpoint> | SenlyPluginEndpointTree
+>;
+
+const asPluginNamespaces = (
+	namespaces: ProbeNamespaces,
+): PaymentContext["pluginNamespaces"] =>
+	// SAFETY: probe endpoints are real createPaymentEndpoint instances matching SenlyPluginEndpointTree.
+	namespaces as PaymentContext["pluginNamespaces"];
+
+const pluginNamespaces = asPluginNamespaces({
+	probe: {
+		badRequest: throwing(
+			"/probe/400",
+			() => new ApiError("Bad.", "CHECKOUT_SESSION_NOT_PAYABLE", 400),
+		),
+		unauthorized: throwing(
+			"/probe/401",
+			() => new ApiError("No key.", "INVALID_API_KEY", 401),
+		),
+		notFound: throwing(
+			"/probe/404",
+			() => new ApiError("Missing.", "CUSTOMER_NOT_FOUND", 404),
+		),
+		unregistered: throwing(
+			"/probe/404-unregistered",
+			() => new ApiError("Missing.", "PROBE_RECORD_NOT_FOUND", 404),
+		),
+		conflict: throwing(
+			"/probe/409",
+			() => new ApiError("Busy.", "PAYMENT_INTENT_ALREADY_PROCESSING", 409),
+		),
+		gone: throwing(
+			"/probe/410",
+			() => new ApiError("Closed.", "CHECKOUT_SESSION_NOT_PAYABLE", 410),
+		),
+		tooMany: throwing(
+			"/probe/429",
+			() => new ApiError("Slow down.", "RATE_LIMIT_EXCEEDED", 429),
+		),
+		crash: throwing("/probe/500", () => new Error("database went away")),
+		unavailable: throwing(
+			"/probe/503",
+			() => new ApiError("Queues off.", "SERVICE_UNAVAILABLE", 503),
+		),
+		uniqueViolation: throwing("/probe/23505", () => DRIVER_ERRORS.unique),
+		checkViolation: throwing("/probe/23514", () => DRIVER_ERRORS.check),
+		notNullViolation: throwing("/probe/23502", () => DRIVER_ERRORS.notNull),
+		uniqueExpression: throwing(
+			"/probe/23505-expression",
+			() => DRIVER_ERRORS.uniqueExpression,
+		),
+		databaseDown: throwing(
+			"/probe/503-database",
+			() => new ApiError("Database off.", "DATABASE_UNAVAILABLE", 503),
+		),
+		throttledUnavailable: throwing("/probe/503-retry-after", () => {
+			const error = new ApiError("Busy.", "SERVICE_UNAVAILABLE", 503);
+			error.headers = { "Retry-After": "7" };
+			return error;
+		}),
+		typed: throwing(
+			"/probe/typed",
+			() =>
+				new ApiError("Not enough money.", "insufficient_funds", 409, {
+					type: "PAYMENT_ERROR",
+				}),
+		),
+		promptPending: throwing("/probe/prompt-pending", () => {
+			const error = new ApiError(
+				"A payment prompt is already waiting on another phone (07••••3813).",
+				"PAYMENT_IN_PROGRESS",
+				409,
+				{ phone: "07••••3813" },
+			);
+			error.guidance = CHECKOUT_PROMPT_PENDING_GUIDANCE;
+			return error;
+		}),
+		field: throwing(
+			"/probe/field",
+			() =>
+				new ApiError("Unknown event type.", "INVALID_EVENT_TYPE", 400, {
+					param: "enabled_events[1]",
+					location: "body",
+					known: 3,
+				}),
+		),
+		fieldOnly: throwing(
+			"/probe/field-only",
+			() =>
+				new ApiError("Bad type.", "INVALID_EVENT_TYPE", 400, {
+					param: "type",
+					location: "query",
+				}),
+		),
+		bare: createPaymentEndpoint(
+			"/probe/bare",
+			{ method: "GET", metadata: { public: true } },
+			async () => ({ ok: true }),
+		),
+		body: createPaymentEndpoint(
+			"/probe/body",
+			{
+				method: "POST",
+				body: z.object({
+					amount: z.number(),
+					currency: z.string(),
+					mode: z.enum(["live", "test"]).optional(),
+					note: z.string().min(2).optional(),
+					lines: z.array(z.object({ qty: z.number().min(1) })).optional(),
+				}),
+			},
+			async () => ({ ok: true }),
+		),
+		publicUnavailable: throwing(
+			"/probe/public-503",
+			() => new ApiError("Queue down.", "SERVICE_UNAVAILABLE", 503),
+			{ public: true },
+		),
+		echo: createPaymentEndpoint(
+			"/probe/echo",
+			{
+				method: "GET",
+				use: [requestIdMiddleware],
+				metadata: { public: true },
+			},
+			async (ctx) => ({ request_id: ctx.context.requestId }),
+		),
+	},
+});
+
+const testContext = partialFake<PaymentContext>({
+	logger: partialFake<PaymentContext["logger"]>({
+		error: logged,
+		warn: warned,
+	}),
 	appName: "Acme",
 	baseURL: BASE,
 	tunnelURL: "",
 	version: "0.0.0-test",
-	pluginNamespaces: {
-		probe: {
-			badRequest: throwing(
-				"/probe/400",
-				() => new ApiError("Bad.", "CHECKOUT_SESSION_NOT_PAYABLE", 400),
-			),
-			unauthorized: throwing(
-				"/probe/401",
-				() => new ApiError("No key.", "INVALID_API_KEY", 401),
-			),
-			notFound: throwing(
-				"/probe/404",
-				() => new ApiError("Missing.", "CUSTOMER_NOT_FOUND", 404),
-			),
-			unregistered: throwing(
-				"/probe/404-unregistered",
-				() => new ApiError("Missing.", "PROBE_RECORD_NOT_FOUND", 404),
-			),
-			conflict: throwing(
-				"/probe/409",
-				() => new ApiError("Busy.", "PAYMENT_INTENT_ALREADY_PROCESSING", 409),
-			),
-			gone: throwing(
-				"/probe/410",
-				() => new ApiError("Closed.", "CHECKOUT_SESSION_NOT_PAYABLE", 410),
-			),
-			tooMany: throwing(
-				"/probe/429",
-				() => new ApiError("Slow down.", "RATE_LIMIT_EXCEEDED", 429),
-			),
-			crash: throwing("/probe/500", () => new Error("database went away")),
-			unavailable: throwing(
-				"/probe/503",
-				() => new ApiError("Queues off.", "SERVICE_UNAVAILABLE", 503),
-			),
-			uniqueViolation: throwing("/probe/23505", () => DRIVER_ERRORS.unique),
-			checkViolation: throwing("/probe/23514", () => DRIVER_ERRORS.check),
-			notNullViolation: throwing("/probe/23502", () => DRIVER_ERRORS.notNull),
-			uniqueExpression: throwing(
-				"/probe/23505-expression",
-				() => DRIVER_ERRORS.uniqueExpression,
-			),
-			databaseDown: throwing(
-				"/probe/503-database",
-				() => new ApiError("Database off.", "DATABASE_UNAVAILABLE", 503),
-			),
-			throttledUnavailable: throwing("/probe/503-retry-after", () => {
-				const error = new ApiError("Busy.", "SERVICE_UNAVAILABLE", 503);
-				error.headers = { "Retry-After": "7" };
-				return error;
-			}),
-			typed: throwing(
-				"/probe/typed",
-				() =>
-					new ApiError("Not enough money.", "insufficient_funds", 409, {
-						type: "PAYMENT_ERROR",
-					}),
-			),
-			promptPending: throwing("/probe/prompt-pending", () => {
-				const error = new ApiError(
-					"A payment prompt is already waiting on another phone (07••••3813).",
-					"PAYMENT_IN_PROGRESS",
-					409,
-					{ phone: "07••••3813" },
-				);
-				error.guidance = CHECKOUT_PROMPT_PENDING_GUIDANCE;
-				return error;
-			}),
-			field: throwing(
-				"/probe/field",
-				() =>
-					new ApiError("Unknown event type.", "INVALID_EVENT_TYPE", 400, {
-						param: "enabled_events[1]",
-						location: "body",
-						known: 3,
-					}),
-			),
-			fieldOnly: throwing(
-				"/probe/field-only",
-				() =>
-					new ApiError("Bad type.", "INVALID_EVENT_TYPE", 400, {
-						param: "type",
-						location: "query",
-					}),
-			),
-			bare: createPaymentEndpoint(
-				"/probe/bare",
-				{ method: "GET", metadata: { public: true } },
-				async () => ({ ok: true }),
-			),
-			body: createPaymentEndpoint(
-				"/probe/body",
-				{
-					method: "POST",
-					body: z.object({
-						amount: z.number(),
-						currency: z.string(),
-						mode: z.enum(["live", "test"]).optional(),
-						note: z.string().min(2).optional(),
-						lines: z.array(z.object({ qty: z.number().min(1) })).optional(),
-					}),
-				},
-				async () => ({ ok: true }),
-			),
-			publicUnavailable: throwing(
-				"/probe/public-503",
-				() => new ApiError("Queue down.", "SERVICE_UNAVAILABLE", 503),
-				{ public: true },
-			),
-			echo: createPaymentEndpoint(
-				"/probe/echo",
-				{
-					method: "GET",
-					use: [requestIdMiddleware],
-					metadata: { public: true },
-				},
-				async (ctx) => ({ request_id: ctx.context.requestId }),
-			),
-		},
-	},
-	options: {
+	pluginNamespaces,
+	options: partialFake<PaymentContext["options"]>({
 		appName: "Acme",
 		baseURL: "https://api.acme.test",
 		basePath: "/api/billing",
 		version: "2026-11-26",
 		rateLimit: { enabled: false },
-	},
+	}),
 	paymentRegistry: createInactivePaymentRegistry(),
-	internalAdapter: { findCheckoutSessionByPublicToken: async () => null },
-} as unknown as PaymentContext;
+	internalAdapter: partialFake<PaymentContext["internalAdapter"]>({
+		findCheckoutSessionByPublicToken: async () => null,
+	}),
+});
 
 const { handler } = router(testContext, { routeServerOnly: "all" });
 
@@ -447,7 +471,11 @@ describe("error envelope", () => {
 		expect(error.message).toBe("An unexpected error occurred");
 		expect(logged).toHaveBeenCalledTimes(1);
 		const [thrown, fields] = logged.mock.calls[0] ?? [];
-		expect((thrown as Error).message).toBe("database went away");
+		expect(thrown).toBeInstanceOf(Error);
+		if (!(thrown instanceof Error)) {
+			throw new Error("Expected Error");
+		}
+		expect(thrown.message).toBe("database went away");
 		expect(fields).toEqual({
 			request_id: error.request_id,
 			route: "GET /probe/500",
@@ -518,7 +546,7 @@ describe("error envelope", () => {
 		});
 	});
 
-	const post = (path: string, body: unknown) =>
+	const post = (path: string, body: JsonBody) =>
 		handler(
 			new Request(`${BASE}${path}`, {
 				method: "POST",
@@ -626,7 +654,10 @@ describe("in-process database refusals", () => {
 		(_name, thrown) => {
 			const error = toCallError(thrown);
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).cause).toBe(thrown.cause);
+			if (!(error instanceof ApiError)) {
+				throw new Error("Expected ApiError");
+			}
+			expect(error.cause).toBe(thrown.cause);
 			const text = JSON.stringify(error);
 			for (const leaked of [
 				"ada@example.com",
@@ -676,7 +707,7 @@ describe("request id", () => {
 });
 
 describe("public pay routes", () => {
-	const pay = (path: string, body: unknown) =>
+	const pay = (path: string, body: { phone_number?: string }) =>
 		handler(
 			new Request(`${BASE}${path}`, {
 				method: "POST",

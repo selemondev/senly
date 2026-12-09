@@ -1,7 +1,10 @@
 import { createHmac } from "node:crypto";
 
+import * as z from "zod";
+
 import { darajaSettings } from "@/core/providers/daraja/settings";
 import { constantTimeEqual } from "@/core/security/constant-time";
+import { type JsonValue, jsonValueSchema } from "@/core/utils/metadata";
 
 const SEPARATOR = ".";
 
@@ -47,28 +50,27 @@ export const verifyCallbackToken = (
 export const getCallbackTokenSecret = (): string =>
 	darajaSettings()?.callbackTokenSecret ?? "";
 
-// STRUCTURAL: this peek decides whether the raw posted body is STK-shaped, so it runs before decoding.
-const stkCallbackNode = (body: unknown): Record<string, unknown> | null => {
-	if (typeof body !== "object" || body === null) return null;
-	const outer = (body as { Body?: unknown }).Body;
-	if (typeof outer !== "object" || outer === null) return null;
-	const stk = (outer as { stkCallback?: unknown }).stkCallback;
-	if (typeof stk !== "object" || stk === null) return null;
-	return stk as Record<string, unknown>;
-};
+const stkCallbackBodySchema = z.object({
+	Body: z.object({
+		stkCallback: z.record(z.string(), jsonValueSchema.optional()),
+	}),
+});
 
 export type StkCallbackBody = {
-	Body: { stkCallback: Record<string, unknown> };
+	Body: { stkCallback: Record<string, JsonValue | undefined> };
 };
 
 export const isStkCallbackBody = (body: unknown): body is StkCallbackBody =>
-	stkCallbackNode(body) !== null;
+	stkCallbackBodySchema.safeParse(body).success;
 
-// STRUCTURAL: the id is read from the still-undecoded body to resolve the intent.
 export const extractStkCheckoutRequestId = (body: unknown): string | null => {
-	const stk = stkCallbackNode(body);
-	const id = stk?.CheckoutRequestID;
-	return typeof id === "string" && id.length > 0 ? id : null;
+	const parsed = stkCallbackBodySchema.safeParse(body);
+	if (!parsed.success) return null;
+	const id = z
+		.string()
+		.min(1)
+		.safeParse(parsed.data.Body.stkCallback.CheckoutRequestID);
+	return id.success ? id.data : null;
 };
 
 // STRUCTURAL: runs on the raw body of a route shared with result types that must pass through untouched.

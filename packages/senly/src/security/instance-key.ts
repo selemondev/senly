@@ -127,10 +127,15 @@ const playgroundSignature = (
 		.update(`${PLAYGROUND_TOKEN_PREFIX}.${expiresAtSeconds}`)
 		.digest("base64url");
 
+export interface PlaygroundToken {
+	token: string;
+	expiresAt: Date;
+}
+
 export const playgroundToken = (
 	instanceSecret: string,
 	now: Date,
-): { token: string; expiresAt: Date } => {
+): PlaygroundToken => {
 	const expiresAtSeconds = Math.floor(
 		(now.getTime() + PLAYGROUND_TOKEN_TTL_MS) / 1000,
 	);

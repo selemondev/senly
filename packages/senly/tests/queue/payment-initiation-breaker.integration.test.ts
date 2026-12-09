@@ -41,6 +41,7 @@ import {
 	darajaBreaker,
 	shutdownBreakers,
 } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -72,10 +73,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		>(
 			enqueue: () => Promise<TJob>,
 		) => {
-			type FailedListener = (...args: unknown[]) => unknown;
+			type FailedListener = (...args: unknown[]) => void | Promise<void>;
 			// SAFETY: BullMQ's typed `listeners("failed")` returns the handlers registered with `on("failed")`.
 			const hooks = workers.payment.listeners("failed") as FailedListener[];
-			const hookRuns: unknown[] = [];
+			const hookRuns: Array<void | Promise<void>> = [];
 			const observed: FailedListener = (...args) => {
 				for (const hook of hooks) hookRuns.push(hook(...args));
 			};
@@ -106,9 +107,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			queues = createQueues({ connection: redis.connection, prefix });
 			breaker.open();
 			const paymentRegistry = breakers.providers;
-			// SAFETY: the STK and reversal jobs read only these context fields.
 			workers = createWorkers({
-				context: {
+				context: partialFake<PaymentContext>({
 					options: { version: DEFAULT_VERSION },
 					version: DEFAULT_VERSION,
 					appName: "test",
@@ -126,13 +126,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					plugins: [],
 					pluginEvents: {},
 					logger: {
-						debug: () => {},
 						info: () => {},
 						warn: () => {},
 						error: loggedError,
 					},
 					paymentRegistry,
-				} as unknown as PaymentContext,
+				}),
 				connection: redis.connection,
 				prefix,
 				adapter: kit.adapter,
@@ -410,11 +409,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					await readAttemptRound(kit.internalAdapter, intent.id),
 				),
 				failedEvents: rows.length,
-				hookErrors: loggedError.mock.calls.filter(
-					([, fields]) =>
-						(fields as { details?: { operation?: string } } | undefined)
-							?.details?.operation === "payment_job_failed",
-				),
+				hookErrors: loggedError.mock.calls.filter(([, fields]) => {
+					// SAFETY: logger.error receives an optional metadata object with details.operation.
+					const meta = fields as
+						| { details?: { operation?: string } }
+						| undefined;
+					return meta?.details?.operation === "payment_job_failed";
+				}),
 			}).toEqual({
 				status: PaymentIntentStatus.PROCESSING,
 				error: null,

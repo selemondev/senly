@@ -24,26 +24,34 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: every limiter is the same passthrough middleware, which is all the routes call.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
 	validate: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type RouteEndpoint =
+	| ReturnType<typeof createSubscription>
+	| ReturnType<typeof createMeterEvent>
+	| ReturnType<typeof validateLicenseKey>;
 
 describe.skipIf(skip !== null)(
 	"billing routes on a test clock (real PostgreSQL)",
@@ -53,8 +61,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the route reads only these fields; a full PaymentContext needs queues and Redis.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -67,12 +74,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -110,13 +116,11 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const post = async <T>(
-			endpoint: unknown,
-			body: Record<string, unknown>,
-		) => {
-			// SAFETY: the endpoint tree erases Better Call's endpoint type; direct calls restore only its
-			// call shape, and `asResponse: true` makes it return a Response.
-			const response = (await (endpoint as DirectEndpoint)({
+		const post = async <T>(endpoint: RouteEndpoint, body: JsonObject) => {
+			// SAFETY: better-call endpoints accept direct-call input objects and `asResponse: true` returns a Response.
+			const direct = endpoint as DirectEndpoint;
+			// SAFETY: `asResponse: true` makes better-call resolve with a Response.
+			const response = (await direct({
 				method: "POST",
 				body,
 				context,
@@ -126,6 +130,7 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: the caller supplies the route's response schema type T.
 			return (await response.json()) as T;
 		};
 

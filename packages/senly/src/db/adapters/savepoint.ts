@@ -1,7 +1,7 @@
 let savepointSequence = 0;
 
 export const createSavepointRunner =
-	(execute: (statement: string) => Promise<unknown>) =>
+	<Result>(execute: (statement: string) => Promise<Result>) =>
 	async <R>(fn: () => Promise<R>): Promise<R> => {
 		savepointSequence += 1;
 		const name = `senly_sp_${savepointSequence}`;

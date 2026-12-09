@@ -55,7 +55,7 @@ class FakeRedis implements RedisClient {
 		}));
 	}
 
-	getRawClient(): unknown {
+	getRawClient() {
 		return this;
 	}
 }

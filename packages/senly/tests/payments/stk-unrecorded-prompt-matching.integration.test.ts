@@ -16,8 +16,13 @@ import {
 	markStkAttemptOutcomeUnknown,
 } from "@/core/payments/attempts/attempt-rounds";
 import { processStkCallback } from "@/core/providers/daraja/process";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type { SenlyOptions } from "@/core/types/init";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -55,7 +60,7 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let customerId: string;
-		const queued: Array<{ type: string; data: Record<string, unknown> }> = [];
+		const queued: PaymentJobData[] = [];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -118,27 +123,22 @@ describe.skipIf(skip !== null)(
 			return intent.id;
 		};
 
-		// SAFETY: processStkCallback reads only internalAdapter, internalQueues.payment.add and options.version.
 		const callbackContext = () => ({
 			internalAdapter: kit.internalAdapter,
-			internalQueues: {
+			internalQueues: partialFake<InternalQueues>({
 				payment: {
-					add: async (
-						_name: string,
-						job: { type: string; data: Record<string, unknown> },
-					) => {
+					add: async (_name: string, job: PaymentJobData) => {
 						queued.push(job);
 						return {};
 					},
 				},
-			} as unknown as InternalQueues,
-			options: { version: DEFAULT_VERSION },
+			}),
+			options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 		});
 
 		const settle = async (checkoutRequestId: string) => {
 			const result = await processStkCallback(
-				callbackContext() as never, // SAFETY: see callbackContext.
-
+				callbackContext(),
 				stkSuccess(checkoutRequestId),
 			);
 			return {

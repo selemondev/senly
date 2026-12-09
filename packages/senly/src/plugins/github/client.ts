@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import { githubErrors } from "./errors";
 import type {
 	AddCollaboratorResult,
@@ -17,12 +19,29 @@ const GITHUB_ACCEPT = "application/vnd.github+json";
 const summarizeError = (status: number, body: string): string =>
 	`github api ${status}: ${body.slice(0, 300)}`;
 
-type ApiInvitation = {
-	id: number;
-	invitee?: { login?: string } | null;
-	expired?: boolean;
-	created_at: string;
-};
+const githubTokenResponseSchema: z.ZodType<GithubTokenResponse> = z.object({
+	access_token: z.string(),
+	scope: z.string(),
+	token_type: z.string(),
+});
+
+const githubUserSchema: z.ZodType<GithubUser> = z.object({
+	id: z.number(),
+	login: z.string(),
+});
+
+const githubInvitationCreatedSchema = z.object({
+	id: z.number(),
+});
+
+const apiInvitationListSchema = z.array(
+	z.object({
+		id: z.number(),
+		invitee: z.object({ login: z.string().optional() }).nullish(),
+		expired: z.boolean().optional(),
+		created_at: z.string(),
+	}),
+);
 
 const nextPageUrl = (header: string | null | undefined): string | null =>
 	header ? (/<([^>]+)>;\s*rel="next"/.exec(header)?.[1] ?? null) : null;
@@ -33,7 +52,7 @@ export const createGithubClient = (
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
 	const userAgent = config.userAgent ?? DEFAULT_USER_AGENT;
 	const doFetch: GithubFetch =
-		config.fetchImpl ?? (fetch as unknown as GithubFetch);
+		config.fetchImpl ?? ((url, init) => fetch(url, init));
 
 	const exchangeCode = async (input: {
 		code: string;
@@ -65,8 +84,7 @@ export const createGithubClient = (
 			});
 		}
 
-		const data = (await response.json()) as GithubTokenResponse;
-		return data;
+		return githubTokenResponseSchema.parse(await response.json());
 	};
 
 	const getCurrentUser = async (accessToken: string): Promise<GithubUser> => {
@@ -86,8 +104,7 @@ export const createGithubClient = (
 			});
 		}
 
-		const data = (await response.json()) as GithubUser;
-		return data;
+		return githubUserSchema.parse(await response.json());
 	};
 
 	const addCollaborator = async (input: {
@@ -97,7 +114,7 @@ export const createGithubClient = (
 		permission?: string;
 		token: string;
 	}): Promise<AddCollaboratorResult> => {
-		const headers: Record<string, string> = {
+		const headers = {
 			Authorization: `Bearer ${input.token}`,
 			Accept: GITHUB_ACCEPT,
 			"User-Agent": userAgent,
@@ -113,10 +130,12 @@ export const createGithubClient = (
 		);
 
 		if (response.status === 201) {
-			const invitation = (await response.json()) as { id?: unknown } | null;
+			const parsed = githubInvitationCreatedSchema.safeParse(
+				await response.json(),
+			);
 			return {
 				invited: true,
-				invitationId: typeof invitation?.id === "number" ? invitation.id : null,
+				invitationId: parsed.success ? parsed.data.id : null,
 			};
 		}
 		if (response.status === 204) return { invited: false, invitationId: null };
@@ -176,7 +195,7 @@ export const createGithubClient = (
 					message: summarizeError(response.status, body),
 				});
 			}
-			const page = (await response.json()) as ApiInvitation[];
+			const page = apiInvitationListSchema.parse(await response.json());
 			for (const invitation of page) {
 				invitations.push({
 					id: invitation.id,

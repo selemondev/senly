@@ -23,11 +23,24 @@ export const requestMeta = (
 	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
 });
 
-export const auditContext = (ctx: BenefitRouteContext, apiVersion: string) => ({
-	api_version: apiVersion,
-	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+export type BenefitAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
+export const auditContext = (
+	ctx: BenefitRouteContext,
+	apiVersion: string,
+): BenefitAuditContext => {
+	const context: BenefitAuditContext = {
+		api_version: apiVersion,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	};
+	if (ctx.context.requestId) {
+		context.metadata = { request_id: ctx.context.requestId };
+	}
+	return context;
+};

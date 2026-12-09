@@ -11,6 +11,7 @@ import {
 	money,
 	PayoutStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -77,9 +78,10 @@ import {
 	PUBLISHED_CURRENCIES,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { PaymentContext } from "@/core/types/context";
+import type { PaymentContext, ProviderMetadata } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import { type JsonValue, jsonValueSchema } from "@/core/utils/metadata";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
@@ -118,17 +120,27 @@ const getPayoutRequestMeta = (
 	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
 });
 
+type PayoutAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
 const getPayoutAuditContext = (
 	ctx: PayoutRouteContext,
 	apiVersion: string,
-) => ({
-	api_version: apiVersion,
-	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+): PayoutAuditContext => {
+	const context: PayoutAuditContext = {
+		api_version: apiVersion,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	};
+	if (ctx.context.requestId) {
+		context.metadata = { request_id: ctx.context.requestId };
+	}
+	return context;
+};
 
 const requirePayoutQueues = (ctx: PayoutRouteContext): InternalQueues => {
 	const queues = ctx.context.internalQueues;
@@ -145,10 +157,14 @@ const requirePayoutQueues = (ctx: PayoutRouteContext): InternalQueues => {
 const toDate = (seconds: number | undefined) =>
 	seconds === undefined ? undefined : new Date(seconds * 1000);
 
-const storedMetadata = (value: unknown): Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value)
-		? { ...value }
-		: {};
+const storedMetadataSchema = z.record(z.string(), jsonValueSchema.optional());
+
+const storedMetadata = (
+	value: ProviderMetadata,
+): Record<string, JsonValue | undefined> => {
+	const parsed = storedMetadataSchema.safeParse(value);
+	return parsed.success ? { ...parsed.data } : {};
+};
 
 const payoutNotFound = (id: string) =>
 	new ApiError(`Payout ${id} not found`, "PAYOUT_NOT_FOUND", 404);
@@ -237,6 +253,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 			body: payoutCreateRequestSchema,
 			metadata: {
 				hideFromReference: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as PayoutCreateRequest },
 				openapi: openapi({
 					summary: "Create a payout",
@@ -604,6 +621,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 			const existing = await ctx.context.internalAdapter.findPayoutById(id);
 			if (!existing) throw payoutNotFound(id);
 
+			// SAFETY: payouts.status is stored as a PayoutStatus enum value.
 			transitionPayout(existing.status as PayoutStatus, { type: "PROCESS" });
 			ctx.context.paymentRegistry.assertActive(
 				existing.provider,
@@ -653,6 +671,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 					execute: async () => {
 						const locked = await ctx.context.internalAdapter.lockPayout(id);
 						if (!locked) throw payoutNotFound(id);
+						// SAFETY: payouts.status is stored as a PayoutStatus enum value.
 						transitionPayout(locked.status as PayoutStatus, {
 							type: "PROCESS",
 						});
@@ -745,6 +764,7 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 			params: payoutRetrieveRequestSchema,
 			body: payoutCancelRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as PayoutCancelRequest },
 				openapi: openapi({
 					summary: "Cancel a payout",
@@ -780,6 +800,7 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 
 			const existing = await ctx.context.internalAdapter.findPayoutById(id);
 			if (!existing) throw payoutNotFound(id);
+			// SAFETY: payouts.status is stored as a PayoutStatus enum value.
 			transitionPayout(existing.status as PayoutStatus, { type: "CANCEL" });
 
 			await authorizePayoutAction(ctx.context.options, {
@@ -807,25 +828,27 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 								}
 								const locked = await ctx.context.internalAdapter.lockPayout(id);
 								if (!locked) throw payoutNotFound(id);
+								// SAFETY: payouts.status is stored as a PayoutStatus enum value.
 								transitionPayout(locked.status as PayoutStatus, {
 									type: "CANCEL",
 								});
+								const cancelUpdate: Parameters<
+									typeof ctx.context.internalAdapter.updatePayoutStatusIfCurrent
+								>[2] = {
+									status: PayoutStatus.CANCELED,
+									canceled_at: now(),
+								};
+								if (cancellation_reason) {
+									cancelUpdate.provider_metadata = {
+										...storedMetadata(locked.provider_metadata),
+										cancellation_reason,
+									};
+								}
 								const canceled =
 									await ctx.context.internalAdapter.updatePayoutStatusIfCurrent(
 										id,
 										CANCELABLE_PAYOUT_STATUSES,
-										{
-											status: PayoutStatus.CANCELED,
-											canceled_at: now(),
-											...(cancellation_reason
-												? {
-														provider_metadata: {
-															...storedMetadata(locked.provider_metadata),
-															cancellation_reason,
-														},
-													}
-												: {}),
-										},
+										cancelUpdate,
 									);
 								if (!canceled) {
 									throw new ApiError(
@@ -858,6 +881,16 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 								),
 							}),
 							afterEvent: async ({ result: { previousStatus }, event }) => {
+								type PayoutCancelAuditAfter = {
+									status: PayoutStatus;
+									cancellation_reason?: string;
+								};
+								const afterState: PayoutCancelAuditAfter = {
+									status: PayoutStatus.CANCELED,
+								};
+								if (cancellation_reason) {
+									afterState.cancellation_reason = cancellation_reason;
+								}
 								await ctx.context.internalAdapter.createAuditLog({
 									action: AuditAction.CANCEL,
 									actor_type: AuditActor.API,
@@ -865,10 +898,7 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 									object_id: id,
 									changes: {
 										before: { status: previousStatus },
-										after: {
-											status: PayoutStatus.CANCELED,
-											...(cancellation_reason ? { cancellation_reason } : {}),
-										},
+										after: afterState,
 									},
 									...getPayoutAuditContext(ctx, event.api_version),
 								});
@@ -972,6 +1002,7 @@ export const listPayouts = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: payoutListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as PayoutListRequest },
 				openapi: openapi({
 					summary: "List payouts",
@@ -1009,6 +1040,7 @@ export const listPayouts = (rateLimiter: RateLimiters) =>
 				ending_before,
 				{
 					customer_id,
+					// SAFETY: payoutListRequestSchema validates status against PayoutStatus values.
 					status: status as PayoutStatus | undefined,
 					created_gt: toDate(createdGt),
 					created_gte: toDate(createdGte),
@@ -1075,6 +1107,7 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: accountBalanceRequestBodySchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AccountBalanceRequestBody },
 				openapi: openapi({
 					summary: "Request an M-PESA account balance",
@@ -1167,6 +1200,7 @@ export const retrieveLatestAccountBalance = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: latestAccountBalanceRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LatestAccountBalanceRequest },
 				openapi: openapi({
 					summary: "Retrieve the last M-PESA account balance",

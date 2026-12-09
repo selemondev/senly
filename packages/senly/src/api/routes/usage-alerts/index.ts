@@ -46,6 +46,7 @@ export const createUsageAlert = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: usageAlertCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as UsageAlertCreateRequest },
 				openapi: openapi({
 					summary: "Create a usage alert",
@@ -136,6 +137,7 @@ export const updateUsageAlert = (r: RateLimiters) =>
 			params: usageAlertRetrieveSchema,
 			body: usageAlertUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as UsageAlertUpdateRequest },
 				openapi: openapi({
 					summary: "Update a usage alert",
@@ -206,6 +208,7 @@ export const listUsageAlerts = (r: RateLimiters) =>
 			use: use(r, "read"),
 			query: usageAlertListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as UsageAlertListRequest },
 				openapi: openapi({
 					summary: "List usage alerts",

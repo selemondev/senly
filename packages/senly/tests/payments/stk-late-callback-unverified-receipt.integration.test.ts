@@ -37,7 +37,10 @@ import {
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -49,9 +52,10 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type {
+	DirectEndpoint,
 	DirectEndpointInput,
-	DirectEndpoint as RouteEndpoint,
 } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -71,15 +75,13 @@ const SAFARICOM_IP = "196.201.214.200";
 const PHONE = "254733000222";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 type Job = { type: string; data: never };
 
 describe.skipIf(integrationUnavailableReason() !== null)(
@@ -91,15 +93,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let raw: Redis;
 		let context: PaymentContext;
 		const jobs: Job[] = [];
-		const queues = {
+		const queues = partialFake<InternalQueues>({
 			payment: {
 				add: async (name: string, data: Job) => {
 					jobs.push(data);
 					return { id: `${name}-${jobs.length}` };
 				},
-				getJob: async () => null,
+				getJob: async () => undefined,
 			},
-		} as unknown as InternalQueues;
+		});
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -114,13 +116,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			// SAFETY: the callback route and payment worker read only these context fields.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					trustedIpHeaders: ["x-real-ip"],
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: raw,
 						keyPrefix: `stk-late-receipt-${Date.now()}:`,
 					}),
 				},
@@ -137,13 +138,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				pluginEvents: {},
 				requestId: "req_stk_late_receipt",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -202,9 +202,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					ResultCode: "0",
 					ResultDesc: "The service request is processed successfully.",
 				}),
-				transactionStatusQuery: async (request: {
-					transaction_id?: string;
-				}) => {
+				transactionStatusQuery: async (request) => {
 					issuedQueries.push(request.transaction_id ?? "");
 					return {
 						OriginatorConversationID: `oc_${issuedQueries.length}`,
@@ -213,7 +211,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						ResponseDescription: "Accept the service request successfully.",
 					};
 				},
-			} as never);
+			});
 
 		const breakers = createDarajaBreakers();
 
@@ -267,6 +265,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			merchant: string,
 			receipt: string,
 		) => {
+			// SAFETY: receiveDarajaCallback returns a better-call endpoint callable with this direct input shape.
 			await (receiveDarajaCallback() as DirectEndpoint)({
 				context,
 				request: new Request(
@@ -417,7 +416,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		const callEndpoint = async (
-			endpoint: RouteEndpoint,
+			endpoint: DirectEndpoint,
 			input: DirectEndpointInput,
 		): Promise<Response> => {
 			const response = await endpoint({ ...input, context, asResponse: true });
@@ -430,7 +429,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const requestRefund = async (intentId: string): Promise<string> => {
 			const created = await callEndpoint(
 				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-				createRefund(rateLimiters) as RouteEndpoint,
+				createRefund(rateLimiters) as DirectEndpoint,
 				{
 					body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
 					request: new Request("https://merchant.example.com", {
@@ -442,7 +441,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const { id }: { id: string } = await created.json();
 			await callEndpoint(
 				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
-				processRefund(rateLimiters) as RouteEndpoint,
+				processRefund(rateLimiters) as DirectEndpoint,
 				{
 					body: {},
 					params: { id },
@@ -851,7 +850,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				createPassThroughBreakers(),
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 			const refund = await kit.internalAdapter.findRefundById(refundId);
 

@@ -1,14 +1,13 @@
-import { ApiError } from "@senly/errors";
-import type { Status } from "better-call";
+import { ApiError, type ErrorContext } from "@senly/errors";
 
 export class LedgerGroupInvalidError extends ApiError {
-	constructor(message: string, context?: Record<string, unknown>) {
-		super(message, "LEDGER_GROUP_INVALID", 422 as Status, context);
+	constructor(message: string, context?: ErrorContext) {
+		super(message, "LEDGER_GROUP_INVALID", 422, context);
 	}
 }
 
 export class LedgerGroupUnbalancedError extends ApiError {
-	constructor(message: string, context?: Record<string, unknown>) {
-		super(message, "LEDGER_GROUP_UNBALANCED", 422 as Status, context);
+	constructor(message: string, context?: ErrorContext) {
+		super(message, "LEDGER_GROUP_UNBALANCED", 422, context);
 	}
 }

@@ -3,7 +3,9 @@ import { describe, expect, test, vi } from "vitest";
 
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import type { PaymentContext } from "@/core/types/context";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const REFUND = {
 	id: "re_1",
@@ -45,7 +47,10 @@ const resultBody = (input: {
 const setup = () => {
 	const store = new Map<string, unknown>();
 	const redis = {
-		get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
+		get: async <T>(key: string): Promise<T | null> => {
+			// SAFETY: callers read back the exact type previously stored under key.
+			return (store.get(key) ?? null) as T | null;
+		},
 		set: async <T>(key: string, value: T) => {
 			store.set(key, value);
 		},
@@ -60,14 +65,14 @@ const setup = () => {
 		),
 		findProviderEventRecord: vi.fn(async () => null),
 		updateTransactionStatusIfCurrent: vi.fn(async () => null),
-		createProviderEventRecord: vi.fn(async () => null),
+		createProviderEventRecord: vi.fn(async () => ({ id: "per_1" })),
 	};
 	const add = vi.fn(async () => ({ id: "job_1" }));
-	const context = {
+	const context = partialFake<PaymentContext>({
 		internalAdapter,
 		internalQueues: { payment: { add } },
 		options: { redis },
-	} as never;
+	});
 	return { context, internalAdapter, add, redis };
 };
 

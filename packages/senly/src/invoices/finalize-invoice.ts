@@ -6,6 +6,7 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
@@ -40,8 +41,10 @@ export interface FinalizedInvoice {
 }
 
 const prorationPurposeOf = (invoice: InvoiceResponse): string | null => {
-	const purpose = invoice.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY];
-	return typeof purpose === "string" ? purpose : null;
+	const parsed = z
+		.string()
+		.safeParse(invoice.metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY]);
+	return parsed.success ? parsed.data : null;
 };
 
 export interface FinalizedDraftInvoice {

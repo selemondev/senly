@@ -991,6 +991,7 @@ export const startInvoiceTokenPayment = async (
 		},
 	).then(
 		({ result }) => result,
+		// STRUCTURAL: promise rejection callbacks receive an unparsed throwable before constraint inspection.
 		(error: unknown) => {
 			if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
 				return { kind: "conflict" as const };

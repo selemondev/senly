@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import type { LogFieldInput } from "@senly/logger";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { CollectionMethod, EventsEnum } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -53,7 +54,9 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createPaybillRegistry, NO_CANCEL } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -74,7 +77,7 @@ describe.skipIf(skip !== null)(
 		let raw: Redis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
-		const warn = vi.fn<(message: string, fields?: { code?: string }) => void>();
+		const warn = vi.fn<(message: string, fields?: LogFieldInput) => void>();
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -93,14 +96,16 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-c2b-status-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			// SAFETY: ioredis Redis implements the IORedisClient subset expected by ioRedisAdapter.
+			const redisAdapter = ioRedisAdapter({
+				client: raw as never,
+				keyPrefix: `c2b-status-${Date.now()}:`,
+			});
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					trustedIpHeaders: ["x-real-ip"],
-					redis: ioRedisAdapter({
-						client: raw as never,
-						keyPrefix: `c2b-status-${Date.now()}:`,
-					}),
+					redis: redisAdapter,
 				},
 				secret: "c2b-status-instance-secret-0123456789",
 				dunning: DEFAULT_DUNNING_CONFIG,
@@ -117,12 +122,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_c2b_status",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn,
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -174,20 +178,56 @@ describe.skipIf(skip !== null)(
 
 		const postedConfirmations = new Map<string, C2BCallbackBody>();
 
-		const callRoute = (endpoint: unknown, path: string, body: unknown) =>
-			(endpoint as (input: unknown) => Promise<unknown>)({
+		const statusResult = (
+			originator: string,
+			transId: string,
+			fields: { status?: string; shillings?: string; resultCode?: number },
+		) => ({
+			Result: {
+				ConversationID: `AG_${originator}`,
+				OriginatorConversationID: originator,
+				ResultCode: fields.resultCode ?? 0,
+				ResultDesc: "The service request is processed successfully.",
+				ResultType: 0,
+				TransactionID: transId,
+				ResultParameters: {
+					ResultParameter: [
+						{ Key: "ReceiptNo", Value: transId },
+						{ Key: "TransactionStatus", Value: fields.status ?? "Completed" },
+						{ Key: "Amount", Value: fields.shillings ?? "50" },
+						{ Key: "CreditPartyName", Value: "600000 - Senly Test Ltd" },
+						{ Key: "DebitPartyName", Value: "254700000001 - Wanjiru" },
+					],
+				},
+			},
+		});
+
+		type CallbackEndpoint =
+			| ReturnType<typeof receiveDarajaC2BConfirmation>
+			| ReturnType<typeof receiveDarajaCallback>;
+		type StatusResultBody = ReturnType<typeof statusResult>;
+		type CallbackBody = C2BCallbackBody | StatusResultBody;
+
+		const callRoute = async (
+			endpoint: CallbackEndpoint,
+			path: string,
+			body: CallbackBody,
+		) => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const direct = endpoint as DirectEndpoint;
+			const response = await direct({
 				context,
 				request: new Request(`https://merchant.example.com${path}`, {
 					method: "POST",
 					headers: { "x-real-ip": SAFARICOM_IP },
 					body: JSON.stringify(body),
 				}),
-			}).then((response) => {
-				if (!(response instanceof Response)) {
-					throw new Error("the callback route answers with a Response");
-				}
-				return response.json();
 			});
+			if (!(response instanceof Response)) {
+				throw new Error("the callback route answers with a Response");
+			}
+			return response.json();
+		};
 
 		const confirmPaybill = (
 			transId: string,
@@ -219,31 +259,7 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		const statusResult = (
-			originator: string,
-			transId: string,
-			fields: { status?: string; shillings?: string; resultCode?: number },
-		) => ({
-			Result: {
-				ConversationID: `AG_${originator}`,
-				OriginatorConversationID: originator,
-				ResultCode: fields.resultCode ?? 0,
-				ResultDesc: "The service request is processed successfully.",
-				ResultType: 0,
-				TransactionID: transId,
-				ResultParameters: {
-					ResultParameter: [
-						{ Key: "ReceiptNo", Value: transId },
-						{ Key: "TransactionStatus", Value: fields.status ?? "Completed" },
-						{ Key: "Amount", Value: fields.shillings ?? "50" },
-						{ Key: "CreditPartyName", Value: "600000 - Senly Test Ltd" },
-						{ Key: "DebitPartyName", Value: "254700000001 - Wanjiru" },
-					],
-				},
-			},
-		});
-
-		const deliverResult = (body: unknown) =>
+		const deliverResult = (body: StatusResultBody) =>
 			callRoute(receiveDarajaCallback(), "/payment_intents/callback", body);
 
 		const queuedVerification = async (
@@ -320,6 +336,7 @@ describe.skipIf(skip !== null)(
 				isUnavailable: isTransactionStatusQueryUnavailable,
 				storeUnverified: (data, reason) =>
 					recordUnverifiedC2BConfirmation(
+						// SAFETY: recordUnverifiedC2BConfirmation only reads ctx.context.
 						{ context } as never,
 						restoreC2BConfirmation(
 							data.confirmation,
@@ -549,8 +566,9 @@ describe.skipIf(skip !== null)(
 			const invoice = await seedOpenInvoice(5_000);
 			await confirmPaybill("QKSILENT07", invoice.number, 50);
 			const job = await queuedVerification("QKSILENT07");
+			const delays: number[] = [];
 			const observed = {
-				delays: [] as number[],
+				delays,
 				logger: { warn: vi.fn(), error: vi.fn() },
 			};
 			const originators: string[] = [];
@@ -1125,9 +1143,11 @@ describe.skipIf(skip !== null)(
 				const invoice = await seedOpenInvoice(5_000);
 				await confirmPaybill(transId, invoice.number, 50);
 				const job = await queuedVerification(transId);
+				const delays: number[] = [];
+				const attempts: number[] = [];
 				const observed = {
-					delays: [] as number[],
-					attempts: [] as number[],
+					delays,
+					attempts,
 					logger: { warn: vi.fn(), error: vi.fn() },
 				};
 				const originators: string[] = [];
@@ -1171,9 +1191,11 @@ describe.skipIf(skip !== null)(
 			const invoice = await seedOpenInvoice(5_000);
 			await confirmPaybill("QKCONTRA14", invoice.number, 50);
 			const job = await queuedVerification("QKCONTRA14");
+			const delays: number[] = [];
+			const attempts: number[] = [];
 			const observed = {
-				delays: [] as number[],
-				attempts: [] as number[],
+				delays,
+				attempts,
 				logger: { warn: vi.fn(), error: vi.fn() },
 			};
 			const originators: string[] = [];

@@ -34,6 +34,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: body is forwarded to TestClockApp.request for any route payload.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
@@ -73,7 +74,9 @@ describe.skipIf(unavailable !== null)(
 			productId: string,
 		) => {
 			expect(result.status, JSON.stringify(result.json)).toBe(400);
-			expect((result.json as ErrorBody).error).toMatchObject({
+			// SAFETY: 400 error responses from TestClockApp.request follow ErrorBody.
+			const body = result.json as ErrorBody;
+			expect(body.error).toMatchObject({
 				code: "PRODUCT_NOT_ACTIVE",
 				message: `Product '${productId}' is not active`,
 			});

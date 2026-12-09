@@ -30,11 +30,15 @@ import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -50,37 +54,65 @@ import {
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+const payInvoiceEndpoint = (): DirectEndpoint => {
+	// SAFETY: better-call endpoints are callable directly with an input object.
+	return payInvoice(rateLimiters) as DirectEndpoint;
+};
+
+const initiatePaymentEndpoint = (): DirectEndpoint => {
+	// SAFETY: better-call endpoints are callable directly with an input object.
+	return initiatePaymentByToken(rateLimiters) as DirectEndpoint;
+};
+
+const createCheckoutSessionEndpoint = (): DirectEndpoint => {
+	// SAFETY: better-call endpoints are callable directly with an input object.
+	return createCheckoutSession(rateLimiters) as DirectEndpoint;
+};
+
+const payCheckoutSessionEndpoint = (): DirectEndpoint => {
+	// SAFETY: better-call endpoints are callable directly with an input object.
+	return payCheckoutSessionByPublicToken(rateLimiters) as DirectEndpoint;
+};
 
 interface Outcome {
 	status: number;
 	code: string | null;
 }
 
+interface ApiJsonBody {
+	id?: string;
+	error?: { code?: string };
+}
+
 const call = async (
-	endpoint: unknown,
-	input: Record<string, unknown>,
+	endpoint: DirectEndpoint,
+	input: DirectEndpointInput,
 	key: string | null = null,
-): Promise<Outcome & { json: Record<string, unknown> }> => {
+): Promise<Outcome & { json: ApiJsonBody }> => {
 	try {
-		const response = (await (endpoint as DirectEndpoint)({
+		const rawResponse = await endpoint({
 			...input,
 			request: new Request("https://merchant.example.com", {
 				method: "POST",
 				headers: key === null ? {} : { "idempotency-key": key },
 			}),
 			asResponse: true,
-		})) as Response;
-		const json = (await response.json()) as Record<string, unknown>;
-		const error = json.error as { code?: string } | undefined;
+		});
+		if (!(rawResponse instanceof Response)) {
+			throw new Error("expected Response when asResponse is true");
+		}
+		// SAFETY: payment and checkout endpoints return a JSON object body.
+		const json = (await rawResponse.json()) as ApiJsonBody;
 		return {
-			status: response.status,
-			code: response.ok ? null : (error?.code ?? null),
+			status: rawResponse.status,
+			code: rawResponse.ok ? null : (json.error?.code ?? null),
 			json,
 		};
 	} catch (error) {
@@ -115,11 +147,11 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `pay-without-queues-${process.pid}`,
 			});
-			withQueues = {
+			withQueues = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: "2026-11-26",
 					redis: {
-						consumeAll: async (limits: unknown[]) => {
+						consumeAll: async (limits) => {
 							allowanceCalls += 1;
 							return limits.map(() => ({ admitted: true, reset: 0 }));
 						},
@@ -139,13 +171,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 					logWarning: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 			withoutQueues = { ...withQueues, internalQueues: undefined };
 		}, 180_000);
 
@@ -209,7 +240,7 @@ describe.skipIf(skip !== null)(
 			key: string,
 		) =>
 			call(
-				payInvoice(rateLimiters),
+				payInvoiceEndpoint(),
 				{
 					params: { id: seed.invoice.id },
 					body: { payment_method_id: seed.method.id },
@@ -330,14 +361,14 @@ describe.skipIf(skip !== null)(
 			test("answers 503, creates no payment intent and spends no prompt allowance; the same request succeeds once queues exist", async () => {
 				const { invoice } = await seedOpenInvoice();
 				const token = (
-					(await kit.adapter.findOne({
+					await kit.adapter.findOne({
 						model: "invoices",
 						where: [{ field: "id", value: stripPrefix(invoice.id) }],
-					})) as { payment_token: string } | null
+					})
 				)?.payment_token;
 				expect(token).toEqual(expect.any(String));
 				const pay = (context: PaymentContext) =>
-					call(initiatePaymentByToken(rateLimiters), {
+					call(initiatePaymentEndpoint(), {
 						params: { token },
 						body: { phone_number: "0711222333" },
 						context,
@@ -381,7 +412,7 @@ describe.skipIf(skip !== null)(
 					}),
 				);
 				const created = await call(
-					createCheckoutSession(rateLimiters),
+					createCheckoutSessionEndpoint(),
 					{
 						body: {
 							mode: CheckoutSessionMode.PAYMENT,
@@ -396,24 +427,23 @@ describe.skipIf(skip !== null)(
 					"checkout-setup",
 				);
 				expect(created.status, JSON.stringify(created.json)).toBe(201);
-				const session = created.json as { id: string };
+				const sessionId = created.json.id ?? "";
 				const { rows } = await kit.pool.query<{ public_token: string }>(
 					"select public_token from checkout_sessions where id = $1",
-					[stripPrefix(session.id)],
+					[stripPrefix(sessionId)],
 				);
 				const publicToken = rows[0]?.public_token ?? "";
 				expect(publicToken).not.toBe("");
 				const pay = (context: PaymentContext) =>
-					call(payCheckoutSessionByPublicToken(rateLimiters), {
+					call(payCheckoutSessionEndpoint(), {
 						params: { token: publicToken },
 						body: { phone_number: "0711222333" },
 						context,
 					});
 
 				const refused = await pay(withoutQueues);
-				const afterRefusal = await kit.internalAdapter.findCheckoutSessionById(
-					session.id,
-				);
+				const afterRefusal =
+					await kit.internalAdapter.findCheckoutSessionById(sessionId);
 				const allowanceAfterRefusal = allowanceCalls;
 				const retried = await pay(withQueues);
 
@@ -432,10 +462,10 @@ describe.skipIf(skip !== null)(
 		describe("with M-PESA inactive", () => {
 			const invoiceToken = async (invoiceId: string) =>
 				(
-					(await kit.adapter.findOne({
+					await kit.adapter.findOne({
 						model: "invoices",
 						where: [{ field: "id", value: stripPrefix(invoiceId) }],
-					})) as { payment_token: string } | null
+					})
 				)?.payment_token ?? "";
 
 			const checkoutToken = async () => {
@@ -456,7 +486,7 @@ describe.skipIf(skip !== null)(
 					}),
 				);
 				const created = await call(
-					createCheckoutSession(rateLimiters),
+					createCheckoutSessionEndpoint(),
 					{
 						body: {
 							mode: CheckoutSessionMode.PAYMENT,
@@ -472,7 +502,7 @@ describe.skipIf(skip !== null)(
 				);
 				const { rows } = await kit.pool.query<{ public_token: string }>(
 					"select public_token from checkout_sessions where id = $1",
-					[stripPrefix((created.json as { id: string }).id)],
+					[stripPrefix(created.json.id ?? "")],
 				);
 				return { customerId: customer.id, token: rows[0]?.public_token ?? "" };
 			};
@@ -486,7 +516,7 @@ describe.skipIf(skip !== null)(
 						return {
 							customerId: seed.customer.id,
 							run: () =>
-								(payInvoice(rateLimiters) as DirectEndpoint)({
+								payInvoiceEndpoint()({
 									params: { id: seed.invoice.id },
 									body: { payment_method_id: seed.method.id },
 									context,
@@ -507,7 +537,7 @@ describe.skipIf(skip !== null)(
 						return {
 							customerId: seed.customer.id,
 							run: () =>
-								(initiatePaymentByToken(rateLimiters) as DirectEndpoint)({
+								initiatePaymentEndpoint()({
 									params: { token },
 									body: { phone_number: "0711222333" },
 									context,
@@ -526,11 +556,7 @@ describe.skipIf(skip !== null)(
 						return {
 							customerId,
 							run: () =>
-								(
-									payCheckoutSessionByPublicToken(
-										rateLimiters,
-									) as DirectEndpoint
-								)({
+								payCheckoutSessionEndpoint()({
 									params: { token },
 									body: { phone_number: "0711222333" },
 									context,
@@ -546,10 +572,10 @@ describe.skipIf(skip !== null)(
 			test.each(gates)(
 				"$name answers PAYMENT_METHOD_INACTIVE to the $audience, creates no payment intent and spends no prompt allowance",
 				async ({ start, audience }) => {
-					const inactive = {
+					const inactive: PaymentContext = {
 						...withQueues,
 						paymentRegistry: createInactivePaymentRegistry(),
-					} as PaymentContext;
+					};
 					const { customerId, run } = await start(inactive);
 					const intentsBefore = await intentRows("customer_id", customerId);
 

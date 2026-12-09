@@ -37,9 +37,14 @@ export type {
 
 const DEFAULT_PROVIDER = "better-auth";
 
+export type DerivedCustomerNames = {
+	first_name: string;
+	last_name?: string;
+};
+
 export const deriveCustomerNames = (
 	user: Pick<BetterAuthUser, "email"> & { name?: string | null },
-): { first_name: string; last_name?: string } => {
+): DerivedCustomerNames => {
 	const parts = (user.name ?? "").trim().split(/\s+/).filter(Boolean);
 	const [first, ...rest] = parts;
 
@@ -53,19 +58,31 @@ export const deriveCustomerNames = (
 		: { first_name: first };
 };
 
+const webhookMiddlewareContextSchema = z.object({
+	request: z.instanceof(Request).optional(),
+});
+
+const webhookErrorSchema = z.object({
+	code: z.string(),
+});
+
 const verifyWebhookSignature =
 	(
 		secret: string | undefined,
 		logger: () => SenlyPluginContext["logger"] | undefined,
 	) =>
 	async (context: unknown) => {
-		const request = (context as { request?: Request }).request;
+		const parsedContext = webhookMiddlewareContextSchema.safeParse(context);
+		const request = parsedContext.success
+			? parsedContext.data.request
+			: undefined;
 		if (!secret || !request) throw betterAuthErrors.webhookUnauthorized();
 
 		const result = await verifyWebhookFromRequest(request, { secret });
 		if (!result.ok) {
+			const parsedError = webhookErrorSchema.safeParse(result.error);
 			logger()?.warn("Better Auth webhook rejected.", {
-				code: (result.error as { code?: string }).code ?? "UNKNOWN",
+				code: parsedError.success ? parsedError.data.code : "UNKNOWN",
 			});
 			throw betterAuthErrors.webhookUnauthorized();
 		}
@@ -123,11 +140,18 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 			changedFields,
 		});
 
-		const updated = await ctx.internalAdapter.updateCustomer(customer.id, {
-			...(syncEmail ? { email: user.email } : {}),
+		const customerPatch: Parameters<
+			SenlyPluginContext["internalAdapter"]["updateCustomer"]
+		>[1] = {
 			first_name: names.first_name,
-			...(names.last_name ? { last_name: names.last_name } : {}),
-		});
+		};
+		if (syncEmail) customerPatch.email = user.email;
+		if (names.last_name) customerPatch.last_name = names.last_name;
+
+		const updated = await ctx.internalAdapter.updateCustomer(
+			customer.id,
+			customerPatch,
+		);
 
 		await ctx.events.emit("better_auth.customer_synced", {
 			customer_id: customer.id,
@@ -231,6 +255,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					use: [ctx.rateLimit("read")],
 				},
 				async ({ headers }) => {
+					// SAFETY: `requireHeaders: true` guarantees better-call supplies `headers` before invoking the handler.
 					const session = await requireSession(headers as Headers);
 					return serializeSession(session);
 				},
@@ -246,6 +271,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				},
 				async ({ headers }) => {
 					return runWithTransaction(ctx.adapter, async () => {
+						// SAFETY: `requireHeaders: true` guarantees better-call supplies `headers` before invoking the handler.
 						const session = await requireSession(headers as Headers);
 						const link = await findLinkBySubject(
 							ctx.adapter,
@@ -284,6 +310,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					use: [ctx.rateLimit({ max: 120, window: 60 })],
 				},
 				async ({ headers }) => {
+					// SAFETY: `requireHeaders: true` guarantees better-call supplies `headers` before invoking the handler.
 					const session = await requireSession(headers as Headers);
 					const { customer, created } = await resolveCustomerForSubject(
 						ctx,
@@ -459,7 +486,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 
 		init: (ctx) => {
 			pluginLogger = ctx.logger;
-			if (typeof options.auth?.api?.getSession !== "function") {
+			if (!(options.auth?.api?.getSession instanceof Function)) {
 				throw new Error(
 					"betterAuth plugin requires a Better Auth instance exposing api.getSession.",
 				);

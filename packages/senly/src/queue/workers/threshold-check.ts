@@ -24,10 +24,8 @@ export const handleSubscriptionThresholdCheck = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ): Promise<void> => {
-	const { data } = job.data as Extract<
-		SubscriptionJobData,
-		{ type: "threshold_check" }
-	>;
+	if (job.data.type !== "threshold_check") return;
+	const { data } = job.data;
 	const subscription = await internalAdapter.findSubscriptionById(
 		data.subscription_id,
 	);

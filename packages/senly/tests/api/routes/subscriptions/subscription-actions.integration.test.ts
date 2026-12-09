@@ -17,14 +17,20 @@ import {
 	createSubscription,
 	updateSubscription,
 } from "@/core/api/routes/subscriptions/index";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	SubscriptionCancelResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -33,16 +39,41 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const cancelSubscriptionRoute = cancelSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createSubscriptionRoute = createSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const updateSubscriptionRoute = updateSubscription(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const listInvoicesRoute = listInvoices(rateLimiters) as DirectEndpoint;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type JsonMap = Record<string, JsonRecordValue>;
+
+type SeedPriceInput = {
+	product_id: string;
+	unit_amount: number;
+	currency: Currency;
+	type: Price;
+	billing_interval: "MONTH";
+	billing_interval_count: number;
+	trial_period_days?: number;
+};
 
 type SubscriptionRow = {
 	status: string;
@@ -53,13 +84,16 @@ type SubscriptionRow = {
 	payment_method_id: string | null;
 };
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) throw new Error("Expected ApiError");
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -69,13 +103,15 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 	let context: PaymentContext;
 	const emittedEvents: Array<{
 		type?: string;
-		data?: { resource?: Record<string, unknown> | null };
+		data?: { resource?: JsonMap | null };
 	}> = [];
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
-			options: { version: "2026-11-26" },
+		context = partialFake<PaymentRequestContext>({
+			options: partialFake<PaymentContext["options"]>({
+				version: "2026-11-26",
+			}),
 			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
@@ -84,6 +120,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			internalAdapter: kit.internalAdapter,
 			runtimeEvents: {
 				emit: <T>(value: T) => {
+					// SAFETY: runtimeEvents.emit receives event objects with optional type and data.resource fields.
 					emittedEvents.push(value as (typeof emittedEvents)[number]);
 					return value;
 				},
@@ -91,13 +128,12 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			requestId: "subscription-actions-test",
 			plugins: [],
 			pluginEvents: {},
-			logger: {
-				debug: () => {},
+			logger: partialFake<PaymentContext["logger"]>({
 				info: () => {},
 				warn: () => {},
 				error: () => {},
-			},
-		} as unknown as PaymentContext;
+			}),
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -105,16 +141,16 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 	});
 
 	const invoke = async <T>(
-		endpoint: unknown,
+		endpoint: DirectEndpoint,
 		input: {
 			method: "GET" | "POST" | "PUT";
-			body?: Record<string, unknown>;
+			body?: JsonMap;
 			params?: Record<string, string>;
-			query?: Record<string, unknown>;
+			query?: JsonMap;
 		},
 		ctx: PaymentContext = context,
 	): Promise<T> => {
-		const response = (await (endpoint as DirectEndpoint)({
+		const response = await endpoint({
 			...input,
 			context: ctx,
 			request: new Request("https://merchant.example.com", {
@@ -122,12 +158,16 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				headers: { "idempotency-key": crypto.randomUUID() },
 			}),
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(response instanceof Response)) {
+			throw new TypeError("route did not return a Response");
+		}
+		// SAFETY: callers specify the route's JSON response shape.
 		return (await response.json()) as T;
 	};
 
-	const cancel = <T>(id: string, body: Record<string, unknown>) =>
-		invoke<T>(cancelSubscription(rateLimiters), {
+	const cancel = <T>(id: string, body: JsonMap) =>
+		invoke<T>(cancelSubscriptionRoute, {
 			method: "POST",
 			params: { id },
 			body,
@@ -150,16 +190,17 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				type: Product.SERVICE,
 			}),
 		);
+		const pricePayload: SeedPriceInput = {
+			product_id: product.id,
+			unit_amount: unitAmount,
+			currency: Currency.KES,
+			type: Price.RECURRING,
+			billing_interval: "MONTH",
+			billing_interval_count: 1,
+		};
+		if (trialDays) pricePayload.trial_period_days = trialDays;
 		const price = await kit.internalAdapter.createPrice(
-			priceCreateSchema.parse({
-				product_id: product.id,
-				unit_amount: unitAmount,
-				currency: Currency.KES,
-				type: Price.RECURRING,
-				billing_interval: "MONTH",
-				billing_interval_count: 1,
-				...(trialDays ? { trial_period_days: trialDays } : {}),
-			}),
+			priceCreateSchema.parse(pricePayload),
 		);
 		return { customer, price };
 	};
@@ -168,19 +209,24 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		options: { trialDays?: number; unitAmount?: number } = {},
 	) => {
 		const { customer, price } = await seedCustomerAndPrice(options.unitAmount);
-		return kit.internalAdapter.createSubscription({
+		const subscriptionInput: Parameters<
+			typeof kit.internalAdapter.createSubscription
+		>[0] = {
 			customer_id: customer.id,
 			items: [{ price_id: price.id, quantity: 1 }],
 			collection_method: CollectionMethod.SEND_INVOICE,
 			days_until_due: 7,
 			cancel_at_period_end: false,
-			...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
-		});
+		};
+		if (options.trialDays) {
+			subscriptionInput.trial_period_days = options.trialDays;
+		}
+		return kit.internalAdapter.createSubscription(subscriptionInput);
 	};
 
 	describe("create defaults", () => {
-		const create = <T>(body: Record<string, unknown>) =>
-			invoke<T>(createSubscription(rateLimiters), { method: "POST", body });
+		const create = <T>(body: JsonMap) =>
+			invoke<T>(createSubscriptionRoute, { method: "POST", body });
 
 		test("leaving out collection_method charges automatically, so a payment method is required", async () => {
 			const { customer, price } = await seedCustomerAndPrice();
@@ -300,7 +346,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 
 			const listed = await invoke<{
 				data: Array<{ id: string; metadata: unknown }>;
-			}>(listInvoices(rateLimiters), {
+			}>(listInvoicesRoute, {
 				method: "GET",
 				query: { subscription_id: subscription.id },
 			});
@@ -316,7 +362,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		});
 	});
 
-	const setRow = async (id: string, fields: Record<string, unknown>) => {
+	const setRow = async (id: string, fields: JsonMap) => {
 		const entries = Object.entries(fields);
 		const assignments = entries
 			.map(([column], index) => `"${column}" = $${index + 2}`)
@@ -420,7 +466,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				canceled_at: canceledAt,
 				ended_at: canceledAt,
 			});
-			const staleRead = {
+			const staleRead: PaymentContext = {
 				...context,
 				internalAdapter: {
 					...kit.internalAdapter,
@@ -429,11 +475,11 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 						status: SubscriptionStatus.ACTIVE,
 					}),
 				},
-			} as unknown as PaymentContext;
+			};
 
 			const error = await expectApiError(() =>
 				invoke(
-					cancelSubscription(rateLimiters),
+					cancelSubscriptionRoute,
 					{
 						method: "POST",
 						params: { id: subscription.id },
@@ -502,7 +548,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			expect(runtime?.data?.resource).toMatchObject({ id: subscription.id });
 			expect(runtime?.data?.resource).not.toHaveProperty("proration_credit");
 			const { rows: stored } = await kit.pool.query<{
-				data: { subscription: Record<string, unknown> };
+				data: { subscription: JsonMap };
 			}>(
 				"select data from events where type = 'subscription.canceled' and object_id = $1",
 				[stripPrefix(subscription.id)],
@@ -527,7 +573,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 
 	describe("keep", () => {
 		const keep = (id: string) =>
-			invoke<SubscriptionResponse>(updateSubscription(rateLimiters), {
+			invoke<SubscriptionResponse>(updateSubscriptionRoute, {
 				method: "PUT",
 				params: { id },
 				body: { cancel_at_period_end: false },
@@ -599,23 +645,21 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		test("the adapter refuses with a coded error", async () => {
 			const subscription = await canceledRow();
 
-			const failure = await kit.internalAdapter
-				.updateSubscription(subscription.id, { metadata: { note: "late" } })
-				.then(
-					() => null,
-					(error: unknown) => error,
-				);
+			const failure = await expectApiError(() =>
+				kit.internalAdapter.updateSubscription(subscription.id, {
+					metadata: { note: "late" },
+				}),
+			);
 
-			expect(failure).toBeInstanceOf(ApiError);
-			expect((failure as ApiError).errorCode).toBe("SUBSCRIPTION_NOT_ACTIVE");
-			expect(Number((failure as ApiError).statusCode)).toBe(409);
+			expect(failure.errorCode).toBe("SUBSCRIPTION_NOT_ACTIVE");
+			expect(Number(failure.statusCode)).toBe(409);
 		});
 
 		test("the route refuses a canceled row as already canceled", async () => {
 			const subscription = await canceledRow();
 
 			const error = await expectApiError(() =>
-				invoke(updateSubscription(rateLimiters), {
+				invoke(updateSubscriptionRoute, {
 					method: "PUT",
 					params: { id: subscription.id },
 					body: { cancel_at_period_end: false },
@@ -631,7 +675,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			await setRow(subscription.id, { status: SubscriptionStatus.UNPAID });
 
 			const error = await expectApiError(() =>
-				invoke(updateSubscription(rateLimiters), {
+				invoke(updateSubscriptionRoute, {
 					method: "PUT",
 					params: { id: subscription.id },
 					body: { cancel_at_period_end: false },
@@ -645,7 +689,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		test("the route answers 409 when the row was canceled after it read it", async () => {
 			const subscription = await canceledRow();
 			let reads = 0;
-			const staleRead = {
+			const staleRead: PaymentContext = {
 				...context,
 				internalAdapter: {
 					...kit.internalAdapter,
@@ -657,11 +701,11 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 						return kit.internalAdapter.findSubscriptionById(id);
 					},
 				},
-			} as unknown as PaymentContext;
+			};
 
 			const error = await expectApiError(() =>
 				invoke(
-					updateSubscription(rateLimiters),
+					updateSubscriptionRoute,
 					{
 						method: "PUT",
 						params: { id: subscription.id },

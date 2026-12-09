@@ -11,6 +11,8 @@ import type { CheckoutSessionResponse } from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -20,22 +22,29 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type CheckoutSessionBody = {
+	mode: "PAYMENT" | "SUBSCRIPTION";
+	customer_id: string;
+	success_url: string;
+	cancel_url: string;
+	line_items: Array<{ price_id: string; quantity: number }>;
+};
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(operation: () => Promise<T>) => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) throw new Error("Expected ApiError");
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -48,7 +57,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -62,22 +71,25 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
-		const createOverHttp = async (body: Record<string, unknown>) => {
-			const response = (await (
-				createCheckoutSession(rateLimiters) as unknown as DirectEndpoint
-			)({
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createCheckoutSessionRoute = createCheckoutSession(
+			rateLimiters,
+		) as DirectEndpoint;
+
+		const createOverHttp = async (body: CheckoutSessionBody) => {
+			// SAFETY: asResponse: true always resolves to a Web Response.
+			const response = (await createCheckoutSessionRoute({
 				body,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -86,6 +98,7 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: successful POST /checkout/sessions returns a CheckoutSessionResponse JSON body.
 			return (await response.json()) as CheckoutSessionResponse;
 		};
 
@@ -202,9 +215,11 @@ describe.skipIf(skip !== null)(
 				headers: new Headers({ "idempotency-key": `studio-${randomUUID()}` }),
 			};
 
+			// SAFETY: checkout.sessions.create without asResponse returns CheckoutSessionResponse.
 			const first = (await api.checkout.sessions.create(
 				call,
 			)) as CheckoutSessionResponse;
+			// SAFETY: replayed checkout.sessions.create without asResponse returns CheckoutSessionResponse.
 			const replay = (await api.checkout.sessions.create(
 				call,
 			)) as CheckoutSessionResponse;
@@ -224,6 +239,7 @@ describe.skipIf(skip !== null)(
 			);
 			const { customer, price } = await seed(Price.ONE_TIME);
 
+			// SAFETY: checkout.sessions.create without asResponse returns CheckoutSessionResponse.
 			const session = (await api.checkout.sessions.create({
 				body: bodyFor("PAYMENT", customer.id, price.id),
 				request: new Request("https://merchant.example.com", {

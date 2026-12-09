@@ -10,6 +10,7 @@ import {
 	PaymentIntentStatus,
 	RefundStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
@@ -63,6 +64,7 @@ import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type {
 	DbCustomer,
 	DbCustomerBalanceTransaction,
+	DbPaymentIntent,
 	DbInvoice,
 } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
@@ -208,6 +210,7 @@ export const customerBalanceTransactionResponse = (
 	type: row.type,
 	currency: row.currency,
 	description: row.description ?? null,
+	// SAFETY: customer_balance_transactions.metadata is persisted only from validated Metadata objects.
 	metadata: (row.metadata ?? {}) as Metadata,
 	invoice_id: prefixed("invoices", row.invoice_id),
 	subscription_id: prefixed("subscriptions", row.subscription_id),
@@ -218,9 +221,14 @@ export const customerBalanceTransactionResponse = (
 	created_at: Math.floor(row.created_at.getTime() / 1000),
 });
 
+const balanceFundingMetadataSchema = z.object({
+	kind: z.literal(BALANCE_FUNDING_INTENT_KIND),
+});
+
 export const isBalanceFundingIntent = (paymentIntent: {
-	metadata?: Record<string, unknown> | null;
-}): boolean => paymentIntent.metadata?.kind === BALANCE_FUNDING_INTENT_KIND;
+	metadata?: Metadata | DbPaymentIntent["metadata"] | null;
+}): boolean =>
+	balanceFundingMetadataSchema.safeParse(paymentIntent.metadata).success;
 
 export const stalePaymentIntentAmount = async (
 	internalAdapter: InternalAdapter,
@@ -1090,9 +1098,11 @@ const cancelStaleUnsentIntents = async (
 		) {
 			continue;
 		}
+		// SAFETY: intent.status was checked against UNSENT_INTENT_STATUSES above.
+		const currentStatus = intent.status as PaymentIntentStatus;
 		const canceled = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 			intent.id,
-			[intent.status as PaymentIntentStatus],
+			[currentStatus],
 			{
 				status: PaymentIntentStatus.CANCELED,
 				canceled_at: now(),
@@ -1252,6 +1262,22 @@ const applyToLockedInvoice = async (
 
 	const nextPaid = amountPaid + applied;
 	const nextDue = total - nextPaid;
+	interface InvoiceBalancePatch {
+		amount_paid: number;
+		amount_due: number;
+		balance_applied: number;
+		status?: InvoiceStatus;
+		paid_at?: Date;
+	}
+	const invoicePatch: InvoiceBalancePatch = {
+		amount_paid: nextPaid,
+		amount_due: nextDue,
+		balance_applied: Number(invoice.balance_applied) + applied,
+	};
+	if (options.settle && nextDue === 0) {
+		invoicePatch.status = InvoiceStatus.PAID;
+		invoicePatch.paid_at = now();
+	}
 	const after = await ops.update(
 		"invoices",
 		[
@@ -1263,14 +1289,7 @@ const applyToLockedInvoice = async (
 			},
 			{ field: "amount_paid", value: amountPaid },
 		],
-		{
-			amount_paid: nextPaid,
-			amount_due: nextDue,
-			balance_applied: Number(invoice.balance_applied) + applied,
-			...(options.settle && nextDue === 0
-				? { status: InvoiceStatus.PAID, paid_at: now() }
-				: {}),
-		},
+		invoicePatch,
 	);
 	if (!after) {
 		throw new Error(
@@ -1638,10 +1657,10 @@ export const voidInvoicePaidReturnedToBalance = async (
 			},
 		],
 	);
-	const counted = returned?.metadata?.payment_intent_ids;
+	const parsed = z.string().safeParse(returned?.metadata?.payment_intent_ids);
 	return (
-		typeof counted === "string" &&
-		counted.split(",").includes(stripPrefix(paymentIntentId))
+		parsed.success &&
+		parsed.data.split(",").includes(stripPrefix(paymentIntentId))
 	);
 };
 

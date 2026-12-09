@@ -185,15 +185,17 @@ describeLive(
 				first_name: "Wanjiku",
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
 			});
+			// SAFETY: createSubscription fills defaulted SubscriptionCreateRequest fields at runtime.
+			const subscriptionInput = {
+				customer_id: customer.id,
+				items: [{ price_id: priceId, quantity: 1 }],
+				collection_method: "SEND_INVOICE",
+				days_until_due: 7,
+				discount_id: discountId,
+				cancel_at_period_end: false,
+			} as SubscriptionCreateInput;
 			const subscription = await runWithClock(fixedClock("instant", at), () =>
-				app.context.internalAdapter.createSubscription({
-					customer_id: customer.id,
-					items: [{ price_id: priceId, quantity: 1 }],
-					collection_method: "SEND_INVOICE",
-					days_until_due: 7,
-					discount_id: discountId,
-					cancel_at_period_end: false,
-				} as SubscriptionCreateInput),
+				app.context.internalAdapter.createSubscription(subscriptionInput),
 			);
 			return {
 				total: (await invoicesOf(subscription.id))[0]?.total,
@@ -374,7 +376,12 @@ describeLive(
 			};
 
 			it("stays used up when its invoice is fully refunded or fully credited, and the next use is refused", async () => {
-				const outcomes: Record<string, unknown>[] = [];
+				const outcomes: {
+					how: "refund" | "credit note";
+					status: number;
+					code: string | undefined;
+					redemptions: number;
+				}[] = [];
 				for (const how of ["refund", "credit note"] as const) {
 					const discount = await newDiscount({ max_uses: 1 });
 					const { subscription, intentId } = await startPaidSubscription(

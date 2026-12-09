@@ -2,7 +2,11 @@ import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
 
 import { commonHeaders, rateLimitHeaders, retryHeaders } from "../constant";
 import { apiErrorType } from "./error-type";
-import type { BetterCallOpenAPISchema, SenlyOpenAPI } from "./openapi";
+import type {
+	BetterCallOpenAPISchema,
+	OpenApiJsonObject,
+	SenlyOpenAPI,
+} from "./openapi";
 
 type SenlyOpenAPIResponse = NonNullable<SenlyOpenAPI["responses"]>[string];
 
@@ -71,47 +75,56 @@ export const errorSchema = (
 	type: string,
 	codes: string[],
 	opts?: { includeParam?: boolean; context?: BetterCallOpenAPISchema },
-): BetterCallOpenAPISchema => ({
-	type: "object",
-	properties: {
-		error: {
-			type: "object",
-			properties: {
-				type: { type: "string", enum: [type] },
-				code: { type: "string", enum: codes },
-				status: {
-					type: "integer",
-					description: "The HTTP status of the response",
-				},
-				message: { type: "string" },
-				...(opts?.includeParam ? validationErrorProperties : {}),
-				request_id: {
-					type: "string",
-					description: "Use this when contacting support",
-				},
-				timestamp: {
-					type: "integer",
-					description: "When the error occurred, in Unix epoch milliseconds",
-				},
-				...(opts?.context && { context: opts.context }),
-				action: {
-					type: "string",
-					description:
-						"What the app's engineers do next, when the error has a next step",
-				},
-				agent: agentOpenApi,
+): BetterCallOpenAPISchema => {
+	const properties: OpenApiJsonObject = {};
+	properties.type = { type: "string", enum: [type] };
+	properties.code = { type: "string", enum: codes };
+	properties.status = {
+		type: "integer",
+		description: "The HTTP status of the response",
+	};
+	properties.message = { type: "string" };
+	if (opts?.includeParam) {
+		properties.param = validationErrorProperties.param;
+		properties.location = validationErrorProperties.location;
+		properties.errors = validationErrorProperties.errors;
+	}
+	properties.request_id = {
+		type: "string",
+		description: "Use this when contacting support",
+	};
+	properties.timestamp = {
+		type: "integer",
+		description: "When the error occurred, in Unix epoch milliseconds",
+	};
+	if (opts?.context) {
+		properties.context = opts.context;
+	}
+	properties.action = {
+		type: "string",
+		description:
+			"What the app's engineers do next, when the error has a next step",
+	};
+	properties.agent = agentOpenApi;
+
+	return {
+		type: "object",
+		properties: {
+			error: {
+				type: "object",
+				properties,
+				required: [
+					"type",
+					"code",
+					"status",
+					"message",
+					"request_id",
+					"timestamp",
+				],
 			},
-			required: [
-				"type",
-				"code",
-				"status",
-				"message",
-				"request_id",
-				"timestamp",
-			],
 		},
-	},
-});
+	};
+};
 
 /** Documents one route-specific error status with the codes the route sends for it. */
 export const errorResponseOpenApi = (

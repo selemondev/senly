@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, type ErrorContext } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -84,7 +84,7 @@ const emitDiscountFailure = (
 		startedAt: number;
 		error: unknown;
 		discountId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -119,6 +119,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: discountCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as DiscountCreateRequest,
 				},
@@ -666,6 +667,7 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 			params: discountRetrieveRequestSchema,
 			body: discountUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as DiscountUpdateRequest,
 				},
@@ -795,7 +797,12 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const previous_attributes: Record<string, unknown> = {};
+				const previous_attributes: Partial<
+					Pick<
+						typeof existing,
+						"name" | "description" | "active" | "currency_options" | "metadata"
+					>
+				> = {};
 				if (name !== undefined && name !== existing.name)
 					previous_attributes.name = existing.name;
 				if (description !== undefined && description !== existing.description)

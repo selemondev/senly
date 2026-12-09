@@ -3,10 +3,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
+
+interface DarajaSentBody {
+	TransactionDesc?: string;
+	Remarks?: string;
+	Occasion?: string;
+	AccountReference?: string;
+}
 
 const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetch = partialFake<typeof $fetch>(fetchMock);
 
 const client = () =>
 	createDarajaClient({
@@ -15,7 +22,7 @@ const client = () =>
 		fetch,
 	});
 
-const sentBody = (): Record<string, unknown> => {
+const sentBody = (): DarajaSentBody => {
 	const [, init] = fetchMock.mock.calls[0]!;
 	return JSON.parse(init.body);
 };

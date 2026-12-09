@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import { getCurrentAdapter } from "@/core/context";
 import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
 import { assertCatalogProvider } from "@/core/payments/provider-registry";
@@ -42,10 +44,14 @@ export const getAdapterOperations = (
 		stripWhereIds(model, where);
 	const getOptionalWhere = (model: string, where?: Where[]) =>
 		where ? stripWhereIds(model, where) : undefined;
-	const normalizeText = (value: unknown): string | undefined =>
-		typeof value === "string" ? value.trim().toLowerCase() : undefined;
-	const normalizeUpperText = (value: unknown): string | undefined =>
-		typeof value === "string" ? value.trim().toUpperCase() : undefined;
+	const normalizeText = (value: unknown): string | undefined => {
+		const parsed = z.string().safeParse(value);
+		return parsed.success ? parsed.data.trim().toLowerCase() : undefined;
+	};
+	const normalizeUpperText = (value: unknown): string | undefined => {
+		const parsed = z.string().safeParse(value);
+		return parsed.success ? parsed.data.trim().toUpperCase() : undefined;
+	};
 	const withNormalizedFields = <
 		M extends ModelName,
 		D extends ModelMap[M]["insert"] | ModelMap[M]["update"],
@@ -53,24 +59,27 @@ export const getAdapterOperations = (
 		model: M,
 		data: D,
 	): D => {
-		const row = { ...(data as Record<string, unknown>) };
-		if (model === "customers" && "email" in row) {
-			const normalizedEmail = normalizeText(row.email);
-			if (normalizedEmail !== undefined) row.email = normalizedEmail;
+		const fields = new Map<string, unknown>(Object.entries(data));
+		if (model === "customers" && fields.has("email")) {
+			const normalizedEmail = normalizeText(fields.get("email"));
+			if (normalizedEmail !== undefined) fields.set("email", normalizedEmail);
 		}
-		if (model === "products" && "name" in row) {
-			const normalizedName = normalizeText(row.name);
-			if (normalizedName !== undefined) row.normalized_name = normalizedName;
+		if (model === "products" && fields.has("name")) {
+			const normalizedName = normalizeText(fields.get("name"));
+			if (normalizedName !== undefined)
+				fields.set("normalized_name", normalizedName);
 		}
-		if (model === "discounts" && "code" in row) {
-			const normalizedCode = normalizeUpperText(row.code);
-			if (normalizedCode !== undefined) row.normalized_code = normalizedCode;
+		if (model === "discounts" && fields.has("code")) {
+			const normalizedCode = normalizeUpperText(fields.get("code"));
+			if (normalizedCode !== undefined)
+				fields.set("normalized_code", normalizedCode);
 		}
 		const providerField = PROVIDER_FIELDS[model];
 		const provider =
-			providerField === undefined ? undefined : row[providerField];
+			providerField === undefined ? undefined : fields.get(providerField);
 		if (provider !== undefined) assertCatalogProvider(String(provider));
-		return stripDataIds(model, row) as D;
+		// SAFETY: fields starts from data and only updates string fields belonging to model.
+		return stripDataIds(model, Object.fromEntries(fields)) as D;
 	};
 
 	const create = async <M extends ModelName>(
@@ -292,6 +301,7 @@ export const getAdapterOperations = (
 				"Cannot start a transaction: the adapter is already inside a transaction.",
 			);
 		}
+		// SAFETY: adapter is DBAdapter | DBTransactionAdapter and `"transaction" in adapter` verified it is a DBAdapter.
 		return (adapter as DBAdapter).transaction(fn);
 	};
 

@@ -41,7 +41,7 @@ import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
 import { parseVatBasis } from "@/core/ledger/tax-allocation";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
-import type { DbInvoice } from "@/core/types/db/schema/db";
+import type { DbInvoice, DbInvoiceInsert } from "@/core/types/db/schema/db";
 import { generatePublicToken } from "@/core/utils/checkout-links";
 import { type Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -134,22 +134,25 @@ export const createInvoicesMethods = (
 			const customer = await findOne("customers", [
 				{ field: "id", value: invoice.customer_id },
 			]);
-			const result = await create("invoices", {
+			// SAFETY: invoice creation schema validates collection_method against CollectionMethod.
+			const collectionMethod = invoice.collection_method as CollectionMethod;
+			const createData: DbInvoiceInsert = {
 				...rest,
 				test_clock_id: customer?.test_clock_id ?? null,
-				...(customer
-					? {
-							customer_name:
-								`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
-							customer_email: customer.email,
-							customer_phone: customer.phone_number,
-						}
-					: {}),
-				collection_method: invoice.collection_method as CollectionMethod,
+				collection_method: collectionMethod,
 				metadata: invoice.metadata ?? {},
-				...(dueDate ? { due_date: dueDate } : {}),
 				...timestamps,
-			});
+			};
+			if (customer) {
+				createData.customer_name =
+					`${customer.first_name} ${customer.last_name ?? ""}`.trim();
+				createData.customer_email = customer.email;
+				createData.customer_phone = customer.phone_number;
+			}
+			if (dueDate) {
+				createData.due_date = dueDate;
+			}
+			const result = await create("invoices", createData);
 			return buildInvoiceResponseWithLines(result, findMany, runningMode);
 		},
 
@@ -448,6 +451,21 @@ export const createInvoicesMethods = (
 						{ updated_at: realClock.now() },
 					);
 					if (!draft) return null;
+					const openPatch: Partial<DbInvoiceInsert> = {
+						status: InvoiceStatus.OPEN,
+						number: await invoiceNumbers.allocate(),
+						finalized_at: finalizedAt,
+						vat_basis: vatBasis,
+					};
+					if (dueDate) {
+						openPatch.due_date = dueDate;
+					}
+					if (data?.auto_advance !== undefined) {
+						openPatch.auto_advance = data.auto_advance;
+					}
+					if (paymentToken) {
+						openPatch.payment_token = paymentToken;
+					}
 					const opened = await update(
 						"invoices",
 						[
@@ -458,17 +476,7 @@ export const createInvoicesMethods = (
 								operator: "in",
 							},
 						],
-						{
-							status: InvoiceStatus.OPEN,
-							number: await invoiceNumbers.allocate(),
-							finalized_at: finalizedAt,
-							vat_basis: vatBasis,
-							...(dueDate ? { due_date: dueDate } : {}),
-							...(data?.auto_advance !== undefined
-								? { auto_advance: data.auto_advance }
-								: {}),
-							...(paymentToken ? { payment_token: paymentToken } : {}),
-						},
+						openPatch,
 					);
 					if (!opened) return null;
 					const application = await applyBalanceOnFinalize(

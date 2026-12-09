@@ -72,6 +72,7 @@ export const createQueues = (
 ): InternalQueues => {
 	const { Queue } = bullmq();
 	const { connection, prefix } = connectionConfig;
+	// SAFETY: every required key in QUEUES is populated in the loop below before returning.
 	const queues = {} as InternalQueues;
 	const queueEntries: {
 		key: keyof InternalQueues;

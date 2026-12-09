@@ -199,7 +199,7 @@ const emitPriceTierFailure = (
 		startedAt: number;
 		error: unknown;
 		priceId?: string | null;
-		input?: Record<string, unknown>;
+		input?: PriceTiersBody;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -383,6 +383,7 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PriceTiersBody,
 				},
 				openapi: openapi({
@@ -567,6 +568,7 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 			body: priceTiersBodySchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PriceTiersBody,
 				},
 				openapi: openapi({
@@ -765,6 +767,7 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			params: priceTierPriceRequestSchema,
 			query: priceTierListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as PriceTierListRequest },
 				openapi: openapi({
 					summary: "List price tiers",

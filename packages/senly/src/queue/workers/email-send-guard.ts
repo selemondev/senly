@@ -46,17 +46,17 @@ export const sendEmailOnce = async <T>(
 	}
 
 	if (guard.state === "acquired") {
-		await redis
-			.set(guardOptions.key, EMAIL_SENT, EMAIL_SEND_GUARD_TTL_MS)
-			.catch((error: unknown) => {
-				logger.warn("Could not mark the email job as sent", {
-					...guardOptions.fields,
-					outcome: "degraded",
-					details: {
-						error: error instanceof Error ? error.message : String(error),
-					},
-				});
+		try {
+			await redis.set(guardOptions.key, EMAIL_SENT, EMAIL_SEND_GUARD_TTL_MS);
+		} catch (error) {
+			logger.warn("Could not mark the email job as sent", {
+				...guardOptions.fields,
+				outcome: "degraded",
+				details: {
+					error: error instanceof Error ? error.message : String(error),
+				},
 			});
+		}
 	}
 	return sent;
 };

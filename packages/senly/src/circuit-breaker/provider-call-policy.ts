@@ -236,6 +236,20 @@ const sleep = (
 	return promise;
 };
 
+// STRUCTURAL: describes an unexpected non-Error thrown value or malformed adapter return for defect telemetry.
+const describeValueType = (value: unknown): string => {
+	if (value === null) return "null";
+	if (value === undefined) return "undefined";
+	if (value instanceof Function) return "function";
+	const tag = Object.prototype.toString.call(value);
+	if (tag === "[object String]") return "string";
+	if (tag === "[object Number]") return "number";
+	if (tag === "[object Boolean]") return "boolean";
+	if (tag === "[object BigInt]") return "bigint";
+	if (tag === "[object Symbol]") return "symbol";
+	return "object";
+};
+
 const requirePort = <P>(
 	adapterId: string,
 	name: string,
@@ -273,9 +287,14 @@ export const createProviderCalls = (
 		);
 		return checkTimeoutMs;
 	};
-	const breakers = new Map<string, CircuitBreaker>();
+	const breakers = new Map<
+		string,
+		CircuitBreaker<[() => Promise<void>], void>
+	>();
 	let slugs: ReadonlyMap<string, string> | undefined;
-	const breakerFor = (network: string): CircuitBreaker => {
+	const breakerFor = (
+		network: string,
+	): CircuitBreaker<[() => Promise<void>], void> => {
 		slugs ??= new Map(
 			adapter.describe().networks.map((row) => [row.id, row.slug]),
 		);
@@ -285,18 +304,18 @@ export const createProviderCalls = (
 		}
 		const existing = breakers.get(slug);
 		if (existing) return existing;
-		const breaker: CircuitBreaker = new CircuitBreaker(
-			async (task: () => Promise<unknown>) => task(),
-			{
+		// STRUCTURAL: opossum invokes errorFilter with any arbitrary thrown rejection value.
+		const errorFilter = (error: unknown) =>
+			error instanceof CountedFailure &&
+			error.failure.kind === "aborted" &&
+			!breaker.halfOpen;
+		const breaker: CircuitBreaker<[() => Promise<void>], void> =
+			new CircuitBreaker(async (task: () => Promise<void>) => task(), {
 				name: `provider:${id.toLowerCase()}:${slug}`,
 				timeout: false,
 				...settings.breaker,
-				errorFilter: (error: unknown) =>
-					error instanceof CountedFailure &&
-					error.failure.kind === "aborted" &&
-					!breaker.halfOpen,
-			},
-		);
+				errorFilter,
+			});
 		const logBreakerState = (state: "open" | "half_open" | "closed") => {
 			const log = createLogContext({
 				domain: "circuit_breaker",
@@ -336,6 +355,7 @@ export const createProviderCalls = (
 		return { kind: "defect", errorClass };
 	};
 
+	// STRUCTURAL: classifies arbitrary thrown values from provider adapter calls into ProviderCallFailure.
 	const classify = (
 		method: ProviderCallMethod,
 		error: unknown,
@@ -349,7 +369,9 @@ export const createProviderCalls = (
 		}
 		return defect(
 			method,
-			error instanceof Error ? error.constructor.name : typeof error,
+			error instanceof Error
+				? error.constructor.name
+				: describeValueType(error),
 		);
 	};
 
@@ -377,7 +399,7 @@ export const createProviderCalls = (
 	};
 
 	const guarded = async <T>(
-		breaker: CircuitBreaker,
+		breaker: CircuitBreaker<[() => Promise<void>], void>,
 		method: ProviderCallMethod,
 		run: Call<T>,
 		outer: AbortSignal | undefined,
@@ -386,15 +408,24 @@ export const createProviderCalls = (
 		| { ok: false; failure: ProviderCallFailure | { kind: "breaker_open" } }
 	> => {
 		let started = false;
+		let captured: { value: T } | undefined;
 		try {
-			// SAFETY: the breaker action resolves with its task's value, and this task resolves with T.
-			const value = (await breaker.fire(async () => {
+			await breaker.fire(async () => {
 				started = true;
 				const outcome = await invoke(method, run, outer);
-				if (outcome.ok) return outcome.value;
+				if (outcome.ok) {
+					captured = { value: outcome.value };
+					return;
+				}
 				throw new CountedFailure(outcome.failure);
-			})) as T;
-			return { ok: true, value };
+			});
+			if (captured === undefined) {
+				return {
+					ok: false,
+					failure: defect(method, "undefined"),
+				};
+			}
+			return { ok: true, value: captured.value };
 		} catch (error) {
 			if (error instanceof CountedFailure) {
 				return { ok: false, failure: error.failure };
@@ -432,10 +463,14 @@ export const createProviderCalls = (
 				: { kind: "outcome_unknown", failure: result.failure };
 		}
 		const value: unknown = result.value;
-		if (typeof value !== "object" || value === null || !("kind" in value)) {
+		if (
+			!(value instanceof Object) ||
+			value instanceof Function ||
+			!("kind" in value)
+		) {
 			return {
 				kind: "outcome_unknown",
-				failure: defect(method, value === null ? "null" : typeof value),
+				failure: defect(method, describeValueType(value)),
 			};
 		}
 		if (isAnswered(result.value)) return result.value;
@@ -631,9 +666,9 @@ export const createProviderCalls = (
 			isRefusal: (error: Error) => boolean,
 		): Promise<T> => {
 			let heldRefusal: Error | null = null;
+			let captured: { value: T } | undefined;
 			const timeoutMs = settings.timeoutMs[method];
-			// SAFETY: the breaker action resolves with its task's value, which is T unless a refusal was held.
-			const value = (await breakerFor(network).fire(async () => {
+			await breakerFor(network).fire(async () => {
 				const deadline = new AbortController();
 				const timedOut = Promise.withResolvers<never>();
 				const timer = setTimeout(() => {
@@ -648,17 +683,23 @@ export const createProviderCalls = (
 					? AbortSignal.any([deadline.signal, options.shutdown])
 					: deadline.signal;
 				try {
-					return await Promise.race([run(signal), timedOut.promise]);
+					captured = {
+						value: await Promise.race([run(signal), timedOut.promise]),
+					};
 				} catch (error) {
 					if (!(error instanceof Error) || !isRefusal(error)) throw error;
 					heldRefusal = error;
-					return undefined;
 				} finally {
 					clearTimeout(timer);
 				}
-			})) as T;
+			});
 			if (heldRefusal !== null) throw heldRefusal;
-			return value;
+			if (captured === undefined) {
+				throw new SenlyError(
+					"Provider circuit breaker resolved without running its action.",
+				);
+			}
+			return captured.value;
 		},
 		shutdown: () => {
 			for (const breaker of breakers.values()) breaker.shutdown();

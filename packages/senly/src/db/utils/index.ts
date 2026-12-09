@@ -97,29 +97,32 @@ export const stripPrefix = (id: string): string => {
 		: id;
 };
 
+const isString = <V>(value: V): value is Extract<V, string> =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 export const stripDataIds = <T extends Record<string, unknown>>(
 	model: string,
 	data: T,
 ): T => {
 	let changed = false;
-	const next: Record<string, unknown> = {};
-	for (const [field, value] of Object.entries(data)) {
-		if (typeof value === "string" && holdsPrefixedId(model, field)) {
+	const entries = Object.entries(data).map(([field, value]) => {
+		if (isString(value) && holdsPrefixedId(model, field)) {
 			const stripped = stripPrefix(value);
-			next[field] = stripped;
 			if (stripped !== value) changed = true;
-		} else {
-			next[field] = value;
+			return [field, stripped] as const;
 		}
-	}
-	return changed ? (next as T) : data;
+		return [field, value] as const;
+	});
+	if (!changed) return data;
+	// SAFETY: entries preserve every key of data with only prefixed ID string values stripped.
+	return Object.fromEntries(entries) as T;
 };
 
 const stripWhereIdValue = (value: string | number) =>
-	typeof value === "string" ? stripPrefix(value) : value;
+	isString(value) ? stripPrefix(value) : value;
 
 export const stripWhereIds = (model: string, where: Where[]): Where[] => {
-	return where.map((w) => {
+	return where.map((w): Where => {
 		if (isWhereSubquery(w.value)) {
 			return {
 				...w,
@@ -133,18 +136,18 @@ export const stripWhereIds = (model: string, where: Where[]): Where[] => {
 		if (!holdsPrefixedId(model, w.field)) return w;
 
 		if (Array.isArray(w.value)) {
-			return {
-				...w,
-				value: w.value.map(stripWhereIdValue) as string[] | number[],
-			};
+			const mapped = w.value.map(stripWhereIdValue);
+			// SAFETY: w.value is homogeneously string[] or number[], and stripWhereIdValue preserves each element's type.
+			const value = mapped as string[] | number[];
+			return { ...w, value };
 		}
 
-		if (typeof w.value === "string") {
+		if (isString(w.value)) {
 			return { ...w, value: stripWhereIdValue(w.value) };
 		}
 
 		return w;
-	}) as Where[];
+	});
 };
 const withPrefix = (prefix: PublicIdPrefix, id: string): string =>
 	id.startsWith(`${prefix}_`) ? id : `${prefix}_${id}`;

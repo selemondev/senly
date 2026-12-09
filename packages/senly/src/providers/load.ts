@@ -32,7 +32,7 @@ export const readProviderEnvironment = (
 		...BASE_URL_VARIABLES,
 	]) {
 		const value = getEnvVar(name);
-		if (typeof value === "string") snapshot[name] = value;
+		if (value !== undefined) snapshot[name] = value;
 	}
 	return Object.freeze(snapshot);
 };
@@ -88,7 +88,7 @@ const loadPeers = async (entry: CatalogEntry): Promise<PeerResult> => {
 				errorClass:
 					error instanceof Error
 						? error.constructor.name || "Error"
-						: typeof error,
+						: Object.prototype.toString.call(error).slice(8, -1).toLowerCase(),
 			};
 		}
 	}

@@ -15,13 +15,19 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
+
+const declaredDatabase = <T extends { type: "postgres" }>(
+	config: T,
+	runtimeType: string,
+): T => Object.assign(config, { type: runtimeType });
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"the Kysely adapter on MySQL",
 	() => {
 		let mysql: MySQLHarness;
 		let callbackPool: CallbackPool;
-		let kysely: Kysely<Record<string, Record<string, unknown>>>;
+		let kysely: Kysely<Record<string, never>>;
 
 		beforeAll(async () => {
 			mysql = await createMySQLHarness();
@@ -50,14 +56,22 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await mysql?.teardown();
 		}, 60_000);
 
-		const startup = () =>
-			getAdapter({
-				version: "2026-11-26",
-				database: { db: kysely, type: "mysql" },
-			} as unknown as SenlyOptions).then(
-				({ adapter }) => ({ adapter, refusal: null }),
-				(error: unknown) => ({ adapter: null, refusal: error }),
-			);
+		const startup = async () => {
+			try {
+				const { adapter } = await getAdapter(
+					partialFake<SenlyOptions>({
+						version: "2026-11-26",
+						database: declaredDatabase(
+							{ db: kysely, type: "postgres" },
+							"mysql",
+						),
+					}),
+				);
+				return { adapter, refusal: null };
+			} catch (error) {
+				return { adapter: null, refusal: error };
+			}
+		};
 
 		const adapterChecks = async (adapter: DBAdapter<SenlyOptions>) => {
 			const internal = createInternalAdapter(adapter);
@@ -147,14 +161,18 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(await adapterChecks(adapter!)).toEqual([]);
 		}, 120_000);
 
-		it.each([
+		it.each<[string, () => SenlyOptions["database"]]>([
 			["a MySQL dialect", () => new MysqlDialect({ pool: callbackPool })],
 			[
 				"a MySQL dialect with a declared type",
-				() => ({
-					dialect: new MysqlDialect({ pool: callbackPool }),
-					type: "mysql",
-				}),
+				() =>
+					declaredDatabase(
+						{
+							dialect: new MysqlDialect({ pool: callbackPool }),
+							type: "postgres",
+						},
+						"mysql",
+					),
 			],
 			[
 				"a Kysely instance on a MySQL dialect declared as postgres",
@@ -169,10 +187,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			"refuses %s at startup with a message naming Kysely and MySQL",
 			async (_name, database) => {
 				await expect(
-					getAdapter({
-						version: "2026-11-26",
-						database: database(),
-					} as unknown as SenlyOptions),
+					getAdapter(
+						partialFake<SenlyOptions>({
+							version: "2026-11-26",
+							database: database(),
+						}),
+					),
 				).rejects.toThrow(/Kysely adapter on MySQL/);
 			},
 		);

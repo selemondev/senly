@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
+import type { JobsOptions } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -8,8 +9,16 @@ import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { github } from "@/core/plugins/github";
 import type { GithubClient, GithubFetch } from "@/core/plugins/github/types";
+import type {
+	BenefitFulfillmentResponse,
+	BenefitResponse,
+	JsonValue,
+} from "@/core/schemas";
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
 import { startFlow } from "@/test-support/oauth-flow";
+import type { Fake } from "@/test-support/partial-fake";
+import { partialFake } from "@/test-support/partial-fake";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
@@ -38,9 +47,7 @@ type ClientCalls = {
 	deleteInvitation: unknown[];
 };
 
-const makeFakeClient = (
-	overrides: Partial<GithubClient> = {},
-): { client: GithubClient; calls: ClientCalls } => {
+const makeFakeClient = (overrides: Partial<GithubClient> = {}) => {
 	const calls: ClientCalls = {
 		exchangeCode: [],
 		getCurrentUser: [],
@@ -81,37 +88,47 @@ const makeFakeClient = (
 	return { client, calls };
 };
 
-type EnqueuedJob = { name: string; payload: unknown; options?: unknown };
+type EnqueuedJob = { name: string; payload: unknown; options?: JobsOptions };
+type InternalAdapter = SenlyPluginContext["internalAdapter"];
+type InternalAdapterOverrides = Fake<InternalAdapter>;
+type FulfillmentPatch = Parameters<
+	InternalAdapter["updateBenefitFulfillmentStatusIfCurrent"]
+>[2];
+type OauthLinkInput = Parameters<InternalAdapter["upsertBenefitOauthLink"]>[0];
+type FulfillmentCreateInput = Parameters<
+	InternalAdapter["createBenefitFulfillment"]
+>[0];
+type RecordedEvent = Parameters<InternalAdapter["createEvent"]>[0];
 type AdapterUpdate = {
 	id: string;
 	currentStatuses: string[];
-	patch: Record<string, unknown>;
+	patch: FulfillmentPatch;
 };
 
 type CtxParts = {
 	ctx: SenlyPluginContext;
 	enqueued: EnqueuedJob[];
 	updates: AdapterUpdate[];
-	upserts: Record<string, unknown>[];
-	created: unknown[];
-	events: Record<string, unknown>[];
+	upserts: OauthLinkInput[];
+	created: FulfillmentCreateInput[];
+	events: RecordedEvent[];
 	commits: string[][];
 };
 
 const buildCtx = (
-	adapterOverrides: Record<string, unknown> = {},
+	adapterOverrides: InternalAdapterOverrides = {},
 	{ failEventType }: { failEventType?: string } = {},
 ): CtxParts => {
 	const enqueued: EnqueuedJob[] = [];
 	const updates: AdapterUpdate[] = [];
-	const upserts: Record<string, unknown>[] = [];
-	const created: unknown[] = [];
-	const events: Record<string, unknown>[] = [];
+	const upserts: OauthLinkInput[] = [];
+	const created: FulfillmentCreateInput[] = [];
+	const events: RecordedEvent[] = [];
 	const tx = createStagedTransaction();
 	let stateVersion = 0;
 
-	const internalAdapter = {
-		findPortalSessionById: async (_kind: string, id: string) =>
+	const internalAdapter = partialFake<InternalAdapter>({
+		findPortalSessionById: async (_kind, id) =>
 			id === PORTAL_SESSION_ID
 				? {
 						id,
@@ -120,39 +137,43 @@ const buildCtx = (
 						revoked_at: null,
 					}
 				: null,
-		findCustomerById: async (id: string) =>
+		findCustomerById: async (id) =>
 			id === CUSTOMER_ID ? { id, deleted_at: null } : null,
 		updateBenefitFulfillmentStatusIfCurrent: async (
-			id: string,
-			currentStatuses: string[],
-			patch: Record<string, unknown>,
+			id,
+			currentStatuses,
+			patch,
 		) => {
 			tx.write(`status:${patch.status}`, () =>
 				updates.push({ id, currentStatuses, patch }),
 			);
 			return { id, ...patch };
 		},
-		upsertBenefitOauthLink: async (input: Record<string, unknown>) => {
+		upsertBenefitOauthLink: async (input) => {
 			tx.write("upsert:link", () => upserts.push(input));
-			return { id: "bol_0001", ...input };
+			return {
+				id: "bol_0001",
+				...input,
+				expires_at: input.expires_at ? input.expires_at.getTime() : null,
+			};
 		},
-		createBenefitFulfillment: async (input: unknown) => {
+		createBenefitFulfillment: async (input) => {
 			created.push(input);
-			return { id: FULFILLMENT_ID, ...(input as object) };
+			return { id: FULFILLMENT_ID, ...input };
 		},
-		createEvent: async (input: Record<string, unknown>) => {
+		createEvent: async (input) => {
 			if (input.type === failEventType) {
 				throw new Error(`forced ${input.type} failure`);
 			}
 			tx.write(`event:${input.type}`, () => events.push(input));
-			return { id: "evt_github_0001", ...input };
+			return { id: "evt_github_0001" };
 		},
-		bumpCustomerStateVersion: async (customerId: string) => {
+		bumpCustomerStateVersion: async (customerId) => {
 			tx.write(`bump:${customerId}`, () => {});
 			stateVersion += 1;
 			return stateVersion;
 		},
-		findBenefitGrantById: async (id: string) => ({
+		findBenefitGrantById: async (id) => ({
 			id,
 			benefit_id: BENEFIT_ID,
 			customer_id: CUSTOMER_ID,
@@ -160,9 +181,9 @@ const buildCtx = (
 		}),
 		findBenefitFulfillmentByGrantAndProvider: async () => null,
 		...adapterOverrides,
-	} as unknown as SenlyPluginContext["internalAdapter"];
+	});
 
-	const ctx = {
+	const ctx = partialFake<SenlyPluginContext>({
 		pluginId: "github",
 		namespace: "github",
 		appName: "Test",
@@ -170,9 +191,14 @@ const buildCtx = (
 		version: "2026-11-26",
 		secret: SECRET,
 		options: { version: "2026-11-26" },
-		adapter: tx.adapter,
+		adapter: {
+			transaction: (callback) =>
+				tx.adapter.transaction(() =>
+					callback(partialFake<DBTransactionAdapter>({})),
+				),
+		},
 		internalAdapter,
-		runtimeEvents: { emit: (event: unknown) => event },
+		runtimeEvents: { emit: <T>(event: T) => event },
 		logger: {
 			set() {},
 			debug() {},
@@ -182,11 +208,16 @@ const buildCtx = (
 		},
 		rateLimit: () => passthrough,
 		jobs: {
-			enqueue: async (name: string, payload: unknown, options?: unknown) => {
+			enqueue: async <Payload>(
+				name: string,
+				payload: Payload,
+				options?: JobsOptions,
+			) => {
 				enqueued.push({ name, payload, options });
+				return null;
 			},
 		},
-	} as unknown as SenlyPluginContext;
+	});
 
 	return {
 		ctx,
@@ -199,13 +230,21 @@ const buildCtx = (
 	};
 };
 
-const githubBenefit = (props: Record<string, unknown>) => ({
+const githubBenefit = (props: BenefitResponse["properties"]) => ({
 	id: BENEFIT_ID,
-	type: "GITHUB_REPOSITORY",
+	type: "GITHUB_REPOSITORY" as const,
 	slug: "github",
 	name: "Private repo",
 	properties: props,
 });
+
+const expectResponse = async <T>(call: Promise<T>): Promise<Response> => {
+	const value = await call;
+	if (!(value instanceof Response)) {
+		throw new Error("expected a Response");
+	}
+	return value;
+};
 
 describe("github oauthCallback", () => {
 	it("seals the access token, upserts the link (never plaintext, refresh null), and re-enqueues delivery", async () => {
@@ -250,12 +289,14 @@ describe("github oauthCallback", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
 		const endpoint = endpointTree.oauthCallback;
-		const res = (await endpoint({
-			query: { code: "auth-code", state },
-			headers,
-			context: { options: { version: "2026-11-26" } },
-			asResponse: true,
-		})) as Response;
+		const res = await expectResponse(
+			endpoint({
+				query: { code: "auth-code", state },
+				headers,
+				context: { options: { version: "2026-11-26" } },
+				asResponse: true,
+			}),
+		);
 
 		expect(res.status).toBe(302);
 		expect(res.headers.get("Location")).toBe(
@@ -266,15 +307,14 @@ describe("github oauthCallback", () => {
 		expect(calls.getCurrentUser).toEqual(["gho_user-access-token"]);
 
 		expect(upserts).toHaveLength(1);
-		const link = upserts[0] as Record<string, unknown>;
+		const link = upserts[0]!;
 		expect(link.external_id).toBe(String(GITHUB_USER_ID));
 		expect(link.external_username).toBe(GITHUB_LOGIN);
 		expect(link.refresh_token).toBeNull();
-		expect(isSealed(link.access_token as string)).toBe(true);
-		expect(link.access_token).not.toBe("gho_user-access-token");
-		expect(openSecret(link.access_token as string, SECRET)).toBe(
-			"gho_user-access-token",
-		);
+		const sealedToken = link.access_token ?? "";
+		expect(isSealed(sealedToken)).toBe(true);
+		expect(sealedToken).not.toBe("gho_user-access-token");
+		expect(openSecret(sealedToken, SECRET)).toBe("gho_user-access-token");
 
 		const deliver = enqueued.find((j) => j.name === "deliver");
 		expect(deliver?.payload).toMatchObject({
@@ -320,12 +360,14 @@ describe("github oauthCallback", () => {
 		);
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
-		const res = (await endpointTree.oauthCallback({
-			query: { code: "auth-code", state },
-			headers,
-			context: { options: { version: "2026-11-26" } },
-			asResponse: true,
-		})) as Response;
+		const res = await expectResponse(
+			endpointTree.oauthCallback({
+				query: { code: "auth-code", state },
+				headers,
+				context: { options: { version: "2026-11-26" } },
+				asResponse: true,
+			}),
+		);
 
 		expect(res.status).toBe(302);
 		expect(upserts).toHaveLength(1);
@@ -354,12 +396,14 @@ describe("github oauthCallback", () => {
 		);
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
-		const res = (await endpointTree.oauthCallback({
-			query: { code: "auth-code", state },
-			headers,
-			context: { options: { version: "2026-11-26" } },
-			asResponse: true,
-		})) as Response;
+		const res = await expectResponse(
+			endpointTree.oauthCallback({
+				query: { code: "auth-code", state },
+				headers,
+				context: { options: { version: "2026-11-26" } },
+				asResponse: true,
+			}),
+		);
 
 		expect(res.status).toBe(302);
 		expect(commits).toEqual([
@@ -386,11 +430,13 @@ describe("github oauthCallback", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
 		const endpoint = endpointTree.oauthCallback;
-		const res = (await endpoint({
-			query: { code: "auth-code", state: "not-a-valid-signed-state" },
-			context: { options: { version: "2026-11-26" } },
-			asResponse: true,
-		})) as Response;
+		const res = await expectResponse(
+			endpoint({
+				query: { code: "auth-code", state: "not-a-valid-signed-state" },
+				context: { options: { version: "2026-11-26" } },
+				asResponse: true,
+			}),
+		);
 
 		expect(res.status).toBe(400);
 		expect(upserts).toHaveLength(0);
@@ -420,12 +466,14 @@ describe("github oauthCallback", () => {
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
 		const endpoint = endpointTree.oauthCallback;
-		const res = (await endpoint({
-			query: { code: "auth-code", state: staleState },
-			headers,
-			context: { options: { version: "2026-11-26" } },
-			asResponse: true,
-		})) as Response;
+		const res = await expectResponse(
+			endpoint({
+				query: { code: "auth-code", state: staleState },
+				headers,
+				context: { options: { version: "2026-11-26" } },
+				asResponse: true,
+			}),
+		);
 
 		expect(res.status).toBe(400);
 		expect(upserts).toHaveLength(0);
@@ -452,22 +500,26 @@ describe("GitHub OAuth browser binding", () => {
 			headers?: Headers,
 			code: string | null = "auth-code",
 		) =>
-			endpointTree.oauthCallback({
-				query: { code: code ?? undefined, state },
-				headers,
-				context: { options: { version: "2026-11-26" } },
-				asResponse: true,
-			}) as Promise<Response>;
+			expectResponse(
+				endpointTree.oauthCallback({
+					query: { code: code ?? undefined, state },
+					headers,
+					context: { options: { version: "2026-11-26" } },
+					asResponse: true,
+				}),
+			);
 		return { endpointTree, portalToken, callback, calls, upserts };
 	};
 
 	it("sets a nonce cookie on connect and signs a state that only that cookie completes", async () => {
 		const { endpointTree, portalToken, callback, upserts } = setup();
-		const res = (await endpointTree.connect({
-			query: { token: portalToken },
-			context: { options: { version: "2026-11-26" } },
-			asResponse: true,
-		})) as Response;
+		const res = await expectResponse(
+			endpointTree.connect({
+				query: { token: portalToken },
+				context: { options: { version: "2026-11-26" } },
+				asResponse: true,
+			}),
+		);
 
 		expect(res.status).toBe(302);
 		const setCookie = res.headers.get("Set-Cookie") ?? "";
@@ -699,8 +751,7 @@ describe("github deliver job", () => {
 			token: "merchant-token",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -756,8 +807,7 @@ describe("github deliver job", () => {
 			token: "t",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -806,10 +856,9 @@ describe("github deliver job", () => {
 			token: "t",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
 
 		await expect(
-			jobs.deliver.handler(
+			plugin.jobs?.().deliver.handler(
 				{
 					benefitGrantId: GRANT_ID,
 					benefitId: BENEFIT_ID,
@@ -830,9 +879,9 @@ describe("github deliver job", () => {
 		);
 		expect(failedEvent).toBeDefined();
 		expect(failedEvent?.object_id).toBe(FULFILLMENT_ID);
-		expect((failedEvent?.data as any)?.error?.message).toContain(
-			"github api 500",
-		);
+		expect(failedEvent?.data).toMatchObject({
+			error: { message: expect.stringContaining("github api 500") },
+		});
 	});
 
 	it("is a no-op when the fulfillment is already DELIVERED", async () => {
@@ -856,8 +905,7 @@ describe("github deliver job", () => {
 			token: "t",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -874,7 +922,7 @@ describe("github deliver job", () => {
 describe("github deliver job transactions", () => {
 	const linkedDeliver = (
 		clientOverrides: Partial<GithubClient> = {},
-		adapterOverrides: Record<string, unknown> = {},
+		adapterOverrides: InternalAdapterOverrides = {},
 		failEventType?: string,
 	) => {
 		const { client } = makeFakeClient(clientOverrides);
@@ -1029,8 +1077,7 @@ describe("github revoke job", () => {
 			token: "merchant-token",
 			client,
 		});
-		const jobs = plugin.jobs?.() as any;
-		await jobs.revoke.handler(
+		await plugin.jobs?.().revoke.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -1116,12 +1163,25 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LINK = {
 	id: "bol_0001",
 	customer_id: CUSTOMER_ID,
-	provider: "GITHUB_REPOSITORY",
+	provider: "GITHUB_REPOSITORY" as const,
 	external_id: String(GITHUB_USER_ID),
 	external_username: GITHUB_LOGIN,
 };
 
-const fulfillmentRow = (overrides: Record<string, unknown> = {}) => ({
+type StoredDeliveryMetadata = {
+	owner: string;
+	repository: string;
+	permission: string | null;
+	login: string;
+	invited: boolean;
+	invitation_id: number | null;
+	invited_at: string | null;
+	preexisting: boolean;
+};
+
+const fulfillmentRow = (
+	overrides: Fake<BenefitFulfillmentResponse> = {},
+): Fake<BenefitFulfillmentResponse> => ({
 	id: FULFILLMENT_ID,
 	benefit_grant_id: GRANT_ID,
 	provider: "GITHUB_REPOSITORY",
@@ -1131,7 +1191,9 @@ const fulfillmentRow = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
-const storedMetadata = (overrides: Record<string, unknown> = {}) => ({
+const storedMetadata = (
+	overrides: Partial<StoredDeliveryMetadata> = {},
+): StoredDeliveryMetadata => ({
 	owner: "acme",
 	repository: "widgets",
 	permission: "push",
@@ -1148,9 +1210,12 @@ const runJob = (
 	plugin: ReturnType<typeof github>,
 	name: JobName,
 	ctx: SenlyPluginContext,
-) => plugin.jobs?.()[name].handler(PAYLOAD as never, ctx);
+) =>
+	name === "deliver"
+		? plugin.jobs?.().deliver.handler(PAYLOAD, ctx)
+		: plugin.jobs?.().revoke.handler(PAYLOAD, ctx);
 
-const jsonResponse = (status: number, body?: unknown) =>
+const jsonResponse = (status: number, body?: JsonValue) =>
 	new Response(body === undefined ? null : JSON.stringify(body), { status });
 
 type ApiCall = { method: string; path: string; authorization: string };
@@ -1176,14 +1241,18 @@ const stubGithubApi = (routes: Record<string, () => Response>): ApiCall[] => {
 	return calls;
 };
 
-const rejection = (promise: Promise<unknown> | undefined) =>
-	Promise.resolve(promise).then(
-		() => {
-			throw new Error("expected a rejection");
-		},
-		(thrown: unknown) =>
-			thrown instanceof EndpointError ? thrown.cause : thrown,
-	);
+const rejection = async <T>(
+	promise: Promise<T> | undefined,
+): Promise<Error> => {
+	try {
+		await promise;
+	} catch (thrown) {
+		const cause = thrown instanceof EndpointError ? thrown.cause : thrown;
+		if (cause instanceof Error) return cause;
+		throw new Error(`expected an Error rejection, got ${String(cause)}`);
+	}
+	throw new Error("expected a rejection");
+};
 
 const apiRepository = (
 	owner: string,
@@ -1244,7 +1313,7 @@ describe("github options", () => {
 describe("github deliver job metadata and invitations", () => {
 	const deliverWith = (
 		clientOverrides: Partial<GithubClient> = {},
-		adapterOverrides: Record<string, unknown> = {},
+		adapterOverrides: InternalAdapterOverrides = {},
 	) => {
 		const { client, calls } = makeFakeClient(clientOverrides);
 		const parts = buildCtx({
@@ -1354,7 +1423,7 @@ describe("github deliver job metadata and invitations", () => {
 	});
 
 	it("refreshes only last_error when a retry fails again on a FAILED fulfillment", async () => {
-		const writes: Record<string, unknown>[] = [];
+		const writes: FulfillmentPatch[] = [];
 		const { run, events } = deliverWith(
 			{
 				addCollaborator: async () => {
@@ -1365,11 +1434,12 @@ describe("github deliver job metadata and invitations", () => {
 				findBenefitFulfillmentByGrantAndProvider: async () =>
 					fulfillmentRow({ status: "FAILED", attempts: 1 }),
 				updateBenefitFulfillmentStatusIfCurrent: async (
-					id: string,
-					currentStatuses: string[],
-					patch: Record<string, unknown>,
+					id,
+					currentStatuses,
+					patch,
 				) => {
-					if (!currentStatuses.includes("FAILED")) return null;
+					if (!currentStatuses.some((status) => status === "FAILED"))
+						return null;
 					writes.push(patch);
 					return { id, ...patch };
 				},
@@ -1710,18 +1780,18 @@ describe("github reconnect", () => {
 			asResponse: true,
 		});
 
-		expect(
-			enqueued
-				.filter((j) => j.name === "deliver")
-				.map((j) => (j.payload as { benefitGrantId: string }).benefitGrantId),
-		).toEqual(["bgr_stale"]);
+		expect(enqueued.filter((j) => j.name === "deliver")).toEqual([
+			expect.objectContaining({
+				payload: expect.objectContaining({ benefitGrantId: "bgr_stale" }),
+			}),
+		]);
 	});
 });
 
 describe("github revoke job from delivery metadata", () => {
 	const revokeWith = (
 		clientOverrides: Partial<GithubClient> = {},
-		adapterOverrides: Record<string, unknown> = {},
+		adapterOverrides: InternalAdapterOverrides = {},
 	) => {
 		const { client, calls } = makeFakeClient(clientOverrides);
 		const parts = buildCtx({
@@ -1864,6 +1934,7 @@ describe("github listRepositories endpoint", () => {
 		});
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing GitHub endpoints");
+		// SAFETY: listRepositories takes no query or body; only the versioned context is required.
 		return endpointTree.listRepositories({
 			context: { options: { version: "2026-11-26" } },
 		} as never);
@@ -1915,13 +1986,16 @@ describe("github listRepositories endpoint", () => {
 			errorCode: "GITHUB_REPOSITORIES_UNAVAILABLE",
 			statusCode: 502,
 		});
-		expect((error as ApiError).message).toContain("401");
-		expect((error as ApiError).message).not.toContain("merchant-token");
+		expect(error.message).toContain("401");
+		expect(error.message).not.toContain("merchant-token");
 	});
 });
 
 describe("github validateBenefit", () => {
-	const validate = (type: string, properties: Record<string, unknown>) => {
+	const validate = (
+		type: string,
+		properties: BenefitResponse["properties"],
+	) => {
 		const plugin = github({
 			clientId: "c",
 			clientSecret: "s",
@@ -1944,7 +2018,7 @@ describe("github validateBenefit", () => {
 			errorCode: "BENEFIT_INVALID_PROPERTIES",
 			statusCode: 422,
 		});
-		expect((error as ApiError).message).toContain("personal account");
+		expect(error.message).toContain("personal account");
 	});
 
 	it("rejects a repository the credential cannot administer", async () => {
@@ -1958,7 +2032,7 @@ describe("github validateBenefit", () => {
 			errorCode: "BENEFIT_INVALID_PROPERTIES",
 			statusCode: 422,
 		});
-		expect((error as ApiError).message).toContain("acme/secret");
+		expect(error.message).toContain("acme/secret");
 	});
 
 	it("accepts an administrable organization repository", async () => {

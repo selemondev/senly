@@ -1,4 +1,5 @@
 import type { EmailBrand } from "@senly/email";
+import * as z from "zod";
 
 import type { EmailJobData } from "../types/queues.interface";
 import type { EmailContent } from "./brand";
@@ -30,6 +31,7 @@ export type EmailWriters = { [TType in EmailType]?: EmailWriter<TType> };
 export class EmailWriterOutputError extends Error {}
 
 const FIELDS = ["subject", "html", "text"] as const;
+const nonEmptyFieldSchema = z.string().refine((value) => value.trim() !== "");
 
 export const writeEmailContent = async (
 	writers: EmailWriters | undefined,
@@ -38,6 +40,7 @@ export const writeEmailContent = async (
 	defaults: EmailContent,
 	brand?: EmailBrand,
 ): Promise<EmailContent> => {
+	// SAFETY: job is a discriminated union keyed by job.type, so writers[job.type] accepts job.data.
 	const writer = writers?.[job.type] as
 		| ((
 				data: EmailJobData["data"],
@@ -56,7 +59,7 @@ export const writeEmailContent = async (
 	}
 	const written = await writer(job.data, context);
 	for (const field of FIELDS) {
-		if (typeof written?.[field] !== "string" || written[field].trim() === "") {
+		if (!nonEmptyFieldSchema.safeParse(written?.[field]).success) {
 			throw new EmailWriterOutputError(
 				`The ${job.type} email writer returned no ${field}`,
 			);

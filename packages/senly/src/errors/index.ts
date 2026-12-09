@@ -1,4 +1,4 @@
-import type { AgentGuidance } from "@senly/errors/types";
+import type { AgentGuidance, ErrorContext } from "@senly/errors/types";
 
 import type { ApiErrorType } from "../api/utils/error-type";
 import type { ValidationErrorItem } from "../api/utils/validation-errors";
@@ -25,7 +25,7 @@ export interface ApiErrorEnvelope {
 		errors?: ValidationErrorItem[] | undefined;
 		plugin_id?: string | undefined;
 		request_id: string;
-		context?: Record<string, unknown> | undefined;
+		context?: ErrorContext | undefined;
 		/** What the app's engineers do next. */
 		action?: string | undefined;
 		agent?: AgentGuidance | undefined;

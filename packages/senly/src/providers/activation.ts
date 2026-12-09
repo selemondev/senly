@@ -130,11 +130,16 @@ export const catalogVariableNames = (catalog: Catalog): string[] => [
 	]),
 ];
 
+interface AssetSelection {
+	assets: readonly string[];
+	invalid: VariableIssue | null;
+}
+
 const selectAssets = (
 	env: EnvSnapshot,
 	network: CatalogNetwork,
 	providerSymbols: ReadonlySet<string>,
-): { assets: readonly string[]; invalid: VariableIssue | null } => {
+): AssetSelection => {
 	const symbols = network.assets.map((asset) => asset.symbol);
 	const variable = assetsVariable(network);
 	if (variable === null || !Object.hasOwn(env, variable)) {

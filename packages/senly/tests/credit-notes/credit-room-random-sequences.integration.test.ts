@@ -27,6 +27,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -41,13 +42,12 @@ const TAX = 24_000;
 const RUNS = 1_000;
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the refund route only calls the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const writer = {
 	apiVersion: VERSION,
@@ -104,11 +104,10 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the refund route reads only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: VERSION,
 				appName: "test",
@@ -124,13 +123,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -275,8 +273,8 @@ describe.skipIf(skip !== null)(
 			voided: 0,
 		};
 
-		const attempt = async (
-			run: () => Promise<unknown>,
+		const attempt = async <T>(
+			run: () => Promise<T>,
 			kind?: keyof typeof accepted,
 		) => {
 			try {
@@ -305,9 +303,13 @@ describe.skipIf(skip !== null)(
 						: operation.viaRefund
 							? CreditNoteOutcome.REFUND
 							: CreditNoteOutcome.CUSTOMER_BALANCE;
+				// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+				const creditNoteRoute = createCreditNote(
+					rateLimiters,
+				) as DirectEndpoint;
 				await attempt(
 					() =>
-						(createCreditNote(rateLimiters) as DirectEndpoint)({
+						creditNoteRoute({
 							body: {
 								invoice_id: prefixedInvoice,
 								amount: operation.amount,
@@ -330,9 +332,11 @@ describe.skipIf(skip !== null)(
 				const intents = await intentsOf(invoice.invoiceId);
 				if (intents.length === 0) return;
 				const intent = intents[operation.intent % intents.length]!;
+				// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+				const refundRoute = createRefund(rateLimiters) as DirectEndpoint;
 				await attempt(
 					() =>
-						(createRefund(rateLimiters) as DirectEndpoint)({
+						refundRoute({
 							body: {
 								payment_intent_id: addPrefix("payment_intents", intent),
 								amount: operation.amount,

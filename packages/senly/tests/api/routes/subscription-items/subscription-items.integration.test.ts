@@ -37,6 +37,8 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -48,24 +50,57 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createSubscriptionItemRoute = createSubscriptionItem(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const updateSubscriptionItemRoute = updateSubscriptionItem(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const deleteSubscriptionItemRoute = deleteSubscriptionItem(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const retrieveSubscriptionItemRoute = retrieveSubscriptionItem(
+	rateLimiters,
+) as DirectEndpoint;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type SubscriptionItemBody = {
+	subscription_id?: string;
+	price_id?: string;
+	quantity?: number;
+	proration_behavior?: string;
+};
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+type SubscriptionSeedFields = {
+	status?: SubscriptionStatus;
+	canceled_at?: Date;
+	ended_at?: Date;
+	current_period_start?: Date;
+	current_period_end?: Date;
+};
+
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) throw new Error("Expected ApiError");
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -76,7 +111,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26" },
 			version: "2026-11-26",
 			appName: "test",
@@ -84,21 +119,20 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			tunnelURL: "",
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
-			internalQueues: {
+			internalQueues: partialFake<InternalQueues>({
 				payment: { add: async () => ({ id: randomUUID() }) },
-			} as unknown as InternalQueues,
+			}),
 			runtimeEvents: { emit: <T>(value: T) => value },
 			requestId: "subscription-items-test",
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
 			paymentRegistry,
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -106,15 +140,16 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 	});
 
 	const invoke = async (
-		endpoint: unknown,
+		endpoint: DirectEndpoint,
 		input: {
 			method: "GET" | "POST" | "PUT" | "DELETE";
-			body?: Record<string, unknown>;
+			body?: SubscriptionItemBody;
 			params?: Record<string, string>;
 			query?: Record<string, string>;
 		},
 	) => {
-		const response = (await (endpoint as DirectEndpoint)({
+		// SAFETY: calling with asResponse: true returns a Response.
+		const response = (await endpoint({
 			...input,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -147,7 +182,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		);
 	};
 
-	const seedSubscription = async (fields: Record<string, unknown>) => {
+	const seedSubscription = async (fields: SubscriptionSeedFields) => {
 		seq += 1;
 		const customer = await kit.internalAdapter.createCustomer({
 			email: `subscription-items-${Date.now()}-${seq}@example.com`,
@@ -208,7 +243,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const price = await seedPrice();
 
 			const error = await expectApiError(() =>
-				invoke(createSubscriptionItem(rateLimiters), {
+				invoke(createSubscriptionItemRoute, {
 					method: "POST",
 					body: {
 						subscription_id: subscription.id,
@@ -226,7 +261,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const { item } = await seedSubscription(fields);
 
 			const error = await expectApiError(() =>
-				invoke(updateSubscriptionItem(rateLimiters), {
+				invoke(updateSubscriptionItemRoute, {
 					method: "PUT",
 					params: { id: item.id },
 					body: { quantity: 2 },
@@ -241,7 +276,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const { item } = await seedSubscription(fields);
 
 			const error = await expectApiError(() =>
-				invoke(deleteSubscriptionItem(rateLimiters), {
+				invoke(deleteSubscriptionItemRoute, {
 					method: "DELETE",
 					params: { id: item.id },
 				}),
@@ -259,7 +294,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const { subscription } = await seedSubscription(active);
 			const price = await seedPrice();
 
-			const created = await invoke(createSubscriptionItem(rateLimiters), {
+			const created = await invoke(createSubscriptionItemRoute, {
 				method: "POST",
 				body: {
 					subscription_id: subscription.id,
@@ -284,7 +319,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		test("update returns the committed item", async () => {
 			const { item } = await seedSubscription(active);
 
-			const updated = await invoke(updateSubscriptionItem(rateLimiters), {
+			const updated = await invoke(updateSubscriptionItemRoute, {
 				method: "PUT",
 				params: { id: item.id },
 				body: { quantity: 4 },
@@ -300,7 +335,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		test("retrieve returns the item", async () => {
 			const { item } = await seedSubscription(active);
 
-			const retrieved = await invoke(retrieveSubscriptionItem(rateLimiters), {
+			const retrieved = await invoke(retrieveSubscriptionItemRoute, {
 				method: "GET",
 				params: { id: item.id },
 			});
@@ -388,7 +423,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		test("deleting an item with CREATE_PRORATIONS credits its unused time to the renewal", async () => {
 			const { subscription, item } = await seedMidPeriodSubscription();
 
-			await invoke(deleteSubscriptionItem(rateLimiters), {
+			await invoke(deleteSubscriptionItemRoute, {
 				method: "DELETE",
 				params: { id: item.id },
 				query: { proration_behavior: "CREATE_PRORATIONS" },
@@ -405,7 +440,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		test("deleting an item without proration_behavior credits its unused time like CREATE_PRORATIONS", async () => {
 			const { subscription, item } = await seedMidPeriodSubscription();
 
-			await invoke(deleteSubscriptionItem(rateLimiters), {
+			await invoke(deleteSubscriptionItemRoute, {
 				method: "DELETE",
 				params: { id: item.id },
 			});
@@ -416,7 +451,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 		test("deleting an item with proration_behavior NONE gives no credit", async () => {
 			const { subscription, item } = await seedMidPeriodSubscription();
 
-			await invoke(deleteSubscriptionItem(rateLimiters), {
+			await invoke(deleteSubscriptionItemRoute, {
 				method: "DELETE",
 				params: { id: item.id },
 				query: { proration_behavior: "NONE" },
@@ -453,7 +488,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				}),
 			);
 
-			await invoke(deleteSubscriptionItem(rateLimiters), {
+			await invoke(deleteSubscriptionItemRoute, {
 				method: "DELETE",
 				params: { id: addOn.id },
 				query: { proration_behavior: "ALWAYS_INVOICE" },
@@ -553,14 +588,14 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				try {
 					const { subscription, item } = await seedChargedSubscription();
 					if (action === "update") {
-						await invoke(updateSubscriptionItem(rateLimiters), {
+						await invoke(updateSubscriptionItemRoute, {
 							method: "PUT",
 							params: { id: item.id },
 							body: { quantity: 2, proration_behavior: "ALWAYS_INVOICE" },
 						});
 					} else {
 						const price = await seedPrice();
-						await invoke(createSubscriptionItem(rateLimiters), {
+						await invoke(createSubscriptionItemRoute, {
 							method: "POST",
 							body: {
 								subscription_id: subscription.id,

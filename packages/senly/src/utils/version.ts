@@ -2,6 +2,7 @@ import { SenlyError } from "@senly/errors";
 
 import { SCHEMA_VERSION_REGISTRY } from "../schemas/registry";
 
+// SAFETY: entries come directly from SCHEMA_VERSION_REGISTRY so keys and metadata match the mapped type.
 export const API_VERSIONS = Object.fromEntries(
 	Object.entries(SCHEMA_VERSION_REGISTRY).map(([version, definition]) => [
 		version,
@@ -21,6 +22,7 @@ export const API_VERSIONS = Object.fromEntries(
 
 export type ApiVersion = keyof typeof SCHEMA_VERSION_REGISTRY;
 
+// SAFETY: Object.keys over SCHEMA_VERSION_REGISTRY yields only registered ApiVersion keys.
 const VERSION_ORDER = Object.keys(SCHEMA_VERSION_REGISTRY).sort((left, right) =>
 	left.localeCompare(right),
 ) as ApiVersion[];

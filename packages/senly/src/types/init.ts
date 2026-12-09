@@ -256,10 +256,12 @@ export type RateLimitOptions = {
 };
 
 export interface RuntimePostgresPool {
+	// STRUCTURAL: duck-type contract for any pg-compatible pool whose connect() returns a driver-specific client without importing pg types.
 	connect(): unknown;
 }
 
 export interface RuntimeDatabaseDialect {
+	// STRUCTURAL: duck-type contract for any Kysely-compatible dialect whose createDriver() returns a driver-specific instance without importing kysely types.
 	createDriver(): unknown;
 }
 

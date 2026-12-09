@@ -7,7 +7,6 @@ import { providersStartupLine } from "@/core/providers/startup-line";
 import type {
 	Catalog,
 	CatalogEntry,
-	EnvSnapshot,
 	NetworkReport,
 	PeerResult,
 } from "@/core/providers/types";
@@ -34,7 +33,7 @@ const run = (
 ) =>
 	activate({
 		catalog: options.catalog ?? PROVIDER_CATALOG,
-		env: env as EnvSnapshot,
+		env,
 		baseURL: options.baseURL ?? null,
 		storedMode: options.storedMode ?? null,
 		peers: options.peers ?? NO_PEERS,
@@ -316,14 +315,13 @@ describe("callback base URL in production", () => {
 
 describe("SENLY_<SLUG>_ASSETS", () => {
 	const catalog = [coinEntry()];
-	const coin = (assets?: string) =>
-		run(
-			{
-				SENLY_COIN_ADDRESS: "acct_1",
-				...(assets === undefined ? {} : { SENLY_COIN_ASSETS: assets }),
-			},
-			{ catalog },
-		).providers[0]?.networks[0];
+	const coin = (assets?: string) => {
+		const env: Record<string, string> =
+			assets === undefined
+				? { SENLY_COIN_ADDRESS: "acct_1" }
+				: { SENLY_COIN_ADDRESS: "acct_1", SENLY_COIN_ASSETS: assets };
+		return run(env, { catalog }).providers[0]?.networks[0];
+	};
 
 	it.each([
 		["", "ASSETS_EMPTY"],
@@ -363,7 +361,10 @@ describe("provider loader", () => {
 					name: "senly-test-missing-peer",
 					range: "^1.0.0",
 					purpose: "Coin payments",
-					load: () => import("senly-test-missing-peer" as string),
+					load: () => {
+						// SAFETY: widens the specifier so TypeScript does not statically resolve this intentionally absent peer.
+						return import("senly-test-missing-peer" as string);
+					},
 				},
 			]),
 		];
@@ -496,7 +497,15 @@ describe("provider loader", () => {
 
 	it("gives the same report for plain peers with a polluted Object.prototype", () => {
 		const clean = run(COLLECT, { peers: {} });
-		const prototype = Object.prototype as Record<string, unknown>;
+		interface PollutedPeerPrototype {
+			mpesa?: {
+				kind: string;
+				package: string;
+				errorClass: string;
+			};
+		}
+		// SAFETY: temporarily mutates Object.prototype to verify prototype-pollution immunity, restored in finally.
+		const prototype = Object.prototype as PollutedPeerPrototype;
 		prototype.mpesa = {
 			kind: "package_load_failed",
 			package: "polluted",
@@ -528,7 +537,14 @@ describe("provider loader", () => {
 			storedMode: null,
 		});
 
-		const prototype = Object.prototype as Record<string, unknown>;
+		interface PollutedEnvPrototype {
+			DARAJA_PASS_KEY?: string;
+			DARAJA_INITIATOR_NAME?: string;
+			DARAJA_SECURITY_CREDENTIAL?: string;
+			DARAJA_ENVIRONMENT?: string;
+		}
+		// SAFETY: temporarily mutates Object.prototype to verify prototype-pollution immunity, restored in finally.
+		const prototype = Object.prototype as PollutedEnvPrototype;
 		Object.assign(prototype, pollution);
 		try {
 			const snapshot = readProviderEnvironment();
@@ -544,7 +560,10 @@ describe("provider loader", () => {
 				{ kind: "missing_variable", variable: "DARAJA_PASS_KEY" },
 			]);
 		} finally {
-			for (const name of Object.keys(pollution)) delete prototype[name];
+			delete prototype.DARAJA_PASS_KEY;
+			delete prototype.DARAJA_INITIATOR_NAME;
+			delete prototype.DARAJA_SECURITY_CREDENTIAL;
+			delete prototype.DARAJA_ENVIRONMENT;
 		}
 	});
 });

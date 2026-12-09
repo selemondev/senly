@@ -13,6 +13,8 @@ import {
 } from "../context";
 import { notServingError } from "../context/serving-gate";
 import type { PaymentContext, RequestStateWeakMap } from "../types/context";
+import type { DBAdapter } from "../types/db/adapter";
+import type { SenlyOptions } from "../types/init";
 import { isAPIErrorWithHeaders } from "../utils/is-api-error";
 
 interface EndpointTree {
@@ -21,7 +23,14 @@ interface EndpointTree {
 		| EndpointTree;
 }
 
+type EndpointInvocationResult = {
+	headers: Headers;
+	response: unknown;
+	status: number;
+};
+
 type WrappedPaymentEndpoint = {
+	// STRUCTURAL: wrapped endpoints forward each underlying endpoint's own response payload or Response wrapper.
 	(context?: UserInputContext): Promise<
 		| Response
 		| unknown
@@ -67,31 +76,46 @@ type UserInputContext = Partial<
 		EndpointContext<string, EndpointOptions>
 >;
 
-export const toPaymentEndpoints = <E extends EndpointTree>(
+export const toPaymentEndpoints = <
+	E extends EndpointTree,
+	O extends SenlyOptions = SenlyOptions,
+>(
 	endpoints: E,
 	ctx:
-		| PaymentContext
-		| Promise<PaymentContext>
-		| (() => Promise<PaymentContext>),
+		| PaymentContext<O>
+		| Promise<PaymentContext<O>>
+		| (() => Promise<PaymentContext<O>>),
 ): WrappedPaymentEndpoints<E> => {
+	// SAFETY: populated below for every own key of endpoints with a nested WrappedPaymentEndpoints or WrappedPaymentEndpoint.
 	const api = {} as WrappedPaymentEndpoints<E>;
 
 	for (const [key, value] of Object.entries(endpoints)) {
-		if (typeof value === "object" && value !== null && !("path" in value)) {
-			api[key as keyof E] = toPaymentEndpoints(
-				value as EndpointTree,
+		// SAFETY: key comes from Object.entries(endpoints), so it is a key of E.
+		const entryKey = key as keyof E;
+		if (value instanceof Object && !("path" in value)) {
+			// SAFETY: absence of "path" identifies a nested EndpointTree whose wrapped result matches WrappedPaymentEndpoints<E>[keyof E].
+			const nested = toPaymentEndpoints(
+				value,
 				ctx,
 			) as WrappedPaymentEndpoints<E>[keyof E];
+			api[entryKey] = nested;
 			continue;
 		}
 
+		// SAFETY: presence of "path" identifies a PaymentEndpoint entry from EndpointTree.
 		const endpoint = value as PaymentEndpoint<string, EndpointOptions, unknown>;
 
 		const wrappedEndpoint: WrappedPaymentEndpoint = async (
 			context?: UserInputContext,
 		) => {
 			const run = async () => {
-				const paymentContext = await (typeof ctx === "function" ? ctx() : ctx);
+				const rawPaymentContext = await (ctx instanceof Function ? ctx() : ctx);
+				// SAFETY: DBAdapter<O> only uses O in the contravariant createSchema parameter, which wrapped endpoints never call.
+				const adapter = rawPaymentContext.adapter as DBAdapter;
+				const paymentContext: PaymentContext = {
+					...rawPaymentContext,
+					adapter,
+				};
 				const serving = paymentContext.serving;
 				if (serving && serving.status !== "ready") {
 					throw notServingError(
@@ -115,8 +139,13 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 					internalContext.returnHeaders = true;
 					internalContext.returnStatus = true;
 
-					const result = (await runWithEndpointContext(internalContext, () =>
-						endpoint(internalContext as never),
+					const invokeEndpoint = () => {
+						// SAFETY: better-call endpoints require their route-specific InputContext; internalContext carries the runtime request context.
+						return endpoint(internalContext as never);
+					};
+					const rawResult = await runWithEndpointContext(
+						internalContext,
+						invokeEndpoint,
 					).catch((cause: unknown) => {
 						if (isAPIErrorWithHeaders(cause)) {
 							return {
@@ -126,15 +155,14 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 							};
 						}
 						throw cause;
-					})) as {
-						headers: Headers;
-						response: unknown;
-						status: number;
-					};
+					});
 
-					if (result instanceof Response) {
-						return result;
+					if (rawResult instanceof Response) {
+						return rawResult;
 					}
+
+					// SAFETY: returnHeaders and returnStatus are enabled on internalContext, so non-Response results carry headers, response, and status.
+					const result = rawResult as EndpointInvocationResult;
 
 					if (isAPIErrorWithHeaders(result.response) && !context?.asResponse) {
 						throw result.response;
@@ -183,8 +211,8 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 
 		wrappedEndpoint.path = endpoint.path;
 		wrappedEndpoint.options = endpoint.options;
-		api[key as keyof E] =
-			wrappedEndpoint as WrappedPaymentEndpoints<E>[keyof E];
+		// SAFETY: leaf endpoint entries map to WrappedPaymentEndpoint in WrappedPaymentEndpoints<E>.
+		api[entryKey] = wrappedEndpoint as WrappedPaymentEndpoints<E>[keyof E];
 	}
 
 	return api;

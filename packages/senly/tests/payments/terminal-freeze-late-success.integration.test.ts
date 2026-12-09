@@ -30,6 +30,7 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -40,12 +41,16 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+interface ProviderMetadataRow {
+	provider_receipt_number?: string;
+}
 
 describe.skipIf(skip !== null)(
 	"late M-PESA results on a database migrated with the terminal-freeze trigger (real PostgreSQL)",
@@ -68,8 +73,10 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-freeze-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
-				options: { version: DEFAULT_VERSION },
+			context = partialFake<PaymentContext>({
+				options: partialFake<PaymentContext["options"]>({
+					version: DEFAULT_VERSION,
+				}),
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -80,13 +87,12 @@ describe.skipIf(skip !== null)(
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
 					warn: () => {},
 					error: () => {},
-				},
-			} as unknown as PaymentContext;
+				}),
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -183,7 +189,7 @@ describe.skipIf(skip !== null)(
 		const intentRow = async (intentId: string) => {
 			const { rows } = await kit.pool.query<{
 				status: string;
-				provider_metadata: Record<string, unknown> | null;
+				provider_metadata: ProviderMetadataRow | null;
 			}>(
 				"select pi.status, a.raw as provider_metadata from payment_intents pi left join payment_attempts a on a.id = pi.latest_attempt_id where pi.id = $1",
 				[intentId],
@@ -304,18 +310,23 @@ describe.skipIf(skip !== null)(
 				3000,
 				PaymentIntentStatus.PROCESSING,
 			);
-			const canceled = (await (
-				(await (cancelPaymentIntent(rateLimiters) as DirectEndpoint)({
+			// SAFETY: cancelPaymentIntent is callable through DirectEndpoint.
+			const cancelEndpoint = cancelPaymentIntent(
+				rateLimiters,
+			) as DirectEndpoint;
+			// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
+			const cancelResponse = (await cancelEndpoint({
+				method: "POST",
+				params: { id: addPrefix("payment_intents", intentId) },
+				body: {},
+				context,
+				request: new Request("https://merchant.example.com", {
 					method: "POST",
-					params: { id: addPrefix("payment_intents", intentId) },
-					body: {},
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-					}),
-					asResponse: true,
-				})) as Response
-			).json()) as { status: string };
+				}),
+				asResponse: true,
+			})) as Response;
+			// SAFETY: the cancel payment intent endpoint returns a JSON object with a status field.
+			const canceled = (await cancelResponse.json()) as { status: string };
 			expect(canceled.status).toBe(PaymentIntentStatus.CANCELED);
 
 			const outcome = await callback(success(intentId, 3000)).then(

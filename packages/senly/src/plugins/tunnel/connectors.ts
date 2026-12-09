@@ -10,6 +10,7 @@ const stopAll = (relays: Map<string, Relay>) => {
 
 /** Process-wide tunnel relays, kept on globalThis so `bun --hot` reloads share them and their exit handlers. */
 export const runningRelays = (): Map<string, Relay> => {
+	// SAFETY: `globalThis` is extended with a private `Symbol.for` slot so hot reloads share the same relay map.
 	const scope = globalThis as typeof globalThis & {
 		[RELAYS]?: Map<string, Relay>;
 	};

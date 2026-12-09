@@ -6,7 +6,10 @@ import { stripPrefix } from "@/core/db/utils";
 import { handleSubscriptionTrialEnd } from "@/core/queue/workers/subscriptions";
 import type { SubscriptionJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -51,7 +54,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(
 				[200, 201],
@@ -119,19 +122,23 @@ describe.skipIf(unavailable !== null)(
 						phone_number: `+${phone}`,
 					})
 				: null;
-			const subscription = await created<Subscription>("/subscriptions", {
+			const subscriptionBody: JsonObject = {
 				customer_id: customer.id,
 				items: [{ price_id: price.id, quantity: 1 }],
 				trial_period_days: 14,
-				...(method ? { payment_method_id: method.id } : {}),
-				...(cancelWithoutPaymentMethod
-					? {
-							trial_settings: {
-								end_behavior: { missing_payment_method: "CANCEL" },
-							},
-						}
-					: {}),
-			});
+			};
+			if (method) {
+				subscriptionBody.payment_method_id = method.id;
+			}
+			if (cancelWithoutPaymentMethod) {
+				subscriptionBody.trial_settings = {
+					end_behavior: { missing_payment_method: "CANCEL" },
+				};
+			}
+			const subscription = await created<Subscription>(
+				"/subscriptions",
+				subscriptionBody,
+			);
 			expect(subscription).toMatchObject({
 				status: "TRIALING",
 				trial_end: unix("2030-01-15T10:00:00Z"),

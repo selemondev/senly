@@ -19,7 +19,6 @@ import {
 	setDefaultTimeout,
 } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { createCreditNote } from "@/core/credit-notes/credit-notes";
 import { stripPrefix } from "@/core/db/utils";
@@ -27,15 +26,20 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import type { ReversalRequest } from "@/core/providers/daraja/types";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
+import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
 import {
 	createPassThroughBreakers,
 	stubDarajaReversal,
+	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -46,23 +50,18 @@ import {
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
-const VERSION = "2026-11-26";
-const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-} as unknown as RateLimiters;
+const VERSION = "2026-11-26" as const;
+const rateLimiters = createRateLimiters({ rateLimit: { enabled: false } });
 
-const call = async (operation: () => Promise<unknown>) => {
+const call = async (endpoint: DirectEndpoint, input: DirectEndpointInput) => {
 	try {
-		const response = (await operation()) as Response;
-		return {
-			status: response.status,
-			body: (await response.json()) as { id: string; amount: number },
-		};
+		const response = await endpoint({ ...input, asResponse: true });
+		if (!(response instanceof Response)) {
+			throw new Error("expected Response");
+		}
+		// SAFETY: refund endpoints return a JSON object with id and amount.
+		const body = (await response.json()) as { id: string; amount: number };
+		return { status: response.status, body };
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		throw cause instanceof ApiError
@@ -83,11 +82,10 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the refund routes and workers read only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: VERSION,
 				appName: "test",
@@ -96,20 +94,19 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
-					payment: { add: async (name: string) => ({ id: name }) },
+					payment: { add: async (name) => ({ id: name }) },
 				},
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "refund-rounding",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -176,32 +173,32 @@ describe.skipIf(skip !== null)(
 					invoice_id: invoiceId,
 					outcome: CreditNoteOutcome.CUSTOMER_BALANCE,
 					amount: 350,
-				} as never,
+				},
 				{ apiVersion: VERSION, audit: { actor_type: AuditActor.API } },
 			);
 
-			const refund = await call(() =>
-				(createRefund(rateLimiters) as DirectEndpoint)({
-					body: { payment_intent_id: intent.id },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": randomUUID() },
-					}),
-					asResponse: true,
+			// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+			const createRefundEndpoint = createRefund(rateLimiters) as DirectEndpoint;
+			const refund = await call(createRefundEndpoint, {
+				body: { payment_intent_id: intent.id },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": randomUUID() },
 				}),
-			);
-			await call(() =>
-				(processRefund(rateLimiters) as DirectEndpoint)({
-					body: {},
-					params: { id: refund.body.id },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-					}),
-					asResponse: true,
+			});
+			// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+			const processRefundEndpoint = processRefund(
+				rateLimiters,
+			) as DirectEndpoint;
+			await call(processRefundEndpoint, {
+				body: {},
+				params: { id: refund.body.id },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
 				}),
-			);
+			});
 			const reverse = vi.fn(async (_input: ReversalRequest) => ({
 				OriginatorConversationID: "oc_rounding",
 				ConversationID: "AG_rounding",
@@ -218,9 +215,9 @@ describe.skipIf(skip !== null)(
 				context,
 				kit.internalAdapter,
 				kit.adapter,
-				VERSION as never,
+				VERSION,
 				createPassThroughBreakers(),
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 			const reversedMinorUnits = reverse.mock.calls[0]![0].amount;
 			const balance = Number(

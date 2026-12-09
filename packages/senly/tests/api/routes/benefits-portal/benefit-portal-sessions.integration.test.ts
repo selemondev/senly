@@ -24,6 +24,7 @@ type Session = {
 	url: string;
 };
 type ErrorBody = { error: { code: string } };
+type SessionCreateBody = { customer_id: string; expires_in?: number };
 
 describe.skipIf(unavailable !== null)(
 	"benefit portal sessions expire and can be revoked (real PostgreSQL + Redis)",
@@ -52,13 +53,16 @@ describe.skipIf(unavailable !== null)(
 		};
 
 		const sessionFor = async (customerId: string, expiresIn?: number) => {
+			const payload: SessionCreateBody = {
+				customer_id: customerId,
+			};
+			if (expiresIn !== undefined) {
+				payload.expires_in = expiresIn;
+			}
 			const created = await app.request<Session>(
 				"POST",
 				"/benefits/portal/sessions",
-				{
-					customer_id: customerId,
-					...(expiresIn === undefined ? {} : { expires_in: expiresIn }),
-				},
+				payload,
 			);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
 			return created.json;

@@ -2,6 +2,7 @@ import { DrizzleAdapterError } from "@senly/errors";
 import type { Dialect } from "@senly/schema/engine";
 import * as mysql from "drizzle-orm/mysql-core";
 import * as pg from "drizzle-orm/pg-core";
+import * as z from "zod";
 
 type DecimalConfig = { precision: number; scale: number };
 
@@ -16,13 +17,33 @@ export const decimalDataType = (
 		? `numeric(${precision}, ${scale})`
 		: `decimal(${precision},${scale})`;
 
+// STRUCTURAL: classifies an unexpected driver value for a diagnostic error message when a decimal column is not a string.
+const describeDriverValueType = (value: unknown): string => {
+	if (value === null) return "null";
+	if (value === undefined) return "undefined";
+	if (value instanceof Function) return "function";
+	switch (Object.prototype.toString.call(value)) {
+		case "[object Number]":
+			return "number";
+		case "[object Boolean]":
+			return "boolean";
+		case "[object BigInt]":
+			return "bigint";
+		case "[object Symbol]":
+			return "symbol";
+		default:
+			return "object";
+	}
+};
+
 const decimalFromDriver =
 	(table: string, column: string) =>
 	(value: unknown): string => {
-		if (typeof value === "string") return value;
+		const parsed = z.string().safeParse(value);
+		if (parsed.success) return parsed.data;
 		throw new DrizzleAdapterError(
 			"DECIMAL_NOT_STRING",
-			`${table}.${column} arrived as ${value === null ? "null" : typeof value}; ${DECIMAL_GUIDANCE}`,
+			`${table}.${column} arrived as ${describeDriverValueType(value)}; ${DECIMAL_GUIDANCE}`,
 		);
 	};
 

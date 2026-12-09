@@ -502,14 +502,17 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 						});
 					},
 				},
-			).catch(async (error: unknown) => {
-				throw await settleIdempotencyFailure(ctx.context, {
-					recordId: idempotency.recordId,
-					lockToken: idempotency.lockToken,
-					error,
-					requestId: ctx.context.requestId,
-				});
-			});
+			).catch(
+				// STRUCTURAL: Promise rejection reason from catch handler has no domain type.
+				async (error: unknown) => {
+					throw await settleIdempotencyFailure(ctx.context, {
+						recordId: idempotency.recordId,
+						lockToken: idempotency.lockToken,
+						error,
+						requestId: ctx.context.requestId,
+					});
+				},
+			);
 
 			await runPostCommitEffects(ctx, {
 				event,
@@ -904,6 +907,7 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 				{
 					object: "payment_link",
 					token: link.public_token,
+					// SAFETY: payment_links.mode only stores "payment" or "subscription", enforced on creation.
 					mode: link.mode as PaymentLinkPublicResponse["mode"],
 					active: link.active,
 					allow_promotion_codes: link.allow_promotion_codes,

@@ -10,6 +10,7 @@ import {
 	withRequestIdHeader,
 } from "@/core/api/middlewares/request-id";
 import { realClock } from "@/core/context/clock";
+import type { ApiErrorEnvelope } from "@/core/errors";
 import {
 	assertInboundSourceNotBlocked,
 	inboundSource,
@@ -116,6 +117,11 @@ const foreignShortCode = (body: string): string | null => {
 	return shortCode === configured ? null : shortCode;
 };
 
+type IntakeResponseBody =
+	| ReturnType<typeof buildC2BValidationResponse>
+	| { ResultCode: number; ResultDesc: string }
+	| ApiErrorEnvelope;
+
 export const answerIntakeRequest = async (
 	ctx: PaymentContext,
 	request: Request,
@@ -132,7 +138,7 @@ export const answerIntakeRequest = async (
 	if (!path) return null;
 	const requestId = requestIdFor(request);
 	const respond = (
-		body: unknown,
+		body: IntakeResponseBody,
 		status: number,
 		headers?: Record<string, string>,
 	) =>

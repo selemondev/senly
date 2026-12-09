@@ -30,6 +30,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -44,12 +45,12 @@ import {
 const skip = integrationUnavailableReason() ?? redisUnavailableReason();
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"confirm with M-PESA inactive (real PostgreSQL)",
@@ -261,10 +262,12 @@ describe.skipIf(skip !== null)(
 				},
 				{ attempts: 1 },
 			);
-			const failure = await job.waitUntilFinished(events, 20_000).then(
-				() => null,
-				(error: unknown) => error,
-			);
+			let failure: Error | null = null;
+			try {
+				await job.waitUntilFinished(events, 20_000);
+			} catch (error) {
+				failure = error instanceof Error ? error : new Error(String(error));
+			}
 			await events.close();
 			const after = await kit.internalAdapter.findPaymentIntentById(
 				confirmed.id,

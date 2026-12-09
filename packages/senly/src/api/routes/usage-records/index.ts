@@ -1,4 +1,8 @@
-import { ApiError, IdempotencyKeyReuseError } from "@senly/errors";
+import {
+	ApiError,
+	type ErrorContext,
+	IdempotencyKeyReuseError,
+} from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -96,7 +100,7 @@ const emitUsageRecordFailure = (
 		startedAt: number;
 		error: unknown;
 		usageRecordId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -192,6 +196,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: usageRecordCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as UsageRecordCreateRequest,
 				},
@@ -409,17 +414,20 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 									});
 								},
 							},
-						).catch(async (error: unknown) => {
-							if (
-								error instanceof ApiError &&
-								error.errorCode === "USAGE_LIMIT_REACHED"
-							) {
-								await fireUsageAlerts(ctx, {
-									subscription_item_id: subscriptionItem.id,
-								});
-							}
-							throw error;
-						});
+						).catch(
+							// STRUCTURAL: promise rejection callbacks receive an unparsed throwable before ApiError inspection.
+							async (error: unknown) => {
+								if (
+									error instanceof ApiError &&
+									error.errorCode === "USAGE_LIMIT_REACHED"
+								) {
+									await fireUsageAlerts(ctx, {
+										subscription_item_id: subscriptionItem.id,
+									});
+								}
+								throw error;
+							},
+						);
 
 						await runPostCommitEffects(ctx, {
 							event,
@@ -684,6 +692,7 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: usageRecordListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as UsageRecordListRequest,
 				},

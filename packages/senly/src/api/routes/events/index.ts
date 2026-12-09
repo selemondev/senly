@@ -118,6 +118,7 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 			query: EventListRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as EventListRequest,
 				},
 				openapi: openapi({
@@ -168,6 +169,7 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 				starting_after,
 				ending_before,
 				{
+					// SAFETY: getKnownEventTypes validated type above when defined.
 					type: type as EventType,
 					object_type,
 					object_id,
@@ -188,6 +190,7 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 			query: streamEventsQuerySchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as z.infer<typeof streamEventsQuerySchema>,
 				},
 				openapi: openapi({
@@ -221,6 +224,7 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 					return false;
 				}
 
+				// SAFETY: event.data is optional-chained below; non-object payloads yield undefined fields.
 				const eventData =
 					event.data as Partial<SenlyStructuredEventData> | null;
 				const apiEvent = eventData?.apiEvent ?? null;

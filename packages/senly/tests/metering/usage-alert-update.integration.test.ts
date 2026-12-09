@@ -105,8 +105,9 @@ describe.skipIf(skip !== null)(
 				);
 
 			expect(failure).toBeInstanceOf(ApiError);
-			expect((failure as ApiError).errorCode).toBe("VALIDATION_ERROR");
-			expect((failure as ApiError).statusCode).toBe(400);
+			if (!(failure instanceof ApiError)) throw new Error("expected ApiError");
+			expect(failure.errorCode).toBe("VALIDATION_ERROR");
+			expect(failure.statusCode).toBe(400);
 			expect(
 				(await kit.internalAdapter.findUsageAlertById(alert.id))?.limit,
 			).toBe(10_000);

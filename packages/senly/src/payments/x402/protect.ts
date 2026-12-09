@@ -558,7 +558,7 @@ const recordTransfers = async (
 			payer_is_masked: false,
 			raw: {
 				transaction: transfer.transaction,
-				origin: transfer.origin,
+				origin: transfer.origin ? { ...transfer.origin } : null,
 				match_keys: [...transfer.matchKeys],
 				verification: {
 					status: "pending",

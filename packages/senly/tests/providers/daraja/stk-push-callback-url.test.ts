@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import { stkPushRequestSchema } from "@/core/providers/daraja/contracts";
-import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetchMock = vi.fn<DarajaFetch>();
 
 const LOCAL_BASE = "http://localhost:3000/api/billing";
 const TUNNEL = "https://t.acme.test";
@@ -17,7 +17,7 @@ const createClientWithLateTunnel = () => {
 	const client = createDarajaClient({
 		baseURL: LOCAL_BASE,
 		getTunnelURL: () => ctx.tunnelURL,
-		fetch,
+		fetch: fetchMock,
 	});
 	ctx.tunnelURL = TUNNEL;
 	return client;
@@ -44,6 +44,7 @@ beforeEach(() => {
 			OriginatorConversationID: "oc_1",
 			ConversationID: "AG_1",
 		},
+		error: null,
 	});
 });
 
@@ -165,7 +166,7 @@ describe("base URL inferred after the client was created", () => {
 			baseURL: ctx.baseURL,
 			getBaseURL: () => ctx.baseURL,
 			getTunnelURL: () => ctx.tunnelURL,
-			fetch,
+			fetch: fetchMock,
 		});
 		ctx.baseURL = LOCAL_BASE;
 		return client;
@@ -213,7 +214,7 @@ describe("result and confirmation URLs in production", () => {
 		const client = createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 			getTunnelURL: () => TUNNEL,
-			fetch,
+			fetch: fetchMock,
 		});
 
 		await client.reversalRequest(

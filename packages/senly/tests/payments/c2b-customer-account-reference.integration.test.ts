@@ -17,6 +17,7 @@ import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -46,11 +47,11 @@ describe.skipIf(skip !== null)(
 			});
 			await raw.connect();
 			stubDarajaCollectEnv();
-			// SAFETY: the C2B settle and receipt paths read only these PaymentContext fields; ioRedisAdapter takes an ioredis client.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
+						// SAFETY: ioRedisAdapter takes an ioredis client matching its internal adapter contract.
 						client: raw as never,
 						keyPrefix: `c2b-topup-${Date.now()}:`,
 					}),
@@ -67,12 +68,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_c2b_topup",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {

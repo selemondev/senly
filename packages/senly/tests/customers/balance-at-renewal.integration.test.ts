@@ -48,12 +48,7 @@ describe.skipIf(unavailable !== null)(
 		beforeAll(async () => {
 			spy.mockImplementation((deps) => {
 				const inner = realCreateSimulatorFetch(deps);
-				// SAFETY: the simulator fetch takes a path and a JSON body string and resolves to a result record.
-				const forward = inner as unknown as (
-					path: string,
-					init?: { body?: string },
-				) => Promise<unknown>;
-				const recording = async (path: string, init?: { body?: string }) => {
+				return async (path, init) => {
 					if (path === "/mpesa/stkpush/v1/processrequest") {
 						// SAFETY: the Daraja client always sends a JSON string built from its STK payload.
 						const payload = JSON.parse(init?.body ?? "{}") as {
@@ -61,10 +56,8 @@ describe.skipIf(unavailable !== null)(
 						};
 						stkAmounts.push(payload.Amount);
 					}
-					return forward(path, init);
+					return inner(path, init);
 				};
-				// SAFETY: the client only calls the function with a path and an init body, as `recording` accepts.
-				return recording as unknown as typeof inner;
 			});
 			app = await createTestClockApp();
 		}, 120_000);

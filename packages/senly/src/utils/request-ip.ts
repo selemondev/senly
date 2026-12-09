@@ -1,5 +1,7 @@
 import { isIPv4, isIPv6 } from "node:net";
 
+import * as z from "zod";
+
 import { replayedCallbackSourceIp } from "@/core/providers/daraja/callback-replay";
 import {
 	isSimulatorRequest,
@@ -78,26 +80,37 @@ const normalizeSocketAddress = (address: string): string | null => {
 		: null;
 };
 
+const directRemoteAddressSchema = z.object({ remoteAddress: z.string() });
+const requestIpAddressSchema = z.object({ address: z.string() });
+const incomingSocketAddressSchema = z.object({
+	incoming: z.object({
+		socket: z.object({
+			remoteAddress: z.string(),
+		}),
+	}),
+});
+
 const readConnectionAddress = (
 	request: Request,
 	connection: unknown,
 ): string | null => {
-	if (typeof connection !== "object" || connection === null) return null;
-	const { remoteAddress, requestIP, incoming } = connection as {
-		remoteAddress?: unknown;
-		requestIP?: unknown;
-		incoming?: { socket?: { remoteAddress?: unknown } };
-	};
-	if (typeof remoteAddress === "string") return remoteAddress;
-	if (typeof requestIP === "function") {
-		const info: unknown = requestIP.call(connection, request);
-		const address = (info as { address?: unknown } | null)?.address;
-		return typeof address === "string" ? address : null;
+	const direct = directRemoteAddressSchema.safeParse(connection);
+	if (direct.success) return direct.data.remoteAddress;
+	if (
+		connection instanceof Object &&
+		"requestIP" in connection &&
+		connection.requestIP instanceof Function
+	) {
+		const parsed = requestIpAddressSchema.safeParse(
+			connection.requestIP.call(connection, request),
+		);
+		return parsed.success ? parsed.data.address : null;
 	}
-	const socketAddress = incoming?.socket?.remoteAddress;
-	return typeof socketAddress === "string" ? socketAddress : null;
+	const incoming = incomingSocketAddressSchema.safeParse(connection);
+	return incoming.success ? incoming.data.incoming.socket.remoteAddress : null;
 };
 
+// STRUCTURAL: accepts runtime-specific connection handles from Bun, Node, or Deno servers.
 export const rememberSocketAddress = (
 	original: Request,
 	bounded: Request,

@@ -20,12 +20,12 @@ import {
 	it,
 	vi,
 } from "vitest";
+import * as z from "zod";
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { markSimulatorRequest } from "@/core/providers/daraja/simulator";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import type { $fetch } from "@/core/utils/fetch";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -66,6 +66,19 @@ const BUSY_RESULT = {
 const STK_PUSH_PATH = "/mpesa/stkpush/v1/processrequest";
 const STK_QUERY_PATH = "/mpesa/stkpushquery/v1/query";
 
+const StkCallbackEnvelopeSchema = z.object({
+	Body: z.object({
+		stkCallback: z.object({
+			MerchantRequestID: z.string().optional(),
+			CheckoutRequestID: z.string(),
+		}),
+	}),
+});
+
+const StkPushDataSchema = z.object({
+	CheckoutRequestID: z.string().optional(),
+});
+
 describe.skipIf(skip !== null)(
 	"renewals and recovery after a subscription becomes unpaid (real PostgreSQL + Redis + worker)",
 	() => {
@@ -86,24 +99,27 @@ describe.skipIf(skip !== null)(
 					const inner = original({
 						...deps,
 						deliver: async (request) => {
-							const body = await request
+							const body: unknown = await request
 								.clone()
 								.json()
 								.catch(() => null);
-							const callback = body?.Body?.stkCallback;
-							const checkoutId: unknown = callback?.CheckoutRequestID;
-							if (typeof checkoutId === "string" && heldIds.has(checkoutId)) {
+							const parsed = StkCallbackEnvelopeSchema.safeParse(body);
+							const callback = parsed.success
+								? parsed.data.Body.stkCallback
+								: null;
+							const checkoutId = callback?.CheckoutRequestID;
+							if (checkoutId !== undefined && heldIds.has(checkoutId)) {
 								heldDeliveries.set(checkoutId, () => deps.deliver(request));
 								return new Response("held");
 							}
-							if (typeof checkoutId === "string" && busyCallbacks > 0) {
+							if (checkoutId !== undefined && busyCallbacks > 0) {
 								busyCallbacks -= 1;
 								const push = pushes.find((p) => p.checkoutId === checkoutId);
 								if (push) push.busy = true;
 								const busyBody = {
 									Body: {
 										stkCallback: {
-											MerchantRequestID: callback.MerchantRequestID,
+											MerchantRequestID: callback?.MerchantRequestID,
 											CheckoutRequestID: checkoutId,
 											...BUSY_RESULT,
 										},
@@ -126,15 +142,18 @@ describe.skipIf(skip !== null)(
 						const payload = JSON.parse(init?.body ?? "{}");
 						if (path === STK_PUSH_PATH) {
 							const result = await inner(path, init);
-							const data = result.data as { CheckoutRequestID?: string } | null;
+							const parsedData = StkPushDataSchema.safeParse(result.data);
+							const checkoutRequestId = parsedData.success
+								? parsedData.data.CheckoutRequestID
+								: undefined;
 							pushes.push({
 								phone: String(payload.PhoneNumber),
 								shillings: Number(payload.Amount),
 								busy: false,
-								checkoutId: data?.CheckoutRequestID ?? null,
+								checkoutId: checkoutRequestId ?? null,
 							});
-							if (holdNext && data?.CheckoutRequestID) {
-								heldIds.add(data.CheckoutRequestID);
+							if (holdNext && checkoutRequestId) {
+								heldIds.add(checkoutRequestId);
 								holdNext = false;
 							}
 							return result;
@@ -158,7 +177,7 @@ describe.skipIf(skip !== null)(
 						}
 						return inner(path, init);
 					};
-					return wrapped as unknown as typeof $fetch;
+					return wrapped;
 				},
 			);
 		}, 120_000);
@@ -205,8 +224,8 @@ describe.skipIf(skip !== null)(
 		};
 
 		const queueOutcomes = async (clockId: string, outcomes: string[]) => {
-			const body: { outcomes: Outcome[] } = {
-				outcomes: outcomes.map((outcome) => ({
+			const body = {
+				outcomes: outcomes.map((outcome): Outcome => ({
 					kind: "payment",
 					network: "mpesa",
 					outcome,

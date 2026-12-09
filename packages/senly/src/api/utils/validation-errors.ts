@@ -43,7 +43,7 @@ const unionChoices = (branches: readonly (readonly unknown[])[]): string[] => {
 			choices.add("true");
 			choices.add("false");
 		} else if (branch.code === "invalid_type" && branch.expected) {
-			choices.add(TYPE_NAMES[branch.expected] ?? `a ${branch.expected}`);
+			choices.add(TYPE_NAMES.get(branch.expected) ?? `a ${branch.expected}`);
 		}
 	}
 	return [...choices];
@@ -54,33 +54,35 @@ const ZOD_DEFAULT_MESSAGE =
 
 const MISSING_VALUE = /^Invalid input: expected \w+, received undefined$/;
 
-const TYPE_NAMES: Record<string, string> = {
-	int: "an integer",
-	number: "a number",
-	string: "a string",
-	boolean: "true or false",
-	object: "an object",
-	array: "an array",
-	date: "a date",
-	bigint: "an integer",
-};
+const TYPE_NAMES = new Map<string, string>([
+	["int", "an integer"],
+	["number", "a number"],
+	["string", "a string"],
+	["boolean", "true or false"],
+	["object", "an object"],
+	["array", "an array"],
+	["date", "a date"],
+	["bigint", "an integer"],
+]);
 
-const FORMAT_NAMES: Record<string, string> = {
-	email: "email address",
-	url: "URL",
-	uuid: "UUID",
-	datetime: "ISO 8601 date and time",
-	date: "ISO 8601 date",
-};
+const FORMAT_NAMES = new Map<string, string>([
+	["email", "email address"],
+	["url", "URL"],
+	["uuid", "UUID"],
+	["datetime", "ISO 8601 date and time"],
+	["date", "ISO 8601 date"],
+]);
 
 const formatParam = (location: InputLocation, path: IssuePath): string => {
 	const segments = (path ?? []).map((segment) =>
-		typeof segment === "object" ? segment.key : segment,
+		segment instanceof Object ? segment.key : segment,
 	);
 	if (segments.length === 0) return location;
 	return segments
 		.map((segment, index) => {
-			if (typeof segment === "number") return `[${segment}]`;
+			if (Object.prototype.toString.call(segment) === "[object Number]") {
+				return `[${String(segment)}]`;
+			}
 			return index === 0 ? String(segment) : `.${String(segment)}`;
 		})
 		.join("");
@@ -122,7 +124,7 @@ const describeIssue = (
 
 	switch (detail.code ?? (expected ? "invalid_type" : undefined)) {
 		case "invalid_type":
-			return `${param} must be ${TYPE_NAMES[expected ?? ""] ?? `a ${expected}`}.`;
+			return `${param} must be ${TYPE_NAMES.get(expected ?? "") ?? `a ${expected}`}.`;
 		case "invalid_value":
 			return `${param} must be ${joinChoices((detail.values ?? []).map(String))}.`;
 		case "too_small":
@@ -132,7 +134,7 @@ const describeIssue = (
 			if (detail.maximum === undefined) break;
 			return describeBound(param, detail.origin, detail.maximum, "at most");
 		case "invalid_format":
-			return `${param} must be a valid ${FORMAT_NAMES[detail.format ?? ""] ?? detail.format ?? "value"}.`;
+			return `${param} must be a valid ${FORMAT_NAMES.get(detail.format ?? "") ?? detail.format ?? "value"}.`;
 		case "unrecognized_keys":
 			return `${param} has unknown ${detail.keys?.length === 1 ? "field" : "fields"}: ${(detail.keys ?? []).join(", ")}.`;
 		case "invalid_union": {
@@ -228,8 +230,8 @@ export const readValidationErrors = (
 	const parsed = validationErrorsSchema.safeParse(body?.errors);
 	if (parsed.success && parsed.data.length > 0) return parsed.data;
 
-	const text =
-		typeof body?.message === "string" ? body.message : fallbackMessage;
+	const parsedMessage = z.string().safeParse(body?.message);
+	const text = parsedMessage.success ? parsedMessage.data : fallbackMessage;
 	const legacy = [...text.matchAll(LEGACY_SEGMENT)].map(
 		([, location = "body", path, message = ""]) => {
 			const inputLocation = z

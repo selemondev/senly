@@ -6,6 +6,8 @@ import { betterAuth } from "@/core/plugins/better-auth";
 import type { BetterAuthLike } from "@/core/plugins/better-auth/types";
 import { SenlyPluginError } from "@/core/plugins/errors";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 
 type Customer = { id: string; email: string; first_name: string };
 type LinkRow = {
@@ -21,44 +23,57 @@ const victim: Customer = {
 	first_name: "Wanjiku",
 };
 
+const readLinkField = (link: LinkRow, field: string): string | undefined => {
+	if (field === "id") return link.id;
+	if (field === "auth_provider") return link.auth_provider;
+	if (field === "auth_subject_id") return link.auth_subject_id;
+	if (field === "customer_id") return link.customer_id;
+	return undefined;
+};
+
 const sessionFor = (user: {
 	id: string;
 	email: string;
 	name: string;
 	emailVerified: boolean;
 }): BetterAuthLike =>
-	({
+	partialFake<BetterAuthLike>({
 		api: {
 			getSession: async () => ({
 				user,
-				session: { id: `session_${user.id}`, expiresAt: null },
+				session: { id: `session_${user.id}` },
 			}),
 		},
-	}) as unknown as BetterAuthLike;
+	});
 
 const buildContext = (links: LinkRow[]) => {
 	const customers = new Map<string, Customer>([[victim.id, { ...victim }]]);
-	const adapter = {
-		findOne: async ({
-			where,
-		}: {
-			where: { field: string; value: unknown }[];
-		}) =>
-			links.find((link) =>
-				where.every(
-					(clause) =>
-						link[clause.field as keyof LinkRow] === String(clause.value),
-				),
-			) ?? null,
-		create: async ({ data }: { data: Omit<LinkRow, "id"> }) => {
-			const row = { id: `link_${links.length + 1}`, ...data };
-			links.push(row);
-			return row;
+	const adapter = partialFake<DBAdapter>({
+		findOne: async ({ where }) => {
+			const found =
+				links.find((link) =>
+					where.every(
+						(clause) =>
+							readLinkField(link, clause.field) === String(clause.value),
+					),
+				) ?? null;
+			// SAFETY: tests query only LinkRow records through this fake adapter.
+			return found as never;
 		},
-	} as unknown as DBAdapter;
+		create: async ({ data }) => {
+			// SAFETY: tests insert only LinkRow records through this fake adapter.
+			const row: LinkRow = {
+				id: `link_${links.length + 1}`,
+				...(data as Omit<LinkRow, "id">),
+			};
+			links.push(row);
+			// SAFETY: tests insert only LinkRow records through this fake adapter.
+			return row as never;
+		},
+	});
 	adapter.transaction = async (callback) => callback(adapter);
 	const passthrough = createPaymentMiddleware(async () => ({}));
-	const ctx = {
+	const ctx = partialFake<SenlyPluginContext>({
 		adapter,
 		internalAdapter: {
 			findCustomersByEmail: async (email: string) =>
@@ -66,13 +81,23 @@ const buildContext = (links: LinkRow[]) => {
 					(customer) => customer.email === email.toLowerCase(),
 				),
 			findCustomerById: async (id: string) => customers.get(id) ?? null,
-			createCustomer: async (input: { email: string; first_name: string }) => {
-				const created = { id: "cus_new", ...input };
+			createCustomer: async (input) => {
+				const created: Customer = {
+					id: "cus_new",
+					email: input.email,
+					first_name: input.first_name ?? "",
+				};
 				customers.set(created.id, created);
 				return created;
 			},
-			updateCustomer: async (id: string, patch: Partial<Customer>) => {
-				const next = { ...(customers.get(id) as Customer), ...patch };
+			updateCustomer: async (id: string, patch) => {
+				const existing = customers.get(id);
+				if (!existing) throw new Error(`missing customer ${id}`);
+				const next: Customer = {
+					...existing,
+					email: patch.email ?? existing.email,
+					first_name: patch.first_name ?? existing.first_name,
+				};
 				customers.set(id, next);
 				return next;
 			},
@@ -84,7 +109,7 @@ const buildContext = (links: LinkRow[]) => {
 		},
 		rateLimit: () => passthrough,
 		logger: { warn: () => {}, debug: () => {} },
-	} as unknown as SenlyPluginContext;
+	});
 	return { ctx, customers };
 };
 
@@ -95,10 +120,10 @@ const call = async (
 ) => {
 	const endpoints = betterAuth({ auth }).endpoints?.(ctx);
 	if (!endpoints) throw new Error("missing Better Auth endpoints");
-	const endpoint = endpoints[name] as unknown as (
-		input: Record<string, unknown>,
-	) => Promise<unknown>;
+	// SAFETY: better-auth plugin endpoints are callable better-call endpoints matching DirectEndpoint.
+	const endpoint = endpoints[name] as DirectEndpoint;
 	try {
+		// SAFETY: asResponse: true makes the better-call endpoint resolve to a Response.
 		const response = (await endpoint({
 			headers: new Headers(),
 			context: { options: { version: "2026-11-26" } },
@@ -206,7 +231,7 @@ describe("better-auth links a subject to a customer only through a verified emai
 });
 
 describe("better-auth subject-updated webhook changes the email only when the body marks it verified", () => {
-	const deliver = async (body: Record<string, unknown>) => {
+	const deliver = async (body: { email: string; email_verified?: boolean }) => {
 		const links: LinkRow[] = [
 			{
 				id: "link_1",
@@ -217,14 +242,15 @@ describe("better-auth subject-updated webhook changes the email only when the bo
 		];
 		const { ctx, customers } = buildContext(links);
 		const queued: unknown[] = [];
-		const webhookCtx = {
+		const webhookCtx = partialFake<SenlyPluginContext>({
 			...ctx,
 			jobs: {
-				enqueue: async (_name: string, payload: unknown) => {
+				enqueue: async <Payload>(_name: string, payload: Payload) => {
 					queued.push(payload);
+					return null;
 				},
 			},
-		} as unknown as SenlyPluginContext;
+		});
 		const plugin = betterAuth({
 			auth: sessionFor({
 				id: "auth_wanjiku",
@@ -234,9 +260,9 @@ describe("better-auth subject-updated webhook changes the email only when the bo
 			}),
 			webhookSecret: "shh",
 		});
-		const endpoint = plugin.endpoints(webhookCtx).subjectUpdated as unknown as (
-			input: Record<string, unknown>,
-		) => Promise<unknown>;
+		// SAFETY: subjectUpdated is a callable better-call endpoint matching DirectEndpoint.
+		const endpoint = plugin.endpoints(webhookCtx)
+			.subjectUpdated as DirectEndpoint;
 		await endpoint({
 			body: { auth_subject_id: "auth_wanjiku", name: "Wanjiku", ...body },
 			headers: new Headers(),

@@ -127,9 +127,30 @@ interface isMatch {
 	options: WildcardMatchOptions;
 }
 
+type WildcardInputValue =
+	| string
+	| boolean
+	| string[]
+	| WildcardMatchOptions
+	| undefined;
+
+const valueTag = (value: WildcardInputValue): string =>
+	Object.prototype.toString.call(value);
+
+const isStringValue = (value: WildcardInputValue): value is string =>
+	valueTag(value) === "[object String]";
+
+const isBooleanValue = (value: WildcardInputValue): value is boolean =>
+	valueTag(value) === "[object Boolean]";
+
+const describeValueType = (value: WildcardInputValue): string =>
+	valueTag(value).slice(8, -1).toLowerCase();
+
 const isMatch = (regexp: RegExp, sample: string) => {
-	if (typeof sample !== "string") {
-		throw new TypeError(`Sample must be a string, but ${typeof sample} given`);
+	if (!isStringValue(sample)) {
+		throw new TypeError(
+			`Sample must be a string, but ${describeValueType(sample)} given`,
+		);
 	}
 
 	return regexp.test(sample);
@@ -139,13 +160,13 @@ function wildcardMatch(
 	pattern: string | string[],
 	options?: string | boolean | WildcardMatchOptions,
 ) {
-	if (typeof pattern !== "string" && !Array.isArray(pattern)) {
+	if (!isStringValue(pattern) && !Array.isArray(pattern)) {
 		throw new TypeError(
-			`The first argument must be a single pattern string or an array of patterns, but ${typeof pattern} given`,
+			`The first argument must be a single pattern string or an array of patterns, but ${describeValueType(pattern)} given`,
 		);
 	}
 
-	if (typeof options === "string" || typeof options === "boolean") {
+	if (isStringValue(options) || isBooleanValue(options)) {
 		options = { separator: options };
 	}
 
@@ -153,13 +174,13 @@ function wildcardMatch(
 		arguments.length === 2 &&
 		!(
 			typeof options === "undefined" ||
-			(typeof options === "object" &&
-				options !== null &&
+			(options instanceof Object &&
+				!(options instanceof Function) &&
 				!Array.isArray(options))
 		)
 	) {
 		throw new TypeError(
-			`The second argument must be an options object or a string/boolean separator, but ${typeof options} given`,
+			`The second argument must be an options object or a string/boolean separator, but ${describeValueType(options)} given`,
 		);
 	}
 
@@ -174,10 +195,10 @@ function wildcardMatch(
 	const regexpPattern = transform(pattern, options.separator);
 	const regexp = new RegExp(`^${regexpPattern}$`, options.flags);
 
-	const fn = isMatch.bind(null, regexp) as isMatch;
-	fn.options = options;
-	fn.pattern = pattern;
-	fn.regexp = regexp;
+	const fn: isMatch = Object.assign(
+		(sample: string) => isMatch(regexp, sample),
+		{ options, pattern, regexp },
+	);
 	return fn;
 }
 

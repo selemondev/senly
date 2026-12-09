@@ -10,6 +10,7 @@ import {
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import {
@@ -39,6 +40,19 @@ import type {
 import { computeRefundableAmount } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { JsonValue } from "@/core/utils/metadata";
+
+const providerMetadataObjectSchema = z.looseObject({});
+
+const readProviderMetadataObject = (metadata: unknown) => {
+	const parsed = providerMetadataObjectSchema.safeParse(metadata);
+	return parsed.success ? parsed.data : {};
+};
+
+export type ExternalReversalTransactionMetadata = Record<
+	string,
+	JsonValue | undefined
+>;
 
 export const LATE_CREDIT_SPENT_REVIEW_REASON = "late_credit_already_spent";
 
@@ -147,7 +161,7 @@ export type ExternalReversalInput = {
 	amount?: number;
 	reversedAt?: Date;
 	reason?: "TRANSFER_MISSING";
-	transactionMetadata?: Record<string, unknown>;
+	transactionMetadata?: ExternalReversalTransactionMetadata;
 };
 
 export type ExternalReversal = {
@@ -326,8 +340,8 @@ export const recordExternalReversal = async (
 			).find(
 				(transaction) =>
 					transaction.type === Transaction.PAYMENT &&
-					REVERSIBLE_TRANSACTION_STATUSES.includes(
-						transaction.status as TransactionStatus,
+					REVERSIBLE_TRANSACTION_STATUSES.some(
+						(status) => status === transaction.status,
 					),
 			);
 			const reversedTransaction =
@@ -338,10 +352,7 @@ export const recordExternalReversal = async (
 							{
 								status: TransactionStatus.REVERSED,
 								provider_metadata: {
-									...(payment.provider_metadata as Record<
-										string,
-										unknown
-									> | null),
+									...readProviderMetadataObject(payment.provider_metadata),
 									...input.transactionMetadata,
 									external_reversal: {
 										refund_id: refund.id,

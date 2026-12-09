@@ -27,7 +27,11 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -39,14 +43,26 @@ const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
 const PROVIDER = "DARAJA";
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type RefundBody = { id: string; status: string };
+
+const callRefundEndpoint = async (
+	endpoint: DirectEndpoint,
+	input: DirectEndpointInput,
+): Promise<RefundBody> => {
+	const response = await endpoint(input);
+	if (!(response instanceof Response)) {
+		throw new Error("expected a Response from refund endpoint");
+	}
+	// SAFETY: refund create/process routes return a JSON body with id and status.
+	return (await response.json()) as RefundBody;
+};
 
 describe.skipIf(skip !== null)(
 	"a succeeded payment intent under the freeze trigger (real PostgreSQL)",
@@ -66,10 +82,10 @@ describe.skipIf(skip !== null)(
 					"\n",
 				),
 			);
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -91,12 +107,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -158,30 +173,32 @@ describe.skipIf(skip !== null)(
 
 		test("processing a refund queues its reversal", async () => {
 			const { intent } = await seedSucceededIntent();
-			const pending = (await (
-				(await (createRefund(rateLimiters) as DirectEndpoint)({
-					body: { payment_intent_id: intent.id },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": randomUUID() },
-					}),
-					asResponse: true,
-				})) as Response
-			).json()) as RefundBody;
+			// SAFETY: DirectEndpoint is the erased direct-call signature for payment endpoints.
+			const createRefundEndpoint = createRefund(rateLimiters) as DirectEndpoint;
+			const pending = await callRefundEndpoint(createRefundEndpoint, {
+				body: { payment_intent_id: intent.id },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": randomUUID() },
+				}),
+				asResponse: true,
+			});
 			enqueuedJobs.length = 0;
 
-			const processed = (await (
-				(await (processRefund(rateLimiters) as DirectEndpoint)({
-					body: {},
-					params: { id: pending.id },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-					}),
-					asResponse: true,
-				})) as Response
-			).json()) as RefundBody;
+			// SAFETY: DirectEndpoint is the erased direct-call signature for payment endpoints.
+			const processRefundEndpoint = processRefund(
+				rateLimiters,
+			) as DirectEndpoint;
+			const processed = await callRefundEndpoint(processRefundEndpoint, {
+				body: {},
+				params: { id: pending.id },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+				asResponse: true,
+			});
 
 			expect(processed.status).toBe(RefundStatus.PROCESSING);
 			expect(enqueuedJobs).toEqual(["payment:refund_send"]);

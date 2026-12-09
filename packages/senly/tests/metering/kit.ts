@@ -8,9 +8,11 @@ import {
 	Product,
 	UsageAggregation,
 } from "@senly/shared";
+import type * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
 import {
+	type MeterCreate,
 	meterCreateSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -61,18 +63,17 @@ export const createMeteringKit = (kit: MeteringKit) => {
 		property = "quantity",
 	) => {
 		const key = next();
-		return kit.internalAdapter.createMeter(
-			meterCreateSchema.parse({
-				name: `Calls ${key}`,
-				slug: `calls_${key}`,
-				event_name: `calls.${key}`,
-				aggregation,
-				...(aggregation === UsageAggregation.COUNT
-					? {}
-					: { aggregation_property: property }),
-				active: true,
-			}),
-		);
+		const input: MeterCreate = {
+			name: `Calls ${key}`,
+			slug: `calls_${key}`,
+			event_name: `calls.${key}`,
+			aggregation,
+			active: true,
+		};
+		if (aggregation !== UsageAggregation.COUNT) {
+			input.aggregation_property = property;
+		}
+		return kit.internalAdapter.createMeter(meterCreateSchema.parse(input));
 	};
 
 	const seedMeteredPrice = async (
@@ -186,7 +187,7 @@ export const createMeteringKit = (kit: MeteringKit) => {
 	const recordEvent = (
 		externalId: string,
 		eventName: string,
-		properties: Record<string, unknown>,
+		properties: z.input<typeof usageEventCreateSchema>["properties"],
 		timestamp: Date,
 		idempotencyKey = `usage-${randomUUID()}`,
 	) =>

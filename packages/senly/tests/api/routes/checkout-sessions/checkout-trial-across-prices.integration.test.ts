@@ -57,6 +57,7 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: test helper forwards arbitrary JSON route request payloads to app.request.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import type { CoreEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import { stripPrefix } from "@/core/db/utils";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -40,14 +41,13 @@ describe.skipIf(skip !== null)(
 			).rows;
 
 		const refundEvent = (id: string): CoreEventInput =>
-			// SAFETY: the audit guard reads only object_type and object_id, so a partial refund snapshot is enough.
-			({
+			partialFake<CoreEventInput>({
 				type: EventsEnum.REFUND_CREATED,
 				data: { refund: { id } },
 				object_type: "refund",
 				object_id: id,
 				api_version: "2026-11-26",
-			}) as unknown as CoreEventInput;
+			});
 
 		test("a money change that writes no audit row gets one from its event", async () => {
 			const id = refundId();

@@ -67,7 +67,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		const flaggedGroups = async (adapter: DBAdapter<SenlyOptions>) =>
 			(await checkLedgerConservation(adapter)).flatMap(({ evidence }) =>
-				evidence && typeof evidence === "object" && "entryGroupId" in evidence
+				evidence instanceof Object && "entryGroupId" in evidence
 					? [String(evidence.entryGroupId)]
 					: [],
 			);

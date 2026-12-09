@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import {
 	ApiError,
+	type ErrorContext,
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
@@ -461,7 +462,7 @@ const emitPaymentIntentFailure = (
 		startedAt: number;
 		error: unknown;
 		paymentIntentId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -515,18 +516,26 @@ const requireApiEvent = (
 	return event;
 };
 
+type PaymentIntentAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
 const getPaymentIntentAuditContext = (
 	ctx: PaymentIntentRouteContext,
 	apiVersion: string,
-) => {
-	return {
+): PaymentIntentAuditContext => {
+	const auditContext: PaymentIntentAuditContext = {
 		api_version: apiVersion,
 		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-		...(ctx.context.requestId
-			? { metadata: { request_id: ctx.context.requestId } }
-			: {}),
 	};
+	if (ctx.context.requestId) {
+		auditContext.metadata = { request_id: ctx.context.requestId };
+	}
+	return auditContext;
 };
 
 const assertInvoiceAcceptsPayment = (
@@ -699,6 +708,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: paymentIntentCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PaymentIntentCreateRequest,
 				},
@@ -1168,6 +1178,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PaymentIntentUpdateRequest,
 				},
@@ -1246,19 +1257,20 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+				transitionPaymentIntent(existing.status, {
 					type: "UPDATE",
 				});
 
 				const sanitizedMetadata =
 					metadata !== undefined ? callerIntentMetadata(metadata) : undefined;
 
-				const updateData: {
+				type PaymentIntentUpdatePatch = {
 					amount?: number;
 					phone_number?: string;
 					description?: string;
 					metadata?: Metadata;
-				} = {};
+				};
+				const updateData: PaymentIntentUpdatePatch = {};
 				if (amount !== undefined) updateData.amount = amount;
 				if (phone_number !== undefined) updateData.phone_number = phone_number;
 				if (description !== undefined) updateData.description = description;
@@ -1270,7 +1282,9 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 						? await ctx.context.internalAdapter.findPaymentIntentPayer(id)
 						: null;
 
-				const previousAttributes: Record<string, unknown> = {};
+				const previousAttributes: Partial<
+					Pick<PaymentIntentResponse, "amount" | "description" | "metadata">
+				> = {};
 				if (amount !== undefined) previousAttributes.amount = existing.amount;
 				if (description !== undefined)
 					previousAttributes.description = existing.description;
@@ -1293,7 +1307,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 							const locked =
 								await ctx.context.internalAdapter.findPaymentIntentById(id);
 							if (locked) {
-								transitionPaymentIntent(locked.status as PaymentIntentStatus, {
+								transitionPaymentIntent(locked.status, {
 									type: "UPDATE",
 								});
 								const lockedPayer =
@@ -1350,10 +1364,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								const current =
 									await ctx.context.internalAdapter.findPaymentIntentById(id);
 								if (current) {
-									transitionPaymentIntent(
-										current.status as PaymentIntentStatus,
-										{ type: "UPDATE" },
-									);
+									transitionPaymentIntent(current.status, { type: "UPDATE" });
 								}
 								throw new ApiError(
 									`Payment intent ${id} was modified concurrently and can no longer be updated`,
@@ -1459,6 +1470,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: paymentIntentListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as PaymentIntentListRequest,
 				},
@@ -1500,7 +1512,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 					ending_before,
 					{
 						customer_id: customer_id,
-						status: status as PaymentIntentStatus,
+						status: status,
 					},
 				);
 
@@ -1567,6 +1579,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 			query: paymentIntentRetrieveQuerySchema,
 			body: paymentIntentConfirmRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PaymentIntentConfirmRequest,
 				},
@@ -1713,7 +1726,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 
 				const previousStatus = existing.status;
-				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+				transitionPaymentIntent(existing.status, {
 					type: "CONFIRM",
 				});
 
@@ -1825,10 +1838,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								const current =
 									await ctx.context.internalAdapter.findPaymentIntentById(id);
 								if (current) {
-									transitionPaymentIntent(
-										current.status as PaymentIntentStatus,
-										{ type: "CONFIRM" },
-									);
+									transitionPaymentIntent(current.status, { type: "CONFIRM" });
 								}
 								throw new ApiError(
 									`Payment intent ${id} was confirmed concurrently`,
@@ -1999,6 +2009,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 			params: paymentIntentRetrieveRequestSchema,
 			body: paymentIntentCancelRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PaymentIntentCancelRequest,
 				},
@@ -2069,7 +2080,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 
 				const previousStatus = existing.status;
 
-				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
+				transitionPaymentIntent(existing.status, {
 					type: "CANCEL",
 				});
 
@@ -2078,18 +2089,21 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
+							const cancelMetadata: Metadata = {
+								...existing.metadata,
+								canceled_from_status: previousStatus,
+							};
+							if (cancellation_reason) {
+								cancelMetadata.cancellation_reason = cancellation_reason;
+							}
 							const canceled =
 								await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 									id,
-									[previousStatus as PaymentIntentStatus],
+									[previousStatus],
 									{
 										status: PaymentIntentStatus.CANCELED,
 										canceled_at: now(),
-										metadata: {
-											...(existing.metadata as Metadata),
-											canceled_from_status: previousStatus,
-											...(cancellation_reason ? { cancellation_reason } : {}),
-										},
+										metadata: cancelMetadata,
 									},
 								);
 
@@ -2103,7 +2117,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 										404,
 									);
 								}
-								transitionPaymentIntent(current.status as PaymentIntentStatus, {
+								transitionPaymentIntent(current.status, {
 									type: "CANCEL",
 								});
 								throw new ApiError(
@@ -2132,6 +2146,16 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 							),
 						}),
 						afterEvent: async ({ event }) => {
+							type CancelAuditAfter = {
+								status: PaymentIntentStatus;
+								cancellation_reason?: string;
+							};
+							const afterCancel: CancelAuditAfter = {
+								status: PaymentIntentStatus.CANCELED,
+							};
+							if (cancellation_reason) {
+								afterCancel.cancellation_reason = cancellation_reason;
+							}
 							await ctx.context.internalAdapter.createAuditLog({
 								action: AuditAction.CANCEL,
 								actor_type: AuditActor.API,
@@ -2139,10 +2163,7 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 								object_id: id,
 								changes: {
 									before: { status: previousStatus },
-									after: {
-										status: PaymentIntentStatus.CANCELED,
-										...(cancellation_reason ? { cancellation_reason } : {}),
-									},
+									after: afterCancel,
 								},
 								...getPaymentIntentAuditContext(ctx, event.api_version),
 							});
@@ -2233,6 +2254,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 			params: paymentIntentRetrieveRequestSchema,
 			body: externalReversalCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as ExternalReversalCreateRequest,
 				},

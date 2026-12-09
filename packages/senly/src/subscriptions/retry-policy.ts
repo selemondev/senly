@@ -2,6 +2,7 @@ import {
 	InvalidDunningConfigError,
 	InvalidDunningOverrideError,
 } from "@senly/errors";
+import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
 import type { SenlyOptions } from "@/core/types/init";
@@ -62,33 +63,33 @@ const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
-const RETRY_CLASSES: Record<string, RetryClass> = {
-	insufficient_funds: "funds",
-	daily_limit_exceeded: "funds",
-	customer_unreachable: "unreachable",
-	transaction_expired: "unreachable",
-	transaction_cancelled: "declined",
-	invalid_pin: "declined",
-	unknown_error: "declined",
-	transaction_in_progress: "provider",
-	provider_unavailable: "provider",
-	provider_timeout: "provider",
-	rate_limit_exceeded: "provider",
-	internal_server_error: "provider",
-	invalid_credentials: "provider",
-	invalid_access_token: "provider",
-	payment_initiation_failed: "provider",
-	payment_method_inactive: "provider",
-	merchant_balance_limit_exceeded: "provider",
-	invalid_phone_number: "stop",
-	invalid_amount: "stop",
-	NO_PAYMENT_METHOD: "stop",
-	PAYMENT_AMOUNT_EXCEEDS_LIMIT: "stop",
-};
+const RETRY_CLASSES = new Map<string, RetryClass>([
+	["insufficient_funds", "funds"],
+	["daily_limit_exceeded", "funds"],
+	["customer_unreachable", "unreachable"],
+	["transaction_expired", "unreachable"],
+	["transaction_cancelled", "declined"],
+	["invalid_pin", "declined"],
+	["unknown_error", "declined"],
+	["transaction_in_progress", "provider"],
+	["provider_unavailable", "provider"],
+	["provider_timeout", "provider"],
+	["rate_limit_exceeded", "provider"],
+	["internal_server_error", "provider"],
+	["invalid_credentials", "provider"],
+	["invalid_access_token", "provider"],
+	["payment_initiation_failed", "provider"],
+	["payment_method_inactive", "provider"],
+	["merchant_balance_limit_exceeded", "provider"],
+	["invalid_phone_number", "stop"],
+	["invalid_amount", "stop"],
+	["NO_PAYMENT_METHOD", "stop"],
+	["PAYMENT_AMOUNT_EXCEEDS_LIMIT", "stop"],
+]);
 
 export const classifyRetryCode = (
 	code: string | null | undefined,
-): RetryClass => (code ? RETRY_CLASSES[code] : undefined) ?? "declined";
+): RetryClass => (code ? RETRY_CLASSES.get(code) : undefined) ?? "declined";
 
 export const maxDunningAttempts = (config: ResolvedDunningConfig): number =>
 	config.retryDelaysDays.length;
@@ -262,6 +263,12 @@ export const deferPastFullPromptDay = (
 		? snapToWindow(nextLocalMidnight(at, input.zone), input)
 		: at;
 
+export interface PlannedRetry {
+	retryClass: RetryClass;
+	nextAttemptAt: Date | null;
+	episodeEnd: Date;
+}
+
 export const planNextRetry = (input: {
 	code: string | null | undefined;
 	attempt: number;
@@ -271,11 +278,7 @@ export const planNextRetry = (input: {
 	invoiceId: string;
 	config: ResolvedDunningConfig;
 	sentPrompts?: readonly Date[];
-}): {
-	retryClass: RetryClass;
-	nextAttemptAt: Date | null;
-	episodeEnd: Date;
-} => {
+}): PlannedRetry => {
 	const { code, attempt, failedAt, firstFailureAt, zone, invoiceId, config } =
 		input;
 	const sentPrompts = input.sentPrompts ?? [];
@@ -596,15 +599,15 @@ export const validateDunningOverride = (
 	try {
 		mergeDunningOverride(base, override);
 	} catch (error) {
-		if (
-			error instanceof InvalidDunningConfigError &&
-			typeof error.context?.field === "string" &&
-			typeof error.context.allowed === "string"
-		) {
-			throw new InvalidDunningOverrideError({
-				field: error.context.field,
-				allowed: error.context.allowed,
-			});
+		if (error instanceof InvalidDunningConfigError) {
+			const field = z.string().safeParse(error.context?.field);
+			const allowed = z.string().safeParse(error.context?.allowed);
+			if (field.success && allowed.success) {
+				throw new InvalidDunningOverrideError({
+					field: field.data,
+					allowed: allowed.data,
+				});
+			}
 		}
 		throw error;
 	}

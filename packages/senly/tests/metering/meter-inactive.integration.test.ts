@@ -152,15 +152,18 @@ describe.skipIf(unavailable !== null)(
 			});
 			const buyer = await seeds.seedCustomer();
 
-			const error = await shared
-				.createSubscription({
+			let error: unknown;
+			try {
+				await shared.createSubscription({
 					customer_id: buyer.id,
 					items: [{ price_id: price.id, quantity: 1 }],
 					collection_method: CollectionMethod.SEND_INVOICE,
 					days_until_due: 30,
 					cancel_at_period_end: false,
-				})
-				.catch((thrown: unknown) => thrown);
+				});
+			} catch (thrown) {
+				error = thrown;
+			}
 
 			expect(error).toBeInstanceOf(ApiError);
 			expect(error).toMatchObject({

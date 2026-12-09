@@ -10,19 +10,23 @@ import {
 	idempotencyRequestHashes,
 } from "@/core/idempotency";
 import type { IdempotencyRecord } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
-const localeSorted = (value: unknown): unknown => {
+type JsonPrimitive = string | number | boolean | null | undefined;
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+const localeSorted = (value: JsonValue): JsonValue => {
 	if (Array.isArray(value)) return value.map(localeSorted);
-	if (!value || typeof value !== "object") return value;
+	if (value === null || !(value instanceof Object)) return value;
 	return Object.fromEntries(
-		Object.entries(value as Record<string, unknown>)
+		Object.entries(value)
 			.filter(([, entry]) => entry !== undefined)
 			.sort(([left], [right]) => left.localeCompare(right))
 			.map(([key, entry]) => [key, localeSorted(entry)]),
 	);
 };
 
-const hashBeforeCodeUnitOrder = (body: unknown): string =>
+const hashBeforeCodeUnitOrder = (body: JsonValue): string =>
 	createHash("sha256")
 		.update(JSON.stringify(localeSorted(body)))
 		.digest("hex");
@@ -45,12 +49,11 @@ const storedRecord = (requestHash: string): IdempotencyRecord => ({
 });
 
 const storeHolding = (record: IdempotencyRecord) =>
-	// SAFETY: findIdempotencyReplay reads only findIdempotencyRecord.
-	({
+	partialFake<IdempotencyStoreContext>({
 		internalAdapter: { findIdempotencyRecord: async () => record },
-	}) as unknown as IdempotencyStoreContext;
+	});
 
-const lookup = (record: IdempotencyRecord, body: unknown) =>
+const lookup = (record: IdempotencyRecord, body: JsonValue) =>
 	findIdempotencyReplay(storeHolding(record), {
 		scope: record.scope,
 		key: record.key,

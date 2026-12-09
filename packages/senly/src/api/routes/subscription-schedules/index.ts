@@ -112,14 +112,27 @@ const errorMeta = (cause: unknown): SenlyErrorEventMeta =>
 				statusCode: 500,
 			};
 
-const auditContext = (ctx: ScheduleRouteContext, apiVersion: string) => ({
-	api_version: apiVersion,
-	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+type ScheduleAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
+const auditContext = (
+	ctx: ScheduleRouteContext,
+	apiVersion: string,
+): ScheduleAuditContext => {
+	const context: ScheduleAuditContext = {
+		api_version: apiVersion,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	};
+	if (ctx.context.requestId) {
+		context.metadata = { request_id: ctx.context.requestId };
+	}
+	return context;
+};
 
 /** Records a failed schedule request as a runtime `subscription_schedule.*_failed` event. */
 export const emitSubscriptionScheduleFailure = (
@@ -130,7 +143,9 @@ export const emitSubscriptionScheduleFailure = (
 		startedAt: number;
 		error: unknown;
 		resourceId?: string;
-		input?: Record<string, unknown>;
+		input?:
+			| SubscriptionScheduleCreateRequest
+			| SubscriptionScheduleUpdateRequest;
 	},
 ) => {
 	const meta = errorMeta(options.error);
@@ -473,6 +488,7 @@ export const createSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: subscriptionScheduleCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as SubscriptionScheduleCreateRequest },
 				openapi: openapi({
 					summary: "Create a subscription schedule",
@@ -623,6 +639,7 @@ export const listSubscriptionSchedules = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: subscriptionScheduleListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as SubscriptionScheduleListRequest },
 				openapi: openapi({
 					summary: "List subscription schedules",
@@ -816,6 +833,7 @@ export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 			params: subscriptionScheduleRetrieveSchema,
 			body: subscriptionScheduleUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as SubscriptionScheduleUpdateRequest },
 				openapi: openapi({
 					summary: "Update a subscription schedule",

@@ -12,10 +12,15 @@ import {
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { cloudflare } from "@/core/plugins/tunnel";
 import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
+import type {
+	SenlyPluginEndpointMap,
+	SenlyPluginEndpointTree,
+} from "@/core/plugins/types";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import { playgroundToken, tunnelEventsToken } from "@/core/security";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
 import { readUntil } from "./relay-harness";
 
@@ -51,12 +56,11 @@ const makeApp = (
 ) => {
 	const { runtimeEvents, subscribers } = countingRuntimeEvents();
 	const plugin = cloudflare();
-	const tunnelEndpoints =
+	const tunnelEndpoints: SenlyPluginEndpointMap =
 		options.tunnelUrl === undefined
 			? (plugin.endpoints?.() ?? {})
 			: { events: createTunnelEventsEndpoint(() => options.tunnelUrl) };
-	// SAFETY: the events route reads only secret, runtimeEvents and the checkout lookup; the router needs options and baseURL.
-	const context = {
+	const context = partialFake<PaymentContext>({
 		appName: "Acme",
 		baseURL: BASE_URL,
 		tunnelURL: "",
@@ -67,16 +71,16 @@ const makeApp = (
 			findCheckoutSessionByPaymentIntentId:
 				options.lookup ?? findCheckoutSession,
 		},
-		pluginNamespaces: { tunnel: tunnelEndpoints },
+		// SAFETY: better-call endpoints are contravariant in options; runtime routing reads them as SenlyPluginEndpointTree.
+		pluginNamespaces: { tunnel: tunnelEndpoints as SenlyPluginEndpointTree },
 		paymentRegistry: new ProviderRegistry(),
 		options: {
 			appName: "Acme",
 			baseURL: "http://localhost:3000",
 			basePath: "/api/billing",
 			version: "2026-11-26",
-			secret: SECRET,
 		},
-	} as unknown as PaymentContext;
+	});
 	return { app: router(context), context, runtimeEvents, subscribers };
 };
 

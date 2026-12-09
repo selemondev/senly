@@ -15,8 +15,16 @@ import type {
 	BenefitGrantListResponse,
 	BenefitGrantResponse,
 } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -25,14 +33,44 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const listBenefitGrantsRoute = listBenefitGrants(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const retrieveBenefitGrantRoute = retrieveBenefitGrant(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createBenefitGrantRoute = createBenefitGrant(
+	rateLimiters,
+) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const revokeBenefitGrantRoute = revokeBenefitGrant(
+	rateLimiters,
+) as DirectEndpoint;
+
+type ListBenefitGrantsQuery = {
+	benefit_id?: string;
+	customer_id?: string;
+	subscription_id?: string;
+	status?: string;
+	limit?: number;
+	starting_after?: string;
+};
+
+type CreateBenefitGrantBody = {
+	benefit_id: string;
+	customer_id: string;
+	expires_at?: number;
+};
 
 describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 	let kit: TestDatabase;
@@ -41,8 +79,10 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
-			options: { version: "2026-11-26" },
+		context = partialFake<PaymentRequestContext>({
+			options: partialFake<PaymentContext["options"]>({
+				version: "2026-11-26",
+			}),
 			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
@@ -53,13 +93,12 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 			requestId: "benefit-grant-api",
 			plugins: [],
 			pluginEvents: {},
-			logger: {
-				debug: () => {},
+			logger: partialFake<PaymentContext["logger"]>({
 				info: () => {},
 				warn: () => {},
 				error: () => {},
-			},
-		} as unknown as PaymentContext;
+			}),
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -111,30 +150,37 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 	};
 
 	const call = async <T>(
-		endpoint: unknown,
-		input: Record<string, unknown>,
+		endpoint: DirectEndpoint,
+		input: DirectEndpointInput,
 	): Promise<{ status: number; body: T }> => {
 		try {
-			const response = (await (endpoint as DirectEndpoint)({
+			const response = await endpoint({
 				method: "GET",
 				context,
 				request: new Request("https://merchant.example.com"),
 				asResponse: true,
 				...input,
-			})) as Response;
-			return { status: response.status, body: (await response.json()) as T };
+			});
+			if (!(response instanceof Response)) {
+				throw new TypeError("route did not return a Response");
+			}
+			// SAFETY: callers specify the route's JSON response shape.
+			const body = (await response.json()) as T;
+			return { status: response.status, body };
 		} catch (error) {
 			const cause = error instanceof EndpointError ? error.cause : error;
 			if (!(cause instanceof ApiError)) throw cause;
+			// SAFETY: tests assert `{ code }` error responses on the same `{ status, body }` shape.
+			const body = { code: cause.errorCode } as T;
 			return {
 				status: Number(cause.statusCode),
-				body: { code: cause.errorCode } as T,
+				body,
 			};
 		}
 	};
 
-	const list = (query: Record<string, unknown>) =>
-		call<BenefitGrantListResponse>(listBenefitGrants(rateLimiters), {
+	const list = (query: ListBenefitGrantsQuery) =>
+		call<BenefitGrantListResponse>(listBenefitGrantsRoute, {
 			query: { limit: 10, ...query },
 		});
 
@@ -229,10 +275,9 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 		const benefit = await seedBenefit("Retrieve benefit");
 		const granted = await seedGrant(benefit.id, customer.id, "GRANTED");
 
-		const result = await call<BenefitGrantResponse>(
-			retrieveBenefitGrant(rateLimiters),
-			{ params: { id: granted.id } },
-		);
+		const result = await call<BenefitGrantResponse>(retrieveBenefitGrantRoute, {
+			params: { id: granted.id },
+		});
 
 		expect(result.status).toBe(200);
 		expect(result.body).toMatchObject({
@@ -246,7 +291,7 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 	});
 
 	test("answers 404 BENEFIT_GRANT_NOT_FOUND for an unknown grant", async () => {
-		const result = await call(retrieveBenefitGrant(rateLimiters), {
+		const result = await call(retrieveBenefitGrantRoute, {
 			params: { id: "bgr_01923f3a-7c2e-7000-8000-000000000404" },
 		});
 
@@ -256,14 +301,14 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 		});
 	});
 
-	const grantByHand = (body: Record<string, unknown>) =>
-		call<BenefitGrantResponse>(createBenefitGrant(rateLimiters), {
+	const grantByHand = (body: CreateBenefitGrantBody) =>
+		call<BenefitGrantResponse>(createBenefitGrantRoute, {
 			method: "POST",
 			body,
 		});
 
 	const revokeByHand = (id: string) =>
-		call<BenefitGrantResponse>(revokeBenefitGrant(rateLimiters), {
+		call<BenefitGrantResponse>(revokeBenefitGrantRoute, {
 			method: "POST",
 			params: { id },
 		});
@@ -370,10 +415,9 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 		);
 		expect(await expireDueBenefitGrants(context, 50)).toBeGreaterThanOrEqual(1);
 
-		const after = await call<BenefitGrantResponse>(
-			retrieveBenefitGrant(rateLimiters),
-			{ params: { id: granted.body.id } },
-		);
+		const after = await call<BenefitGrantResponse>(retrieveBenefitGrantRoute, {
+			params: { id: granted.body.id },
+		});
 		expect(after.body.status).toBe("REVOKED");
 	});
 });

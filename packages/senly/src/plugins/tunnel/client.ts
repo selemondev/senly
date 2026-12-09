@@ -4,6 +4,8 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as wait } from "node:timers/promises";
 
+import * as z from "zod";
+
 import { realClock } from "@/core/context/clock";
 
 import type {
@@ -91,10 +93,35 @@ type LocalExchange = {
 	closed: boolean;
 };
 
+type NodeWebSocketInit = {
+	protocols?: string[];
+	headers?: Record<string, string>;
+};
+
+type NodeWebSocketConstructor = typeof WebSocket &
+	(new (
+		url: string | URL,
+		init?: string | string[] | NodeWebSocketInit,
+	) => WebSocket);
+
+const openWebSocket = (url: URL, init: NodeWebSocketInit): WebSocket => {
+	// SAFETY: Node and Bun accept a `{ protocols, headers }` options object in `WebSocket`; the DOM type only declares `string | string[]`.
+	const SocketConstructor = WebSocket as NodeWebSocketConstructor;
+	return new SocketConstructor(url, init);
+};
+
+const errnoSchema = z.object({
+	code: z.string(),
+});
+
 const toPairs = (raw: string[]): HeaderPairs => {
 	const pairs: HeaderPairs = [];
 	for (let index = 0; index + 1 < raw.length; index += 2) {
-		pairs.push([raw[index] as string, raw[index + 1] as string]);
+		const name = raw[index];
+		const value = raw[index + 1];
+		if (name !== undefined && value !== undefined) {
+			pairs.push([name, value]);
+		}
 	}
 	return pairs;
 };
@@ -115,7 +142,9 @@ const toLocalHeaders = (
 };
 
 const isRefused = (error: unknown): boolean => {
-	const code = (error as NodeJS.ErrnoException | undefined)?.code;
+	const parsed = errnoSchema.safeParse(error);
+	if (!parsed.success) return false;
+	const { code } = parsed.data;
 	return (
 		code === "ECONNREFUSED" ||
 		code === "ECONNRESET" ||
@@ -232,7 +261,7 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 					realClock.now().getTime() - started > LOCAL_RETRY_LIMIT_MS
 				) {
 					options.logger?.warn(
-						`Callback ${pathOf(frame.u)} did not reach the app: ${(error as Error).message}`,
+						`Callback ${pathOf(frame.u)} did not reach the app: ${error instanceof Error ? error.message : String(error)}`,
 					);
 					return null;
 				}
@@ -339,16 +368,15 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		let opened = false;
 		let local: WebSocket;
 		try {
-			// SAFETY: Node and Bun accept a `headers` option next to `protocols`; the DOM type lacks it.
-			local = new WebSocket(target, {
+			local = openWebSocket(target, {
 				protocols: frame.protocols,
 				headers,
-			} as unknown as string[]);
+			});
 		} catch (error) {
 			transmit({
 				t: "wso-err",
 				id: frame.id,
-				message: (error as Error).message,
+				message: error instanceof Error ? error.message : String(error),
 			});
 			return;
 		}
@@ -360,21 +388,23 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		});
 		local.addEventListener("message", (event) => {
 			const { data } = event;
-			transmit(
-				typeof data === "string"
-					? {
-							t: "wsm",
-							id: frame.id,
-							d: Buffer.from(data, "utf8").toString("base64"),
-							bin: false,
-						}
-					: {
-							t: "wsm",
-							id: frame.id,
-							d: toBase64(new Uint8Array(data as ArrayBuffer)),
-							bin: true,
-						},
-			);
+			if (data instanceof ArrayBuffer) {
+				transmit({
+					t: "wsm",
+					id: frame.id,
+					d: toBase64(new Uint8Array(data)),
+					bin: true,
+				});
+				return;
+			}
+			const parsed = z.string().safeParse(data);
+			if (!parsed.success) return;
+			transmit({
+				t: "wsm",
+				id: frame.id,
+				d: Buffer.from(parsed.data, "utf8").toString("base64"),
+				bin: false,
+			});
 		});
 		local.addEventListener("error", () => {
 			if (!opened) {
@@ -482,12 +512,11 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 	const connect = () => {
 		if (stopping) return;
 		const issuedAt = realClock.now().getTime();
-		// SAFETY: Node and Bun accept a `headers` option next to `protocols`; the DOM type lacks it.
 		const authHeader = connectHeaderValue(options.key, issuedAt);
 		let opened = false;
-		const current = new WebSocket(socketUrl, {
+		const current = openWebSocket(socketUrl, {
 			headers: { [CONNECT_HEADER]: authHeader },
-		} as unknown as string[]);
+		});
 		socket = current;
 
 		current.addEventListener("open", () => {
@@ -508,12 +537,13 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		});
 
 		current.addEventListener("message", (event) => {
-			if (typeof event.data !== "string") return;
-			if (event.data === "pong") {
+			const parsed = z.string().safeParse(event.data);
+			if (!parsed.success) return;
+			if (parsed.data === "pong") {
 				clearTimeout(pongTimer);
 				return;
 			}
-			const frame = openFrame(options.key, event.data);
+			const frame = openFrame(options.key, parsed.data);
 			if (!frame) {
 				options.logger?.warn(
 					"Dropped a relay message that had no valid signature.",

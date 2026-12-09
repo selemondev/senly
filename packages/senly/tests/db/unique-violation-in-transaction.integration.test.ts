@@ -80,7 +80,12 @@ describe.skipIf(skip !== null)(
 		const rejections = (results: PromiseSettledResult<number>[]) =>
 			results.flatMap((result) =>
 				result.status === "rejected"
-					? [String((result.reason as Error).message).slice(0, 120)]
+					? [
+							(result.reason instanceof Error
+								? result.reason.message
+								: String(result.reason)
+							).slice(0, 120),
+						]
 					: [],
 			);
 

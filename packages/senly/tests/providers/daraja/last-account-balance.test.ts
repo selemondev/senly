@@ -18,6 +18,7 @@ const redisStub = () => {
 	return {
 		store,
 		redis: {
+			// SAFETY: in-memory test map returns the value stored under key for the caller's expected type T.
 			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
 			set: async <T>(key: string, value: T) => {
 				store.set(key, value);
@@ -306,6 +307,7 @@ describe("recording from the shared callback route", () => {
 			conversation_id: "AG_1",
 			app,
 		});
+		// SAFETY: processDarajaCallback only accesses internalAdapter.createEvent and options.redis for matched account balance results.
 		const context = {
 			internalAdapter: { createEvent: async () => ({ id: "evt_1" }) },
 			options: { redis },
@@ -350,6 +352,7 @@ describe("recording from the shared callback route", () => {
 			conversation_id: "AG_other",
 		});
 
+		// SAFETY: processDarajaCallback only accesses options.redis when ConversationID mismatches.
 		await processDarajaCallback({ options: { redis } } as never, result());
 
 		await expect(findLastAccountBalance(redis, "primary")).resolves.toBeNull();
@@ -357,6 +360,7 @@ describe("recording from the shared callback route", () => {
 
 	test("stores nothing for an ID that was never issued", async () => {
 		const { redis } = redisStub();
+		// SAFETY: processDarajaCallback only accesses these internalAdapter, internalQueues, and options.redis members for unissued results.
 		const context = {
 			internalAdapter: {
 				findRefundByProviderReference: async () => null,

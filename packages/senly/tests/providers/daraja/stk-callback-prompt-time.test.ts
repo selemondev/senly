@@ -27,12 +27,14 @@ describe("STK callback processing", () => {
 		};
 		const add = vi.fn(async () => ({ id: "job_1" }));
 
+		const context = {
+			internalAdapter,
+			internalQueues: { payment: { add } },
+			options: {},
+		};
 		const result = await processDarajaCallback(
-			{
-				internalAdapter,
-				internalQueues: { payment: { add } },
-				options: {},
-			} as never,
+			// SAFETY: the STK path reads only these context members.
+			context as never,
 			{
 				Body: {
 					stkCallback: {

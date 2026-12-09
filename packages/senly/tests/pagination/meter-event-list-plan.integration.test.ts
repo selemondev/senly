@@ -8,8 +8,6 @@ import {
 
 const ROWS = 20_000;
 
-type QueryArg = string | { text: string; values?: unknown[] };
-
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"meter event list query plan (real PostgreSQL)",
 	() => {
@@ -30,8 +28,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await database?.teardown();
 		}, 60_000);
 
-		const planOfListQuery = async (
-			list: () => Promise<unknown>,
+		const planOfListQuery = async <T>(
+			list: () => Promise<T>,
 		): Promise<string> => {
 			const query = vi.spyOn(database.pool, "query");
 			let calls: unknown[][];
@@ -41,22 +39,31 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				calls = [...query.mock.calls];
 				query.mockRestore();
 			}
-			const sent = calls
-				.map(([arg, values]) => {
-					const call = arg as QueryArg;
-					return typeof call === "string"
-						? { text: call, values: values as unknown[] | undefined }
-						: { text: call.text, values: (values ?? call.values) as unknown[] };
-				})
-				.filter(
-					({ text }) =>
-						text.includes('from "usage_events"') && text.includes("order by"),
-				);
+			const sent: { text: string; values?: unknown[] }[] = [];
+			for (const [arg, rawValues] of calls) {
+				const values = Array.isArray(rawValues) ? rawValues : undefined;
+				let text: string;
+				let boundValues = values;
+				if (Object.prototype.toString.call(arg) === "[object String]") {
+					text = String(arg);
+				} else if (arg instanceof Object && "text" in arg) {
+					// SAFETY: pg Pool.query's object overload carries `{ text: string; values?: unknown[] }`.
+					const config = arg as { text: string; values?: unknown[] };
+					text = config.text;
+					boundValues = values ?? config.values;
+				} else {
+					continue;
+				}
+				if (text.includes('from "usage_events"') && text.includes("order by")) {
+					sent.push({ text, values: boundValues });
+				}
+			}
 			expect(sent).toHaveLength(1);
-			const [{ text, values }] = sent as [{ text: string; values?: unknown[] }];
+			const first = sent[0];
+			if (!first) throw new Error("expected one usage_events list query");
 			const { rows } = await database.pool.query<{ "QUERY PLAN": string }>(
-				`explain ${text}`,
-				values,
+				`explain ${first.text}`,
+				first.values,
 			);
 			return rows.map((row) => row["QUERY PLAN"]).join("\n");
 		};

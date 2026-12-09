@@ -59,7 +59,10 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 } from "@/core/subscriptions/proration";
 import type { InternalAdapter } from "@/core/types/context";
-import type { DbSubscription } from "@/core/types/db/schema/db";
+import type {
+	DbSubscription,
+	DbSubscriptionInsert,
+} from "@/core/types/db/schema/db";
 import { type Metadata } from "@/core/utils/metadata";
 
 type SubscriptionStateMethodKeys =
@@ -551,6 +554,21 @@ export const createSubscriptionStateMethods = (
 					current.trial_end.getTime() > now.getTime(),
 			} as const;
 			if (!canTransitionSubscription(current.status, resume)) return null;
+			const resumePatch: Partial<DbSubscriptionInsert> = {
+				status: transitionSubscription(current.status, resume),
+				paused_at: null,
+				resumes_at: null,
+			};
+			if (restartPeriod && firstPrice) {
+				resumePatch.current_period_start = now;
+				resumePatch.current_period_end = addBillingPeriods(
+					now,
+					firstPrice.billing_interval,
+					firstPrice.billing_interval_count ?? 1,
+					current.billing_time_zone,
+				);
+				resumePatch.billing_cycle_anchor = now;
+			}
 			const result = await update(
 				"subscriptions",
 				[
@@ -561,23 +579,7 @@ export const createSubscriptionStateMethods = (
 						operator: "in",
 					},
 				],
-				{
-					status: transitionSubscription(current.status, resume),
-					paused_at: null,
-					resumes_at: null,
-					...(restartPeriod && firstPrice
-						? {
-								current_period_start: now,
-								current_period_end: addBillingPeriods(
-									now,
-									firstPrice.billing_interval,
-									firstPrice.billing_interval_count ?? 1,
-									current.billing_time_zone,
-								),
-								billing_cycle_anchor: now,
-							}
-						: {}),
-				},
+				resumePatch,
 			);
 			if (!result) return null;
 
@@ -643,9 +645,9 @@ export const createSubscriptionStateMethods = (
 			]);
 			const periodBilled =
 				billedInvoices.some((invoice) => {
-					const purpose = (invoice.metadata as Metadata | null)?.[
-						SUBSCRIPTION_PRORATION_PURPOSE_KEY
-					];
+					// SAFETY: invoices.metadata is validated by metadataSchema before write.
+					const metadata = invoice.metadata as Metadata | null;
+					const purpose = metadata?.[SUBSCRIPTION_PRORATION_PURPOSE_KEY];
 					if (!purpose) {
 						return (
 							invoice.period_start?.getTime() ===
@@ -725,6 +727,7 @@ export const createSubscriptionStateMethods = (
 								result.days_until_due
 									? addDaysToDate(now, result.days_until_due)
 									: null,
+							// SAFETY: subscriptions.collection_method is constrained to CollectionMethod enum values.
 							collection_method: result.collection_method as CollectionMethod,
 							auto_advance: true,
 							attempt_count: 0,
@@ -878,6 +881,14 @@ export const createSubscriptionStateMethods = (
 				subscription.billing_time_zone,
 			);
 
+			const periodPatch: Partial<DbSubscriptionInsert> = {
+				current_period_start: newStart,
+				current_period_end: newEnd,
+				billing_cycle_anchor: anchor,
+			};
+			if (options?.newStatus) {
+				periodPatch.status = options.newStatus;
+			}
 			const result = await update(
 				"subscriptions",
 				[
@@ -893,12 +904,7 @@ export const createSubscriptionStateMethods = (
 							]
 						: []),
 				],
-				{
-					current_period_start: newStart,
-					current_period_end: newEnd,
-					billing_cycle_anchor: anchor,
-					...(options?.newStatus ? { status: options.newStatus } : {}),
-				},
+				periodPatch,
 			);
 
 			if (!result) return null;

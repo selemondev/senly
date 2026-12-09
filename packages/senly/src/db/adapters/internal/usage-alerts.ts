@@ -56,6 +56,7 @@ export interface UsageAlertMethodDeps {
 		periodStart: Date,
 		periodEnd: Date,
 	) => Promise<number>;
+	// STRUCTURAL: reads a non-negative safe integer from arbitrary JSON event properties at a dotted path.
 	readMeterProperty: (
 		properties: unknown,
 		property: string,
@@ -171,9 +172,11 @@ const usageAlertResponse = (row: DbUsageAlert): UsageAlertResponse => ({
 		? addPrefix("subscription_items", row.subscription_item_id)
 		: null,
 	limit: row.usage_limit,
-	// SAFETY: thresholds, channels and metadata are written only from usageAlertCreateSchema output.
+	// SAFETY: usage_alerts.thresholds is written only from usageAlertCreateSchema output.
 	thresholds: row.thresholds as UsageAlertThreshold[],
+	// SAFETY: usage_alerts.channels is written only from usageAlertCreateSchema output.
 	channels: row.channels as UsageAlertChannel[],
+	// SAFETY: usage_alerts.metadata is validated by metadataSchema before write.
 	metadata: (row.metadata ?? {}) as Metadata,
 	stop_at_limit: row.stop_at_limit,
 	created_at: unix(row.created_at),

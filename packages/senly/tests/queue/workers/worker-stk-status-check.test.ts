@@ -5,6 +5,11 @@ import { DarajaProviderError } from "@/core/providers/daraja/client";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { handlePaymentStatusCheck } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
+import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import { testDarajaAdapterFor } from "@/test-support/daraja";
 import {
 	asInternalAdapter,
@@ -12,15 +17,16 @@ import {
 	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const workerContext = {
+const workerContext = partialFake<PaymentContext>({
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
 	adapter: fakeTransactionAdapter,
 	paymentRegistry: createTestPaymentRegistry(),
-} as never;
+});
 
 const intent = {
 	id: "pi_1",
@@ -70,12 +76,7 @@ const FINAL_FAILURE_CODES = [
 ];
 
 const runStatusCheck = async (resultCode: string) => {
-	const add = vi.fn(
-		async (
-			_name: string,
-			_job: { type: string; data: { attempt_id?: string } },
-		) => ({}),
-	);
+	const add = vi.fn(async (_name: string, _job: PaymentJobData) => ({}));
 	const { store, round } = await storedPrompt();
 
 	await handlePaymentStatusCheck(
@@ -87,10 +88,10 @@ const runStatusCheck = async (resultCode: string) => {
 			initiation_attempt: round,
 			attempt: 1,
 			max_attempts: 3,
-		} as never,
+		},
 		workerContext,
 		asInternalAdapter(store),
-		{ payment: { add } } as never,
+		partialFake<InternalQueues>({ payment: { add } }),
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({
 			stkQuery: async () => ({
@@ -133,9 +134,12 @@ describe("STK status check", () => {
 	test("ResultCode 4999 re-queries instead of settling", async () => {
 		const { round, jobs } = await runStatusCheck("4999");
 
-		expect(jobs.map(([, job]) => [job.type, job.data.attempt_id])).toEqual([
-			["attempt_check", round],
-		]);
+		expect(
+			jobs.map(([, job]) => [
+				job.type,
+				job.type === "attempt_check" ? job.data.attempt_id : undefined,
+			]),
+		).toEqual([["attempt_check", round]]);
 	});
 });
 
@@ -152,10 +156,10 @@ const runFinalStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 			initiation_attempt: round,
 			attempt: 3,
 			max_attempts: 3,
-		} as never,
+		},
 		workerContext,
 		asInternalAdapter(store),
-		{ payment: { add } } as never,
+		partialFake<InternalQueues>({ payment: { add } }),
 		createProviderCircuitBreakers(),
 		testDarajaAdapterFor({ stkQuery }),
 	);

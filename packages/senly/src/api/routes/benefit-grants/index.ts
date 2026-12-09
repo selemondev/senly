@@ -32,6 +32,7 @@ export const listBenefitGrants = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: benefitGrantListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as BenefitGrantListRequest },
 				openapi: openapi({
 					summary: "List benefit grants",
@@ -67,6 +68,7 @@ export const listBenefitGrants = (rateLimiter: RateLimiters) =>
 					benefit_id,
 					customer_id,
 					subscription_id,
+					// SAFETY: benefitGrantListSchema validates status against BenefitGrantStatus values.
 					status: status as BenefitGrantStatus | undefined,
 				},
 			);
@@ -124,6 +126,7 @@ export const createBenefitGrant = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: benefitGrantCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as BenefitGrantCreateRequest },
 				openapi: openapi({
 					summary: "Grant a benefit by hand",

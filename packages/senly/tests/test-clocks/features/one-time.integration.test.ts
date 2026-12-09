@@ -39,6 +39,7 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: body is forwarded to TestClockApp.request for any route payload.
 		const created = async <T extends Resource>(
 			path: string,
 			body: unknown,

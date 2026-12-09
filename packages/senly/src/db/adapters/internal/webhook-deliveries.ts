@@ -19,6 +19,7 @@ import {
 	webhookEndpointSigningState,
 } from "@/core/db/adapters/internal/responses/delivery";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PluginHookDeliveryRecord,
@@ -71,7 +72,7 @@ export const createWebhookDeliveriesMethods = (
 			endpoint_id: string;
 			event_id: string;
 			url: string;
-			payload: Record<string, unknown>;
+			payload: WebhookDeliveryResponse["payload"];
 			headers?: Record<string, string>;
 			trigger?: WebHookTrigger;
 		}) => {

@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import { BenefitType } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -8,29 +9,48 @@ import {
 } from "@/core/api/routes/benefits/files";
 import { memoryStorageAdapter } from "@/core/storage/memory-storage-adapter";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
+import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 const FILE_BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000001";
 const OTHER_BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000002";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const stubRateLimiters = {
+const stubRateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type RecordedEvent = {
-	type: string;
-	object_type?: string;
-	object_id?: string;
-	data: { benefit: { id: string } };
+type CreateBenefitFileInput = Parameters<
+	PaymentContext["internalAdapter"]["createBenefitFile"]
+>[0];
+
+type CreatedBenefitFile = CreateBenefitFileInput & {
+	id: string;
+	object: "benefit_file";
 };
+
+type RecordedEvent = Parameters<
+	PaymentContext["internalAdapter"]["createEvent"]
+>[0];
+
+interface BenefitFileBody {
+	id: string;
+	object: string;
+	benefit_id: string;
+	storage_key: string;
+	filename: string;
+	size: number;
+	content_type: string | null;
+}
 
 const STORED_FILE = {
 	id: "bfi_01923f3a-7c2e-7000-8000-000000000001",
-	object: "benefit_file",
+	object: "benefit_file" as const,
 	benefit_id: FILE_BENEFIT_ID,
 	storage_key: `benefits/${FILE_BENEFIT_ID}/k/asset.zip`,
 	filename: "asset.zip",
@@ -39,52 +59,62 @@ const STORED_FILE = {
 };
 
 const buildInternalAdapter = (
-	created: unknown[],
+	created: CreatedBenefitFile[],
 	events: RecordedEvent[],
 	files: Map<string, typeof STORED_FILE>,
 ) =>
-	({
+	partialFake<PaymentContext["internalAdapter"]>({
 		findBenefitById: async (id: string) => {
 			if (id === FILE_BENEFIT_ID)
 				return {
 					id,
-					type: "FILE_DOWNLOADS",
+					type: BenefitType.FILE_DOWNLOADS,
 					name: "Assets",
 					description: null,
 				};
 			if (id === OTHER_BENEFIT_ID)
-				return { id, type: "CUSTOM", name: "Note", description: null };
+				return {
+					id,
+					type: BenefitType.CUSTOM,
+					name: "Note",
+					description: null,
+				};
 			return null;
 		},
-		createBenefitFile: async (input: Record<string, unknown>) => {
-			const row = { id: "bfi_0001", object: "benefit_file", ...input };
+		createBenefitFile: async (input) => {
+			const row: CreatedBenefitFile = {
+				id: "bfi_0001",
+				object: "benefit_file",
+				...input,
+			};
 			created.push(row);
 			return row;
 		},
 		findBenefitFileById: async (id: string) => files.get(id) ?? null,
 		deleteBenefitFile: async (id: string) => files.delete(id),
-		createEvent: async (input: RecordedEvent & { api_version: string }) => {
+		createEvent: async (input) => {
 			events.push(input);
-			return { id: `evt_${events.length}`, ...input };
+			return { id: `evt_${events.length}`, api_version: input.api_version };
 		},
 		createAuditLog: async () => ({}),
-	}) as unknown as PaymentContext["internalAdapter"];
+	});
 
 const buildContext = (opts: {
 	storage?: PaymentContext["storage"];
-	created?: unknown[];
+	created?: CreatedBenefitFile[];
 	events?: RecordedEvent[];
 	files?: Map<string, typeof STORED_FILE>;
-}) => {
-	const adapter = {
-		transaction: async (fn: (trx: unknown) => Promise<unknown>) => fn(adapter),
-	};
-	return {
+}) =>
+	partialFake<PaymentContext>({
 		options: { version: "2026-11-26" },
 		version: "2026-11-26",
 		secret: "s",
 		baseURL: "https://merchant.example.com",
-		adapter,
+		adapter: {
+			transaction: <R>(
+				run: (trx: DBTransactionAdapter<SenlyOptions>) => Promise<R>,
+			) => run(partialFake<DBTransactionAdapter<SenlyOptions>>({})),
+		},
 		internalAdapter: buildInternalAdapter(
 			opts.created ?? [],
 			opts.events ?? [],
@@ -93,8 +123,7 @@ const buildContext = (opts: {
 		runtimeEvents: { emit: <T>(value: T) => value },
 		storage: opts.storage,
 		logger: { logWarning() {} },
-	} as unknown as PaymentContext;
-};
+	});
 
 const multipartRequest = (
 	filename: string,
@@ -110,15 +139,16 @@ const multipartRequest = (
 	});
 };
 
-const expectApiError = async (
-	fn: () => Promise<unknown>,
-): Promise<ApiError> => {
+const expectApiError = async <T>(fn: () => Promise<T>): Promise<ApiError> => {
 	try {
 		await fn();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error(`expected ApiError, got ${String(cause)}`);
+		}
+		return cause;
 	}
 	throw new Error("expected the endpoint to throw");
 };
@@ -154,9 +184,10 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 
 	it("stores the object and records a benefit_files row", async () => {
 		const storage = memoryStorageAdapter();
-		const created: unknown[] = [];
+		const created: CreatedBenefitFile[] = [];
 		const endpoint = uploadBenefitFile(stubRateLimiters);
 
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await endpoint({
 			params: { id: FILE_BENEFIT_ID },
 			request: multipartRequest("asset.zip", "zip-bytes-here"),
@@ -165,7 +196,8 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 		})) as Response;
 
 		expect(res.status).toBe(201);
-		const body = (await res.json()) as any;
+		// SAFETY: POST /benefits/:id/files returns the created benefit_file JSON body.
+		const body = (await res.json()) as BenefitFileBody;
 		expect(body.object).toBe("benefit_file");
 		expect(body.benefit_id).toBe(FILE_BENEFIT_ID);
 		expect(body.filename).toBe("asset.zip");
@@ -206,6 +238,7 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 	it("preserves the original filename for display but sanitizes the storage key", async () => {
 		const storage = memoryStorageAdapter();
 		const endpoint = uploadBenefitFile(stubRateLimiters);
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await endpoint({
 			params: { id: FILE_BENEFIT_ID },
 			request: multipartRequest(
@@ -217,7 +250,8 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 			asResponse: true,
 		})) as Response;
 
-		const body = (await res.json()) as any;
+		// SAFETY: POST /benefits/:id/files returns the created benefit_file JSON body.
+		const body = (await res.json()) as BenefitFileBody;
 		expect(body.filename).toBe("Q3 Report (final).pdf");
 		expect(body.storage_key.endsWith("/Q3_Report__final_.pdf")).toBe(true);
 		expect(body.storage_key).not.toContain(" ");
@@ -229,6 +263,7 @@ describe("benefit file events", () => {
 		const events: RecordedEvent[] = [];
 		const endpoint = uploadBenefitFile(stubRateLimiters);
 
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await endpoint({
 			params: { id: FILE_BENEFIT_ID },
 			request: multipartRequest("asset.zip", "zip"),
@@ -241,7 +276,9 @@ describe("benefit file events", () => {
 		expect(events[0]?.type).toBe("benefit.updated");
 		expect(events[0]?.object_type).toBe("benefit");
 		expect(events[0]?.object_id).toBe(FILE_BENEFIT_ID);
-		expect(events[0]?.data.benefit.id).toBe(FILE_BENEFIT_ID);
+		expect(events[0]?.data).toMatchObject({
+			benefit: { id: FILE_BENEFIT_ID },
+		});
 	});
 
 	it("a rejected upload writes no event", async () => {
@@ -268,6 +305,7 @@ describe("benefit file events", () => {
 		const events: RecordedEvent[] = [];
 		const endpoint = deleteBenefitFile(stubRateLimiters);
 
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await endpoint({
 			params: { id: FILE_BENEFIT_ID, fileId: STORED_FILE.id },
 			context: buildContext({ storage, events, files }),
@@ -280,7 +318,9 @@ describe("benefit file events", () => {
 		expect(events).toHaveLength(1);
 		expect(events[0]?.type).toBe("benefit.updated");
 		expect(events[0]?.object_id).toBe(FILE_BENEFIT_ID);
-		expect(events[0]?.data.benefit.id).toBe(FILE_BENEFIT_ID);
+		expect(events[0]?.data).toMatchObject({
+			benefit: { id: FILE_BENEFIT_ID },
+		});
 	});
 
 	it("a delete whose row is already gone writes no event", async () => {
@@ -291,11 +331,9 @@ describe("benefit file events", () => {
 			events,
 			files,
 		});
-		const internalAdapter = context.internalAdapter as unknown as {
-			deleteBenefitFile: (id: string) => Promise<boolean>;
-		};
-		internalAdapter.deleteBenefitFile = async () => false;
+		context.internalAdapter.deleteBenefitFile = async () => false;
 
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await deleteBenefitFile(stubRateLimiters)({
 			params: { id: FILE_BENEFIT_ID, fileId: STORED_FILE.id },
 			context,

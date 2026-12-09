@@ -6,15 +6,16 @@ import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { markSimulatorRequest } from "@/core/providers/daraja/simulator";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 
 const installCountingRedis = () => {
 	const counts = new Map<string, number>();
-	// SAFETY: the limiter calls only `consume` on the Redis client.
-	const client = {
+	const client = partialFake<RedisClient>({
 		async consume(key: string, maxRequests: number, windowSeconds: number) {
 			const count = (counts.get(key) ?? 0) + 1;
 			counts.set(key, count);
@@ -25,33 +26,33 @@ const installCountingRedis = () => {
 				reset: Date.now() + windowSeconds * 1000,
 			};
 		},
-	} as unknown as RedisClient;
+	});
 	initializeRedis(client);
 };
 
 const startSenly = () => {
-	// SAFETY: init never runs here; the handler only reads these fields of the options.
-	const options = {
+	const options = partialFake<SenlyOptions>({
 		database: {},
 		redis: {},
 		trustedIpHeaders: [],
 		rateLimit: { limits: { create: { maxRequests: 1, windowSeconds: 60 } } },
-	} as unknown as SenlyOptions;
-	const pluginNamespaces = {
+	});
+	// SAFETY: createPaymentEndpoint returns a StrictEndpoint whose narrowed options type is contravariant with SenlyPluginEndpointTree.
+	const probeEndpoint = createPaymentEndpoint(
+		"/probe",
+		{
+			method: "POST",
+			use: [createRateLimiters(options).create],
+			metadata: { public: true },
+		},
+		async () => ({ ok: true }),
+	) as never;
+	const pluginNamespaces: PaymentContext["pluginNamespaces"] = {
 		probe: {
-			probe: createPaymentEndpoint(
-				"/probe",
-				{
-					method: "POST",
-					use: [createRateLimiters(options).create],
-					metadata: { public: true },
-				},
-				async () => ({ ok: true }),
-			),
+			probe: probeEndpoint,
 		},
 	};
-	// SAFETY: the probe route reads only the options, logger and request id from the context.
-	const context = {
+	const context = partialFake<PaymentContext>({
 		appName: "Senly",
 		options: {
 			...options,
@@ -63,8 +64,8 @@ const startSenly = () => {
 		paymentRegistry: new ProviderRegistry(),
 		adapter: {},
 		logger: { logWarning() {} },
-		runtimeEvents: { emit() {}, subscribe() {} },
-	} as unknown as PaymentContext;
+		runtimeEvents: createRuntimeEvents(),
+	});
 	return initSenly(options, async () => context);
 };
 

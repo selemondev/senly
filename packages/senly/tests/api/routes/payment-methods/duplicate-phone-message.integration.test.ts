@@ -13,6 +13,8 @@ import { createPaymentMethod } from "@/core/api/routes/payment-methods/index";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -30,7 +32,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -44,12 +46,11 @@ describe.skipIf(skip !== null)(
 				requestId: "req_pm_phone",
 				secret: "whsec_test",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -61,20 +62,20 @@ describe.skipIf(skip !== null)(
 		});
 
 		const passthrough = createPaymentMiddleware(async () => ({}));
-		const rateLimiters = {
+		const rateLimiters = partialFake<RateLimiters>({
 			read: passthrough,
 			create: passthrough,
 			update: passthrough,
 			delete: passthrough,
-		} as unknown as RateLimiters;
-		const create = (body: Record<string, unknown>) =>
-			(
-				createPaymentMethod(rateLimiters) as unknown as (
-					input: Record<string, unknown>,
-				) => Promise<unknown>
-			)({ context, body }).then(
+		});
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createPaymentMethodRoute = createPaymentMethod(
+			rateLimiters,
+		) as DirectEndpoint;
+		const create = (body: { customer_id: string; phone_number: string }) =>
+			createPaymentMethodRoute({ context, body }).then(
 				(value) => ({ ok: true as const, value }),
-				(error: unknown) => ({ ok: false as const, error }),
+				(error: Error) => ({ ok: false as const, error }),
 			);
 
 		test("a duplicate payment method error does not repeat the full phone number", async () => {

@@ -3,7 +3,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DBRecord } from "@/core/types/db/db.interface";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -30,15 +32,15 @@ const payments = [
 
 describeIntegration("adapter sumBy", () => {
 	let database: TestDatabase;
-	let kysely: Kysely<Record<string, Record<string, unknown>>>;
+	let kysely: Kysely<Record<string, DBRecord>>;
 	const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
 		["drizzle", () => database.adapter],
 		[
 			"kysely",
 			() =>
-				kyselyAdapter(kysely)({
-					version: "2026-11-26",
-				} as unknown as SenlyOptions),
+				kyselyAdapter(kysely)(
+					partialFake<SenlyOptions>({ version: "2026-11-26" }),
+				),
 		],
 	];
 

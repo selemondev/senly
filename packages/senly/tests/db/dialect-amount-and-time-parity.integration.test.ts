@@ -11,7 +11,7 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 import { createPool } from "mysql2/promise";
-import type { Pool as MySqlPoolHandle } from "mysql2/promise";
+import type { Pool as MySqlPoolHandle, RowDataPacket } from "mysql2/promise";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -21,7 +21,6 @@ import { updateSubscriptionItem } from "@/core/api/routes/subscription-items/ind
 import { createUsageRecord } from "@/core/api/routes/usage-records/index";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
@@ -31,6 +30,10 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
@@ -51,15 +54,26 @@ interface Backend {
 	context: PaymentContext;
 }
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+interface SessionRow extends RowDataPacket {
+	mode: string;
+	zone: string;
+}
+
+interface ZoneRow extends RowDataPacket {
+	zone: string;
+}
+
+interface StoredAtRow extends RowDataPacket {
+	stored_at: string;
+}
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const silent = {
 	debug: () => {},
@@ -74,7 +88,7 @@ const contextFor = (
 	adapter: DBAdapter<SenlyOptions>,
 	internal: InternalAdapter,
 ) =>
-	({
+	partialFake<PaymentContext & { requestId: string }>({
 		options,
 		version: "2026-11-26",
 		appName: "dialect-parity",
@@ -87,13 +101,13 @@ const contextFor = (
 		plugins: [],
 		pluginEvents: {},
 		logger: silent,
-	}) as unknown as PaymentContext;
+	});
 
 const bindMysql = async (pool: MySqlPoolHandle): Promise<Backend> => {
-	const runtime = await createMySqlRuntime(pool as unknown as MySqlPool, {
+	const runtime = await createMySqlRuntime(pool, {
 		portableSchema: senlySchema,
 	});
-	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
+	const adapter = drizzleAdapter(runtime)(options);
 	const internal = createInternalAdapter(adapter);
 	return { adapter, internal, context: contextFor(adapter, internal) };
 };
@@ -109,7 +123,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		let mysql: MySQLHarness;
 		let nonStrictPool: MySqlPoolHandle;
 		let newYorkPool: MySqlPoolHandle;
-		const backends = {} as Record<DialectName, Backend>;
+		let backends: Record<DialectName, Backend>;
 		let nonStrict: Backend;
 		let newYork: Backend;
 
@@ -140,12 +154,14 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			backends.pg = {
-				adapter: pg.adapter,
-				internal: pg.internalAdapter,
-				context: contextFor(pg.adapter, pg.internalAdapter),
+			backends = {
+				pg: {
+					adapter: pg.adapter,
+					internal: pg.internalAdapter,
+					context: contextFor(pg.adapter, pg.internalAdapter),
+				},
+				mysql: await bindMysql(mysql.pool),
 			};
-			backends.mysql = await bindMysql(mysql.pool);
 			nonStrictPool = sessionPool(["set session sql_mode = ''"]);
 			nonStrict = await bindMysql(nonStrictPool);
 			newYorkPool = sessionPool([
@@ -165,7 +181,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 
 		let seq = 0;
 
-		const outcomeOf = async (run: () => Promise<unknown>) => {
+		const outcomeOf = async <T>(run: () => Promise<T>) => {
 			try {
 				const result = await run();
 				return {
@@ -246,21 +262,20 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 
 		const call = (
 			{ context }: Backend,
-			endpoint: unknown,
-			input: Record<string, unknown>,
+			endpoint: DirectEndpoint,
+			input: DirectEndpointInput,
 			method: string,
 		) =>
-			outcomeOf(
-				() =>
-					(endpoint as DirectEndpoint)({
-						...input,
-						context,
-						request: new Request("https://merchant.example.com", {
-							method,
-							headers: { "idempotency-key": crypto.randomUUID() },
-						}),
-						asResponse: true,
-					}) as Promise<unknown>,
+			outcomeOf(() =>
+				endpoint({
+					...input,
+					context,
+					request: new Request("https://merchant.example.com", {
+						method,
+						headers: { "idempotency-key": crypto.randomUUID() },
+					}),
+					asResponse: true,
+				}),
 			);
 
 		it.each(["pg", "mysql"] as const)(
@@ -269,9 +284,11 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const backend = backends[dialect];
 				const item = await seedSubscriptionItem(backend, true);
 
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+				const endpoint = createUsageRecord(rateLimiters) as DirectEndpoint;
 				const outcome = await call(
 					backend,
-					createUsageRecord(rateLimiters),
+					endpoint,
 					{
 						body: {
 							subscription_item_id: item.id,
@@ -301,9 +318,11 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const backend = backends[dialect];
 				const item = await seedSubscriptionItem(backend, false);
 
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+				const endpoint = updateSubscriptionItem(rateLimiters) as DirectEndpoint;
 				const outcome = await call(
 					backend,
-					updateSubscriptionItem(rateLimiters),
+					endpoint,
 					{
 						method: "PUT",
 						params: { id: item.id },
@@ -363,12 +382,9 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const backend = backendOf();
 				const { overflowing } = await overflowingPrice(backend);
 
-				const refusal = await backend.internal.createPrice(overflowing).then(
-					() => null,
-					(error: unknown) => error,
-				);
-
-				expect(refusal).not.toBeNull();
+				await expect(
+					backend.internal.createPrice(overflowing),
+				).rejects.toBeDefined();
 				expect(
 					await storedIntervalCounts(backend, overflowing.product_id),
 				).toEqual([]);
@@ -377,10 +393,10 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		);
 
 		const sessionOf = async (pool: MySqlPoolHandle) => {
-			const [rows] = await pool.query(
+			const [rows] = await pool.query<SessionRow[]>(
 				"select @@session.sql_mode as mode, @@session.time_zone as zone",
 			);
-			return (rows as Array<{ mode: string; zone: string }>)[0];
+			return rows[0];
 		};
 
 		it("mysql: a pool Senly does not use keeps the test's empty sql_mode and New York time zone", async () => {
@@ -402,10 +418,10 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			);
 			const connection = await newYorkPool.getConnection();
 			try {
-				const [rows] = await connection.query(
+				const [rows] = await connection.query<ZoneRow[]>(
 					"select @@session.time_zone as zone",
 				);
-				expect((rows as Array<{ zone: string }>)[0]?.zone).toBe("+00:00");
+				expect(rows[0]?.zone).toBe("+00:00");
 			} finally {
 				connection.release();
 			}
@@ -424,7 +440,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			});
 			try {
 				await expect(
-					createMySqlRuntime(resetting as unknown as MySqlPool, {
+					createMySqlRuntime(resetting, {
 						portableSchema: senlySchema,
 					}),
 				).rejects.toThrow(/resetOnRelease/);
@@ -455,7 +471,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					waiters += 1;
 					if (waiters === 3) queued.resolve();
 				});
-				const startup = createMySqlRuntime(single as unknown as MySqlPool, {
+				const startup = createMySqlRuntime(single, {
 					portableSchema: senlySchema,
 				});
 				const callers = [sessionOf(single), sessionOf(single)];
@@ -475,12 +491,9 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		it("mysql without strict mode: an out-of-range price interval count is refused, not cut down to 2,147,483,647", async () => {
 			const { overflowing } = await overflowingPrice(nonStrict);
 
-			const refusal = await nonStrict.internal.createPrice(overflowing).then(
-				() => null,
-				(error: unknown) => error,
-			);
-
-			expect(refusal).not.toBeNull();
+			await expect(
+				nonStrict.internal.createPrice(overflowing),
+			).rejects.toBeDefined();
 			expect(
 				await storedIntervalCounts(nonStrict, overflowing.product_id),
 			).not.toContain(INT32_MAX);
@@ -490,22 +503,18 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			const { valid } = await overflowingPrice(nonStrict);
 			const price = await nonStrict.internal.createPrice(valid);
 
-			const refusal = await nonStrict.adapter
-				.update({
+			await expect(
+				nonStrict.adapter.update({
 					model: "prices",
 					where: [{ field: "id", value: stripPrefix(price.id) }],
 					update: { billing_interval_count: INT32_OVERFLOW },
-				})
-				.then(
-					() => null,
-					(error: unknown) => error,
-				);
+				}),
+			).rejects.toBeDefined();
 
 			const stored = await nonStrict.adapter.findOne({
 				model: "prices",
 				where: [{ field: "id", value: stripPrefix(price.id) }],
 			});
-			expect(refusal).not.toBeNull();
 			expect(stored?.billing_interval_count).toBe(1);
 		}, 60_000);
 
@@ -554,7 +563,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				phone_number: customer.phone_number ?? "+254700000000",
 				customer_id: customer.id,
 				provider: "DARAJA",
-			} as never);
+			});
 			const refund = await adapter.create({
 				model: "refunds",
 				data: {
@@ -599,9 +608,9 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		it.each(INSTANTS)(
 			"invoice, refund and ledger times at %s read back the same on PostgreSQL and on MySQL set to America/New_York",
 			async (instant) => {
-				const [zone] = await newYorkPool
-					.query("select @@session.time_zone as zone")
-					.then(([rows]) => rows as Array<{ zone: string }>);
+				const [[zone]] = await newYorkPool.query<ZoneRow[]>(
+					"select @@session.time_zone as zone",
+				);
 				expect(zone?.zone).toBe("+00:00");
 
 				const onPg = await readTimes(backends.pg, instant);
@@ -640,14 +649,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				},
 			});
 
-			const [rows] = await mysql.pool.query(
+			const [rows] = await mysql.pool.query<StoredAtRow[]>(
 				"select cast(created_at as char) as stored_at from ledger_entries where entry_group_id = ?",
 				[group],
 			);
 
-			expect((rows as Array<{ stored_at: string }>)[0]?.stored_at).toBe(
-				"2030-03-10 07:00:00.000000",
-			);
+			expect(rows[0]?.stored_at).toBe("2030-03-10 07:00:00.000000");
 		});
 
 		const insertDefaultStamped = async (dialect: DialectName) => {

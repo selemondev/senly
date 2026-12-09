@@ -28,6 +28,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,7 +54,7 @@ describe.skipIf(skip !== null)(
 			const prefix = `test-webhook-reclaim-${randomUUID().slice(0, 8)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			workers = createWorkers({
-				context: {
+				context: partialFake<PaymentContext>({
 					options: { version: DEFAULT_VERSION },
 					version: DEFAULT_VERSION,
 					adapter: database.adapter,
@@ -62,12 +63,11 @@ describe.skipIf(skip !== null)(
 					plugins: [],
 					pluginEvents: {},
 					logger: {
-						debug: () => {},
 						info: () => {},
 						warn: () => {},
 						error: () => {},
 					},
-				} as unknown as PaymentContext,
+				}),
 				connection: redis.connection,
 				prefix,
 				adapter: database.adapter,

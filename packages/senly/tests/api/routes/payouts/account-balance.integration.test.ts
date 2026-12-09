@@ -20,6 +20,7 @@ import {
 	findLastAccountBalance,
 	recordLastAccountBalance,
 } from "@/core/providers/daraja/last-account-balance";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import { initFetch } from "@/core/utils/fetch";
@@ -29,35 +30,38 @@ import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const memoryRedis = (): RedisClient => {
 	const values = new Map<string, unknown>();
-	return {
+	return partialFake<RedisClient>({
 		async get<T>(key: string) {
+			// SAFETY: values stored by `set<T>` are read back under the caller's type `T`.
 			return (values.get(key) ?? null) as T | null;
 		},
 		async set<T>(key: string, value: T) {
 			values.set(key, value);
 		},
-	} as unknown as RedisClient;
+	});
 };
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(operation: () => Promise<T>) => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = toCallError(error);
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) throw new Error("Expected ApiError");
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -85,10 +89,19 @@ type AccountBalanceRequestBody = {
 	requested_at: number;
 };
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+type JsonObject = Record<string, JsonValue>;
+
 describe("account balance routes", () => {
 	let redis: RedisClient;
 	let context: PaymentContext;
-	let sent: Array<{ url: string; body: Record<string, unknown> }>;
+	let sent: Array<{ url: string; body: JsonObject }>;
 
 	beforeAll(() => {
 		initFetch({
@@ -101,24 +114,24 @@ describe("account balance routes", () => {
 	beforeEach(() => {
 		redis = memoryRedis();
 		sent = [];
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26", redis },
 			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
-			runtimeEvents: { emit: <T>(value: T) => value },
+			runtimeEvents: createRuntimeEvents(),
 			paymentRegistry: createTestPaymentRegistry(),
 			requestId: "account-balance-test",
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
+				logWarning: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 		stubDarajaCollectEnv();
 		vi.stubEnv("SENLY_URL", "https://merchant.example.com");
 		vi.stubEnv("DARAJA_INITIATOR_NAME", "senly-initiator");
@@ -133,9 +146,11 @@ describe("account balance routes", () => {
 			"fetch",
 			vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
 				const request = new Request(input, init);
+				// SAFETY: Daraja client always posts a JSON object payload.
+				const body = JSON.parse(await request.text()) as JsonObject;
 				sent.push({
 					url: request.url,
-					body: JSON.parse(await request.text()) as Record<string, unknown>,
+					body,
 				});
 				return new Response(JSON.stringify(ACK), {
 					status: 200,
@@ -150,31 +165,37 @@ describe("account balance routes", () => {
 		vi.unstubAllGlobals();
 	});
 
-	const request = async (
-		body?: Record<string, unknown>,
-	): Promise<AccountBalanceRequestBody> => {
-		const response = (await (
-			requestAccountBalance(rateLimiters) as DirectEndpoint
-		)({
+	const request = async (body?: {
+		app?: string;
+	}): Promise<AccountBalanceRequestBody> => {
+		// SAFETY: requestAccountBalance returns a callable endpoint matching DirectEndpoint.
+		const requestRoute = requestAccountBalance(rateLimiters) as DirectEndpoint;
+		// SAFETY: asResponse: true makes the direct endpoint return a Web Response.
+		const response = (await requestRoute({
 			body,
 			context,
 			request: new Request("https://merchant.example.com", { method: "POST" }),
 			asResponse: true,
 		})) as Response;
+		// SAFETY: requestAccountBalance responds with an AccountBalanceRequestBody JSON payload.
 		return (await response.json()) as AccountBalanceRequestBody;
 	};
 
-	const latest = async (
-		query: Record<string, unknown>,
-	): Promise<AccountBalanceBody> => {
-		const response = (await (
-			retrieveLatestAccountBalance(rateLimiters) as DirectEndpoint
-		)({
+	const latest = async (query: {
+		app?: string;
+	}): Promise<AccountBalanceBody> => {
+		// SAFETY: retrieveLatestAccountBalance returns a callable endpoint matching DirectEndpoint.
+		const latestRoute = retrieveLatestAccountBalance(
+			rateLimiters,
+		) as DirectEndpoint;
+		// SAFETY: asResponse: true makes the direct endpoint return a Web Response.
+		const response = (await latestRoute({
 			query,
 			context,
 			request: new Request("https://merchant.example.com"),
 			asResponse: true,
 		})) as Response;
+		// SAFETY: retrieveLatestAccountBalance responds with an AccountBalanceBody JSON payload.
 		return (await response.json()) as AccountBalanceBody;
 	};
 
@@ -238,8 +259,10 @@ describe("account balance routes", () => {
 	});
 
 	test("answers the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive and sends nothing", async () => {
+		// SAFETY: requestAccountBalance returns a callable endpoint matching DirectEndpoint.
+		const requestRoute = requestAccountBalance(rateLimiters) as DirectEndpoint;
 		const refusal = await inactiveRefusal(() =>
-			(requestAccountBalance(rateLimiters) as DirectEndpoint)({
+			requestRoute({
 				body: { app: "primary" },
 				context: {
 					...context,

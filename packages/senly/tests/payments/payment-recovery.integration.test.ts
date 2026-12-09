@@ -21,6 +21,7 @@ import {
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { payCheckoutSessionByPublicToken } from "@/core/api/routes/checkout-sessions/index";
 import { initiatePaymentByToken } from "@/core/api/routes/pay";
 import {
@@ -52,6 +53,11 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -80,7 +86,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-pay-recovery-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -95,12 +101,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_pay_recovery",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -183,38 +188,46 @@ describe.skipIf(skip !== null)(
 			return { customer, session };
 		};
 
-		const passthrough = createPaymentMiddleware(async () => ({}));
-		const rateLimiters = {
+		const passthrough = createPaymentMiddleware(
+			async (): Promise<RateLimitResult> => ({}),
+		);
+		const rateLimiters: RateLimiters = {
 			read: passthrough,
 			create: passthrough,
 			update: passthrough,
 			delete: passthrough,
-		} as unknown as RateLimiters;
-		const routeContext = () =>
-			({
-				...context,
-				secret: "whsec_test",
-				options: {
-					...context.options,
-					redis: {
-						consumeAll: async (buckets: unknown[]) =>
-							buckets.map(() => ({
-								admitted: true,
-								count: 0,
-								remaining: 1,
-								reset: Date.now(),
-							})),
-					},
-				},
-			}) as unknown as PaymentContext;
-		const callRoute = (endpoint: unknown, input: Record<string, unknown>) =>
-			(endpoint as (input: Record<string, unknown>) => Promise<unknown>)({
-				context: routeContext(),
-				...input,
-			}).then(
-				(value) => ({ ok: true as const, value }),
-				(error: unknown) => ({ ok: false as const, error }),
-			);
+			validate: passthrough,
+		};
+		const routeContext = (): PaymentContext => ({
+			...context,
+			secret: "whsec_test",
+			options: {
+				...context.options,
+				redis: partialFake<NonNullable<PaymentContext["options"]["redis"]>>({
+					consumeAll: async (buckets) =>
+						buckets.map(() => ({
+							admitted: true,
+							count: 0,
+							remaining: 1,
+							reset: Date.now(),
+						})),
+				}),
+			},
+		});
+		const callRoute = async (
+			endpoint: DirectEndpoint,
+			input: DirectEndpointInput,
+		) => {
+			try {
+				const value = await endpoint({
+					context: routeContext(),
+					...input,
+				});
+				return { ok: true as const, value };
+			} catch (error) {
+				return { ok: false as const, error };
+			}
+		};
 		const initiationJobsFor = async (intentId: string) => {
 			const attempts =
 				await kit.internalAdapter.listPaymentAttemptsForIntent(intentId);
@@ -254,8 +267,10 @@ describe.skipIf(skip !== null)(
 				"update invoices set payment_token = 'paytok_recovery' where id = $1",
 				[invoice.id],
 			);
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const payRoute = initiatePaymentByToken(rateLimiters) as DirectEndpoint;
 			const pay = () =>
-				callRoute(initiatePaymentByToken(rateLimiters), {
+				callRoute(payRoute, {
 					method: "POST",
 					params: { token: "paytok_recovery" },
 					body: { phone_number: "0712345678" },
@@ -290,8 +305,12 @@ describe.skipIf(skip !== null)(
 		test("a checkout payment whose enqueue failed queues a prompt when the customer taps Pay again", async () => {
 			const { session } = await seedCheckoutSession(1_000);
 			const token = session.public_token!;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const payRoute = payCheckoutSessionByPublicToken(
+				rateLimiters,
+			) as DirectEndpoint;
 			const pay = () =>
-				callRoute(payCheckoutSessionByPublicToken(rateLimiters), {
+				callRoute(payRoute, {
 					method: "POST",
 					params: { token },
 					body: { phone_number: "0712345678" },
@@ -335,8 +354,10 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				provider: "DARAJA",
 			});
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const confirmRoute = confirmPaymentIntent(rateLimiters) as DirectEndpoint;
 			const confirm = (key: string) =>
-				callRoute(confirmPaymentIntent(rateLimiters), {
+				callRoute(confirmRoute, {
 					params: { id: intent.id },
 					query: {},
 					body: {},
@@ -351,7 +372,9 @@ describe.skipIf(skip !== null)(
 			);
 
 			const firstConfirm = await confirm("confirm-1");
-			const edit = await callRoute(updatePaymentIntent(rateLimiters), {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const updateRoute = updatePaymentIntent(rateLimiters) as DirectEndpoint;
+			const edit = await callRoute(updateRoute, {
 				params: { id: intent.id },
 				body: { amount: 1_500 },
 			});
@@ -382,7 +405,7 @@ describe.skipIf(skip !== null)(
 					ResultCode: "0",
 					ResultDesc: "The service request is processed successfully.",
 				}),
-			} as never);
+			});
 			const jobs = async (type: string) =>
 				(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
 					.filter((job) => job?.data.type === type)
@@ -448,8 +471,10 @@ describe.skipIf(skip !== null)(
 			}
 			await drainCallbacks();
 			for (const job of await jobs("status_check")) {
+				// SAFETY: jobs("status_check") only returns status_check jobs whose payload is PaymentStatusCheckJobData.
+				const statusCheckData = job!.data.data as PaymentStatusCheckJobData;
 				await handlePaymentStatusCheck(
-					job!.data.data as PaymentStatusCheckJobData,
+					statusCheckData,
 					context,
 					kit.internalAdapter,
 					queues,
@@ -492,7 +517,10 @@ describe.skipIf(skip !== null)(
 				});
 				intentIds.push(stripPrefix(intent.id));
 			}
-			const [first, second] = intentIds as [string, string];
+			const [first, second] = intentIds;
+			if (!first || !second) {
+				throw new Error("Expected two payment intents");
+			}
 			await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 				sessionId,
 				null,
@@ -610,28 +638,31 @@ describe.skipIf(skip !== null)(
 			expect(current?.discount_id).toBe(discount.id);
 		});
 
-		const settleSuccess = (intentId: string) =>
-			handlePaymentCallbackDurable(
-				{
-					provider: "DARAJA",
-					provider_account_id: "default",
-					payment_intent_id: intentId,
-					provider_transaction_id: `ws_CO_${intentId}`,
-					provider_event_id: `EVT_${intentId}`,
-					provider_event_payload_hash: `hash_${intentId}`,
-					result_code: 0,
-					result_description: "The service request is processed successfully.",
-					amount: 1_000,
-				},
-				context,
-				kit.internalAdapter,
-				kit.adapter,
-				DEFAULT_VERSION,
-			).then(
-				() => "resolved",
-				(error: unknown) =>
-					error instanceof Error ? error.message.slice(0, 40) : "rejected",
-			);
+		const settleSuccess = async (intentId: string) => {
+			try {
+				await handlePaymentCallbackDurable(
+					{
+						provider: "DARAJA",
+						provider_account_id: "default",
+						payment_intent_id: intentId,
+						provider_transaction_id: `ws_CO_${intentId}`,
+						provider_event_id: `EVT_${intentId}`,
+						provider_event_payload_hash: `hash_${intentId}`,
+						result_code: 0,
+						result_description:
+							"The service request is processed successfully.",
+						amount: 1_000,
+					},
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				return "resolved";
+			} catch (error) {
+				return error instanceof Error ? error.message.slice(0, 40) : "rejected";
+			}
+		};
 
 		const processingIntent = async (
 			customer: { id: string; phone_number?: string | null },

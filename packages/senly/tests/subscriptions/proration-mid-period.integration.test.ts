@@ -65,6 +65,10 @@ type PaymentIntent = {
 	} | null;
 };
 type ApiFailure = { error: { code: string; status: number } };
+type UpgradeBody = {
+	items: { price_id: string; quantity: number }[];
+	proration_behavior?: ProrationBehavior;
+};
 
 describe.skipIf(unavailable !== null)(
 	"proration of mid-period changes on a test clock (real PostgreSQL + Redis + worker)",
@@ -77,12 +81,7 @@ describe.skipIf(unavailable !== null)(
 		beforeAll(async () => {
 			spy.mockImplementation((deps) => {
 				const inner = realCreateSimulatorFetch(deps);
-				// SAFETY: the simulator fetch takes a path and a JSON body string and resolves to a result record.
-				const forward = inner as unknown as (
-					path: string,
-					init?: { body?: string },
-				) => Promise<unknown>;
-				const recording = async (path: string, init?: { body?: string }) => {
+				return async (path, init) => {
 					if (path === "/mpesa/stkpush/v1/processrequest") {
 						// SAFETY: the Daraja client always sends a JSON string built from its STK payload.
 						const payload = JSON.parse(init?.body ?? "{}") as {
@@ -91,10 +90,8 @@ describe.skipIf(unavailable !== null)(
 						};
 						prompts.push({ phone: payload.PartyA, amount: payload.Amount });
 					}
-					return forward(path, init);
+					return inner(path, init);
 				};
-				// SAFETY: the client only calls the function with a path and an init body, as `recording` accepts.
-				return recording as unknown as typeof inner;
 			});
 			app = await createTestClockApp();
 		}, 120_000);
@@ -183,15 +180,19 @@ describe.skipIf(unavailable !== null)(
 			priceId: string,
 			behavior: ProrationBehavior | null = ProrationBehavior.ALWAYS_INVOICE,
 			quantity = 1,
-		) =>
-			app.request<Subscription & ApiFailure>(
+		) => {
+			const body: UpgradeBody = {
+				items: [{ price_id: priceId, quantity }],
+			};
+			if (behavior !== null) {
+				body.proration_behavior = behavior;
+			}
+			return app.request<Subscription & ApiFailure>(
 				"PUT",
 				`/subscriptions/${subscriptionId}`,
-				{
-					items: [{ price_id: priceId, quantity }],
-					...(behavior === null ? {} : { proration_behavior: behavior }),
-				},
+				body,
 			);
+		};
 
 		const prorationInvoice = async (subscriptionId: string) => {
 			const rows = await app.waitFor(

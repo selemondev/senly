@@ -61,7 +61,7 @@ const JAN_11 = new Date("2030-01-11T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ADVANCE_DEFAULT_WAIT_MS = 120_000;
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET:
@@ -70,7 +70,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 describe.skipIf(unavailable !== null)(
 	"test clock advance (real PostgreSQL + Redis + worker)",
@@ -517,6 +517,7 @@ describe.skipIf(unavailable !== null)(
 				phone_number: "+254711088801",
 				test_clock_id: clock.id,
 			});
+			// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
 			const post = async (path: string, body: unknown) => {
 				const response = await senly.handler(
 					new Request(`${BASE_URL}/api/billing${path}`, {

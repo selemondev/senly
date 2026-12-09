@@ -6,13 +6,15 @@ import {
 	retrieveCustomerState,
 	retrieveCustomerStateByExternalId,
 } from "@/core/api/routes/customers/index";
-import type {
-	BenefitGrantResponse,
-	BenefitResponse,
-	CustomerResponse,
+import {
+	type BenefitGrantResponse,
+	type BenefitResponse,
+	type CustomerResponse,
+	customerStateSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 const CUSTOMER_ID = "cus_01923f3a-7c2e-7000-8000-000000000001";
 const BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000002";
@@ -20,12 +22,12 @@ const GRANT_ID = "bgr_01923f3a-7c2e-7000-8000-000000000003";
 const PAYMENT_INTENT_ID = "pi_01923f3a-7c2e-7000-8000-000000000004";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const customer: CustomerResponse = {
 	id: CUSTOMER_ID,
@@ -84,7 +86,7 @@ const grant: BenefitGrantResponse = {
 const buildContext = (
 	internalAdapter: Partial<PaymentContext["internalAdapter"]>,
 ) =>
-	({
+	partialFake<PaymentContext>({
 		options: { version: "2026-11-26" },
 		version: "2026-11-26",
 		appName: "test",
@@ -110,17 +112,20 @@ const buildContext = (
 			...internalAdapter,
 		},
 		runtimeEvents: { emit: <T>(value: T) => value },
-	}) as unknown as PaymentContext;
+	});
 
-const expectApiError = async (
-	operation: () => Promise<unknown>,
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
 ): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error("expected an ApiError");
+		}
+		return cause;
 	}
 	throw new Error("expected the endpoint to throw");
 };
@@ -144,6 +149,7 @@ const expectedBenefits = [
 
 describe("GET /customers/:id/state", () => {
 	test("returns the state", async () => {
+		// SAFETY: asResponse: true makes the better-call endpoint resolve to a Response.
 		const response = (await retrieveCustomerState(rateLimiters)({
 			body: {},
 			params: { id: CUSTOMER_ID },
@@ -152,14 +158,14 @@ describe("GET /customers/:id/state", () => {
 		})) as Response;
 
 		expect(response.status).toBe(200);
-		const body = (await response.json()) as Record<string, unknown>;
+		const body = customerStateSchema.parse(await response.json());
 		expect(body).toMatchObject({
 			object: "customer_state",
 			customer_id: CUSTOMER_ID,
 			version: 7,
 			benefits: expectedBenefits,
 		});
-		expect(typeof body.generated_at).toBe("number");
+		expect(body.generated_at).toEqual(expect.any(Number));
 	});
 
 	test("404 for an unknown id", async () => {
@@ -193,6 +199,7 @@ describe("GET /customers/external/:external_id/state", () => {
 
 	test("decodes a percent-encoded external id from an HTTP request", async () => {
 		const received: string[] = [];
+		// SAFETY: asResponse: true makes the better-call endpoint resolve to a Response.
 		const response = (await retrieveCustomerStateByExternalId(rateLimiters)({
 			body: {},
 			params: { external_id: "auth0%7C123" },

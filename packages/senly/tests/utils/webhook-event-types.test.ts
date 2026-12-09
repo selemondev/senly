@@ -3,12 +3,12 @@ import { describe, expect, test } from "vitest";
 import type { SenlyPluginEvents } from "@/core/plugins/types";
 import { assertWebhookEventTypes } from "@/core/utils/webhook-event-types";
 
-const pluginEvents: Record<string, SenlyPluginEvents> = {
+const pluginEvents = {
 	"better-auth": {
 		customerLinked: { name: "better_auth.customer_linked", webhook: true },
 		sessionSynced: { name: "better_auth.session_synced" },
 	},
-};
+} satisfies Record<string, SenlyPluginEvents>;
 
 const rejection = (eventTypes: string[]) => {
 	try {

@@ -13,6 +13,7 @@ import type {
 	PriceResponse,
 	PriceTierResponse,
 } from "@/core/schemas";
+import { dunningOverrideSchema } from "@/core/schemas/versions/2026-11-26/api/dunning-override.schema";
 import { type DunningOverride } from "@/core/subscriptions/retry-policy";
 import type {
 	DbCustomer,
@@ -96,6 +97,7 @@ export const customerResponse = (
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
 	balances,
+	// SAFETY: customers.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
@@ -119,9 +121,10 @@ export const mapCustomerResponse = (
 			)
 		: null;
 
-export const storedDunning = (value: unknown): DunningOverride | null =>
-	// SAFETY: the API validates a dunning override with dunningOverrideSchema before it is stored.
-	(value ?? null) as DunningOverride | null;
+export const storedDunning = (value: unknown): DunningOverride | null => {
+	const parsed = dunningOverrideSchema.safeParse(value);
+	return parsed.success ? parsed.data : null;
+};
 
 export const productResponse = (
 	result: DbProduct,
@@ -134,6 +137,7 @@ export const productResponse = (
 	type: result.type,
 	images: result.images,
 	active: result.active,
+	// SAFETY: products.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	dunning: storedDunning(result.dunning),
 	marketing_features: result.marketing_features,
@@ -170,6 +174,7 @@ export const priceResponse = (
 	usage_aggregation: result.usage_aggregation,
 	active: result.active,
 	archived_at: toUnix(result.archived_at),
+	// SAFETY: prices.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	transform_quantity: {
@@ -206,6 +211,7 @@ export const paymentMethodResponse = (result: DbPaymentMethod) => ({
 	payer: payerDisplayOf(result),
 	provider: result.payment_provider,
 	is_default: result.is_default,
+	// SAFETY: payment_methods.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as PaymentMethodResponse["metadata"],
 	deleted: result.deleted,
 	last_used_at: toUnix(result.last_used_at),

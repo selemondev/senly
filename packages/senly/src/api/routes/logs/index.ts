@@ -41,8 +41,20 @@ const streamLogsQuerySchema = z.object({
 		),
 });
 
-const serializeLogSseEvent = (event: WideEvent): string => {
-	const eventId = typeof event.id === "string" ? event.id : crypto.randomUUID();
+type LogSseEvent =
+	| WideEvent
+	| {
+			id: string;
+			timestamp: string;
+			level: "info";
+			message: string;
+			domain: string;
+			request: { requestId: string | null };
+	  };
+
+const serializeLogSseEvent = (event: LogSseEvent): string => {
+	const parsedId = z.string().safeParse(event.id);
+	const eventId = parsedId.success ? parsedId.data : crypto.randomUUID();
 	return [
 		`id: ${eventId}`,
 		"event: log",
@@ -62,6 +74,7 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 			query: streamLogsQuerySchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as z.infer<typeof streamLogsQuerySchema>,
 				},
 				openapi: openapi({
@@ -112,7 +125,7 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 							message: "Log stream connected",
 							domain: "logger",
 							request: { requestId: ctx.context.requestId ?? null },
-						} as unknown as WideEvent),
+						}),
 					);
 
 					let replayRecords = getRecentLogs(matchesFilters);

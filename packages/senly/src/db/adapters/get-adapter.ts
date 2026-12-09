@@ -1,10 +1,11 @@
 import { SenlyError } from "@senly/errors";
-import { buildSchema } from "@senly/schema/engine";
+import { buildSchema, type QueryFn } from "@senly/schema/engine";
 import { sql as drizzleSql } from "drizzle-orm";
 import type * as DrizzleMySql from "drizzle-orm/mysql2";
 import type * as DrizzleNodePostgres from "drizzle-orm/node-postgres";
 import { type Kysely, sql as kyselySql } from "kysely";
 import type { Pool } from "pg";
+import * as z from "zod";
 
 import type { MySqlPool, RuntimeClient } from "@/core/db/runtime";
 import {
@@ -12,20 +13,24 @@ import {
 	senlySchema,
 	senlyTables,
 } from "@/core/db/schema";
+import type { SqlRow } from "@/core/db/sql-query";
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { DBRecord } from "@/core/types/db/db.interface";
 import type { SenlyOptions } from "@/core/types/init";
 import { importPeer } from "@/core/utils/optional-package";
 
 import { getBaseAdapter } from "./get-base-adapter";
 
-type DynamicKyselyDatabase = Kysely<Record<string, Record<string, unknown>>>;
+type DynamicKyselyDatabase = Kysely<Record<string, DBRecord>>;
 
-export type SqlRow = Record<string, unknown>;
+export type { SqlRow };
+
+export type SqlReaderRow = Awaited<ReturnType<QueryFn>>["rows"][number];
 
 export interface SqlReader {
 	dialect: "postgres" | "mysql";
-	rows(statement: string): Promise<SqlRow[]>;
+	rows(statement: string): Promise<SqlReaderRow[]>;
 }
 
 export interface OpenedDatabase {
@@ -33,11 +38,23 @@ export interface OpenedDatabase {
 	reader: SqlReader | null;
 }
 
+const resultWithRowsSchema = z.object({ rows: z.array(z.unknown()) });
+
+const isPostgresPool = (
+	db: SenlyOptions["database"],
+): db is SenlyOptions["database"] & Pool =>
+	!(db instanceof Function) && "connect" in db;
+
+const isMySqlPool = (
+	db: SenlyOptions["database"],
+): db is SenlyOptions["database"] & MySqlPool => "getConnection" in db;
+
 const rowsOf = (result: unknown): SqlRow[] => {
+	const objectResult = resultWithRowsSchema.safeParse(result);
 	const rows = Array.isArray(result)
 		? result[0]
-		: typeof result === "object" && result !== null && "rows" in result
-			? result.rows
+		: objectResult.success
+			? objectResult.data.rows
 			: undefined;
 	// SAFETY: pg and Kysely resolve to { rows } and mysql2 to [rows, fields]; each row is a plain column-to-value object.
 	return Array.isArray(rows) ? (rows as SqlRow[]) : [];
@@ -101,7 +118,7 @@ export const getAdapter = async (
 				throw new SenlyError("Failed to initialize database adapter");
 			}
 			// SAFETY: createKyselyAdapter returns a Kysely instance for every input this branch accepts; its table map is the dynamic one.
-			const dynamic = kysely as unknown as DynamicKyselyDatabase;
+			const dynamic = kysely as DynamicKyselyDatabase;
 			reader = {
 				dialect: "postgres",
 				rows: async (statement) =>
@@ -114,18 +131,18 @@ export const getAdapter = async (
 
 		const { drizzleAdapter } = await import("./drizzle-adapter");
 
-		if ("connect" in db) {
+		if (isPostgresPool(db)) {
 			const { createPostgresRuntime } = await import("@/core/db/runtime");
-			const runtime = await createPostgresRuntime(db as unknown as Pool, {
+			const runtime = await createPostgresRuntime(db, {
 				portableSchema: runtimeSchema(opts),
 			});
 			reader = drizzleReader("postgres", runtime.client);
 			return drizzleAdapter(runtime)(opts);
 		}
 
-		if ("getConnection" in db) {
+		if (isMySqlPool(db)) {
 			const { createMySqlRuntime } = await import("@/core/db/runtime");
-			const runtime = await createMySqlRuntime(db as unknown as MySqlPool, {
+			const runtime = await createMySqlRuntime(db, {
 				portableSchema: runtimeSchema(opts),
 			});
 			reader = drizzleReader("mysql", runtime.client);

@@ -31,11 +31,17 @@ const transformedUsageQuantity = (price: DbPrice, quantity: number): number => {
 		: Math.ceil(divided);
 };
 
+export type MeteredLineAmount = {
+	quantity: number;
+	unitAmount: number;
+	amount: number;
+};
+
 export const meteredLineAmount = (
 	price: DbPrice,
 	rawQuantity: number,
 	tiers: DbPriceTier[],
-): { quantity: number; unitAmount: number; amount: number } => {
+): MeteredLineAmount => {
 	if (price.model === "PACKAGE" && !price.transform_quantity_divide_by) {
 		throw new Error(`PACKAGE price ${price.id} has no package size`);
 	}
@@ -113,7 +119,7 @@ export const meteredRemainder = (
 	covered: MeteredCoverage,
 	newUsage: number,
 	credits: number,
-): { quantity: number; unitAmount: number; amount: number } => {
+): MeteredLineAmount => {
 	const cumulative = meteredLineAmount(
 		price,
 		Math.max(0, covered.usage + newUsage - covered.credited - credits),

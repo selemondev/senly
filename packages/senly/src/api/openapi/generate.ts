@@ -30,7 +30,11 @@ import {
 } from "../constant";
 import { getRouterEndpoints } from "../index";
 import { isHiddenFromReference } from "../reference-visibility";
-import { publicIdExample } from "../utils/openapi";
+import {
+	type OpenApiJsonObject,
+	type OpenApiJsonValue,
+	publicIdExample,
+} from "../utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -46,6 +50,14 @@ export type OpenApiTag = {
 	description?: string;
 };
 
+export interface OpenApiPaths {
+	[template: string]: OpenApiJsonObject;
+}
+
+export interface OpenApiComponentSchemas {
+	[name: string]: OpenApiJsonValue;
+}
+
 export type OpenApiDocument = {
 	openapi: "3.1.0";
 	info: {
@@ -56,9 +68,9 @@ export type OpenApiDocument = {
 	};
 	servers: { url: string }[];
 	tags: OpenApiTag[];
-	paths: Record<string, unknown>;
+	paths: OpenApiPaths;
 	webhooks: Record<string, OpenApiWebhook>;
-	components: { schemas: Record<string, unknown> };
+	components: { schemas: OpenApiComponentSchemas };
 };
 
 interface OpenApiWebhookOperation {
@@ -68,7 +80,7 @@ interface OpenApiWebhookOperation {
 	parameters: OpenApiParameter[];
 	requestBody: {
 		required: true;
-		content: { "application/json": { schema: JsonRecord } };
+		content: { "application/json": { schema: OpenApiJsonObject } };
 	};
 	responses: typeof WEBHOOK_RESPONSES;
 }
@@ -85,9 +97,29 @@ export type BuildOpenApiDocumentInput<
 	serverUrl?: string;
 };
 
-type JsonRecord = Record<string, unknown>;
+interface PathParamSchemaMap {
+	[name: string]: OpenApiJsonObject;
+}
+
+interface OpenApiOperation extends OpenApiJsonObject {
+	operationId: string;
+	tags: string[];
+	"x-senly-server-only"?: boolean;
+	summary?: string;
+	description?: string;
+	parameters?: OpenApiJsonValue[];
+	requestBody?: OpenApiJsonObject;
+	responses?: OpenApiJsonObject;
+}
+
+export type ApiVersionList = {
+	versions: string[];
+	current: string;
+};
 
 type RegisteredSchemaName = Parameters<typeof getSchema>[1];
+
+const stringSchema = z.string();
 
 const METHOD_ORDER = [
 	"get",
@@ -100,40 +132,65 @@ const METHOD_ORDER = [
 	"trace",
 ] as const;
 
-const OPENAPI_METHODS: Record<string, true> = {
-	get: true,
-	post: true,
-	put: true,
-	patch: true,
-	delete: true,
-	head: true,
-	options: true,
-	trace: true,
-};
+const OPENAPI_METHODS = new Set<string>(METHOD_ORDER);
 
 const WILDCARD_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 
 const COMPONENT_REF_PREFIX = "#/components/schemas/";
 
-const TAG_DISPLAY_NAMES: Record<string, string> = {
-	checkout: "Checkout Sessions",
-	invoice_line_items: "Invoice Items",
-};
+const TAG_DISPLAY_NAMES = new Map<string, string>([
+	["checkout", "Checkout Sessions"],
+	["invoice_line_items", "Invoice Items"],
+]);
 
 const REQUEST_SCHEMA_PATTERN =
 	/(?:Request|Create|Update|Retrieve|Delete|List|Query)Schema$/;
 
 const JSON_MEDIA_TYPE = "application/json";
 
-const BODYLESS_METHODS: Record<string, true> = {
-	get: true,
-	head: true,
-	options: true,
-	trace: true,
+const BODYLESS_METHODS = new Set<string>(["get", "head", "options", "trace"]);
+
+const isJsonObject = (value: OpenApiJsonValue): value is OpenApiJsonObject =>
+	value instanceof Object && !Array.isArray(value);
+
+// STRUCTURAL: converts arbitrary OpenAPI metadata and JSON Schema nodes into OpenApiJsonValue.
+const toOpenApiJsonValue = (value: unknown): OpenApiJsonValue => {
+	if (value === null || value === undefined) {
+		return value;
+	}
+	const tag = Object.prototype.toString.call(value);
+	if (
+		tag === "[object String]" ||
+		tag === "[object Number]" ||
+		tag === "[object Boolean]"
+	) {
+		// SAFETY: Object.prototype.toString tag verified the JSON primitive type above.
+		return value as string | number | boolean;
+	}
+	if (Array.isArray(value)) {
+		return value.map((item) => toOpenApiJsonValue(item));
+	}
+	if (value instanceof Object) {
+		const record: OpenApiJsonObject = {};
+		for (const [key, entryValue] of Object.entries(value)) {
+			record[key] = toOpenApiJsonValue(entryValue);
+		}
+		return record;
+	}
+	return undefined;
 };
 
-const isRecord = (value: unknown): value is JsonRecord =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+// STRUCTURAL: converts an untyped metadata object into a mutable OpenApiJsonObject or null.
+const toOpenApiJsonObject = (value: unknown): OpenApiJsonObject | null => {
+	if (!(value instanceof Object) || Array.isArray(value)) {
+		return null;
+	}
+	const record: OpenApiJsonObject = {};
+	for (const [key, entryValue] of Object.entries(value)) {
+		record[key] = toOpenApiJsonValue(entryValue);
+	}
+	return record;
+};
 
 const toPascalCase = (value: string): string =>
 	value
@@ -203,7 +260,7 @@ type DocumentedEndpoint = {
 	methods: string[];
 	operationId: string | null;
 	serverOnly: boolean;
-	openapi: JsonRecord;
+	openapi: OpenApiJsonObject;
 	body: unknown;
 	bodySchemaName: string | null;
 	params: unknown;
@@ -211,17 +268,39 @@ type DocumentedEndpoint = {
 	querySchemaName: string | null;
 };
 
+const endpointMetadataSenlySchema = z.object({
+	bodySchemaName: z.string().optional().catch(undefined),
+	querySchemaName: z.string().optional().catch(undefined),
+});
+
+const endpointMetadataSchema = z.object({
+	SERVER_ONLY: z.boolean().optional().catch(undefined),
+	hideFromReference: z.unknown().optional(),
+	openapi: z.unknown().optional(),
+	senly: endpointMetadataSenlySchema.optional().catch(undefined),
+});
+
+const endpointOptionsSchema = z.object({
+	method: z.unknown().optional(),
+	operationId: z.string().optional().catch(undefined),
+	metadata: endpointMetadataSchema.optional().catch(undefined),
+	body: z.unknown().optional(),
+	params: z.unknown().optional(),
+	query: z.unknown().optional(),
+});
+
 // STRUCTURAL: `method` comes from the router's untyped runtime options, so it is normalized, not trusted.
 const readMethods = (value: unknown): string[] => {
 	const declared = Array.isArray(value) ? value : [value];
 	const methods: string[] = [];
 
 	for (const entry of declared) {
-		if (typeof entry !== "string") {
+		const parsedEntry = stringSchema.safeParse(entry);
+		if (!parsedEntry.success) {
 			continue;
 		}
 
-		if (entry === "*") {
+		if (parsedEntry.data === "*") {
 			for (const method of WILDCARD_METHODS) {
 				if (!methods.includes(method)) {
 					methods.push(method);
@@ -230,8 +309,8 @@ const readMethods = (value: unknown): string[] => {
 			continue;
 		}
 
-		const method = entry.toLowerCase();
-		if (OPENAPI_METHODS[method] && !methods.includes(method)) {
+		const method = parsedEntry.data.toLowerCase();
+		if (OPENAPI_METHODS.has(method) && !methods.includes(method)) {
 			methods.push(method);
 		}
 	}
@@ -244,10 +323,7 @@ const readEndpoint = (
 	key: string,
 	value: unknown,
 ): DocumentedEndpoint | null => {
-	if (
-		value === null ||
-		(typeof value !== "object" && typeof value !== "function")
-	) {
+	if (!(value instanceof Object)) {
 		return null;
 	}
 
@@ -255,13 +331,18 @@ const readEndpoint = (
 		return null;
 	}
 
-	const path = value.path;
-	const options = value.options;
-	if (typeof path !== "string" || !path.startsWith("/") || !isRecord(options)) {
+	const parsedPath = stringSchema.safeParse(value.path);
+	const parsedOptions = endpointOptionsSchema.safeParse(value.options);
+	if (
+		!parsedPath.success ||
+		!parsedPath.data.startsWith("/") ||
+		!parsedOptions.success
+	) {
 		return null;
 	}
 
-	const metadata = isRecord(options.metadata) ? options.metadata : {};
+	const options = parsedOptions.data;
+	const metadata = options.metadata;
 	if (isHiddenFromReference(metadata)) {
 		return null;
 	}
@@ -271,27 +352,26 @@ const readEndpoint = (
 		return null;
 	}
 
-	const openapi = isRecord(metadata.openapi) ? metadata.openapi : {};
-	const senly = isRecord(metadata.senly) ? metadata.senly : {};
-	const topLevelOperationId =
-		typeof options.operationId === "string" ? options.operationId : null;
-	const metadataOperationId =
-		typeof openapi.operationId === "string" ? openapi.operationId : null;
+	const openapi = toOpenApiJsonObject(metadata?.openapi) ?? {};
+	const senly = metadata?.senly;
+	const topLevelOperationId = options.operationId ?? null;
+	const parsedMetadataOperationId = stringSchema.safeParse(openapi.operationId);
+	const metadataOperationId = parsedMetadataOperationId.success
+		? parsedMetadataOperationId.data
+		: null;
 
 	return {
 		key,
-		path,
+		path: parsedPath.data,
 		methods,
 		operationId: topLevelOperationId ?? metadataOperationId,
-		serverOnly: metadata.SERVER_ONLY === true,
+		serverOnly: metadata?.SERVER_ONLY === true,
 		openapi,
 		body: options.body,
-		bodySchemaName:
-			typeof senly.bodySchemaName === "string" ? senly.bodySchemaName : null,
+		bodySchemaName: senly?.bodySchemaName ?? null,
 		params: options.params,
 		query: options.query,
-		querySchemaName:
-			typeof senly.querySchemaName === "string" ? senly.querySchemaName : null,
+		querySchemaName: senly?.querySchemaName ?? null,
 	};
 };
 
@@ -322,7 +402,7 @@ type OpenApiParameter = {
 	name: string;
 	in: "path" | "query" | "header";
 	required: boolean;
-	schema: object;
+	schema: OpenApiJsonObject;
 	description?: string;
 };
 
@@ -330,7 +410,7 @@ const toParameter = (
 	name: string,
 	location: "path" | "query",
 	required: boolean,
-	schema: JsonRecord = { type: "string" },
+	schema: OpenApiJsonObject = { type: "string" },
 ): OpenApiParameter => {
 	const { description } = parameterSchemaDocs.parse(schema);
 	const { description: _description, ...parameterSchema } = schema;
@@ -351,27 +431,25 @@ const toParameter = (
 
 const buildQueryParameters = (schema: z.ZodType): OpenApiParameter[] => {
 	const converted = toJsonSchema(schema, "input");
-	const properties = isRecord(converted?.properties)
-		? converted.properties
-		: {};
+	const properties =
+		converted && isJsonObject(converted.properties) ? converted.properties : {};
 	const required = Array.isArray(converted?.required) ? converted.required : [];
 	return Object.entries(properties).flatMap(([name, property]) =>
-		isRecord(property)
+		isJsonObject(property)
 			? [toParameter(name, "query", required.includes(name), property)]
 			: [],
 	);
 };
 
-const parameterKey = (parameter: JsonRecord): string =>
+const parameterKey = (parameter: OpenApiJsonObject): string =>
 	`${String(parameter.in)}:${String(parameter.name)}`;
 
-// STRUCTURAL: the `parameters` overlay is author-supplied OpenAPI JSON with no declared shape.
 const buildParameters = (
-	openapi: JsonRecord,
+	openapi: OpenApiJsonObject,
 	pathParams: string[],
-	paramSchemas: Record<string, JsonRecord>,
+	paramSchemas: PathParamSchemaMap,
 	queryParameters: OpenApiParameter[],
-): unknown[] | null => {
+): OpenApiJsonValue[] | null => {
 	const generated = [
 		...pathParams.map((name) =>
 			toParameter(name, "path", true, paramSchemas[name]),
@@ -379,19 +457,19 @@ const buildParameters = (
 		...queryParameters,
 	];
 	const generatedKeys = new Set(generated.map(parameterKey));
-	const overlays = new Map<string, JsonRecord>();
-	const declared: unknown[] = [];
+	const overlays = new Map<string, OpenApiJsonObject>();
+	const declared: OpenApiJsonValue[] = [];
 	for (const parameter of Array.isArray(openapi.parameters)
 		? structuredClone(openapi.parameters)
 		: []) {
-		if (isRecord(parameter) && generatedKeys.has(parameterKey(parameter))) {
+		if (isJsonObject(parameter) && generatedKeys.has(parameterKey(parameter))) {
 			overlays.set(parameterKey(parameter), parameter);
 		} else {
 			declared.push(parameter);
 		}
 	}
 
-	const documented = [
+	const documented: OpenApiJsonValue[] = [
 		...generated.map((parameter) => {
 			const overlay = overlays.get(parameterKey(parameter));
 			if (!overlay) return parameter;
@@ -410,12 +488,16 @@ const buildParameters = (
 	return documented.length === 0 ? null : documented;
 };
 
-const readTags = (openapi: JsonRecord, template: string): string[] => {
-	const declared = Array.isArray(openapi.tags)
-		? openapi.tags.filter(
-				(tag): tag is string => typeof tag === "string" && tag.length > 0,
-			)
-		: [];
+const readTags = (openapi: OpenApiJsonObject, template: string): string[] => {
+	const declared: string[] = [];
+	if (Array.isArray(openapi.tags)) {
+		for (const tag of openapi.tags) {
+			const parsedTag = stringSchema.safeParse(tag);
+			if (parsedTag.success && parsedTag.data.length > 0) {
+				declared.push(parsedTag.data);
+			}
+		}
+	}
 
 	if (declared.length > 0) {
 		return declared;
@@ -425,7 +507,7 @@ const readTags = (openapi: JsonRecord, template: string): string[] => {
 		.replace(/[{}]/g, "")
 		.trim();
 	const derived =
-		TAG_DISPLAY_NAMES[segment] ??
+		TAG_DISPLAY_NAMES.get(segment) ??
 		segment
 			.split(/[-_]+/)
 			.filter((word) => word.length > 0)
@@ -444,13 +526,14 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 		return;
 	}
 
-	if (!isRecord(node)) {
+	if (!(node instanceof Object)) {
 		return;
 	}
 
 	for (const [key, value] of Object.entries(node)) {
-		if (key === "$ref" && typeof value === "string") {
-			out.add(value);
+		const parsedRef = stringSchema.safeParse(value);
+		if (key === "$ref" && parsedRef.success) {
+			out.add(parsedRef.data);
 			continue;
 		}
 
@@ -458,23 +541,23 @@ const collectRefs = (node: unknown, out: Set<string>) => {
 	}
 };
 
-// STRUCTURAL: rebuilds the same untyped JSON Schema document with renamed `$ref`s.
 const rewriteRefs = (
-	node: unknown,
-	renames: Record<string, string>,
-): unknown => {
+	node: OpenApiJsonValue,
+	renames: Map<string, string>,
+): OpenApiJsonValue => {
 	if (Array.isArray(node)) {
 		return node.map((item) => rewriteRefs(item, renames));
 	}
 
-	if (!isRecord(node)) {
+	if (!isJsonObject(node)) {
 		return node;
 	}
 
-	const result: JsonRecord = {};
+	const result: OpenApiJsonObject = {};
 	for (const [key, value] of Object.entries(node)) {
-		if (key === "$ref" && typeof value === "string") {
-			result[key] = renames[value] ?? value;
+		const parsedRef = stringSchema.safeParse(value);
+		if (key === "$ref" && parsedRef.success) {
+			result[key] = renames.get(parsedRef.data) ?? parsedRef.data;
 			continue;
 		}
 
@@ -486,32 +569,31 @@ const rewriteRefs = (
 
 const hoistDefs = (
 	componentName: string,
-	schema: JsonRecord,
-): Record<string, unknown> => {
+	schema: OpenApiJsonObject,
+): OpenApiComponentSchemas => {
 	const { $defs, ...rest } = schema;
-	const renames: Record<string, string> = {
-		"#": `${COMPONENT_REF_PREFIX}${componentName}`,
-	};
+	const renames = new Map<string, string>([
+		["#", `${COMPONENT_REF_PREFIX}${componentName}`],
+	]);
 
-	if (!isRecord($defs)) {
-		return {
-			[componentName]: rewriteRefs(rest, renames),
-		};
+	if (!isJsonObject($defs)) {
+		const hoisted: OpenApiComponentSchemas = {};
+		hoisted[componentName] = rewriteRefs(rest, renames);
+		return hoisted;
 	}
 
-	const defNames: Record<string, string> = {};
+	const defNames = new Map<string, string>();
 	for (const defKey of Object.keys($defs)) {
 		const defName = `${componentName}${toPascalCase(defKey.replace(/^_+/, ""))}`;
-		defNames[defKey] = defName;
-		renames[`#/$defs/${defKey}`] = `${COMPONENT_REF_PREFIX}${defName}`;
+		defNames.set(defKey, defName);
+		renames.set(`#/$defs/${defKey}`, `${COMPONENT_REF_PREFIX}${defName}`);
 	}
 
-	const hoisted: Record<string, unknown> = {
-		[componentName]: rewriteRefs(rest, renames),
-	};
+	const hoisted: OpenApiComponentSchemas = {};
+	hoisted[componentName] = rewriteRefs(rest, renames);
 
 	for (const [defKey, defSchema] of Object.entries($defs)) {
-		const defName = defNames[defKey];
+		const defName = defNames.get(defKey);
 		if (!defName) {
 			continue;
 		}
@@ -525,17 +607,17 @@ const hoistDefs = (
 const COMPUTED_DEFAULT = "x-senly-computed-default";
 
 // STRUCTURAL: walks the untyped JSON Schema document to drop the marker and its computed default.
-const dropComputedDefaults = (node: unknown): unknown => {
+const dropComputedDefaults = (node: unknown): OpenApiJsonValue => {
 	if (Array.isArray(node)) {
 		return node.map(dropComputedDefaults);
 	}
 
-	if (!isRecord(node)) {
-		return node;
+	if (!(node instanceof Object)) {
+		return toOpenApiJsonValue(node);
 	}
 
-	const computed = node[COMPUTED_DEFAULT] === true;
-	const result: JsonRecord = {};
+	const computed = COMPUTED_DEFAULT in node && node[COMPUTED_DEFAULT] === true;
+	const result: OpenApiJsonObject = {};
 	for (const [key, value] of Object.entries(node)) {
 		if (key === COMPUTED_DEFAULT || (computed && key === "default")) {
 			continue;
@@ -550,7 +632,7 @@ const dropComputedDefaults = (node: unknown): unknown => {
 const toJsonSchema = (
 	schema: z.core.$ZodType,
 	io: "input" | "output",
-): JsonRecord | null => {
+): OpenApiJsonObject | null => {
 	const converted = z.toJSONSchema(schema, {
 		io,
 		unrepresentable: "any",
@@ -586,7 +668,7 @@ const toJsonSchema = (
 	});
 
 	const normalized = dropComputedDefaults(converted);
-	return isRecord(normalized) ? normalized : null;
+	return isJsonObject(normalized) ? normalized : null;
 };
 
 /** Returns the version's named schema, or `null` for a deprecated version or missing export. */
@@ -604,17 +686,18 @@ export const readVersionedSchema = (
 	return schema instanceof z.ZodType ? schema : null;
 };
 
+// STRUCTURAL: path param schemas come from untyped better-call EndpointOptions and are resolved via registry or instanceof z.ZodObject.
 const buildPathParamSchemas = (
 	version: ApiVersion,
 	value: unknown,
-): Record<string, JsonRecord> => {
+): PathParamSchemaMap => {
 	const schemaName = getSchemaNameForValue(value);
 	const schema = schemaName ? readVersionedSchema(version, schemaName) : value;
 	if (!(schema instanceof z.ZodObject)) {
 		return {};
 	}
 
-	const schemas: Record<string, JsonRecord> = {};
+	const schemas: PathParamSchemaMap = {};
 	for (const [name, field] of Object.entries(schema.shape)) {
 		const converted = toJsonSchema(field, "input");
 		if (converted) {
@@ -630,7 +713,7 @@ const resolveComponent = (
 	version: ApiVersion,
 	componentName: string,
 	requestComponents: Set<string>,
-): Record<string, unknown> | null => {
+): OpenApiComponentSchemas | null => {
 	const schemaName = getSchemaNameForComponent(componentName);
 	if (!schemaName) {
 		return null;
@@ -671,7 +754,7 @@ const buildRequestBody = (
 	version: ApiVersion,
 	endpoint: DocumentedEndpoint,
 	requestComponents: Set<string>,
-): JsonRecord | null => {
+): OpenApiJsonObject | null => {
 	const schemaName = endpoint.bodySchemaName;
 	let schema: z.ZodType | null = null;
 	let componentName: string | null = null;
@@ -700,7 +783,7 @@ const buildRequestBody = (
 		return null;
 	}
 
-	const requestBody: JsonRecord = {};
+	const requestBody: OpenApiJsonObject = {};
 	if (!schema.safeParse(undefined).success) {
 		requestBody.required = true;
 	}
@@ -741,9 +824,8 @@ const describeInvalidInputs = (inputs: ValidatedInputs): string => {
 		: `Invalid ${names.join(", ")} or ${last}`;
 };
 
-// STRUCTURAL: `responses` is author-supplied OpenAPI JSON; the 400 is read through optional nesting.
 const documentInvalidRequest = (
-	responses: JsonRecord,
+	responses: OpenApiJsonObject,
 	inputs: ValidatedInputs,
 ) => {
 	if (!inputs.path && !inputs.query && !inputs.body) return;
@@ -754,7 +836,7 @@ const documentInvalidRequest = (
 		...(inputs.cursor ? ["INVALID_CURSOR"] : []),
 	];
 	const documented = responses["400"];
-	if (!isRecord(documented)) {
+	if (!isJsonObject(documented)) {
 		responses["400"] = {
 			description: describeInvalidInputs(inputs),
 			headers: { ...commonHeaders },
@@ -770,31 +852,35 @@ const documentInvalidRequest = (
 	}
 
 	const content = documented.content;
-	const media = isRecord(content) ? content[JSON_MEDIA_TYPE] : undefined;
-	const schema = isRecord(media) ? media.schema : undefined;
-	const properties = isRecord(schema) ? schema.properties : undefined;
-	const error = isRecord(properties) ? properties.error : undefined;
-	const errorProperties = isRecord(error) ? error.properties : undefined;
-	const code = isRecord(errorProperties) ? errorProperties.code : undefined;
-	if (!isRecord(errorProperties) || !isRecord(code)) return;
+	const media = isJsonObject(content) ? content[JSON_MEDIA_TYPE] : undefined;
+	const schema = isJsonObject(media) ? media.schema : undefined;
+	const properties = isJsonObject(schema) ? schema.properties : undefined;
+	const error = isJsonObject(properties) ? properties.error : undefined;
+	const errorProperties = isJsonObject(error) ? error.properties : undefined;
+	const code = isJsonObject(errorProperties) ? errorProperties.code : undefined;
+	if (!isJsonObject(errorProperties) || !isJsonObject(code)) return;
 	if (!Array.isArray(code.enum)) return;
 
-	const documentedCodes: unknown[] = code.enum;
-	code.enum = [
+	const mutableErrorProperties: OpenApiJsonObject = errorProperties;
+	const mutableCode: OpenApiJsonObject = code;
+	const documentedCodes = code.enum;
+	mutableCode.enum = [
 		...documentedCodes,
 		...codes.filter((value) => !documentedCodes.includes(value)),
 	];
-	for (const [name, schema] of Object.entries(validationErrorProperties)) {
-		errorProperties[name] ??= structuredClone(schema);
+	for (const [name, propertySchema] of Object.entries(
+		validationErrorProperties,
+	)) {
+		mutableErrorProperties[name] ??= structuredClone(propertySchema);
 	}
 };
 
 const buildResponses = (
-	declared: JsonRecord | null,
+	declared: OpenApiJsonObject | null,
 	inputs: ValidatedInputs,
 	takesBody: boolean,
 ) => {
-	const responses: JsonRecord = declared
+	const responses: OpenApiJsonObject = declared
 		? structuredClone(declared)
 		: { "200": { description: "Successful response" } };
 	documentInvalidRequest(responses, inputs);
@@ -805,7 +891,7 @@ const buildResponses = (
 		responses[status] ??= structuredClone(response);
 	}
 
-	const sorted: JsonRecord = {};
+	const sorted: OpenApiJsonObject = {};
 	for (const status of Object.keys(responses).sort(
 		(left, right) => Number(left) - Number(right),
 	)) {
@@ -888,7 +974,9 @@ const WEBHOOK_RESPONSES = {
 const WEBHOOK_DATA_DESCRIPTION =
 	"The event's data. A thin endpoint (`event_shape: thin`) receives no `data` when the event names an object in `object_type` and `object_id`.";
 
-const withoutDialect = (schema: JsonRecord | null): JsonRecord => {
+const withoutDialect = (
+	schema: OpenApiJsonObject | null,
+): OpenApiJsonObject => {
 	if (!schema) {
 		return {};
 	}
@@ -919,7 +1007,7 @@ const webhookComponentName = (type: string, key: string): string =>
 const inlineWebhookSchema = (
 	schema: z.core.$ZodType,
 	componentName: string,
-	hoisted: JsonRecord,
+	hoisted: OpenApiComponentSchemas,
 ) => {
 	const converted = withoutDialect(toJsonSchema(schema, "output"));
 	const refs = new Set<string>();
@@ -935,7 +1023,7 @@ const inlineWebhookSchema = (
 const buildWebhookDataSchema = (
 	type: string,
 	dataSchema: z.ZodType | null,
-	hoisted: JsonRecord,
+	hoisted: OpenApiComponentSchemas,
 ) => {
 	if (!dataSchema) {
 		return { type: "object" };
@@ -953,7 +1041,7 @@ const buildWebhookDataSchema = (
 		);
 	}
 
-	const properties: JsonRecord = {};
+	const properties: OpenApiJsonObject = {};
 	const required: string[] = [];
 	for (const [key, field] of Object.entries(dataSchema.shape)) {
 		const ref = responseComponentRef(field);
@@ -1004,7 +1092,7 @@ const buildWebhookDataSchema = (
 const buildWebhookEnvelopeSchema = (
 	type: string,
 	dataSchema: z.ZodType | null,
-	hoisted: JsonRecord,
+	hoisted: OpenApiComponentSchemas,
 ) => {
 	const envelope = withoutDialect(
 		toJsonSchema(
@@ -1012,10 +1100,13 @@ const buildWebhookEnvelopeSchema = (
 			"output",
 		),
 	);
-	if (isRecord(envelope.properties)) {
-		envelope.properties.data = {
-			description: WEBHOOK_DATA_DESCRIPTION,
-			...buildWebhookDataSchema(type, dataSchema, hoisted),
+	if (isJsonObject(envelope.properties)) {
+		envelope.properties = {
+			...envelope.properties,
+			data: {
+				description: WEBHOOK_DATA_DESCRIPTION,
+				...buildWebhookDataSchema(type, dataSchema, hoisted),
+			},
 		};
 		envelope.required = [
 			...(Array.isArray(envelope.required) ? envelope.required : []),
@@ -1055,7 +1146,7 @@ const buildWebhooks = <Options extends SenlyOptions>(
 	}
 
 	const webhooks: Record<string, OpenApiWebhook> = {};
-	const hoisted: JsonRecord = {};
+	const hoisted: OpenApiComponentSchemas = {};
 	for (const [type, dataSchema] of [...sources].sort(([left], [right]) =>
 		left.localeCompare(right),
 	)) {
@@ -1094,8 +1185,8 @@ const buildComponentSchemas = (
 	version: ApiVersion,
 	roots: unknown[],
 	requestComponents: Set<string>,
-	hoisted: JsonRecord,
-): Record<string, unknown> => {
+	hoisted: OpenApiComponentSchemas,
+): OpenApiComponentSchemas => {
 	const seeds = new Set<string>();
 	collectRefs(roots, seeds);
 	collectRefs(hoisted, seeds);
@@ -1108,7 +1199,7 @@ const buildComponentSchemas = (
 		}
 	}
 
-	const resolved: Record<string, unknown> = {};
+	const resolved: OpenApiComponentSchemas = {};
 	const visited = new Set<string>();
 	for (const [name, schema] of Object.entries(hoisted)) {
 		resolved[name] = schema;
@@ -1146,7 +1237,7 @@ const buildComponentSchemas = (
 		}
 	}
 
-	const sorted: Record<string, unknown> = {};
+	const sorted: OpenApiComponentSchemas = {};
 	for (const name of Object.keys(resolved).sort((left, right) =>
 		left.localeCompare(right),
 	)) {
@@ -1232,7 +1323,7 @@ type ApiVersionSummary = { deprecated: boolean };
 /** Lists the API versions that are not deprecated. */
 export const listApiVersions = (
 	registry: Record<string, ApiVersionSummary> = API_VERSIONS,
-): { versions: string[]; current: string } => {
+): ApiVersionList => {
 	const versions = Object.keys(registry)
 		.filter((version) => registry[version]?.deprecated !== true)
 		.sort((left, right) => left.localeCompare(right));
@@ -1247,7 +1338,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 	const version = resolveVersion(input.version ?? ctx.options.version);
 	const endpoints = getRouterEndpoints(ctx);
 
-	const paths: Record<string, JsonRecord> = {};
+	const paths: OpenApiPaths = {};
 	const operationIds: Record<string, string> = {};
 	const tagNames = new Set<string>();
 	const requestComponents = new Set<string>();
@@ -1305,32 +1396,36 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 			}
 			operationIds[operationId] = endpoint.key;
 
-			const operation: JsonRecord = { operationId, tags };
+			const operation: OpenApiOperation = { operationId, tags };
 			if (endpoint.serverOnly) {
 				operation["x-senly-server-only"] = true;
 			}
 
-			if (typeof endpoint.openapi.summary === "string") {
-				operation.summary = endpoint.openapi.summary;
+			const parsedSummary = stringSchema.safeParse(endpoint.openapi.summary);
+			if (parsedSummary.success) {
+				operation.summary = parsedSummary.data;
 			}
 
-			if (typeof endpoint.openapi.description === "string") {
-				operation.description = endpoint.openapi.description;
+			const parsedDescription = stringSchema.safeParse(
+				endpoint.openapi.description,
+			);
+			if (parsedDescription.success) {
+				operation.description = parsedDescription.data;
 			}
 
 			if (parameters) {
 				operation.parameters = structuredClone(parameters);
 			}
 
-			if (requestBody && !BODYLESS_METHODS[method]) {
+			if (requestBody && !BODYLESS_METHODS.has(method)) {
 				operation.requestBody = structuredClone(requestBody);
-			} else if (isRecord(endpoint.openapi.requestBody)) {
+			} else if (isJsonObject(endpoint.openapi.requestBody)) {
 				operation.requestBody = structuredClone(endpoint.openapi.requestBody);
 			}
 
-			const takesBody = requestBody !== null && !BODYLESS_METHODS[method];
+			const takesBody = requestBody !== null && !BODYLESS_METHODS.has(method);
 			operation.responses = buildResponses(
-				isRecord(endpoint.openapi.responses)
+				isJsonObject(endpoint.openapi.responses)
 					? endpoint.openapi.responses
 					: null,
 				{
@@ -1339,14 +1434,14 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 					body: takesBody,
 					cursor: takesCursor,
 				},
-				takesBody || isRecord(endpoint.openapi.requestBody),
+				takesBody || isJsonObject(endpoint.openapi.requestBody),
 			);
 
 			pathItem[method] = operation;
 		}
 	}
 
-	const sortedPaths: Record<string, unknown> = {};
+	const sortedPaths: OpenApiPaths = {};
 	for (const template of Object.keys(paths).sort((left, right) =>
 		left.localeCompare(right),
 	)) {
@@ -1355,7 +1450,7 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 			continue;
 		}
 
-		const sortedItem: JsonRecord = {};
+		const sortedItem: OpenApiJsonObject = {};
 		for (const method of METHOD_ORDER) {
 			const operation = pathItem[method];
 			if (operation) {

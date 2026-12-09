@@ -72,7 +72,10 @@ describe.skipIf(skip !== null)(
 				(cause: unknown) => cause,
 			);
 			expect(error).toBeInstanceOf(ApiError);
-			return error as ApiError;
+			if (!(error instanceof ApiError)) {
+				throw new Error("Expected ApiError");
+			}
+			return error;
 		};
 
 		test("a canceled record leaves the renewal invoice and a kept record still bills", async () => {

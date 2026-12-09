@@ -1,5 +1,5 @@
 import {
-	type ApiError,
+	ApiError,
 	MPESA_ERROR_SOURCE,
 	providerPaymentError,
 } from "@senly/errors";
@@ -26,10 +26,24 @@ import {
 import type { B2CPaymentRequest } from "@/core/providers/daraja/types";
 import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
+
+interface SentB2CBody {
+	OriginatorConversationID?: string;
+	InitiatorName?: string;
+	SecurityCredential?: string;
+	CommandID?: string;
+	Amount?: number;
+	PartyA?: string;
+	PartyB?: string;
+	Remarks?: string;
+	QueueTimeOutURL?: string;
+	ResultURL?: string;
+	Occasion?: string;
+}
 
 const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetch = partialFake<typeof $fetch>(fetchMock);
 
 const client = () =>
 	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
@@ -49,19 +63,21 @@ const request = {
 	remarks: "Balance payout",
 };
 
-const sentBody = (): Record<string, unknown> => {
+const sentBody = (): SentB2CBody => {
 	const [, init] = fetchMock.mock.calls.at(-1) ?? [];
 	return JSON.parse(String(init?.body));
 };
 
-const rejection = async (call: () => Promise<unknown>) => {
-	const error = await call().then(
-		() => {
-			throw new Error("expected the call to reject");
-		},
-		(cause: unknown) => cause,
-	);
-	return error as ApiError;
+const rejection = async <T>(call: () => Promise<T>): Promise<ApiError> => {
+	try {
+		await call();
+	} catch (error) {
+		if (!(error instanceof ApiError)) {
+			throw error;
+		}
+		return error;
+	}
+	throw new Error("expected the call to reject");
 };
 
 const documentedResult = (overrides?: {
@@ -69,39 +85,42 @@ const documentedResult = (overrides?: {
 	ResultCode?: number | string;
 	OriginatorConversationID?: string;
 	ConversationID?: string;
-}) => ({
-	Result: {
-		ResultType: 0,
-		ResultCode: 0,
-		ResultDesc: "The service request is processed successfully.",
-		OriginatorConversationID: "oc-payout-1",
-		ConversationID: "AG_20191219_00005797af5d7d75f652",
-		TransactionID: "NLJ7RT61SV",
-		ResultParameters: {
-			ResultParameter: [
-				{ Key: "TransactionAmount", Value: 10 },
-				{ Key: "TransactionReceipt", Value: "NLJ7RT61SV" },
-				{ Key: "B2CRecipientIsRegisteredCustomer", Value: "Y" },
-				{ Key: "B2CChargesPaidAccountAvailableFunds", Value: -4510.0 },
-				{
-					Key: "ReceiverPartyPublicName",
-					Value: "254708374149 - John Doe",
-				},
-				{ Key: "TransactionCompletedDateTime", Value: "19.12.2019 11:45:50" },
-				{ Key: "B2CUtilityAccountAvailableFunds", Value: 10116.0 },
-				{ Key: "B2CWorkingAccountAvailableFunds", Value: 900000.0 },
-			],
+}) => {
+	const resultParameters: Array<{ Key: string; Value: number | string }> = [
+		{ Key: "TransactionAmount", Value: 10 },
+		{ Key: "TransactionReceipt", Value: "NLJ7RT61SV" },
+		{ Key: "B2CRecipientIsRegisteredCustomer", Value: "Y" },
+		{ Key: "B2CChargesPaidAccountAvailableFunds", Value: -4510.0 },
+		{
+			Key: "ReceiverPartyPublicName",
+			Value: "254708374149 - John Doe",
 		},
-		ReferenceData: {
-			ReferenceItem: {
-				Key: "QueueTimeoutURL",
-				Value:
-					"https://internalsandbox.safaricom.co.ke/mpesa/b2cresults/v1/submit",
+		{ Key: "TransactionCompletedDateTime", Value: "19.12.2019 11:45:50" },
+		{ Key: "B2CUtilityAccountAvailableFunds", Value: 10116.0 },
+		{ Key: "B2CWorkingAccountAvailableFunds", Value: 900000.0 },
+	];
+	return {
+		Result: {
+			ResultType: 0,
+			ResultCode: 0,
+			ResultDesc: "The service request is processed successfully.",
+			OriginatorConversationID: "oc-payout-1",
+			ConversationID: "AG_20191219_00005797af5d7d75f652",
+			TransactionID: "NLJ7RT61SV",
+			ResultParameters: {
+				ResultParameter: resultParameters,
 			},
+			ReferenceData: {
+				ReferenceItem: {
+					Key: "QueueTimeoutURL",
+					Value:
+						"https://internalsandbox.safaricom.co.ke/mpesa/b2cresults/v1/submit",
+				},
+			},
+			...overrides,
 		},
-		...overrides,
-	},
-});
+	};
+};
 
 beforeEach(() => {
 	vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
@@ -495,7 +514,7 @@ describe("parseB2CResult", () => {
 		const body = documentedResult();
 		body.Result.ResultParameters.ResultParameter[0] = {
 			Key: "TransactionAmount",
-			Value: value as number,
+			Value: value,
 		};
 
 		expect(parseB2CResult(body).amount).toBe(expected);
@@ -534,6 +553,7 @@ describe("issuing a B2C payment", () => {
 			store,
 			order,
 			redis: {
+				// SAFETY: in-memory test map returns the value stored under key for the caller's expected type T.
 				get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
 				set: async <T>(key: string, value: T) => {
 					order.push(`set:${key}`);
@@ -599,6 +619,7 @@ describe("B2C Results on the shared callback route", () => {
 			store.set(issuedRequestKey("oc-payout-1"), { kind: "b2c", ...issued });
 		}
 		const redis = {
+			// SAFETY: in-memory test map returns the value stored under key for the caller's expected type T.
 			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
 			set: async <T>(key: string, value: T) => {
 				store.set(key, value);
@@ -615,6 +636,7 @@ describe("B2C Results on the shared callback route", () => {
 			createProviderEventRecord: vi.fn(async () => null),
 		};
 		const add = vi.fn(async () => ({ id: "job_1" }));
+		// SAFETY: processDarajaCallback only accesses these internalAdapter, internalQueues, and options.redis members.
 		const context = {
 			internalAdapter,
 			internalQueues: { payment: { add } },

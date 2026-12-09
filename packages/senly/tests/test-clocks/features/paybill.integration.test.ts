@@ -5,6 +5,7 @@ import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import {
 	createTestClockApp,
 	testClockUnavailable,
+	type JsonObject,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
 
@@ -33,7 +34,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], JSON.stringify(result.json)).toContain(result.status);
 			return result.json;

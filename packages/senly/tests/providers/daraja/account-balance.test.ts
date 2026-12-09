@@ -1,11 +1,14 @@
 import {
-	type ApiError,
+	ApiError,
 	MPESA_ERROR_SOURCE,
 	providerPaymentError,
 } from "@senly/errors";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import {
 	parseAccountBalanceResult,
 	parseTransactionStatusResultBody,
@@ -21,14 +24,17 @@ import {
 	processDarajaCallback,
 } from "@/core/providers/daraja/process";
 import { drainDeliveries } from "@/core/providers/daraja/simulator";
-import { createSimulatorFetch } from "@/core/providers/daraja/simulator/fetch";
+import {
+	createSimulatorFetch,
+	type SimulatorDeps,
+} from "@/core/providers/daraja/simulator/fetch";
 import type { AccountBalanceRequest } from "@/core/providers/daraja/types";
-import type { $fetch } from "@/core/utils/fetch";
+import type { PaymentContext } from "@/core/types/context";
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetchMock = vi.fn<DarajaFetch>();
+const fetch: DarajaFetch = fetchMock;
 
 const client = () =>
 	createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch });
@@ -43,19 +49,44 @@ const ack = {
 const DOCUMENTED_BALANCE =
 	"Working Account|KES|700000.00|700000.00|0.00|0.00&Float Account|KES|0.00|0.00|0.00|0.00&Utility Account|KES|228037.00|228037.00|0.00|0.00&Charges Paid Account|KES|-1540.00|-1540.00|0.00|0.00&Organization Settlement Account|KES|0.00|0.00|0.00|0.00";
 
-const sentBody = (): Record<string, unknown> => {
+type AccountBalancePayload = {
+	Initiator?: string;
+	SecurityCredential?: string;
+	CommandID?: string;
+	PartyA?: string;
+	IdentifierType?: string;
+	Remarks?: string;
+	QueueTimeOutURL?: string;
+	ResultURL?: string;
+};
+
+const sentBody = (): AccountBalancePayload => {
 	const [, init] = fetchMock.mock.calls.at(-1) ?? [];
 	return JSON.parse(String(init?.body));
 };
 
-const rejection = async (call: () => Promise<unknown>) => {
-	const error = await call().then(
-		() => {
-			throw new Error("expected the call to reject");
+const rejection = async <T>(call: () => Promise<T>): Promise<Error> => {
+	try {
+		await call();
+	} catch (cause) {
+		if (cause instanceof Error) return cause;
+		throw cause;
+	}
+	throw new Error("expected the call to reject");
+};
+
+const createRedisStub = () => {
+	const store = new Map<string, unknown>();
+	const redis = {
+		get: async <T>(key: string) => {
+			// SAFETY: test Redis stub only stores values written through set(); callers parse with Zod.
+			return (store.get(key) ?? null) as T | null;
 		},
-		(cause: unknown) => cause,
-	);
-	return error as ApiError;
+		set: async <T>(key: string, value: T) => {
+			store.set(key, value);
+		},
+	};
+	return { store, redis };
 };
 
 const documentedResult = (overrides?: {
@@ -260,6 +291,8 @@ describe("Account Balance rejections", () => {
 
 		const error = await rejection(() => client().accountBalance({}, NO_CANCEL));
 
+		expect(error).toBeInstanceOf(ApiError);
+		if (!(error instanceof ApiError)) throw new Error("expected ApiError");
 		expect(error.errorCode).toBe(expected);
 		expect(error.context?.provider_code).toBe(ResponseCode);
 		expect(classifyProviderInitiationFailure(error)).toEqual({
@@ -413,8 +446,7 @@ describe("parseAccountBalanceResult", () => {
 
 	test("a Result without a ResultCode of 0 never reads as success", () => {
 		expect(
-			parseAccountBalanceResult(documentedResult({ ResultCode: "" as never }))
-				.success,
+			parseAccountBalanceResult(documentedResult({ ResultCode: "" })).success,
 		).toBe(false);
 	});
 
@@ -484,18 +516,7 @@ describe("parseAccountBalanceResult", () => {
 });
 
 describe("issuing an Account Balance query", () => {
-	const redisStub = () => {
-		const store = new Map<string, unknown>();
-		return {
-			store,
-			redis: {
-				get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-				set: async <T>(key: string, value: T) => {
-					store.set(key, value);
-				},
-			},
-		};
-	};
+	const redisStub = createRedisStub;
 
 	test("records the acknowledged OriginatorConversationID with its ConversationID and app", async () => {
 		const { redis, store } = redisStub();
@@ -547,19 +568,13 @@ describe("Account Balance Results on the shared callback route", () => {
 		conversation_id?: string;
 		app?: "primary" | "b2c";
 	}) => {
-		const store = new Map<string, unknown>();
+		const { store, redis } = createRedisStub();
 		if (issued) {
 			store.set(issuedRequestKey("515-5258085-1"), {
 				kind: "account_balance",
 				...issued,
 			});
 		}
-		const redis = {
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-			set: async <T>(key: string, value: T) => {
-				store.set(key, value);
-			},
-		};
 		const internalAdapter = {
 			findPayoutByOriginatorConversationId: vi.fn(async () => null),
 			createEvent: vi.fn(async () => ({ id: "evt_1" })),
@@ -568,14 +583,14 @@ describe("Account Balance Results on the shared callback route", () => {
 			findTransactionByProviderReference: vi.fn(async () => null),
 			findProviderEventRecord: vi.fn(async () => null),
 			updateTransactionStatusIfCurrent: vi.fn(async () => null),
-			createProviderEventRecord: vi.fn(async () => null),
+			createProviderEventRecord: vi.fn(async () => ({ id: "per_1" })),
 		};
 		const add = vi.fn(async () => ({ id: "job_1" }));
-		const context = {
+		const context = partialFake<PaymentContext>({
 			internalAdapter,
 			internalQueues: { payment: { add } },
 			options: { redis },
-		} as never;
+		});
 		return { context, internalAdapter, add };
 	};
 
@@ -749,20 +764,14 @@ describe("Account Balance Results on the shared callback route", () => {
 
 describe("the test-clock simulator", () => {
 	const simulate = async () => {
-		const store = new Map<string, unknown>();
-		const redis = {
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-			set: async <T>(key: string, value: T) => {
-				store.set(key, value);
-			},
-		};
+		const { store, redis } = createRedisStub();
 		const deliveries: Request[] = [];
 		const deliver = vi.fn(async (request: Request) => {
 			deliveries.push(request.clone());
 			return new Response("{}");
 		});
 		const backend = { hset: vi.fn(), hdel: vi.fn(async () => 1) };
-		const deps = {
+		const deps = partialFake<SimulatorDeps>({
 			testClockId: "tc_balance",
 			internalAdapter: {},
 			deliver,
@@ -773,7 +782,7 @@ describe("the test-clock simulator", () => {
 				},
 			},
 			redis,
-		} as never;
+		});
 		const simulated = createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 			fetch: createSimulatorFetch(deps),
@@ -785,7 +794,7 @@ describe("the test-clock simulator", () => {
 			NO_CANCEL,
 		);
 		await drainDeliveries("tc_balance");
-		return { response, deliveries, store };
+		return { response, deliveries, store, redis };
 	};
 
 	test("answers the Account Balance path with an acceptance", async () => {
@@ -832,17 +841,11 @@ describe("the test-clock simulator", () => {
 	});
 
 	test("delivers a Result that the shared callback route matches", async () => {
-		const { deliveries, store } = await simulate();
-		const redis = {
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
-			set: async <T>(key: string, value: T) => {
-				store.set(key, value);
-			},
-		};
-		const context = {
+		const { deliveries, redis } = await simulate();
+		const context = partialFake<PaymentContext>({
 			internalAdapter: { createEvent: async () => ({ id: "evt_1" }) },
 			options: { redis },
-		} as never;
+		});
 
 		const outcome = await processDarajaCallback(
 			context,

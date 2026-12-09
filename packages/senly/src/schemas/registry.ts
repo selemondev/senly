@@ -68,7 +68,7 @@ const resolveSchemaOverrides = (
 		return definition.schema;
 	}
 
-	return typeof definition.overrides === "function"
+	return definition.overrides instanceof Function
 		? definition.overrides()
 		: definition.overrides;
 };
@@ -81,6 +81,7 @@ export const resolveSchemaVersion = (
 		return cached;
 	}
 
+	// SAFETY: SCHEMA_VERSION_REGISTRY satisfies SchemaVersionRegistry, so every entry is a SchemaVersionDefinition.
 	const definition = SCHEMA_VERSION_REGISTRY[
 		version
 	] as SchemaVersionDefinition<
@@ -95,9 +96,7 @@ export const resolveSchemaVersion = (
 		"schema" in definition
 			? definition.schema
 			: {
-					...resolveSchemaVersion(
-						definition.extends as RegisteredSchemaVersion,
-					),
+					...resolveSchemaVersion(definition.extends),
 					...resolveSchemaOverrides(definition),
 				};
 

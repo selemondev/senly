@@ -18,7 +18,6 @@ import {
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
@@ -38,6 +37,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
@@ -81,17 +81,14 @@ describe.skipIf(unavailable !== null)(
 				connection: redis.connection,
 				prefix: `mysql-callbacks-${randomUUID().slice(0, 8)}`,
 			});
-			const runtime = await createMySqlRuntime(
-				// SAFETY: mysql2's promise Pool is the driver createMySqlRuntime wraps.
-				mysql.pool as unknown as MySqlPool,
-				{ portableSchema: senlySchema },
-			);
-			// SAFETY: the adapter and the callback worker read only `version` from the options.
-			const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+			const runtime = await createMySqlRuntime(mysql.pool, {
+				portableSchema: senlySchema,
+			});
+			const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
+			// SAFETY: drizzleAdapter binds the runtime to the requested SenlyOptions.
 			adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 			internal = createInternalAdapter(adapter);
-			// SAFETY: settling a callback uses only these context members.
-			context = {
+			context = partialFake<PaymentContext>({
 				options,
 				version: DEFAULT_VERSION,
 				appName: "mysql-callbacks",
@@ -105,7 +102,7 @@ describe.skipIf(unavailable !== null)(
 				pluginEvents: {},
 				logger: silent,
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			});
 		}, 240_000);
 
 		afterAll(async () => {
@@ -170,23 +167,19 @@ describe.skipIf(unavailable !== null)(
 
 		const ledgerLegsFor = async (intentId: string) =>
 			(
-				(await adapter.findMany({
+				await adapter.findMany({
 					model: "ledger_entries",
 					where: [{ field: "source_id", value: stripPrefix(intentId) }],
-				})) as Array<{
-					account: string;
-					direction: string;
-					amount: number;
-				}>
+				})
 			)
 				.map((row) => `${row.account}:${row.direction}:${row.amount}`)
 				.sort();
 
 		const providerEventsFor = async (intentId: string) =>
-			(await adapter.findMany({
+			adapter.findMany({
 				model: "provider_event_records",
 				where: [{ field: "payment_intent_id", value: stripPrefix(intentId) }],
-			})) as Array<{ event_id: string; status: string }>;
+			});
 
 		const attemptsFor = async (intentId: string) =>
 			(await internal.listPaymentAttemptsForIntent(intentId)).map(
@@ -245,9 +238,10 @@ describe.skipIf(unavailable !== null)(
 		test("a success callback arriving after the intent was canceled settles it and posts the ledger", async () => {
 			const intent = await requestedIntent(7_000);
 			const current = await internal.findPaymentIntentById(intent.id);
+			if (!current) throw new Error("Expected payment intent");
 			const canceled = await internal.updatePaymentIntentStatusIfCurrent(
 				intent.id,
-				[current?.status as PaymentIntentStatus],
+				[current.status],
 				{ status: PaymentIntentStatus.CANCELED, canceled_at: new Date() },
 			);
 			expect(canceled?.status).toBe(PaymentIntentStatus.CANCELED);

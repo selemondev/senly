@@ -1,15 +1,17 @@
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
-import { subscribeToLogs } from "@senly/logger/stream";
+import { type LogStreamListener, subscribeToLogs } from "@senly/logger/stream";
 import { describe, expect, it } from "vitest";
 
 import type { Violation } from "@/core/invariants";
 import { reportLedgerConservation } from "@/core/queue/workers/ledger-conservation-log";
 
+type LoggedEvent = Parameters<LogStreamListener>[0];
+
 const capture = async (run: () => number) => {
 	await initRuntimeLogger("ledger-conservation-log-test", { silent: true });
-	const events: Record<string, any>[] = [];
+	const events: LoggedEvent[] = [];
 	const unsubscribe = subscribeToLogs((event) => {
-		events.push(event as Record<string, any>);
+		events.push(event);
 	});
 	let counted: number;
 	try {
@@ -18,7 +20,7 @@ const capture = async (run: () => number) => {
 	} finally {
 		unsubscribe();
 	}
-	return { counted, events: events.filter((event) => event.queue) };
+	return { counted, events: events.filter((event) => Boolean(event.queue)) };
 };
 
 const doubled: Violation = {
@@ -41,7 +43,8 @@ describe("reportLedgerConservation", () => {
 			outcome: "degraded",
 			ledger: { violations: [doubled] },
 		});
-		expect(events[0]?.error.message).toBe(
+		expect(events[0]).toHaveProperty(
+			"error.message",
 			"Ledger conservation violated: 1 finding(s)",
 		);
 	});

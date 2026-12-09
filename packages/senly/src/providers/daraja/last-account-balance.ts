@@ -43,15 +43,15 @@ export const recordLastAccountBalance = async (
 	const stored: LastAccountBalance = {
 		app,
 		recorded_at: realClock.now().getTime(),
-		...(result.completed_at === undefined
-			? {}
-			: { completed_at: result.completed_at }),
 		accounts: result.accounts.map(({ name, currency, available }) => ({
 			name,
 			currency,
 			available,
 		})),
 	};
+	if (result.completed_at !== undefined) {
+		stored.completed_at = result.completed_at;
+	}
 	await redis.set<LastAccountBalance>(
 		lastBalanceKey(app),
 		stored,

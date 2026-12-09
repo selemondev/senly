@@ -20,7 +20,6 @@ import {
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import type { $fetch } from "@/core/utils/fetch";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -87,7 +86,7 @@ describe.skipIf(skip !== null)(
 						}
 						return inner(path, init);
 					};
-					return recording as unknown as typeof $fetch;
+					return recording;
 				},
 			);
 		}, 120_000);

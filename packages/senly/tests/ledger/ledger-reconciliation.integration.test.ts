@@ -122,16 +122,12 @@ describe.skipIf(skip !== null)(
 				"the aggregate check must flag the injected imbalance",
 			).toBeDefined();
 			expect(
-				(balanceViolation?.evidence as { entryGroupId?: string } | undefined)
-					?.entryGroupId,
+				balanceViolation?.evidence.entryGroupId,
 				"the violation must name the tampered group",
 			).toBe(badGroup);
 
 			expect(
-				violations.every(
-					(v) =>
-						(v.evidence as { entryGroupId?: string }).entryGroupId === badGroup,
-				),
+				violations.every((v) => v.evidence.entryGroupId === badGroup),
 				"only the tampered group is flagged",
 			).toBe(true);
 		});

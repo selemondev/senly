@@ -5,7 +5,6 @@ import { collectPluginGraph } from "./collect";
 import type { ResolvedSenlyPlugin } from "./link";
 import { linkPlugins } from "./link";
 import { runPlugins } from "./run";
-import type { SenlyAnyPlugin } from "./types";
 import { validatePluginGraph } from "./validate";
 
 export { pluginIdToNamespace } from "./collect";
@@ -20,7 +19,7 @@ export const resolveSenlyPlugins = async <
 	ctx: PaymentContext<Options>,
 	coreEndpointSignatures: Map<string, string> = new Map(),
 ): Promise<ResolvedSenlyPlugin[]> => {
-	const plugins = [...(ctx.options.plugins ?? [])] as SenlyAnyPlugin[];
+	const plugins = [...(ctx.options.plugins ?? [])];
 
 	if (plugins.length === 0) {
 		return [];

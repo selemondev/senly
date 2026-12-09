@@ -50,23 +50,28 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type RefundBody = z.output<typeof refundResponseSchema>;
 const providerMetadata = z.looseObject({ review: z.unknown().optional() });
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error("Expected ApiError");
+		}
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };

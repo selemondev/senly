@@ -65,7 +65,10 @@ describe("refuseUnsellablePrice", () => {
 			await operation;
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			return error as ApiError;
+			if (!(error instanceof ApiError)) {
+				throw new Error("Expected ApiError");
+			}
+			return error;
 		}
 		throw new Error("Expected ApiError");
 	};

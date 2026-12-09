@@ -24,14 +24,19 @@ import { TEST_CLOCK_OUTCOMES } from "@/core/test-clocks/outcomes";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 
 const pass = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: pass,
 	create: pass,
 	update: pass,
 	delete: pass,
-} as unknown as RateLimiters;
+});
 
 const clockId = "clock_01923f3a-7c2e-7000-8000-000000000001";
 const clock: TestClockResponse = {
@@ -47,23 +52,24 @@ const clock: TestClockResponse = {
 	updated_at: 1_893_456_000,
 };
 
-// SAFETY: the routes read only these fields before the checks under test throw.
 const context = (
 	testClocks: boolean,
 	methods: Partial<PaymentContext["internalAdapter"]> = {},
 ) =>
-	({
+	partialFake<PaymentContext>({
 		options: { version: "2026-11-26", testClocks },
 		version: "2026-11-26",
 		baseURL: "https://example.test",
 		internalAdapter: methods,
-		runtimeEvents: { emit: () => undefined },
-	}) as unknown as PaymentContext;
+		runtimeEvents: { emit: <T>(event: T) => event },
+	});
 
-type Direct = (input: Record<string, unknown>) => Promise<unknown>;
-const call = (endpoint: unknown, input: Record<string, unknown>) =>
+// STRUCTURAL: invokes any better-call route endpoint directly with test request parts.
+const call = (endpoint: unknown, input: DirectEndpointInput) => {
 	// SAFETY: better-call endpoints are callable with the request parts directly.
-	(endpoint as Direct)(input);
+	const direct = endpoint as DirectEndpoint;
+	return direct(input);
+};
 
 describe("test clock routes", () => {
 	test("every route fails with TEST_CLOCKS_DISABLED when testClocks is off", async () => {
@@ -178,8 +184,7 @@ describe("createSenly with testClocks", () => {
 		process.env.NODE_ENV = savedNodeEnv;
 	});
 
-	// SAFETY: the guard runs before any option is used, so no connection is needed.
-	const options = { testClocks: true } as unknown as SenlyOptions;
+	const options = partialFake<SenlyOptions>({ testClocks: true });
 	const neverInit = () => new Promise<never>(() => {});
 
 	test.each(["production", "test", "staging", undefined])(

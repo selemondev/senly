@@ -16,6 +16,8 @@ import { stripPrefix } from "@/core/db/utils";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -24,14 +26,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+});
 
 describe.skipIf(skip !== null)(
 	"closing an invoice with a payment attached (real PostgreSQL)",
@@ -45,8 +45,10 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
-				options: { version: "2026-11-26" },
+			context = partialFake<PaymentContext & { requestId: string }>({
+				options: partialFake<PaymentContext["options"]>({
+					version: "2026-11-26",
+				}),
 				version: "2026-11-26",
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -55,6 +57,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				runtimeEvents: {
 					emit: <T>(value: T) => {
+						// SAFETY: emitted runtime events carry optional type and data.resource.id fields.
 						emittedEvents.push(value as (typeof emittedEvents)[number]);
 						return value;
 					},
@@ -62,21 +65,24 @@ describe.skipIf(skip !== null)(
 				requestId: "invoice-inflight-payment-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
 					warn: () => {},
 					error: () => {},
-				},
-			} as unknown as PaymentContext;
+				}),
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
+		// STRUCTURAL: accepts any invoice route endpoint and invokes it through DirectEndpoint with asResponse.
 		const post = async (endpoint: unknown, id: string) => {
-			const response = (await (endpoint as DirectEndpoint)({
+			// SAFETY: invoice route endpoints are callable through DirectEndpoint.
+			const call = endpoint as DirectEndpoint;
+			// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
+			const response = (await call({
 				method: "POST",
 				params: { id },
 				body: {},
@@ -86,15 +92,22 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: void and mark-uncollectible endpoints return an InvoiceResponse JSON body.
 			return (await response.json()) as InvoiceResponse;
 		};
 
-		const failureOf = (operation: Promise<unknown>) =>
-			operation.then(
-				() => null,
-				(error: unknown) =>
-					error instanceof EndpointError ? error.cause : error,
-			);
+		const failureOf = async <T>(
+			operation: Promise<T>,
+		): Promise<Error | null> => {
+			try {
+				await operation;
+				return null;
+			} catch (error) {
+				const cause = error instanceof EndpointError ? error.cause : error;
+				if (cause instanceof Error) return cause;
+				throw new Error(`Expected Error rejection, got ${String(cause)}`);
+			}
+		};
 
 		let seq = 0;
 		const seedOpenInvoiceWithIntent = async (status: PaymentIntentStatus) => {
@@ -141,7 +154,7 @@ describe.skipIf(skip !== null)(
 			);
 			const { rows: intents } = await kit.pool.query<{
 				status: string;
-				metadata: Record<string, unknown>;
+				metadata: { cancellation_reason?: string };
 			}>("select status, metadata from payment_intents where id = $1", [
 				stripPrefix(intentId),
 			]);
@@ -182,8 +195,11 @@ describe.skipIf(skip !== null)(
 						const failure = await failureOf(post(endpoint(), invoiceId));
 
 						expect(failure).toBeInstanceOf(ApiError);
-						expect((failure as ApiError).errorCode).toBe("PAYMENT_IN_PROGRESS");
-						expect(Number((failure as ApiError).statusCode)).toBe(409);
+						if (!(failure instanceof ApiError)) {
+							throw new Error(`Expected ApiError, got ${String(failure)}`);
+						}
+						expect(failure.errorCode).toBe("PAYMENT_IN_PROGRESS");
+						expect(Number(failure.statusCode)).toBe(409);
 						expect(await statusesOf(invoiceId, intentId)).toEqual({
 							invoice: InvoiceStatus.OPEN,
 							intent: status,

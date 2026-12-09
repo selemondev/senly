@@ -18,7 +18,7 @@ const skip = testClockUnavailable();
 const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"3d9b1f7a5c2e8d4b6a0f9e1c3b5d7a8f2e4c6b0d9a1f3e5c7b8d2a4f6e0c1b3a";
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -26,7 +26,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 type Running = {
 	senly: Payment<SenlyOptions>;
@@ -73,15 +73,18 @@ describe.skipIf(skip !== null)(
 
 		const create = (numberPrefix: string | undefined) => {
 			resetRedis();
-			return createSenly<SenlyOptions>({
+			const options: SenlyOptions = {
 				appName: "invoice-number-prefix",
 				baseURL: BASE_URL,
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
 				testClocks: true,
-				...(numberPrefix === undefined ? {} : { invoices: { numberPrefix } }),
-			});
+			};
+			if (numberPrefix !== undefined) {
+				options.invoices = { numberPrefix };
+			}
+			return createSenly<SenlyOptions>(options);
 		};
 
 		const stopOf = (senly: Payment<SenlyOptions>) => async () => {
@@ -92,6 +95,7 @@ describe.skipIf(skip !== null)(
 			const senly = create(numberPrefix);
 			await senly.$context;
 
+			// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
 			const request = async <T>(
 				method: string,
 				path: string,
@@ -111,6 +115,7 @@ describe.skipIf(skip !== null)(
 				// SAFETY: callers name the response shape of the route they call.
 				return { status: response.status, json: (await response.json()) as T };
 			};
+			// STRUCTURAL: body is forwarded to request and serialized as JSON for any route payload.
 			const created = async <T>(path: string, body: unknown): Promise<T> => {
 				const result = await request<T>("POST", path, body);
 				expect(

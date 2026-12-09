@@ -17,6 +17,7 @@ import { vi } from "vitest";
 
 import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import * as webhookRequest from "@/core/queue/workers/webhook-request";
@@ -33,6 +34,7 @@ import { createTestDarajaAdapter } from "@/test-support/daraja";
 import { isDockerAvailable } from "@/test-support/docker-container";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 
 export interface ReceivedRequest {
@@ -96,7 +98,7 @@ export const startReceiver = async (): Promise<Receiver> => {
 	server.listen(0, "127.0.0.1", () => listening.resolve());
 	await listening.promise;
 	const address = server.address();
-	if (!address || typeof address === "string") {
+	if (!address || !(address instanceof Object)) {
 		throw new Error("The receiver did not get a TCP port");
 	}
 	receiver.port = address.port;
@@ -112,7 +114,7 @@ export const startReceiver = async (): Promise<Receiver> => {
 export const routeWebhooksTo = (receiver: Receiver) => {
 	// Trade-off: the SSRF guard refuses loopback hosts, so the send is redirected to the local receiver after the guard; the request is still real HTTP with the production headers and body.
 	vi.spyOn(webhookRequest, "validateWebhookDestination").mockResolvedValue(
-		undefined as never,
+		undefined,
 	);
 	vi.spyOn(webhookRequest, "postWebhook").mockImplementation(
 		async (url, init) =>
@@ -144,8 +146,8 @@ export const waitFor = async <T>(
 	}
 };
 
-export const workerContext = (database: TestDatabase) =>
-	({
+export const workerContext = (database: TestDatabase): PaymentContext =>
+	partialFake<PaymentContext>({
 		options: { version: DEFAULT_VERSION },
 		version: DEFAULT_VERSION,
 		adapter: database.adapter,
@@ -154,12 +156,11 @@ export const workerContext = (database: TestDatabase) =>
 		plugins: [],
 		pluginEvents: {},
 		logger: {
-			debug: () => {},
 			info: () => {},
 			warn: () => {},
 			error: () => {},
 		},
-	}) as unknown as PaymentContext;
+	});
 
 export const startWorkers = async (options: {
 	database: TestDatabase;
@@ -244,7 +245,7 @@ export const deliveryRow = async (
 		attempts: number;
 		next_retry_at: Date | null;
 		updated_at: Date;
-		payload: Record<string, unknown>;
+		payload: Record<string, JsonRecordValue>;
 	}>(
 		"select status, attempts, next_retry_at, updated_at, payload from webhook_deliveries where id = $1",
 		[stripPrefix(deliveryId)],
@@ -274,7 +275,7 @@ const freePort = async (): Promise<number> => {
 	const closed = Promise.withResolvers<void>();
 	server.close(() => closed.resolve());
 	await closed.promise;
-	if (!address || typeof address === "string") {
+	if (!address || !(address instanceof Object)) {
 		throw new Error("No free TCP port was assigned");
 	}
 	return address.port;
@@ -421,14 +422,13 @@ export const seedPayableInvoice = async (
 export const callbackContext = (
 	database: TestDatabase,
 	queues: InternalQueues,
-) =>
-	({
-		...workerContext(database),
-		appName: "test",
-		baseURL: "https://merchant.example.com",
-		tunnelURL: "",
-		internalQueues: queues,
-	}) as unknown as PaymentContext;
+): PaymentContext => ({
+	...workerContext(database),
+	appName: "test",
+	baseURL: "https://merchant.example.com",
+	tunnelURL: "",
+	internalQueues: queues,
+});
 
 export const settleCallback = (
 	database: TestDatabase,

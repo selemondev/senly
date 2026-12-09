@@ -15,6 +15,7 @@ import {
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createBenefit, deleteBenefit } from "@/core/api/routes/benefits/index";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { stripPrefix } from "@/core/db/utils";
@@ -29,14 +30,18 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+	validate: passthrough,
+};
 
+// STRUCTURAL: unwraps EndpointError causes from rejected test promises.
 const unwrap = (thrown: unknown) =>
 	thrown instanceof EndpointError ? thrown.cause : thrown;
 
@@ -49,6 +54,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
+			// SAFETY: deleteBenefit and grantBenefitsForPurchase only read these PaymentContext fields.
 			context = {
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
@@ -67,7 +73,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			} as never;
 		}, 120_000);
 
 		afterAll(async () => {
@@ -78,11 +84,14 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 		});
 
-		const remove = (id: string) =>
-			(deleteBenefit(rateLimiters) as DirectEndpoint)({
+		const remove = (id: string) => {
+			// SAFETY: DirectEndpoint invokes deleteBenefit directly with a partial test context.
+			const endpoint = deleteBenefit(rateLimiters) as DirectEndpoint;
+			return endpoint({
 				params: { id },
 				context,
 			});
+		};
 
 		const seedCustomer = () => {
 			seq += 1;
@@ -166,8 +175,9 @@ describe.skipIf(skip !== null)(
 			const error = await remove(benefit.id).then(() => null, unwrap);
 
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).statusCode).toBe(409);
-			expect((error as ApiError).errorCode).toBe("BENEFIT_HAS_ACTIVE_GRANTS");
+			if (!(error instanceof ApiError)) throw new Error("expected ApiError");
+			expect(error.statusCode).toBe(409);
+			expect(error.errorCode).toBe("BENEFIT_HAS_ACTIVE_GRANTS");
 			expect(await benefitRow(benefit.id)).toEqual({
 				deleted: false,
 				active: true,
@@ -254,9 +264,9 @@ describe.skipIf(skip !== null)(
 					expect(statuses).not.toContain("GRANTED");
 				} else {
 					expect(deleteError).toBeInstanceOf(ApiError);
-					expect((deleteError as ApiError).errorCode).toBe(
-						"BENEFIT_HAS_ACTIVE_GRANTS",
-					);
+					if (!(deleteError instanceof ApiError))
+						throw new Error("expected ApiError");
+					expect(deleteError.errorCode).toBe("BENEFIT_HAS_ACTIVE_GRANTS");
 					expect(row?.deleted).toBe(false);
 					expect(statuses).toEqual(["GRANTED"]);
 				}
@@ -268,7 +278,10 @@ describe.skipIf(skip !== null)(
 			const benefit = await seedBenefit(slug);
 			await remove(benefit.id);
 
-			const recreated = (await (createBenefit(rateLimiters) as DirectEndpoint)({
+			// SAFETY: DirectEndpoint invokes createBenefit directly with a partial test context.
+			const create = createBenefit(rateLimiters) as DirectEndpoint;
+			// SAFETY: createBenefit returns the created benefit with id and slug.
+			const recreated = (await create({
 				body: { type: "CUSTOM", name: "Priority support", slug },
 				context,
 			})) as { id: string; slug: string };

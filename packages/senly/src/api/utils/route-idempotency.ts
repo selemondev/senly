@@ -30,6 +30,7 @@ export type RouteIdempotency<TResponse> = {
 	replay: RouteIdempotencyReplay<TResponse> | null;
 	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
 	renew: () => Promise<void>;
+	// STRUCTURAL: catch-block failure settles any thrown value and returns it for re-throw.
 	fail: (error: unknown) => Promise<unknown>;
 };
 
@@ -42,9 +43,11 @@ const readRequiredKey = (
 	return key;
 };
 
-export const replayedBody = <TResponse>(response: unknown): TResponse =>
+// STRUCTURAL: idempotency replay payload is stored as untyped JSON until cast to the route's TResponse.
+export const replayedBody = <TResponse>(response: unknown): TResponse => {
 	// SAFETY: every route that claims a key completes it with the TResponse it returned.
-	response as TResponse;
+	return response as TResponse;
+};
 
 export const findIdempotencyReplayForRoute = async <TResponse>(
 	ctx: RouteIdempotencyContext,
@@ -85,6 +88,7 @@ export const claimRouteIdempotencyKey = async <TResponse>(
 			},
 			complete: async () => {},
 			renew: async () => {},
+			// STRUCTURAL: catch-block failure returns the original thrown value on replay.
 			fail: async (error: unknown) => error,
 		};
 	}

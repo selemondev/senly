@@ -8,7 +8,10 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -40,7 +43,7 @@ describe.skipIf(skip !== null)(
 
 		const created = async <T extends Resource | Visit>(
 			path: string,
-			body: unknown,
+			body: JsonObject,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(

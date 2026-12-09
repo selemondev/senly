@@ -32,15 +32,22 @@ import {
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
 import { stripPrefix } from "@/core/db/utils";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import {
+	type BenefitResponse,
 	meterCreateSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
 import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -49,14 +56,26 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type PlanEndpoint =
+	| ReturnType<typeof updateSubscription>
+	| ReturnType<typeof createSubscriptionItem>
+	| ReturnType<typeof updateSubscriptionItem>
+	| ReturnType<typeof deleteSubscriptionItem>;
+
+interface PlanRequestBody {
+	items?: Array<{ price_id: string; quantity: number }>;
+	proration_behavior?: string;
+	quantity?: number;
+	subscription_id?: string;
+	price_id?: string;
+}
 
 interface Plan {
 	productId: string;
@@ -77,7 +96,7 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentRequestContext>({
 			options: { version: DEFAULT_VERSION },
 			version: DEFAULT_VERSION,
 			appName: "test",
@@ -85,17 +104,19 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 			tunnelURL: "",
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
-			runtimeEvents: { emit: <T>(value: T) => value },
+			runtimeEvents: createRuntimeEvents(),
 			requestId: "plan-change-test",
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
+				set: () => {},
+				logWarning: () => {},
+				flush: async () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -107,14 +128,17 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 	});
 
 	const invoke = async (
-		endpoint: unknown,
+		endpoint: PlanEndpoint,
 		input: {
 			method: "POST" | "PUT" | "DELETE";
-			body?: Record<string, unknown>;
+			body?: PlanRequestBody;
 			params?: Record<string, string>;
 		},
 	) => {
-		const response = (await (endpoint as DirectEndpoint)({
+		// SAFETY: better-call endpoints accept direct-call input objects in integration tests.
+		const direct = endpoint as DirectEndpoint;
+		// SAFETY: asResponse: true makes better-call return a Response.
+		const response = (await direct({
 			...input,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -128,7 +152,7 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 
 	const seedBenefit = (
 		type: BenefitType,
-		properties: Record<string, unknown> = {},
+		properties: BenefitResponse["properties"] = {},
 	) => {
 		seq += 1;
 		return kit.internalAdapter.createBenefit({

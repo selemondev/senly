@@ -25,6 +25,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -36,22 +37,27 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type RefundBody = { id: string; amount: number; status: string };
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error("Expected ApiError");
+		}
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -66,10 +72,10 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: "2026-11-26",
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: "2026-11-26",
 				appName: "test",
@@ -79,6 +85,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
+						// STRUCTURAL: captures arbitrary BullMQ job payloads queued by the refund route.
 						add: async (name: string, data: unknown) => {
 							enqueuedJobs.push({ name, data });
 							return { id: name };
@@ -90,13 +97,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -114,10 +120,13 @@ describe.skipIf(skip !== null)(
 		});
 
 		const create = async (
-			body: Record<string, unknown>,
+			body: { payment_intent_id: string; amount: number },
 			key = randomUUID(),
 		): Promise<{ status: number; body: RefundBody }> => {
-			const response = (await (createRefund(rateLimiters) as DirectEndpoint)({
+			// SAFETY: better-call endpoints are callable directly with request parts and context.
+			const createRefundEndpoint = createRefund(rateLimiters) as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes better-call return a Response.
+			const response = (await createRefundEndpoint({
 				body,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -126,9 +135,11 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: successful createRefund responses serialize as RefundBody JSON.
+			const parsed = (await response.json()) as RefundBody;
 			return {
 				status: response.status,
-				body: (await response.json()) as RefundBody,
+				body: parsed,
 			};
 		};
 

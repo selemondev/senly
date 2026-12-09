@@ -17,9 +17,11 @@ import {
 	handlePaymentCallbackDurable,
 	resolveUnconfirmedPaymentInitiations,
 } from "@/core/queue/workers/payments";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -107,7 +109,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 
 			await resolveUnconfirmedPaymentInitiations(
-				{ logger: { error() {} } } as never,
+				partialFake<Parameters<typeof resolveUnconfirmedPaymentInitiations>[0]>(
+					{ logger: { error: () => {} } },
+				),
 				kit.internalAdapter,
 				queues,
 				{
@@ -116,17 +120,23 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				},
 			);
 			const [sweepResult] = await queuedCallbacks();
-			// SAFETY: settling a failure result reads only these context fields.
 			await handlePaymentCallbackDurable(
 				sweepResult!.data.data,
-				{
-					runtimeEvents: { emit: <T>(value: T) => value },
+				partialFake<Parameters<typeof handlePaymentCallbackDurable>[1]>({
+					runtimeEvents: createRuntimeEvents(),
 					options: { version: DEFAULT_VERSION },
-					logger: { debug() {}, info() {}, warn() {}, error() {} },
+					logger: {
+						info: () => {},
+						warn: () => {},
+						error: () => {},
+						set: () => {},
+						logWarning: () => {},
+						flush: async () => {},
+					},
 					internalAdapter: kit.internalAdapter,
 					adapter: kit.adapter,
 					paymentRegistry: createTestPaymentRegistry(),
-				} as never,
+				}),
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
@@ -143,7 +153,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				{
 					internalAdapter: kit.internalAdapter,
 					internalQueues: queues,
-					options: { version: DEFAULT_VERSION } as SenlyOptions,
+					options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 				},
 				{
 					Body: {

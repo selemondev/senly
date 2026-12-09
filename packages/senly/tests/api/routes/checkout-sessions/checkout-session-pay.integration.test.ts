@@ -9,7 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { DEFAULT_VERSION } from "@/core/utils/version";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -67,13 +70,13 @@ type PaymentIntent = {
 	} | null;
 	description: string | null;
 	customer_id: string;
-	metadata: Record<string, unknown>;
+	metadata: JsonObject;
 };
 type ErrorBody = {
 	error: {
 		code: string;
 		message: string;
-		context?: Record<string, unknown>;
+		context?: JsonObject;
 		action?: string;
 		agent?: {
 			retry: string;
@@ -105,7 +108,7 @@ describe.skipIf(skip !== null)(
 
 		const created = async <T extends { id: string }>(
 			path: string,
-			body: unknown,
+			body: JsonObject,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(
@@ -136,25 +139,22 @@ describe.skipIf(skip !== null)(
 				clock.id,
 				`25471200${String(seq).padStart(4, "0")}`,
 			);
-			const product = await created<{ id: string; name: string }>("/products", {
+			const productBody: JsonObject = {
 				name: `Field guide ${seq}`,
 				type: Product.SERVICE,
-				...(tax === undefined ? {} : { tax }),
-			});
-			const price = await created(
-				"/prices",
+			};
+			if (tax !== undefined) productBody.tax = tax;
+			const product = await created<{ id: string; name: string }>(
+				"/products",
+				productBody,
+			);
+			const priceBody: JsonObject =
 				mode === "PAYMENT"
 					? {
 							product_id: product.id,
 							currency: "KES",
 							unit_amount: unitAmount,
 							type: "ONE_TIME",
-							...(packageSize === undefined
-								? {}
-								: {
-										pricing_model: "PACKAGE",
-										transform_quantity: { divide_by: packageSize },
-									}),
 						}
 					: {
 							product_id: product.id,
@@ -163,8 +163,12 @@ describe.skipIf(skip !== null)(
 							type: "RECURRING",
 							billing_interval: "MONTH",
 							billing_interval_count: 1,
-						},
-			);
+						};
+			if (mode === "PAYMENT" && packageSize !== undefined) {
+				priceBody.pricing_model = "PACKAGE";
+				priceBody.transform_quantity = { divide_by: packageSize };
+			}
+			const price = await created("/prices", priceBody);
 			const benefit = await created("/benefits", {
 				type: "FEATURE_FLAG",
 				name: `Guide access ${seq}`,
@@ -187,7 +191,7 @@ describe.skipIf(skip !== null)(
 			return { clock, customer, product, benefit, session };
 		};
 
-		const pay = <T = Record<string, unknown>>(token: string, body: unknown) =>
+		const pay = <T = JsonObject>(token: string, body: JsonObject) =>
 			app.request<T>("POST", `/checkout/sessions/public/${token}/pay`, body);
 
 		const publicSession = async (token: string) =>
@@ -215,7 +219,7 @@ describe.skipIf(skip !== null)(
 
 		const pushesOn = async (clockId: string) => {
 			const { rows } = await app.database.pool.query<{
-				simulated_results: Record<string, unknown> | null;
+				simulated_results: JsonObject | null;
 			}>("select simulated_results from test_clocks where id = $1", [
 				stripPrefix(clockId),
 			]);

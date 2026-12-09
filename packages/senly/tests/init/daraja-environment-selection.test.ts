@@ -4,6 +4,7 @@ import { initSenly } from "@/core/init/base";
 import { resolveDarajaEnvironment } from "@/core/providers/daraja/settings";
 import { inspectProviders } from "@/core/providers/load";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 const RUNTIME = Symbol.for("senly.runtime");
 
@@ -17,12 +18,11 @@ const perimeterWarned = (): boolean => {
 
 const neverInit = () => new Promise<never>(() => {});
 
-// SAFETY: the context never resolves, so nothing reads the stub database or Redis client.
-const options = {
+const options = partialFake<SenlyOptions>({
 	database: {},
 	redis: {},
 	trustedIpHeaders: ["x-real-ip"],
-} as unknown as SenlyOptions;
+});
 
 describe("Daraja environment selection at startup", () => {
 	const savedStudio = process.env.SENLY_STUDIO;

@@ -16,18 +16,33 @@ import {
 import { SendStateUnreadableError } from "@/core/payments/send-state";
 import { currentReversalRequest } from "@/core/providers/daraja/reversal-requests";
 import type { RefundResponse } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const refund = (overrides: Partial<RefundResponse>) =>
-	({
+type RefundUpdate = Parameters<InternalAdapter["updateRefund"]>[1];
+
+const refund = (overrides: Fake<RefundResponse>) =>
+	partialFake<RefundResponse>({
 		id: "re_1",
 		status: RefundStatus.PROCESSING,
 		provider_reference: null,
 		provider_metadata: null,
 		...overrides,
-	}) as RefundResponse;
+	});
+
+const applyRefundUpdate = (
+	current: RefundResponse,
+	data: RefundUpdate,
+): RefundResponse =>
+	// SAFETY: updateRefund patches RefundResponse-compatible fields onto the stored refund.
+	({ ...current, ...data }) as RefundResponse;
+
+const fakeTransactionAdapter = () =>
+	partialFake<DBAdapter>({
+		transaction: async (fn) => fn(partialFake<DBTransactionAdapter>({})),
+	});
 
 describe("unsent refunds", () => {
 	test.each([
@@ -87,7 +102,7 @@ describe("reversal send state", () => {
 			"unconfirmed",
 			refund({
 				provider_metadata: { reversal_requested_at_ms: 1 },
-				last_error: { code: "reversal_unconfirmed" } as never,
+				last_error: { code: "reversal_unconfirmed" },
 			}),
 		],
 		[
@@ -124,17 +139,15 @@ describe("reversal send state", () => {
 
 describe("reversal writes refused by the send state", () => {
 	const lockedRefund = (stored: RefundResponse) => {
-		const writes: Array<Record<string, unknown>> = [];
-		const internalAdapter = {
+		const writes: RefundUpdate[] = [];
+		const internalAdapter = partialFake<InternalAdapter>({
 			lockRefund: async () => stored,
-			updateRefund: async (_id: string, data: Record<string, unknown>) => {
+			updateRefund: async (_id, data) => {
 				writes.push(data);
-				return { ...stored, ...data };
+				return applyRefundUpdate(stored, data);
 			},
-		} as unknown as InternalAdapter;
-		const adapter = {
-			transaction: async (fn: (trx: unknown) => unknown) => fn({}),
-		} as unknown as DBAdapter;
+		});
+		const adapter = fakeTransactionAdapter();
 		return { writes, internalAdapter, adapter };
 	};
 
@@ -200,18 +213,16 @@ describe("unreadable reversal send state", () => {
 	test.each(CORRUPT)(
 		"a %s of %j refuses the claim and writes nothing",
 		async (field, value) => {
-			const writes: Array<Record<string, unknown>> = [];
+			const writes: RefundUpdate[] = [];
 			const stored = refund({ provider_metadata: { [field]: value } });
-			const internalAdapter = {
+			const internalAdapter = partialFake<InternalAdapter>({
 				lockRefund: async () => stored,
-				updateRefund: async (_id: string, data: Record<string, unknown>) => {
+				updateRefund: async (_id, data) => {
 					writes.push(data);
-					return { ...stored, ...data };
+					return applyRefundUpdate(stored, data);
 				},
-			} as unknown as InternalAdapter;
-			const adapter = {
-				transaction: async (fn: (trx: unknown) => unknown) => fn({}),
-			} as unknown as DBAdapter;
+			});
+			const adapter = fakeTransactionAdapter();
 
 			await expect(
 				claimReversalRequest(adapter, internalAdapter, "re_1"),
@@ -241,27 +252,29 @@ describe("unreadable reversal send state", () => {
 	});
 
 	test("a refund with an unreadable send state is held with a visible error, once", async () => {
-		const writes: Array<Record<string, unknown>> = [];
+		const writes: RefundUpdate[] = [];
 		let stored = refund({
 			provider: "DARAJA",
 			provider_metadata: { awaiting_receipt: "true" },
 		});
-		const internalAdapter = {
+		const internalAdapter = partialFake<InternalAdapter>({
 			lockRefund: async () => stored,
-			updateRefund: async (_id: string, data: Record<string, unknown>) => {
+			updateRefund: async (_id, data) => {
 				writes.push(data);
-				stored = { ...stored, ...data } as RefundResponse;
+				stored = applyRefundUpdate(stored, data);
 				return stored;
 			},
-		} as unknown as InternalAdapter;
-		const adapter = {
-			transaction: async (fn: (trx: unknown) => unknown) => fn({}),
-		} as unknown as DBAdapter;
+		});
+		const adapter = fakeTransactionAdapter();
 		const errors: string[] = [];
-		const context = {
-			logger: { error: (message: string) => errors.push(message) },
+		const context = partialFake<PaymentContext>({
+			logger: partialFake<PaymentContext["logger"]>({
+				error: (message) => {
+					errors.push(message instanceof Error ? message.message : message);
+				},
+			}),
 			paymentRegistry: createTestPaymentRegistry(),
-		} as never;
+		});
 
 		const first = await holdRefundSendState(
 			context,
@@ -317,12 +330,12 @@ describe("unreadable reversal send state", () => {
 			amount: 600,
 			provider_metadata: { reversal_requested_at_ms: "soon" },
 		});
-		const internalAdapter = {
+		const internalAdapter = partialFake<InternalAdapter>({
 			findRefundsByPaymentIntent: async () => [
 				sibling,
 				refund({ id: "re_b", status: RefundStatus.SUCCEEDED, amount: 300 }),
 			],
-		} as unknown as InternalAdapter;
+		});
 
 		expect(holdsRefundableAmount(sibling)).toBe(true);
 		expect(await sumRefundAmountHeld(internalAdapter, "pi_1")).toBe(900);

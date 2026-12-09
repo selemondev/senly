@@ -1,5 +1,6 @@
 import {
 	ApiError,
+	type ErrorContext,
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
@@ -38,6 +39,7 @@ import {
 import type {
 	CustomerBalanceTransactionCreateRequest,
 	CustomerBalanceTransactionListRequest,
+	CustomerBalanceTransactionResponse,
 } from "@/core/schemas";
 import {
 	customerBalanceTransactionCreateRequestSchema,
@@ -74,14 +76,26 @@ const getBalanceTransactionRequestMeta = (
 	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
 });
 
-const getBalanceTransactionAuditContext = (ctx: BalanceRouteContext) => ({
-	api_version: ctx.context.version,
-	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
-	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-	...(ctx.context.requestId
-		? { metadata: { request_id: ctx.context.requestId } }
-		: {}),
-});
+type BalanceTransactionAuditContext = {
+	api_version: string;
+	ip_address: string | undefined;
+	user_agent: string | undefined;
+	metadata?: { request_id: string };
+};
+
+const getBalanceTransactionAuditContext = (
+	ctx: BalanceRouteContext,
+): BalanceTransactionAuditContext => {
+	const auditContext: BalanceTransactionAuditContext = {
+		api_version: ctx.context.version,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	};
+	if (ctx.context.requestId) {
+		auditContext.metadata = { request_id: ctx.context.requestId };
+	}
+	return auditContext;
+};
 
 const emitBalanceTransactionFailure = (
 	ctx: BalanceRouteContext,
@@ -90,7 +104,7 @@ const emitBalanceTransactionFailure = (
 		startedAt: number;
 		error: unknown;
 		customerId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -249,6 +263,7 @@ export const listCustomerBalanceTransactions = (rateLimiter: RateLimiters) =>
 			params: customerRetrieveSchema,
 			query: customerBalanceTransactionListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as CustomerBalanceTransactionListRequest,
 				},
@@ -398,6 +413,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 			params: customerRetrieveSchema,
 			body: customerBalanceTransactionCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as CustomerBalanceTransactionCreateRequest,
 				},
@@ -518,7 +534,10 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 				});
 
 				if (idempotency.kind === "replay") {
-					return ctx.json(idempotency.response as Record<string, unknown>, {
+					// SAFETY: idempotency records for customer_balance_transaction.create store a serialized CustomerBalanceTransactionResponse.
+					const replayed =
+						idempotency.response as CustomerBalanceTransactionResponse;
+					return ctx.json(replayed, {
 						status: idempotency.responseStatus ?? 201,
 					});
 				}

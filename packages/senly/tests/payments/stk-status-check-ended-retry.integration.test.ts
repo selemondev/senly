@@ -20,7 +20,10 @@ import {
 } from "vitest";
 
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
-import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
+import {
+	type PayRouteContext,
+	requirePaymentPhoneNumber,
+} from "@/core/api/routes/pay/link-payment";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	handlePaymentCallbackDurable,
@@ -33,6 +36,7 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -62,7 +66,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			name: string;
 			data: { type: string; data?: PaymentCallbackJobData };
 		}> = [];
-		const queues = {
+		const queues = partialFake<InternalQueues>({
 			payment: {
 				add: async (
 					name: string,
@@ -71,9 +75,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					jobs.push({ name, data });
 					return { id: `${name}-${jobs.length}` };
 				},
-				getJob: async () => null,
+				getJob: async () => undefined,
 			},
-		} as unknown as InternalQueues;
+		});
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -84,14 +88,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			// SAFETY: the pay route, the poll and the callback settlement read only these context fields.
-			context = {
+			const redisAdapter = ioRedisAdapter({
+				// SAFETY: ioredis client implements the Redis commands used by ioRedisAdapter.
+				client: raw as never,
+				keyPrefix: `stk-ended-${Date.now()}:`,
+			});
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
-					redis: ioRedisAdapter({
-						client: raw as never,
-						keyPrefix: `stk-ended-${Date.now()}:`,
-					}),
+					redis: redisAdapter,
 				},
 				secret: "stk-ended-test-secret-0123456789abcdef",
 				version: DEFAULT_VERSION,
@@ -106,14 +111,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				pluginEvents: {},
 				requestId: "req_stk_ended",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 					logWarning: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -245,7 +249,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const payAgain = async (invoiceId: string) => {
 			const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
 			await startInvoiceTokenPayment(
-				{ context } as never,
+				partialFake<PayRouteContext>({ context }),
 				invoice!,
 				requirePaymentPhoneNumber({ phone_number: PHONE }),
 				{ scope: "pay.token.initiate" },

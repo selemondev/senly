@@ -17,9 +17,10 @@ import {
 } from "@/test-support/pg-harness";
 
 import { applyPlan } from "../../../cli/src/commands/migrate";
-import { CliError } from "../../../cli/src/core/errors";
+import { CliError, type CliErrorData } from "../../../cli/src/core/errors";
 
 type DialectName = "postgres" | "mysql";
+type QueryRow = Awaited<ReturnType<QueryFn>>["rows"][number];
 
 const schema = buildSchema({
 	schemaVersion: SENLY_TABLES_VERSION,
@@ -36,6 +37,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		let pg: TestDatabase;
 		let pgClient: Client;
 		let mysql: MySQLHarness;
+		// SAFETY: populated for both dialects in beforeAll before any test runs.
 		const queries = {} as Record<DialectName, QueryFn>;
 
 		beforeAll(async () => {
@@ -48,15 +50,17 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			});
 			await pgClient.connect();
 			queries.postgres = async (sql, params) => {
-				const result = await pgClient.query(sql, params ? [...params] : []);
+				const result = await pgClient.query<QueryRow>(
+					sql,
+					params ? [...params] : [],
+				);
 				return { rows: result.rows ?? [] };
 			};
 			queries.mysql = async (sql, params) => {
 				const [rows] = await mysql.connection.query(sql, params);
-				// SAFETY: a select resolves to row objects; DDL resolves to a result header.
-				return {
-					rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
-				};
+				if (!Array.isArray(rows)) return { rows: [] };
+				// SAFETY: mysql2 returns an array of row objects for SELECT statements.
+				return { rows: rows as QueryRow[] };
 			};
 		}, 600_000);
 
@@ -143,17 +147,22 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				expect(plained).toBeGreaterThanOrEqual(0);
 				expect(uniqued).toBeGreaterThanOrEqual(0);
 
-				const failure = await apply(dialect, broken).then(
-					() => null,
-					(error: unknown) => error,
-				);
+				let failure: unknown;
+				try {
+					await apply(dialect, broken);
+				} catch (error) {
+					failure = error;
+				}
 
 				expect(failure).toBeInstanceOf(CliError);
+				if (!(failure instanceof CliError)) {
+					throw new Error("expected CliError");
+				}
 				expect(failure).toMatchObject({ reason: "migration_failed" });
-				const state = (failure as CliError).rows.find(
-					([label]) => label === "State",
-				)?.[1];
-				const inPlace = (failure as CliError).data.applied;
+				const state = failure.rows.find(([label]) => label === "State")?.[1];
+				// SAFETY: applyPlan attaches `applied: number` to CliError.data on migration_failed.
+				const inPlace = (failure.data as CliErrorData & { applied?: number })
+					.applied;
 				const indexes = await liveIndexes(dialect);
 				if (dialect === "postgres") {
 					expect(state).toBe("Nothing was changed.");

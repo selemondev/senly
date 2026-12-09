@@ -32,6 +32,7 @@ import {
 	createTestDarajaAdapter,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -67,17 +68,17 @@ describe.skipIf(skip !== null)(
 			const prefix = `test-refund-sweep-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			workers = createWorkers({
-				context: {
+				context: partialFake<PaymentContext>({
 					logger,
 					options: {},
 					paymentRegistry,
-				} as unknown as PaymentContext,
+				}),
 				connection: redis.connection,
 				prefix,
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
 				darajaAdapter: createTestDarajaAdapter({}),
-				breakers: {} as ProviderCircuitBreakers,
+				breakers: partialFake<ProviderCircuitBreakers>({}),
 				queues,
 				apiVersion: DEFAULT_VERSION,
 				webhookSecret: "test_webhook_secret",
@@ -114,7 +115,7 @@ describe.skipIf(skip !== null)(
 
 		let seededCustomers = 0;
 		const staleProcessingRefund = async (
-			providerMetadata: Record<string, unknown> | null,
+			providerMetadata: Record<string, string | number | boolean> | null,
 		) => {
 			seededCustomers += 1;
 			const customer = await database.internalAdapter.createCustomer({
@@ -150,6 +151,7 @@ describe.skipIf(skip !== null)(
 				const job = await queues.payment.add("refund-status-sweep", {
 					type: "refund_status_sweep",
 				});
+				// SAFETY: refund_status_sweep worker returns numeric counter fields.
 				return (await job.waitUntilFinished(paymentEvents)) as Record<
 					string,
 					number
@@ -391,12 +393,12 @@ describe.skipIf(skip !== null)(
 						provider: "DARAJA",
 						provider_account_id: "600000",
 					},
-					{
+					partialFake<PaymentContext>({
 						logger,
 						options: {},
 						internalQueues: queues,
 						paymentRegistry,
-					} as unknown as PaymentContext,
+					}),
 					database.internalAdapter,
 					database.adapter,
 					DEFAULT_VERSION,

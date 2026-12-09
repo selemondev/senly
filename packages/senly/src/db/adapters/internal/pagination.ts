@@ -42,8 +42,11 @@ export type CursorPager = <M extends IdModelName>(
 
 const DEFAULT_PAGE_SIZE = 10;
 
+const isNumber = (value: string | number): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
 const isRowId = (model: ModelName, id: string | number): boolean => {
-	const raw = typeof id === "number" ? String(id) : stripPrefix(id);
+	const raw = isNumber(id) ? String(id) : stripPrefix(id);
 	return hasNumericId(model)
 		? POSITIVE_INTEGER_RE.test(raw) && Number.isSafeInteger(Number(raw))
 		: UUID_RE.test(raw);

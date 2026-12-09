@@ -42,29 +42,31 @@ const ASCII_WIDTHS: Record<PdfFont, readonly number[]> = {
 	],
 };
 
-const WIN_ANSI_EXTRAS: Record<string, { code: number; width: number }> = {
-	"\u2022": { code: 0x95, width: 350 },
-	"\u2013": { code: 0x96, width: 556 },
-	"\u2014": { code: 0x97, width: 1000 },
-	"\u2018": { code: 0x91, width: 222 },
-	"\u2019": { code: 0x92, width: 222 },
-	"\u201C": { code: 0x93, width: 333 },
-	"\u201D": { code: 0x94, width: 333 },
+type PdfGlyph = {
+	code: number;
+	width: number;
 };
+
+const WIN_ANSI_EXTRAS = new Map<string, PdfGlyph>([
+	["\u2022", { code: 0x95, width: 350 }],
+	["\u2013", { code: 0x96, width: 556 }],
+	["\u2014", { code: 0x97, width: 1000 }],
+	["\u2018", { code: 0x91, width: 222 }],
+	["\u2019", { code: 0x92, width: 222 }],
+	["\u201C", { code: 0x93, width: 333 }],
+	["\u201D", { code: 0x94, width: 333 }],
+]);
 
 const LATIN1_WIDTH = 556;
 const UNKNOWN = "?";
 
-const glyph = (
-	char: string,
-	font: PdfFont,
-): { code: number; width: number } => {
+const glyph = (char: string, font: PdfFont): PdfGlyph => {
 	const code = char.codePointAt(0) ?? 0;
 	if (code >= FIRST_ASCII && code <= 126) {
 		return { code, width: ASCII_WIDTHS[font][code - FIRST_ASCII] ?? 0 };
 	}
 	if (code >= 0xa0 && code <= 0xff) return { code, width: LATIN1_WIDTH };
-	const extra = WIN_ANSI_EXTRAS[char];
+	const extra = WIN_ANSI_EXTRAS.get(char);
 	if (extra) return extra;
 	if (/\s/.test(char)) return glyph(" ", font);
 	return glyph(UNKNOWN, font);

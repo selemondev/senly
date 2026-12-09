@@ -374,6 +374,13 @@ export const createSubscriptionsMethods = (
 				}
 
 				const subscriptionTimestamps = createTimestampPair();
+				let trialMissingPaymentMethod =
+					TrialMissingPaymentMethod.CREATE_INVOICE;
+				if (subscription.trial_settings?.end_behavior.missing_payment_method) {
+					// SAFETY: subscription creation schema validates missing_payment_method against TrialMissingPaymentMethod.
+					trialMissingPaymentMethod = subscription.trial_settings.end_behavior
+						.missing_payment_method as TrialMissingPaymentMethod;
+				}
 				let sub = await create("subscriptions", {
 					customer_id: subscription.customer_id,
 					test_clock_id: customer.test_clock_id,
@@ -392,14 +399,12 @@ export const createSubscriptionsMethods = (
 					trial_end: trialEnd,
 					cancel_at_period_end: subscription.cancel_at_period_end ?? false,
 					cancel_at: subscription.cancel_at_period_end ? periodEnd : null,
+					// SAFETY: subscription creation schema validates collection_method against CollectionMethod.
 					collection_method: subscription.collection_method as CollectionMethod,
 					days_until_due: subscription.days_until_due ?? null,
 					billing_threshold_amount_gte:
 						subscription.billing_thresholds?.amount_gte ?? null,
-					trial_missing_payment_method:
-						(subscription.trial_settings?.end_behavior
-							.missing_payment_method as TrialMissingPaymentMethod) ??
-						TrialMissingPaymentMethod.CREATE_INVOICE,
+					trial_missing_payment_method: trialMissingPaymentMethod,
 					metadata: subscription.metadata ?? {},
 					dunning: subscription.dunning ?? null,
 					...subscriptionTimestamps,
@@ -422,6 +427,7 @@ export const createSubscriptionsMethods = (
 						subscription_id: created.subscription_id,
 						price_id: created.price_id,
 						quantity: created.quantity,
+						// SAFETY: subscription_items.metadata is validated by metadataSchema before write.
 						metadata: created.metadata as Metadata,
 						meter_id: created.meter_id,
 						created_at: created.created_at,
@@ -495,6 +501,7 @@ export const createSubscriptionsMethods = (
 											(subscription.days_until_due ?? 30) * 24 * 60 * 60 * 1000,
 									)
 								: null,
+						// SAFETY: subscription creation schema validates collection_method against CollectionMethod.
 						collection_method:
 							subscription.collection_method as CollectionMethod,
 						auto_advance: true,
@@ -946,6 +953,7 @@ export const createSubscriptionsMethods = (
 							subscription_id: saved.subscription_id,
 							price_id: saved.price_id,
 							quantity: saved.quantity,
+							// SAFETY: subscription_items.metadata is validated by metadataSchema before write.
 							metadata: saved.metadata as Metadata,
 							meter_id: saved.meter_id,
 							created_at: saved.created_at,
@@ -1097,6 +1105,7 @@ export const createSubscriptionsMethods = (
 							cancel_at: null,
 						}),
 						...(data.collection_method !== undefined && {
+							// SAFETY: subscription update schema validates collection_method against CollectionMethod.
 							collection_method: data.collection_method as CollectionMethod,
 						}),
 						...(data.days_until_due !== undefined && {
@@ -1119,6 +1128,7 @@ export const createSubscriptionsMethods = (
 							}),
 						}),
 						...(data.trial_settings !== undefined && {
+							// SAFETY: subscription update schema validates missing_payment_method against TrialMissingPaymentMethod.
 							trial_missing_payment_method: data.trial_settings.end_behavior
 								.missing_payment_method as TrialMissingPaymentMethod,
 						}),
@@ -1342,6 +1352,7 @@ export const createSubscriptionsMethods = (
 			);
 			return subscriptions.map((subscription) => ({
 				id: addPrefix("subscriptions", subscription.id),
+				// SAFETY: subscriptions.status is constrained to SubscriptionStatus enum values.
 				status: subscription.status as SubscriptionStatus,
 				current_period_end: Math.floor(
 					subscription.current_period_end.getTime() / 1000,

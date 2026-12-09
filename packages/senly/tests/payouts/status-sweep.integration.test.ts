@@ -25,8 +25,19 @@ const skip = integrationUnavailableReason();
 
 const STALE = 120;
 
-const meta = (payout: PayoutRecord) =>
-	(payout.provider_metadata ?? {}) as Record<string, unknown>;
+type PayoutProviderMeta = {
+	initiation_outcome?: string;
+	reconciliation?: {
+		pending?: boolean;
+		reason?: string;
+		status_query_initiated?: boolean;
+	};
+};
+
+const meta = (payout: PayoutRecord): PayoutProviderMeta => {
+	// SAFETY: payout provider_metadata is stored as a JSON object or null.
+	return (payout.provider_metadata ?? {}) as PayoutProviderMeta;
+};
 
 const sentLongAgo = () => ({
 	payout_requested_at_ms: Date.now() - 3 * 3_600_000,

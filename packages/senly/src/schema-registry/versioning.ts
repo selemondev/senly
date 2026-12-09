@@ -307,13 +307,15 @@ const detectNoOpChanges = (
 	}
 };
 
+interface ResolvedLayerState {
+	tablesByName: Map<string, ResolvedTableEntry>;
+	issues: SchemaIssue[];
+}
+
 const resolveLayersUpTo = (
 	layers: readonly TableVersionLayer[],
 	version: string,
-): {
-	tablesByName: Map<string, ResolvedTableEntry>;
-	issues: SchemaIssue[];
-} => {
+): ResolvedLayerState => {
 	const issues: SchemaIssue[] = [];
 
 	if (!isValidVersionDate(version)) {

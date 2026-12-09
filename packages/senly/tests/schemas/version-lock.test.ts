@@ -7,6 +7,7 @@ import {
 	readSchemaVersionLock,
 } from "@/core/schemas/version-lock";
 
+// SAFETY: SCHEMA_VERSION_REGISTRY is a static object whose keys are its registered version literals.
 const registeredVersions = Object.keys(
 	SCHEMA_VERSION_REGISTRY,
 ) as (keyof typeof SCHEMA_VERSION_REGISTRY)[];

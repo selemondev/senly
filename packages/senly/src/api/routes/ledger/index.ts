@@ -30,6 +30,7 @@ export const listLedgerEntries = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: ledgerEntryListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LedgerEntryListRequest },
 				openapi: openapi({
 					summary: "List ledger entries",
@@ -72,6 +73,7 @@ export const exportLedgerEntries = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: ledgerEntryExportRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LedgerEntryExportRequest },
 				openapi: openapi({
 					summary: "Export ledger entries as CSV",
@@ -107,6 +109,7 @@ export const listLedgerFindings = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: ledgerFindingListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LedgerFindingListRequest },
 				openapi: openapi({
 					summary: "List ledger findings",
@@ -149,6 +152,7 @@ export const retrieveLedgerBalances = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: ledgerBalanceRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LedgerBalanceRequest },
 				openapi: openapi({
 					summary: "Retrieve ledger balances",

@@ -12,16 +12,16 @@ import {
 import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
 import { partialFake } from "@/test-support/partial-fake";
 
-const invoice = {
+const invoice = partialFake<InvoiceResponse>({
 	id: "in_01939f2e-8c1d-7a3b-9d4e-0123456789ab",
 	number: "INV-000042",
 	customer_name: "Amina Wanjiru",
 	customer_email: "amina@example.test",
 	customer_phone: "254712345678",
-} as InvoiceResponse;
+});
 
 const creditNote = (overrides: Partial<CreditNoteResponse> = {}) =>
-	({
+	partialFake<CreditNoteResponse>({
 		id: "cn_01939f2e-8c1d-7a3b-9d4e-0123456789ef",
 		number: "CN-000001",
 		status: CreditNoteStatus.ISSUED,
@@ -33,7 +33,7 @@ const creditNote = (overrides: Partial<CreditNoteResponse> = {}) =>
 		lines: [],
 		memo: null,
 		...overrides,
-	}) as CreditNoteResponse;
+	});
 
 const texts = (input: Parameters<typeof layoutCreditNoteDocument>[0]) =>
 	layoutCreditNoteDocument(input)

@@ -1,12 +1,14 @@
 import { OptionalPackageMissingError } from "@senly/errors";
+import * as z from "zod";
 
 const NOT_FOUND_CODES = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
+const errorWithCodeSchema = z.object({ code: z.string() });
 
 const isMissingPackage = (error: unknown, name: string): boolean => {
 	if (!(error instanceof Error)) return false;
-	const code = (error as Error & { code?: unknown }).code;
+	const parsedCode = errorWithCodeSchema.safeParse(error);
 	const notFound =
-		(typeof code === "string" && NOT_FOUND_CODES.has(code)) ||
+		(parsedCode.success && NOT_FOUND_CODES.has(parsedCode.data.code)) ||
 		/Cannot find (?:package|module)/.test(error.message);
 	if (
 		notFound &&

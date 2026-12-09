@@ -20,6 +20,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -29,13 +30,12 @@ import {
 const skip = integrationUnavailableReason();
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: every limiter lets the request through; the routes under test only call them as middleware.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 interface BalanceTransactionBody {
 	id: string;
@@ -78,8 +78,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the balance, invoice and customer routes read only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -92,12 +91,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -137,15 +135,11 @@ describe.skipIf(skip !== null)(
 		// SAFETY: better-call endpoints are callable with their input object.
 		const adjustEndpoint = createCustomerBalanceTransaction(
 			rateLimiters,
-		) as unknown as DirectEndpoint;
+		) as DirectEndpoint;
 		// SAFETY: better-call endpoints are callable with their input object.
-		const applyEndpoint = applyInvoiceBalance(
-			rateLimiters,
-		) as unknown as DirectEndpoint;
+		const applyEndpoint = applyInvoiceBalance(rateLimiters) as DirectEndpoint;
 		// SAFETY: better-call endpoints are callable with their input object.
-		const deleteEndpoint = deleteCustomer(
-			rateLimiters,
-		) as unknown as DirectEndpoint;
+		const deleteEndpoint = deleteCustomer(rateLimiters) as DirectEndpoint;
 
 		const adjust = (
 			customerId: string,

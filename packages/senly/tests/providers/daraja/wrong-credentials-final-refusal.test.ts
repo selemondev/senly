@@ -1,13 +1,24 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import { isFinalProviderRefusal } from "@/core/providers/daraja/initiation-outcome";
-import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+type MockFetchResult = {
+	data: null;
+	error: {
+		status: number;
+		statusText: string;
+		errorCode: string;
+		errorMessage: string;
+	} | null;
+};
+
+const fetchMock =
+	vi.fn<(...args: Parameters<DarajaFetch>) => Promise<MockFetchResult>>();
 
 afterEach(() => {
 	fetchMock.mockReset();
@@ -28,7 +39,7 @@ test.each(["Wrong credentials", "Merchant does not exist"])(
 
 		const error = await createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
-			fetch,
+			fetch: fetchMock,
 			settings: () => TEST_DARAJA_SETTINGS,
 		})
 			.stkPush(

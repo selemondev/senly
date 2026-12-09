@@ -39,9 +39,10 @@ class FakeIdempotencyAdapter {
 	}): Promise<IdempotencyRecord> {
 		const mapKey = `${input.scope}:${input.key}`;
 		if (this.records.has(mapKey)) {
-			const error = new Error("duplicate key value violates unique constraint");
-			(error as Error & { code: string }).code = "23505";
-			throw error;
+			throw Object.assign(
+				new Error("duplicate key value violates unique constraint"),
+				{ code: "23505" },
+			);
 		}
 
 		this.created += 1;
@@ -512,16 +513,26 @@ describe("claimIdempotencyRecord", () => {
 			requestId: "req_first",
 		});
 
-		const replay = await claimIdempotencyRecord(context(adapter), {
-			scope,
-			key: "idem_claim_failed",
-			requestHash,
-		}).catch((error: unknown) => error);
+		let replay: Error | null = null;
+		try {
+			await claimIdempotencyRecord(context(adapter), {
+				scope,
+				key: "idem_claim_failed",
+				requestHash,
+			});
+		} catch (error) {
+			replay = error instanceof Error ? error : new Error(String(error));
+		}
 
 		expect(replay).toBeInstanceOf(StoredErrorResponse);
-		expect((replay as StoredErrorResponse).envelope).toEqual(
-			(stored as StoredErrorResponse).envelope,
-		);
+		expect(stored).toBeInstanceOf(StoredErrorResponse);
+		if (
+			!(replay instanceof StoredErrorResponse) ||
+			!(stored instanceof StoredErrorResponse)
+		) {
+			throw new Error("expected StoredErrorResponse");
+		}
+		expect(replay.envelope).toEqual(stored.envelope);
 	});
 
 	test("frees a key whose refusal tells the client to send the same request again", async () => {

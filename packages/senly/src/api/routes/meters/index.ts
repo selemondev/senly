@@ -1,4 +1,5 @@
 import { ApiError, IdempotencyKeyReuseError } from "@senly/errors";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -336,6 +337,7 @@ export const createMeter = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: meterCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as MeterCreate },
 				openapi: openapi({
 					summary: "Create a meter",
@@ -403,6 +405,7 @@ export const updateMeter = (r: RateLimiters) =>
 			params: meterRetrieveSchema,
 			body: meterUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as MeterUpdate },
 				openapi: openapi({
 					summary: "Update a meter",
@@ -459,6 +462,7 @@ export const listMeters = (r: RateLimiters) =>
 			use: use(r, "read"),
 			query: meterListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as MeterList },
 				openapi: openapi({
 					summary: "List meters",
@@ -493,6 +497,7 @@ export const getMeterUsage = (r: RateLimiters) =>
 			params: meterRetrieveSchema,
 			query: meterUsageQuerySchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as MeterUsageQuery },
 				openapi: openapi({
 					summary: "Retrieve meter usage",
@@ -536,6 +541,7 @@ export const createMeterEvent = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: usageEventCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as UsageEventCreateRequest },
 				openapi: openapi({
 					summary: "Create a meter event",
@@ -591,6 +597,7 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: usageEventBatchCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as UsageEventBatchCreateRequest },
 				openapi: openapi({
 					summary: "Create meter events in a batch",
@@ -634,10 +641,8 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 				} catch (error) {
 					await enqueueRecordedThresholdChecks(ctx, lookups);
 					if (!(error instanceof ApiError)) throw error;
-					const field =
-						typeof error.context?.param === "string"
-							? `.${error.context.param}`
-							: "";
+					const parsedParam = z.string().safeParse(error.context?.param);
+					const field = parsedParam.success ? `.${parsedParam.data}` : "";
 					throw new ApiError(error.message, error.errorCode, error.statusCode, {
 						...error.context,
 						param: `events.${index}${field}`,
@@ -662,6 +667,7 @@ export const rebuildMeterUsage = (r: RateLimiters) =>
 			params: meterRetrieveSchema,
 			body: meterUsageRebuildSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as MeterUsageRebuild },
 				openapi: openapi({
 					summary: "Rebuild meter usage rollups",
@@ -819,6 +825,7 @@ export const listMeterEvents = (r: RateLimiters) =>
 			use: use(r, "read"),
 			query: usageEventListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as UsageEventList },
 				openapi: openapi({
 					summary: "List meter events",

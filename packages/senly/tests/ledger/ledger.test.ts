@@ -1,6 +1,7 @@
 import { Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
+import type { ModelMap } from "@/core/db/hooks/model-map";
 import {
 	LedgerGroupInvalidError,
 	LedgerGroupUnbalancedError,
@@ -13,21 +14,21 @@ import {
 } from "@/core/ledger/postings";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { KES_MPESA, KES_DARAJA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
+
+type RecordedLedgerRow = ModelMap["ledger_entries"]["insert"] & { id: string };
 
 const createRecordingAdapter = () => {
-	const rows: Array<Record<string, unknown>> = [];
-	const adapter = {
-		create: async ({
-			data,
-		}: {
-			model: string;
-			data: Record<string, unknown>;
-		}) => {
-			const row = { id: `ledg_${rows.length}`, ...data };
+	const rows: RecordedLedgerRow[] = [];
+	const adapter = partialFake<DBAdapter>({
+		create: async ({ data }) => {
+			// SAFETY: postLedgerGroup only inserts ledger_entries rows through this recording adapter.
+			const entry = data as ModelMap["ledger_entries"]["insert"];
+			const row: RecordedLedgerRow = { id: `ledg_${rows.length}`, ...entry };
 			rows.push(row);
 			return row;
 		},
-	} as unknown as DBAdapter;
+	});
 	return { adapter, rows };
 };
 
@@ -167,6 +168,7 @@ describe("postLedgerGroup validation", () => {
 						account: LedgerAccount.REVENUE,
 						direction: LedgerDirection.CREDIT,
 						amount: 1500,
+						// SAFETY: intentionally supply a second currency to test mixed-currency rejection.
 						currency: "USD" as Currency,
 					},
 				],

@@ -5,7 +5,11 @@ import { ZodError } from "zod";
 
 import { isBreakerRefusal } from "@/core/circuit-breaker";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+	type DarajaFetchResponse,
+} from "@/core/providers/daraja/client";
 import { getToken, invalidateToken } from "@/core/providers/daraja/constant";
 import {
 	classifyProviderInitiationFailure,
@@ -13,7 +17,6 @@ import {
 	DARAJA_TOKEN_FETCH_FAILURE_CODE,
 } from "@/core/providers/daraja/initiation-outcome";
 import { initFetch } from "@/core/utils/fetch";
-import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL } from "@/test-support/daraja";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
@@ -31,16 +34,19 @@ type DarajaHttpError = {
 	errorMessage?: string;
 };
 
-const answeredWith = (response: { data: unknown; error: unknown }) => {
-	// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-	const fetch = (async () => response) as unknown as typeof $fetch;
+const answeredWith = (response: {
+	data: { ResponseCode: string; ResponseDescription: string } | null;
+	error: DarajaHttpError | null;
+}) => {
+	// SAFETY: Daraja client tests pass partial HTTP error shapes (including missing status) to exercise failure classification.
+	const fetch: DarajaFetch = async () => response as DarajaFetchResponse;
 	return createDarajaClient({
 		baseURL: "https://acme.test/api/billing",
 		fetch,
 	});
 };
 
-const failureOf = (call: () => Promise<unknown>) =>
+const failureOf = <T>(call: () => Promise<T>) =>
 	call().then(
 		() => {
 			throw new Error("expected the Daraja call to reject");
@@ -329,8 +335,7 @@ describe("a failure raised before the request is sent", () => {
 		const fetch = vi.fn(async () => ({ data: null, error: { status: 500 } }));
 		const client = createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
-			// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-			fetch: fetch as unknown as typeof $fetch,
+			fetch,
 		});
 		return { fetch, client };
 	};
@@ -354,11 +359,10 @@ describe("a failure raised before the request is sent", () => {
 
 	test("an STK push without a resolvable callback URL is a definitive rejection", async () => {
 		vi.stubEnv("SENLY_URL", "");
-		const fetch = vi.fn();
+		const fetch = vi.fn(async () => ({ data: null, error: null }));
 		const error = await failureOf(() =>
 			createDarajaClient({
-				// SAFETY: the stub is never called; the test asserts that.
-				fetch: fetch as unknown as typeof $fetch,
+				fetch,
 			}).stkPush(
 				{
 					phone_number: "254712345678",

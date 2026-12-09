@@ -3,13 +3,19 @@ import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import type { PaymentProgressDetails } from "@/core/payments/progress-events";
+import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/payments";
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
+import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "@/core/types/queues.interface";
 import {
 	createPassThroughBreakers,
 	testDarajaAdapterFor,
@@ -17,8 +23,10 @@ import {
 import {
 	asInternalAdapter,
 	fakeTransactionAdapter,
+	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const PHONE = "254712343813";
@@ -28,7 +36,7 @@ const makeContext = () => {
 	const runtimeEvents = createRuntimeEvents();
 	const events: SenlyRuntimeEvent[] = [];
 	runtimeEvents.subscribe((event) => events.push(event));
-	const context = {
+	const context = partialFake<PaymentContext>({
 		appName: "Acme",
 		baseURL: "http://localhost:3000",
 		tunnelURL: "",
@@ -38,12 +46,12 @@ const makeContext = () => {
 		runtimeEvents,
 		adapter: fakeTransactionAdapter,
 		paymentRegistry: createTestPaymentRegistry(),
-	};
+	});
 	return { context, events };
 };
 
 const makeAdapter = () => {
-	const updates: Array<Record<string, unknown>> = [];
+	const updates: IntentPatch[] = [];
 	const intent = {
 		id: "pi_1",
 		amount: 100,
@@ -59,7 +67,7 @@ const makeAdapter = () => {
 		updates,
 		findPaymentIntentById: async () => structuredClone(intent),
 		findQueueDownStkCallbackReceipts: async () => [],
-		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
+		updatePaymentIntent: async (_id: string, data: IntentPatch) => {
 			updates.push(data);
 			Object.assign(intent, data);
 			return structuredClone(intent);
@@ -77,25 +85,30 @@ const initiationJob: PaymentInitiationJobData = {
 
 const passThroughBreaker = createPassThroughBreakers();
 
-const runInitiation = async (stkPush: () => Promise<unknown>) => {
+const runInitiation = async (stkPush: DarajaClient["stkPush"]) => {
 	const { context, events } = makeContext();
 	const adapter = makeAdapter();
 	const add = vi.fn(async () => ({}));
-	const outcome = await handlePaymentInitiation(
-		{
-			...initiationJob,
-			initiation_attempt: await adapter.openStkRound("pi_1"),
-		},
-		context as never,
-		asInternalAdapter(adapter),
-		{ payment: { add } } as never,
-		passThroughBreaker as never,
-		testDarajaAdapterFor({ stkPush } as never),
-	).catch((error: unknown) => error);
+	let outcome: Error | undefined;
+	try {
+		await handlePaymentInitiation(
+			{
+				...initiationJob,
+				initiation_attempt: await adapter.openStkRound("pi_1"),
+			},
+			context,
+			asInternalAdapter(adapter),
+			partialFake<InternalQueues>({ payment: { add } }),
+			passThroughBreaker,
+			testDarajaAdapterFor({ stkPush }),
+		);
+	} catch (error) {
+		outcome = error instanceof Error ? error : new Error(String(error));
+	}
 	return { events, adapter, outcome };
 };
 
-const runStatusCheck = async (stkQuery: () => Promise<unknown>) => {
+const runStatusCheck = async (stkQuery: DarajaClient["stkQuery"]) => {
 	const { context, events } = makeContext();
 	const adapter = makeAdapter();
 	const round = await adapter.openStkRound("pi_1");
@@ -114,12 +127,12 @@ const runStatusCheck = async (stkQuery: () => Promise<unknown>) => {
 			initiation_attempt: round,
 			attempt: 1,
 			max_attempts: 3,
-		} as never,
-		context as never,
+		},
+		context,
 		asInternalAdapter(adapter),
-		{ payment: { add } } as never,
+		partialFake<InternalQueues>({ payment: { add } }),
 		createProviderCircuitBreakers(),
-		testDarajaAdapterFor({ stkQuery } as never),
+		testDarajaAdapterFor({ stkQuery }),
 	);
 	return events;
 };
@@ -135,13 +148,21 @@ const queryResult = (resultCode: string) => async () => ({
 
 type ProgressData = {
 	resource: { id: string; last_error?: { code?: string } };
-	details: Record<string, unknown>;
+	details: PaymentProgressDetails;
+};
+
+const progressData = (
+	event: SenlyRuntimeEvent | undefined,
+): ProgressData | undefined => {
+	if (!event) return undefined;
+	// SAFETY: payment progress runtime events emitted by payment workers carry ProgressData.
+	return event.data as ProgressData;
 };
 
 const progress = (events: SenlyRuntimeEvent[]) =>
 	events.map((event) => ({
 		type: event.type,
-		details: (event.data as ProgressData).details,
+		details: progressData(event)?.details,
 	}));
 
 describe("payment progress events", () => {
@@ -183,7 +204,7 @@ describe("payment progress events", () => {
 			"payment_intent.prompt_requested",
 			"payment_intent.prompt_rejected",
 		]);
-		const rejected = events[1]?.data as ProgressData | undefined;
+		const rejected = progressData(events[1]);
 		expect(rejected?.resource.last_error?.code).toEqual(expect.any(String));
 		expect(adapter.paymentAttempts.at(-1)?.last_error).toMatchObject({
 			code: rejected?.resource.last_error?.code,
@@ -199,7 +220,7 @@ describe("payment progress events", () => {
 			"payment_intent.prompt_requested",
 			"payment_intent.prompt_unconfirmed",
 		]);
-		const unconfirmed = events[1]?.data as ProgressData | undefined;
+		const unconfirmed = progressData(events[1]);
 		expect(unconfirmed?.resource.last_error?.code).toEqual(expect.any(String));
 	});
 
@@ -218,7 +239,7 @@ describe("payment progress events", () => {
 				},
 			},
 		]);
-		const retry = events[1]?.data as ProgressData | undefined;
+		const retry = progressData(events[1]);
 		const next = Date.parse(String(retry?.details.next_attempt_at));
 		expect(next - before).toBeGreaterThanOrEqual(60_000);
 		expect(next - Date.now()).toBeLessThanOrEqual(60_000);
@@ -247,8 +268,7 @@ describe("payment progress events", () => {
 			"payment_intent.verified",
 			"payment_intent.retry_scheduled",
 		]);
-		// SAFETY: first event is verified above to be payment_intent.verified carrying ProgressData.
-		const verifiedData = events[0]?.data as ProgressData | undefined;
+		const verifiedData = progressData(events[0]);
 		expect(verifiedData?.details).toEqual({
 			outcome: "unavailable",
 		});

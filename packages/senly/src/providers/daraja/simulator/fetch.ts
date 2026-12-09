@@ -373,40 +373,36 @@ const b2cResultBody = (input: {
 }): TransactionStatusResultBody => {
 	const failure = B2C_FAILURES[input.outcome];
 	const receipt = receiptNumber();
-	return {
-		Result: {
-			ResultType: 0,
-			ResultCode: failure?.code ?? 0,
-			ResultDesc:
-				failure?.description ??
-				"The service request is processed successfully.",
-			OriginatorConversationID: input.originatorConversationId,
-			ConversationID: input.conversationId,
-			TransactionID: receipt,
-			...(failure
-				? {}
-				: {
-						ResultParameters: {
-							ResultParameter: [
-								{ Key: "TransactionAmount", Value: input.amount },
-								{ Key: "TransactionReceipt", Value: receipt },
-								{ Key: "B2CRecipientIsRegisteredCustomer", Value: "Y" },
-								{ Key: "B2CChargesPaidAccountAvailableFunds", Value: 0 },
-								{
-									Key: "ReceiverPartyPublicName",
-									Value: `${input.phone} - Test Customer`,
-								},
-								{
-									Key: "TransactionCompletedDateTime",
-									Value: dottedDateTime(now().getTime() + CALLBACK_DELAY_MS),
-								},
-								{ Key: "B2CUtilityAccountAvailableFunds", Value: 1_000_000 },
-								{ Key: "B2CWorkingAccountAvailableFunds", Value: 1_000_000 },
-							],
-						},
-					}),
-		},
+	const result: TransactionStatusResultBody["Result"] = {
+		ResultType: 0,
+		ResultCode: failure?.code ?? 0,
+		ResultDesc:
+			failure?.description ?? "The service request is processed successfully.",
+		OriginatorConversationID: input.originatorConversationId,
+		ConversationID: input.conversationId,
+		TransactionID: receipt,
 	};
+	if (!failure) {
+		result.ResultParameters = {
+			ResultParameter: [
+				{ Key: "TransactionAmount", Value: input.amount },
+				{ Key: "TransactionReceipt", Value: receipt },
+				{ Key: "B2CRecipientIsRegisteredCustomer", Value: "Y" },
+				{ Key: "B2CChargesPaidAccountAvailableFunds", Value: 0 },
+				{
+					Key: "ReceiverPartyPublicName",
+					Value: `${input.phone} - Test Customer`,
+				},
+				{
+					Key: "TransactionCompletedDateTime",
+					Value: dottedDateTime(now().getTime() + CALLBACK_DELAY_MS),
+				},
+				{ Key: "B2CUtilityAccountAvailableFunds", Value: 1_000_000 },
+				{ Key: "B2CWorkingAccountAvailableFunds", Value: 1_000_000 },
+			],
+		};
+	}
+	return { Result: result };
 };
 
 const b2cPayment = async (

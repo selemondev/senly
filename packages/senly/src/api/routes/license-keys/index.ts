@@ -58,6 +58,7 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 			body: licenseKeyValidateSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as LicenseKeyValidateRequest },
 				openapi: openapi({
 					summary: "Validate a license key",
@@ -240,6 +241,7 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: licenseKeyListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LicenseKeyListRequest },
 				openapi: openapi({
 					summary: "List license keys",
@@ -262,7 +264,11 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 				limit,
 				starting_after,
 				ending_before,
-				{ customer_id, status: status as LicenseKeyStatus | undefined },
+				{
+					customer_id,
+					// SAFETY: licenseKeyListSchema validates status against LicenseKeyStatus values.
+					status: status as LicenseKeyStatus | undefined,
+				},
 			);
 			return ctx.json(result, { status: 200 });
 		},
@@ -293,6 +299,7 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 			params: licenseKeyRetrieveRequestSchema,
 			body: licenseKeyUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as LicenseKeyUpdateRequest },
 				openapi: openapi({
 					summary: "Update a license key",
@@ -365,11 +372,12 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 						const previous: Partial<Omit<LicenseKeyResponse, "key">> = {};
 
 						if (status !== undefined && status !== existing.status) {
+							// SAFETY: license_keys.status is stored as a LicenseKeyStatus enum value.
 							const from = existing.status as LicenseKeyStatus;
-							const to = licenseKeyLifecycle.transition(
-								from,
-								statusChangeEvents[status as LicenseKeyStatus],
-							);
+							// SAFETY: licenseKeyUpdateSchema validates status against LicenseKeyStatus values.
+							const statusEvent =
+								statusChangeEvents[status as LicenseKeyStatus];
+							const to = licenseKeyLifecycle.transition(from, statusEvent);
 							const moved =
 								await internalAdapter.updateLicenseKeyStatusIfCurrent(
 									id,
@@ -522,6 +530,7 @@ export const reissueLicenseKey = (rateLimiter: RateLimiters) =>
 					);
 				}
 
+				// SAFETY: license_keys.status is stored as a LicenseKeyStatus enum value.
 				const from = existing.status as LicenseKeyStatus;
 				const to = licenseKeyLifecycle.transition(from, {
 					type: "REVOKE",
@@ -586,6 +595,7 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 			params: licenseKeyRetrieveRequestSchema,
 			query: licenseKeyActivationListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as LicenseKeyActivationListRequest },
 				openapi: openapi({
 					summary: "List license key activations",

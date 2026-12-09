@@ -15,16 +15,47 @@ export type BetterCallOpenAPISchema = NonNullable<
 	NonNullable<BetterCallOpenAPIResponse["content"]>["application/json"]
 >["schema"];
 
+export type OpenApiJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| readonly OpenApiJsonValue[]
+	| { readonly [key: string]: OpenApiJsonValue };
+
+export interface OpenApiJsonObject {
+	[key: string]: OpenApiJsonValue;
+}
+
 export type SenlyOpenAPIMediaType = {
 	schema: BetterCallOpenAPISchema;
-	example?: unknown;
+	example?: OpenApiJsonValue;
+};
+
+export type SenlyOpenAPIHeader = {
+	description?: string;
+	required?: boolean;
+	deprecated?: boolean;
+	schema?: OpenApiJsonObject;
+	example?: OpenApiJsonValue;
+};
+
+export type SenlyOpenAPIParameter = {
+	name: string;
+	in: string;
+	required?: boolean;
+	deprecated?: boolean;
+	description?: string;
+	schema?: OpenApiJsonObject;
+	example?: OpenApiJsonValue;
 };
 
 export type SenlyOpenAPIResponse = Omit<
 	BetterCallOpenAPIResponse,
 	"content"
 > & {
-	headers?: Record<string, unknown>;
+	headers?: Record<string, SenlyOpenAPIHeader>;
 	content?: {
 		"application/json"?: SenlyOpenAPIMediaType;
 		"text/plain"?: { schema?: BetterCallOpenAPISchema };
@@ -38,18 +69,20 @@ export type SenlyOpenAPI = Omit<
 	BetterCallOpenAPI,
 	"parameters" | "requestBody" | "responses"
 > & {
-	parameters?: Array<Record<string, unknown>>;
+	parameters?: Array<SenlyOpenAPIParameter>;
 	requestBody?: {
 		content: {
 			"application/json": SenlyOpenAPIMediaType;
 		};
 	};
-	requestBodyExample?: unknown;
+	requestBodyExample?: OpenApiJsonValue;
 	responses?: Record<string, SenlyOpenAPIResponse>;
 };
 
-export const openapi = (schema: SenlyOpenAPI): BetterCallOpenAPI =>
-	schema as BetterCallOpenAPI;
+export const openapi = (schema: SenlyOpenAPI): BetterCallOpenAPI => {
+	// SAFETY: SenlyOpenAPI extends BetterCallOpenAPI with media types, headers, and parameter metadata consumed by OpenAPI generation.
+	return schema as BetterCallOpenAPI;
+};
 
 const EXAMPLE_UUID = "0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e";
 

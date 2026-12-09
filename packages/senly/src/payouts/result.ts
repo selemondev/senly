@@ -41,6 +41,7 @@ import {
 import { postSettledPayout } from "./payout-ledger";
 import {
 	FAILABLE_PAYOUT_STATUSES,
+	readPayoutMetadataObject,
 	SUCCEEDABLE_PAYOUT_STATUSES,
 } from "./send-state";
 
@@ -80,6 +81,19 @@ const resultFields = (data: PayoutResultJobData) => ({
 		completed_at: data.completed_at ?? null,
 	},
 });
+
+type PayoutResultFields = ReturnType<typeof resultFields>["payout_result"];
+
+interface PaidPayoutMetadata {
+	payout_result: PayoutResultFields;
+	reconciliation?: {
+		pending: boolean;
+		reason: ReviewReason;
+		flagged_at_ms: number;
+	};
+	balance_reclaimed?: number;
+	balance_reclaim_shortfall?: number;
+}
 
 const feeFor = (
 	context: PaymentContext,
@@ -142,7 +156,7 @@ const applyPayoutResult = async (
 					const current = await internalAdapter.lockPayout(data.payout_id);
 					if (!current) return ignored();
 
-					const metadata = current.provider_metadata as Record<string, unknown>;
+					const metadata = readPayoutMetadataObject(current.provider_metadata);
 					const flagReview = async (
 						reason: ReviewReason,
 						error: PaymentError,
@@ -189,56 +203,53 @@ const applyPayoutResult = async (
 									)
 								: null;
 						const fromBalance = held > 0 ? held : (reclaim?.reclaimed ?? 0);
+						const paidMetadata: PaidPayoutMetadata = {
+							...metadata,
+							...resultFields(data),
+						};
+						if (status === PayoutStatus.CANCELED) {
+							paidMetadata.reconciliation = {
+								pending: true,
+								reason: SUCCEEDED_AFTER_CANCEL_REASON,
+								flagged_at_ms: realClock.now().getTime(),
+							};
+						}
+						if (reclaim) {
+							paidMetadata.balance_reclaimed = reclaim.reclaimed;
+							paidMetadata.balance_reclaim_shortfall =
+								current.amount - reclaim.reclaimed;
+						}
+						const paidUpdate: Parameters<
+							InternalAdapter["updatePayoutStatusIfCurrent"]
+						>[2] = {
+							status,
+							succeeded_at: now(),
+							fee,
+							provider_metadata: paidMetadata,
+						};
+						if (status === PayoutStatus.SUCCEEDED) {
+							paidUpdate.failed_at = null;
+							paidUpdate.last_error = null;
+						}
+						if (data.provider_transaction_id) {
+							paidUpdate.provider_reference = data.provider_transaction_id;
+						}
+						if (data.receiver_party_public_name) {
+							paidUpdate.receiver_party_public_name =
+								data.receiver_party_public_name;
+						}
+						if (status === PayoutStatus.CANCELED) {
+							paidUpdate.last_error = paymentErrorForOwner(
+								context.paymentRegistry,
+								{ provider: current.provider },
+								"payout_late_success",
+								realClock.now(),
+							);
+						}
 						const paid = await internalAdapter.updatePayoutStatusIfCurrent(
 							current.id,
 							[current.status],
-							{
-								status,
-								succeeded_at: now(),
-								fee,
-								...(status === PayoutStatus.SUCCEEDED
-									? { failed_at: null, last_error: null }
-									: {}),
-								...(data.provider_transaction_id
-									? { provider_reference: data.provider_transaction_id }
-									: {}),
-								...(data.receiver_party_public_name
-									? {
-											receiver_party_public_name:
-												data.receiver_party_public_name,
-										}
-									: {}),
-								provider_metadata: {
-									...metadata,
-									...resultFields(data),
-									...(status === PayoutStatus.CANCELED
-										? {
-												reconciliation: {
-													pending: true,
-													reason: SUCCEEDED_AFTER_CANCEL_REASON,
-													flagged_at_ms: realClock.now().getTime(),
-												},
-											}
-										: {}),
-									...(reclaim
-										? {
-												balance_reclaimed: reclaim.reclaimed,
-												balance_reclaim_shortfall:
-													current.amount - reclaim.reclaimed,
-											}
-										: {}),
-								},
-								...(status === PayoutStatus.CANCELED
-									? {
-											last_error: paymentErrorForOwner(
-												context.paymentRegistry,
-												{ provider: current.provider },
-												"payout_late_success",
-												realClock.now(),
-											),
-										}
-									: {}),
-							},
+							paidUpdate,
 						);
 						if (!paid) return ignored();
 						balanceEvent = reclaim?.event ?? null;
@@ -386,14 +397,21 @@ const applyPayoutResult = async (
 		});
 		return;
 	}
-	await recordCallbackOutcome(context, data.provider_callback_id, {
+	const callbackOutcome: Parameters<typeof recordCallbackOutcome>[2] = {
 		outcome:
 			outcome.kind === "review"
 				? ProviderCallbackOutcome.REFUSED
 				: ProviderCallbackOutcome.PROCESSED,
-		...(outcome.kind === "review" ? { outcome_code: outcome.reason } : {}),
 		provider_event_record_id: change.result.providerEvent?.id,
-	});
+	};
+	if (outcome.kind === "review") {
+		callbackOutcome.outcome_code = outcome.reason;
+	}
+	await recordCallbackOutcome(
+		context,
+		data.provider_callback_id,
+		callbackOutcome,
+	);
 
 	if (outcome.kind === "review") {
 		context.logger.error(
@@ -524,7 +542,7 @@ export const markPayoutResultExhausted = (
 				flaggedAt,
 			),
 			provider_metadata: {
-				...(payout.provider_metadata as Record<string, unknown>),
+				...readPayoutMetadataObject(payout.provider_metadata),
 				exhausted_result_event_id: providerEventId,
 				reconciliation: {
 					pending: true,

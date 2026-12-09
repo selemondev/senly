@@ -30,9 +30,12 @@ export const productTaxPercent = (
 		? basisPointsToPercent(product.tax_basis_points)
 		: (product?.tax ?? 0);
 
-export const productTaxColumns = (
-	percent: number,
-): { tax: number; tax_basis_points: number } => ({
+export interface ProductTaxColumns {
+	tax: number;
+	tax_basis_points: number;
+}
+
+export const productTaxColumns = (percent: number): ProductTaxColumns => ({
 	tax: Math.round(percent),
 	tax_basis_points: percentToBasisPoints(percent),
 });

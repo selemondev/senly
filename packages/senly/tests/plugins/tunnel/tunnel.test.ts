@@ -14,6 +14,7 @@ import {
 import type { SenlyPluginContext } from "@/core/plugins/types";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import { tunnelEventsToken } from "@/core/security";
+import { partialFake } from "@/test-support/partial-fake";
 
 import type { RelayWorker } from "./relay-harness";
 import {
@@ -34,7 +35,7 @@ const makeCtx = (baseURL = "http://localhost:3000") => {
 	const log = (level: string) => (message: string) => {
 		logged.push({ level, message });
 	};
-	const ctx = {
+	const ctx = partialFake<SenlyPluginContext>({
 		pluginId: "tunnel",
 		namespace: "tunnel",
 		appName: "My App!",
@@ -48,7 +49,7 @@ const makeCtx = (baseURL = "http://localhost:3000") => {
 			error: log("error"),
 			debug: log("debug"),
 		},
-	} as unknown as SenlyPluginContext;
+	});
 	return { ctx, logged };
 };
 
@@ -62,7 +63,7 @@ const ENV_KEYS = [
 	"NODE_ENV",
 ] as const;
 
-const readStatus = async (plugin: CloudflarePlugin): Promise<unknown> => {
+const readStatus = async (plugin: CloudflarePlugin) => {
 	const tree = plugin.endpoints?.();
 	if (!tree) throw new Error("missing tunnel endpoints");
 	return tree.status({
@@ -321,7 +322,8 @@ describe("tunnel plugin", () => {
 
 		await tunnelPlugin().init?.(makeCtx(app.url).ctx);
 		const first = runningRelays().get("senly-my-app");
-		const stop = vi.spyOn(first as NonNullable<typeof first>, "stop");
+		if (!first) throw new Error("expected running relay for senly-my-app");
+		const stop = vi.spyOn(first, "stop");
 		await tunnelPlugin().init?.(makeCtx(app.url).ctx);
 
 		expect(stop).toHaveBeenCalledTimes(1);

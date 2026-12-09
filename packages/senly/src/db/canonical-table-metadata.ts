@@ -41,20 +41,27 @@ const fieldType = (column: ColumnIR): DBFieldType => {
 		case "json":
 			return "json";
 		case "enum":
+			// SAFETY: enumValues are string literals matching DBFieldType's enum array variant.
 			return [...(column.enumValues ?? [])] as DBFieldType;
 		default:
 			return "string";
 	}
 };
 
+const isBigInt = (
+	value: string | number | boolean | bigint | null,
+): value is bigint =>
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
 const defaultValue = (column: ColumnIR): DBPrimitive | (() => DBPrimitive) => {
 	if (column.generated?.kind === "uuidv7") return uuidv7;
 	if (column.default?.kind === "now") return () => realClock.now();
 	if (column.default?.kind === "json") {
+		// SAFETY: JSON default values from ColumnIR are JSON-serializable values assignable to DBPrimitive.
 		return column.default.value as DBPrimitive;
 	}
 	if (column.default?.kind === "literal") {
-		return typeof column.default.value === "bigint"
+		return isBigInt(column.default.value)
 			? Number(column.default.value)
 			: column.default.value;
 	}

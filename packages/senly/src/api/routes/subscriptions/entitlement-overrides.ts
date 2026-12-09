@@ -150,6 +150,7 @@ export const setEntitlementOverride = (rateLimiter: RateLimiters) =>
 			params: entitlementOverrideSubscriptionParamsSchema,
 			body: entitlementOverrideSetSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as EntitlementOverrideSetRequest },
 				openapi: openapi({
 					summary: "Set a limit override",

@@ -1,23 +1,26 @@
-import type { Job } from "bullmq";
 import { describe, expect, it } from "vitest";
 
 import { realClock } from "@/core/context/clock";
 import { drainTestClock } from "@/core/test-clocks/drain";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
 
 const CLOCK_ID = "test_clocks_0190a3b2-0000-7000-8000-000000000001";
 
-const paymentJob = (attemptsMade: number) =>
-	({
-		data: { type: "callback", data: { payment_intent_id: "pi_1" } },
-		attemptsMade,
-		timestamp: realClock.now().getTime(),
-		processedOn: realClock.now().getTime(),
-		delay: 1_000,
-	}) as unknown as Job;
+const paymentJob = (attemptsMade: number) => ({
+	data: { type: "callback", data: { payment_intent_id: "pi_1" } },
+	attemptsMade,
+	timestamp: realClock.now().getTime(),
+	processedOn: realClock.now().getTime(),
+	delay: 1_000,
+});
 
-const scriptedDeps = (polls: { runnable?: Job[]; delayed?: Job[] }[]) => {
+type FakePaymentJob = ReturnType<typeof paymentJob>;
+
+const scriptedDeps = (
+	polls: { runnable?: FakePaymentJob[]; delayed?: FakePaymentJob[] }[],
+) => {
 	let poll = -1;
 	const current = () => polls[Math.min(poll, polls.length - 1)]!;
 	const idle = {
@@ -35,16 +38,15 @@ const scriptedDeps = (polls: { runnable?: Job[]; delayed?: Job[] }[]) => {
 		},
 		getDelayed: async () => current().delayed ?? [],
 	};
-	// SAFETY: the drain reads only these members of the queues and the adapter.
 	const deps = {
-		queues: {
+		queues: partialFake<InternalQueues>({
 			payment,
 			invoice: idle,
 			subscription: idle,
-		} as unknown as InternalQueues,
-		internalAdapter: {
+		}),
+		internalAdapter: partialFake<InternalAdapter>({
 			findPaymentIntentById: async () => ({ test_clock_id: CLOCK_ID }),
-		} as unknown as InternalAdapter,
+		}),
 	};
 	return { deps, polls: () => poll + 1 };
 };

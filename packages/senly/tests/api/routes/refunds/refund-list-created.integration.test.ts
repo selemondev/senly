@@ -14,9 +14,11 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { listRefunds } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -25,12 +27,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 
@@ -43,7 +45,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -51,17 +53,17 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				requestId: "refund-list-created",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
+					logWarning: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -117,13 +119,17 @@ describe.skipIf(skip !== null)(
 			return ids;
 		};
 
-		const list = async (query: Record<string, unknown>) => {
-			const response = (await (listRefunds(rateLimiters) as DirectEndpoint)({
+		const list = async (query: Record<string, number>) => {
+			// SAFETY: listRefunds returns a callable endpoint matching DirectEndpoint.
+			const listRefundsRoute = listRefunds(rateLimiters) as DirectEndpoint;
+			// SAFETY: asResponse: true makes the direct endpoint return a Web Response.
+			const response = (await listRefundsRoute({
 				query: { limit: 100, ...query },
 				context,
 				request: new Request("https://merchant.example.com/refunds"),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: listRefunds responds with a `{ data }` list of refund summaries.
 			const body = (await response.json()) as {
 				data: { id: string; created_at: number }[];
 			};

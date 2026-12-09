@@ -46,7 +46,11 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type {
@@ -55,6 +59,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -62,6 +67,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const skip = integrationUnavailableReason();
 const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
@@ -82,6 +88,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
+			// SAFETY: kyselyAdapter's factory returns the DBAdapter its options describe.
 			noTransactions = kyselyAdapter(
 				new Kysely({ dialect: new PostgresDialect({ pool: kit.pool }) }),
 				{ transaction: false },
@@ -208,24 +215,25 @@ describe.skipIf(skip !== null)(
 					return { id: `job_${queued.length}` };
 				},
 			};
-			const queues = {
+			const queues = partialFake<InternalQueues>({
 				payment: queue,
 				invoice: queue,
 				subscription: queue,
 				email: queue,
-			} as unknown as InternalQueues;
+			});
 
 			beforeAll(() => {
 				const db = drizzle(kit.pool, { schema });
 				const withoutTransactions: typeof db = Object.create(db, {
 					transaction: { value: undefined },
 				});
+				// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 				adapter = drizzleAdapter(withoutTransactions, {
 					provider: "pg",
 					schema,
 				})(options) as DBAdapter<SenlyOptions>;
 				internalAdapter = createInternalAdapter(adapter);
-				context = {
+				context = partialFake<PaymentRequestContext>({
 					options: { version: DEFAULT_VERSION },
 					version: DEFAULT_VERSION,
 					appName: "test",
@@ -239,12 +247,11 @@ describe.skipIf(skip !== null)(
 					plugins: [],
 					pluginEvents: {},
 					logger: {
-						debug: () => {},
 						info: () => {},
 						warn: () => {},
 						error: () => {},
 					},
-				} as unknown as PaymentContext;
+				});
 			});
 
 			const seedDueSubscription = async () => {
@@ -307,7 +314,7 @@ describe.skipIf(skip !== null)(
 				await expect(
 					handleSubscriptionRenewal(
 						context,
-						{
+						partialFake<Job<SubscriptionJobData>>({
 							id: "renewal-without-transactions",
 							data: {
 								type: "renewal",
@@ -316,7 +323,7 @@ describe.skipIf(skip !== null)(
 									period_end: periodEnd.toISOString(),
 								},
 							},
-						} as Job<SubscriptionJobData>,
+						}),
 						internalAdapter,
 						queues,
 						adapter,
@@ -418,12 +425,35 @@ describe.skipIf(skip !== null)(
 			});
 
 			const passthrough = createPaymentMiddleware(async () => ({}));
-			const rateLimiters = {
+			const rateLimiters = partialFake<RateLimiters>({
 				read: passthrough,
 				create: passthrough,
 				update: passthrough,
 				delete: passthrough,
-			} as unknown as RateLimiters;
+			});
+
+			const callRoute = async (
+				endpoint: DirectEndpoint,
+				id: string,
+				body: JsonObject,
+			) => {
+				try {
+					await endpoint({
+						method: "POST",
+						params: { id },
+						body,
+						context,
+						request: new Request("https://merchant.example.com", {
+							method: "POST",
+							headers: { "idempotency-key": crypto.randomUUID() },
+						}),
+						asResponse: true,
+					});
+					return null;
+				} catch (error) {
+					return error instanceof EndpointError ? error.cause : error;
+				}
+			};
 
 			test.each([
 				["void", voidInvoice],
@@ -447,24 +477,11 @@ describe.skipIf(skip !== null)(
 					});
 					await kit.internalAdapter.finalizeInvoice(stripPrefix(draft.id));
 
-					const thrown = await (
-						route(rateLimiters) as unknown as (
-							input: Record<string, unknown>,
-						) => Promise<unknown>
-					)({
-						method: "POST",
-						params: { id: draft.id },
-						body: {},
-						context,
-						request: new Request("https://merchant.example.com", {
-							method: "POST",
-							headers: { "idempotency-key": crypto.randomUUID() },
-						}),
-						asResponse: true,
-					}).then(
-						() => null,
-						(error: unknown) =>
-							error instanceof EndpointError ? error.cause : error,
+					const thrown = await callRoute(
+						// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+						route(rateLimiters) as DirectEndpoint,
+						draft.id,
+						{},
 					);
 
 					expect(thrown).toMatchObject(refusal);
@@ -475,27 +492,6 @@ describe.skipIf(skip !== null)(
 					expect(rows[0]?.status).toBe("OPEN");
 				},
 			);
-
-			const callRoute = (
-				endpoint: unknown,
-				id: string,
-				body: Record<string, unknown>,
-			) =>
-				(endpoint as (input: Record<string, unknown>) => Promise<unknown>)({
-					method: "POST",
-					params: { id },
-					body,
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": crypto.randomUUID() },
-					}),
-					asResponse: true,
-				}).then(
-					() => null,
-					(error: unknown) =>
-						error instanceof EndpointError ? error.cause : error,
-				);
 
 			const seedWithOpenInvoice = async (status: "INCOMPLETE" | "ACTIVE") => {
 				const { subscriptionId, key } = await seedDueSubscription();
@@ -565,7 +561,8 @@ describe.skipIf(skip !== null)(
 				);
 
 				const thrown = await callRoute(
-					route(rateLimiters),
+					// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+					route(rateLimiters) as DirectEndpoint,
 					subscriptionId,
 					body,
 				);
@@ -583,7 +580,8 @@ describe.skipIf(skip !== null)(
 				const before = await snapshot(key);
 
 				const thrown = await callRoute(
-					resumeSubscription(rateLimiters),
+					// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+					resumeSubscription(rateLimiters) as DirectEndpoint,
 					subscriptionId,
 					{},
 				);
@@ -603,7 +601,8 @@ describe.skipIf(skip !== null)(
 				const before = await snapshot(key);
 
 				const thrown = await callRoute(
-					cancelSubscription(rateLimiters),
+					// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+					cancelSubscription(rateLimiters) as DirectEndpoint,
 					subscriptionId,
 					{ cancel_at_period_end: false, prorate: false },
 				);
@@ -621,12 +620,13 @@ describe.skipIf(skip !== null)(
 
 			const [writer, reader] = await Promise.all([
 				runWithTransaction(kit.adapter, async () => {
-					const customer = await seedCustomer(kit.internalAdapter, 2).catch(
-						(error: unknown) => {
-							inserted.reject(error);
-							throw error;
-						},
-					);
+					let customer: Awaited<ReturnType<typeof seedCustomer>>;
+					try {
+						customer = await seedCustomer(kit.internalAdapter, 2);
+					} catch (error) {
+						inserted.reject(error);
+						throw error;
+					}
 					inserted.resolve(customer.id);
 					await looked.promise;
 					return customer.id;

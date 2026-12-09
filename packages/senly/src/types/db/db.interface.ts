@@ -1,5 +1,6 @@
 import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import type { SqlQueryBuilder, SqlRow } from "@/core/db/sql-query";
+import type { JsonValue } from "@/core/utils/metadata";
 
 import type { LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";
@@ -22,7 +23,16 @@ export type DBPrimitive =
 	| undefined
 	| string[]
 	| number[]
-	| (Record<string, unknown> | unknown[]);
+	| JsonValue;
+
+export type DBRecord = Record<string, DBPrimitive>;
+
+export interface CustomAdapterOptions {
+	provider?: "pg" | "mysql" | string | undefined;
+	transaction?: boolean | undefined;
+	schema?: object | undefined;
+	portableSchema?: object | undefined;
+}
 
 export type DBFieldType =
 	| "string"
@@ -146,7 +156,7 @@ export interface CustomAdapter {
 
 	now: () => Promise<Date>;
 
-	options?: Record<string, unknown>;
+	options?: CustomAdapterOptions;
 }
 
 export type AdapterFactoryCustomizeAdapterCreator = (config: {
@@ -170,16 +180,16 @@ export type AdapterFactoryCustomizeAdapterCreator = (config: {
 		field: string;
 	}) => DBFieldAttribute;
 	transformInput: (
-		data: Record<string, unknown>,
+		data: DBRecord,
 		defaultModelName: string,
 		action: "create" | "update",
 		forceAllowId?: boolean | undefined,
-	) => Promise<Record<string, unknown>>;
+	) => Promise<DBRecord>;
 	transformOutput: (
-		data: Record<string, unknown>,
+		data: DBRecord,
 		defaultModelName: string,
 		select?: string[] | undefined,
-	) => Promise<Record<string, unknown>>;
+	) => Promise<DBRecord>;
 	transformWhereClause: <W extends Where[] | undefined>({
 		model,
 		where,

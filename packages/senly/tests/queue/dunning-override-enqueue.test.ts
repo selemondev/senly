@@ -3,8 +3,13 @@ import { describe, expect, test } from "vitest";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
 import { enqueueDueSubscriptionDunning } from "@/core/queue/workers/subscriptions";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type {
+	InternalQueues,
+	SubscriptionJobData,
+} from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -12,17 +17,25 @@ const HOUR_MS = 60 * 60 * 1000;
 const instance = resolveDunningConfig({ retryDelaysDays: [1, 3, 5, 7] });
 
 const recordingQueues = () => {
-	const added: { name: string; data: unknown; opts: { delay?: number } }[] = [];
-	const queue = {
-		getJobState: async () => "unknown",
-		remove: async () => 1,
-		add: async (name: string, data: unknown, opts: { delay?: number }) => {
-			added.push({ name, data, opts });
-			return { id: name };
-		},
-	};
-	// SAFETY: the enqueue helpers under test touch only the subscription queue.
-	const queues = { subscription: queue } as unknown as InternalQueues;
+	const added: {
+		name: string;
+		data: SubscriptionJobData;
+		opts: { delay?: number };
+	}[] = [];
+	const queues = partialFake<InternalQueues>({
+		subscription: partialFake<InternalQueues["subscription"]>({
+			getJobState: async () => "unknown",
+			remove: async () => 1,
+			add: async (
+				name: string,
+				data: SubscriptionJobData,
+				opts?: { delay?: number },
+			) => {
+				added.push({ name, data, opts: opts ?? {} });
+				return { id: name };
+			},
+		}),
+	});
 	return { queues, added };
 };
 
@@ -64,10 +77,10 @@ describe("enqueueDueSubscriptionDunning with per-subscription overrides", () => 
 		);
 		const limits = Object.fromEntries(
 			added.map((job) => {
-				const { data } = job.data as {
-					data: { subscription_id: string; max_attempts: number };
-				};
-				return [data.subscription_id, data.max_attempts];
+				if (job.data.type !== "dunning") {
+					throw new Error(`Expected dunning job, got ${job.data.type}`);
+				}
+				return [job.data.data.subscription_id, job.data.data.max_attempts];
 			}),
 		);
 		expect(limits).toEqual({ sub_small: 2, sub_large: 5, sub_plain: 4 });
@@ -103,24 +116,23 @@ describe("enqueueDueSubscriptionDunning with per-subscription overrides", () => 
 
 describe("handleInvoiceDunningSweep scan window", () => {
 	const scanLeadDays = async (hasOverrides: boolean) => {
-		let before: Date | null = null;
-		const adapter = {
+		const cutoffs: Date[] = [];
+		const adapter = partialFake<InternalAdapter>({
 			hasDunningOverrides: async () => hasOverrides,
 			findInvoicesForDunning: async (cutoff: Date) => {
-				before = cutoff;
+				cutoffs.push(cutoff);
 				return [];
 			},
-		};
+		});
 		const started = Date.now();
 		await handleInvoiceDunningSweep(
-			// SAFETY: the sweep reads only dunning and the two adapter methods above.
-			{ dunning: instance } as unknown as PaymentContext,
-			adapter as never,
-			{} as InternalQueues,
-			{} as never,
+			partialFake<PaymentContext>({ dunning: instance }),
+			adapter,
+			partialFake<InternalQueues>({}),
+			partialFake<DBAdapter>({}),
 			"2026-11-26",
 		);
-		return Math.round(((before as Date | null)!.getTime() - started) / DAY_MS);
+		return Math.round((cutoffs[0]!.getTime() - started) / DAY_MS);
 	};
 
 	test("scans only the instance lead when no subscription or product has an override", async () => {

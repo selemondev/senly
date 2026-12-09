@@ -1,4 +1,5 @@
 import { ApiError, SenlyError } from "@senly/errors";
+import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { MS_PER_DAY } from "@/core/db/adapters/internal/adapter-constants";
@@ -41,11 +42,13 @@ export const integerDecimalString = (
 	column: string,
 	value: DecimalColumnValue,
 ): string => {
-	if (typeof value === "string" && INTEGER_STRING.test(value)) {
-		return value;
+	const parsed = z.string().safeParse(value);
+	if (parsed.success && INTEGER_STRING.test(parsed.data)) {
+		return parsed.data;
 	}
-	const received =
-		typeof value === "string" ? "a non-integer string" : typeof value;
+	const received = parsed.success
+		? "a non-integer string"
+		: Object.prototype.toString.call(value).slice(8, -1).toLowerCase();
 	throw new SenlyError(
 		`${table}.${column} arrived as ${value === null ? "null" : received}; decimal(38, 0) columns must reach Senly as integer strings. Remove any custom pg NUMERIC type parser and the mysql2 \`decimalNumbers\` option.`,
 	);

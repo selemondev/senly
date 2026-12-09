@@ -9,6 +9,10 @@ import {
 	runWithTransaction,
 } from "@/core/context/transaction";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import type {
+	EventDataFor,
+	EventType as CoreEventTypeArg,
+} from "@/core/db/adapters/internal/adapter-event-types";
 import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
@@ -90,7 +94,7 @@ const validateRateLimitOptions = (rateLimit?: RateLimitOptions) => {
 
 		for (const field of ["maxRequests", "windowSeconds"] as const) {
 			const value = limit?.[field];
-			if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+			if (value === undefined || !Number.isInteger(value) || value <= 0) {
 				throw new SenlyError(
 					`Invalid rateLimit.limits.${category}.${field} value: '${value}'. Expected a positive integer.`,
 				);
@@ -224,6 +228,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	options: Options,
 ): Promise<PaymentContext<Options>> => {
 	if (!options.database) {
+		// SAFETY: `defu(options)` with a single argument returns a shallowly merged clone of `options` preserving `Options`.
 		options = defu(options) as Options;
 	}
 	const baseURL = getBaseURL(
@@ -296,53 +301,50 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		? getVatBasis(options)
 		: await resolveVatBasis(adapter, options);
 
-	const rawInternalAdapter = createInternalAdapter(
-		adapter as unknown as DBAdapter<SenlyOptions>,
-		{
-			apiVersion: options.version!,
-			invoiceNumberPrefix: options.invoices?.numberPrefix,
-			allowSharedMeterSubscriptions:
-				options.metering?.allowSharedMeterSubscriptions === true,
-			defaultBillingTimeZone: options.billingTimeZone,
-			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
-			calculateLineTax: lineTaxCalculator(options),
-			instanceSecret: secret,
-			discountStacking: resolveDiscountStacking(options),
-			runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
-			amountRules: (currency) =>
-				ctx.paymentRegistry.router().amountRules(currency),
-			amountRulesForProvider: (provider, currency) =>
-				ctx.paymentRegistry.router().amountRulesForProvider(provider, currency),
-			runningNetworkAccount: (provider, network) =>
-				ctx.paymentRegistry.networkAccount(provider, network),
-			promptTiming: (provider, testClockId) =>
-				ctx.paymentRegistry.timing(provider, testClockId),
-			vatBasis: resolvedVatBasis,
-			paymentErrorRegistry: () => ctx.paymentRegistry,
-			paymentRegistry: () => ctx.paymentRegistry,
-			onInternalEventCreated: async (created) => {
-				await queuePluginLifecycleHookForEvent(
-					ctx.plugins,
-					rawInternalAdapter,
-					created,
-				);
-				await queueAfterTransactionHook(async () => {
-					if (!ctx.internalQueues) return;
-					await enqueueWebhookDeliveriesForEvent(created, ctx).catch(
-						(error) => {
-							ctx.logger.warn(
-								"Could not enqueue webhook deliveries for lifecycle event",
-								{
-									event: { id: created.id, type: created.type },
-									error,
-								},
-							);
+	// SAFETY: `Options extends SenlyOptions` only narrows `createSchema(options)`, which `createInternalAdapter` and transactions do not invoke.
+	const baseAdapter = adapter as DBAdapter;
+	const rawInternalAdapter = createInternalAdapter(baseAdapter, {
+		apiVersion: options.version!,
+		invoiceNumberPrefix: options.invoices?.numberPrefix,
+		allowSharedMeterSubscriptions:
+			options.metering?.allowSharedMeterSubscriptions === true,
+		defaultBillingTimeZone: options.billingTimeZone,
+		finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
+		calculateLineTax: lineTaxCalculator(options),
+		instanceSecret: secret,
+		discountStacking: resolveDiscountStacking(options),
+		runningPaymentMode: () => ctx.paymentRegistry.activation?.mode ?? "none",
+		amountRules: (currency) =>
+			ctx.paymentRegistry.router().amountRules(currency),
+		amountRulesForProvider: (provider, currency) =>
+			ctx.paymentRegistry.router().amountRulesForProvider(provider, currency),
+		runningNetworkAccount: (provider, network) =>
+			ctx.paymentRegistry.networkAccount(provider, network),
+		promptTiming: (provider, testClockId) =>
+			ctx.paymentRegistry.timing(provider, testClockId),
+		vatBasis: resolvedVatBasis,
+		paymentErrorRegistry: () => ctx.paymentRegistry,
+		paymentRegistry: () => ctx.paymentRegistry,
+		onInternalEventCreated: async (created) => {
+			await queuePluginLifecycleHookForEvent(
+				ctx.plugins,
+				rawInternalAdapter,
+				created,
+			);
+			await queueAfterTransactionHook(async () => {
+				if (!ctx.internalQueues) return;
+				await enqueueWebhookDeliveriesForEvent(created, ctx).catch((error) => {
+					ctx.logger.warn(
+						"Could not enqueue webhook deliveries for lifecycle event",
+						{
+							event: { id: created.id, type: created.type },
+							error,
 						},
 					);
 				});
-			},
+			});
 		},
-	);
+	});
 
 	const ctx: PaymentContext<Options> = {
 		paymentRegistry: new ProviderRegistry(),
@@ -363,10 +365,18 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		adapter,
 		internalAdapter: {
 			...rawInternalAdapter,
-			createEvent: (async (event) => {
+			createEvent: async <T extends CoreEventTypeArg>(event: {
+				type: T;
+				data: EventDataFor<T>;
+				object_type?: string;
+				object_id?: string;
+				api_version: string;
+				idempotency_key?: string;
+				request_id?: string;
+			}) => {
 				assertKnownEventType(ctx.pluginEvents, event.type, "type");
 				const write = async () => {
-					const created = await rawInternalAdapter.createEvent(event as never);
+					const created = await rawInternalAdapter.createEvent(event);
 					await queuePluginLifecycleHookForEvent(
 						ctx.plugins,
 						rawInternalAdapter,
@@ -390,25 +400,23 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 					type: event.type,
 					object_id: event.object_id ?? null,
 				});
-				return hooked
-					? runWithTransaction(adapter as unknown as DBAdapter, write)
-					: write();
-			}) as typeof rawInternalAdapter.createEvent,
-			createWebhookEndpoint: (async (endpoint) => {
+				return hooked ? runWithTransaction(baseAdapter, write) : write();
+			},
+			createWebhookEndpoint: async (endpoint) => {
 				assertWebhookEventTypes(ctx.pluginEvents, endpoint.enabled_events);
 				return rawInternalAdapter.createWebhookEndpoint(endpoint);
-			}) as typeof rawInternalAdapter.createWebhookEndpoint,
-			updateWebhookEndpoint: (async (endpointId, data) => {
+			},
+			updateWebhookEndpoint: async (endpointId, data) => {
 				if (data.enabled_events) {
 					assertWebhookEventTypes(ctx.pluginEvents, data.enabled_events);
 				}
 
 				return rawInternalAdapter.updateWebhookEndpoint(endpointId, data);
-			}) as typeof rawInternalAdapter.updateWebhookEndpoint,
-			findWebhookEndpointsForEvent: (async (eventType) => {
+			},
+			findWebhookEndpointsForEvent: async (eventType) => {
 				assertKnownEventType(ctx.pluginEvents, eventType, "event_type");
 				return rawInternalAdapter.findWebhookEndpointsForEvent(eventType);
-			}) as typeof rawInternalAdapter.findWebhookEndpointsForEvent,
+			},
 		},
 		plugins: [],
 		pluginNamespaces: {},

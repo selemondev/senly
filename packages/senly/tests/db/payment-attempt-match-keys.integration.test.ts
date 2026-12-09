@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runWithTransaction } from "@/core/context/transaction";
 import type { PaymentReservationGroupKey } from "@/core/types/context";
-import type { MigratedDatabase } from "@/test-support/migrated-database";
+import type {
+	DatabaseRow,
+	MigratedDatabase,
+} from "@/test-support/migrated-database";
 import {
 	classifyRefusal,
 	MIGRATED_ENGINES,
@@ -89,10 +92,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			return attemptId;
 		};
 
-		const keyRow = (
-			attemptId: string,
-			fields: Record<string, unknown> = {},
-		): Record<string, unknown> => ({
+		const keyRow = (attemptId: string, fields: DatabaseRow = {}) => ({
 			id: uuidv7(),
 			attempt_id: attemptId,
 			provider: "DARAJA",
@@ -101,12 +101,10 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			...fields,
 		});
 
-		const insertKey = (
-			attemptId: string,
-			fields: Record<string, unknown> = {},
-		) => db.insert("payment_attempt_match_keys", keyRow(attemptId, fields));
+		const insertKey = (attemptId: string, fields: DatabaseRow = {}) =>
+			db.insert("payment_attempt_match_keys", keyRow(attemptId, fields));
 
-		const insertGroup = async (fields: Record<string, unknown> = {}) => {
+		const insertGroup = async (fields: DatabaseRow = {}) => {
 			const row = {
 				id: uuidv7(),
 				...groupKey(),

@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 
 import { testClockAdvanceSchema } from "@/core/schemas";
 import { findNextBillingEvent } from "@/core/test-clocks/next-event";
-import type { TestClockDueEvent } from "@/core/types/context";
+import type { PaymentContext, TestClockDueEvent } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
 const at = (day: number) => new Date(Date.UTC(2030, 0, day));
 
@@ -29,15 +30,13 @@ const contextOver = (events: TestClockDueEvent[]) => {
 	const calls: number[] = [];
 	return {
 		calls,
-		context: {
-			dunning: {} as never,
-			options: {} as never,
+		context: partialFake<
+			Pick<PaymentContext, "internalAdapter" | "dunning" | "options">
+		>({
+			dunning: {},
+			options: {},
 			internalAdapter: {
-				findNextTestClockEvent: async (
-					_clock: string,
-					notAfter: Date,
-					skip: ReadonlyArray<{ type: string; at: Date }> = [],
-				) => {
+				findNextTestClockEvent: async (_clock, notAfter, skip = []) => {
 					calls.push(skip.length);
 					return (
 						events
@@ -53,8 +52,8 @@ const contextOver = (events: TestClockDueEvent[]) => {
 							.toSorted((a, b) => a.at.getTime() - b.at.getTime())[0] ?? null
 					);
 				},
-			} as never,
-		},
+			},
+		}),
 	};
 };
 

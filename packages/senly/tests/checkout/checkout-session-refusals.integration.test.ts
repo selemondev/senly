@@ -1,7 +1,10 @@
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -16,6 +19,12 @@ type Session = Resource & {
 	status: string;
 	subscription_id: string | null;
 	payment_intent_id: string | null;
+};
+type SessionBodyExtra = {
+	customer_email?: string;
+	customer_id?: string;
+	trial_period_days?: number;
+	payment_method_id?: string;
 };
 
 const count = async (app: TestClockApp, sql: string, params: unknown[]) => {
@@ -62,6 +71,7 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: test helper forwards arbitrary JSON request bodies to app.request.
 		async function created<T>(path: string, body: unknown): Promise<T> {
 			const result = await app.request<T>("POST", path, body);
 			expect(
@@ -85,7 +95,7 @@ describe.skipIf(skip !== null)(
 		const sessionBody = (
 			mode: "PAYMENT" | "SUBSCRIPTION",
 			priceIds: string[],
-			extra: Record<string, unknown> = {},
+			extra: SessionBodyExtra = {},
 		) => ({
 			mode,
 			line_items: priceIds.map((price_id) => ({ price_id, quantity: 1 })),
@@ -174,7 +184,7 @@ describe.skipIf(skip !== null)(
 			});
 			const promptLog = async () => {
 				const { rows: clocks } = await app.database.pool.query<{
-					simulated_results: Record<string, unknown>;
+					simulated_results: JsonObject;
 				}>("select simulated_results from test_clocks where id = $1", [
 					clock.id.replace(/^clock_/, ""),
 				]);

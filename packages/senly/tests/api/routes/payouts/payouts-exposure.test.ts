@@ -3,12 +3,12 @@ import { describe, expect, test } from "vitest";
 import { getRouterEndpoints } from "@/core/api";
 import { isHiddenFromReference } from "@/core/api/reference-visibility";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
-// SAFETY: getRouterEndpoints reads only options and pluginNamespaces.
-const context = {
+const context = partialFake<PaymentContext>({
 	options: { appName: "Acme", version: "2026-11-26" },
 	pluginNamespaces: {},
-} as unknown as PaymentContext;
+});
 
 type RoutedEndpoint = {
 	path: string;
@@ -22,7 +22,7 @@ type RoutedEndpoint = {
 const payoutEndpoints = Object.values(getRouterEndpoints(context))
 	.filter(
 		(value): value is RoutedEndpoint =>
-			typeof value === "function" && "path" in value && "options" in value,
+			value instanceof Function && "path" in value && "options" in value,
 	)
 	.filter(
 		(endpoint) =>

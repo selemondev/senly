@@ -182,6 +182,23 @@ const isCustomerUniqueConflict = (
 	return isUniqueConstraintViolation(cause);
 };
 
+type CustomerFailureInput = {
+	id?: string | null;
+	email?: string | null;
+	first_name?: string | null;
+	last_name?: string | null;
+	time_zone?: string | null;
+	phone_number?: string | null;
+	default_payment_method?: string | null;
+	external_id?: string | null;
+	metadata?: CustomerCreate["metadata"] | null;
+	limit?: number | null;
+	starting_after?: string | null;
+	ending_before?: string | null;
+	balance_gt?: number | null;
+	test_clock_id?: string | null;
+};
+
 const emitCustomerFailure = (
 	ctx: {
 		context: PaymentContext & { requestId?: string };
@@ -193,7 +210,7 @@ const emitCustomerFailure = (
 		startedAt: number;
 		error: unknown;
 		customerId?: string | null;
-		input?: Record<string, unknown>;
+		input?: CustomerFailureInput;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -366,6 +383,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 			body: customerCreateSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as CustomerCreate,
 				},
 				openapi: openapi({
@@ -738,6 +756,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 			body: customerUpdateSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as CustomerUpdate,
 				},
 				openapi: openapi({
@@ -806,7 +825,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					time_zone === undefined || time_zone === null
 						? time_zone
 						: canonicalTimeZone(time_zone);
-				if (typeof time_zone === "string" && billingTimeZone === null) {
+				if (
+					time_zone !== undefined &&
+					time_zone !== null &&
+					billingTimeZone === null
+				) {
 					throw new InvalidTimeZoneError(time_zone);
 				}
 
@@ -844,7 +867,19 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					return ctx.json(existing, { status: 200 });
 				}
 
-				const previous_attributes: Record<string, unknown> = {};
+				const previous_attributes: Partial<
+					Pick<
+						typeof existing,
+						| "email"
+						| "first_name"
+						| "last_name"
+						| "phone_number"
+						| "default_payment_method"
+						| "external_id"
+						| "time_zone"
+						| "metadata"
+					>
+				> = {};
 				if (email !== undefined && email !== existing.email)
 					previous_attributes.email = existing.email;
 				if (first_name !== undefined && first_name !== existing.first_name)
@@ -923,36 +958,30 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 					},
 				);
 
-				await runPostCommitEffects(
-					ctx as {
-						context: PaymentContext & { requestId?: string };
-						request?: Request;
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "customer.update",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "customer.updated",
+							data: buildEventData({
+								domain: "customer",
+								action: "updated",
+								resource: result,
+								request: getCustomerEventRequestMeta(
+									ctx,
+									"/customers/:id",
+									startedAt,
+									200,
+								),
+								apiEvent: getApiEventMeta(event),
+								details: {
+									previousAttributes: previous_attributes,
+								},
+							}),
+						});
 					},
-					{
-						event,
-						scope: "customer.update",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "customer.updated",
-								data: buildEventData({
-									domain: "customer",
-									action: "updated",
-									resource: result,
-									request: getCustomerEventRequestMeta(
-										ctx,
-										"/customers/:id",
-										startedAt,
-										200,
-									),
-									apiEvent: getApiEventMeta(event),
-									details: {
-										previousAttributes: previous_attributes,
-									},
-								}),
-							});
-						},
-					},
-				);
+				});
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
@@ -1131,41 +1160,35 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 						},
 					);
 
-				await runPostCommitEffects(
-					ctx as {
-						context: PaymentContext & { requestId?: string };
-						request?: Request;
-					},
-					{
-						event,
-						scope: "customer.delete",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "customer.deleted",
-								data: buildEventData({
-									domain: "customer",
-									action: "deleted",
-									resource: existing,
-									request: getCustomerEventRequestMeta(
-										ctx,
-										"/customers/:id",
-										startedAt,
-										200,
-									),
-									apiEvent: getApiEventMeta(event),
-									related: {
-										deletion: result,
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "customer.delete",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "customer.deleted",
+							data: buildEventData({
+								domain: "customer",
+								action: "deleted",
+								resource: existing,
+								request: getCustomerEventRequestMeta(
+									ctx,
+									"/customers/:id",
+									startedAt,
+									200,
+								),
+								apiEvent: getApiEventMeta(event),
+								related: {
+									deletion: result,
+								},
+								details: {
+									subscriptions: {
+										activeCount: liveSubscriptions.length,
 									},
-									details: {
-										subscriptions: {
-											activeCount: liveSubscriptions.length,
-										},
-									},
-								}),
-							});
-						},
+								},
+							}),
+						});
 					},
-				);
+				});
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
@@ -1191,6 +1214,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 			query: customerListSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as CustomerList,
 				},
 				openapi: openapi({

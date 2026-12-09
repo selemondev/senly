@@ -4,7 +4,13 @@ import { createMiddleware } from "better-call";
 import type { PaymentRequestContext } from "@/core/types/context";
 import { getHost, getOrigin, getProtocol } from "@/core/utils/url";
 import { wildcardMatch } from "@/core/utils/wildcard";
+type MiddlewareResponseSlot = {
+	returned?: unknown | undefined;
+	responseHeaders?: Headers | undefined;
+};
+
 export const optionsMiddleware = createMiddleware(async () => {
+	// SAFETY: better-call uses this placeholder return for middleware context inference; the request handler injects PaymentRequestContext at runtime.
 	return {} as PaymentRequestContext;
 });
 
@@ -93,10 +99,8 @@ export const createPaymentMiddleware = createMiddleware.create({
 			}
 		}),
 		createMiddleware(async () => {
-			return {} as {
-				returned?: unknown | undefined;
-				responseHeaders?: Headers | undefined;
-			};
+			// SAFETY: better-call populates returned and responseHeaders on the middleware context after endpoint execution.
+			return {} as MiddlewareResponseSlot;
 		}),
 	],
 });
