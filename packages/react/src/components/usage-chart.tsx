@@ -64,6 +64,13 @@ export type UsageChartProps = Omit<
 	emptyLabel?: string;
 };
 
+function isNumericValue(value: ReactNode): value is number {
+	return (
+		Object(value) !== value &&
+		Object.prototype.toString.call(value) === "[object Number]"
+	);
+}
+
 function useReducedMotion() {
 	return useSyncExternalStore(watchReducedMotion, isReducedMotion, () => true);
 }
@@ -207,11 +214,7 @@ export function UsageChart({
 				<div className="senly-usage-chart__total">
 					<span className="senly-usage-chart__total-label">{totalLabel}</span>
 					<span className="senly-usage-chart__total-value">
-						{typeof total === "number" ? (
-							<AnimatedNumber value={total} />
-						) : (
-							total
-						)}
+						{isNumericValue(total) ? <AnimatedNumber value={total} /> : total}
 					</span>
 				</div>
 			) : null}

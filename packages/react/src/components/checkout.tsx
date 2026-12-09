@@ -75,6 +75,16 @@ import {
 	type StablecoinReceipt,
 } from "./internal/stablecoin/stablecoin-payment";
 
+function receiptTintStyle(
+	tint: string | null | undefined,
+): CSSProperties | undefined {
+	if (!tint) return undefined;
+	const style: CSSProperties & Record<`--${string}`, string> = {
+		"--senly-stablecoin-tint": tint,
+	};
+	return style;
+}
+
 export {
 	createCheckoutClient,
 	createHttpCheckoutTransport,
@@ -657,8 +667,11 @@ export function Checkout({
 		: (serverDisplay?.summary ?? []);
 	const orderTitle =
 		product?.name ?? serverDisplay?.title ?? CHECKOUT_DEFAULTS.orderTitle;
+	const isNumericValue = (value: ReactNode): value is number =>
+		Object(value) !== value &&
+		Object.prototype.toString.call(value) === "[object Number]";
 	const money = (value: ReactNode | number) =>
-		typeof value === "number" ? (
+		isNumericValue(value) ? (
 			<AnimatedNumber
 				key={displayFormat?.currency}
 				value={value}
@@ -2053,13 +2066,7 @@ export function Checkout({
 								aria-hidden={receipt ? undefined : true}
 								data-hidden={receipt ? undefined : ""}
 								data-tinted={stablecoinReceipt?.tint ? "" : undefined}
-								style={
-									stablecoinReceipt?.tint
-										? ({
-												"--senly-stablecoin-tint": stablecoinReceipt.tint,
-											} as CSSProperties)
-										: undefined
-								}
+								style={receiptTintStyle(stablecoinReceipt?.tint)}
 								inert={!receipt}
 							>
 								<span className="senly-checkout__badge" aria-hidden="true">

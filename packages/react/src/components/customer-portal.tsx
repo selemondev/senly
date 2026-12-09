@@ -826,8 +826,11 @@ function PortalContent({
 	...props
 }: PortalContentProps) {
 	const labels = { ...defaultCustomerPortalLabels, ...labelOverrides };
+	const isNumericValue = (value: ReactNode): value is number =>
+		Object(value) !== value &&
+		Object.prototype.toString.call(value) === "[object Number]";
 	const money = (value: ReactNode) =>
-		typeof value === "number" ? (
+		isNumericValue(value) ? (
 			<AnimatedNumber value={value} format={format} locales={locales} />
 		) : (
 			value
