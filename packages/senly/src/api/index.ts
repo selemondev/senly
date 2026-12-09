@@ -1065,6 +1065,39 @@ const createReferenceEndpoint = (flat: Record<string, unknown>) => {
 	);
 };
 
+/**
+ * Serves the full Senly OpenAPI 3.x document as JSON so tools such as the
+ * Senly MCP server can discover core and plugin operations. Like `/reference`,
+ * it is served outside production only.
+ */
+const createOpenApiDocumentEndpoint = <O extends SenlyOptions>(
+	ctx: PaymentContext<O>,
+) =>
+	createEndpoint(
+		"/openapi.json",
+		{ method: "GET", metadata: { hideFromReference: true } },
+		async () => {
+			if (isProductionEnv()) {
+				return new Response(
+					JSON.stringify({
+						error: {
+							message: "The OpenAPI document is served outside production.",
+						},
+					}),
+					{
+						status: 404,
+						headers: { "Content-Type": "application/json" },
+					},
+				);
+			}
+			const { buildOpenApiDocument } = await import("./openapi/generate");
+			const document = await buildOpenApiDocument({ ctx });
+			return new Response(JSON.stringify(document), {
+				headers: { "Content-Type": "application/json" },
+			});
+		},
+	);
+
 const routeMatches = (routePath: string, segments: string[]) => {
 	const routeSegments = routePath.split("/").slice(1);
 	return (
@@ -1225,6 +1258,7 @@ export const router = <O extends SenlyOptions>(
 	}: { routeServerOnly?: ServerOnlyRouting; testClock?: boolean } = {},
 ) => {
 	const flat = getRouterEndpoints(ctx);
+	flat.openapiDocument = createOpenApiDocumentEndpoint(ctx);
 	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
 	const declared = routeServerOnly
