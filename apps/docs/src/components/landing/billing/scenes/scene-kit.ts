@@ -56,5 +56,6 @@ export function useSceneStep(
 }
 
 export function cssVars(vars: Record<`--${string}`, number>): CSSProperties {
+	// SAFETY: React's CSSProperties omits CSS custom property index signatures even though inline custom properties are valid styles.
 	return vars as CSSProperties;
 }

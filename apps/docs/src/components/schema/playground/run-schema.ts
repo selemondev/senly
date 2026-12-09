@@ -3,6 +3,7 @@ import * as schemaRoot from "@senly/schema";
 import * as schemaEngine from "@senly/schema/engine";
 import type { LiveSchema, SchemaPlugin } from "@senly/schema/engine";
 import { transform } from "sucrase";
+import { z } from "zod";
 
 import type { EngineResponse } from "./protocol";
 import starterLive from "./starter-live.json";
@@ -25,11 +26,14 @@ const requireModule = (specifier: string) => {
 	}
 };
 
-const hasKind = (value: unknown, kind: "schema" | "table"): boolean =>
-	typeof value === "object" &&
-	value !== null &&
-	"kind" in value &&
-	value.kind === kind;
+const kindObjectSchema = z.object({
+	kind: z.enum(["schema", "table"]),
+});
+
+const hasKind = (value: unknown, kind: "schema" | "table"): boolean => {
+	const parsed = kindObjectSchema.safeParse(value);
+	return parsed.success && parsed.data.kind === kind;
+};
 
 const isSchema = (value: unknown): value is schemaEngine.SchemaIR =>
 	hasKind(value, "schema");
@@ -37,25 +41,35 @@ const isSchema = (value: unknown): value is schemaEngine.SchemaIR =>
 const isTable = (value: unknown): value is schemaEngine.TableBuilder =>
 	hasKind(value, "table");
 
-const isPlugin = (value: unknown): value is SchemaPlugin =>
-	typeof value === "object" &&
-	value !== null &&
-	"name" in value &&
-	typeof value.name === "string" &&
-	(("tables" in value && typeof value.tables === "function") ||
-		("extend" in value && typeof value.extend === "function"));
+const schemaPluginSchema = z.union([
+	z.object({
+		name: z.string(),
+		tables: z.instanceof(Function),
+	}),
+	z.object({
+		name: z.string(),
+		extend: z.instanceof(Function),
+	}),
+]);
 
-const schemaFromExports = (
-	exports: Record<string, unknown>,
-): schemaEngine.SchemaInput => {
-	if (isSchema(exports.default)) return exports.default;
-	const named = Object.entries(exports)
+const isPlugin = (value: unknown): value is SchemaPlugin =>
+	schemaPluginSchema.safeParse(value).success;
+
+interface SandboxModule {
+	exports: object;
+}
+
+const schemaFromExports = (module: SandboxModule): schemaEngine.SchemaInput => {
+	const entries = Object.entries(module.exports);
+	const defaultEntry = entries.find(([key]) => key === "default");
+	if (defaultEntry && isSchema(defaultEntry[1])) return defaultEntry[1];
+	const named = entries
 		.filter(([key]) => key !== "default")
 		.map(([, value]) => value);
 	const schemas = named.filter(isSchema);
 	if (schemas.length === 1) return schemas[0]!;
 	const tables: Record<string, schemaEngine.TableBuilder> = {};
-	for (const [key, value] of Object.entries(exports)) {
+	for (const [key, value] of entries) {
 		if (key !== "default" && isTable(value)) tables[key] = value;
 	}
 	if (Object.keys(tables).length === 0) {
@@ -305,11 +319,11 @@ const sourcePosition = (
 };
 
 const evalPosition = (
-	error: unknown,
+	error: Error,
 	source: string,
 	compiled: Compiled,
 ): Pick<EngineError, "line" | "column"> => {
-	if (!(error instanceof Error) || typeof error.stack !== "string") return {};
+	if (error.stack === undefined) return {};
 	const frame = evalFrame(error.stack);
 	if (!frame) return {};
 	return sourcePosition(
@@ -375,6 +389,14 @@ const issuePosition = (
 
 const BUILDER_ISSUE = /^[a-z]+(?:_[a-z]+)+(?::|$| )/;
 
+const errorWithLocSchema = z.object({
+	loc: z.object({
+		line: z.coerce.number(),
+		column: z.coerce.number(),
+	}),
+});
+
+// STRUCTURAL: formats any thrown value from evaluating user playground code into an EngineError.
 const describeFailure = (
 	error: unknown,
 	source: string,
@@ -395,11 +417,14 @@ const describeFailure = (
 		error instanceof Error &&
 		error.name === "Error" &&
 		BUILDER_ISSUE.test(message);
-	return {
+	const result: EngineError = {
 		kind: builderIssue ? "schema" : "runtime",
 		message,
-		...evalPosition(error, source, compiled),
 	};
+	if (error instanceof Error) {
+		Object.assign(result, evalPosition(error, source, compiled));
+	}
+	return result;
 };
 
 export const runSchema = (source: string, id = 0): EngineResponse => {
@@ -408,15 +433,9 @@ export const runSchema = (source: string, id = 0): EngineResponse => {
 	try {
 		compiled = compile(transform(source, { transforms: ["typescript"] }).code);
 	} catch (error) {
-		const loc =
-			error instanceof Error &&
-			"loc" in error &&
-			typeof error.loc === "object" &&
-			error.loc !== null &&
-			"line" in error.loc &&
-			"column" in error.loc
-				? { line: Number(error.loc.line), column: Number(error.loc.column) }
-				: {};
+		const parsedLoc =
+			error instanceof Error ? errorWithLocSchema.safeParse(error) : undefined;
+		const loc = parsedLoc?.success ? parsedLoc.data.loc : {};
 		return {
 			id,
 			ok: false,
@@ -449,9 +468,9 @@ export const runSchema = (source: string, id = 0): EngineResponse => {
 	}
 
 	try {
-		const module: { exports: Record<string, unknown> } = { exports: {} };
+		const module: SandboxModule = { exports: {} };
 		run(requireModule, module, module.exports);
-		const schema = schemaFromExports(module.exports);
+		const schema = schemaFromExports(module);
 		const render = (dialect: "postgres" | "mysql") =>
 			schemaEngine.generateSQL({ dialect, schema }).sql.join("\n\n");
 		const plan = schemaEngine.diffSchema({

@@ -105,10 +105,12 @@ function wrap(text: string, width: number): string[] {
 	return lines;
 }
 
-export function noteLayout(
-	{ title, body }: Note,
-	columns: number,
-): { inner: number; body: string[][] } {
+export interface NoteLayout {
+	inner: number;
+	body: string[][];
+}
+
+export function noteLayout({ title, body }: Note, columns: number): NoteLayout {
 	const lines = body.map((line) => wrap(line, Math.max(1, columns - 6)));
 	const inner =
 		Math.max(title.length, ...lines.flat().map((line) => line.length)) + 2;

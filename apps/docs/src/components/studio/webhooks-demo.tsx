@@ -7,6 +7,7 @@ import {
 	useSyncExternalStore,
 	type PointerEvent,
 } from "react";
+import { z } from "zod";
 
 import { AutopilotCursor } from "@/components/landing/kit/autopilot-cursor";
 import { cn } from "@/components/landing/kit/cn";
@@ -21,6 +22,10 @@ import {
 import { StudioWindow } from "./window";
 
 const DEMO_SOURCE = "senly-studio-demo";
+const demoMessageSchema = z.object({
+	source: z.literal(DEMO_SOURCE),
+	state: z.string(),
+});
 const START_URL = demoRoute("/webhooks?view=deliveries");
 const STALL_MS = 45_000;
 const MIN_STAGE_WIDTH = 480;
@@ -108,14 +113,13 @@ export function WebhooksDemo() {
 		const onMessage = (event: MessageEvent) => {
 			if (event.origin !== window.location.origin) return;
 			if (event.source !== frameRef.current?.contentWindow) return;
-			const { data } = event;
-			if (typeof data !== "object" || data === null) return;
-			if (!("source" in data) || data.source !== DEMO_SOURCE) return;
-			if (!("state" in data)) return;
-			if (data.state === "loading") return arm();
+			const parsed = demoMessageSchema.safeParse(event.data);
+			if (!parsed.success) return;
+			const { state } = parsed.data;
+			if (state === "loading") return arm();
 			window.clearTimeout(timer);
-			if (data.state === "ready") setPhase("ready");
-			else if (data.state === "error") setPhase("failed");
+			if (state === "ready") setPhase("ready");
+			else if (state === "error") setPhase("failed");
 		};
 		window.addEventListener("message", onMessage);
 		arm();

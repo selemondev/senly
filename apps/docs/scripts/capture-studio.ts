@@ -32,7 +32,7 @@ interface ShotPlan {
 
 const app = (route: string): string => `/studio/app/index.html#${route}`;
 
-const PLANS: Record<string, ShotPlan> = {
+const PLANS = {
 	hero: {
 		path: app("/customers"),
 		ready: ["Create customer", "sam.ortega39@vervecloud.test"],
@@ -60,7 +60,7 @@ const PLANS: Record<string, ShotPlan> = {
 			await page
 				.getByRole("button", { name: "Run", exact: true })
 				.evaluate((el) => {
-					(el as HTMLButtonElement).click();
+					if (el instanceof HTMLElement) el.click();
 				});
 			await page
 				.getByText(/^\d+ rows$/)
@@ -110,7 +110,13 @@ const PLANS: Record<string, ShotPlan> = {
 				});
 		},
 	},
-};
+} satisfies Record<string, ShotPlan>;
+
+type ShotName = keyof typeof PLANS;
+
+function isShotName(name: string): name is ShotName {
+	return Object.hasOwn(PLANS, name);
+}
 
 const HIDE_POINTER_CSS = `*, *::before, *::after { cursor: none !important; caret-color: transparent !important; }`;
 
@@ -141,7 +147,12 @@ async function waitForReady(page: Page, plan: ShotPlan): Promise<void> {
 		throw new Error(`${plan.path} rendered an error state`);
 	await page.evaluate(async () => {
 		await document.fonts.ready;
-		(document.activeElement as HTMLElement | null)?.blur?.();
+		if (
+			document.activeElement instanceof HTMLElement ||
+			document.activeElement instanceof SVGElement
+		) {
+			document.activeElement.blur();
+		}
 		await new Promise<void>((done) =>
 			requestAnimationFrame(() => requestAnimationFrame(() => done())),
 		);
@@ -149,7 +160,12 @@ async function waitForReady(page: Page, plan: ShotPlan): Promise<void> {
 	await page.waitForTimeout(600);
 }
 
-function webpSize(buf: Buffer): { width: number; height: number } {
+interface ImageSize {
+	width: number;
+	height: number;
+}
+
+function webpSize(buf: Buffer): ImageSize {
 	const chunk = buf.toString("ascii", 12, 16);
 	if (chunk === "VP8 ") {
 		return {
@@ -180,11 +196,12 @@ async function main(): Promise<void> {
 		},
 	});
 	const base = (positionals[0] ?? "http://127.0.0.1:4410").replace(/\/$/, "");
-	const names = values.only
+	const requested = values.only
 		? values.only.split(",").map((name) => name.trim())
 		: Object.keys(PLANS);
-	const unknown = names.filter((name) => !(name in PLANS));
+	const unknown = requested.filter((name) => !isShotName(name));
 	if (unknown.length) throw new Error(`Unknown shot(s): ${unknown.join(", ")}`);
+	const names = requested.filter(isShotName);
 
 	const profile = join(
 		homedir(),
@@ -213,8 +230,7 @@ async function main(): Promise<void> {
 			{ css: HIDE_POINTER_CSS },
 		);
 		for (const name of names) {
-			const plan = PLANS[name];
-			if (!plan) throw new Error(`Unknown shot: ${name}`);
+			const plan: ShotPlan = PLANS[name];
 			const page = await context.newPage();
 			try {
 				await page.goto(base + plan.path, { waitUntil: "load" });

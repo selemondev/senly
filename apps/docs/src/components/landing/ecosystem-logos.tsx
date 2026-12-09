@@ -36,6 +36,7 @@ interface IconSet {
 	>;
 }
 
+// SAFETY: @iconify-json/logos/icons.json conforms to the Iconify IconSet schema published by the package.
 const ICONIFY_LOGOS = JSON.parse(
 	readFileSync(
 		createRequire(import.meta.url).resolve("@iconify-json/logos/icons.json"),
@@ -113,9 +114,20 @@ const BRANDS: Record<LogoId, Brand> = {
 	nodemailer: { mark: "nodemailer", palette: "#22B573 #29ABE2 #0F9DCE" },
 };
 
-export const LOGO_PALETTES = Object.fromEntries(
-	Object.entries(BRANDS).map(([id, brand]) => [id, brand.palette]),
-) as Record<LogoId, string>;
+export const LOGO_PALETTES: Record<LogoId, string> = {
+	betterAuth: BRANDS.betterAuth.palette,
+	github: BRANDS.github.palette,
+	discord: BRANDS.discord.palette,
+	slack: BRANDS.slack.palette,
+	cloudflare: BRANDS.cloudflare.palette,
+	custom: BRANDS.custom.palette,
+	resend: BRANDS.resend.palette,
+	postmark: BRANDS.postmark.palette,
+	sendgrid: BRANDS.sendgrid.palette,
+	ses: BRANDS.ses.palette,
+	mailersend: BRANDS.mailersend.palette,
+	nodemailer: BRANDS.nodemailer.palette,
+};
 
 const NODEMAILER_SRC = "/logos/nodemailer.png";
 const NODEMAILER_VIEWBOX = { width: 512, height: 242 };

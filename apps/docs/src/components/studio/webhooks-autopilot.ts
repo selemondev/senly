@@ -69,10 +69,12 @@ function waitForElement<T extends Element>(
 	});
 }
 
-function stagePoint(
-	el: Element,
-	parts: WebhooksDemoParts,
-): { x: number; y: number } {
+interface StagePoint {
+	x: number;
+	y: number;
+}
+
+function stagePoint(el: Element, parts: WebhooksDemoParts): StagePoint {
 	const rect = el.getBoundingClientRect();
 	const scale = parts.stage.clientWidth / WEBHOOKS_FRAME_WIDTH;
 	return {

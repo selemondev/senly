@@ -204,13 +204,15 @@ function demoTotals(
 	};
 }
 
+export interface DemoCheckout {
+	client: CheckoutClient;
+	wallets: readonly StablecoinFamilyClient[];
+}
+
 export function createDemoCheckout(input: {
 	currency: DemoCurrency;
 	discounted: boolean;
-}): {
-	client: CheckoutClient;
-	wallets: readonly StablecoinFamilyClient[];
-} {
+}): DemoCheckout {
 	let attempt: StablecoinAttemptView | null = null;
 	let mobileMoney: { view: MobileMoneyAttemptView; startedAt: number } | null =
 		null;

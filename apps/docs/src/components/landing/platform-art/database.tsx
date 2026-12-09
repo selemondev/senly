@@ -5,6 +5,10 @@ import { raised } from "./shared";
 
 import "./database.css";
 
+interface RowStyle extends CSSProperties {
+	"--pf-database-row": number;
+}
+
 const columns = [
 	{ name: "id", postgres: "uuid", mysql: "varchar(36)", key: true },
 	{ name: "email", postgres: "varchar(255)", mysql: "varchar(255)" },
@@ -55,43 +59,46 @@ export function SchemaArt() {
 					</span>
 				</div>
 				<ul className="flex flex-col gap-2.5 px-4 py-3.5">
-					{columns.map((column, row) => (
-						<li
-							key={column.name}
-							className="flex items-center justify-between gap-3 font-mono text-[11px]"
-							style={{ "--pf-database-row": row } as CSSProperties}
-						>
-							<span className="flex items-center gap-2 text-fd-foreground">
-								<span
-									className={cn(
-										"size-1.5 rounded-full",
-										column.key ? "bg-brand" : "bg-fd-foreground/15",
-									)}
-								/>
-								{column.name}
-							</span>
-							{column.postgres === column.mysql ? (
-								<span className="text-fd-muted-foreground">
-									{column.postgres}
-								</span>
-							) : (
-								<span className="grid justify-items-end text-fd-muted-foreground">
+					{columns.map((column, row) => {
+						const style: RowStyle = { "--pf-database-row": row };
+						return (
+							<li
+								key={column.name}
+								className="flex items-center justify-between gap-3 font-mono text-[11px]"
+								style={style}
+							>
+								<span className="flex items-center gap-2 text-fd-foreground">
 									<span
-										data-pf-anim=""
-										className="pf-database__type-postgres col-start-1 row-start-1"
-									>
+										className={cn(
+											"size-1.5 rounded-full",
+											column.key ? "bg-brand" : "bg-fd-foreground/15",
+										)}
+									/>
+									{column.name}
+								</span>
+								{column.postgres === column.mysql ? (
+									<span className="text-fd-muted-foreground">
 										{column.postgres}
 									</span>
-									<span
-										data-pf-anim=""
-										className="pf-database__type-mysql col-start-1 row-start-1"
-									>
-										{column.mysql}
+								) : (
+									<span className="grid justify-items-end text-fd-muted-foreground">
+										<span
+											data-pf-anim=""
+											className="pf-database__type-postgres col-start-1 row-start-1"
+										>
+											{column.postgres}
+										</span>
+										<span
+											data-pf-anim=""
+											className="pf-database__type-mysql col-start-1 row-start-1"
+										>
+											{column.mysql}
+										</span>
 									</span>
-								</span>
-							)}
-						</li>
-					))}
+								)}
+							</li>
+						);
+					})}
 				</ul>
 			</div>
 		</div>

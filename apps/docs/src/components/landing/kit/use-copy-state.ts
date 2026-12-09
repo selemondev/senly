@@ -5,8 +5,13 @@ import { type Actor, createActor, fromPromise, setup } from "xstate";
 
 export type CopyState = "idle" | "copied" | "failed";
 
+interface CopyMachineTypes {
+	events: { type: "COPY"; text: string };
+}
+
 export const copyMachine = setup({
-	types: {} as { events: { type: "COPY"; text: string } },
+	// SAFETY: XState's `setup` reads `types` solely at the type level as a phantom type carrier.
+	types: {} as CopyMachineTypes,
 	actors: {
 		writeClipboard: fromPromise<void, string>(({ input }) =>
 			navigator.clipboard.writeText(input),
