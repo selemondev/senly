@@ -58,8 +58,8 @@ const clock = await billing.testClocks.create({
 });
 
 const customer = await billing.customers.create({
-	first_name: "Wanjiku",
-	email: "wanjiku@example.com",
+	first_name: "Olivia",
+	email: "olivia@example.com",
 	phone_number: "+254711000001",
 	test_clock_id: clock.id,
 });
@@ -329,8 +329,8 @@ const clock = await billing.testClocks.create({
 	frozen_time: at("2030-01-01T00:00:00Z"),
 });
 const customer = await billing.customers.create({
-	first_name: "Achieng",
-	email: "achieng@example.com",
+	first_name: "Sophie",
+	email: "sophie@example.com",
 	phone_number: "+254711000002",
 	test_clock_id: clock.id,
 });
@@ -354,7 +354,7 @@ const session = await billing.checkout.sessions.create(
 		],
 		success_url: "/thanks",
 		cancel_url: "/cancel",
-		checkout: { base_url: "https://shop.example.co.ke" },
+		checkout: { base_url: "https://shop.example.com" },
 	},
 	{ idempotencyKey: "checkout-order-0042" },
 );
@@ -366,7 +366,7 @@ await billing.checkout.sessions.payByPublicToken({
 // The session is COMPLETE.
 ```
 
-The checkout URL in `session.url` joins `base_url`, `path` (default `/checkout`), and the public token (`https://shop.example.co.ke/checkout/cs_pub_...`); `path: "/"` places the token right after `base_url`. Your checkout page loads the session with `billing.checkout.sessions.retrieveByPublicToken({ token })`.
+The checkout URL in `session.url` joins `base_url`, `path` (default `/checkout`), and the public token (`https://shop.example.com/checkout/cs_pub_...`); `path: "/"` places the token right after `base_url`. Your checkout page loads the session with `billing.checkout.sessions.retrieveByPublicToken({ token })`.
 
 Paying with `+254708000004` simulates a cancelled payment: the session stays **`OPEN`**, `payment.status` reflects the failure, and a second call starts a fresh payment attempt.
 
@@ -416,8 +416,8 @@ const clock = await billing.testClocks.create({
 	frozen_time: at("2027-01-14T07:30:00Z"),
 });
 const customer = await billing.customers.create({
-	first_name: "Otieno",
-	email: "otieno@example.com",
+	first_name: "Liam",
+	email: "liam@example.com",
 	phone_number: "+254708000001",
 	time_zone: "America/New_York",
 	test_clock_id: clock.id,
@@ -496,7 +496,7 @@ Record usage with `billing.meterEvents.create`, then advance past period end plu
 
 ### Threshold invoicing
 
-Create a subscription with `billing_thresholds: { amount_gte: 100000 }` (or configure it on the metered price). Once unbilled usage for the period reaches `100000` minor units (`1,000.00 KES`), Senly finalizes and charges a **`THRESHOLD`** invoice (`billing_reason: "THRESHOLD"`), deducting available credits before checking the threshold; the renewal invoice bills only subsequent usage.
+Create a subscription with `billing_thresholds: { amount_gte: 100000 }` (or configure it on the metered price). Once unbilled usage for the period reaches `100000` minor units (`KES 1,000.00`, or `800` `USD` minor units for `8.00 USDC`/`USDT` at 1:1 on a `USD` subscription), Senly finalizes and charges a **`THRESHOLD`** invoice (`billing_reason: "THRESHOLD"`), deducting available credits before checking the threshold; the renewal invoice bills only subsequent usage.
 
 ### Seats
 

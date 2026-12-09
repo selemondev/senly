@@ -29,10 +29,10 @@ const CATALOG_ITEMS = [
 	{
 		id: "gpu-pack",
 		label: "Cloud GPU Pack",
-		subtitle: "400 compute credits",
+		subtitle: "400 compute credits · USDC/USDT",
 		currency: "USD",
 		amountMinor: 2900,
-		displayAmount: "USD 29.00",
+		displayAmount: "USD 29.00 (USDC/USDT)",
 		priceId: "price_0198gpu2900",
 	},
 	{
@@ -41,16 +41,16 @@ const CATALOG_ITEMS = [
 		subtitle: "50 kWh meter credit",
 		currency: "KES",
 		amountMinor: 250_000,
-		displayAmount: "KES 2,500.00",
+		displayAmount: "KES 2,500.00 (20.00 USDC)",
 		priceId: "price_0198sol250k",
 	},
 	{
 		id: "enterprise-plan",
 		label: "Enterprise Annual",
-		subtitle: "Over the USD cap",
+		subtitle: "Over the USD (USDC/USDT) cap",
 		currency: "USD",
 		amountMinor: 12_000,
-		displayAmount: "USD 120.00",
+		displayAmount: "USD 120.00 (USDC/USDT)",
 		priceId: "price_0198ent120",
 	},
 	{
@@ -59,7 +59,7 @@ const CATALOG_ITEMS = [
 		subtitle: "Over the KES cap",
 		currency: "KES",
 		amountMinor: 850_000,
-		displayAmount: "KES 8,500.00",
+		displayAmount: "KES 8,500.00 (68.00 USDC)",
 		priceId: "price_0198sol850k",
 	},
 ] as const satisfies readonly CatalogItem[];
@@ -173,12 +173,12 @@ function CapMeter({
 	const ratio = allowed ? Math.min(1, spendMinor / capMinor) : 0;
 	return (
 		<div className="flex flex-col gap-2.5 px-4 py-3.5">
-			<div className="flex h-5 items-center justify-between">
-				<span className="text-[12px] font-medium text-[var(--senly-color-foreground)]">
-					{currency}
+			<div className="flex h-5 items-center justify-between gap-2">
+				<span className="truncate text-[12px] font-medium text-[var(--senly-color-foreground)]">
+					{currency === "USD" ? "USD (USDC/USDT)" : currency}
 				</span>
 				{onToggle ? (
-					<label className="flex cursor-pointer items-center gap-2 text-[12px] text-[var(--senly-color-muted-foreground)]">
+					<label className="flex shrink-0 cursor-pointer items-center gap-2 text-[12px] text-[var(--senly-color-muted-foreground)]">
 						{allowed ? "Allowed" : "No cap set"}
 						<Switch
 							checked={allowed}
@@ -187,7 +187,7 @@ function CapMeter({
 						/>
 					</label>
 				) : (
-					<span className="text-[12px] text-[var(--senly-color-muted-foreground)]">
+					<span className="shrink-0 text-[12px] text-[var(--senly-color-muted-foreground)]">
 						Allowed
 					</span>
 				)}
@@ -303,7 +303,7 @@ export function AgentOrderDemo() {
 		setStage("APPROVED");
 		pushEvent(
 			"agent_order.updated",
-			"ago_0198e29b · APPROVED by ops@acme.co.ke",
+			"ago_0198e29b · APPROVED by ops@acme.example",
 		);
 	};
 
@@ -312,7 +312,7 @@ export function AgentOrderDemo() {
 		setStage("REJECTED");
 		pushEvent(
 			"agent_order.updated",
-			"ago_0198e29b · REJECTED by ops@acme.co.ke",
+			"ago_0198e29b · REJECTED by ops@acme.example",
 		);
 	};
 
@@ -342,9 +342,9 @@ export function AgentOrderDemo() {
 		stage === "APPROVED" ||
 		stage === "CHECKOUT_CREATED" ||
 		stage === "COMPLETED"
-			? "1 of 1 · ops@acme.co.ke"
+			? "1 of 1 · ops@acme.example"
 			: stage === "REJECTED"
-				? "0 of 1 · rejected by ops@acme.co.ke"
+				? "0 of 1 · rejected by ops@acme.example"
 				: "0 of 1";
 
 	return (

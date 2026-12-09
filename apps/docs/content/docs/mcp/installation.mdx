@@ -168,32 +168,32 @@ bun add -d @senly/mcp
 
 ## Enabling controlled mutations with per-currency caps
 
-When enabling `operate` mode, pass explicit integer minor-unit caps per ISO-4217 currency. Any currency without a configured cap is blocked with `approval_required`:
+When enabling `operate` mode, pass explicit integer minor-unit caps per ISO-4217 currency (`USD` covers `USDC` and `USDT` at 1:1). Any currency without a configured cap is blocked with `approval_required`:
 
 ```bash
 npx @senly/mcp \
   --mode operate \
   --base-url https://billing.example.com/api/senly \
-  --cap USD=50000 \
-  --cap KES=500000
+  --cap KES=500000 \
+  --cap USD=4000
 ```
 
 ## CLI flags
 
-| Flag             | Default               | Description                                                                  |
-| ---------------- | --------------------- | ---------------------------------------------------------------------------- |
-| `--mode`         | `read-only`           | Execution mode: `read-only`, `dev`, or `operate`.                            |
-| `--base-url`     | `SENLY_BASE_URL`      | Verified Senly API origin used by `CredentialProxy`.                         |
-| `--openapi-path` | Auto                  | Optional local file path to an OpenAPI 3.x JSON document.                    |
-| `--docs-dir`     | Auto                  | Optional local directory of Senly Markdown/MDX docs for `senly_search_docs`. |
-| `--audit-log`    | `SENLY_MCP_AUDIT_LOG` | Optional file path for append-only SHA-256 hash-chained JSONL audit entries. |
-| `--workspace`    | `process.cwd()`       | Root directory used by `senly_scan_leaks`.                                   |
-| `--cap`          | None                  | Repeatable `ISO=MINOR_UNITS` spend cap (for example `--cap USD=50000`).      |
-| `--transport`    | `stdio`               | Transport layer: `stdio` or `http`.                                          |
-| `--host`         | `127.0.0.1`           | Bind host when `--transport http` is active.                                 |
-| `--port`         | `3845`                | Bind port when `--transport http` is active.                                 |
-| `--path`         | `/mcp`                | Endpoint path when `--transport http` is active.                             |
-| `--stateful`     | `false`               | Enables `mcp-session-id` session tracking in HTTP mode.                      |
+| Flag             | Default               | Description                                                                             |
+| ---------------- | --------------------- | --------------------------------------------------------------------------------------- |
+| `--mode`         | `read-only`           | Execution mode: `read-only`, `dev`, or `operate`.                                       |
+| `--base-url`     | `SENLY_BASE_URL`      | Verified Senly API origin used by `CredentialProxy`.                                    |
+| `--openapi-path` | Auto                  | Optional local file path to an OpenAPI 3.x JSON document.                               |
+| `--docs-dir`     | Auto                  | Optional local directory of Senly Markdown/MDX docs for `senly_search_docs`.            |
+| `--audit-log`    | `SENLY_MCP_AUDIT_LOG` | Optional file path for append-only SHA-256 hash-chained JSONL audit entries.            |
+| `--workspace`    | `process.cwd()`       | Root directory used by `senly_scan_leaks`.                                              |
+| `--cap`          | None                  | Repeatable `ISO=MINOR_UNITS` spend cap (for example `--cap KES=500000 --cap USD=4000`). |
+| `--transport`    | `stdio`               | Transport layer: `stdio` or `http`.                                                     |
+| `--host`         | `127.0.0.1`           | Bind host when `--transport http` is active.                                            |
+| `--port`         | `3845`                | Bind port when `--transport http` is active.                                            |
+| `--path`         | `/mcp`                | Endpoint path when `--transport http` is active.                                        |
+| `--stateful`     | `false`               | Enables `mcp-session-id` session tracking in HTTP mode.                                 |
 
 ## Environment variables
 

@@ -103,10 +103,10 @@ function AvatarDefault() {
 		<div className="flex items-center gap-3">
 			<Avatar>
 				<AvatarImage
-					src="https://api.dicebear.com/9.x/initials/svg?seed=AO"
-					alt="Amina Okafor"
+					src="https://api.dicebear.com/9.x/initials/svg?seed=EB"
+					alt="Elena Brooks"
 				/>
-				<AvatarFallback>AO</AvatarFallback>
+				<AvatarFallback>EB</AvatarFallback>
 			</Avatar>
 			<Avatar>
 				<AvatarFallback>KS</AvatarFallback>
@@ -817,7 +817,7 @@ function SkeletonDefault() {
 const INVOICES = [
 	{
 		id: "INV-1042",
-		customer: "Amina Okafor",
+		customer: "Elena Brooks",
 		status: "Paid",
 		amount: "$240.00",
 	},
@@ -944,7 +944,7 @@ function AspectRatioClassic() {
 function AvatarGroup() {
 	return (
 		<div className="flex items-center -space-x-2">
-			{["AO", "KS", "ML", "+4"].map((label) => (
+			{["EB", "KS", "ML", "+4"].map((label) => (
 				<Avatar key={label} className="ring-2 ring-[var(--senly-color-card)]">
 					<AvatarFallback>{label}</AvatarFallback>
 				</Avatar>

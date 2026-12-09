@@ -10,16 +10,13 @@ import { useState } from "react";
 
 const ignore = () => {};
 
-const KES = new Intl.NumberFormat("en-KE", {
-	style: "currency",
-	currency: "KES",
-	currencyDisplay: "code",
-	maximumFractionDigits: 0,
-});
-
 const BILLED_TO = { name: "Ada Lovelace", email: "ada@acme.dev" };
 
-const PLAN_LINE = { label: "Acme Pro", quantity: 1, amount: KES.format(2500) };
+const PLAN_LINE = {
+	label: "Acme Pro",
+	quantity: 1,
+	amount: "KES 2,500 / 20 USDC",
+};
 
 const DOCUMENTS = {
 	"inv-0042": {
@@ -30,10 +27,10 @@ const DOCUMENTS = {
 		billedTo: BILLED_TO,
 		lines: [
 			PLAN_LINE,
-			{ label: "Extra seats", quantity: 2, amount: KES.format(1000) },
+			{ label: "Extra seats", quantity: 2, amount: "KES 1,000 / 8 USDC" },
 		],
-		total: KES.format(3500),
-		amountDue: KES.format(3500),
+		total: "KES 3,500 / 28 USDC",
+		amountDue: "KES 3,500 / 28 USDC",
 	},
 	"inv-0041": {
 		number: "ACME-0041",
@@ -43,12 +40,12 @@ const DOCUMENTS = {
 		billedTo: BILLED_TO,
 		lines: [
 			PLAN_LINE,
-			{ label: "Extra seats", quantity: 2, amount: KES.format(1000) },
+			{ label: "Extra seats", quantity: 2, amount: "KES 1,000 / 8 USDC" },
 		],
-		subtotal: KES.format(3500),
-		discount: { label: "LAUNCH20 (20% off)", amount: KES.format(-700) },
-		total: KES.format(2800),
-		amountDue: KES.format(2800),
+		subtotal: "KES 3,500 / 28 USDC",
+		discount: { label: "LAUNCH20 (20% off)", amount: "-KES 700 / -5.60 USDC" },
+		total: "KES 2,800 / 22.40 USDC",
+		amountDue: "KES 2,800 / 22.40 USDC",
 	},
 	"inv-0040": {
 		number: "ACME-0040",
@@ -57,8 +54,8 @@ const DOCUMENTS = {
 		dueOn: "Aug 15, 2026",
 		billedTo: BILLED_TO,
 		lines: [PLAN_LINE],
-		total: KES.format(2500),
-		amountDue: KES.format(0),
+		total: "KES 2,500 / 20 USDC",
+		amountDue: "KES 0 / 0 USDC",
 	},
 	"inv-0039": {
 		number: "ACME-0039",
@@ -67,8 +64,8 @@ const DOCUMENTS = {
 		dueOn: "Jul 15, 2026",
 		billedTo: BILLED_TO,
 		lines: [PLAN_LINE],
-		total: KES.format(2500),
-		amountDue: KES.format(0),
+		total: "KES 2,500 / 20 USDC",
+		amountDue: "KES 0 / 0 USDC",
 	},
 	"inv-0038": {
 		number: "ACME-0038",
@@ -77,8 +74,8 @@ const DOCUMENTS = {
 		dueOn: "Jun 15, 2026",
 		billedTo: BILLED_TO,
 		lines: [PLAN_LINE],
-		total: KES.format(2500),
-		amountDue: KES.format(0),
+		total: "KES 2,500 / 20 USDC",
+		amountDue: "KES 0 / 0 USDC",
 	},
 	"inv-0037": {
 		number: "ACME-0037",
@@ -87,8 +84,8 @@ const DOCUMENTS = {
 		dueOn: "May 15, 2026",
 		billedTo: BILLED_TO,
 		lines: [PLAN_LINE],
-		total: KES.format(2500),
-		amountDue: KES.format(0),
+		total: "KES 2,500 / 20 USDC",
+		amountDue: "KES 0 / 0 USDC",
 	},
 } satisfies Record<string, InvoiceDocument>;
 
@@ -96,7 +93,6 @@ type InvoiceId = keyof typeof DOCUMENTS;
 
 const isInvoiceId = (id: string): id is InvoiceId => id in DOCUMENTS;
 
-// The list drops the year to stay narrow on phones; the detail keeps the full date.
 const YEAR_SUFFIX = /, \d{4}$/;
 
 const SUMMARIES: InvoiceSummary[] = Object.entries(DOCUMENTS).map(

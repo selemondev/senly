@@ -3,7 +3,7 @@ title: "Customers"
 description: "Create, look up, update, export, and anonymize customer records and query live customer state."
 ---
 
-A customer (`cus_...`) is the record for a person or organization that pays a merchant. For example, one customer record can map to an application user through `external_id: "user_42"`, hold a `KES` balance credit, and own a monthly subscription, its invoices, and its active benefits.
+A customer (`cus_...`) is the record for a person or organization that pays a merchant. For example, one customer record can map to an application user through `external_id: "user_42"`, hold separate `KES` and `USD` (`USDC`/`USDT` at 1:1) balance credits, and own a monthly subscription, its invoices, and its active benefits.
 
 Subscriptions, invoices, saved payment methods, per-currency balances, and entitlements attach to a customer. Customer state gives the application one versioned snapshot of what that customer can access, since mobile money prompts and stablecoin transfers settle asynchronously.
 
@@ -20,9 +20,9 @@ Customer IDs use prefixed **UUIDv7** strings (`cus_<uuidv7>`). Phone numbers val
 
 ```ts title="src/customers.ts"
 const customer = await billing.customers.create({
-	first_name: "Amina",
-	last_name: "Wanjiru",
-	email: "amina.wanjiru@example.co.ke",
+	first_name: "Claire",
+	last_name: "Bennett",
+	email: "claire.bennett@example.com",
 	phone_number: "+254712345678",
 	external_id: "user_42",
 	time_zone: "Africa/Nairobi",
@@ -60,7 +60,7 @@ const customer = data[0];
 ```ts title="src/customers.ts"
 await billing.customers.update({
 	id: customer.id,
-	email: "amina@example.co.ke",
+	email: "claire@example.com",
 	external_id: null,
 });
 ```

@@ -398,7 +398,7 @@ export const PLAYGROUND_REGISTRY = {
 					<TableBody>
 						<TableRow>
 							<TableCell className="font-mono">INV-1042</TableCell>
-							<TableCell>Amina Okafor</TableCell>
+							<TableCell>Elena Brooks</TableCell>
 							<TableCell className="font-mono">$240.00</TableCell>
 						</TableRow>
 						<TableRow>
@@ -598,9 +598,16 @@ export const PLAYGROUND_REGISTRY = {
 						</AccordionContent>
 					</AccordionItem>
 					<AccordionItem value="two">
+						<AccordionTrigger>USDC &amp; USDT settlement</AccordionTrigger>
+						<AccordionContent>
+							Settles directly on-chain in USDC or USDT without forced
+							conversion.
+						</AccordionContent>
+					</AccordionItem>
+					<AccordionItem value="three">
 						<AccordionTrigger>KES settlement</AccordionTrigger>
 						<AccordionContent>
-							Settles directly in KES through your configured payment provider.
+							Settles directly in KES through the configured payment provider.
 						</AccordionContent>
 					</AccordionItem>
 				</Accordion>

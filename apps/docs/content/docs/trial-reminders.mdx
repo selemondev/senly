@@ -3,7 +3,7 @@ title: Free Trials & Reminders
 description: Offer free trials with or without a payment method, change trial end dates, and send renewal reminders.
 ---
 
-A free trial keeps a [subscription](/docs/subscriptions) in `TRIALING` without invoicing until `trial_end`, such as a 14-day trial before the first KES 1,500 monthly charge. Trial and renewal reminders emit webhooks and customer emails ahead of a trial conversion or an automatic renewal charge.
+A free trial keeps a [subscription](/docs/subscriptions) in `TRIALING` without invoicing until `trial_end`, such as a 14-day trial before the first KES 1,500.00 (or 12.00 USDC) monthly charge. Trial and renewal reminders emit webhooks and customer emails ahead of a trial conversion or an automatic renewal charge.
 
 Advance notice reduces surprise prompts and declined renewals, since automatic mobile money charges send a phone prompt for the buyer to approve. Senly supports starting `CHARGE_AUTOMATICALLY` trials without a payment method upfront, sends `subscription.trial_will_end` before trial conversion, and sends `invoice.upcoming` before automatic renewals.
 

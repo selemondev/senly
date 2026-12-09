@@ -110,11 +110,12 @@ export function AgentArt() {
 								<Swap
 									from="API credits, 1 pack"
 									to="Email credits, 1 pack"
-									className="text-sm font-medium text-fd-foreground"
+									className="min-w-0 text-sm font-medium text-fd-foreground"
+									itemClassName="truncate"
 								/>
 								<Swap
-									from="KES 500"
-									to="KES 300"
+									from="KES 500 · 4 USDC"
+									to="KES 300 · 2.4 USDC"
 									className="shrink-0 justify-items-end text-sm font-semibold text-fd-foreground tabular-nums"
 								/>
 							</span>

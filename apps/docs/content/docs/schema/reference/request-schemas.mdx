@@ -21,7 +21,7 @@ export type NewCustomerPayload = CustomerCreate;
 
 ## Currency rule in money schemas
 
-Money inputs in **`@senly/core/schemas`** always pair an integer `amount` in minor units with an ISO currency code (for example `{ amount: 150000, currency: "KES" }` or `{ amount: 2500, currency: "USD" }`). Senly never accepts floating-point amounts or exchange-rate conversions in request payloads.
+Money inputs in **`@senly/core/schemas`** always pair an integer `amount` in minor units with an ISO currency code (for example `{ amount: 150000, currency: "KES" }` for `KES 1,500.00` or `{ amount: 1200, currency: "USD" }` for `12.00 USDC` or `12.00 USDT` at 1:1). Senly never accepts floating-point amounts or exchange-rate conversions in request payloads.
 
 ## Type webhook events
 

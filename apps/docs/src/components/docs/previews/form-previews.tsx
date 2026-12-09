@@ -229,7 +229,7 @@ function LabelDefault() {
 	return (
 		<div className="grid w-full max-w-sm gap-2">
 			<Label htmlFor="preview-customer-name">Customer name</Label>
-			<Input id="preview-customer-name" placeholder="Amina Okafor" />
+			<Input id="preview-customer-name" placeholder="Elena Brooks" />
 		</div>
 	);
 }
@@ -373,6 +373,8 @@ function SelectDefault() {
 				</SelectTrigger>
 				<SelectContent>
 					<SelectItem value="USD">USD ($)</SelectItem>
+					<SelectItem value="USDC">USDC</SelectItem>
+					<SelectItem value="USDT">USDT</SelectItem>
 					<SelectItem value="EUR">EUR (€)</SelectItem>
 					<SelectItem value="GBP">GBP (£)</SelectItem>
 					<SelectItem value="KES">KES (KSh)</SelectItem>
@@ -382,7 +384,18 @@ function SelectDefault() {
 	);
 }
 
-const CURRENCIES = ["USD", "EUR", "GBP", "KES", "NGN", "JPY", "CAD", "AUD"];
+const CURRENCIES = [
+	"USD",
+	"USDC",
+	"USDT",
+	"EUR",
+	"GBP",
+	"KES",
+	"NGN",
+	"JPY",
+	"CAD",
+	"AUD",
+];
 
 function ComboboxDefault() {
 	const [selected, setSelected] = useState<string | null>("USD");
@@ -586,7 +599,7 @@ function CopyButtonDefault() {
 }
 
 const GROUPED_CURRENCIES = [
-	{ value: "Popular", items: ["USD", "EUR", "GBP"] },
+	{ value: "Popular", items: ["USD", "USDC", "USDT", "EUR", "GBP"] },
 	{ value: "More", items: ["KES", "JPY", "CAD"] },
 ];
 

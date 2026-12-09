@@ -3,7 +3,7 @@ title: Failed Payments & Dunning
 description: Retry failed subscription renewals automatically, notify customers with payment links, and transition unpaid subscriptions.
 ---
 
-Dunning is the automated retry and reminder sequence Senly starts when a subscription renewal charge fails or a manual invoice goes unpaid. For example, when a KES 1,500 monthly renewal fails, Senly retries on days 1, 4, and 9 during daytime hours, emails a direct payment link after each failure, and marks the subscription `UNPAID` on day 16 if still unpaid.
+Dunning is the automated retry and reminder sequence Senly starts when a subscription renewal charge fails or a manual invoice goes unpaid. For example, when a KES 1,500.00 (or 12.00 USDC) monthly renewal fails, Senly retries on days 1, 4, and 9 during daytime hours, emails a direct payment link after each failure, and marks the subscription `UNPAID` on day 16 if still unpaid.
 
 Mobile money prompts often fail because a phone is unreachable, a daily wallet limit is hit, or funds arrive on payday. Rather than revoking access on the first failed prompt or sending prompts at night, Senly classifies provider error codes, enforces daytime prompt hours and a daily prompt cap, and revokes entitlements only when the recovery window ends.
 

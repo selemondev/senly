@@ -152,11 +152,12 @@ export function OneTimeScene({ active, onDone }: SceneProps) {
 					</div>
 					<div className="billing-scene__receipt-row" data-muted="">
 						<span>One-time purchase</span>
+						<span>20 USDC</span>
 					</div>
 					<hr />
 					<div className="billing-scene__receipt-row" data-total="">
 						<span>Total paid</span>
-						<span>KES 2,500</span>
+						<span>KES 2,500 · 20 USDC</span>
 					</div>
 					<div className="billing-scene__receipt-row" data-muted="">
 						<span>Paid with</span>

@@ -3,7 +3,7 @@ title: Checkout Sessions
 description: Create checkout sessions for one-time payments, subscriptions, guest buyers, and promo codes.
 ---
 
-A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server for one buyer to purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00` or a `SUBSCRIPTION` session for a monthly plan, then redirects the buyer to `session.url`.
+A checkout session (`cs_...`) is a short-lived payment flow created on the merchant's server for one buyer to purchase one or more [prices](/docs/catalog). For example, an application creates a `PAYMENT` session for two items totaling `KES 3,000.00` (or `24.00 USDC`) or a `SUBSCRIPTION` session for a monthly plan, then redirects the buyer to `session.url`.
 
 Checkout sessions calculate totals, discounts, and tax, switch currencies, and collect payments through mobile money prompts and stablecoin transfers on the application's own `/checkout/<token>` route. Fulfillment starts from verified [webhooks](/docs/webhooks) (`checkout_session.completed`), since payments settle asynchronously. Late payments on expired or currency-switched sessions are refunded or credited automatically.
 
@@ -44,7 +44,7 @@ const session = await billing.checkout.sessions.create(
 		],
 		success_url: "/checkout/success",
 		cancel_url: "/checkout/cancel",
-		checkout: { base_url: "https://shop.example.co.ke" },
+		checkout: { base_url: "https://shop.example.com" },
 	},
 	{ idempotencyKey: "checkout-order-0042" },
 );
@@ -75,14 +75,14 @@ if (event.type === "checkout_session.completed") {
 const session = await billing.checkout.sessions.create(
 	{
 		mode: "SUBSCRIPTION",
-		customer_email: "amina.wanjiru@example.co.ke",
+		customer_email: "nora.patel@example.com",
 		line_items: [
 			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
 		],
 		trial_period_days: 14,
 		success_url: "/account/plan",
 		cancel_url: "/pricing",
-		checkout: { base_url: "https://shop.example.co.ke" },
+		checkout: { base_url: "https://shop.example.com" },
 	},
 	{ idempotencyKey: "checkout-plan-0043" },
 );
@@ -102,14 +102,14 @@ Passing `customer_email` (and optionally `customer_name`) in place of `customer_
 const session = await billing.checkout.sessions.create(
 	{
 		mode: "PAYMENT",
-		customer_email: "amina.wanjiru@example.co.ke",
-		customer_name: "Amina Wanjiru",
+		customer_email: "nora.patel@example.com",
+		customer_name: "Nora Patel",
 		line_items: [
 			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
 		],
 		success_url: "/checkout/success",
 		cancel_url: "/checkout/cancel",
-		checkout: { base_url: "https://shop.example.co.ke" },
+		checkout: { base_url: "https://shop.example.com" },
 	},
 	{ idempotencyKey: "checkout-guest-0044" },
 );

@@ -3,11 +3,11 @@ title: Subscriptions
 description: Create, prorate, renew, and cancel recurring subscriptions with automatic invoicing and dunning.
 ---
 
-A subscription (`sub_...`) bills a customer for one or more recurring or metered [prices](/docs/catalog) on a `DAY`, `WEEK`, `MONTH`, or `YEAR` interval until canceled. For example, a monthly Pro plan charges a customer KES 1,500 on the same billing day every month.
+A subscription (`sub_...`) bills a customer for one or more recurring or metered [prices](/docs/catalog) on a `DAY`, `WEEK`, `MONTH`, or `YEAR` interval until canceled. For example, a monthly Pro plan charges a customer KES 1,500.00 (or 12.00 USDC) on the same billing day every month.
 
 Senly finalizes [invoices](/docs/invoices), spends [customer balances](/docs/customer-balance), schedules [dunning](/docs/dunning), and updates [entitlements and benefits](/docs/benefits) from subscription state, since mobile money prompts and emailed invoices settle asynchronously. One subscription can combine flat-rate prices, per-seat quantities (`billing.subscriptionItems.seats`), metered prices ([Usage-Based Billing](/docs/metering)), and free trials ([Free Trials and Reminders](/docs/trial-reminders)), collecting payment through `CHARGE_AUTOMATICALLY` (default) or `SEND_INVOICE` (an emailed invoice due in `days_until_due` days).
 
-Subscription amounts use integer minor units paired with a single **ISO 4217** currency (`KES` or `USD`), with no conversion across items (`400` `CURRENCY_MISMATCH`). Billing cycles follow an **IANA** time zone (`billing_time_zone`, default `Africa/Nairobi`), and `POST /subscriptions` requires an `Idempotency-Key` (`idempotencyKey` option) so retries return the original subscription (`422` `IDEMPOTENCY_KEY_REUSE` if the body differs).
+Subscription amounts use integer minor units paired with a single **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), with no conversion across items (`400` `CURRENCY_MISMATCH`). Billing cycles follow an **IANA** time zone (`billing_time_zone`, default `Africa/Nairobi`), and `POST /subscriptions` requires an `Idempotency-Key` (`idempotencyKey` option) so retries return the original subscription (`422` `IDEMPOTENCY_KEY_REUSE` if the body differs).
 
 ## Subscription lifecycle
 
@@ -28,11 +28,14 @@ Subscriptions start in two ways:
 ```ts title="scripts/subscribe.ts"
 import { billing } from "../src/billing";
 
-// Create a monthly recurring price (KES 1,500.00 in minor units)
+// Create a monthly recurring price (KES 1,500.00, plus a 12.00 USD option for USDC/USDT at 1:1)
 const proPrice = await billing.prices.create({
 	product_id: "prod_01923f3a-7c2e-7000-8000-000000000001",
 	unit_amount: 150000,
 	currency: "KES",
+	currency_options: {
+		USD: { unit_amount: 1200 },
+	},
 	type: "RECURRING",
 	billing_interval: "MONTH",
 	billing_interval_count: 1,
@@ -140,6 +143,8 @@ const subscription = await billing.subscriptions.cancel({
 	}
 }
 ```
+
+In this example, `proration_credit` returns `15484` minor units in the subscription currency (`KES 154.84`; a `USD` subscription billed in `USDC` or `USDT` returns its credit in `USD` minor units, such as `124` for `1.24 USDC`).
 
 | Current period invoice | Where the proration credit goes                                                                                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |

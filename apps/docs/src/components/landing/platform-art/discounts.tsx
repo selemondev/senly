@@ -49,14 +49,14 @@ export function DiscountArt() {
 					className="pf-discounts__price inline-flex items-center gap-2 text-xs font-medium tabular-nums [grid-area:1/1]"
 				>
 					<span data-pf-anim="" className="pf-discounts__was relative">
-						KES 2,500
+						KES 2,500 (20 USDC)
 						<span
 							data-pf-anim=""
 							className="pf-discounts__strike absolute inset-x-0 top-1/2 h-px bg-current"
 						/>
 					</span>
 					<span data-pf-anim="" className="pf-discounts__now text-brand-text">
-						KES 2,000
+						KES 2,000 (16 USDC)
 					</span>
 				</span>
 				<span

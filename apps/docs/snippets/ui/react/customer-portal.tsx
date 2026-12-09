@@ -4,7 +4,7 @@ import {
 	type CustomerPortalSubscription,
 } from "@senly/react";
 
-const customer = { name: "Amani Otieno", email: "amani@acme.co.ke" };
+const customer = { name: "Lucas Meyer", email: "lucas@acme.example" };
 
 const subscription: CustomerPortalSubscription = {
 	planName: "Pro",

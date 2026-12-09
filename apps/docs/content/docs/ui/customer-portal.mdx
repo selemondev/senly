@@ -46,7 +46,7 @@ Pass `balances` to display customer credit balances on the overview card. `balan
 
 ```tsx title="src/billing-page.tsx"
 <CustomerPortal
-	customer={{ name: "Amani Otieno", email: "amani@acme.co.ke" }}
+	customer={{ name: "Lucas Meyer", email: "lucas@acme.example" }}
 	balances={{ KES: 150_000, USD: 2_500 }}
 />
 ```
@@ -63,7 +63,7 @@ import { CustomerPortal, createCheckoutClient } from "@senly/react";
 export function PortalWithInlinePay({ token }: { token: string }) {
 	return (
 		<CustomerPortal
-			customer={{ name: "Amani Otieno", email: "amani@acme.co.ke" }}
+			customer={{ name: "Lucas Meyer", email: "lucas@acme.example" }}
 			invoices={[
 				{
 					id: "in_open_1",

@@ -3,7 +3,7 @@ title: Products & Prices
 description: Create products and immutable prices to sell one-time, recurring, and metered items.
 ---
 
-The catalog separates what a merchant sells from how it is billed. A **Product** (`prod_...`) describes an item or service (such as `"Pro plan"`), and a **Price** (`price_...`) sets the amount, currency, pricing model, and billing cadence (such as `KES 1,500.00` every `MONTH`).
+The catalog separates what a merchant sells from how it is billed. A **Product** (`prod_...`) describes an item or service (such as `"Pro plan"`), and a **Price** (`price_...`) sets the amount, currency, pricing model, and billing cadence (such as `KES 1,500.00` or `12.00 USDC` every `MONTH`).
 
 Prices keep their amount and currency immutable after creation so active subscriptions, invoices, and ledger entries never change unexpectedly. Products hold tax rates, optional dunning overrides, and attached [benefits](/docs/benefits) or [entitlements](/docs/entitlements) that activate when payment settles.
 
@@ -30,16 +30,19 @@ const product = await billing.products.create({
 
 const monthly = await billing.prices.create({
 	product_id: product.id,
-	unit_amount: 150000,
+	unit_amount: 150000, // KES 1,500.00
 	currency: "KES",
+	currency_options: {
+		USD: { unit_amount: 1200 }, // 12.00 USD (USDC or USDT at 1:1)
+	},
 	type: "RECURRING",
 	billing_interval: "MONTH",
 	billing_interval_count: 1,
 });
 
 const customer = await billing.customers.create({
-	first_name: "Wanjiku",
-	email: "wanjiku@example.com",
+	first_name: "Hannah",
+	email: "hannah@example.com",
 	phone_number: "+254711000001",
 	external_id: "user_42",
 });
@@ -80,7 +83,7 @@ curl -X POST http://localhost:3000/api/billing/products \
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `product_id`             | The product (`prod_...`) this price belongs to. Required.                                                                   |
 | `unit_amount`            | Amount in minor units (non-negative integer). Omitted for `TIERED` and `VOLUME` ([price tiers](/docs/billing/price-tiers)). |
-| `currency`               | Three-letter **ISO 4217** currency code such as `KES` or `USD`. Required.                                                   |
+| `currency`               | Three-letter **ISO 4217** currency code such as `KES` or `USD` (`USD` covers `USDC` and `USDT` at 1:1). Required.           |
 | `currency_options`       | Explicit per-currency `unit_amount` and optional `billing_thresholds`. Cannot repeat `currency`.                            |
 | `type`                   | `ONE_TIME` (default), `RECURRING`, or `METERED`.                                                                            |
 | `pricing_model`          | `FLAT` (default), `PER_UNIT`, `TIERED`, `VOLUME`, or `PACKAGE`.                                                             |

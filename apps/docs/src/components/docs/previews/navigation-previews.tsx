@@ -145,15 +145,21 @@ function AccordionMultiple() {
 		<div className="w-full max-w-md rounded-xl bg-[var(--senly-color-card)] px-4 py-1 shadow-[0_1px_3px_rgb(0_0_0/6%),inset_0_0_0_1px_var(--senly-color-border)]">
 			<Accordion multiple defaultValue={["item-1", "item-2"]}>
 				<AccordionItem value="item-1">
-					<AccordionTrigger>USD settlement account</AccordionTrigger>
+					<AccordionTrigger>USDC &amp; USDT settlement</AccordionTrigger>
 					<AccordionContent>
-						ACH and wire payouts settle within 2 business days.
+						On-chain stablecoin payouts settle directly in USDC or USDT.
 					</AccordionContent>
 				</AccordionItem>
 				<AccordionItem value="item-2">
 					<AccordionTrigger>KES settlement account</AccordionTrigger>
 					<AccordionContent>
 						Local payment rails settle directly in KES.
+					</AccordionContent>
+				</AccordionItem>
+				<AccordionItem value="item-3">
+					<AccordionTrigger>USD settlement account</AccordionTrigger>
+					<AccordionContent>
+						ACH and wire payouts settle within 2 business days.
 					</AccordionContent>
 				</AccordionItem>
 			</Accordion>
@@ -415,6 +421,8 @@ function MenubarWorkspace() {
 				<MenubarTrigger>Currency</MenubarTrigger>
 				<MenubarContent>
 					<MenubarItem>USD</MenubarItem>
+					<MenubarItem>USDC</MenubarItem>
+					<MenubarItem>USDT</MenubarItem>
 					<MenubarItem>EUR</MenubarItem>
 					<MenubarItem>KES</MenubarItem>
 				</MenubarContent>
@@ -492,17 +500,23 @@ function TabsCompact() {
 			<Tabs defaultValue="usd">
 				<TabsList>
 					<TabsTrigger value="usd">USD</TabsTrigger>
+					<TabsTrigger value="usdc">USDC</TabsTrigger>
 					<TabsTrigger value="eur">EUR</TabsTrigger>
 					<TabsTrigger value="kes">KES</TabsTrigger>
 				</TabsList>
 				<TabsContent value="usd">
 					<p className="pt-2 font-mono text-sm">$24,890.00 settled</p>
 				</TabsContent>
+				<TabsContent value="usdc">
+					<p className="pt-2 font-mono text-sm">18,450.00 USDC settled</p>
+				</TabsContent>
 				<TabsContent value="eur">
 					<p className="pt-2 font-mono text-sm">€11,240.00 settled</p>
 				</TabsContent>
 				<TabsContent value="kes">
-					<p className="pt-2 font-mono text-sm">KSh 412,000 settled</p>
+					<p className="pt-2 font-mono text-sm">
+						KES 412,000 (3,200 USDC) settled
+					</p>
 				</TabsContent>
 			</Tabs>
 		</div>

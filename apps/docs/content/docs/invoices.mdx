@@ -3,11 +3,11 @@ title: Invoices
 description: Create, finalize, and email numbered invoices with PDF rendering, partial payments, and custom tax hooks.
 ---
 
-An invoice (`in_...`) is a numbered billing record of what a customer owes or paid. It stores line items, discounts, tax, customer balance applied, and payment receipt references. For example, a monthly renewal or a manual B2B bill creates an invoice for KES 2,000 with sequential number `INV-000001`.
+An invoice (`in_...`) is a numbered billing record of what a customer owes or paid. It stores line items, discounts, tax, customer balance applied, and payment receipt references. For example, a monthly renewal or a manual B2B bill creates an invoice for KES 2,000.00 (or 16.00 USDC) with sequential number `INV-000001`.
 
 Subscriptions create and finalize invoices automatically on renewals, plan changes, and usage thresholds. Manual invoices support net-7 or net-30 payment links over asynchronous mobile money and stablecoin rails, and invoice payment state determines subscription status, entitlements, and downloadable PDF receipts.
 
-Every invoice amount is an integer in minor units paired with an **ISO 4217** currency code (`KES` or `USD`), and Senly never converts currencies across lines or totals. One-call creation with `lines` or `finalize`, invoice emails, and payment calls use `Idempotency-Key` deduplication. Finalized invoices and receipts render on demand as A4 `application/pdf` responses with `Cache-Control: private, no-store`.
+Every invoice amount is an integer in minor units paired with an **ISO 4217** currency code (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), and Senly never converts currencies across lines or totals. One-call creation with `lines` or `finalize`, invoice emails, and payment calls use `Idempotency-Key` deduplication. Finalized invoices and receipts render on demand as A4 `application/pdf` responses with `Cache-Control: private, no-store`.
 
 ## Invoice lifecycle
 
@@ -27,11 +27,11 @@ const response = await fetch("http://localhost:3000/api/billing/invoices", {
 	method: "POST",
 	headers: {
 		"content-type": "application/json",
-		"Idempotency-Key": "invoice-amina-2026-11",
+		"Idempotency-Key": "invoice-claire-2026-11",
 	},
 	body: JSON.stringify({
 		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-		currency: "KES",
+		currency: "KES", // or "USD" for USDC/USDT at 1:1
 		collection_method: "SEND_INVOICE",
 		days_until_due: 7,
 		lines: [
@@ -99,9 +99,9 @@ export const billing = createSenly({
 		numberPrefix: "ACME-",
 		seller: {
 			name: "Acme Ltd",
-			address: ["Kimathi Street", "Nairobi"],
+			address: ["410 Market Street", "Austin"],
 			taxPin: "P051234567X",
-			email: "billing@acme.co.ke",
+			email: "billing@acme.example",
 			phone: "+254711000000",
 		},
 	},
@@ -118,7 +118,7 @@ By default, `OPEN` invoices accept partial payments smaller than `amount_due`. E
 
 - Pass an optional `amount` in minor units to `POST /invoices/:id/pay` or `POST /pay/:token`. Amounts above `amount_due`, below the minimum, or disallowed by the invoice return `422` `INVOICE_PAYMENT_AMOUNT_INVALID` (`400` when `amount` is not a positive integer).
 - Reminder emails for partially paid invoices show both the amount already paid and the remaining balance.
-- `invoices: { partialPayments: "disallowed", minimumPartialPayment: [{ amount: 100, currency: "KES" }] }` in `createSenly()` disables or tunes part payments per currency. Draft invoices override the default with `partial_payments: "allowed" | "disallowed" | null`.
+- `invoices: { partialPayments: "disallowed", minimumPartialPayment: [{ amount: 100, currency: "KES" }, { amount: 100, currency: "USD" }] }` in `createSenly()` disables or tunes part payments per currency (`USD` covers `USDC` and `USDT` at 1:1). Draft invoices override the default with `partial_payments: "allowed" | "disallowed" | null`.
 
 ## Line tax and tax plugins
 
@@ -161,6 +161,7 @@ For payment methods that support manual reference transfers, confirming a paymen
 ```
 
 - `account` is the configured receiving account, and the buyer enters `reference` (case- and space-insensitive) as the transfer reference.
+- `amount` and `currency` use minor units in the invoice currency (such as `10000` `KES` for `KES 100.00`, or `USD` for `USDC`/`USDT` transfers on stablecoin rails).
 - `expires_at` is 15 minutes after confirmation, followed by a 60-minute grace window (75 minutes total). An exact-amount payment settles once, a mismatched amount emits `payment_receipt.needs_review`, and a late payment stays unmatched until resolved with [`paymentReceipts.resolve`](/docs/customer-balance#resolve-an-unmatched-transfer). See [Payment Providers](/docs/providers) for setup.
 
 ## Whole-unit amounts

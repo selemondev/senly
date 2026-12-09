@@ -3,11 +3,11 @@ title: Payment Links
 description: Create reusable payment URLs that open a fresh checkout session for every buyer.
 ---
 
-A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities that opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, a merchant can share one link for a KES 1,500 monthly plan or a KES 3,000 workshop ticket on a landing page or newsletter without writing custom session endpoints.
+A payment link (`plink_...`) is a reusable URL bound to a fixed set of prices and quantities that opens a fresh [Checkout Session](/docs/checkout) for every buyer. For example, a merchant can share one link for a KES 1,500.00 (or 12.00 USDC) monthly plan or a KES 3,000.00 (or 24.00 USDT) workshop ticket on a landing page or newsletter without writing custom session endpoints.
 
 Public buyers can pay through mobile money or stablecoins without creating an account first, while each visit gets an isolated checkout session and customer record. For signed-in users who already have a `customer_id`, creating a [Checkout Session](/docs/checkout) on the server instead binds the purchase to that customer, applies their [customer balance](/docs/customer-balance), and enforces customer-restricted promotion codes.
 
-Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option), so retried requests return the original link and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in a single **ISO 4217** currency (`KES` or `USD`) using integer minor units, with no conversion across currencies (`400` `CURRENCY_MISMATCH`).
+Creating a payment link requires an `Idempotency-Key` (`idempotencyKey` option), so retried requests return the original link and differing bodies fail with `422` `IDEMPOTENCY_KEY_REUSE`. Every line item resolves in a single **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1) using integer minor units, with no conversion across currencies (`400` `CURRENCY_MISMATCH`).
 
 ## Checkout flow
 
@@ -28,11 +28,11 @@ const link = await billing.paymentLinks.create(
 		],
 		success_url: "/checkout/success",
 		cancel_url: "/shop",
-		checkout: { base_url: "https://shop.example.co.ke", link_path: "/buy" },
+		checkout: { base_url: "https://shop.example.com", link_path: "/buy" },
 		allow_promotion_codes: true,
-		metadata: { campaign: "nairobi-launch" },
+		metadata: { campaign: "spring-launch" },
 	},
-	{ idempotencyKey: "payment-link-nairobi-launch" },
+	{ idempotencyKey: "payment-link-spring-launch" },
 );
 
 // Share link.url with buyers
@@ -65,13 +65,13 @@ The public page at `link.url` loads the link via `GET /payment_links/public/{tok
 import type { CheckoutSessionResponse } from "@senly/core/schemas";
 // ---cut---
 const response = await fetch(
-	"https://shop.example.co.ke/api/billing/payment_links/public/plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu/sessions",
+	"https://shop.example.com/api/billing/payment_links/public/plink_pub_Qx7mN2pV9kLr4TzB8cWd1HsYf3jA0eGu/sessions",
 	{
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
-			email: "otieno.kamau@example.co.ke",
-			name: "Otieno Kamau",
+			email: "marcus.rivera@example.com",
+			name: "Marcus Rivera",
 		}),
 	},
 );
@@ -83,18 +83,18 @@ const session: CheckoutSessionResponse = await response.json();
 
 ## Fields and events
 
-| Field                   | Value                                                                                         |
-| ----------------------- | --------------------------------------------------------------------------------------------- |
-| `line_items`            | Array of `{ price_id, quantity }`. Required.                                                  |
-| `currency`              | ISO currency code (`KES` or `USD`). Defaults to the first price's currency.                   |
-| `success_url`           | Application-relative path starting with `/` after payment. Required.                          |
-| `cancel_url`            | Application-relative path starting with `/` after cancellation. Required.                     |
-| `checkout`              | `{ base_url, path?, link_path? }`. `path` defaults to `"/checkout"`, `link_path` to `"/buy"`. |
-| `allow_promotion_codes` | `true` allows [promotion codes](/docs/promotion-codes) at checkout. Default `false`.          |
-| `trial_period_days`     | Trial days (`1` to `730`) for `SUBSCRIPTION` links.                                           |
-| `purchase_limit`        | Maximum held and completed sessions (`1` to `1,000,000`).                                     |
-| `ends_at`               | Future Unix timestamp in seconds after which the link stops opening sessions.                 |
-| `metadata`              | Arbitrary key-value pairs.                                                                    |
+| Field                   | Value                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `line_items`            | Array of `{ price_id, quantity }`. Required.                                                                             |
+| `currency`              | ISO currency code (`KES` or `USD`, where `USD` covers `USDC` and `USDT` at 1:1). Defaults to the first price's currency. |
+| `success_url`           | Application-relative path starting with `/` after payment. Required.                                                     |
+| `cancel_url`            | Application-relative path starting with `/` after cancellation. Required.                                                |
+| `checkout`              | `{ base_url, path?, link_path? }`. `path` defaults to `"/checkout"`, `link_path` to `"/buy"`.                            |
+| `allow_promotion_codes` | `true` allows [promotion codes](/docs/promotion-codes) at checkout. Default `false`.                                     |
+| `trial_period_days`     | Trial days (`1` to `730`) for `SUBSCRIPTION` links.                                                                      |
+| `purchase_limit`        | Maximum held and completed sessions (`1` to `1,000,000`).                                                                |
+| `ends_at`               | Future Unix timestamp in seconds after which the link stops opening sessions.                                            |
+| `metadata`              | Arbitrary key-value pairs.                                                                                               |
 
 | Event                  | Sent when                                                 | `data`         |
 | ---------------------- | --------------------------------------------------------- | -------------- |
