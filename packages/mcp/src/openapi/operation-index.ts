@@ -1,3 +1,13 @@
+import { z } from "zod";
+
+export type OpenApiJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly OpenApiJsonValue[]
+	| { readonly [key: string]: OpenApiJsonValue };
+
 export interface IndexedOpenApiOperation {
 	readonly operationId: string;
 	readonly method: string;
@@ -6,9 +16,9 @@ export interface IndexedOpenApiOperation {
 	readonly description: string;
 	readonly tags: readonly string[];
 	readonly deprecated: boolean;
-	readonly parameters: readonly unknown[];
-	readonly requestBody?: unknown;
-	readonly responses?: Readonly<Record<string, unknown>>;
+	readonly parameters: readonly OpenApiJsonValue[];
+	readonly requestBody?: OpenApiJsonValue;
+	readonly responses?: Readonly<Record<string, OpenApiJsonValue>>;
 }
 
 export interface OpenApiSearchResult {
@@ -29,10 +39,92 @@ const SUPPORTED_HTTP_METHODS = new Set([
 	"delete",
 ]);
 
-const isRecord = (candidate: unknown): candidate is Record<string, unknown> =>
-	typeof candidate === "object" &&
-	candidate !== null &&
-	!Array.isArray(candidate);
+const openApiJsonValueSchema: z.ZodType<OpenApiJsonValue> = z.lazy(() =>
+	z.union([
+		z.string(),
+		z.number(),
+		z.boolean(),
+		z.null(),
+		z.array(openApiJsonValueSchema),
+		z.record(z.string(), openApiJsonValueSchema),
+	]),
+);
+
+const openApiJsonRecordSchema = z.record(z.string(), openApiJsonValueSchema);
+
+const openApiOperationSchema = z.object({
+	operationId: z.string().optional().catch(undefined),
+	summary: z.string().catch(""),
+	description: z.string().catch(""),
+	tags: z
+		.array(openApiJsonValueSchema.catch(null))
+		.transform((items) =>
+			items.flatMap((item) => {
+				const parsed = z.string().safeParse(item);
+				return parsed.success ? [parsed.data] : [];
+			}),
+		)
+		.catch([]),
+	deprecated: z.boolean().catch(false),
+	parameters: z.array(openApiJsonValueSchema).catch([]),
+	requestBody: openApiJsonValueSchema.optional().catch(undefined),
+	responses: openApiJsonRecordSchema.optional().catch(undefined),
+});
+
+type ParsedOpenApiOperation = z.infer<typeof openApiOperationSchema>;
+
+interface ParsedOpenApiPathItem {
+	readonly pathLevelParameters: readonly OpenApiJsonValue[];
+	readonly operations: readonly {
+		readonly method: string;
+		readonly operation: ParsedOpenApiOperation;
+	}[];
+}
+
+const openApiPathItemSchema: z.ZodType<ParsedOpenApiPathItem> = z
+	.record(
+		z.string(),
+		z
+			.union([
+				openApiOperationSchema,
+				z.array(openApiJsonValueSchema),
+				openApiJsonValueSchema,
+			])
+			.catch(null),
+	)
+	.transform((entries): ParsedOpenApiPathItem => {
+		const pathLevelParameters = z
+			.array(openApiJsonValueSchema)
+			.catch([])
+			.parse(entries.parameters);
+		const operations: {
+			readonly method: string;
+			readonly operation: ParsedOpenApiOperation;
+		}[] = [];
+
+		for (const [methodKey, rawOperation] of Object.entries(entries)) {
+			const loweredMethod = methodKey.toLowerCase();
+			if (!SUPPORTED_HTTP_METHODS.has(loweredMethod)) {
+				continue;
+			}
+			const parsedOperation = openApiOperationSchema.safeParse(rawOperation);
+			if (!parsedOperation.success) {
+				continue;
+			}
+			operations.push({
+				method: loweredMethod,
+				operation: parsedOperation.data,
+			});
+		}
+
+		return { pathLevelParameters, operations };
+	});
+
+const openApiDocumentSchema = z.object({
+	paths: z.record(z.string(), openApiPathItemSchema.nullable().catch(null)),
+});
+
+type ParsedOpenApiDocument = z.infer<typeof openApiDocumentSchema>;
 
 export class OperationIndex {
 	private readonly operationsById: Map<string, IndexedOpenApiOperation> =
@@ -40,7 +132,10 @@ export class OperationIndex {
 	private readonly orderedOperations: IndexedOpenApiOperation[] = [];
 
 	public constructor(openApiDocument: unknown) {
-		this.loadDocument(openApiDocument);
+		const parsed = openApiDocumentSchema.safeParse(openApiDocument);
+		if (parsed.success) {
+			this.loadDocument(parsed.data);
+		}
 	}
 
 	public get totalCount(): number {
@@ -137,62 +232,33 @@ export class OperationIndex {
 		return scoredMatches.slice(0, maxResults);
 	}
 
-	private loadDocument(openApiDocument: unknown): void {
-		if (!isRecord(openApiDocument) || !isRecord(openApiDocument.paths)) {
-			return;
-		}
+	private loadDocument(openApiDocument: ParsedOpenApiDocument): void {
 		for (const [pathTemplate, pathItem] of Object.entries(
 			openApiDocument.paths,
 		)) {
-			if (!isRecord(pathItem)) {
+			if (pathItem === null) {
 				continue;
 			}
-			const pathLevelParameters = Array.isArray(pathItem.parameters)
-				? pathItem.parameters
-				: [];
+			const { pathLevelParameters, operations } = pathItem;
 
-			for (const [methodKey, operationObject] of Object.entries(pathItem)) {
-				const loweredMethod = methodKey.toLowerCase();
-				if (
-					!SUPPORTED_HTTP_METHODS.has(loweredMethod) ||
-					!isRecord(operationObject)
-				) {
-					continue;
-				}
-
+			for (const { method: loweredMethod, operation } of operations) {
 				const operationId =
-					typeof operationObject.operationId === "string" &&
-					operationObject.operationId.trim() !== ""
-						? operationObject.operationId.trim()
+					operation.operationId !== undefined &&
+					operation.operationId.trim() !== ""
+						? operation.operationId.trim()
 						: `${loweredMethod}_${pathTemplate.replace(/[^a-zA-Z0-9]+/g, "_")}`;
-
-				const operationParameters = Array.isArray(operationObject.parameters)
-					? operationObject.parameters
-					: [];
 
 				const indexedOperation: IndexedOpenApiOperation = {
 					operationId,
 					method: loweredMethod.toUpperCase(),
 					path: pathTemplate,
-					summary:
-						typeof operationObject.summary === "string"
-							? operationObject.summary
-							: "",
-					description:
-						typeof operationObject.description === "string"
-							? operationObject.description
-							: "",
-					tags: Array.isArray(operationObject.tags)
-						? operationObject.tags.filter(
-								(tag): tag is string => typeof tag === "string",
-							)
-						: [],
-					deprecated: operationObject.deprecated === true,
-					parameters: [...pathLevelParameters, ...operationParameters],
-					requestBody: operationObject.requestBody,
-					responses: isRecord(operationObject.responses)
-						? operationObject.responses
-						: undefined,
+					summary: operation.summary,
+					description: operation.description,
+					tags: operation.tags,
+					deprecated: operation.deprecated,
+					parameters: [...pathLevelParameters, ...operation.parameters],
+					requestBody: operation.requestBody,
+					responses: operation.responses,
 				};
 
 				this.operationsById.set(operationId, indexedOperation);

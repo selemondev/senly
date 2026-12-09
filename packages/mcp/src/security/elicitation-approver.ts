@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 
 import type { ApprovalImpact } from "./policy-gate";
 
@@ -84,10 +85,10 @@ export const requestHumanApproval = async (
 			},
 		});
 
-		const operatorNote =
-			typeof elicitationResult.content?.note === "string"
-				? elicitationResult.content.note.trim() || undefined
-				: undefined;
+		const parsedNote = z.string().safeParse(elicitationResult.content?.note);
+		const operatorNote = parsedNote.success
+			? parsedNote.data.trim() || undefined
+			: undefined;
 
 		if (
 			elicitationResult.action === "accept" &&

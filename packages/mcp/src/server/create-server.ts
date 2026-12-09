@@ -12,7 +12,6 @@ import {
 	parseVarlockEnvSchema,
 	renderVarlockEnvSchema,
 	SENLY_ENV_SPECIFICATIONS,
-	type SenlyProviderGroup,
 } from "../security/env-schema";
 import { scanDirectoryForSecretLeaks } from "../security/leak-scanner";
 import type { PolicyGate } from "../security/policy-gate";
@@ -153,9 +152,7 @@ export const createSenlyMcpServer = (
 			}),
 		},
 		async ({ groups }) => {
-			const schemaText = renderVarlockEnvSchema(
-				groups as readonly SenlyProviderGroup[],
-			);
+			const schemaText = renderVarlockEnvSchema(groups);
 			return {
 				content: [{ type: "text" as const, text: schemaText }],
 			};

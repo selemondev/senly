@@ -28,7 +28,7 @@ class RequestBodyTooLargeError extends Error {
 const parseCurrencyCaps = (
 	rawCaps: readonly string[],
 ): Record<string, number> => {
-	const capsByCurrency: Record<string, number> = {};
+	const capsByCurrency = new Map<string, number>();
 	for (const entry of rawCaps) {
 		const [currencyCode, rawAmount] = entry.split("=");
 		const parsedAmount = Number(rawAmount);
@@ -43,9 +43,9 @@ const parseCurrencyCaps = (
 				`Invalid --cap value '${entry}'. Expected ISO_CURRENCY=MINOR_UNITS (e.g. --cap USD=50000).`,
 			);
 		}
-		capsByCurrency[currencyCode.trim().toUpperCase()] = parsedAmount;
+		capsByCurrency.set(currencyCode.trim().toUpperCase(), parsedAmount);
 	}
-	return capsByCurrency;
+	return Object.fromEntries(capsByCurrency);
 };
 
 const TEXT_ENCODER = new TextEncoder();
@@ -66,9 +66,9 @@ const readNodeRequestBody = async (
 	let totalByteLength = 0;
 	for await (const chunk of incomingMessage) {
 		const normalizedChunk =
-			typeof chunk === "string"
-				? TEXT_ENCODER.encode(chunk)
-				: new Uint8Array(chunk);
+			chunk instanceof Uint8Array
+				? new Uint8Array(chunk)
+				: TEXT_ENCODER.encode(String(chunk));
 		totalByteLength += normalizedChunk.byteLength;
 		if (totalByteLength > maximumBytes) {
 			incomingMessage.destroy();
@@ -344,17 +344,20 @@ const main = async (): Promise<void> => {
 		)
 			.then((webRequest) => httpHandler.handleRequest(webRequest))
 			.then((webResponse) => writeWebResponse(webResponse, serverResponse))
-			.catch((error: unknown) => {
-				if (error instanceof RequestBodyTooLargeError) {
-					writeJsonError(serverResponse, 413, error.message);
-					return;
-				}
-				writeJsonError(
-					serverResponse,
-					500,
-					error instanceof Error ? error.message : String(error),
-				);
-			});
+			.catch(
+				// STRUCTURAL: Promise rejection handler formats any thrown error into an HTTP JSON error response.
+				(error: unknown) => {
+					if (error instanceof RequestBodyTooLargeError) {
+						writeJsonError(serverResponse, 413, error.message);
+						return;
+					}
+					writeJsonError(
+						serverResponse,
+						500,
+						error instanceof Error ? error.message : String(error),
+					);
+				},
+			);
 	});
 
 	await new Promise<void>((resolve) => {
@@ -366,8 +369,11 @@ const main = async (): Promise<void> => {
 	);
 };
 
-main().catch((error: unknown) => {
-	const message = error instanceof Error ? error.message : String(error);
-	console.error(`@senly/mcp failed to start: ${message}`);
-	process.exit(1);
-});
+main().catch(
+	// STRUCTURAL: Top-level CLI rejection handler formats any thrown error before exiting.
+	(error: unknown) => {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(`@senly/mcp failed to start: ${message}`);
+		process.exit(1);
+	},
+);

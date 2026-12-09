@@ -50,6 +50,28 @@ const TOKEN_REDACTION_RULES: readonly TokenRedactionRule[] = [
 	},
 ];
 
+type RedactedScalar =
+	| string
+	| number
+	| boolean
+	| bigint
+	| symbol
+	| null
+	| undefined
+	| ((...args: never[]) => void);
+
+type RedactedValue =
+	| RedactedScalar
+	| readonly RedactedValue[]
+	| { readonly [key: string]: RedactedValue };
+
+const isString = (value: unknown): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isNonNullObject = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
+
 export interface SecretRedactorOptions {
 	readonly sensitiveValues?: readonly string[];
 	readonly extraSensitiveFieldNames?: readonly string[];
@@ -117,22 +139,21 @@ export class SecretRedactor {
 
 	public redactValue<T>(inputValue: T): T {
 		const visitedObjects = new WeakSet<object>();
+		// SAFETY: redactRecursive preserves the runtime structure of inputValue while redacting sensitive strings and fields.
 		return this.redactRecursive(inputValue, visitedObjects) as T;
 	}
 
+	// STRUCTURAL: recursive secret redactor walks arbitrary values without a fixed schema.
 	private redactRecursive(
 		currentValue: unknown,
 		visitedObjects: WeakSet<object>,
-	): unknown {
-		if (typeof currentValue === "string") {
+	): RedactedValue {
+		if (isString(currentValue)) {
 			return this.redactText(currentValue);
 		}
-		if (
-			currentValue === null ||
-			currentValue === undefined ||
-			typeof currentValue !== "object"
-		) {
-			return currentValue;
+		if (!isNonNullObject(currentValue)) {
+			// SAFETY: isString and isNonNullObject exclude strings and non-function objects, leaving only scalar or function values.
+			return currentValue as RedactedScalar;
 		}
 		if (visitedObjects.has(currentValue)) {
 			return "[Circular]";
@@ -152,7 +173,7 @@ export class SecretRedactor {
 			};
 		}
 
-		const sanitizedRecord: Record<string, unknown> = {};
+		const sanitizedRecord: { [key: string]: RedactedValue } = {};
 		for (const [entryKey, entryValue] of Object.entries(currentValue)) {
 			if (this.isSensitiveFieldName(entryKey)) {
 				sanitizedRecord[entryKey] =
