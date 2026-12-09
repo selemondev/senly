@@ -5,7 +5,7 @@ changed=$(git diff --name-only --diff-filter=ACMR "$base"...HEAD)
 
 lintable=$(printf '%s\n' "$changed" | grep -E '\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte)$' || true)
 if [ -n "$lintable" ]; then
-	printf '%s\n' "$lintable" | xargs bunx oxlint --quiet || exit 1
+	printf '%s\n' "$lintable" | xargs bunx oxlint || exit 1
 fi
 
 # Dependents are left to CI: turbo's [base] filter selects every package because the root depends on @senly/core.
