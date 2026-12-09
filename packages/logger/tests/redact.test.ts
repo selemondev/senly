@@ -97,7 +97,11 @@ describe("redactLogValue", () => {
 	});
 
 	it("marks circular references instead of recursing indefinitely", () => {
-		const input: Record<string, unknown> = { password: "secret" };
+		interface CircularNode {
+			password: string;
+			self?: CircularNode;
+		}
+		const input: CircularNode = { password: "secret" };
 		input.self = input;
 
 		expect(redactLogValue(input)).toEqual({

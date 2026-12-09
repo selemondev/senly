@@ -3,9 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createConsoleDrain, createDrain } from "../src/drains.js";
 
+interface TestEventFields {
+	action?: string;
+	amount?: bigint;
+}
+
 const event = (
 	level: WideEvent["level"],
-	fields: Record<string, unknown> = {},
+	fields: TestEventFields = {},
 ): WideEvent => ({
 	environment: "test",
 	level,

@@ -113,6 +113,11 @@ const maskTail = (value: string, keep: number) => `****${value.slice(-keep)}`;
 
 const MIN_SECRET_LENGTH = 8;
 const REDACTED = "[redacted]";
+const REDACTION_MARKERS = {
+	maxDepth: "[MaxDepth]",
+	circular: "[Circular]",
+	unserializable: "[Unserializable]",
+} as const;
 
 let secretReplacements: ReadonlyArray<readonly [string, string]> = [];
 
@@ -214,7 +219,16 @@ export const redactStringValue = (
 	return result;
 };
 
-const isExoticBuiltin = (value: Record<string, unknown>): boolean =>
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" &&
+	Object(value) !== value;
+
+const isNumberValue = (value: unknown): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]" &&
+	Object(value) !== value;
+
+// STRUCTURAL: checks whether a logged value is a built-in container that cannot be redacted key-by-key.
+const isExoticBuiltin = (value: unknown): boolean =>
 	value instanceof Date ||
 	value instanceof RegExp ||
 	value instanceof Map ||
@@ -225,10 +239,8 @@ const isExoticBuiltin = (value: Record<string, unknown>): boolean =>
 	value instanceof Promise ||
 	ArrayBuffer.isView(value);
 
-export const isRecordLike = (
-	value: unknown,
-): value is Record<string, unknown> =>
-	Boolean(value) && typeof value === "object";
+export const isRecordLike = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
 
 const SENSITIVE_KEY_SUFFIXES = [
 	"secret",
@@ -241,6 +253,7 @@ const SENSITIVE_KEY_SUFFIXES = [
 const PARTY_KEYS = normalizedSet(["PartyA", "PartyB"]);
 const SHORTCODE_MAX_DIGITS = 7;
 
+// STRUCTURAL: inspects an arbitrary logged object property value to detect string or numeric MSISDNs.
 const isPartyMsisdn = (
 	key: string,
 	value: unknown,
@@ -249,7 +262,7 @@ const isPartyMsisdn = (
 	if (!config.redactPhoneNumbers || !PARTY_KEYS.has(normalizeKey(key))) {
 		return false;
 	}
-	if (typeof value !== "string" && typeof value !== "number") return false;
+	if (!isStringValue(value) && !isNumberValue(value)) return false;
 	return String(value).replace(/\D/g, "").length > SHORTCODE_MAX_DIGITS;
 };
 
@@ -317,10 +330,10 @@ const redactValue = (
 	maxDepth: number,
 ): unknown => {
 	if (config.enabled === false) return value;
-	if (typeof value === "string") return redactStringValue(value, config);
+	if (isStringValue(value)) return redactStringValue(value, config);
 	if (!isRecordLike(value)) return value;
-	if (depth >= maxDepth) return "[MaxDepth]";
-	if (ancestors.has(value)) return "[Circular]";
+	if (depth >= maxDepth) return REDACTION_MARKERS.maxDepth;
+	if (ancestors.has(value)) return REDACTION_MARKERS.circular;
 	ancestors.add(value);
 
 	try {
@@ -328,10 +341,10 @@ const redactValue = (
 			return redactURL(value, config, extraKeys);
 		}
 
-		if (!(value instanceof Date)) {
+		if (!(value instanceof Date) && "toJSON" in value) {
 			const toJSON = value.toJSON;
-			if (typeof toJSON === "function") {
-				const serialized = toJSON.call(value);
+			if (toJSON instanceof Function) {
+				const serialized: unknown = toJSON.call(value);
 				if (serialized !== value) {
 					return redactValue(
 						serialized,
@@ -363,14 +376,16 @@ const redactValue = (
 		}
 
 		if (value instanceof Error) {
+			const serializedError = Object.assign({}, value, {
+				name: value.name,
+				message: value.message,
+				stack: value.stack,
+			});
+			if (value.cause !== undefined) {
+				Reflect.set(serializedError, "cause", value.cause);
+			}
 			return redactValue(
-				{
-					...(value as unknown as Record<string, unknown>),
-					name: value.name,
-					message: value.message,
-					stack: value.stack,
-					...(value.cause !== undefined ? { cause: value.cause } : {}),
-				},
+				serializedError,
 				config,
 				extraKeys,
 				ancestors,
@@ -381,9 +396,10 @@ const redactValue = (
 
 		if (isExoticBuiltin(value)) return value;
 
-		const label = [value.Name, value.Key].find(
-			(candidate): candidate is string => typeof candidate === "string",
-		);
+		const label = [
+			"Name" in value ? value.Name : undefined,
+			"Key" in value ? value.Key : undefined,
+		].find(isStringValue);
 		const labelIsSensitive =
 			label !== undefined && isSensitiveKey(label, config, extraKeys);
 
@@ -412,7 +428,7 @@ const redactValue = (
 
 		return changed ? Object.fromEntries(entries) : value;
 	} catch {
-		return "[Unserializable]";
+		return REDACTION_MARKERS.unserializable;
 	} finally {
 		ancestors.delete(value);
 	}
