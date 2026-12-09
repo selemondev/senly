@@ -165,12 +165,15 @@ export async function FrameworkPicker() {
 	const items: FrameworkPickerItem[] = await Promise.all(
 		FRAMEWORKS.map(async (framework) => ({
 			...framework,
-			files: await Promise.all(
-				FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
-					name,
-					node: await highlightCodeNode(code, "ts", [], SENLY_CODE_THEME),
-				})),
-			),
+			files:
+				framework.id === "nextjs"
+					? await Promise.all(
+							FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
+								name,
+								node: await highlightCodeNode(code, "ts", [], SENLY_CODE_THEME),
+							})),
+						)
+					: FRAMEWORK_FILES[framework.id].map(({ name }) => ({ name })),
 		})),
 	);
 

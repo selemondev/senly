@@ -2,34 +2,274 @@
 
 import { Check, Copy, Moon, RotateCcw, Sun } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
-
-import { DISPLAY_PREVIEWS } from "./previews/display-previews";
-import { FORM_PREVIEWS } from "./previews/form-previews";
-import { NAVIGATION_PREVIEWS } from "./previews/navigation-previews";
-import { OVERLAY_PREVIEWS } from "./previews/overlay-previews";
-import { PATTERN_PREVIEWS } from "./previews/pattern-previews";
 import {
-	PLAYGROUND_REGISTRY,
-	type PlaygroundSpec,
-} from "./previews/playgrounds";
+	type ReactNode,
+	useEffect,
+	useId,
+	useState,
+	useSyncExternalStore,
+} from "react";
+
+import type { PlaygroundSpec } from "./previews/playgrounds";
 
 export type PreviewComponent = () => ReactNode;
 
-const PREVIEW_REGISTRY = {
-	...FORM_PREVIEWS,
-	...OVERLAY_PREVIEWS,
-	...NAVIGATION_PREVIEWS,
-	...DISPLAY_PREVIEWS,
-	...PATTERN_PREVIEWS,
-} satisfies Record<string, PreviewComponent>;
+type PreviewCategory =
+	| "form"
+	| "overlay"
+	| "navigation"
+	| "display"
+	| "pattern";
 
-const PREVIEW_LOOKUP = new Map<string, PreviewComponent>(
-	Object.entries(PREVIEW_REGISTRY),
-);
-const PLAYGROUND_LOOKUP = new Map<string, PlaygroundSpec>(
-	Object.entries(PLAYGROUND_REGISTRY),
-);
+const PREVIEW_CATEGORY_BY_NAME = new Map<string, PreviewCategory>([
+	...(
+		[
+			"button",
+			"button-variants",
+			"button-sizes",
+			"button-with-icon",
+			"badge",
+			"badge-variants",
+			"input",
+			"input-states",
+			"textarea",
+			"textarea-states",
+			"label",
+			"label-required",
+			"field",
+			"field-error",
+			"checkbox",
+			"checkbox-states",
+			"switch",
+			"switch-states",
+			"radio-group",
+			"radio-group-cards",
+			"select",
+			"select-disabled",
+			"combobox",
+			"combobox-grouped",
+			"combobox-disabled",
+			"slider",
+			"slider-range",
+			"number-field",
+			"number-field-step",
+			"input-group",
+			"input-group-actions",
+			"input-otp",
+			"input-otp-four",
+			"toggle",
+			"toggle-variants",
+			"toggle-group",
+			"toggle-group-multiple",
+			"copy-button",
+			"copy-button-variants",
+			"copy-button-placements",
+		] as const
+	).map((k): [string, PreviewCategory] => [k, "form"]),
+	...(
+		[
+			"dialog",
+			"dialog-scrollable",
+			"alert-dialog",
+			"alert-dialog-cancel-sub",
+			"drawer",
+			"drawer-form",
+			"sheet",
+			"sheet-sides",
+			"popover",
+			"popover-quick-note",
+			"hover-card",
+			"hover-card-invoice",
+			"tooltip",
+			"tooltip-positions",
+			"dropdown-menu",
+			"dropdown-menu-compact",
+			"context-menu",
+			"context-menu-row",
+			"toast",
+			"toast-info-warning",
+		] as const
+	).map((k): [string, PreviewCategory] => [k, "overlay"]),
+	...(
+		[
+			"alert",
+			"alert-variants",
+			"accordion",
+			"accordion-multiple",
+			"collapsible",
+			"collapsible-open",
+			"tabs",
+			"tabs-currencies",
+			"breadcrumb",
+			"breadcrumb-collapsed",
+			"menubar",
+			"menubar-workspace",
+			"navigation-menu",
+			"navigation-menu-flat",
+			"pagination",
+			"pagination-compact",
+			"toolbar",
+			"toolbar-actions",
+		] as const
+	).map((k): [string, PreviewCategory] => [k, "navigation"]),
+	...(
+		[
+			"aspect-ratio",
+			"aspect-ratio-square",
+			"aspect-ratio-classic",
+			"avatar",
+			"avatar-group",
+			"calendar",
+			"calendar-range",
+			"card",
+			"card-metric",
+			"carousel",
+			"carousel-multi",
+			"chart",
+			"chart-area",
+			"chart-line",
+			"chart-stacked",
+			"date-picker",
+			"date-picker-restricted",
+			"date-range-picker",
+			"date-range-picker-preselected",
+			"date-time-picker",
+			"date-time-picker-date",
+			"kbd",
+			"kbd-in-button",
+			"progress",
+			"progress-states",
+			"resizable",
+			"resizable-vertical",
+			"scroll-area",
+			"scroll-area-horizontal",
+			"separator",
+			"separator-vertical",
+			"sidebar",
+			"sidebar-collapsed",
+			"skeleton",
+			"skeleton-card",
+			"table",
+			"table-compact",
+		] as const
+	).map((k): [string, PreviewCategory] => [k, "display"]),
+	...(
+		[
+			"pattern-invoice-header",
+			"pattern-usage-quota",
+			"pattern-billing-settings",
+		] as const
+	).map((k): [string, PreviewCategory] => [k, "pattern"]),
+]);
+
+const loadedPreviews = new Map<string, PreviewComponent>();
+const categoryPromises = new Map<
+	PreviewCategory,
+	Promise<Map<string, PreviewComponent>>
+>();
+
+function loadPreviewCategory(
+	category: PreviewCategory,
+): Promise<Map<string, PreviewComponent>> {
+	const existing = categoryPromises.get(category);
+	if (existing) return existing;
+
+	const loader =
+		category === "form"
+			? import("./previews/form-previews").then((m) => m.FORM_PREVIEWS)
+			: category === "overlay"
+				? import("./previews/overlay-previews").then((m) => m.OVERLAY_PREVIEWS)
+				: category === "navigation"
+					? import("./previews/navigation-previews").then(
+							(m) => m.NAVIGATION_PREVIEWS,
+						)
+					: category === "display"
+						? import("./previews/display-previews").then(
+								(m) => m.DISPLAY_PREVIEWS,
+							)
+						: import("./previews/pattern-previews").then(
+								(m) => m.PATTERN_PREVIEWS,
+							);
+
+	const promise = loader.then((record) => {
+		for (const [k, v] of Object.entries(record)) {
+			loadedPreviews.set(k, v);
+		}
+		return loadedPreviews;
+	});
+	categoryPromises.set(category, promise);
+	return promise;
+}
+
+interface LazyPreviewState {
+	exists: boolean;
+	Demo: PreviewComponent | null;
+}
+
+function useLazyPreview(name: string): LazyPreviewState {
+	const category = PREVIEW_CATEGORY_BY_NAME.get(name);
+	const [demo, setDemo] = useState<PreviewComponent | null>(
+		() => loadedPreviews.get(name) ?? null,
+	);
+
+	useEffect(() => {
+		if (!category) return;
+		const cached = loadedPreviews.get(name);
+		if (cached) {
+			setDemo(() => cached);
+			return;
+		}
+		let cancelled = false;
+		void loadPreviewCategory(category).then((map) => {
+			if (!cancelled) {
+				const found = map.get(name) ?? null;
+				setDemo(() => found);
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [category, name]);
+
+	return { exists: category !== undefined, Demo: demo };
+}
+
+let loadedPlaygrounds: Map<string, PlaygroundSpec> | null = null;
+let playgroundsPromise: Promise<Map<string, PlaygroundSpec>> | null = null;
+
+function loadPlaygrounds(): Promise<Map<string, PlaygroundSpec>> {
+	if (playgroundsPromise) return playgroundsPromise;
+	playgroundsPromise = import("./previews/playgrounds").then((m) => {
+		loadedPlaygrounds = new Map(Object.entries(m.PLAYGROUND_REGISTRY));
+		return loadedPlaygrounds;
+	});
+	return playgroundsPromise;
+}
+
+function useLazyPlayground(name: string): PlaygroundSpec | null {
+	const [spec, setSpec] = useState<PlaygroundSpec | null>(
+		() => loadedPlaygrounds?.get(name) ?? null,
+	);
+
+	useEffect(() => {
+		const cached = loadedPlaygrounds?.get(name);
+		if (cached) {
+			setSpec(cached);
+			return;
+		}
+		let cancelled = false;
+		void loadPlaygrounds().then((map) => {
+			if (!cancelled) {
+				setSpec(map.get(name) ?? null);
+			}
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [name]);
+
+	return spec;
+}
 
 type SurfaceTheme = "inherit" | "light" | "dark";
 
@@ -182,9 +422,9 @@ export function ComponentPreview({
 }: ComponentPreviewProps) {
 	const [resetKey, setResetKey] = useState(0);
 	const [surfaceTheme, setSurfaceTheme] = useState<SurfaceTheme>("inherit");
-	const Demo = PREVIEW_LOOKUP.get(name);
+	const { exists, Demo } = useLazyPreview(name);
 
-	if (!Demo) {
+	if (!exists) {
 		return null;
 	}
 
@@ -219,7 +459,14 @@ export function ComponentPreview({
 									}`
 						}
 					>
-						<Demo />
+						{Demo ? (
+							<Demo />
+						) : (
+							<div
+								aria-hidden="true"
+								className="h-10 w-40 animate-pulse rounded-md bg-fd-muted/40"
+							/>
+						)}
 					</motion.div>
 				</AnimatePresence>
 			</div>
@@ -275,9 +522,9 @@ export interface PreviewTileProps {
 
 export function PreviewTile({ name, label, hint }: PreviewTileProps) {
 	const [resetKey, setResetKey] = useState(0);
-	const Demo = PREVIEW_LOOKUP.get(name);
+	const { exists, Demo } = useLazyPreview(name);
 
-	if (!Demo) {
+	if (!exists) {
 		return null;
 	}
 
@@ -293,7 +540,14 @@ export function PreviewTile({ name, label, hint }: PreviewTileProps) {
 						transition={{ duration: 0.22, ease: EASE_OUT }}
 						className="flex w-full items-center justify-center"
 					>
-						<Demo />
+						{Demo ? (
+							<Demo />
+						) : (
+							<div
+								aria-hidden="true"
+								className="h-10 w-40 animate-pulse rounded-md bg-fd-muted/40"
+							/>
+						)}
 					</motion.div>
 				</AnimatePresence>
 			</div>
@@ -325,20 +579,24 @@ export interface ComponentPlaygroundProps {
 
 export function ComponentPlayground({ name, title }: ComponentPlaygroundProps) {
 	const playgroundId = useId();
-	const spec = PLAYGROUND_LOOKUP.get(name);
-	const [values, setValues] = useState<Record<string, string | boolean>>(() => {
-		if (!spec) return {};
+	const spec = useLazyPlayground(name);
+	const [values, setValues] = useState<Record<string, string | boolean>>({});
+	const [surfaceTheme, setSurfaceTheme] = useState<SurfaceTheme>("inherit");
+	const [copied, setCopied] = useState(false);
+
+	useEffect(() => {
+		if (!spec) return;
 		const init: Record<string, string | boolean> = {};
 		for (const ctrl of spec.controls) {
 			init[ctrl.key] = ctrl.defaultValue;
 		}
-		return init;
-	});
-	const [surfaceTheme, setSurfaceTheme] = useState<SurfaceTheme>("inherit");
-	const [copied, setCopied] = useState(false);
+		setValues(init);
+	}, [spec]);
 
 	if (!spec) {
-		return null;
+		return (
+			<article className="senly-showcase-shell not-prose my-7 min-h-[240px]" />
+		);
 	}
 
 	const snippet = spec.code(values);
