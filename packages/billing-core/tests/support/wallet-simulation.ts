@@ -177,6 +177,7 @@ export type SimulatedCall<TArgs extends readonly unknown[]> = {
 type PendingCall<TArgs extends readonly unknown[], TResult> = {
 	args: TArgs;
 	resolve: (value: TResult | PromiseLike<TResult>) => void;
+	// STRUCTURAL: mirrors Promise rejection reason, which may be an Error, DOMException, or provider RPC error object.
 	reject: (error: unknown) => void;
 };
 
@@ -209,6 +210,7 @@ export class SimulatedGate<TArgs extends readonly unknown[], TResult> {
 		return this;
 	}
 
+	// STRUCTURAL: mirrors Promise rejection reason, which may be an Error, DOMException, or provider RPC error object.
 	failNext(error: unknown): this {
 		this.#failures.push({ error });
 		return this;
@@ -220,6 +222,7 @@ export class SimulatedGate<TArgs extends readonly unknown[], TResult> {
 		else call.resolve(value);
 	}
 
+	// STRUCTURAL: mirrors Promise rejection reason, which may be an Error, DOMException, or provider RPC error object.
 	reject(error: unknown): void {
 		this.#take().reject(error);
 	}

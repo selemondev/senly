@@ -43,6 +43,12 @@ export type PlanPrice<Node> =
 			yearly: boolean;
 	  };
 
+const isNumber = <Node>(value: Node | number): value is number =>
+	Number.isFinite(value) ||
+	Number.isNaN(value) ||
+	value === Number.POSITIVE_INFINITY ||
+	value === Number.NEGATIVE_INFINITY;
+
 /** Numeric prices roll between intervals; other prices cross-fade. */
 export function planPrice<Node>(
 	plan: PricingPlan<Node>,
@@ -50,14 +56,10 @@ export function planPrice<Node>(
 ): PlanPrice<Node> {
 	const { monthly, yearly: yearlyAmount } = plan.price;
 	const yearly = interval === "yearly" && yearlyAmount != null;
-	if (
-		typeof monthly === "number" &&
-		(yearlyAmount == null || typeof yearlyAmount === "number")
-	) {
+	if (isNumber(monthly) && (yearlyAmount == null || isNumber(yearlyAmount))) {
 		return {
 			kind: "number",
-			value:
-				yearly && typeof yearlyAmount === "number" ? yearlyAmount : monthly,
+			value: yearly && isNumber(yearlyAmount) ? yearlyAmount : monthly,
 			yearly,
 			hasYearly: yearlyAmount != null,
 		};
@@ -67,5 +69,5 @@ export function planPrice<Node>(
 
 /** Whether the amount shows a "/ month" or "/ year" period; only numbers do. */
 export function showsPricePeriod<Node>(amount: Node | number): boolean {
-	return typeof amount === "number";
+	return isNumber(amount);
 }

@@ -260,6 +260,7 @@ function resumeRoute(
 	};
 }
 
+// STRUCTURAL: classifies thrown actor and connector errors from XState error events.
 function connectorErrorCode(error: unknown): WalletConnectorErrorCode {
 	if (isWalletConnectorError(error)) return error.code;
 	if (isAbortError(error)) return "outcome_unknown";
@@ -330,12 +331,15 @@ const sessionEnded = {
 	actions: note("connection_declined"),
 } as const;
 
+type WalletFlowMachineTypes = {
+	context: WalletFlowContext;
+	events: WalletFlowEvent | WalletFlowConnectorEvent;
+	input: WalletFlowInput;
+};
+
 export const walletFlowMachine = setup({
-	types: {} as {
-		context: WalletFlowContext;
-		events: WalletFlowEvent | WalletFlowConnectorEvent;
-		input: WalletFlowInput;
-	},
+	// SAFETY: XState v5 setup({ types }) uses an empty runtime object solely to carry phantom machine type parameters.
+	types: {} as WalletFlowMachineTypes,
 	actors: {
 		loadOptions: fromPromise<
 			readonly StablecoinNetworkOption[],
@@ -1116,7 +1120,7 @@ export async function disconnectWalletFlow(
 /** The flow's state as one flat name, whichever compound state holds it. */
 export function walletFlowState(snapshot: WalletFlowSnapshot): WalletFlowState {
 	const { value } = snapshot;
-	if (typeof value === "string") return value;
+	if (!(value instanceof Object)) return value;
 	if ("discovery" in value) return value.discovery;
 	if ("loading_options" in value) return "loading_options";
 	if ("switching_network" in value) return "switching_network";
@@ -1132,7 +1136,7 @@ export function walletFlowStep(snapshot: WalletFlowSnapshot): WalletFlowStep {
 	);
 	switch (state) {
 		case "loading_options":
-			return typeof value === "object" &&
+			return value instanceof Object &&
 				"loading_options" in value &&
 				value.loading_options === "failed"
 				? "options_unavailable"

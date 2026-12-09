@@ -57,16 +57,19 @@ export const PAYMENT_FLOW_STATUS_EVENT = {
 	failed: { type: "HOST_FAILED" },
 } as const satisfies Record<PaymentFlowStatus, { type: string }>;
 
+type PaymentFlowMachineTypes<TRequest> = {
+	context: PaymentFlowContext<TRequest>;
+	events: PaymentFlowEvent<TRequest>;
+	emitted: PaymentFlowEmitted<TRequest>;
+	input: PaymentFlowInput<TRequest>;
+	tags: PaymentFlowTag;
+};
+
 /** Builds the payment flow shared by Checkout and PrepaidCredits for one request type. */
 export function createPaymentFlowMachine<TRequest>(receiptDelayMs: number) {
 	return setup({
-		types: {} as {
-			context: PaymentFlowContext<TRequest>;
-			events: PaymentFlowEvent<TRequest>;
-			emitted: PaymentFlowEmitted<TRequest>;
-			input: PaymentFlowInput<TRequest>;
-			tags: PaymentFlowTag;
-		},
+		// SAFETY: XState v5 setup() uses `types` strictly as a compile-time phantom type carrier and never reads it at runtime.
+		types: {} as PaymentFlowMachineTypes<TRequest>,
 		guards: {
 			startsAs: ({ context }, params: { status: PaymentFlowStatus }) =>
 				context.initialStatus === params.status,
