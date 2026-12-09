@@ -91,6 +91,7 @@ export function showToast(
 	slot?: string,
 ): ToastId {
 	lastId += 1;
+	// SAFETY: Brand constructor — ToastId is an opaque string created only by showToast.
 	const id = (slot ?? `senly-toast-${lastId}`) as ToastId;
 	const record: ToastRecord = { kind, content };
 	records.set(id, record);

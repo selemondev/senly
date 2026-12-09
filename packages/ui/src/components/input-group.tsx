@@ -61,7 +61,8 @@ const InputGroupAddon = forwardRef<HTMLDivElement, InputGroupAddonProps>(
 				onClick={(event: MouseEvent<HTMLDivElement>) => {
 					onClick?.(event);
 					if (event.defaultPrevented) return;
-					if ((event.target as Element).closest("button")) return;
+					if (event.target instanceof Element && event.target.closest("button"))
+						return;
 					event.currentTarget.parentElement
 						?.querySelector<HTMLElement>(".senly-input-group__control")
 						?.focus();

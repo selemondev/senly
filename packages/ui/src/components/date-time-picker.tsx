@@ -388,14 +388,17 @@ function DateTimePicker({
 						parts.hour,
 						parts.minute,
 					);
-		return date.toLocaleString(locale, {
+		const options: Intl.DateTimeFormatOptions = {
 			month: "short",
 			day: "numeric",
 			year: "numeric",
-			...(mode === "date"
-				? {}
-				: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-		});
+		};
+		if (mode !== "date") {
+			options.hour = "2-digit";
+			options.minute = "2-digit";
+			options.hourCycle = "h23";
+		}
+		return date.toLocaleString(locale, options);
 	}, [parts, mode, locale]);
 
 	const disabledDays = useMemo(() => {

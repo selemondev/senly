@@ -36,6 +36,7 @@ interface ToastOutcome extends ToastContent {
 interface ToastPromiseSteps<Value> {
 	loading: ToastContent;
 	success: ToastOutcome | ((value: Value) => ToastOutcome);
+	// STRUCTURAL: JavaScript promises can reject with any thrown value.
 	error: ToastOutcome | ((error: unknown) => ToastOutcome);
 }
 
@@ -64,7 +65,7 @@ function showOutcome<Input>(
 	input: Input,
 	fallback: ToastOutcomeType,
 ): void {
-	const outcome = typeof step === "function" ? step(input) : step;
+	const outcome = step instanceof Function ? step(input) : step;
 	patchToast(id, {
 		type: outcome.type ?? fallback,
 		title: outcome.title,
@@ -73,6 +74,7 @@ function showOutcome<Input>(
 	});
 }
 
+// STRUCTURAL: Forwards arbitrary promise rejection values to the caller's error handler and Settled result.
 function fail<Value>(
 	id: ToastId,
 	steps: ToastPromiseSteps<Value>,
@@ -93,6 +95,7 @@ async function settle<Value>(
 	const id = showToast("loading", steps.loading);
 	const settled = await work.then(
 		(value): Settled<Value> => ({ ok: true, value }),
+		// STRUCTURAL: Promise.prototype.then rejection handler receives any thrown value.
 		(error: unknown): Settled<Value> => ({ ok: false, error }),
 	);
 	if (!settled.ok) return fail(id, steps, settled.error);
