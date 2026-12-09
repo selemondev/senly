@@ -9,14 +9,17 @@ const isProcessEnv = (node: ESTree.Node): boolean =>
 	node.property.type === "Identifier" &&
 	node.property.name === "env";
 
-const propertyName = (node: ESTree.MemberExpression): string | undefined => {
-	if (!node.computed) {
-		return node.property.type === "Identifier" ? node.property.name : undefined;
-	}
-	return node.property.type === "Literal" &&
-		typeof node.property.value === "string"
-		? node.property.value
-		: undefined;
+const propertyName = (
+	node: ESTree.MemberExpression,
+): "isTTY" | "CI" | undefined => {
+	const name = !node.computed
+		? node.property.type === "Identifier"
+			? node.property.name
+			: undefined
+		: node.property.type === "Literal"
+			? node.property.value
+			: undefined;
+	return name === "isTTY" || name === "CI" ? name : undefined;
 };
 
 export const noDirectTerminalDetectionRule = defineRule({
