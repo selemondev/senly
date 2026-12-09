@@ -24,16 +24,16 @@ type UsageAlertContext = {
 const logFailure = (
 	ctx: UsageAlertContext,
 	action: string,
-	error: unknown,
+	error: Error | string,
 ): void => {
 	createLogContext({
 		domain: "usage_alerts",
 		action,
 		request: { requestId: ctx.context.requestId ?? null },
 		outcome: "failed",
-	}).error(error instanceof Error ? error : String(error), {
+	}).error(error, {
 		scope: "meter.threshold_reached",
-		error: { message: error instanceof Error ? error.message : String(error) },
+		error: { message: error instanceof Error ? error.message : error },
 	});
 };
 
@@ -160,7 +160,7 @@ export const fireUsageAlerts = async (
 	try {
 		await fire(ctx, target, measured);
 	} catch (error) {
-		logFailure(ctx, "fire", error);
+		logFailure(ctx, "fire", error instanceof Error ? error : String(error));
 	}
 };
 
@@ -186,6 +186,6 @@ export const reportUsageCapRelease = async (
 			),
 		);
 	} catch (error) {
-		logFailure(ctx, "release", error);
+		logFailure(ctx, "release", error instanceof Error ? error : String(error));
 	}
 };

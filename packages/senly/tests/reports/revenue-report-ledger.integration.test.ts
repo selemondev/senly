@@ -34,6 +34,7 @@ import type { RevenueReportResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -43,17 +44,16 @@ import {
 const skip = integrationUnavailableReason();
 const utc = (iso: string) => Date.parse(iso) / 1000;
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-// SAFETY: payment capture reads only options.tax and calls logger.warn.
-const captureContext = {
+});
+const captureContext = partialFake<Pick<PaymentContext, "options" | "logger">>({
 	options: {},
 	logger: { warn: () => {} },
-} as unknown as Pick<PaymentContext, "options" | "logger">;
+});
 
 type LedgerRow = { account: string; direction: string; amount: number };
 type LedgerFigures = {
@@ -75,7 +75,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -88,12 +88,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -309,30 +308,43 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
+		type ReportEndpoint =
+			| ReturnType<typeof retrieveRevenueReport>
+			| ReturnType<typeof exportRevenueReport>
+			| ReturnType<typeof exportLedgerEntries>;
+
 		const call = async (
-			endpoint: unknown,
+			endpoint: ReportEndpoint,
 			query: Record<string, string | number>,
-		): Promise<Response> =>
-			(await (endpoint as DirectEndpoint)({
+		): Promise<Response> => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const direct = endpoint as DirectEndpoint;
+			const response = await direct({
 				method: "GET",
 				query,
 				context,
 				request: new Request("https://merchant.example.com"),
 				asResponse: true,
-			})) as Response;
+			});
+			if (!(response instanceof Response)) {
+				throw new Error("Expected Response");
+			}
+			return response;
+		};
 
 		const revenueReport = async (
 			interval: "day" | "week" | "month",
 			start = START,
 			end = END,
-		) =>
-			(await (
-				await call(retrieveRevenueReport(rateLimiters), {
-					start,
-					end,
-					interval,
-				})
-			).json()) as RevenueReportResponse;
+		): Promise<RevenueReportResponse> => {
+			const response = await call(retrieveRevenueReport(rateLimiters), {
+				start,
+				end,
+				interval,
+			});
+			// SAFETY: retrieveRevenueReport returns a JSON body matching RevenueReportResponse.
+			return (await response.json()) as RevenueReportResponse;
+		};
 
 		const ledgerExport = async (createdGte: number, createdLt: number) => {
 			const response = await call(exportLedgerEntries(rateLimiters), {

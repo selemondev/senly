@@ -10,6 +10,7 @@ import {
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
@@ -56,6 +57,12 @@ import type {
 	TestClockRef,
 	TestClockResponse,
 } from "@/core/types/context";
+import { jsonValueSchema } from "@/core/utils/metadata";
+
+const refundProviderMetadataSchema = z.record(
+	z.string(),
+	jsonValueSchema.optional(),
+);
 
 const PAGE = 100;
 const CANCELLATION_REASON = "test_clock_deleted";
@@ -120,8 +127,10 @@ const moneyInFlight = (
 		},
 	);
 
-const paidThroughIntents = (amountPaid: number, balanceApplied: unknown) =>
-	amountPaid - Number(balanceApplied);
+const paidThroughIntents = (
+	amountPaid: number,
+	balanceApplied: number | string | bigint | null | undefined,
+) => amountPaid - Number(balanceApplied);
 
 const changeEachPage = async <T>(
 	nextPage: () => Promise<T[]>,
@@ -478,6 +487,12 @@ export const deleteTestClockInTransaction = async (
 			"reversal_no_response",
 			now(),
 		);
+		const parsedProviderMetadata = refundProviderMetadataSchema.safeParse(
+			current.provider_metadata,
+		);
+		const existingProviderMetadata = parsedProviderMetadata.success
+			? parsedProviderMetadata.data
+			: {};
 		const refund = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
 			FAILABLE_REFUND_STATUSES,
@@ -486,7 +501,7 @@ export const deleteTestClockInTransaction = async (
 				failed_at: now(),
 				last_error: lastError,
 				provider_metadata: {
-					...(current.provider_metadata as Record<string, unknown>),
+					...existingProviderMetadata,
 					[REVERSAL_FAILURE_CONFIRMED_AT]: now().getTime(),
 				},
 			},

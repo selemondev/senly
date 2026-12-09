@@ -19,7 +19,7 @@ import {
 } from "@/core/payouts/result";
 import type { PayoutRecord } from "@/core/types/context";
 import type { PayoutResultJobData } from "@/core/types/queues.interface";
-import type { PayoutHarness } from "@/test-support/payout-harness";
+import type { JsonObject, PayoutHarness } from "@/test-support/payout-harness";
 import {
 	API_VERSION,
 	createPayoutHarness,
@@ -33,8 +33,9 @@ const skip = integrationUnavailableReason();
 
 const FEE = 2_500;
 
-const meta = (payout: PayoutRecord) =>
-	(payout.provider_metadata ?? {}) as Record<string, unknown>;
+const meta = (payout: PayoutRecord): JsonObject =>
+	// SAFETY: payout.provider_metadata is persisted as a JSON object when present.
+	(payout.provider_metadata ?? {}) as JsonObject;
 
 describe.skipIf(skip !== null)("payout results (real PostgreSQL)", () => {
 	setDefaultTimeout(60_000);

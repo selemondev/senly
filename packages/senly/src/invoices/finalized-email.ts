@@ -49,16 +49,25 @@ export const enqueueInvoiceFinalizedEmail = async (
 		);
 	}
 
+	const emailData: Extract<
+		Parameters<typeof enqueueEmail>[1],
+		{ type: "invoice.finalized" }
+	>["data"] = {
+		invoice_id: invoice.id,
+		invoice_number: finalizedInvoiceNumber(invoice),
+		amount_due: invoice.amount_due,
+	};
+	if (paymentLink) {
+		emailData.payment_link = paymentLink;
+	}
+	if (invoice.due_date) {
+		emailData.due_date = invoice.due_date;
+	}
+
 	await enqueueEmail(queues, {
 		type: "invoice.finalized",
 		to: customer.email,
 		customer_id: invoice.customer_id,
-		data: {
-			invoice_id: invoice.id,
-			invoice_number: finalizedInvoiceNumber(invoice),
-			amount_due: invoice.amount_due,
-			...(paymentLink ? { payment_link: paymentLink } : {}),
-			...(invoice.due_date ? { due_date: invoice.due_date } : {}),
-		},
+		data: emailData,
 	});
 };

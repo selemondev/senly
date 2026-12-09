@@ -29,6 +29,7 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createTestDarajaAdapter } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import { createTestDatabase } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
@@ -104,15 +105,14 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			});
 			// SAFETY: only email jobs run, so the context, billing, Daraja and breaker dependencies are never read.
 			workers = createWorkers({
-				context: {
+				context: partialFake<PaymentContext>({
 					options: { redis: {} },
 					logger: {
-						debug: () => {},
 						info: () => {},
 						warn: () => {},
 						error: () => {},
 					},
-				} as unknown as PaymentContext,
+				}),
 				connection: redis.connection,
 				prefix,
 				adapter: kit.adapter,

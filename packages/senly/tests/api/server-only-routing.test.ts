@@ -13,6 +13,7 @@ const hidden = createPaymentEndpoint(
 	{ method: "GET", metadata: { hideFromReference: true } },
 	async () => ({ ok: true }),
 );
+// SAFETY: createPaymentEndpoint produces endpoints compatible with better-call's router map.
 const endpoints = { documented, hidden } as Parameters<typeof createRouter>[0];
 
 const statusOf = async (

@@ -32,7 +32,7 @@ import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET:
@@ -41,7 +41,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 const waitFor = <T>(read: () => Promise<T>, done: (value: T) => boolean) =>
 	vi.waitFor(

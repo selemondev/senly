@@ -11,9 +11,10 @@ import type {
 	EmailJobData,
 	InternalQueues,
 } from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
 
 const invoice = (overrides: Partial<InvoiceResponse>) =>
-	({
+	partialFake<InvoiceResponse>({
 		id: "in_01939f2e-8c1d-7a3b-9d4e-0123456789ab",
 		customer_id: "cus_01939f2e-8c1d-7a3b-9d4e-0123456789cd",
 		status: InvoiceStatus.OPEN,
@@ -21,23 +22,23 @@ const invoice = (overrides: Partial<InvoiceResponse>) =>
 		amount_due: 58_000,
 		due_date: 1_900_000_000,
 		...overrides,
-	}) as InvoiceResponse;
+	});
 
 const setup = (options?: { baseURL?: string | null; email?: boolean }) => {
 	const add = vi.fn().mockResolvedValue({});
-	const queues = {
+	const queues = partialFake<InternalQueues>({
 		email: options?.email === false ? undefined : { add },
-	} as unknown as InternalQueues;
-	const internalAdapter = {
+	});
+	const internalAdapter = partialFake<InternalAdapter>({
 		findCustomerById: vi.fn().mockResolvedValue({ email: "mama@example.test" }),
 		ensureInvoicePaymentToken: vi.fn().mockResolvedValue("tok_abc"),
-	} as unknown as InternalAdapter;
-	const context = {
+	});
+	const context = partialFake<PaymentContext>({
 		baseURL:
 			options?.baseURL === undefined
 				? "https://pay.example.test"
-				: options.baseURL,
-	} as unknown as PaymentContext;
+				: (options.baseURL ?? undefined),
+	});
 	return { add, queues, internalAdapter, context };
 };
 

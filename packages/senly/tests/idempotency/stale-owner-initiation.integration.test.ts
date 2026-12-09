@@ -16,8 +16,12 @@ import { payInvoice } from "@/core/api/routes/invoices/index";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { realClock } from "@/core/context/clock";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -30,13 +34,12 @@ const skip = integrationUnavailableReason();
 const PAST_THE_FIVE_MINUTE_LOCK_MS = 6 * 60 * 1000;
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes call only the middleware slots, which are all the passthrough.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 interface Outcome {
 	ok: boolean;
@@ -60,9 +63,10 @@ interface Deferred {
 
 const deferred = (): Deferred => Promise.withResolvers<void>();
 
+// STRUCTURAL: accepts any route endpoint and invokes it through DirectEndpoint with asResponse.
 const invoke = async (
 	endpoint: unknown,
-	input: Record<string, unknown>,
+	input: DirectEndpointInput,
 	key: string,
 ): Promise<Outcome> => {
 	try {
@@ -128,22 +132,26 @@ describe.skipIf(skip !== null)(
 					return base.updateIdempotencyRecordIfCurrent(...args);
 				},
 			};
-			// SAFETY: the routes under test read only the fields set here.
-			context = {
-				options: {
+			context = partialFake<PaymentContext & { requestId: string }>({
+				options: partialFake<PaymentContext["options"]>({
 					version: "2026-11-26",
-					redis: {
-						consumeAll: async (limits: unknown[]) => {
+					redis: partialFake<RedisClient>({
+						consumeAll: async (limits) => {
 							if (allowanceGate) {
 								const gate = allowanceGate;
 								allowanceGate = null;
 								allowanceReached?.resolve();
 								await gate.promise;
 							}
-							return limits.map(() => ({ admitted: true, reset: 0 }));
+							return limits.map(() => ({
+								admitted: true,
+								count: 0,
+								remaining: 1,
+								reset: 0,
+							}));
 						},
-					},
-				},
+					}),
+				}),
 				version: "2026-11-26",
 				appName: "test",
 				secret: "test-instance-secret-0123456789abcdef",
@@ -152,27 +160,26 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: gated,
 				paymentRegistry: createTestPaymentRegistry(),
-				internalQueues: {
+				internalQueues: partialFake<PaymentContext["internalQueues"]>({
 					payment: {
 						add: async (name: string, _job: QueuedJob, opts?: QueueOptions) => {
 							prompts.push(opts?.jobId ?? name);
 							return { id: opts?.jobId ?? name };
 						},
 					},
-				},
+				}),
 				runtimeEvents: {
 					emit: <T extends { type: string }>(value: T) => value,
 				},
 				requestId: "stale-owner-initiation-test",
 				plugins: [],
 				pluginEvents: {},
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
 					warn: () => {},
 					error: () => {},
-				},
-			} as unknown as PaymentContext;
+				}),
+			});
 		}, 120_000);
 
 		afterAll(async () => {

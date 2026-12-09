@@ -167,6 +167,7 @@ export const createCheckoutSessionsMethods = (
 				customer_email: session.customer_email,
 				currency: session.currency,
 				agent_order_id: session.agent_order_id,
+				// SAFETY: checkout session creation schema validates mode against CheckoutSessionMode.
 				mode: session.mode as CheckoutSessionMode,
 				success_url: session.success_url,
 				cancel_url: session.cancel_url,
@@ -518,16 +519,16 @@ export const createCheckoutSessionsMethods = (
 			const allLineItems =
 				sessionIds.length > 0 ? await findCheckoutLineItems(sessionIds) : [];
 
-			const lineItemsBySession = allLineItems.reduce(
-				(acc, item) => {
-					if (!acc[item.session_id]) {
-						acc[item.session_id] = [];
-					}
-					acc[item.session_id].push(item);
-					return acc;
-				},
-				{} as Record<string, DbCheckoutSessionLineItem[]>,
-			);
+			const lineItemsBySession: Record<string, DbCheckoutSessionLineItem[]> =
+				{};
+			for (const item of allLineItems) {
+				const existing = lineItemsBySession[item.session_id];
+				if (existing) {
+					existing.push(item);
+				} else {
+					lineItemsBySession[item.session_id] = [item];
+				}
+			}
 
 			const priceRows = await loadCheckoutSessionsPriceRows(
 				adapter,

@@ -1,7 +1,11 @@
+import type { ErrorContext } from "@senly/errors";
 import { Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -12,7 +16,7 @@ const START = new Date("2030-01-01T00:00:00Z");
 
 type Session = { id: string; public_token: string };
 type ErrorBody = {
-	error: { code: string; message: string; context?: Record<string, unknown> };
+	error: { code: string; message: string; context?: ErrorContext };
 };
 
 describe.skipIf(skip !== null)(
@@ -31,7 +35,7 @@ describe.skipIf(skip !== null)(
 
 		const created = async <T extends { id: string }>(
 			path: string,
-			body: unknown,
+			body: JsonObject,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(

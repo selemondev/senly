@@ -5,8 +5,19 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { initSenly } from "@/core/init/base";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type {
+	SenlyPluginEndpointMap,
+	SenlyPluginEndpointTree,
+} from "@/core/plugins/types";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
+
+const pluginTree = (
+	endpoints: SenlyPluginEndpointMap,
+): SenlyPluginEndpointTree =>
+	// SAFETY: better-call endpoints are contravariant in options; runtime routing reads them as SenlyPluginEndpointTree.
+	endpoints as SenlyPluginEndpointTree;
 
 describe("instance request handler", () => {
 	const savedStudio = process.env.SENLY_STUDIO;
@@ -42,23 +53,27 @@ describe("instance request handler", () => {
 			},
 			async (ctx) => ({ requestId: ctx.context.requestId }),
 		);
-		const options = {
+		const options = partialFake<SenlyOptions>({
 			database: {},
 			redis: {},
-		} as unknown as SenlyOptions;
-		const context = {
-			options: { ...options, baseURL: "http://localhost" },
+		});
+		const context = partialFake<PaymentContext>({
+			options: partialFake<SenlyOptions>({
+				...options,
+				baseURL: "http://localhost",
+			}),
 			baseURL: "http://localhost/api/billing",
-			pluginNamespaces: { probe: { probe } },
+			pluginNamespaces: { probe: pluginTree({ probe }) },
 			paymentRegistry: new ProviderRegistry(),
 			adapter: {},
-		} as unknown as PaymentContext;
+		});
 		const senly = initSenly(options, async () => context);
 
 		const send = async () => {
 			const response = await senly.handler(
 				new Request("http://localhost/api/billing/probe", { method: "POST" }),
 			);
+			// SAFETY: the probe endpoint defined above returns { requestId: string }.
 			const body = (await response.json()) as { requestId: string };
 			return {
 				header: response.headers.get("x-request-id"),

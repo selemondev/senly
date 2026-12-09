@@ -412,7 +412,13 @@ describe("timeouts", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	test.each<[string, (calls: ProviderCalls) => Promise<unknown>]>([
+	type TimedProviderCall = (
+		calls: ProviderCalls,
+	) => Promise<
+		Awaited<ReturnType<ProviderCalls["head" | "lookup" | "verify" | "handle"]>>
+	>;
+
+	test.each<[string, TimedProviderCall]>([
 		["head", (calls) => calls.head("mpesa-pull", new Date(0))],
 		["lookup", (calls) => calls.lookup(lookupInput)],
 		["verify", (calls) => calls.verify(inboundRequest)],

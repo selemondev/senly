@@ -88,7 +88,12 @@ export interface TestTlsRedis extends TestRedis {
 
 const TLS_SERVERNAME = "localhost";
 
-const selfSignedCertificate = (): { cert: string; key: string } => {
+interface SelfSignedCertificate {
+	cert: string;
+	key: string;
+}
+
+const selfSignedCertificate = (): SelfSignedCertificate => {
 	const directory = mkdtempSync(join(tmpdir(), "senly-redis-tls-"));
 	try {
 		execFileSync(

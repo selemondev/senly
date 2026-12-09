@@ -1,3 +1,4 @@
+import type { ErrorContext } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, Price, Product } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -19,19 +20,20 @@ import {
 	createTestRedis,
 	redisUnavailableReason,
 } from "@/test-support/redis-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
-const ENV_OVERRIDES: Record<string, string> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string>;
 const PRICE = 150_000;
 const VALID_CODE = "SAVE10";
 const IP_LIMIT = 15;
@@ -43,7 +45,7 @@ type Answer = {
 	status: number;
 	code: string | null;
 	retryAfter: string | null;
-	context: Record<string, unknown> | null;
+	context: ErrorContext | null;
 };
 type Sent<T> = { status: number; json: T; headers: Headers };
 
@@ -62,7 +64,7 @@ describe.skipIf(unavailable !== null)(
 		const send = async <T>(
 			method: string,
 			path: string,
-			body?: unknown,
+			body?: JsonObject,
 			headers: Record<string, string> = {},
 		): Promise<Sent<T>> => {
 			const response = await senly.handler(
@@ -83,7 +85,7 @@ describe.skipIf(unavailable !== null)(
 			return { status: response.status, json, headers: response.headers };
 		};
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await send<T>("POST", path, body);
 			expect(
 				[200, 201],
@@ -197,7 +199,7 @@ describe.skipIf(unavailable !== null)(
 			headers: Record<string, string>,
 		): Promise<Answer> => {
 			const result = await send<{
-				error?: { code: string; context?: Record<string, unknown> };
+				error?: { code: string; context?: ErrorContext };
 			}>(
 				"POST",
 				`/checkout/sessions/public/${session.public_token}/discount`,

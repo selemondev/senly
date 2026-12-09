@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { ApiError } from "@senly/errors";
+import { ApiError, type ErrorContext } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -83,10 +83,7 @@ const getProductApiEventMeta = (
 		: null;
 
 // STRUCTURAL: a caught throwable has no type; unrecognised ones are returned for the caller to rethrow.
-const mapProductRouteError = (
-	cause: unknown,
-	attemptedName?: string,
-): unknown => {
+const mapProductRouteError = (cause: unknown, attemptedName?: string) => {
 	if (
 		cause instanceof ApiError ||
 		!(cause instanceof Error) ||
@@ -114,7 +111,7 @@ const emitProductFailure = (
 		startedAt: number;
 		error: unknown;
 		productId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -149,6 +146,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: productCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as ProductCreateRequest,
 				},
@@ -352,6 +350,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 			params: productRetrieveRequestSchema,
 			body: productUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as ProductUpdateRequest,
 				},
@@ -459,7 +458,23 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 					return ctx.json(existing, { status: 200 });
 				}
 
-				const previousAttributes: Record<string, unknown> = {};
+				const previousAttributes: Partial<
+					Pick<
+						ProductResponse,
+						| "name"
+						| "description"
+						| "images"
+						| "type"
+						| "active"
+						| "metadata"
+						| "marketing_features"
+						| "package_dimensions"
+						| "shippable"
+						| "url"
+						| "dunning"
+						| "default_price"
+					>
+				> = {};
 				if (ctx.body.name !== undefined) {
 					previousAttributes.name = existing.name;
 				}
@@ -742,6 +757,7 @@ export const listProducts = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: productListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as ProductListRequest,
 				},

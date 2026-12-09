@@ -117,13 +117,14 @@ export const createAgentsMethods = (
 		},
 
 		updateAgentIdentity: async (agentIdentityId, data) => {
+			const updateData = { ...data };
+			if (data.external_id === null) {
+				updateData.external_id = null;
+			}
 			const result = await update(
 				"agent_identities",
 				[{ field: "id", value: agentIdentityId }],
-				{
-					...data,
-					...(data.external_id === null ? { external_id: null } : {}),
-				},
+				updateData,
 			);
 			if (!result)
 				throw new Error(`Agent identity ${agentIdentityId} not found`);
@@ -445,19 +446,20 @@ export const createAgentsMethods = (
 
 		updateAgentOrder: async (orderId, data) => {
 			const { approved_at, rejected_at, ...rest } = data;
-			const updateData = {
-				...rest,
-				...(approved_at !== undefined
-					? {
-							approved_at: approved_at ? new Date(approved_at * 1000) : null,
-						}
-					: {}),
-				...(rejected_at !== undefined
-					? {
-							rejected_at: rejected_at ? new Date(rejected_at * 1000) : null,
-						}
-					: {}),
-			};
+			const updateData: Omit<typeof data, "approved_at" | "rejected_at"> & {
+				approved_at?: Date | null;
+				rejected_at?: Date | null;
+			} = { ...rest };
+			if (approved_at !== undefined) {
+				updateData.approved_at = approved_at
+					? new Date(approved_at * 1000)
+					: null;
+			}
+			if (rejected_at !== undefined) {
+				updateData.rejected_at = rejected_at
+					? new Date(rejected_at * 1000)
+					: null;
+			}
 			const result = await update(
 				"agent_orders",
 				[{ field: "id", value: orderId }],
@@ -474,19 +476,20 @@ export const createAgentsMethods = (
 			conditions,
 		) => {
 			const { approved_at, rejected_at, ...rest } = data;
-			const updateData = {
-				...rest,
-				...(approved_at !== undefined
-					? {
-							approved_at: approved_at ? new Date(approved_at * 1000) : null,
-						}
-					: {}),
-				...(rejected_at !== undefined
-					? {
-							rejected_at: rejected_at ? new Date(rejected_at * 1000) : null,
-						}
-					: {}),
-			};
+			const updateData: Omit<typeof data, "approved_at" | "rejected_at"> & {
+				approved_at?: Date | null;
+				rejected_at?: Date | null;
+			} = { ...rest };
+			if (approved_at !== undefined) {
+				updateData.approved_at = approved_at
+					? new Date(approved_at * 1000)
+					: null;
+			}
+			if (rejected_at !== undefined) {
+				updateData.rejected_at = rejected_at
+					? new Date(rejected_at * 1000)
+					: null;
+			}
 			const filters: Where[] = [
 				{ field: "id", value: orderId },
 				{ field: "status", value: expectedStatuses, operator: "in" },

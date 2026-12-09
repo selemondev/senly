@@ -26,6 +26,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: body is forwarded to app.request and serialized as JSON for any route payload.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(

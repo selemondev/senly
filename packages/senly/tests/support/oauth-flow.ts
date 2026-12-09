@@ -6,6 +6,12 @@ const HOST = "https://host/api/billing";
 export const callbackPath = (provider: OAuthStateProvider): string =>
 	`/${provider === "DISCORD" ? "discord" : "github"}/oauth/callback`;
 
+export interface StartedOAuthFlow {
+	state: string;
+	headers: Headers;
+	nonceCookie: string;
+}
+
 export const startFlow = (
 	input: {
 		portalToken: string;
@@ -14,7 +20,7 @@ export const startFlow = (
 		ttlSeconds?: number;
 	},
 	secret: string,
-): { state: string; headers: Headers; nonceCookie: string } => {
+): StartedOAuthFlow => {
 	const { state, nonceCookie } = startOAuthFlow(
 		{ ...input, redirectUri: `${HOST}${callbackPath(input.provider)}` },
 		secret,

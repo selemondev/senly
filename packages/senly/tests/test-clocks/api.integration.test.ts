@@ -11,6 +11,7 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { apiErrorType } from "@/core/api/utils/error-type";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
@@ -38,7 +39,7 @@ const BASE_URL = "http://localhost:3000";
 const JAN_1_2030 = Date.UTC(2030, 0, 1) / 1000;
 const DAY = 86_400;
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET:
@@ -47,9 +48,9 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
-type Body = Record<string, unknown>;
+type Body = Record<string, JsonRecordValue>;
 
 describe.skipIf(unavailable !== null)(
 	"test clocks API (real PostgreSQL + Redis + worker)",
@@ -121,6 +122,7 @@ describe.skipIf(unavailable !== null)(
 				frozen_time: frozenTime,
 			});
 			expect(status).toBe(201);
+			// SAFETY: POST /test_clocks returns the created test clock object when status is 201.
 			return json as { id: string; frozen_time: number };
 		};
 
@@ -193,9 +195,9 @@ describe.skipIf(unavailable !== null)(
 				object: "list",
 				url: "/api/billing/test_clocks",
 			});
-			expect(
-				(listed.json as { data: { id: string }[] }).data.map((row) => row.id),
-			).toContain(clock.id);
+			// SAFETY: GET /test_clocks returns a list envelope with a data array of test clocks.
+			const listedBody = listed.json as { data: { id: string }[] };
+			expect(listedBody.data.map((row) => row.id)).toContain(clock.id);
 
 			const deleted = await request("DELETE", `/test_clocks/${clock.id}`);
 			expect(deleted.json).toEqual({
@@ -328,6 +330,7 @@ describe.skipIf(unavailable !== null)(
 				test_clock_id: clock.id,
 			});
 			expect(created.status).toBe(201);
+			// SAFETY: POST /customers returns the created customer object when status is 201.
 			const customer = created.json as { id: string; test_clock_id: string };
 			expect(customer.test_clock_id).toBe(clock.id);
 
@@ -540,12 +543,16 @@ describe.skipIf(unavailable !== null)(
 				});
 
 			try {
-				const failure = await senly.testClocks
-					.advanceAndWait(clock.id, { to: JAN_1_2030 + DAY, timeoutMs: 30_000 })
-					.then(
-						() => null,
-						(error: unknown) => error,
-					);
+				let failure: Error | null = null;
+				try {
+					await senly.testClocks.advanceAndWait(clock.id, {
+						to: JAN_1_2030 + DAY,
+						timeoutMs: 30_000,
+					});
+				} catch (error) {
+					if (error instanceof Error) failure = error;
+					else throw error;
+				}
 				expect(failure).toBeInstanceOf(TestClockAdvanceFailedError);
 				const stored = await context.internalAdapter.findTestClockById(
 					clock.id,

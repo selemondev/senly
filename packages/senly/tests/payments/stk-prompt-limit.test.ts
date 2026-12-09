@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 
 import { ApiError, SenlyError } from "@senly/errors";
+import type { PublicLogger } from "@senly/logger";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -13,6 +14,7 @@ import {
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 
 const createMemoryRedis = () => {
 	const hits = new Map<string, number>();
@@ -43,28 +45,29 @@ const contextWith = (
 	redis: ReturnType<typeof createMemoryRedis>,
 	promptLimits?: SenlyOptions["promptLimits"],
 ) => ({
-	options: { redis: redis as unknown as RedisClient, promptLimits },
+	options: { redis: partialFake<RedisClient>(redis), promptLimits },
 	secret: "whsec_test",
-	logger: { logWarning: () => {} } as never,
+	logger: partialFake<PublicLogger>({ logWarning: () => {} }),
 });
 
-const consume = (
+const consume = async (
 	context: ReturnType<typeof contextWith>,
 	paymentLinkId: string,
 	phoneNumber: string,
 	testClockId: string | null = null,
-) =>
-	consumeStkPromptAllowance(context, {
-		paymentLinkId,
-		phoneNumber,
-		testClockId,
-	}).then(
-		() => null,
-		(error: unknown) => {
-			if (!(error instanceof ApiError)) throw error;
-			return error;
-		},
-	);
+) => {
+	try {
+		await consumeStkPromptAllowance(context, {
+			paymentLinkId,
+			phoneNumber,
+			testClockId,
+		});
+		return null;
+	} catch (error) {
+		if (!(error instanceof ApiError)) throw error;
+		return error;
+	}
+};
 
 describe("consumeStkPromptAllowance", () => {
 	test("counts prompts per paying link, so an invoice and a checkout session keep separate budgets", async () => {
@@ -81,7 +84,7 @@ describe("consumeStkPromptAllowance", () => {
 				await consume(
 					context,
 					"inv_018f0000-0000-7000-8000-000000000001",
-					phones[attempt % phones.length] as string,
+					phones[attempt % phones.length]!,
 				),
 			).toBeNull();
 		}

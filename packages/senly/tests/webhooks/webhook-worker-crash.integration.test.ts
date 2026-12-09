@@ -212,8 +212,16 @@ describe.skipIf(skip !== null)(
 		}, 90_000);
 
 		describe("a worker that stops after the receiver answered 200 and before the result is saved", () => {
-			const outcome = {
-				requests: [] as Receiver["requests"],
+			type CrashOutcome = {
+				requests: Receiver["requests"];
+				deliveryId: string;
+				stateBeforeReclaim: string;
+				stateAfterEarlyReconcile: string;
+				requestsAfterEarlyReconcile: number;
+				finalStatus: string;
+			};
+			const outcome: CrashOutcome = {
+				requests: [],
 				deliveryId: "",
 				stateBeforeReclaim: "",
 				stateAfterEarlyReconcile: "",

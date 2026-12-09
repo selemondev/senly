@@ -62,9 +62,9 @@ const DATABASE_CALLS = new Set([
 const countingPool = <T extends object>(pool: T, calls: string[]): T =>
 	new Proxy(pool, {
 		get(object, key) {
-			// SAFETY: a get trap may read any key of its target; a missing key reads undefined.
-			const value: unknown = (object as Record<PropertyKey, unknown>)[key];
-			if (typeof value !== "function") return value;
+			// SAFETY: a Proxy get trap may read any key on its target; missing keys yield undefined.
+			const value = object[key as keyof T];
+			if (!(value instanceof Function)) return value;
 			return (...args: unknown[]) => {
 				if (DATABASE_CALLS.has(String(key))) calls.push(String(key));
 				return value.apply(object, args);
@@ -85,14 +85,13 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		beforeAll(async () => {
 			h = await startStkHarness(engine, "intake");
 			const { connection } = h.queues.payment.opts;
-			if (
-				!("host" in connection) ||
-				typeof connection.host !== "string" ||
-				typeof connection.port !== "number"
-			) {
+			const parsedConnection = z
+				.object({ host: z.string(), port: z.number() })
+				.safeParse(connection);
+			if (!parsedConnection.success) {
 				throw new Error("the harness queues carry no Redis host and port");
 			}
-			({ host, port } = connection);
+			({ host, port } = parsedConnection.data);
 			intake = new Queue("senly-callback-intake", {
 				connection: { host, port },
 			});
@@ -149,7 +148,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			vi.unstubAllGlobals();
 		});
 
-		const boot = async (database: unknown) => {
+		const boot = async (
+			database: typeof h.db.pool | (() => typeof h.db.adapter),
+		) => {
 			const client = new Redis({ host, port, lazyConnect: true });
 			await client.connect();
 			clients.push(client);
@@ -842,19 +843,21 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					throw new Error("database connection lost");
 				},
 			});
-			const serverError = await replayCallbackIntake({
-				...ctx,
-				internalAdapter: failingDatabase,
-			})(
-				// SAFETY: the replay processor reads only id and data from the job.
-				{
-					id: "replay-5xx",
-					data: { sealed: sealCallbackIntake(envelope, SECRET), size: 1 },
-				} as Job<CallbackIntakeJobData>,
-			).then(
-				() => null,
-				(error: unknown) => error,
-			);
+			let serverError: Error | null = null;
+			try {
+				await replayCallbackIntake({
+					...ctx,
+					internalAdapter: failingDatabase,
+				})(
+					// SAFETY: the replay processor reads only id and data from the job.
+					{
+						id: "replay-5xx",
+						data: { sealed: sealCallbackIntake(envelope, SECRET), size: 1 },
+					} as Job<CallbackIntakeJobData>,
+				);
+			} catch (error) {
+				serverError = error instanceof Error ? error : new Error(String(error));
+			}
 
 			expect({
 				refused: {

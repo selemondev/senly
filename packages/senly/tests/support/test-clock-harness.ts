@@ -2,6 +2,7 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { expect, vi } from "vitest";
 
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { createSenly } from "@/core/init";
 import type { Violation } from "@/core/invariants";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -33,12 +34,14 @@ export const WEBHOOK_URL = "https://example.com/senly-test-webhooks";
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 
+export type JsonObject = Record<string, JsonRecordValue>;
+
 export type WebhookHit = {
 	type: string;
-	body: Record<string, unknown>;
+	body: JsonObject;
 };
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -46,9 +49,9 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
-export type ApiResult<T = Record<string, unknown>> = {
+export type ApiResult<T = JsonObject> = {
 	status: number;
 	json: T;
 	contentType: string | null;
@@ -64,7 +67,7 @@ export type CustomerResponse = {
 export type EventRow = {
 	id: string;
 	type: string;
-	data: Record<string, unknown>;
+	data: JsonObject;
 	object_type: string | null;
 	object_id: string | null;
 	created_at: Date;
@@ -74,7 +77,8 @@ export interface TestClockApp {
 	senly: Payment<SenlyOptions>;
 	context: PaymentContext;
 	database: TestDatabase;
-	request: <T = Record<string, unknown>>(
+	// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+	request: <T = JsonObject>(
 		method: string,
 		path: string,
 		body?: unknown,
@@ -133,7 +137,7 @@ export const createTestClockApp = async ({
 		.mockImplementation(async (url, init) => {
 			if (!url.startsWith(WEBHOOK_URL)) return realPostWebhook(url, init);
 			// SAFETY: the webhook worker always sends a JSON event body.
-			const body = JSON.parse(init.body) as Record<string, unknown>;
+			const body = JSON.parse(init.body) as JsonObject;
 			webhookHits.push({ type: String(body.type), body });
 			return new Response("ok", { status: 200 });
 		});
@@ -162,7 +166,8 @@ export const createTestClockApp = async ({
 	});
 	const context: PaymentContext = await senly.$context;
 
-	const request = async <T = Record<string, unknown>>(
+	// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+	const request = async <T = JsonObject>(
 		method: string,
 		path: string,
 		body?: unknown,

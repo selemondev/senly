@@ -6,12 +6,12 @@ import {
 	withPublicNoStore,
 } from "@/core/api/middlewares/public-no-store";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const BASE = "https://api.acme.test/api/billing";
 
-// SAFETY: the router reads only these fields before a handler runs; handlers that need the database fail and answer through onError.
-const testContext = {
+const testContext = partialFake<PaymentContext>({
 	appName: "Acme",
 	baseURL: BASE,
 	tunnelURL: "",
@@ -25,7 +25,7 @@ const testContext = {
 		version: "2026-11-26",
 		rateLimit: { enabled: false },
 	},
-} as unknown as PaymentContext;
+});
 
 type RoutedEndpoint = {
 	path: string;
@@ -35,7 +35,7 @@ type RoutedEndpoint = {
 const publicRoutes = Object.values(getRouterEndpoints(testContext))
 	.filter(
 		(value): value is RoutedEndpoint =>
-			typeof value === "function" && "path" in value && "options" in value,
+			value instanceof Function && "path" in value && "options" in value,
 	)
 	.filter((endpoint) => isPublicNoStorePath(endpoint.path))
 	.flatMap((endpoint) =>

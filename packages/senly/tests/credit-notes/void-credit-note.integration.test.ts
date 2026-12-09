@@ -96,21 +96,24 @@ describe.skipIf(skip !== null)("voidCreditNote (real PostgreSQL)", () => {
 			writer,
 		);
 
-		const error = await voidCreditNote(
-			kit.internalAdapter,
-			kit.adapter,
-			creditNoteId,
-			writer,
-		).then(
-			() => null,
-			(thrown: unknown) => thrown,
-		);
+		let error: Error | null = null;
+		try {
+			await voidCreditNote(
+				kit.internalAdapter,
+				kit.adapter,
+				creditNoteId,
+				writer,
+			);
+		} catch (caught) {
+			if (!(caught instanceof Error)) throw caught;
+			error = caught;
+		}
 
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({
 			errorCode: "CREDIT_NOTE_NOT_VOIDABLE",
 			statusCode: 409,
 		});
-		expect((error as ApiError).message).toContain("it is already void.");
+		expect(error?.message).toContain("it is already void.");
 	});
 });

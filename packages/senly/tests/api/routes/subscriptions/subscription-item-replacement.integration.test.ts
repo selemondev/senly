@@ -23,9 +23,12 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { replacePriceTiers } from "@/core/api/routes/price-tiers/index";
 import { stripPrefix } from "@/core/db/utils";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -35,12 +38,12 @@ import {
 const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const replaceTiers = async (
 	context: PaymentContext,
@@ -48,11 +51,9 @@ const replaceTiers = async (
 	tiers: { up_to: number | null; unit_amount: number; flat_amount: number }[],
 ) => {
 	try {
-		await (
-			replacePriceTiers(rateLimiters) as unknown as (
-				input: Record<string, unknown>,
-			) => Promise<unknown>
-		)({
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const endpoint = replacePriceTiers(rateLimiters) as DirectEndpoint;
+		await endpoint({
 			method: "PUT",
 			params: { price_id: priceId },
 			body: { tiers },
@@ -402,7 +403,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.updateSubscription(subscription.id, {
 				items: [{ price_id: flat.id, quantity: 1 }],
 			});
-			const context = {
+			const context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -410,17 +411,16 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				requestId: "price-tier-guard-test",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 			const newTiers = [{ up_to: null, unit_amount: 500, flat_amount: 0 }];
 
 			const refused = await replaceTiers(context, usagePrice.id, newTiers);

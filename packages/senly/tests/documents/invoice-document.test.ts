@@ -6,7 +6,7 @@ import { partialFake } from "@/test-support/partial-fake";
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
 
-const invoice = {
+const invoice = partialFake<InvoiceResponse>({
 	id: "in_01939f2e-8c1d-7a3b-9d4e-0123456789ab",
 	number: "INV-000042",
 	status: "OPEN",
@@ -37,7 +37,7 @@ const invoice = {
 			},
 		},
 	],
-} as unknown as InvoiceResponse;
+});
 
 const texts = (timeZone: string) =>
 	layoutInvoiceDocument({

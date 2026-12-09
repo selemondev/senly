@@ -29,7 +29,7 @@ import { dispatchPluginValidateBenefit } from "@/core/plugins/run";
 import type {
 	BenefitCreateRequest,
 	BenefitListRequest,
-	BenefitTypeName,
+	BenefitResponse,
 	BenefitUpdateRequest,
 	ProductBenefitAttachRequest,
 	ProductBenefitListRequest,
@@ -84,6 +84,7 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: benefitCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as BenefitCreateRequest },
 				openapi: openapi({
 					summary: "Create a benefit",
@@ -116,7 +117,7 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 
 			await dispatchPluginValidateBenefit(ctx.context.plugins, {
 				type,
-				properties: properties as Record<string, unknown>,
+				properties,
 			});
 
 			try {
@@ -130,7 +131,7 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 								name,
 								slug,
 								description,
-								properties: properties as Record<string, unknown>,
+								properties,
 								metadata,
 							}),
 						event: (benefit) => ({
@@ -229,6 +230,7 @@ export const listBenefits = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: benefitListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as BenefitListRequest },
 				openapi: openapi({
 					summary: "List benefits",
@@ -265,6 +267,7 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 			params: benefitRetrieveRequestSchema,
 			body: benefitUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as BenefitUpdateRequest },
 				openapi: openapi({
 					summary: "Update a benefit",
@@ -323,11 +326,9 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 				throw new ApiError(`Benefit ${id} not found`, "BENEFIT_NOT_FOUND", 404);
 			}
 
-			let validatedProperties: Record<string, unknown> | undefined;
+			let validatedProperties: BenefitResponse["properties"] | undefined;
 			if (properties !== undefined) {
-				const schema = benefitPropertiesSchemaFor(
-					existing.type as BenefitTypeName,
-				);
+				const schema = benefitPropertiesSchemaFor(existing.type);
 				const parsed = schema.safeParse(properties);
 				if (!parsed.success) {
 					throw new ApiError(
@@ -338,7 +339,7 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 						422,
 					);
 				}
-				validatedProperties = parsed.data as Record<string, unknown>;
+				validatedProperties = parsed.data;
 				await dispatchPluginValidateBenefit(ctx.context.plugins, {
 					type: existing.type,
 					properties: validatedProperties,
@@ -357,20 +358,24 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 				return ctx.json(existing, { status: 200 });
 			}
 
+			type BenefitUpdatePatch = Parameters<
+				typeof ctx.context.internalAdapter.updateBenefit
+			>[1];
+			const updatePatch: BenefitUpdatePatch = {};
+			if (name !== undefined) updatePatch.name = name;
+			if (description !== undefined) updatePatch.description = description;
+			if (validatedProperties !== undefined) {
+				updatePatch.properties = validatedProperties;
+			}
+			if (active !== undefined) updatePatch.active = active;
+			if (metadata !== undefined) updatePatch.metadata = metadata;
+
 			const { result } = await atomicStateChange(
 				ctx.context.adapter,
 				ctx.context.internalAdapter,
 				{
 					execute: () =>
-						ctx.context.internalAdapter.updateBenefit(id, {
-							...(name !== undefined ? { name } : {}),
-							...(description !== undefined ? { description } : {}),
-							...(validatedProperties !== undefined
-								? { properties: validatedProperties }
-								: {}),
-							...(active !== undefined ? { active } : {}),
-							...(metadata !== undefined ? { metadata } : {}),
-						}),
+						ctx.context.internalAdapter.updateBenefit(id, updatePatch),
 					event: (benefit) => ({
 						type: EventsEnum.BENEFIT_UPDATED,
 						data: { benefit, previous_attributes: existing },
@@ -538,6 +543,7 @@ export const attachProductBenefit = (rateLimiter: RateLimiters) =>
 			params: productRetrieveRequestSchema,
 			body: productBenefitAttachSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as ProductBenefitAttachRequest },
 				openapi: openapi({
 					summary: "Attach a benefit to a product",
@@ -672,6 +678,7 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			params: productRetrieveRequestSchema,
 			query: productBenefitListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as ProductBenefitListRequest },
 				openapi: openapi({
 					summary: "List product benefits",

@@ -2,6 +2,7 @@ import { SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 
 import type { SenlyPluginGraph } from "./collect";
+import type { SenlyPluginTableDefinition } from "./types";
 
 const CORE_NAMESPACE_KEYS = new Set([
 	"agents",
@@ -62,13 +63,14 @@ const RESERVED_BILLING_NAMESPACE_KEYS = new Set([
 	...Object.getOwnPropertyNames(Object.prototype),
 ]);
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
-
-const getSchemaTableName = (key: string, value: unknown) => {
-	if (!isPlainObject(value)) return key;
-	if (typeof value["name"] === "string") return value["name"];
-	if (typeof value["modelName"] === "string") return value["modelName"];
+const getSchemaTableName = (
+	key: string,
+	value: SenlyPluginTableDefinition,
+): string => {
+	if ("name" in value && value.name !== undefined) return value.name;
+	if ("modelName" in value && value.modelName !== undefined) {
+		return value.modelName;
+	}
 	return key;
 };
 

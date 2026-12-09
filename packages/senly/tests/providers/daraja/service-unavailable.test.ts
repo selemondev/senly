@@ -1,14 +1,15 @@
 import { ApiError } from "@senly/errors";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
-import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetchMock = vi.fn<DarajaFetch>();
+const fetch: DarajaFetch = fetchMock;
 
 afterEach(() => {
 	fetchMock.mockReset();
@@ -41,8 +42,9 @@ describe("500.002.1001 with a service-unavailable message", () => {
 			.catch((cause: unknown) => cause);
 
 		expect(error).toBeInstanceOf(ApiError);
-		expect((error as ApiError).errorCode).toBe("provider_unavailable");
-		expect((error as ApiError).statusCode).toBe(503);
+		if (!(error instanceof ApiError)) throw new Error("expected ApiError");
+		expect(error.errorCode).toBe("provider_unavailable");
+		expect(error.statusCode).toBe(503);
 		expect(classifyProviderInitiationFailure(error)).toEqual({
 			kind: "definitive_rejection",
 		});
@@ -70,6 +72,8 @@ describe("500.002.1001 with a service-unavailable message", () => {
 			)
 			.catch((cause: unknown) => cause);
 
-		expect((error as ApiError).errorCode).toBe("provider_unavailable");
+		expect(error).toBeInstanceOf(ApiError);
+		if (!(error instanceof ApiError)) throw new Error("expected ApiError");
+		expect(error.errorCode).toBe("provider_unavailable");
 	});
 });

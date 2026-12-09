@@ -119,6 +119,7 @@ export const openFrame = (key: string, text: string): RelayToApp | null => {
 	const payload = text.slice(split + 1);
 	if (!matches(sign(key, payload), text.slice(0, split))) return null;
 	try {
+		// SAFETY: `payload` passed HMAC verification against `key`, so it was serialized by `signFrame` from a `RelayToApp` frame.
 		return JSON.parse(payload) as RelayToApp;
 	} catch {
 		return null;

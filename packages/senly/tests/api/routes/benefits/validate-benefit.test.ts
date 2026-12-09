@@ -6,17 +6,29 @@ import { createBenefit, updateBenefit } from "@/core/api/routes/benefits";
 import type { ResolvedSenlyPlugin } from "@/core/plugins";
 import { github } from "@/core/plugins/github";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+const createBenefitEndpoint = (): DirectEndpoint => {
+	// SAFETY: better-call endpoints are callable directly with an input object.
+	return createBenefit(rateLimiters) as DirectEndpoint;
+};
+
+const updateBenefitEndpoint = (): DirectEndpoint => {
+	// SAFETY: better-call endpoints are callable directly with an input object.
+	return updateBenefit(rateLimiters) as DirectEndpoint;
+};
 
 const BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000001";
 const personalRepository = {
@@ -41,7 +53,7 @@ const stubGithubApi = () => {
 };
 
 const githubPlugin = (): ResolvedSenlyPlugin =>
-	({
+	partialFake<ResolvedSenlyPlugin>({
 		id: "github",
 		namespace: "github",
 		plugin: github({
@@ -50,37 +62,42 @@ const githubPlugin = (): ResolvedSenlyPlugin =>
 			token: "merchant-token",
 		}),
 		pluginContext: {},
-	}) as unknown as ResolvedSenlyPlugin;
+	});
 
 const buildContext = (plugins: ResolvedSenlyPlugin[]) => {
 	const writes: string[] = [];
 	const tx = createStagedTransaction();
 	const stored = {
 		id: BENEFIT_ID,
-		object: "benefit",
-		type: "GITHUB_REPOSITORY",
+		object: "benefit" as const,
+		type: "GITHUB_REPOSITORY" as const,
 		name: "Private repo",
 		slug: "private-repo",
 		properties: { owner: "acme", repository: "widgets" },
 	};
-	const context = {
+	const context = partialFake<PaymentContext & { requestId: string }>({
 		options: { version: "2026-11-26" },
 		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		tunnelURL: "",
-		adapter: tx.adapter,
+		adapter: {
+			transaction: (callback) =>
+				tx.adapter.transaction(() =>
+					callback(partialFake<DBTransactionAdapter>({})),
+				),
+		},
 		internalAdapter: {
-			createBenefit: async (input: Record<string, unknown>) => {
+			createBenefit: async (input) => {
 				writes.push("createBenefit");
 				return { ...stored, ...input };
 			},
 			findBenefitById: async () => stored,
-			updateBenefit: async (_id: string, input: Record<string, unknown>) => {
+			updateBenefit: async (_id, input) => {
 				writes.push("updateBenefit");
 				return { ...stored, ...input };
 			},
-			createEvent: async (input: Record<string, unknown>) => ({
+			createEvent: async (input) => ({
 				id: "evt_0001",
 				...input,
 			}),
@@ -91,23 +108,23 @@ const buildContext = (plugins: ResolvedSenlyPlugin[]) => {
 		plugins,
 		pluginEvents: {},
 		logger: {
-			debug: () => {},
 			info: () => {},
 			warn: () => {},
 			error: () => {},
 		},
-	} as unknown as PaymentContext;
+	});
 	return { context, writes };
 };
 
-const rejection = (promise: Promise<unknown>) =>
-	promise.then(
-		() => {
-			throw new Error("expected a rejection");
-		},
-		(thrown: unknown) =>
-			thrown instanceof EndpointError ? thrown.cause : thrown,
-	);
+const rejection = async <T>(promise: Promise<T>): Promise<Error> => {
+	try {
+		await promise;
+	} catch (thrown) {
+		const cause = thrown instanceof EndpointError ? thrown.cause : thrown;
+		return cause instanceof Error ? cause : new Error(String(cause));
+	}
+	throw new Error("expected a rejection");
+};
 
 const personalBody = {
 	type: "GITHUB_REPOSITORY",
@@ -126,7 +143,7 @@ describe("benefit routes run plugin validateBenefit", () => {
 		const { context, writes } = buildContext([githubPlugin()]);
 
 		const error = await rejection(
-			(createBenefit(rateLimiters) as DirectEndpoint)({
+			createBenefitEndpoint()({
 				body: personalBody,
 				context,
 			}),
@@ -144,7 +161,7 @@ describe("benefit routes run plugin validateBenefit", () => {
 		const paths = stubGithubApi();
 		const { context, writes } = buildContext([]);
 
-		await (createBenefit(rateLimiters) as DirectEndpoint)({
+		await createBenefitEndpoint()({
 			body: personalBody,
 			context,
 		});
@@ -158,7 +175,7 @@ describe("benefit routes run plugin validateBenefit", () => {
 		const { context, writes } = buildContext([githubPlugin()]);
 
 		const error = await rejection(
-			(updateBenefit(rateLimiters) as DirectEndpoint)({
+			updateBenefitEndpoint()({
 				params: { id: BENEFIT_ID },
 				body: { properties: { owner: "acme", repository: "secret" } },
 				context,
@@ -177,7 +194,7 @@ describe("benefit routes run plugin validateBenefit", () => {
 		const paths = stubGithubApi();
 		const { context, writes } = buildContext([githubPlugin()]);
 
-		await (updateBenefit(rateLimiters) as DirectEndpoint)({
+		await updateBenefitEndpoint()({
 			params: { id: BENEFIT_ID },
 			body: { name: "Renamed" },
 			context,

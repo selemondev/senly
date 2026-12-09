@@ -11,15 +11,17 @@ import {
 } from "@/core/api/routes/invoice-items/index";
 import type { InvoiceItemCreateRequest } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { RateLimiters } from "@/core/types/redis";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const pass = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: pass,
 	create: pass,
 	update: pass,
 	delete: pass,
-} as unknown as RateLimiters;
+});
 const result = {
 	id: "il_123",
 	object: "invoice_item" as const,
@@ -38,17 +40,16 @@ const result = {
 	metadata: {},
 	created_at: 1,
 };
-const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
-	({
+const context = (methods: Fake<PaymentContext["internalAdapter"]>) =>
+	partialFake<PaymentContext>({
 		options: { version: "2026-11-26" },
 		version: "2026-11-26",
 		baseURL: "https://example.test",
 		adapter: {
-			transaction: async <R>(run: (trx: Record<string, never>) => Promise<R>) =>
-				run({}),
+			transaction: async (run) => run(partialFake<DBTransactionAdapter>({})),
 		},
 		internalAdapter: {
-			createEvent: async (input: { type: string; api_version: string }) => ({
+			createEvent: async (input) => ({
 				id: "evt_1",
 				object_type: null,
 				object_id: null,
@@ -58,37 +59,46 @@ const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 			findWebhookDeliveriesByEvent: async () => [],
 			...methods,
 		},
-		runtimeEvents: { emit: () => undefined },
-	}) as unknown as PaymentContext;
+		runtimeEvents: { emit: <T>(event: T) => event },
+	});
+
+// STRUCTURAL: asserts that a route invoked with asResponse: true returned a Response.
+const requireResponse = (value: unknown): Response => {
+	if (!(value instanceof Response)) {
+		throw new Error("Expected Response");
+	}
+	return value;
+};
 
 describe("invoice item routes", () => {
 	test("creates and forwards normalized invoice and price IDs", async () => {
 		let received: unknown;
-		const response = (await createInvoiceItem(rateLimiters)({
-			body: {
-				invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
-				price_id: "price_01923f3a-7c2e-7000-8000-000000000002",
-				description: "Seats",
-				quantity: 1,
-				unit_amount: 10,
-				currency: Currency.KES,
-			},
-			context: context({
-				findPriceById: async () =>
-					({
+		const response = requireResponse(
+			await createInvoiceItem(rateLimiters)({
+				body: {
+					invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
+					price_id: "price_01923f3a-7c2e-7000-8000-000000000002",
+					description: "Seats",
+					quantity: 1,
+					unit_amount: 10,
+					currency: Currency.KES,
+				},
+				context: context({
+					findPriceById: async () => ({
 						id: "price_01923f3a-7c2e-7000-8000-000000000002",
 						product_id: "prod_01923f3a-7c2e-7000-8000-000000000003",
 						active: true,
 						archived_at: null,
-					}) as never,
-				findProductById: async () => ({ active: true }) as never,
-				createInvoiceItem: async (input) => {
-					received = input;
-					return result;
-				},
+					}),
+					findProductById: async () => ({ active: true }),
+					createInvoiceItem: async (input) => {
+						received = input;
+						return result;
+					},
+				}),
+				asResponse: true,
 			}),
-			asResponse: true,
-		})) as Response;
+		);
 		expect(response.status).toBe(201);
 		expect(received).toMatchObject({
 			invoice_id: "01923f3a-7c2e-7000-8000-000000000001",
@@ -120,7 +130,7 @@ describe("invoice item routes", () => {
 		const ctx = context({
 			findInvoiceItemById: async (id) => {
 				expect(id).toBe("il_123");
-				return result as never;
+				return result;
 			},
 			lockInvoiceItem: async (id) => {
 				expect(id).toBe("il_123");
@@ -132,7 +142,7 @@ describe("invoice item routes", () => {
 					currency: "KES",
 					invoice_period_start: null,
 				});
-				return result as never;
+				return result;
 			},
 			deleteInvoiceItem: async (id) => {
 				expect(id).toBe("il_123");
@@ -140,17 +150,17 @@ describe("invoice item routes", () => {
 			},
 		});
 		expect(
-			(
-				(await retrieveInvoiceItem(rateLimiters)({
+			requireResponse(
+				await retrieveInvoiceItem(rateLimiters)({
 					params: { id: "il_123" },
 					context: ctx,
 					asResponse: true,
-				})) as Response
+				}),
 			).status,
 		).toBe(200);
 		expect(
-			(
-				(await updateInvoiceItem(rateLimiters)({
+			requireResponse(
+				await updateInvoiceItem(rateLimiters)({
 					params: { id: "il_123" },
 					body: {
 						description: "Seats, annual",
@@ -159,40 +169,42 @@ describe("invoice item routes", () => {
 					},
 					context: ctx,
 					asResponse: true,
-				})) as Response
+				}),
 			).status,
 		).toBe(200);
 		expect(
-			(
-				(await deleteInvoiceItem(rateLimiters)({
+			requireResponse(
+				await deleteInvoiceItem(rateLimiters)({
 					params: { id: "il_123" },
 					context: ctx,
 					asResponse: true,
-				})) as Response
+				}),
 			).status,
 		).toBe(200);
 		expect(updateId).toBe("il_123");
 	});
 	test("lists with public cursors and normalized filters", async () => {
 		let received: unknown[] = [];
-		const response = (await listInvoiceItems(rateLimiters)({
-			query: {
-				limit: 2,
-				starting_after: "il_123",
-				invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
-			},
-			context: context({
-				listInvoiceItems: async (...args) => {
-					received = args;
-					return {
-						object: "list",
-						data: [],
-						has_more: false,
-					};
+		const response = requireResponse(
+			await listInvoiceItems(rateLimiters)({
+				query: {
+					limit: 2,
+					starting_after: "il_123",
+					invoice_id: "in_01923f3a-7c2e-7000-8000-000000000001",
 				},
+				context: context({
+					listInvoiceItems: async (...args) => {
+						received = args;
+						return {
+							object: "list",
+							data: [],
+							has_more: false,
+						};
+					},
+				}),
+				asResponse: true,
 			}),
-			asResponse: true,
-		})) as Response;
+		);
 		expect(response.status).toBe(200);
 		expect(received).toEqual([
 			2,

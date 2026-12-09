@@ -12,6 +12,11 @@ import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import type { LicenseKeyResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -20,18 +25,28 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
 	validate: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type PatchBody = {
+	status?: "GRANTED" | "DISABLED" | "REVOKED";
+	limit_activations?: number | null;
+	limit_usage?: number | null;
+	expires_at?: number | null;
+};
 
-type Outcome =
-	| { ok: true; status: number; body: LicenseKeyResponse }
+type ValidationBody = {
+	valid: boolean;
+	code?: string;
+};
+
+type Outcome<T = LicenseKeyResponse> =
+	| { ok: true; status: number; body: T }
 	| { ok: false; status: number; code: string };
 
 const EXPIRES_AT = 2_000_000_000;
@@ -43,7 +58,7 @@ describe.skipIf(skip !== null)("license key reissue (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26" },
 			version: "2026-11-26",
 			appName: "test",
@@ -56,24 +71,23 @@ describe.skipIf(skip !== null)("license key reissue (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
 		await kit?.teardown();
 	});
 
-	const call = async (
-		endpoint: unknown,
-		input: Record<string, unknown>,
-	): Promise<Outcome> => {
+	const call = async <T = LicenseKeyResponse>(
+		endpoint: DirectEndpoint,
+		input: DirectEndpointInput,
+	): Promise<Outcome<T>> => {
 		try {
-			const response = (await (endpoint as DirectEndpoint)({
+			const response = await endpoint({
 				method: "POST",
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -81,11 +95,16 @@ describe.skipIf(skip !== null)("license key reissue (real PostgreSQL)", () => {
 				}),
 				asResponse: true,
 				...input,
-			})) as Response;
+			});
+			if (!(response instanceof Response)) {
+				throw new Error("Expected Response");
+			}
+			// SAFETY: the route returns JSON matching the endpoint's declared response shape.
+			const body = (await response.json()) as T;
 			return {
 				ok: true,
 				status: response.status,
-				body: (await response.json()) as LicenseKeyResponse,
+				body,
 			};
 		} catch (error) {
 			const cause = error instanceof EndpointError ? error.cause : error;
@@ -98,22 +117,30 @@ describe.skipIf(skip !== null)("license key reissue (real PostgreSQL)", () => {
 		}
 	};
 
-	const reissue = (id: string) =>
-		call(reissueLicenseKey(rateLimiters), { params: { id } });
+	const reissue = (id: string) => {
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+		const endpoint = reissueLicenseKey(rateLimiters) as DirectEndpoint;
+		return call(endpoint, { params: { id } });
+	};
 
-	const patch = (id: string, body: Record<string, unknown>) =>
-		call(updateLicenseKey(rateLimiters), {
+	const patch = (id: string, body: PatchBody) => {
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+		const endpoint = updateLicenseKey(rateLimiters) as DirectEndpoint;
+		return call(endpoint, {
 			method: "PATCH",
 			params: { id },
 			body,
 		});
+	};
 
 	const validate = async (key: string) => {
-		const outcome = await call(validateLicenseKey(rateLimiters), {
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+		const endpoint = validateLicenseKey(rateLimiters) as DirectEndpoint;
+		const outcome = await call<ValidationBody>(endpoint, {
 			body: { key, increment_usage: 0 },
 		});
 		if (!outcome.ok) throw new Error(outcome.code);
-		return outcome.body as unknown as { valid: boolean; code?: string };
+		return outcome.body;
 	};
 
 	const seedKey = async () => {

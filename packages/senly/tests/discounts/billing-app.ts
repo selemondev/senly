@@ -1,17 +1,15 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { Redis } from "ioredis";
-import { createPool, type Pool } from "mysql2/promise";
+import { createPool, type Pool, type RowDataPacket } from "mysql2/promise";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
 import { tunnelEventsToken } from "@/core/security";
 import type { PaymentContext } from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -19,6 +17,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import {
 	createTestRedis,
 	redisUnavailableReason,
@@ -27,6 +26,7 @@ import {
 import {
 	createTestClockApp,
 	type ApiResult,
+	type JsonObject,
 	type TestClockApp,
 	testClockUnavailable,
 } from "@/test-support/test-clock-harness";
@@ -44,7 +44,8 @@ export interface BillingApp {
 	dialect: Dialect;
 	senly: Payment<SenlyOptions>;
 	context: PaymentContext;
-	request: <T = Record<string, unknown>>(
+	// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+	request: <T = JsonObject>(
 		method: string,
 		path: string,
 		body?: unknown,
@@ -60,7 +61,7 @@ const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"7a1c3e5f9b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c1e3f5a7b9d2c4e6f8a0b1c3d";
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -68,7 +69,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 const startPostgres = async (
 	plugins: SenlyOptions["plugins"],
@@ -82,6 +83,7 @@ const startPostgres = async (
 		rows: async <T extends object>(sql: string, params: unknown[] = []) => {
 			let index = 0;
 			const text = sql.replace(/\?/g, () => `$${(index += 1)}`);
+			// SAFETY: callers specify the row shape T matching their SELECT query.
 			return (await clocks.database.pool.query(text, params)).rows as T[];
 		},
 		logged: () => [],
@@ -126,31 +128,17 @@ const startMysql = async (
 		await harness.apply(
 			generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 		);
-		const { config } = harness.connection as unknown as {
-			config: {
-				host: string;
-				port: number;
-				user: string;
-				password: string;
-				database: string;
-			};
-		};
 		const mysqlPool = createPool({
-			host: config.host,
-			port: config.port,
-			user: config.user,
-			password: config.password,
-			database: config.database,
+			...harness.connectionOptions,
 			connectionLimit: 60,
 		});
 		pool = mysqlPool;
-		const runtime = await createMySqlRuntime(
-			mysqlPool as unknown as MySqlPool,
-			{ portableSchema: senlySchema },
+		const runtime = await createMySqlRuntime(mysqlPool, {
+			portableSchema: senlySchema,
+		});
+		const adapter = drizzleAdapter(runtime)(
+			partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 		);
-		const adapter = drizzleAdapter(runtime)({
-			version: DEFAULT_VERSION,
-		} as unknown as SenlyOptions) as DBAdapter<SenlyOptions>;
 		redisHandle = await createTestRedis();
 		client = new Redis({
 			host: redisHandle.host,
@@ -181,7 +169,8 @@ const startMysql = async (
 		senly = started;
 		const context = await started.$context;
 
-		const request = async <T = Record<string, unknown>>(
+		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+		const request = async <T = JsonObject>(
 			method: string,
 			path: string,
 			body?: unknown,
@@ -202,9 +191,11 @@ const startMysql = async (
 			);
 			const contentType = response.headers.get("content-type");
 			const text = contentType?.includes("json") ? await response.text() : "";
+			// SAFETY: callers specify the response JSON shape T for the route they call.
+			const json = (text ? JSON.parse(text) : null) as T;
 			return {
 				status: response.status,
-				json: (text ? JSON.parse(text) : null) as T,
+				json,
 				contentType,
 			};
 		};
@@ -215,11 +206,11 @@ const startMysql = async (
 			context,
 			request,
 			rows: async <T extends object>(sql: string, params: unknown[] = []) => {
-				const [result] = await mysqlPool.query(
+				const [result] = await mysqlPool.query<(T & RowDataPacket)[]>(
 					sql.replace(/\$\d+/g, "?"),
-					params as never[],
+					params,
 				);
-				return result as unknown as T[];
+				return result;
 			},
 			logged: () => logs,
 			teardown: stop,

@@ -77,6 +77,7 @@ describe.skipIf(skip !== null)(
 			vi.resetModules();
 			const tokens = await import("@/core/providers/daraja/constant");
 			const http = await import("@/core/utils/fetch");
+			// SAFETY: ioredis implements every command in IORedisClient; its overloaded `set` signature differs structurally.
 			tokens.shareDarajaTokenThrough(
 				ioRedisAdapter({ client: raw as never, keyPrefix }),
 			);

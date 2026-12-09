@@ -4,6 +4,7 @@ import {
 	EventsEnum,
 	PaymentIntentStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import {
 	isPaymentAttemptOpen,
@@ -214,11 +215,13 @@ export const completePaymentMethodConfirmation = async (
 	if (!customer || customer.deleted_at !== null) return;
 	const payer = await internalAdapter.findPaymentIntentPayer(intent.id);
 	if (!payer?.phone_number) return;
-	const sessionId = intent.metadata.customer_portal_session_id;
+	const parsedSessionId = z
+		.string()
+		.safeParse(intent.metadata.customer_portal_session_id);
 	await commitDefaultChange(
 		ctx,
 		{
-			sessionId: typeof sessionId === "string" ? sessionId : intent.id,
+			sessionId: parsedSessionId.success ? parsedSessionId.data : intent.id,
 			customer,
 		},
 		"",

@@ -2,6 +2,7 @@ import { ApiError, TestClockAdvanceFailedError } from "@senly/errors";
 import { testClockLifecycle } from "@senly/machines/test_clock/test_clock.transition.machine";
 import { AuditActor, EventsEnum, TestClockStatus } from "@senly/shared";
 import type { Job, JobType } from "bullmq";
+import * as z from "zod";
 
 import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
@@ -369,16 +370,22 @@ const runDueEvent = async (
 
 const UNEXPECTED_CAUSE = "An unexpected error occurred";
 
-const failureCause = (error: unknown): { code: string; message: string } => {
+const errorCodeSchema = z.object({ code: z.string() });
+
+interface FailureCause {
+	code: string;
+	message: string;
+}
+
+// STRUCTURAL: normalizes unknown thrown values from catch blocks into a stored failure cause.
+const failureCause = (error: unknown): FailureCause => {
 	if (error instanceof ApiError) {
 		return { code: error.errorCode, message: error.message };
 	}
-	const code =
-		error instanceof Error
-			? (error as Error & { code?: unknown }).code
-			: undefined;
+	const parsed =
+		error instanceof Error ? errorCodeSchema.safeParse(error) : null;
 	return {
-		code: typeof code === "string" ? code : "INTERNAL_ERROR",
+		code: parsed?.success ? parsed.data.code : "INTERNAL_ERROR",
 		message: UNEXPECTED_CAUSE,
 	};
 };
@@ -449,6 +456,7 @@ const settleFailed = async (
 	);
 };
 
+// STRUCTURAL: accepts an arbitrary caught worker error to log and record advance failure.
 export const failDeadTestClockAdvance = async (
 	deps: TestClockAdvanceDeps,
 	testClockId: string,
@@ -542,9 +550,10 @@ export const runTestClockAdvance = async (
 	let undrained = true;
 	let lastStep = advanceStep(testClockId);
 
+	// STRUCTURAL: accepts an arbitrary caught error to log and record advance failure.
 	const fail = async (
 		step: FailedStep,
-		cause: { code: string; message: string },
+		cause: FailureCause,
 		error: unknown,
 	) => {
 		deps.context.logger.error(

@@ -13,17 +13,19 @@ import {
 	payoutSendStateFields,
 } from "@/core/payouts/send-state";
 import type { PayoutRecord } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
+// STRUCTURAL: tests pass both valid and intentionally malformed provider_metadata values to payoutSendState.
 const payout = (
 	status: PayoutStatus,
 	conversationId: string | null,
 	metadata: unknown,
-) =>
-	({
+): PayoutRecord =>
+	partialFake<PayoutRecord>({
 		status,
 		conversation_id: conversationId,
 		provider_metadata: metadata,
-	}) as unknown as PayoutRecord;
+	});
 
 const OUTCOME_UNKNOWN = { initiation_outcome: "unknown" };
 
@@ -113,10 +115,12 @@ describe("payoutSendState", () => {
 		try {
 			payoutSendState(unreadable);
 		} catch (error) {
-			expect((error as SendStateUnreadableError).subject).toBe("payout");
-			expect((error as SendStateUnreadableError).fields).toEqual([
-				PAYOUT_REQUESTED_AT,
-			]);
+			expect(error).toBeInstanceOf(SendStateUnreadableError);
+			if (!(error instanceof SendStateUnreadableError)) {
+				throw new Error("expected SendStateUnreadableError");
+			}
+			expect(error.subject).toBe("payout");
+			expect(error.fields).toEqual([PAYOUT_REQUESTED_AT]);
 		}
 	});
 

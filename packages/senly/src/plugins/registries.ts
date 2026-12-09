@@ -16,7 +16,9 @@ export class EndpointRegistry implements SenlyEndpointRegistry {
 	}
 
 	get<T = SenlyWrappedEndpointTree>(namespace: string): T | null {
-		return (this.#endpoints.get(namespace) as T | undefined) ?? null;
+		// SAFETY: callers request the concrete endpoint tree type registered under `namespace`.
+		const entry = this.#endpoints.get(namespace) as T | undefined;
+		return entry ?? null;
 	}
 
 	require<T = SenlyWrappedEndpointTree>(namespace: string): T {

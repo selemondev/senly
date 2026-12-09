@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initSenly } from "@/core/init/base";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
+import type { ApiVersion } from "@/core/utils/version";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const VALID_SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
@@ -19,12 +21,11 @@ const settle = async () => {
 	}
 };
 
-const createSenlyWith = (options: Record<string, unknown>) => {
+const createSenlyWith = (options: Fake<SenlyOptions>) => {
 	const initFn = vi.fn(
 		() => new Promise<PaymentContext<SenlyOptions>>(() => {}),
 	);
-	// SAFETY: initFn is a stub, so nothing reads the stub database or Redis client.
-	const start = () => initSenly(options as unknown as SenlyOptions, initFn);
+	const start = () => initSenly(partialFake<SenlyOptions>(options), initFn);
 	return { initFn, start };
 };
 
@@ -85,11 +86,13 @@ describe("createSenly refused at startup", () => {
 
 	test("a createSenly call refused for an unknown schema version never starts the runtime", async () => {
 		vi.stubEnv("SENLY_SECRET", VALID_SECRET);
+		// SAFETY: tests runtime rejection of an unknown schema version string.
+		const unknownVersion = "2099-01-01" as ApiVersion;
 		const { initFn, start } = createSenlyWith({
 			database: {},
 			redis: {},
 			baseURL: "http://localhost:3000",
-			version: "2099-01-01",
+			version: unknownVersion,
 		});
 
 		expect(start).toThrow();
@@ -138,7 +141,9 @@ describe("createSenly refused at startup", () => {
 			vi.stubEnv("DARAJA_PASS_KEY", "live-pass-key");
 		});
 
-		const productionOptions = (extra: Record<string, unknown> = {}) => ({
+		const productionOptions = (
+			extra: Fake<SenlyOptions> = {},
+		): Fake<SenlyOptions> => ({
 			database: {},
 			redis: {},
 			baseURL: "https://acme.test",

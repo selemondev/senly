@@ -1,3 +1,9 @@
+export interface StagedTransactionAdapter {
+	transaction: <R>(
+		fn: (trx: StagedTransactionAdapter) => Promise<R>,
+	) => Promise<R>;
+}
+
 export const createStagedTransaction = () => {
 	let staged: { label: string; apply: () => void }[] | null = null;
 	const commits: string[][] = [];
@@ -11,8 +17,10 @@ export const createStagedTransaction = () => {
 		apply();
 	};
 
-	const adapter = {
-		transaction: async <R>(fn: (trx: unknown) => Promise<R>): Promise<R> => {
+	const adapter: StagedTransactionAdapter = {
+		transaction: async <R>(
+			fn: (trx: StagedTransactionAdapter) => Promise<R>,
+		): Promise<R> => {
 			const pending: { label: string; apply: () => void }[] = [];
 			staged = pending;
 			try {

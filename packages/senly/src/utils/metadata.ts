@@ -23,13 +23,14 @@ export const MAX_METADATA_DEPTH = 20;
 
 export const MAX_METADATA_NODES = 10_000;
 
+// STRUCTURAL: guards arbitrary pre-parse metadata input against depth and node-count DoS before Zod recursion.
 const exceedsMetadataLimits = (root: unknown): "depth" | "size" | undefined => {
 	let level: unknown[] = [root];
 	let nodes = 1;
 	for (let depth = 0; level.length > 0; depth += 1) {
 		const next: unknown[] = [];
 		for (const value of level) {
-			if (value === null || typeof value !== "object") continue;
+			if (!(value instanceof Object) || value instanceof Function) continue;
 			if (depth >= MAX_METADATA_DEPTH) return "depth";
 			for (const child of Array.isArray(value) ? value : Object.values(value)) {
 				nodes += 1;

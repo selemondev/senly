@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { InvoiceBillingReason, InvoiceStatus } from "@senly/shared";
+import * as z from "zod";
 
 import type { AdapterOperations } from "@/core/db/hooks";
 import { RENEWING_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/billing-period";
@@ -33,6 +34,18 @@ const THRESHOLD_UNSUPPORTED_AGGREGATIONS: readonly string[] = [
 ];
 
 const PAGE = 500;
+
+const optionalNumericMetadata = z
+	.union([z.number(), z.string()])
+	.nullable()
+	.optional()
+	.catch(0);
+
+const meteredUsageMetadataSchema = z.object({
+	metered_usage: z.number(),
+	credited_usage: optionalNumericMetadata,
+	metered_amount: optionalNumericMetadata,
+});
 
 const ID_BATCH = 500;
 
@@ -135,14 +148,11 @@ export const createBillingThresholds = (
 			{ field: "meter_id", value: null, operator: "ne" },
 		]);
 		for (const line of lines) {
-			const metadata = line.metadata as Record<string, unknown> | null;
-			if (
-				!line.meter_id ||
-				!line.price_id ||
-				typeof metadata?.metered_usage !== "number"
-			) {
+			const parsed = meteredUsageMetadataSchema.safeParse(line.metadata);
+			if (!line.meter_id || !line.price_id || !parsed.success) {
 				continue;
 			}
+			const meteredUsage = parsed.data.metered_usage;
 			const key = `${line.invoice_id}:${line.meter_id}`;
 			const invoiceMeter = invoiceMeters.get(key) ?? {
 				meterId: line.meter_id,
@@ -150,16 +160,15 @@ export const createBillingThresholds = (
 			};
 			invoiceMeter.usageByPrice.set(
 				line.price_id,
-				(invoiceMeter.usageByPrice.get(line.price_id) ?? 0) +
-					metadata.metered_usage,
+				(invoiceMeter.usageByPrice.get(line.price_id) ?? 0) + meteredUsage,
 			);
 			invoiceMeters.set(key, invoiceMeter);
 			const window = `${line.meter_id}:${line.price_id}`;
 			const current = own.get(window) ?? NO_METERED_COVERAGE;
 			own.set(window, {
-				usage: current.usage + metadata.metered_usage,
-				credited: current.credited + Number(metadata.credited_usage ?? 0),
-				amount: current.amount + Number(metadata.metered_amount ?? 0),
+				usage: current.usage + meteredUsage,
+				credited: current.credited + Number(parsed.data.credited_usage ?? 0),
+				amount: current.amount + Number(parsed.data.metered_amount ?? 0),
 			});
 		}
 		return (meterId, priceId, livePriceIds) => {

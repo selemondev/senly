@@ -19,6 +19,7 @@ import { productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -48,7 +49,7 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		const buildContext = (): PaymentContext => {
-			const queues = {
+			const queues = partialFake<InternalQueues>({
 				email: {
 					add: async (name: string, data: QueuedEmail["data"]) => {
 						if (failQueue) throw new Error("redis is unreachable");
@@ -56,9 +57,8 @@ describe.skipIf(skip !== null)(
 						return { id: `job-${queued.length}` };
 					},
 				},
-			} as unknown as InternalQueues;
-			// SAFETY: grantBenefitsForPurchase reads only these context fields.
-			return {
+			});
+			return partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -72,12 +72,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		};
 
 		beforeAll(async () => {

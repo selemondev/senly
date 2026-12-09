@@ -1,6 +1,7 @@
 import { DrizzleAdapterError } from "@senly/errors";
 import type { Dialect } from "@senly/schema/engine";
-import { sql } from "drizzle-orm";
+import type { Column, Relations, SQL, Table } from "drizzle-orm";
+import { getTableColumns, sql } from "drizzle-orm";
 import * as mysql from "drizzle-orm/mysql-core";
 import * as pg from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
@@ -15,6 +16,7 @@ import {
 } from "./decimal";
 import type {
 	ColumnIR,
+	ColumnType,
 	JsonDefault,
 	PortableDefault,
 	ReferentialAction,
@@ -32,11 +34,13 @@ export type { Dialect };
 
 export type PortableSchemaInput = SchemaIR;
 
+export type DrizzleCompiledSchema = Record<string, Table | Relations>;
+
 export interface CompiledDrizzleSchema {
 	provider: DrizzleProvider;
 	dialect: Dialect;
 	ir: SchemaIR;
-	schema: Record<string, unknown>;
+	schema: DrizzleCompiledSchema;
 }
 
 export const providerToDialect = (provider: DrizzleProvider): Dialect => {
@@ -114,7 +118,7 @@ type DrizzleColumnBuilder = {
 
 // STRUCTURAL: a default is whatever literal the schema author wrote, so its type comes from the column, not this function.
 const defaultValue = (col: ColumnIR): unknown =>
-	col.default !== null && typeof col.default === "object"
+	col.default !== null && col.default instanceof Object
 		? col.default.value
 		: col.default;
 
@@ -131,16 +135,60 @@ const requireNumber = (
 	return value;
 };
 
-// STRUCTURAL: the real dialect core signatures are overloaded unions that aren't callable once `pg` and `mysql` merge.
+type DialectIndexBuilder = pg.IndexBuilder | mysql.IndexBuilder;
+
 interface CoreApi {
-	check: (name: string, value: unknown) => unknown;
-	index: (name: string) => { on: (...cols: unknown[]) => unknown };
-	uniqueIndex: (name: string) => { on: (...cols: unknown[]) => unknown };
-	unique: (name: string) => { on: (...cols: unknown[]) => unknown };
+	check: (name: string, value: SQL) => object;
+	index: (name: string, cols: Column[]) => DialectIndexBuilder;
+	uniqueIndex: (name: string, cols: Column[]) => DialectIndexBuilder;
+	unique: (name: string, cols: Column[]) => object;
 }
 
-const coreApi = (dialect: Dialect): CoreApi =>
-	(dialect === "postgres" ? pg : mysql) as unknown as CoreApi;
+interface ReferenceActions {
+	onDelete?: ReferentialAction;
+	onUpdate?: ReferentialAction;
+}
+
+const coreApi = (dialect: Dialect): CoreApi => {
+	if (dialect === "postgres") {
+		return {
+			check: (name, value) => pg.check(name, value),
+			index: (name, cols) => {
+				// SAFETY: validateIR guarantees every index names at least one valid column in the table.
+				const [first, ...rest] = cols as [never, ...never[]];
+				return pg.index(name).on(first, ...rest);
+			},
+			uniqueIndex: (name, cols) => {
+				// SAFETY: validateIR guarantees every unique index names at least one valid column in the table.
+				const [first, ...rest] = cols as [never, ...never[]];
+				return pg.uniqueIndex(name).on(first, ...rest);
+			},
+			unique: (name, cols) => {
+				// SAFETY: validateIR guarantees every unique constraint names at least one valid column in the table.
+				const [first, ...rest] = cols as [never, ...never[]];
+				return pg.unique(name).on(first, ...rest);
+			},
+		};
+	}
+	return {
+		check: (name, value) => mysql.check(name, value),
+		index: (name, cols) => {
+			// SAFETY: validateIR guarantees every index names at least one valid column in the table.
+			const [first, ...rest] = cols as [never, ...never[]];
+			return mysql.index(name).on(first, ...rest);
+		},
+		uniqueIndex: (name, cols) => {
+			// SAFETY: validateIR guarantees every unique index names at least one valid column in the table.
+			const [first, ...rest] = cols as [never, ...never[]];
+			return mysql.uniqueIndex(name).on(first, ...rest);
+		},
+		unique: (name, cols) => {
+			// SAFETY: validateIR guarantees every unique constraint names at least one valid column in the table.
+			const [first, ...rest] = cols as [never, ...never[]];
+			return mysql.unique(name).on(first, ...rest);
+		},
+	};
+};
 
 const runtimeColumn = (
 	dialect: Dialect,
@@ -231,39 +279,48 @@ const runtimeColumn = (
 		}
 	};
 	if (col.array) {
-		if (dialect === "mysql") return mysql.json(name) as DrizzleColumnBuilder;
+		if (dialect === "mysql") {
+			// SAFETY: mysql.json returns a Drizzle column builder supporting DrizzleColumnBuilder's chained methods.
+			return mysql.json(name) as DrizzleColumnBuilder;
+		}
+		// SAFETY: build() returns a pg Drizzle column builder supporting DrizzleColumnBuilder's chained methods.
 		const base = build() as DrizzleColumnBuilder;
 		return base.array?.() ?? base;
 	}
+	// SAFETY: build() returns a Drizzle column builder supporting DrizzleColumnBuilder's chained methods.
 	return build() as DrizzleColumnBuilder;
 };
 
 const compileRuntime = (
 	dialect: Dialect,
 	ir: SchemaIR,
-): Record<string, unknown> => {
+): DrizzleCompiledSchema => {
 	const core = coreApi(dialect);
 	const exportNames = tableExportNames(ir);
-	const tables: Record<string, unknown> = {};
+	const tables: Record<string, Table> = {};
 	const propsByTable = new Map<string, Map<string, string>>();
 	for (const table of Object.values(ir.tables))
 		propsByTable.set(table.tableName, columnPropertyNames(table));
 
-	// STRUCTURAL: columns are looked up by physical name in tables built at runtime, so the result has no static type.
-	const columnRef = (
-		tablePhysical: string,
-		columnPhysical: string,
-	): unknown => {
+	const columnRef = (tablePhysical: string, columnPhysical: string): Column => {
 		const exportName = requiredMapValue(exportNames, tablePhysical);
 		const prop =
 			propsByTable.get(tablePhysical)?.get(columnPhysical) ??
 			toCamelIdentifier(columnPhysical);
-		return (tables[exportName] as Record<string, unknown>)[prop];
+		const targetTable = tables[exportName];
+		if (!targetTable) {
+			throw new Error(`Missing compiled table "${exportName}".`);
+		}
+		const column = getTableColumns(targetTable)[prop];
+		if (!column) {
+			throw new Error(`Missing compiled column "${exportName}.${prop}".`);
+		}
+		return column;
 	};
 
 	for (const table of Object.values(ir.tables)) {
 		const props = requiredMapValue(propsByTable, table.tableName);
-		const columns: Record<string, unknown> = {};
+		const columns: Record<string, DrizzleColumnBuilder> = {};
 		for (const col of table.columns) {
 			let builder = runtimeColumn(dialect, table.tableName, col);
 			if (col.primaryKey) builder = builder.primaryKey?.() ?? builder;
@@ -288,10 +345,7 @@ const compileRuntime = (
 			if (col.unique) builder = builder.unique?.() ?? builder;
 			if (col.references) {
 				const ref = col.references;
-				const actions: {
-					onDelete?: ReferentialAction;
-					onUpdate?: ReferentialAction;
-				} = {};
+				const actions: ReferenceActions = {};
 				if (ref.onDelete) actions.onDelete = ref.onDelete;
 				if (ref.onUpdate) actions.onUpdate = ref.onUpdate;
 				builder =
@@ -303,14 +357,23 @@ const compileRuntime = (
 			columns[requiredMapValue(props, col.name)] = builder;
 		}
 
-		const extras = (self: Record<string, unknown>): unknown[] => {
-			const items: unknown[] = [];
+		const extras = (self: Record<string, Column>): object[] => {
+			const items: object[] = [];
+			const resolveColumn = (columnName: string): Column => {
+				const resolved = self[requiredMapValue(props, columnName)];
+				if (!resolved) {
+					throw new Error(
+						`Missing compiled column "${table.tableName}.${columnName}".`,
+					);
+				}
+				return resolved;
+			};
 			for (const col of table.columns) {
 				if (col.type !== "enum") continue;
 				items.push(
 					core.check(
 						enumCheckName(table, col),
-						sql`${self[requiredMapValue(props, col.name)]} in ${sql.raw(`(${enumInList(col)})`)}`,
+						sql`${resolveColumn(col.name)} in ${sql.raw(`(${enumInList(col)})`)}`,
 					),
 				);
 				for (const check of col.checks)
@@ -325,38 +388,50 @@ const compileRuntime = (
 				items.push(core.check(check.name, sql.raw(check.expression)));
 			}
 			for (const index of table.indexes) {
-				const cols = index.columns.map(
-					(column) => self[requiredMapValue(props, column)],
-				);
-				const builder = index.unique
-					? core.uniqueIndex(index.name)
-					: core.index(index.name);
-				// STRUCTURAL: `.where()` exists only on some `pg` index builders, so it is named structurally rather than imported.
-				let item = builder.on(...(cols as [never, ...never[]])) as {
-					where?: (condition: unknown) => unknown;
-				};
-				if (index.where && dialect === "postgres")
-					item = (item.where?.(sql.raw(index.where)) as typeof item) ?? item;
+				const cols = index.columns.map(resolveColumn);
+				let item = index.unique
+					? core.uniqueIndex(index.name, cols)
+					: core.index(index.name, cols);
+				if (index.where && dialect === "postgres" && "where" in item) {
+					item = item.where(sql.raw(index.where));
+				}
 				items.push(item);
 			}
 			for (const uc of table.uniqueConstraints) {
-				const cols = uc.columns.map(
-					(column) => self[requiredMapValue(props, column)],
-				);
-				items.push(core.unique(uc.name).on(...(cols as [never, ...never[]])));
+				const cols = uc.columns.map(resolveColumn);
+				items.push(core.unique(uc.name, cols));
 			}
 			return items;
 		};
 
 		const exportName = requiredMapValue(exportNames, table.tableName);
-		tables[exportName] =
-			dialect === "postgres"
-				? pg.pgTable(table.tableName, columns as never, extras as never)
-				: mysql.mysqlTable(table.tableName, columns as never, extras as never);
+		if (dialect === "postgres") {
+			// SAFETY: columns and extras were constructed with pg-core builders matching pgTable's runtime contract.
+			tables[exportName] = pg.pgTable(
+				table.tableName,
+				columns as never,
+				extras as never,
+			);
+		} else {
+			// SAFETY: columns and extras were constructed with mysql-core builders matching mysqlTable's runtime contract.
+			tables[exportName] = mysql.mysqlTable(
+				table.tableName,
+				columns as never,
+				extras as never,
+			);
+		}
 	}
 
-	const relations = compileRelations(ir, tables, exportNames, propsByTable);
-	return { ...tables, ...relations };
+	const compiledRelations = compileRelations(
+		ir,
+		tables,
+		exportNames,
+		propsByTable,
+	);
+	return Object.fromEntries<Table | Relations>([
+		...Object.entries(tables),
+		...Object.entries(compiledRelations),
+	]);
 };
 
 export const compileDrizzleSchema = (
@@ -368,19 +443,33 @@ export const compileDrizzleSchema = (
 	return { provider, dialect, ir, schema: compileRuntime(dialect, ir) };
 };
 
+interface ColumnTypeCode {
+	readonly fn: string;
+	readonly code: string;
+}
+
+interface SchemaImportNames {
+	readonly core: string[];
+	readonly orm: string[];
+	readonly uuidv7: boolean;
+}
+
+const isString = (value: PortableDefault): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 const literalCode = (value: PortableDefault | JsonDefault): string => {
-	if (value !== null && typeof value === "object")
+	if (value !== null && value instanceof Object)
 		return JSON.stringify(value.value);
-	return typeof value === "string" ? JSON.stringify(value) : String(value);
+	return isString(value) ? JSON.stringify(value) : String(value);
 };
 
 const columnTypeCode = (
 	dialect: Dialect,
 	tableName: string,
 	col: ColumnIR,
-): { fn: string; code: string } => {
+): ColumnTypeCode => {
 	const n = JSON.stringify(col.name);
-	const decimal = () => ({
+	const decimal = (): ColumnTypeCode => ({
 		fn: "customType",
 		code: `senlyDecimal(${JSON.stringify(tableName)}, ${n}, ${JSON.stringify(
 			decimalDataType(dialect, {
@@ -391,7 +480,7 @@ const columnTypeCode = (
 	});
 	if (col.array && dialect === "mysql")
 		return { fn: "json", code: `json(${n})` };
-	const pgMap: Record<string, () => { fn: string; code: string }> = {
+	const pgMap = {
 		uuid: () => ({ fn: "uuid", code: `uuid(${n})` }),
 		string: () => ({
 			fn: "varchar",
@@ -423,8 +512,8 @@ const columnTypeCode = (
 			fn: "varchar",
 			code: `varchar(${n}, { length: ${enumLength(col)} })`,
 		}),
-	};
-	const mysqlMap: Record<string, () => { fn: string; code: string }> = {
+	} satisfies Record<ColumnType, () => ColumnTypeCode>;
+	const mysqlMap = {
 		uuid: () => ({ fn: "char", code: `char(${n}, { length: 36 })` }),
 		string: () => ({
 			fn: "varchar",
@@ -451,7 +540,7 @@ const columnTypeCode = (
 			fn: "varchar",
 			code: `varchar(${n}, { length: ${enumLength(col)} })`,
 		}),
-	};
+	} satisfies Record<ColumnType, () => ColumnTypeCode>;
 	const make = (dialect === "postgres" ? pgMap : mysqlMap)[col.type];
 	if (!make)
 		throw new DrizzleAdapterError(
@@ -555,10 +644,7 @@ const tableExtrasCode = (
 	return extras;
 };
 
-const importNames = (
-	dialect: Dialect,
-	ir: SchemaIR,
-): { core: string[]; orm: string[]; uuidv7: boolean } => {
+const importNames = (dialect: Dialect, ir: SchemaIR): SchemaImportNames => {
 	const core = new Set<string>([
 		dialect === "postgres" ? "pgTable" : "mysqlTable",
 	]);

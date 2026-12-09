@@ -23,6 +23,8 @@ import {
 import type { SubscriptionResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -33,14 +35,12 @@ const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PERIOD_MS = 30 * DAY_MS;
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+});
 
 describe.skipIf(skip !== null)(
 	"discounts on the billed side of a proration (real PostgreSQL)",
@@ -50,7 +50,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -63,12 +63,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -513,13 +512,17 @@ describe.skipIf(skip !== null)(
 		});
 
 		describe("attaching a discount by time (PUT /subscriptions/{id})", () => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const updateSubscriptionRoute = updateSubscription(
+				rateLimiters,
+			) as DirectEndpoint;
+
 			const update = async (
 				id: string,
-				body: Record<string, unknown>,
+				body: { discount_id: string },
 			): Promise<SubscriptionResponse> => {
-				const response = (await (
-					updateSubscription(rateLimiters) as unknown as DirectEndpoint
-				)({
+				// SAFETY: asResponse: true always resolves to a Web Response.
+				const response = (await updateSubscriptionRoute({
 					method: "PUT",
 					params: { id },
 					body,
@@ -530,6 +533,7 @@ describe.skipIf(skip !== null)(
 					}),
 					asResponse: true,
 				})) as Response;
+				// SAFETY: successful PUT /subscriptions/{id} returns a SubscriptionResponse JSON body.
 				return (await response.json()) as SubscriptionResponse;
 			};
 
@@ -556,7 +560,7 @@ describe.skipIf(skip !== null)(
 					discount_id: discount.id,
 				}).then(
 					() => null,
-					(error: unknown) =>
+					(error: Error) =>
 						error instanceof EndpointError ? error.cause : error,
 				);
 

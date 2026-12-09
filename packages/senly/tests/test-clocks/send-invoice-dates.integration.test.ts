@@ -64,6 +64,7 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], JSON.stringify(result.json)).toContain(result.status);

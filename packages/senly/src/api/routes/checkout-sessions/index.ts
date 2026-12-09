@@ -531,6 +531,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: CheckoutSessionCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as CheckoutSessionCreateRequest,
 				},
@@ -911,6 +912,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								? { customer: existingCustomer }
 								: {
 										guest: {
+											// SAFETY: CheckoutSessionCreateRequestSchema requires customer_email whenever customer_id is omitted.
 											email: customer_email as string,
 											name: customer_name ?? null,
 										},
@@ -973,14 +975,17 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								responseStatus: 201,
 							});
 						},
-					).catch(async (error: unknown) => {
-						throw await settleIdempotencyFailure(ctx.context, {
-							recordId: idempotency.recordId,
-							lockToken: idempotency.lockToken,
-							error,
-							requestId: ctx.context.requestId,
-						});
-					});
+					).catch(
+						// STRUCTURAL: promise rejection callbacks receive an unparsed throwable before idempotency failure settlement.
+						async (error: unknown) => {
+							throw await settleIdempotencyFailure(ctx.context, {
+								recordId: idempotency.recordId,
+								lockToken: idempotency.lockToken,
+								error,
+								requestId: ctx.context.requestId,
+							});
+						},
+					);
 
 					return ctx.json(session, { status: 201 });
 				},
@@ -2866,6 +2871,7 @@ export const listCheckoutSessions = (rateLimiter: RateLimiters) =>
 				ending_before,
 				{
 					customer_id: customer_id,
+					// SAFETY: CheckoutSessionListRequestSchema validates status against CheckoutSessionStatus values.
 					status: status as CheckoutSessionStatus,
 				},
 			);
@@ -3097,6 +3103,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 			body: CheckoutSessionApplyDiscountRequestSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as CheckoutSessionApplyDiscountRequest,
 				},

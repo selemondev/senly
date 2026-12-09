@@ -1,4 +1,5 @@
 import type {
+	InternalQueues,
 	QueueMechanicOpts,
 	WorkerMechanicOpts,
 } from "../types/queues.interface";
@@ -32,7 +33,10 @@ export const DEFAULT_QUEUE_JOB_RETENTION = {
 	},
 };
 
-export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
+export const DEFAULT_WORKER_OPTIONS: Record<
+	keyof InternalQueues,
+	WorkerMechanicOpts
+> = {
 	webhook: {
 		concurrency: 10,
 		limiter: { max: 200, duration: 1000 },
@@ -105,7 +109,10 @@ export const PAYOUT_OR_REFUND_SEND_BREAKER_WAIT_CAP_MS = 60 * 60_000;
 
 export const WEBHOOK_THROTTLE_JOB_AGE_CAP_MS = 96 * 60 * 60_000;
 
-export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
+export const DEFAULT_QUEUE_JOB_OPTIONS: Record<
+	keyof InternalQueues,
+	QueueMechanicOpts
+> = {
 	webhook: {
 		attempts: MAX_WEBHOOK_ATTEMPTS,
 		backoffType: "custom",

@@ -53,9 +53,9 @@ describe("the certificate drift check", () => {
 	const serve =
 		(files: Record<string, Buffer | number>) => async (url: string) => {
 			const body = files[url.split("/").at(-1) ?? ""];
-			return typeof body === "number"
-				? new Response("", { status: body })
-				: new Response(new Uint8Array(body ?? []));
+			return body === undefined || Buffer.isBuffer(body)
+				? new Response(new Uint8Array(body ?? []))
+				: new Response("", { status: body });
 		};
 
 	const published = {

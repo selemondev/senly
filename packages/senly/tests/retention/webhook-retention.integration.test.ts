@@ -13,7 +13,10 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
-import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
+import {
+	type JsonValue,
+	webhookEndpointCreateRequestSchema,
+} from "@/core/schemas";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
@@ -108,7 +111,7 @@ describe.skipIf(skip !== null)(
 		const deliveryRow = async (id: string) =>
 			(
 				await database.pool.query<{
-					payload: Record<string, unknown>;
+					payload: Record<string, JsonValue>;
 					response_body: string | null;
 					payload_redacted_at: Date | null;
 				}>(
@@ -120,7 +123,7 @@ describe.skipIf(skip !== null)(
 		const eventRow = async (id: string) =>
 			(
 				await database.pool.query<{
-					data: Record<string, unknown>;
+					data: Record<string, JsonValue>;
 					data_redacted_at: Date | null;
 				}>("select data, data_redacted_at from events where id = $1", [id])
 			).rows[0]!;

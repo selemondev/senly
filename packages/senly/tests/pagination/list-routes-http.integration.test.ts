@@ -7,6 +7,7 @@ import { listProductBenefits } from "@/core/api/routes/benefits/index";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -17,8 +18,7 @@ const BASE_PATH = "/billing-api";
 const BASE = `https://api.acme.test${BASE_PATH}`;
 const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: every route in this file reads only the `read` limiter.
-const rateLimiters = { read: passthrough } as unknown as RateLimiters;
+const rateLimiters = partialFake<RateLimiters>({ read: passthrough });
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"list routes over HTTP (real PostgreSQL)",
@@ -30,8 +30,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		beforeAll(async () => {
 			database = await createTestDatabase();
 			const noop = () => {};
-			// SAFETY: list routes read only these context fields once rate limiting is off.
-			context = {
+			context = partialFake<PaymentContext>({
 				appName: "Acme",
 				baseURL: BASE,
 				tunnelURL: "",
@@ -39,7 +38,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				adapter: database.adapter,
 				internalAdapter: database.internalAdapter,
 				runtimeEvents: { emit: <T>(value: T) => value },
-				logger: { debug: noop, info: noop, warn: noop, error: noop },
+				logger: { info: noop, warn: noop, error: noop },
 				pluginNamespaces: {},
 				paymentRegistry: new ProviderRegistry(),
 				plugins: [],
@@ -51,7 +50,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					version: "2026-11-26",
 					rateLimit: { enabled: false },
 				},
-			} as unknown as PaymentContext;
+			});
 			({ handler } = router(context, { routeServerOnly: "all" }));
 		}, 120_000);
 

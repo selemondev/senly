@@ -10,7 +10,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stripPrefix } from "@/core/db/utils";
 import { PAYOUT_STATUS_STALE_AFTER_MS } from "@/core/payouts/send-state";
 import type { TestClockOutcomeName } from "@/core/test-clocks/outcomes";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -462,7 +465,7 @@ describe.skipIf(unavailable !== null)(
 			await acknowledged(payout.id);
 
 			const refused = await app.request<{
-				error: { code: string; context: Record<string, unknown> };
+				error: { code: string; context: JsonObject };
 			}>("DELETE", `/test_clocks/${clock.id}`);
 
 			expect(refused.status).toBe(409);

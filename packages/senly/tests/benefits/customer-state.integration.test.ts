@@ -30,6 +30,7 @@ import {
 } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -47,7 +48,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext>({
 			options: { version: DEFAULT_VERSION },
 			version: DEFAULT_VERSION,
 			appName: "test",
@@ -59,12 +60,11 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -77,12 +77,13 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 
 	const seedCustomer = (testClockId?: string) => {
 		seq += 1;
-		return kit.internalAdapter.createCustomer({
+		const input: Parameters<InternalAdapter["createCustomer"]>[0] = {
 			email: `state-${Date.now()}-${seq}@example.com`,
 			first_name: "Njeri",
 			phone_number: `+2547${String(seq).padStart(8, "0")}`,
-			...(testClockId ? { test_clock_id: testClockId } : {}),
-		});
+		};
+		if (testClockId) input.test_clock_id = testClockId;
+		return kit.internalAdapter.createCustomer(input);
 	};
 
 	const seedIntent = (customerId: string) =>
@@ -96,7 +97,9 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 
 	const seedBenefit = (
 		type: BenefitType,
-		properties: Record<string, unknown> = {},
+		properties: Parameters<
+			InternalAdapter["createBenefit"]
+		>[0]["properties"] = {},
 	) => {
 		seq += 1;
 		return kit.internalAdapter.createBenefit({
@@ -578,13 +581,13 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 		const spied = new Proxy(kit.internalAdapter, {
 			get(target, property: keyof InternalAdapter) {
 				const value: unknown = target[property];
-				if (typeof value !== "function") return value;
+				if (!(value instanceof Function)) return value;
 				return (...args: unknown[]) => {
 					calls.push(String(property));
 					return value.apply(target, args);
 				};
 			},
-		}) as InternalAdapter;
+		});
 
 		const state = await buildCustomerState(spied, customer.id);
 

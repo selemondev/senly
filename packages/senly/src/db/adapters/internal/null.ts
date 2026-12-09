@@ -4,7 +4,6 @@ import { uuidv7 } from "uuidv7";
 import { realClock } from "@/core/context/clock";
 import { runWithTransaction } from "@/core/context/transaction";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
-import type { EventResponse } from "@/core/db/adapters/internal/adapter-event-types";
 import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
 import { allocateEventSequence } from "@/core/db/adapters/internal/event-sequence";
 import {
@@ -46,9 +45,8 @@ export const createNullMethods = (
 					created_at: realClock.now(),
 				});
 			});
-			const response = eventResponse(event) as EventResponse<
-				typeof EventsEnum.WEBHOOK_ENDPOINT_TEST
-			>;
+			const response =
+				eventResponse<typeof EventsEnum.WEBHOOK_ENDPOINT_TEST>(event);
 			const delivery = await create("webhook_deliveries", {
 				endpoint_id: stripPrefix(endpoint.id),
 				event_id: event.id,

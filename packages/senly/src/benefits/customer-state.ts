@@ -2,7 +2,10 @@ import type {
 	CustomerState,
 	CustomerStateBenefit,
 	CustomerStateGrant,
+	CustomerStateGrantProperties,
+	CustomerStateJsonValue,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { type LimitGrant, mergeLimits } from "@/core/benefits/limits";
 import { runWithClock } from "@/core/context/clock";
@@ -28,24 +31,60 @@ type LiveGrant = {
 	state: CustomerStateGrant;
 };
 
-const stringProperty = (
-	properties: Record<string, unknown>,
-	key: string,
-): string | null => {
-	const value = properties[key];
-	return typeof value === "string" ? value : null;
+const customerStateJsonValueSchema: z.ZodType<CustomerStateJsonValue> = z.lazy(
+	() =>
+		z.union([
+			z.string(),
+			z.number(),
+			z.boolean(),
+			z.null(),
+			z.array(customerStateJsonValueSchema),
+			z.record(z.string(), customerStateJsonValueSchema),
+		]),
+);
+
+const toCustomerStateGrantProperties = (
+	properties: BenefitGrantResponse["properties"],
+): CustomerStateGrantProperties => {
+	const result: CustomerStateGrantProperties = {};
+	for (const [key, value] of Object.entries(properties)) {
+		const parsed = customerStateJsonValueSchema.safeParse(value);
+		if (parsed.success) {
+			result[key] = parsed.data;
+		}
+	}
+	return result;
 };
 
-const newestGrant = (grants: LiveGrant[]): LiveGrant => {
-	let newest = grants[0] as LiveGrant;
+const stringProperty = (
+	properties: BenefitResponse["properties"],
+	key: string,
+): string | null => {
+	const parsed = z.string().safeParse(properties[key]);
+	return parsed.success ? parsed.data : null;
+};
+
+const numberProperty = (
+	properties: BenefitResponse["properties"],
+	key: string,
+): number => {
+	const parsed = z.number().safeParse(properties[key]);
+	return parsed.success ? parsed.data : 0;
+};
+
+const newestGrant = (grants: [LiveGrant, ...LiveGrant[]]): LiveGrant => {
+	let newest = grants[0];
 	for (const grant of grants) {
 		if (grant.state.granted_at > newest.state.granted_at) newest = grant;
 	}
 	return newest;
 };
 
-const groupBy = <T>(items: T[], key: (item: T) => string): Map<string, T[]> => {
-	const groups = new Map<string, T[]>();
+const groupBy = <T>(
+	items: T[],
+	key: (item: T) => string,
+): Map<string, [T, ...T[]]> => {
+	const groups = new Map<string, [T, ...T[]]>();
 	for (const item of items) {
 		const group = groups.get(key(item));
 		if (group) group.push(item);
@@ -129,7 +168,7 @@ export const buildCustomerState = async (
 			state: {
 				id: grant.id,
 				granted_at: grant.granted_at ?? grant.created_at,
-				properties: grant.properties,
+				properties: toCustomerStateGrantProperties(grant.properties),
 				source,
 			},
 		});
@@ -218,7 +257,7 @@ export const buildCustomerState = async (
 	const limitGrants: LimitGrant[] = [];
 	const entries: CustomerStateBenefit[] = [];
 	for (const grants of grantsByBenefit.values()) {
-		const benefit = (grants[0] as LiveGrant).benefit;
+		const benefit = grants[0].benefit;
 		const base = {
 			benefit_id: benefit.id,
 			slug: benefit.slug,
@@ -237,14 +276,17 @@ export const buildCustomerState = async (
 				});
 				break;
 			case "CREDITS": {
-				const units = newestGrant(grants).grant.properties.units;
+				const units = numberProperty(
+					newestGrant(grants).grant.properties,
+					"units",
+				);
 				const meterSlug = meterSlugByBenefit.get(benefit.id) ?? "";
 				const meterId = meterIdBySlug.get(meterSlug);
 				entries.push({
 					...base,
 					type: "CREDITS",
 					meter_slug: meterSlug,
-					units: typeof units === "number" ? units : 0,
+					units,
 					available: meterId ? (availableByMeterId.get(meterId) ?? 0) : 0,
 					credits: grants.flatMap((entry) =>
 						(creditsByGrant.get(entry.grant.id) ?? []).map((credit) => ({
@@ -303,8 +345,7 @@ export const buildCustomerState = async (
 			}
 			case "LIMIT": {
 				const key = stringProperty(benefit.properties, "key") ?? "";
-				const value = benefit.properties.limit;
-				const limit = typeof value === "number" ? value : 0;
+				const limit = numberProperty(benefit.properties, "limit");
 				entries.push({ ...base, type: "LIMIT", key, limit });
 				for (const entry of grants) {
 					limitGrants.push({

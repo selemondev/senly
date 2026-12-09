@@ -29,9 +29,21 @@ import {
 	recordC2BValidationBinding,
 } from "@/core/providers/daraja/status-query";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
+import type { InternalAdapter } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 import { confirmedBy } from "@/test-support/settle-check";
+
+type FakeValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| readonly FakeValue[]
+	| { readonly [key: string]: FakeValue };
+type FakeRecord = Record<string, FakeValue>;
 
 const callback = {
 	transaction_type: "Pay Bill",
@@ -110,7 +122,7 @@ class FakeInternalAdapter {
 
 	async updatePaymentReceiptUnderLock(
 		id: string,
-		change: (current: any) => Record<string, unknown> | null,
+		change: (current: any) => FakeRecord | null,
 	) {
 		const current = this.receipts.get(id);
 		if (!current) return null;
@@ -158,7 +170,7 @@ class FakeInternalAdapter {
 		return null;
 	}
 
-	async updateInvoice(id: string, data: Record<string, unknown>) {
+	async updateInvoice(id: string, data: FakeRecord) {
 		const invoice = this.invoices.get(id);
 		if (!invoice) throw new Error(`Invoice ${id} not found`);
 		const updated = { ...invoice, ...data };
@@ -187,7 +199,7 @@ class FakeInternalAdapter {
 		return { invoice: updated, unapplied: 0 };
 	}
 
-	async createPaymentIntent(input: Record<string, unknown>) {
+	async createPaymentIntent(input: FakeRecord) {
 		const id = `pi_${++this.paymentIntentSeq}`;
 		const paymentIntent = {
 			id,
@@ -246,7 +258,7 @@ class FakeInternalAdapter {
 		return map;
 	}
 
-	async updatePaymentIntent(id: string, data: Record<string, unknown>) {
+	async updatePaymentIntent(id: string, data: FakeRecord) {
 		const paymentIntent = this.paymentIntents.get(id);
 		if (!paymentIntent) throw new Error(`Payment intent ${id} not found`);
 		const updated = { ...paymentIntent, ...data };
@@ -257,7 +269,7 @@ class FakeInternalAdapter {
 	async updatePaymentIntentStatusIfCurrent(
 		id: string,
 		currentStatuses: PaymentIntentStatus[],
-		data: Record<string, unknown>,
+		data: FakeRecord,
 	) {
 		const paymentIntent = this.paymentIntents.get(id);
 		if (!paymentIntent) throw new Error(`Payment intent ${id} not found`);
@@ -286,16 +298,17 @@ class FakeInternalAdapter {
 		);
 	}
 
-	async createPaymentReceipt(input: Record<string, unknown>) {
+	async createPaymentReceipt(input: FakeRecord) {
 		const existing = await this.findPaymentReceiptByProviderTransactionId(
-			input.provider as string,
+			String(input.provider),
 			String(input.network),
-			input.provider_transaction_id as string,
+			String(input.provider_transaction_id),
 		);
 		if (existing) {
-			const error = new Error("duplicate key value violates unique constraint");
-			(error as Error & { code: string }).code = "23505";
-			throw error;
+			throw Object.assign(
+				new Error("duplicate key value violates unique constraint"),
+				{ code: "23505" },
+			);
 		}
 
 		const receipt = { id: `pr_${++this.receiptSeq}`, ...input };
@@ -303,7 +316,7 @@ class FakeInternalAdapter {
 		return receipt;
 	}
 
-	async updatePaymentReceipt(id: string, data: Record<string, unknown>) {
+	async updatePaymentReceipt(id: string, data: FakeRecord) {
 		const receipt = this.receipts.get(id);
 		if (!receipt) throw new Error(`Payment receipt ${id} not found`);
 		const updated = { ...receipt, ...data };
@@ -319,14 +332,15 @@ class FakeInternalAdapter {
 		);
 	}
 
-	async createTransaction(input: Record<string, unknown>) {
+	async createTransaction(input: FakeRecord) {
 		const existing = await this.findTransactionByProviderReference(
-			input.provider_reference as string,
+			String(input.provider_reference),
 		);
 		if (existing) {
-			const error = new Error("duplicate key value violates unique constraint");
-			(error as Error & { code: string }).code = "23505";
-			throw error;
+			throw Object.assign(
+				new Error("duplicate key value violates unique constraint"),
+				{ code: "23505" },
+			);
 		}
 
 		const transaction = { id: `txn_${++this.transactionSeq}`, ...input };
@@ -338,12 +352,13 @@ class FakeInternalAdapter {
 		return this.events.get(key) ?? null;
 	}
 
-	async createEvent(input: Record<string, unknown>) {
-		const key = input.idempotency_key as string;
+	async createEvent(input: FakeRecord) {
+		const key = String(input.idempotency_key);
 		if (this.events.has(key)) {
-			const error = new Error("duplicate key value violates unique constraint");
-			(error as Error & { code: string }).code = "23505";
-			throw error;
+			throw Object.assign(
+				new Error("duplicate key value violates unique constraint"),
+				{ code: "23505" },
+			);
 		}
 
 		const event = { id: `evt_${++this.eventSeq}`, ...input };
@@ -352,8 +367,14 @@ class FakeInternalAdapter {
 	}
 }
 
-const createContext = (internalAdapter = new FakeInternalAdapter()) =>
-	({
+const asInternalAdapter = (adapter: FakeInternalAdapter): InternalAdapter => {
+	// SAFETY: FakeInternalAdapter implements every InternalAdapter method exercised by these C2B tests.
+	return adapter as never;
+};
+
+const createContext = (internalAdapter = new FakeInternalAdapter()) => {
+	// SAFETY: test endpoint context supplies only the members read by C2B settlement handlers.
+	return {
 		body: { raw: true },
 		context: {
 			adapter: new FakeAdapter(),
@@ -364,10 +385,12 @@ const createContext = (internalAdapter = new FakeInternalAdapter()) =>
 			options: { redis: { get: async () => null } },
 			logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 		},
-	}) as any;
+	} as any;
+};
 
-const matchedResult = (overrides: Record<string, unknown> = {}) =>
-	({
+const matchedResult = (overrides: Partial<typeof callback> = {}) => {
+	// SAFETY: fixture supplies the C2BProcessResult fields read by confirmMatchedDarajaC2BPayment.
+	return {
 		received: true,
 		callback: { ...callback, ...overrides },
 		handled: false,
@@ -376,7 +399,8 @@ const matchedResult = (overrides: Record<string, unknown> = {}) =>
 		invoice_id: "inv_1",
 		payment_intent_id: undefined,
 		transaction_record_id: undefined,
-	}) as any;
+	} as any;
+};
 
 describe("Daraja C2B confirmation consistency", () => {
 	test("repairs missing durable events when state already exists", async () => {
@@ -462,7 +486,7 @@ describe("Daraja C2B confirmation consistency", () => {
 		invoice.payment_intent_id = paymentIntent.id;
 
 		const ensured = await ensureInvoicePaymentIntent(
-			internalAdapter as any,
+			asInternalAdapter(internalAdapter),
 			invoice,
 			"254700000000",
 			1500,
@@ -493,7 +517,7 @@ describe("Daraja C2B confirmation consistency", () => {
 		invoice.payment_intent_id = paymentIntent.id;
 
 		const ensured = await ensureInvoicePaymentIntent(
-			internalAdapter as never,
+			asInternalAdapter(internalAdapter),
 			invoice,
 			"+254700000000",
 			1500,
@@ -518,12 +542,14 @@ describe("Daraja C2B confirmation consistency", () => {
 			description: "Old",
 			invoice_id: "inv_1",
 		});
-		(paymentIntent as any).status = PaymentIntentStatus.PROCESSING;
-		(paymentIntent as any).provider_transaction_id = "started";
+		Object.assign(paymentIntent, {
+			status: PaymentIntentStatus.PROCESSING,
+			provider_transaction_id: "started",
+		});
 		invoice.payment_intent_id = paymentIntent.id;
 
 		const ensured = await ensureInvoicePaymentIntent(
-			internalAdapter as any,
+			asInternalAdapter(internalAdapter),
 			invoice,
 			"254700000000",
 			1500,
@@ -548,11 +574,11 @@ describe("Daraja C2B confirmation consistency", () => {
 			description: "Invoice payment",
 			invoice_id: "inv_1",
 		});
-		(failedIntent as any).status = PaymentIntentStatus.FAILED;
+		Object.assign(failedIntent, { status: PaymentIntentStatus.FAILED });
 		failedInvoice.payment_intent_id = failedIntent.id;
 
 		const failedEnsured = await ensureInvoicePaymentIntent(
-			failedAdapter as any,
+			asInternalAdapter(failedAdapter),
 			failedInvoice,
 			"254700000000",
 			1500,
@@ -568,12 +594,12 @@ describe("Daraja C2B confirmation consistency", () => {
 
 class NonUniqueFailureInternalAdapter extends FakeInternalAdapter {
 	createPaymentReceipt(
-		input: Record<string, unknown>,
+		input: FakeRecord,
 	): ReturnType<FakeInternalAdapter["createPaymentReceipt"]> {
 		void input;
-		const error = new Error("connection reset");
-		(error as Error & { code: string }).code = "ECONNRESET";
-		return Promise.reject(error);
+		return Promise.reject(
+			Object.assign(new Error("connection reset"), { code: "ECONNRESET" }),
+		);
 	}
 }
 
@@ -667,7 +693,9 @@ describe("Daraja C2B confirmation trust", () => {
 		const lookup = vi.spyOn(internalAdapter, "findInvoiceByNumber");
 
 		const result = await processC2BConfirmation(
-			{ internalAdapter } as never,
+			partialFake<Parameters<typeof processC2BConfirmation>[0]>({
+				internalAdapter: asInternalAdapter(internalAdapter),
+			}),
 			buildC2BConfirmationFromPull(pullRow, { shortCode: "654321" }),
 		);
 
@@ -682,7 +710,9 @@ describe("Daraja C2B confirmation trust", () => {
 		const lookup = vi.spyOn(internalAdapter, "findInvoiceByNumber");
 
 		const result = await processC2BConfirmation(
-			{ internalAdapter } as never,
+			partialFake<Parameters<typeof processC2BConfirmation>[0]>({
+				internalAdapter: asInternalAdapter(internalAdapter),
+			}),
 			buildC2BConfirmationFromPull(pullRow, { shortCode: "123456" }),
 			{ holdForVerification: true },
 		);
@@ -726,27 +756,26 @@ const memoryRedis = (
 	options: { withoutSetIfAbsent?: boolean } = {},
 ): RedisClient => {
 	const values = new Map<string, unknown>();
-	return {
-		async get<T>(key: string) {
-			return (values.get(key) ?? null) as T | null;
+	const redis: Fake<RedisClient> = {
+		async get(key) {
+			return values.get(key) ?? null;
 		},
-		async set<T>(key: string, value: T) {
+		async set(key, value) {
 			values.set(key, value);
 		},
-		...(options.withoutSetIfAbsent
-			? {}
-			: {
-					async setIfAbsent<T>(key: string, value: T) {
-						if (values.has(key)) return false;
-						values.set(key, value);
-						return true;
-					},
-				}),
-	} as unknown as RedisClient;
+	};
+	if (!options.withoutSetIfAbsent) {
+		redis.setIfAbsent = async (key, value) => {
+			if (values.has(key)) return false;
+			values.set(key, value);
+			return true;
+		};
+	}
+	return partialFake<RedisClient>(redis);
 };
 
 const conflictingReceipt = (
-	overrides: Record<string, unknown> = {},
+	overrides: FakeRecord = {},
 	confirmations = [FIRST_BINDING, SECOND_BINDING],
 ) => ({
 	provider: "DARAJA",
@@ -876,10 +905,11 @@ describe("Daraja C2B conflicting confirmations", () => {
 			raw: { callback: FIRST_BINDING },
 		});
 
-		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
-			FIRST_BINDING,
-			SECOND_BINDING,
-		]);
+		await markC2BReceiptConflicting(
+			asInternalAdapter(internalAdapter),
+			receipt.id,
+			[FIRST_BINDING, SECOND_BINDING],
+		);
 
 		const { verification } = internalAdapter.receipts.get(receipt.id).raw;
 		expect(verification).toEqual({
@@ -915,7 +945,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		});
 
 		const locked = await markC2BReceiptConflicting(
-			internalAdapter as never,
+			asInternalAdapter(internalAdapter),
 			receipt.id,
 			[FIRST_BINDING, SECOND_BINDING],
 		);
@@ -938,10 +968,11 @@ describe("Daraja C2B conflicting confirmations", () => {
 			internalAdapter.receipts.get(receipt.id).raw.verification,
 		);
 
-		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
-			SECOND_BINDING,
-			{ ...FIRST_BINDING, bill_ref_number: "INV-009" },
-		]);
+		await markC2BReceiptConflicting(
+			asInternalAdapter(internalAdapter),
+			receipt.id,
+			[SECOND_BINDING, { ...FIRST_BINDING, bill_ref_number: "INV-009" }],
+		);
 
 		expect(internalAdapter.receipts.get(receipt.id).raw.verification).toEqual(
 			before,
@@ -954,10 +985,11 @@ describe("Daraja C2B conflicting confirmations", () => {
 			conflictingReceipt({}, []),
 		);
 
-		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
-			FIRST_BINDING,
-			SECOND_BINDING,
-		]);
+		await markC2BReceiptConflicting(
+			asInternalAdapter(internalAdapter),
+			receipt.id,
+			[FIRST_BINDING, SECOND_BINDING],
+		);
 
 		const { verification } = internalAdapter.receipts.get(receipt.id).raw;
 		expect(verification.confirmations).toHaveLength(2);
@@ -979,7 +1011,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 			);
 
 			const stored = await recordUnverifiedC2BConfirmation(
-				{ context: ctx.context } as never,
+				ctx,
 				C2B_BODY,
 				reason,
 			);
@@ -1006,7 +1038,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		});
 
 		await recordUnverifiedC2BConfirmation(
-			{ context: ctx.context } as never,
+			ctx,
 			C2B_BODY,
 			"conflicting_confirmations",
 			[FIRST_BINDING, SECOND_BINDING],
@@ -1035,7 +1067,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 		});
 
 		await recordUnverifiedC2BConfirmation(
-			{ context: ctx.context } as never,
+			ctx,
 			C2B_BODY,
 			"no_transaction_status_result",
 		);
@@ -1047,7 +1079,7 @@ describe("Daraja C2B conflicting confirmations", () => {
 });
 
 describe("Daraja C2B confirmation bindings", () => {
-	const callbackOf = (overrides: Record<string, unknown> = {}) =>
+	const callbackOf = (overrides: Partial<typeof C2B_BODY> = {}) =>
 		parseC2BCallback({ ...C2B_BODY, ...overrides });
 	const SECRET = "binding-instance-secret";
 
@@ -1166,8 +1198,8 @@ describe("Daraja C2B confirmation bindings", () => {
 		const warn = vi.fn();
 
 		const result = await processC2BValidation(
-			{
-				internalAdapter,
+			partialFake<Parameters<typeof processC2BValidation>[0]>({
+				internalAdapter: asInternalAdapter(internalAdapter),
 				secret: SECRET,
 				logger: { warn },
 				options: {
@@ -1177,7 +1209,7 @@ describe("Daraja C2B confirmation bindings", () => {
 						},
 					},
 				},
-			} as never,
+			}),
 			C2B_BODY,
 		);
 
@@ -1190,11 +1222,11 @@ describe("Daraja C2B confirmation bindings", () => {
 		const setIfAbsent = vi.fn(async () => true);
 
 		const result = await processC2BValidation(
-			{
-				internalAdapter,
+			partialFake<Parameters<typeof processC2BValidation>[0]>({
+				internalAdapter: asInternalAdapter(internalAdapter),
 				secret: SECRET,
 				options: { redis: { setIfAbsent } },
-			} as never,
+			}),
 			{ ...C2B_BODY, BillRefNumber: "INV-404" },
 		);
 

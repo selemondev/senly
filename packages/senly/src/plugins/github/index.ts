@@ -76,33 +76,28 @@ type DeliveryMetadata = {
 	preexisting: boolean;
 };
 
+const deliveryMetadataSchema = z.object({
+	owner: z.string(),
+	repository: z.string(),
+	permission: z.string().nullable().catch(null),
+	login: z.string(),
+	invited: z.boolean().catch(false),
+	invitation_id: z.number().nullable().catch(null),
+	invited_at: z.string().nullable().catch(null),
+	preexisting: z.boolean().catch(false),
+});
+
+const githubBenefitPropertiesSchema = z.object({
+	owner: z.string().optional(),
+	repository: z.string().optional(),
+	permission: z.string().optional(),
+});
+
 const readDeliveryMetadata = (
 	fulfillment: BenefitFulfillmentResponse | null,
 ): DeliveryMetadata | null => {
-	const metadata = fulfillment?.metadata;
-	if (
-		!metadata ||
-		typeof metadata.owner !== "string" ||
-		typeof metadata.repository !== "string" ||
-		typeof metadata.login !== "string"
-	) {
-		return null;
-	}
-	return {
-		owner: metadata.owner,
-		repository: metadata.repository,
-		permission:
-			typeof metadata.permission === "string" ? metadata.permission : null,
-		login: metadata.login,
-		invited: metadata.invited === true,
-		invitation_id:
-			typeof metadata.invitation_id === "number"
-				? metadata.invitation_id
-				: null,
-		invited_at:
-			typeof metadata.invited_at === "string" ? metadata.invited_at : null,
-		preexisting: metadata.preexisting === true,
-	};
+	const parsed = deliveryMetadataSchema.safeParse(fulfillment?.metadata);
+	return parsed.success ? parsed.data : null;
 };
 
 const invitationExpired = (
@@ -116,6 +111,7 @@ const invitationExpired = (
 const sameLogin = (a: string | null, b: string): boolean =>
 	a?.toLowerCase() === b.toLowerCase();
 
+// STRUCTURAL: normalizes arbitrary thrown values from catch blocks into an error message string.
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
@@ -478,22 +474,19 @@ export const github = (options: GithubPluginOptions) => {
 						return;
 					}
 
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const owner =
-						resend && stored
-							? stored.owner
-							: (properties.owner as string | undefined);
+					const parsedProperties = githubBenefitPropertiesSchema.safeParse(
+						benefit.properties,
+					);
+					const properties = parsedProperties.success
+						? parsedProperties.data
+						: {};
+					const owner = resend && stored ? stored.owner : properties.owner;
 					const repository =
-						resend && stored
-							? stored.repository
-							: (properties.repository as string | undefined);
+						resend && stored ? stored.repository : properties.repository;
 					const permission =
 						resend && stored
 							? (stored.permission ?? undefined)
-							: (properties.permission as string | undefined);
+							: properties.permission;
 
 					let delivered: DeliveryMetadata | null = null;
 					try {
@@ -583,10 +576,12 @@ export const github = (options: GithubPluginOptions) => {
 							return;
 						}
 
-						transitionBenefitFulfillment(
-							fulfillment.status as BenefitFulfillmentStatus,
-							{ type: "DELIVER_SUCCEEDED" },
-						);
+						// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+						const currentStatus =
+							fulfillment.status as BenefitFulfillmentStatus;
+						transitionBenefitFulfillment(currentStatus, {
+							type: "DELIVER_SUCCEEDED",
+						});
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
@@ -604,27 +599,35 @@ export const github = (options: GithubPluginOptions) => {
 						const firstFailure =
 							fulfillment.status === BenefitFulfillmentStatus.PENDING;
 						try {
-							await recordFulfillmentTransition(jobCtx, {
+							type FulfillmentTransitionArg = Parameters<
+								typeof recordFulfillmentTransition
+							>[1];
+							// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+							const currentStatus =
+								fulfillment.status as BenefitFulfillmentStatus;
+							const patch: FulfillmentTransitionArg["patch"] = {
+								status: BenefitFulfillmentStatus.FAILED,
+								last_error: message,
+							};
+							if (firstFailure) {
+								patch.attempts = (fulfillment.attempts ?? 0) + 1;
+							}
+							if (delivered) {
+								patch.metadata = delivered;
+							}
+							const transition: FulfillmentTransitionArg = {
 								customerId: grant.customer_id,
 								fulfillmentId: fulfillment.id,
-								from: [fulfillment.status as BenefitFulfillmentStatus],
-								patch: {
-									status: BenefitFulfillmentStatus.FAILED,
-									last_error: message,
-									...(firstFailure
-										? { attempts: (fulfillment.attempts ?? 0) + 1 }
-										: {}),
-									...(delivered ? { metadata: delivered } : {}),
-								},
-								...(firstFailure
-									? {
-											event: {
-												kind: "failed" as const,
-												extra: { error: { message } },
-											},
-										}
-									: {}),
-							});
+								from: [currentStatus],
+								patch,
+							};
+							if (firstFailure) {
+								transition.event = {
+									kind: "failed",
+									extra: { error: { message } },
+								};
+							}
+							await recordFulfillmentTransition(jobCtx, transition);
 						} catch (writeError) {
 							jobCtx.logger.error(
 								"github deliver: recording FAILED did not commit",
@@ -672,12 +675,15 @@ export const github = (options: GithubPluginOptions) => {
 						const benefit = await jobCtx.internalAdapter.findBenefitById(
 							payload.benefitId,
 						);
-						const properties = (benefit?.properties ?? {}) as Record<
-							string,
-							unknown
-						>;
-						const owner = properties.owner as string | undefined;
-						const repository = properties.repository as string | undefined;
+						const parsedProperties = githubBenefitPropertiesSchema.safeParse(
+							benefit?.properties,
+						);
+						const owner = parsedProperties.success
+							? parsedProperties.data.owner
+							: undefined;
+						const repository = parsedProperties.success
+							? parsedProperties.data.repository
+							: undefined;
 						const login = link?.external_username;
 						if (!owner || !repository || !login) return;
 						target = { owner, repository, login };

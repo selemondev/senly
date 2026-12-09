@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import type { $fetch } from "@/core/utils/fetch";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import {
 	createTestDarajaAdapter,
 	NO_CANCEL,
 	TEST_DARAJA_SETTINGS,
 } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetchMock = vi.fn<DarajaFetch>();
 
 describe("Daraja provider reversal ResultURL", () => {
 	beforeEach(() => {
@@ -22,6 +22,7 @@ describe("Daraja provider reversal ResultURL", () => {
 				OriginatorConversationID: "oc_1",
 				ConversationID: "c_1",
 			},
+			error: null,
 		});
 	});
 
@@ -34,7 +35,7 @@ describe("Daraja provider reversal ResultURL", () => {
 		const adapter = createTestDarajaAdapter(
 			createDarajaClient({
 				baseURL: "https://acme.test/api/billing",
-				fetch,
+				fetch: fetchMock,
 				settings: () => TEST_DARAJA_SETTINGS,
 			}),
 		);

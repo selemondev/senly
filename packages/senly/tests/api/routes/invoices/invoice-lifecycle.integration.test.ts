@@ -9,16 +9,16 @@ import {
 	vi,
 } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	finalizeInvoice,
 	payInvoice,
 	updateInvoice,
 } from "@/core/api/routes/invoices/index";
+import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
-import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -27,15 +27,13 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-} as unknown as RateLimiters;
+const rateLimiters = createRateLimiters({ rateLimit: { enabled: false } });
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type InvoiceActionBody = {
+	auto_advance?: boolean;
+	collection_method?: CollectionMethod;
+	payment_method_id?: string;
+};
 
 describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 	let kit: TestDatabase;
@@ -45,11 +43,11 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: {
 				version: "2026-11-26",
 				redis: {
-					consumeAll: async (limits: unknown[]) =>
+					consumeAll: async (limits) =>
 						limits.map(() => ({ admitted: true, reset: 0 })),
 				},
 			},
@@ -63,19 +61,18 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 			internalQueues: {
 				invoice: { add: invoiceJobs },
 				payment: { add: paymentJobs },
-			} as unknown as InternalQueues,
+			},
 			runtimeEvents: { emit: <T>(value: T) => value },
 			requestId: "invoice-lifecycle-test",
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
 			paymentRegistry: createTestPaymentRegistry(),
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -88,14 +85,14 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 	});
 
 	const invoke = async <T>(
-		endpoint: unknown,
+		endpoint: DirectEndpoint,
 		input: {
 			method: "POST";
-			body?: Record<string, unknown>;
+			body?: InvoiceActionBody;
 			params?: Record<string, string>;
 		},
 	): Promise<T> => {
-		const response = (await (endpoint as DirectEndpoint)({
+		const response = await endpoint({
 			...input,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -103,16 +100,23 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 				headers: { "idempotency-key": crypto.randomUUID() },
 			}),
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(response instanceof Response)) {
+			throw new Error("expected Response");
+		}
+		// SAFETY: invoice route endpoints return JSON matching the caller's response type.
 		return (await response.json()) as T;
 	};
 
-	const finalize = (id: string, body: Record<string, unknown> = {}) =>
-		invoke<InvoiceResponse>(finalizeInvoice(rateLimiters), {
+	const finalize = (id: string, body: InvoiceActionBody = {}) => {
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const endpoint = finalizeInvoice(rateLimiters) as DirectEndpoint;
+		return invoke<InvoiceResponse>(endpoint, {
 			method: "POST",
 			params: { id },
 			body,
 		});
+	};
 
 	let seq = 0;
 	const seedCustomer = async () => {
@@ -258,7 +262,9 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		});
 		expect(invoice.due_date).not.toBeNull();
 
-		const updated = await invoke<InvoiceResponse>(updateInvoice(rateLimiters), {
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const updateEndpoint = updateInvoice(rateLimiters) as DirectEndpoint;
+		const updated = await invoke<InvoiceResponse>(updateEndpoint, {
 			method: "POST",
 			params: { id: invoice.id },
 			body: { collection_method: CollectionMethod.CHARGE_AUTOMATICALLY },
@@ -290,7 +296,9 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		});
 		expect(stale.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 
-		const paid = await invoke<InvoiceResponse>(payInvoice(rateLimiters), {
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const payEndpoint = payInvoice(rateLimiters) as DirectEndpoint;
+		const paid = await invoke<InvoiceResponse>(payEndpoint, {
 			method: "POST",
 			params: { id: invoice.id },
 			body: { payment_method_id: method.id },

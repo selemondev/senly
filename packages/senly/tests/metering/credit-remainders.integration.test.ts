@@ -33,6 +33,7 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -41,6 +42,27 @@ import {
 
 const skip = integrationUnavailableReason();
 const AMOUNT = 10_000;
+
+type CreditPackProperties = {
+	meter_slug: string;
+	units: number;
+	expires_days?: number;
+};
+
+type CreditLedgerRow = {
+	id: string;
+	amount: string;
+	remaining: string;
+	revoked: string;
+	restores: string;
+	expires_at: Date | null;
+	expiry_due_at: Date | null;
+	allocated: string;
+	adjusted: string;
+	taken: string;
+	given: string;
+	restored: string;
+};
 
 type CreditLedger = {
 	id: string;
@@ -74,7 +96,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -86,12 +108,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -131,15 +152,18 @@ describe.skipIf(skip !== null)(
 			expiresDays?: number,
 		) => {
 			seq += 1;
+			const properties: CreditPackProperties = {
+				meter_slug: meterSlug,
+				units,
+			};
+			if (expiresDays !== undefined) {
+				properties.expires_days = expiresDays;
+			}
 			return kit.internalAdapter.createBenefit({
 				type: BenefitType.CREDITS,
 				name: `${units} credits ${seq}`,
 				slug: `remainder-pack-${Date.now()}-${seq}`,
-				properties: {
-					meter_slug: meterSlug,
-					units,
-					...(expiresDays === undefined ? {} : { expires_days: expiresDays }),
-				},
+				properties,
 			});
 		};
 
@@ -225,9 +249,7 @@ describe.skipIf(skip !== null)(
 			).id;
 
 		const ledger = async (customerId: string): Promise<CreditLedger[]> => {
-			const { rows } = await kit.pool.query<
-				Record<string, string | Date | null>
-			>(
+			const { rows } = await kit.pool.query<CreditLedgerRow>(
 				`select c.id,
 				        c.amount,
 				        r.remaining,
@@ -252,8 +274,8 @@ describe.skipIf(skip !== null)(
 				remaining: Number(row.remaining),
 				revoked: Number(row.revoked),
 				restores: Number(row.restores),
-				expiresAt: row.expires_at as Date | null,
-				expiryDueAt: row.expiry_due_at as Date | null,
+				expiresAt: row.expires_at,
+				expiryDueAt: row.expiry_due_at,
 				allocated: Number(row.allocated),
 				adjusted: Number(row.adjusted),
 				taken: Number(row.taken),
@@ -321,10 +343,10 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		const step = async (
+		const step = async <T>(
 			customerId: string,
-			run: () => Promise<unknown>,
-			rerun: () => Promise<unknown>,
+			run: () => Promise<T>,
+			rerun: () => Promise<T>,
 		) => {
 			await run();
 			await expectReplayAgrees(customerId);

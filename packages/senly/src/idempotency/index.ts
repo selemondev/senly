@@ -88,13 +88,20 @@ const codeUnitOrder: KeyComparator = (left, right) =>
 
 const localeOrder: KeyComparator = (left, right) => left.localeCompare(right);
 
+// STRUCTURAL: identifies arbitrary non-null, non-function object values during JSON normalization and error-chain walking.
+const isObjectLike = (value: unknown): value is object =>
+	value !== null &&
+	!(value instanceof Function) &&
+	(value instanceof Object ||
+		Object.prototype.toString.call(value) === "[object Object]");
+
 // STRUCTURAL: the fingerprint covers whatever JSON a request carried.
 const normalizeWith = (value: unknown, compare: KeyComparator): unknown => {
 	if (Array.isArray(value))
 		return value.map((item) => normalizeWith(item, compare));
-	if (!value || typeof value !== "object") return value;
+	if (!isObjectLike(value)) return value;
 
-	const entries = Object.entries(value as Record<string, unknown>)
+	const entries = Object.entries(value)
 		.filter(([, entryValue]) => entryValue !== undefined)
 		.sort(([left], [right]) => compare(left, right));
 
@@ -117,10 +124,15 @@ const sha256 = (text: string): string =>
 export const hashIdempotencyRequest = (params: unknown): string =>
 	sha256(stableStringify(params));
 
-// Trade-off: records stored before keys sorted by code unit hold a localeCompare hash; keeping the second hash until those records expire stops a retry from being refused as key reuse.
+export type IdempotencyRequestHashes = {
+	requestHash: string;
+	legacyRequestHash: string;
+};
+
+// STRUCTURAL: the fingerprinted params are arbitrary request JSON.
 export const idempotencyRequestHashes = (
 	params: unknown,
-): { requestHash: string; legacyRequestHash: string } => ({
+): IdempotencyRequestHashes => ({
 	requestHash: hashIdempotencyRequest(params),
 	legacyRequestHash: sha256(JSON.stringify(normalizeWith(params, localeOrder))),
 });
@@ -138,7 +150,7 @@ const databaseErrorChain = (cause: unknown): DatabaseErrorRecord[] => {
 	const chain: DatabaseErrorRecord[] = [];
 	const seen = new Set<unknown>();
 	let current = cause;
-	while (current && typeof current === "object" && !seen.has(current)) {
+	while (isObjectLike(current) && !seen.has(current)) {
 		seen.add(current);
 		// SAFETY: pg, mysql2 and PGlite errors are objects whose code, message, constraint, constraint_name and cause fields are all optional.
 		const record = current as DatabaseErrorRecord;
@@ -167,7 +179,8 @@ export const violatesConstraint = (
 		) {
 			return true;
 		}
-		if (typeof record.errno !== "number") return false;
+		if (Object.prototype.toString.call(record.errno) !== "[object Number]")
+			return false;
 		const message = record.message ?? "";
 		const mysqlName = constraint.endsWith("_pkey")
 			? `${constraint.slice(0, -"_pkey".length)}.PRIMARY`
@@ -180,8 +193,15 @@ export const violatesConstraint = (
 		);
 	});
 
-// STRUCTURAL: a stored body is replayed verbatim and never inspected.
-const parseStoredBody = (body: string | null): unknown => {
+type StoredJsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| StoredJsonValue[]
+	| { [key: string]: StoredJsonValue };
+
+const parseStoredBody = (body: string | null): StoredJsonValue => {
 	if (!body) return null;
 	try {
 		return JSON.parse(body);
@@ -354,6 +374,7 @@ export const renewIdempotencyLock = async (
 	return lockedUntil.getTime();
 };
 
+// STRUCTURAL: returns either the caller's caught error value unchanged or a StoredErrorResponse for rethrow.
 export const settleIdempotencyFailure = async (
 	ctx: IdempotencySettleContext,
 	params: {

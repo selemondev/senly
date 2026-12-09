@@ -2,10 +2,12 @@ import { ApiError } from "@senly/errors";
 import { UnrecoverableError } from "bullmq";
 import { describe, expect, test } from "vitest";
 
+import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import type {
 	DarajaClient,
+	STKPushRequest,
 	STKPushResponse,
 	STKQueryRequest,
 } from "@/core/providers/daraja/types";
@@ -17,9 +19,13 @@ import { createRuntimeEvents } from "@/core/runtime/events";
 import type {
 	InternalAdapter,
 	PaymentAttemptStatusChange,
+	PaymentContext,
 } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
-import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
@@ -30,17 +36,44 @@ import {
 import {
 	asInternalAdapter,
 	fakeTransactionAdapter,
+	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const workerContext = {
-	runtimeEvents: createRuntimeEvents(),
-	options: {},
-	logger: { debug() {}, info() {}, warn() {}, error() {} },
-	adapter: fakeTransactionAdapter,
-	paymentRegistry: createTestPaymentRegistry(),
-} as never;
+const makeWorkerContext = (
+	runtimeEvents = createRuntimeEvents(),
+): PaymentContext =>
+	partialFake<PaymentContext>({
+		runtimeEvents,
+		options: {},
+		logger: { info() {}, warn() {}, error() {} },
+		adapter: fakeTransactionAdapter,
+		paymentRegistry: createTestPaymentRegistry(),
+	});
+
+const workerContext = makeWorkerContext();
+const callbackOptions = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
+
+type RecordedJobData = {
+	attempt_id?: string;
+	payment_intent_id?: string;
+	provider_transaction_id?: string;
+};
+type RecordedJob = { type: string; data: RecordedJobData };
+
+const asPaymentQueues = (
+	add: (name: string, job: RecordedJob) => Promise<Record<string, never>>,
+): InternalQueues =>
+	// SAFETY: payment initiation, status check and callback paths invoke only queues.payment.add().
+	({ payment: { add } }) as never;
+
+const asBreakers = (
+	breaker: ReturnType<typeof fakeDarajaBreaker>,
+): ProviderCircuitBreakers =>
+	// SAFETY: Daraja worker calls only invoke breakers.providers.has/calls().callThroughBreaker.
+	breaker as never;
 
 const jobData: PaymentInitiationJobData = {
 	payment_intent_id: "pi_1",
@@ -93,7 +126,7 @@ const storedIntent = (
 	};
 	const store = withInitiationClaim({
 		findPaymentIntentById: async () => structuredClone(intent),
-		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
+		updatePaymentIntent: async (_id: string, data: IntentPatch) => {
 			Object.assign(intent, data);
 			return structuredClone(intent);
 		},
@@ -140,29 +173,22 @@ const storedIntent = (
 };
 
 const recordingQueues = () => {
-	const added: Array<{ type: string; data: Record<string, unknown> }> = [];
+	const added: RecordedJob[] = [];
 	return {
 		added,
-		queues: {
-			payment: {
-				add: async (
-					_name: string,
-					job: { type: string; data: Record<string, unknown> },
-				) => {
-					added.push(job);
-					return {};
-				},
-			},
-		},
+		queues: asPaymentQueues(async (_name, job) => {
+			added.push(job);
+			return {};
+		}),
 	};
 };
 
 const countingClient = () => {
-	const pushes: unknown[] = [];
+	const pushes: STKPushRequest[] = [];
 	return {
 		pushes,
 		client: {
-			stkPush: async (input: unknown) => {
+			stkPush: async (input: STKPushRequest) => {
 				pushes.push(input);
 				return ack(pushes.length);
 			},
@@ -189,8 +215,8 @@ describe("payment initiation job re-run", () => {
 			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		);
 
@@ -215,8 +241,8 @@ describe("payment initiation job re-run", () => {
 			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		);
 
@@ -239,8 +265,8 @@ describe("payment initiation job re-run", () => {
 			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		);
 		expect(latest()?.provider_reference).toBeNull();
@@ -249,12 +275,11 @@ describe("payment initiation job re-run", () => {
 		]);
 
 		const settlement = recordingQueues();
-		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
 		const callback = await processStkCallback(
 			{
 				internalAdapter: adapter,
-				internalQueues: settlement.queues as never,
-				options: { version: DEFAULT_VERSION } as SenlyOptions,
+				internalQueues: settlement.queues,
+				options: callbackOptions,
 			},
 			stkSuccessCallback(1),
 		);
@@ -280,9 +305,9 @@ describe("payment initiation after a definitive STK rejection", () => {
 		const { store, adapter, attemptStates, latest } = storedIntent();
 		const round = await store.openStkRound("pi_1");
 		const { queues } = recordingQueues();
-		const pushes: unknown[] = [];
+		const pushes: STKPushRequest[] = [];
 		const client = {
-			stkPush: async (input: unknown) => {
+			stkPush: async (input: STKPushRequest) => {
 				pushes.push(input);
 				throw Object.assign(
 					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
@@ -295,8 +320,8 @@ describe("payment initiation after a definitive STK rejection", () => {
 				{ ...jobData, initiation_attempt: round },
 				workerContext,
 				adapter,
-				queues as never,
-				passThroughBreaker as never,
+				queues,
+				passThroughBreaker,
 				testDarajaAdapterFor(client),
 			);
 
@@ -354,11 +379,11 @@ describe("status check left over from an earlier confirm attempt", () => {
 				initiation_attempt: earlier,
 				attempt: 1,
 				max_attempts: 5,
-			} as never,
+			},
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		);
 
@@ -380,11 +405,11 @@ describe("status check left over from an earlier confirm attempt", () => {
 				initiation_attempt: current,
 				attempt: 1,
 				max_attempts: 5,
-			} as never,
+			},
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		);
 
@@ -424,11 +449,11 @@ describe("status check left over from an earlier confirm attempt", () => {
 				initiation_attempt: earlier,
 				attempt: 1,
 				max_attempts: 5,
-			} as never,
+			},
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		);
 
@@ -461,14 +486,14 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		adapter: InternalAdapter,
 		replaced: string,
 		client: Partial<DarajaClient>,
-		breaker: unknown = passThroughBreaker,
+		breaker: ProviderCircuitBreakers = passThroughBreaker,
 	) =>
 		handlePaymentInitiation(
 			{ ...jobData, initiation_attempt: replaced },
 			workerContext,
 			adapter,
-			recordingQueues().queues as never,
-			breaker as never,
+			recordingQueues().queues,
+			breaker,
 			testDarajaAdapterFor(client),
 		);
 
@@ -503,12 +528,14 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 	test("an open breaker leaves the new attempt's claim alone", async () => {
 		const { adapter, replaced, reconfirm, attemptStates } =
 			await reconfirmDuringPush();
-		const openBreaker = fakeDarajaBreaker(async () => {
-			await reconfirm();
-			throw Object.assign(new Error("Breaker is open"), {
-				code: "EOPENBREAKER",
-			});
-		});
+		const openBreaker = asBreakers(
+			fakeDarajaBreaker(async () => {
+				await reconfirm();
+				throw Object.assign(new Error("Breaker is open"), {
+					code: "EOPENBREAKER",
+				});
+			}),
+		);
 
 		await expect(run(adapter, replaced, {}, openBreaker)).rejects.toMatchObject(
 			{
@@ -561,17 +588,19 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		const { added, queues } = recordingQueues();
 		const late = Promise.withResolvers<STKPushResponse>();
 		const pushes: Array<Promise<unknown>> = [];
-		const timingOutBreaker = fakeDarajaBreaker(async (run) => {
-			pushes.push(run(NO_CANCEL.signal));
-			throw new TypeError("socket hang up");
-		});
+		const timingOutBreaker = asBreakers(
+			fakeDarajaBreaker(async (run) => {
+				pushes.push(run(NO_CANCEL.signal));
+				throw new TypeError("socket hang up");
+			}),
+		);
 
 		await handlePaymentInitiation(
 			{ ...jobData, initiation_attempt: replaced },
 			workerContext,
 			adapter,
-			queues as never,
-			timingOutBreaker as never,
+			queues,
+			timingOutBreaker,
 			testDarajaAdapterFor({ stkPush: () => late.promise }),
 		);
 		await reconfirm();
@@ -579,12 +608,11 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 		await Promise.all(pushes);
 
 		const settlement = recordingQueues();
-		// SAFETY: STK callback processing reads only payment.add from the queues and version from the options.
 		const callback = await processStkCallback(
 			{
 				internalAdapter: adapter,
-				internalQueues: settlement.queues as never,
-				options: { version: DEFAULT_VERSION } as SenlyOptions,
+				internalQueues: settlement.queues,
+				options: callbackOptions,
 			},
 			stkSuccessCallback(1),
 			{ attestedIntentId: "pi_1" },
@@ -639,24 +667,19 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 		await handlePaymentInitiation(
 			{ ...jobData, initiation_attempt: replaced },
-			{ ...(workerContext as object), runtimeEvents } as never,
+			makeWorkerContext(runtimeEvents),
 			adapter,
-			recordingQueues().queues as never,
-			passThroughBreaker as never,
+			recordingQueues().queues,
+			passThroughBreaker,
 			testDarajaAdapterFor(client),
 		).catch(() => {});
 
-		expect(
-			emitted.filter((type) =>
-				(
-					[
-						PaymentProgress.PROMPT_REJECTED,
-						PaymentProgress.PROMPT_ACCEPTED,
-						PaymentProgress.PROMPT_UNCONFIRMED,
-					] as string[]
-				).includes(type),
-			),
-		).toEqual([]);
+		const promptOutcomes: readonly string[] = [
+			PaymentProgress.PROMPT_REJECTED,
+			PaymentProgress.PROMPT_ACCEPTED,
+			PaymentProgress.PROMPT_UNCONFIRMED,
+		];
+		expect(emitted.filter((type) => promptOutcomes.includes(type))).toEqual([]);
 	});
 });
 
@@ -664,28 +687,24 @@ describe("status-check scheduling fails after the prompt was stored", () => {
 	test("the success callback for the stored prompt still matches the intent", async () => {
 		const { store, adapter, latest } = storedIntent();
 		const round = await store.openStkRound("pi_1");
-		const queues = {
-			payment: {
-				add: async () => {
-					throw new Error("Connection is closed.");
-				},
-			},
-		};
+		const queues = asPaymentQueues(async () => {
+			throw new Error("Connection is closed.");
+		});
 
 		await handlePaymentInitiation(
 			{ ...jobData, initiation_attempt: round },
 			workerContext,
 			adapter,
-			queues as never,
-			passThroughBreaker as never,
+			queues,
+			passThroughBreaker,
 			testDarajaAdapterFor({ stkPush: async () => ack(1) }),
 		);
 
 		const callback = await processStkCallback(
 			{
 				internalAdapter: adapter,
-				internalQueues: { payment: { add: async () => ({}) } } as never,
-				options: { version: DEFAULT_VERSION } as SenlyOptions,
+				internalQueues: recordingQueues().queues,
+				options: callbackOptions,
 			},
 			stkSuccessCallback(1),
 		);

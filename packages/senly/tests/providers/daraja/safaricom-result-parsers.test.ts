@@ -5,7 +5,11 @@ import {
 	parseTransactionStatusResultBody,
 } from "@/core/providers/daraja/contracts";
 
-const reversalResult = (parameters: unknown) => ({
+type ResultParameterItem = { Key: string; Value?: string | number | null };
+
+const reversalResult = (
+	parameters: ResultParameterItem | ResultParameterItem[],
+) => ({
 	Result: {
 		ResultType: 0,
 		ResultCode: 0,
@@ -117,7 +121,7 @@ describe("a Reversal Result with numeric ResultParameter values", () => {
 });
 
 describe("a successful STK callback's Balance item", () => {
-	const callback = (balance: Record<string, unknown>) => ({
+	const callback = (balance: { Name: string; Value: string | number }) => ({
 		Body: {
 			stkCallback: {
 				MerchantRequestID: "29115-34620561-1",

@@ -52,6 +52,7 @@ import {
 	schemaWithout,
 	startMigratedDatabase,
 } from "@/test-support/migrated-database";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
@@ -60,13 +61,12 @@ export const SHORT_CODE = "600000";
 export const AMOUNT = 150_000;
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes under test call only these four limiters, each a passthrough middleware.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type Deferred = PromiseWithResolvers<{
 	MerchantRequestID: string;
@@ -94,36 +94,43 @@ export const acceptedPush = (checkoutRequestId: string) => ({
 	CustomerMessage: "Success. Request accepted for processing",
 });
 
+type StkCallbackPayload = {
+	MerchantRequestID: string;
+	CheckoutRequestID: string;
+	ResultCode: number;
+	ResultDesc: string;
+	CallbackMetadata?: {
+		Item: Array<{ Name: string; Value: string | number }>;
+	};
+};
+
 export const stkCallbackBody = (
 	checkoutRequestId: string,
 	resultCode: number,
 	phone: string,
 	receipt?: string,
-) => ({
-	Body: {
-		stkCallback: {
-			MerchantRequestID: `mr_${checkoutRequestId}`,
-			CheckoutRequestID: checkoutRequestId,
-			ResultCode: resultCode,
-			ResultDesc:
-				resultCode === 0
-					? "The service request is processed successfully."
-					: "Request cancelled by user",
-			...(resultCode === 0
-				? {
-						CallbackMetadata: {
-							Item: [
-								{ Name: "Amount", Value: AMOUNT / 100 },
-								{ Name: "MpesaReceiptNumber", Value: receipt ?? "TKA0000001" },
-								{ Name: "TransactionDate", Value: 20261120090000 },
-								{ Name: "PhoneNumber", Value: Number(phone.replace("+", "")) },
-							],
-						},
-					}
-				: {}),
-		},
-	},
-});
+) => {
+	const stkCallback: StkCallbackPayload = {
+		MerchantRequestID: `mr_${checkoutRequestId}`,
+		CheckoutRequestID: checkoutRequestId,
+		ResultCode: resultCode,
+		ResultDesc:
+			resultCode === 0
+				? "The service request is processed successfully."
+				: "Request cancelled by user",
+	};
+	if (resultCode === 0) {
+		stkCallback.CallbackMetadata = {
+			Item: [
+				{ Name: "Amount", Value: AMOUNT / 100 },
+				{ Name: "MpesaReceiptNumber", Value: receipt ?? "TKA0000001" },
+				{ Name: "TransactionDate", Value: 20261120090000 },
+				{ Name: "PhoneNumber", Value: Number(phone.replace("+", "")) },
+			],
+		};
+	}
+	return { Body: { stkCallback } };
+};
 
 export const startStkHarness = async (
 	engine: MigratedEngine,
@@ -141,12 +148,11 @@ export const startStkHarness = async (
 		connection: redis.connection,
 		prefix: `${label}-${engine.replace(/\W/g, "")}-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 	});
-	// SAFETY: the routes and workers under test read only these context fields.
-	const context = {
+	const context = partialFake<PaymentContext & { requestId: string }>({
 		options: {
 			version: DEFAULT_VERSION,
 			redis: {
-				consumeAll: async (buckets: unknown[]) =>
+				consumeAll: async (buckets) =>
 					buckets.map(() => ({
 						admitted: true,
 						count: 0,
@@ -173,13 +179,12 @@ export const startStkHarness = async (
 		pluginEvents: {},
 		requestId: "req_attempt_dual_write",
 		logger: {
-			debug: () => {},
 			info: () => {},
 			warn: () => {},
 			error: () => {},
 			logWarning: () => {},
 		},
-	} as unknown as PaymentContext;
+	});
 
 	const pushPlans: StkPushPlan[] = [];
 	const queryResults = new Map<string, string>();
@@ -238,18 +243,23 @@ export const startStkHarness = async (
 	});
 	const verifier = { queues, breakers, darajaAdapterFor: daraja };
 
+	// STRUCTURAL: type-erased direct-call wrapper for payment-intent and invoice route builders.
 	const callRoute = (endpoint: unknown, input: DirectEndpointInput) =>
 		// SAFETY: every payment-intent route builder returns a better-call endpoint callable with its input.
 		(endpoint as DirectEndpoint)({ context, ...input });
 
-	const jobsOf = async <T>(type: string) =>
-		(await queues.payment.getJobs(["waiting", "delayed", "prioritized"]))
+	const jobsOf = async <T>(type: string) => {
+		const jobs = (
+			await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+		)
 			.filter((job) => job?.data.type === type)
-			// SAFETY: the filter keeps only jobs whose data.type names T's job kind.
-			.sort((a, b) => a!.timestamp - b!.timestamp) as Job<{
+			.sort((a, b) => a!.timestamp - b!.timestamp);
+		// SAFETY: the filter keeps only jobs whose data.type names T's job kind.
+		return jobs as Job<{
 			type: string;
 			data: T;
 		}>[];
+	};
 
 	const runInitiations = async () => {
 		for (const job of await jobsOf<AttemptSendJobData>("attempt_send")) {
@@ -311,11 +321,14 @@ export const startStkHarness = async (
 	let seq = 0;
 	const createCustomer = async (phone?: string) => {
 		seq += 1;
-		return db.internal.createCustomer({
+		const input: Parameters<typeof db.internal.createCustomer>[0] = {
 			email: `dual-write-${Date.now()}-${seq}@example.com`,
 			first_name: "Amina",
-			...(phone === undefined ? {} : { phone_number: phone }),
-		});
+		};
+		if (phone !== undefined) {
+			input.phone_number = phone;
+		}
+		return db.internal.createCustomer(input);
 	};
 
 	const openInvoice = async (phone: string) => {
@@ -390,14 +403,23 @@ export const startStkHarness = async (
 			params: { id },
 		});
 
-	const patch = (id: string, body: Record<string, unknown>) =>
+	const patch = (
+		id: string,
+		body: {
+			phone_number?: string;
+			description?: string;
+			metadata?: Record<string, string>;
+		},
+	) =>
 		callRoute(updatePaymentIntent(rateLimiters), {
 			method: "POST",
 			params: { id },
 			body,
 		});
 
-	const deliverStkCallback = async (body: unknown) => {
+	const deliverStkCallback = async (
+		body: ReturnType<typeof stkCallbackBody>,
+	) => {
 		await processStkCallback(
 			// SAFETY: processStkCallback reads only these context fields for an STK callback.
 			{

@@ -7,6 +7,7 @@ import {
 	toLedgerFindingInputs,
 } from "@/core/ledger/ledger-findings";
 import type { DbLedgerFinding } from "@/core/types/db/schema/db";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const overRefund = (paymentIntentId: string, refunded = 1_000): Violation => ({
 	invariant: "I12_REFUNDS_WITHIN_CAPTURE",
@@ -33,14 +34,14 @@ const createStore = () => {
 	) =>
 		where.every(
 			({ field, value }) =>
-				(row as unknown as Record<string, unknown>)[field] === value,
+				Object.entries(row).find(([key]) => key === field)?.[1] === value,
 		);
 	const ops = {
-		create: async (_model: string, data: Record<string, unknown>) => {
-			const row = {
+		create: async (_model: string, data: Fake<DbLedgerFinding>) => {
+			const row = partialFake<DbLedgerFinding>({
 				id: `00000000-0000-4000-8000-${String(rows.length + 1).padStart(12, "0")}`,
 				...data,
-			} as unknown as DbLedgerFinding;
+			});
 			rows.push(row);
 			return row;
 		},
@@ -59,7 +60,7 @@ const createStore = () => {
 		update: async (
 			_model: string,
 			where: { field: string; value: unknown }[],
-			data: Record<string, unknown>,
+			data: Fake<DbLedgerFinding>,
 		) => {
 			const row = rows.find((candidate) => matches(candidate, where));
 			if (!row) return null;
@@ -69,6 +70,7 @@ const createStore = () => {
 	};
 	return {
 		rows,
+		// SAFETY: the in-memory store implements the five operations createLedgerFindingMethods calls on ledger_findings.
 		methods: createLedgerFindingMethods({ ops: ops as never }),
 	};
 };

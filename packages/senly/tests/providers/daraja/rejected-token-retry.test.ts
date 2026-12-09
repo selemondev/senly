@@ -77,8 +77,10 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+const rejectionCodes = ["404.001.03", "401.002.01", "400.003.01"] as const;
+
 describe("a Daraja call retried after Daraja rejects its token", () => {
-	test.each(Object.keys(rejection) as Array<keyof typeof rejection>)(
+	test.each(rejectionCodes)(
 		"a %s rejection resends the same method and body under the fresh token and the call's own abort signal",
 		async (code) => {
 			const { client, http } = await loadClient();
@@ -106,7 +108,10 @@ describe("a Daraja call retried after Daraja rejects its token", () => {
 			expect(ack.CheckoutRequestID).toBe("ws_CO_191220191020363925");
 			expect(invalidated).toEqual(["stale-token"]);
 			expect(sent).toHaveLength(2);
-			const [first, second] = sent as [Sent, Sent];
+			const [first, second] = sent;
+			if (!first || !second) {
+				throw new Error("expected two Daraja requests");
+			}
 			expect(second.url).toBe(first.url);
 			expect(second.url).toContain("/mpesa/stkpush/v1/processrequest");
 			expect(authorizationOf(first)).toBe("Bearer stale-token");
@@ -114,6 +119,7 @@ describe("a Daraja call retried after Daraja rejects its token", () => {
 			expect(second.init.method).toBe("POST");
 			expect(first.init.body).toEqual(expect.any(String));
 			expect(second.init.body).toBe(first.init.body);
+			// SAFETY: the assertion above confirms the serialized request body is a string.
 			expect(JSON.parse(second.init.body as string)).toMatchObject({
 				PhoneNumber: "254712345678",
 				Amount: 100,
@@ -187,16 +193,17 @@ describe("a Daraja call retried after Daraja rejects its token", () => {
 		);
 		const invalidated = initHttp(http, ["stale-token", "also-stale"]);
 
-		const cause = await client
-			.createDarajaClient({
-				baseURL: "https://acme.test/api/billing",
-				settings: () => TEST_DARAJA_SETTINGS,
-			})
-			.stkPush(stkRequest, NO_CANCEL)
-			.then(
-				() => null,
-				(error: unknown) => error,
-			);
+		let cause: unknown;
+		try {
+			await client
+				.createDarajaClient({
+					baseURL: "https://acme.test/api/billing",
+					settings: () => TEST_DARAJA_SETTINGS,
+				})
+				.stkPush(stkRequest, NO_CANCEL);
+		} catch (error) {
+			cause = error;
+		}
 
 		expect(cause).toMatchObject({ statusCode: 404 });
 		expect(sent.map(authorizationOf)).toEqual([

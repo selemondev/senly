@@ -1,3 +1,4 @@
+import type { LogFieldInput } from "@senly/logger";
 import type { SettledProviderCallbackOutcome } from "@senly/machines";
 import { type Currency, ProviderCallbackOutcome } from "@senly/shared";
 import * as z from "zod";
@@ -146,13 +147,14 @@ export interface VerifyC2BConfirmationDeps {
 		offset: number,
 	) => Promise<ParsedPullTransactions>;
 	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
+	// STRUCTURAL: awaited only for completion; callers return queue job records that Promise<void> would reject.
 	reschedule: (
 		data: C2BConfirmationVerificationJobData,
 		delayMs: number,
 	) => Promise<unknown>;
 	maxPages?: number;
 	logger?: {
-		warn: (message: string, fields?: Record<string, unknown>) => void;
+		warn: (message: string, fields?: LogFieldInput) => void;
 	};
 }
 
@@ -162,7 +164,7 @@ export const verifyC2BConfirmation = async (
 ): Promise<C2BVerificationOutcome> => {
 	const retry = async (
 		reason: string,
-		fields?: Record<string, unknown>,
+		fields?: LogFieldInput,
 	): Promise<C2BVerificationOutcome> => {
 		const delayMs = C2B_VERIFICATION_RETRY_DELAYS_MS[job.attempt];
 		if (delayMs === undefined) {
@@ -212,7 +214,9 @@ export const verifyC2BConfirmation = async (
 		}
 	} catch (error) {
 		return retry("pull_failed", {
-			error: error instanceof Error ? error.message : String(error),
+			error: {
+				message: error instanceof Error ? error.message : String(error),
+			},
 		});
 	}
 

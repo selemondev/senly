@@ -5,6 +5,11 @@ import type { PaymentContext } from "@/core/types/context";
 
 export type TestClockAdvanceLimit = "two_billing_periods" | "two_years";
 
+export interface AllowedAdvanceLimit {
+	at: Date;
+	limit: TestClockAdvanceLimit;
+}
+
 export const latestAllowedAdvance = (input: {
 	frozenTime: Date;
 	shortestInterval: {
@@ -12,7 +17,7 @@ export const latestAllowedAdvance = (input: {
 		count: number;
 	} | null;
 	zone: string;
-}): { at: Date; limit: TestClockAdvanceLimit } => {
+}): AllowedAdvanceLimit => {
 	if (!input.shortestInterval) {
 		return {
 			at: addBillingPeriods(input.frozenTime, "YEAR", 1, input.zone, 2),

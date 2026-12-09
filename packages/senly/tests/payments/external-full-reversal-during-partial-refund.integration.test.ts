@@ -32,7 +32,8 @@ import {
 	handleRefundResult,
 } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
+import type { PaymentJobData } from "@/core/types/queues.interface";
+import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { ApiVersion } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
@@ -43,6 +44,7 @@ import {
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -54,13 +56,12 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const VERSION: ApiVersion = "2026-11-26";
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"a full reversal made outside Senly while a partial refund is in flight (real PostgreSQL)",
@@ -68,22 +69,24 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
-		const jobs: Array<{ type: string; data: never }> = [];
+		const jobs: PaymentJobData[] = [];
 		const store = new Map<string, unknown>();
-		const redis = {
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
+		const redis = partialFake<RedisClient>({
+			get: async <T>(key: string) => {
+				// SAFETY: test-only in-memory Redis echoes back the stored value for each key.
+				return (store.get(key) ?? null) as T | null;
+			},
 			set: async <T>(key: string, value: T) => {
 				store.set(key, value);
 			},
-		};
+		});
 
 		beforeAll(async () => {
 			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the refund routes, refund workers and callback processor read only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: VERSION, redis },
 				version: VERSION,
 				appName: "test",
@@ -93,11 +96,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
-						add: async (name: string, data: never) => {
+						add: async (name: string, data: PaymentJobData) => {
 							jobs.push(data);
 							return { id: name };
 						},
-						getJob: async () => null,
+						getJob: async () => undefined,
 					},
 				},
 				runtimeEvents: { emit: <T>(value: T) => value },
@@ -105,13 +108,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -181,7 +183,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				};
 			});
 
-			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
+			// SAFETY: better-call endpoints accept direct invocation with context, body, request, and asResponse.
+			const callCreateRefund = createRefund(rateLimiters) as DirectEndpoint;
+			// SAFETY: asResponse: true makes the better-call endpoint resolve to a Web Response.
+			const created = (await callCreateRefund({
 				body: { payment_intent_id: intent.id, amount: 300 },
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -192,7 +197,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			})) as Response;
 			const createdBody: { id: string } = await created.json();
 			const refundId = createdBody.id;
-			await (processRefund(rateLimiters) as DirectEndpoint)({
+			// SAFETY: better-call endpoints accept direct invocation with context, params, body, request, and asResponse.
+			const callProcessRefund = processRefund(rateLimiters) as DirectEndpoint;
+			await callProcessRefund({
 				body: {},
 				params: { id: refundId },
 				context,

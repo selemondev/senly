@@ -3,13 +3,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { UsageAggregation } from "@senly/shared";
+import type { RowDataPacket } from "mysql2/promise";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
@@ -59,6 +59,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	() => {
 		let pg: TestDatabase;
 		let mysql: MySQLHarness;
+		// SAFETY: populated for both dialects in beforeAll before any test runs.
 		const backends = {} as Record<DialectName, Backend>;
 
 		beforeAll(async () => {
@@ -72,10 +73,10 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			const runtime = await createMySqlRuntime(
-				mysql.pool as unknown as MySqlPool,
-				{ portableSchema: senlySchema },
-			);
+			const runtime = await createMySqlRuntime(mysql.pool, {
+				portableSchema: senlySchema,
+			});
+			// SAFETY: drizzleAdapter initialized with SenlyOptions returns DBAdapter<SenlyOptions>.
 			const mysqlAdapter = drizzleAdapter(runtime)(
 				options,
 			) as DBAdapter<SenlyOptions>;
@@ -134,9 +135,11 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				backward.unshift(page);
 				cursor = page.has_more ? page.data[0]?.id : undefined;
 			}
+			const lastForward = forward.at(-1);
+			if (!lastForward) throw new Error("expected at least one forward page");
 			return {
 				forward: forward.map((page) => page.data.map((row) => rowId(row.id))),
-				backward: [...backward, forward.at(-1) as Page].map((page) =>
+				backward: [...backward, lastForward].map((page) =>
 					page.data.map((row) => rowId(row.id)),
 				),
 			};
@@ -155,9 +158,9 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 								)
 							).rows
 						: (
-								(await mysql.pool.query(
+								await mysql.pool.query<(RowDataPacket & { id: string })[]>(
 									"select id from events order by created_at desc, id desc",
-								)) as unknown as [Array<{ id: string }>]
+								)
 							)[0]
 				).map((row) => row.id);
 
@@ -201,7 +204,13 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		const rejections = (results: PromiseSettledResult<unknown>[]) =>
 			results.flatMap((result) =>
 				result.status === "rejected"
-					? [String((result.reason as Error).message).slice(0, 160)]
+					? [
+							String(
+								result.reason instanceof Error
+									? result.reason.message
+									: result.reason,
+							).slice(0, 160),
+						]
 					: [],
 			);
 
@@ -287,10 +296,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				);
 				return rows[0]?.n ?? 0;
 			}
-			const [rows] = await mysql.pool.query(
+			const [rows] = await mysql.pool.query<
+				(RowDataPacket & { n: number | string })[]
+			>(
 				"select count(*) as n from performance_schema.data_lock_waits w join performance_schema.data_locks l on l.engine_lock_id = w.requesting_engine_lock_id where l.object_schema = database()",
 			);
-			return Number((rows as Array<{ n: number | string }>)[0]?.n ?? 0);
+			return Number(rows[0]?.n ?? 0);
 		};
 
 		const waitUntilBlocked = async (
@@ -355,14 +366,14 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 						await holder.query(insert, params);
 						const raced = race();
 						let early: string | null = null;
-						raced.then(
-							() => {
+						void (async () => {
+							try {
+								await raced;
 								early = "resolved";
-							},
-							(error: unknown) => {
+							} catch (error) {
 								early = String(error);
-							},
-						);
+							}
+						})();
 						await waitUntilBlocked(dialect, () => early);
 						await holder.query("commit");
 						replayed = await raced;
@@ -379,14 +390,14 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 						await holder.query(insert, params);
 						const raced = race();
 						let early: string | null = null;
-						raced.then(
-							() => {
+						void (async () => {
+							try {
+								await raced;
 								early = "resolved";
-							},
-							(error: unknown) => {
+							} catch (error) {
 								early = String(error);
-							},
-						);
+							}
+						})();
 						await waitUntilBlocked(dialect, () => early);
 						await holder.query("commit");
 						replayed = await raced;

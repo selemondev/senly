@@ -49,7 +49,7 @@ describe("resolveQueueConnection", () => {
 	});
 
 	test("never falls back to a default localhost connection", () => {
-		expect(resolveQueueConnection(undefined as never)).toBeNull();
-		expect(resolveQueueConnection(null as never)).toBeNull();
+		expect(resolveQueueConnection(undefined)).toBeNull();
+		expect(resolveQueueConnection(null)).toBeNull();
 	});
 });

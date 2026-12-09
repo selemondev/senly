@@ -29,7 +29,25 @@ import {
 	WEBSOCKET_OPEN_TIMEOUT_MS,
 } from "./protocol";
 
-type SqlCursor = { toArray(): Record<string, unknown>[] };
+type RelaySqlRow = {
+	value?: unknown;
+	n?: unknown;
+	seq?: unknown;
+	at?: unknown;
+	payload?: unknown;
+	oldest?: unknown;
+	id?: unknown;
+	kind?: unknown;
+};
+
+type SqlCursor = { toArray(): RelaySqlRow[] };
+
+export type WebSocketAutoResponsePair = {
+	readonly request: string;
+	readonly response: string;
+};
+
+type DurableObjectId = { readonly __brand?: "DurableObjectId" };
 
 export type RelayState = {
 	storage: {
@@ -41,12 +59,12 @@ export type RelayState = {
 	acceptWebSocket(socket: WebSocket, tags: string[]): void;
 	getWebSockets(tag?: string): WebSocket[];
 	getTags(socket: WebSocket): string[];
-	setWebSocketAutoResponse(pair: unknown): void;
+	setWebSocketAutoResponse(pair: WebSocketAutoResponsePair): void;
 };
 
 type RelayNamespace = {
-	idFromName(name: string): unknown;
-	get(id: unknown): { fetch(request: Request): Promise<Response> };
+	idFromName(name: string): DurableObjectId;
+	get(id: DurableObjectId): { fetch(request: Request): Promise<Response> };
 };
 
 export type RelayEnv = {
@@ -62,7 +80,7 @@ declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
 declare const WebSocketRequestResponsePair: new (
 	request: string,
 	response: string,
-) => unknown;
+) => WebSocketAutoResponsePair;
 declare const FixedLengthStream: new (length: number) => TransformStream;
 
 const isTestClockPath = (pathname: string): boolean =>
@@ -172,11 +190,9 @@ export class SenlyRelay {
 		}
 
 		const ip = request.headers.get("cf-connecting-ip");
-		const kind = callbackKind(
-			JSON.parse(this.env.CALLBACK_PATHS) as string[],
-			request.method,
-			url.pathname,
-		);
+		// SAFETY: `CALLBACK_PATHS` is serialized from `string[]` by `provisionRelay`.
+		const callbackPaths = JSON.parse(this.env.CALLBACK_PATHS) as string[];
+		const kind = callbackKind(callbackPaths, request.method, url.pathname);
 		if (kind) return this.callback(request, url, kind, ip);
 		return this.proxy(request, url, ip);
 	}
@@ -255,10 +271,12 @@ export class SenlyRelay {
 			"app",
 			`${GENERATION_TAG}${generation}`,
 		]);
-		return new Response(null, {
+		// SAFETY: Cloudflare Workers extends `ResponseInit` with `webSocket` for 101 upgrades.
+		const upgradeInit = {
 			status: 101,
 			webSocket: pair[0],
-		} as ResponseInit);
+		} as ResponseInit;
+		return new Response(null, upgradeInit);
 	}
 
 	private async callback(
@@ -267,6 +285,7 @@ export class SenlyRelay {
 		kind: CallbackKind,
 		ip: string | null,
 	): Promise<Response> {
+		// SAFETY: `ALLOWED_IPS` is serialized from `string[]` by `provisionRelay`.
 		const allowed = JSON.parse(this.env.ALLOWED_IPS) as string[];
 		const path = url.pathname;
 		if (!isAllowedIp(allowed, ip)) {
@@ -365,11 +384,9 @@ export class SenlyRelay {
 		this.addNotices(this.noticesFor("callback.dropped", oldest), false);
 	}
 
-	private noticesFor(
-		event: NoticeEvent,
-		rows: Record<string, unknown>[],
-	): NoticeInput[] {
+	private noticesFor(event: NoticeEvent, rows: RelaySqlRow[]): NoticeInput[] {
 		return rows.slice(0, NOTICE_LIMIT).map((row) => {
+			// SAFETY: `cb` outbox rows are serialized from `{ kind, m, u, h, d, ip }` in `callback()`.
 			const payload = JSON.parse(String(row.payload)) as {
 				u: string;
 				m: string;
@@ -642,11 +659,13 @@ export class SenlyRelay {
 		const headers = new Headers();
 		if (outcome.protocol)
 			headers.set("sec-websocket-protocol", outcome.protocol);
-		return new Response(null, {
+		// SAFETY: Cloudflare Workers extends `ResponseInit` with `webSocket` for 101 upgrades.
+		const upgradeInit = {
 			status: 101,
 			headers,
 			webSocket: pair[0],
-		} as ResponseInit);
+		} as ResponseInit;
+		return new Response(null, upgradeInit);
 	}
 
 	async webSocketMessage(
@@ -655,8 +674,10 @@ export class SenlyRelay {
 	): Promise<void> {
 		const tags = this.state.getTags(socket);
 		if (tags.includes("app")) {
-			if (typeof message !== "string" || this.app() !== socket) return;
-			await this.fromApp(JSON.parse(message) as RelayToRelay, socket);
+			if (message instanceof ArrayBuffer || this.app() !== socket) return;
+			// SAFETY: only the authenticated app socket reaches this branch, sending `RelayToRelay` JSON frames.
+			const frame = JSON.parse(message) as RelayToRelay;
+			await this.fromApp(frame, socket);
 			return;
 		}
 		const tag = tags.find((value) => value.startsWith("c:"));
@@ -666,19 +687,19 @@ export class SenlyRelay {
 			return;
 		}
 		const id = tag.slice(2);
-		if (typeof message === "string") {
-			this.send(app, {
-				t: "wsm",
-				id,
-				d: Buffer.from(message, "utf8").toString("base64"),
-				bin: false,
-			});
-		} else {
+		if (message instanceof ArrayBuffer) {
 			this.send(app, {
 				t: "wsm",
 				id,
 				d: toBase64(new Uint8Array(message)),
 				bin: true,
+			});
+		} else {
+			this.send(app, {
+				t: "wsm",
+				id,
+				d: Buffer.from(message, "utf8").toString("base64"),
+				bin: false,
 			});
 		}
 	}
@@ -826,14 +847,14 @@ export class SenlyRelay {
 				? new FixedLengthStream(Number(length))
 				: new TransformStream<Uint8Array, Uint8Array>();
 		pending.writer = stream.writable.getWriter();
-		pending.resolve(
-			new Response(stream.readable, {
-				status: frame.s,
-				statusText: frame.st,
-				headers,
-				encodeBody: "manual",
-			} as ResponseInit),
-		);
+		// SAFETY: Cloudflare Workers extends `ResponseInit` with `encodeBody: "manual"` to preserve upstream encoding.
+		const responseInit = {
+			status: frame.s,
+			statusText: frame.st,
+			headers,
+			encodeBody: "manual",
+		} as ResponseInit;
+		pending.resolve(new Response(stream.readable, responseInit));
 	}
 }
 

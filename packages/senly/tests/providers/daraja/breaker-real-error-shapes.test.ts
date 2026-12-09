@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import type { DarajaFetch } from "@/core/providers/daraja/client";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { classifyProviderInitiationFailure } from "@/core/providers/daraja/initiation-outcome";
 import { callDarajaThroughBreaker } from "@/core/queue/workers/provider-calls";
-import type { $fetch } from "@/core/utils/fetch";
 import {
 	createDarajaBreakers,
 	DARAJA_BREAKER_RESET_MS,
@@ -11,9 +11,8 @@ import {
 	TEST_DARAJA_SETTINGS,
 } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetchMock = vi.fn<DarajaFetch>();
+const fetch: DarajaFetch = (path, init) => fetchMock(path, init);
 
 let breakers = createDarajaBreakers();
 

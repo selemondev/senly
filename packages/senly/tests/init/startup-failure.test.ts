@@ -3,21 +3,21 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 const STARTUP_ERROR =
 	"Tunnel plugin is enabled but missing environment variables: SENLY_TUNNEL_CLOUDFLARE_TOKEN";
 
-// SAFETY: the context never resolves, so nothing reads the stub database or Redis client.
 const failedStart = (baseURL: string) => {
 	const startup = Promise.reject(new Error(STARTUP_ERROR));
 	startup.catch(() => {});
 	const senly = initSenly(
-		{
+		partialFake<SenlyOptions>({
 			database: {},
 			redis: {},
 			baseURL,
 			trustedIpHeaders: ["x-real-ip"],
-		} as unknown as SenlyOptions,
+		}),
 		() => startup,
 	);
 	senly.$queues.catch(() => {});

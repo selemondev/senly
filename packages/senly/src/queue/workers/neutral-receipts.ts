@@ -7,6 +7,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { settleCheckoutForCheckoutIntent } from "@/core/checkout/settle-paid-checkout";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { fromBaseUnits } from "@/core/payments/asset-amount";
 import { isLivePaymentAttempt } from "@/core/payments/attempts/attempt-rounds";
@@ -130,6 +131,14 @@ const allocateCaptureAcrossReceipts = (
 const SETTLEMENT_HELD_REVIEW_REASON = "settlement_held";
 const SETTLEMENT_HELD_RELEASE_LIMIT = 500;
 
+type StoredTransferOrigin = {
+	source: number;
+	sources: number;
+	blockId: string;
+	eventIndex?: number;
+	id?: string;
+};
+
 type ReceiptMatchOutcome = { matched: boolean; paymentIntentId: string | null };
 
 type ReceiptMatch = {
@@ -138,7 +147,7 @@ type ReceiptMatch = {
 	owner: NetworkOwner;
 	currentTime: Date;
 	requestId: string;
-	existingRaw: z.infer<typeof rawPayloadSchema>;
+	existingRaw: UnknownRecord;
 	settledTransaction: string | null;
 	targetIntentId: string;
 	matchedInvoiceId: string | null;
@@ -257,7 +266,7 @@ const parkUnmatchedReceipt = async (
 	internalAdapter: InternalAdapter,
 	receipt: PaymentReceiptRecord,
 	owner: NetworkOwner,
-	existingRaw: z.infer<typeof rawPayloadSchema>,
+	existingRaw: UnknownRecord,
 	matchedInvoiceId: string | null,
 ) => {
 	const asset = assetForNetwork(owner.network, receipt.asset_id);
@@ -639,7 +648,7 @@ const matchAndSettleVerifiedReceipt = async (
 	if (await holdSettlementOnUnhealthyNetwork(internalAdapter, receipt, owner)) {
 		return { matched: false, paymentIntentId: null };
 	}
-	const existingRaw = { ...rawPayloadSchema.parse(receipt.raw) };
+	const existingRaw: UnknownRecord = { ...receipt.raw };
 	delete existingRaw.verification;
 	const settledTransaction =
 		transaction?.trim() || extractTransactionId(receipt.raw);
@@ -836,7 +845,7 @@ const recordSeenTransferOnReceipt = async (
 		if (isLowValue) {
 			type LowValueSeenPayload = {
 				transaction: string;
-				origin?: TransferFact["origin"];
+				origin?: StoredTransferOrigin;
 				match_keys?: string[];
 				transfer_facts: TransferFact["facts"];
 			};
@@ -845,7 +854,7 @@ const recordSeenTransferOnReceipt = async (
 				transfer_facts: transfer.facts,
 			};
 			if (transfer.origin !== null) {
-				lowValuePayload.origin = transfer.origin;
+				lowValuePayload.origin = { ...transfer.origin };
 			}
 			if (transfer.matchKeys.length > 0) {
 				lowValuePayload.match_keys = [...transfer.matchKeys];
@@ -882,7 +891,10 @@ const recordSeenTransferOnReceipt = async (
 		};
 		const rawPayload =
 			transfer.origin !== undefined
-				? { ...baseRawPayload, origin: transfer.origin }
+				? {
+						...baseRawPayload,
+						origin: transfer.origin ? { ...transfer.origin } : null,
+					}
 				: baseRawPayload;
 		await internalAdapter.createPaymentReceipt({
 			provider: receipt.provider,
@@ -1967,14 +1979,14 @@ export const handleObserve = async (
 							!hasHeldMatch);
 					type ObservedTransferRawPayload = {
 						transaction: string;
-						origin?: TransferFact["origin"];
+						origin?: StoredTransferOrigin;
 						match_keys?: string[];
 					};
 					const observeBase: ObservedTransferRawPayload = {
 						transaction: fact.transaction,
 					};
 					if (fact.origin !== null) {
-						observeBase.origin = fact.origin;
+						observeBase.origin = { ...fact.origin };
 					}
 					if (fact.matchKeys.length > 0) {
 						observeBase.match_keys = [...fact.matchKeys];

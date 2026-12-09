@@ -13,9 +13,13 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { stripPrefix } from "@/core/db/utils";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { stkAccountReference } from "@/core/payments/stk-receipt";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -36,8 +40,7 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			stubDarajaCollectEnv();
-			// SAFETY: the C2B settle and receipt paths read only these PaymentContext fields.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -52,12 +55,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_c2b_stk_window",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {

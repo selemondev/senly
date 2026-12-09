@@ -2,6 +2,7 @@ import { SenlyError } from "@senly/errors";
 import type { Expression, RawBuilder, SqlBool } from "kysely";
 import { sql } from "kysely";
 
+import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import { assertReadOnlyQuery, type SqlRow } from "@/core/db/sql-query";
 import {
 	type DBAdapter,
@@ -275,7 +276,7 @@ const idGeneratorsOf = (schema: SenlyDBSchema): Map<string, IdGenerator> => {
 	const generators = new Map<string, IdGenerator>();
 	for (const [key, table] of Object.entries(schema)) {
 		const generate = table.fields.id?.defaultValue;
-		if (typeof generate !== "function") continue;
+		if (!(generate instanceof Function)) continue;
 		generators.set(key, generate);
 		generators.set(table.modelName, generate);
 	}
@@ -342,29 +343,69 @@ export const kyselyAdapter = (
 			const modelsWithId = modelsWithIdOf(schema);
 			const onUpdateFields = onUpdateFieldsOf(schema);
 
-			const stampOnUpdate = (
-				model: string,
-				values: Record<string, unknown>,
-			): Record<string, unknown> => {
-				const fields = onUpdateFields.get(model);
-				if (!fields?.length) return values;
-				const stamped = { ...values };
-				for (const { column, onUpdate } of fields) {
-					if (stamped[column] === undefined) stamped[column] = onUpdate();
-				}
-				return stamped;
+			type KyselyFieldValue =
+				| DBPrimitive
+				| bigint
+				| RawBuilder<unknown>
+				| Uint8Array
+				| readonly string[]
+				| readonly number[];
+
+			type KyselyRow = Record<string, KyselyFieldValue>;
+
+			type KyselyUpdateValues =
+				| ModelMap[ModelName]["update"]
+				| Record<string, RawBuilder<unknown>>;
+
+			const updateTable = (model: string): AnyUpdateBuilder => {
+				// SAFETY: models resolve at runtime with no generated Kysely table map, so updateTable returns the dynamic update builder.
+				return db.updateTable(model) as AnyUpdateBuilder;
 			};
 
-			type KyselyRow = Record<string, unknown>;
+			const isStringOrBigInt = (
+				value: KyselyFieldValue,
+			): value is string | bigint => {
+				const tag = Object.prototype.toString.call(value);
+				return tag === "[object String]" || tag === "[object BigInt]";
+			};
+
+			const asAggregateKey = (value: KyselyFieldValue): string | number => {
+				// SAFETY: GROUP BY columns in countBy/sumBy/sumByBucket hold string or numeric keys.
+				return value as string | number;
+			};
+
+			const asAggregateSum = (
+				value: KyselyFieldValue,
+			): number | string | bigint | null => {
+				// SAFETY: SQL SUM() returns a number, decimal string, bigint, or null when no rows match.
+				return value as number | string | bigint | null;
+			};
+
+			const stampOnUpdate = (
+				model: string,
+				values: KyselyUpdateValues,
+			): KyselyUpdateValues | KyselyRow => {
+				const fields = onUpdateFields.get(model);
+				if (!fields?.length) return values;
+				// SAFETY: KyselyUpdateValues entries hold DB primitives, JSON values, or Kysely RawBuilders.
+				const entries = new Map<string, KyselyFieldValue>(
+					Object.entries(values) as Array<[string, KyselyFieldValue]>,
+				);
+				for (const { column, onUpdate } of fields) {
+					if (entries.get(column) === undefined)
+						entries.set(column, onUpdate());
+				}
+				return Object.fromEntries(entries);
+			};
 
 			const decodeRow = (model: string, row: KyselyRow): KyselyRow => {
 				const fields = bigintFields.get(model);
 				const aliases = propertyAliases.get(model);
 				if (!fields?.length && !aliases?.length) return row;
-				const decoded: KyselyRow = { ...row };
+				const decoded = Object.assign<KyselyRow, KyselyRow>({}, row);
 				for (const field of fields ?? []) {
 					const value = decoded[field];
-					if (typeof value !== "string" && typeof value !== "bigint") continue;
+					if (!isStringOrBigInt(value)) continue;
 					const number = Number(value);
 					if (!Number.isSafeInteger(number)) {
 						throw new SenlyError(
@@ -380,12 +421,18 @@ export const kyselyAdapter = (
 			};
 
 			// STRUCTURAL: the one place a `Kysely<any>` row is asserted to the caller's model type.
-			const asModel = <T>(model: string, value: unknown): T =>
-				(Array.isArray(value)
-					? value.map((row: KyselyRow) => decodeRow(model, row))
-					: value && typeof value === "object"
-						? decodeRow(model, value as KyselyRow)
-						: value) as T;
+			const asModel = <T>(model: string, value: unknown): T => {
+				if (Array.isArray(value)) {
+					// SAFETY: Kysely findMany returns an array of row objects matching the queried model.
+					return value.map((row: KyselyRow) => decodeRow(model, row)) as T;
+				}
+				if (value instanceof Object) {
+					// SAFETY: Kysely create/findOne/update returns a row object matching the queried model.
+					return decodeRow(model, value as KyselyRow) as T;
+				}
+				// SAFETY: null/undefined pass through unchanged when no row matched.
+				return value as T;
+			};
 
 			return {
 				async create({ data, model }) {
@@ -458,9 +505,7 @@ export const kyselyAdapter = (
 
 				async update({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						(db.updateTable(model as string) as AnyUpdateBuilder).set(
-							stampOnUpdate(model, values as Record<string, unknown>),
-						),
+						updateTable(model).set(stampOnUpdate(model, values)),
 						model,
 						where,
 						getFieldName,
@@ -471,9 +516,7 @@ export const kyselyAdapter = (
 
 				async updateMany({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
-						(db.updateTable(model as string) as AnyUpdateBuilder).set(
-							stampOnUpdate(model, values as Record<string, unknown>),
-						),
+						updateTable(model).set(stampOnUpdate(model, values)),
 						model,
 						where,
 						getFieldName,
@@ -509,10 +552,7 @@ export const kyselyAdapter = (
 							sql`case ${sql.ref(keyColumn)} ${sql.join(branches, sql` `)} else ${sql.ref(column)} end`;
 					}
 					const query = applyWhereToUpdate(
-						// SAFETY: models resolve at runtime with no generated Kysely type, as in update and updateMany.
-						(db.updateTable(model as string) as AnyUpdateBuilder).set(
-							stampOnUpdate(model, values),
-						),
+						updateTable(model).set(stampOnUpdate(model, values)),
 						model,
 						[
 							...where,
@@ -557,10 +597,9 @@ export const kyselyAdapter = (
 						.groupBy(groupByField)
 						.execute();
 
-					return res.map((r: Record<string, unknown>) => ({
-						key: r[groupByField] as string | number,
-						count:
-							typeof r.count === "bigint" ? Number(r.count) : Number(r.count),
+					return res.map((r: KyselyRow) => ({
+						key: asAggregateKey(r[groupByField]),
+						count: Number(r.count),
 					}));
 				},
 
@@ -580,9 +619,9 @@ export const kyselyAdapter = (
 						.groupBy(groupByField)
 						.execute();
 
-					return res.map((r: Record<string, unknown>) => ({
-						key: r[groupByField] as string | number,
-						sum: r.sum as number | string | bigint | null,
+					return res.map((r: KyselyRow) => ({
+						key: asAggregateKey(r[groupByField]),
+						sum: asAggregateSum(r.sum),
 					}));
 				},
 
@@ -606,10 +645,10 @@ export const kyselyAdapter = (
 						.groupBy([groupByField, index])
 						.execute();
 
-					return res.map((r: Record<string, unknown>) => ({
-						key: r[groupByField] as string | number,
+					return res.map((r: KyselyRow) => ({
+						key: asAggregateKey(r[groupByField]),
 						bucket: Number(r.bucket),
-						sum: r.sum as number | string | bigint | null,
+						sum: asAggregateSum(r.sum),
 					}));
 				},
 
@@ -633,9 +672,8 @@ export const kyselyAdapter = (
 							),
 						)
 						.executeTakeFirstOrThrow();
-					return sums.map(
-						(_, index) =>
-							(row[`s${index}`] ?? null) as number | string | bigint | null,
+					return sums.map((_, index) =>
+						asAggregateSum(row[`s${index}`] ?? null),
 					);
 				},
 
@@ -655,7 +693,7 @@ export const kyselyAdapter = (
 				async increment({ model, where, field, by }) {
 					const column = getFieldName({ model, field });
 					const query = applyWhereToUpdate(
-						(db.updateTable(model as string) as AnyUpdateBuilder).set((eb) => ({
+						updateTable(model).set((eb) => ({
 							[column]: eb(column, "+", by),
 						})),
 						model,

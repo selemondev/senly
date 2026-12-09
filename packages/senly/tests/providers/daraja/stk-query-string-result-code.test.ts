@@ -7,12 +7,23 @@ import {
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/payments";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { InternalAdapter } from "@/core/types/context";
+import type { PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import { testDarajaAdapterFor } from "@/test-support/daraja";
 import {
+	asInternalAdapter,
 	fakeTransactionAdapter,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
+
+const silentLogger = {
+	debug: () => {},
+	info: () => {},
+	warn: () => {},
+	error: () => {},
+};
 
 const AT = new Date("2030-01-01T00:00:00.000Z");
 
@@ -54,15 +65,15 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 				initiation_attempt: round,
 				attempt: 1,
 				max_attempts: 3,
-			} as never,
-			{
+			},
+			partialFake<PaymentContext>({
 				runtimeEvents: createRuntimeEvents(),
 				options: {},
-				logger: console,
+				logger: silentLogger,
 				adapter: fakeTransactionAdapter,
-			} as never,
-			intentAdapter as unknown as InternalAdapter,
-			{ payment: { add } } as never,
+			}),
+			asInternalAdapter(intentAdapter),
+			partialFake<InternalQueues>({ payment: { add } }),
 			createProviderCircuitBreakers(),
 			testDarajaAdapterFor({
 				stkQuery: async () => ({
@@ -127,16 +138,16 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 				result_description: "ok",
 				verify_with_provider: true,
 			},
-			{
+			partialFake<PaymentContext>({
 				runtimeEvents: createRuntimeEvents(),
 				options: {},
-				logger: console,
-			} as never,
-			intentAdapter as unknown as InternalAdapter,
-			{} as never,
+				logger: silentLogger,
+			}),
+			asInternalAdapter(intentAdapter),
+			partialFake<DBAdapter>({}),
 			"2026-11-26",
 			{
-				queues: { payment: { add } } as never,
+				queues: partialFake<InternalQueues>({ payment: { add } }),
 				breakers: createProviderCircuitBreakers(),
 				darajaAdapterFor: testDarajaAdapterFor({
 					stkQuery: async () => ({

@@ -5,10 +5,11 @@ import {
 	type TelemetryClient,
 	type TelemetryClientOptions,
 } from "@senly/telemetry";
+import * as z from "zod";
 
 import { version } from "../../package.json" with { type: "json" };
 import type { ProviderRegistry } from "../payments/provider-registry";
-import type { SenlyOptions } from "../types/init";
+import type { RuntimeDatabaseDialect, SenlyOptions } from "../types/init";
 
 type BootContext = {
 	adapter: { id: string; options?: unknown };
@@ -39,31 +40,39 @@ declare global {
 	var __senlyCoreBootSent: true | undefined;
 }
 
-const hasKey = <K extends string>(
-	value: unknown,
-	key: K,
-): value is Record<K, unknown> =>
-	typeof value === "object" && value !== null && key in value;
+const adapterProviderSchema = z.object({ provider: z.string() });
+const databaseTypeSchema = z.object({ type: z.enum(["postgres", "mysql"]) });
+const ioRedisStatusSchema = z.object({ status: z.string() });
 
-const property = <K extends string>(value: unknown, key: K): unknown =>
-	hasKey(value, key) ? value[key] : undefined;
+type BootDatabaseInput = SenlyOptions["database"] | { getConnection(): void };
 
-const kyselyDialect = (dialect: unknown): CoreBootProperties["database"] => {
-	const createAdapter = property(dialect, "createAdapter");
-	if (typeof createAdapter !== "function") return null;
-	const name = property(createAdapter.call(dialect), "constructor");
-	const adapterName = typeof name === "function" ? name.name : undefined;
+const kyselyDialect = (
+	dialect: RuntimeDatabaseDialect,
+): CoreBootProperties["database"] => {
+	if (
+		!("createAdapter" in dialect) ||
+		!(dialect.createAdapter instanceof Function)
+	) {
+		return null;
+	}
+	const created: unknown = dialect.createAdapter.call(dialect);
+	if (!(created instanceof Object)) return null;
+	const adapterName =
+		created.constructor instanceof Function
+			? created.constructor.name
+			: undefined;
 	if (adapterName === "PostgresAdapter") return "postgres";
 	if (adapterName === "MysqlAdapter") return "mysql";
 	return null;
 };
 
 const describeDatabase = (
-	database: unknown,
+	database: BootDatabaseInput,
 	adapter: BootContext["adapter"],
 ): Pick<CoreBootProperties, "database" | "databaseDriver"> => {
-	if (typeof database === "function") {
-		const provider = property(adapter.options, "provider");
+	if (database instanceof Function) {
+		const parsed = adapterProviderSchema.safeParse(adapter.options);
+		const provider = parsed.success ? parsed.data.provider : undefined;
 		return {
 			database:
 				provider === "pg" ? "postgres" : provider === "mysql" ? "mysql" : null,
@@ -73,11 +82,11 @@ const describeDatabase = (
 					: "other",
 		};
 	}
-	if (typeof database === "object" && database !== null) {
+	if (database instanceof Object) {
 		if ("db" in database) {
-			const type = property(database, "type");
+			const parsed = databaseTypeSchema.safeParse(database);
 			return {
-				database: type === "postgres" || type === "mysql" ? type : null,
+				database: parsed.success ? parsed.data.type : null,
 				databaseDriver: "kysely",
 			};
 		}
@@ -98,20 +107,29 @@ const describeDatabase = (
 
 const redisKind = (raw: unknown): CoreBootProperties["redis"] => {
 	if (
-		typeof property(raw, "status") === "string" &&
-		typeof property(raw, "duplicate") === "function"
-	)
+		ioRedisStatusSchema.safeParse(raw).success &&
+		raw instanceof Object &&
+		"duplicate" in raw &&
+		raw.duplicate instanceof Function
+	) {
 		return "ioredis";
-	if (typeof property(property(raw, "client"), "request") === "function")
+	}
+	if (
+		raw instanceof Object &&
+		"client" in raw &&
+		raw.client instanceof Object &&
+		"request" in raw.client &&
+		raw.client.request instanceof Function
+	) {
 		return "upstash";
+	}
 	return "other";
 };
 
-const emailProvider = (email: unknown): string | null => {
+const emailProvider = (email: SenlyOptions["email"]): string | null => {
 	if (email === undefined) return null;
-	const provider = property(email, "provider");
-	return typeof provider === "string" && EMAIL_PROVIDERS.has(provider)
-		? provider
+	return email.provider !== undefined && EMAIL_PROVIDERS.has(email.provider)
+		? email.provider
 		: "custom";
 };
 

@@ -1,7 +1,12 @@
-import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
+import {
+	flushRuntimeLogs,
+	initRuntimeLogger,
+	type LogFieldInput,
+} from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { CollectionMethod } from "@senly/shared";
+import type { WideEvent } from "evlog";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -35,11 +40,14 @@ import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import { receiptVerifyJobId } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
+import type { PaymentRequestContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createPaybillRegistry, NO_CANCEL } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -60,20 +68,18 @@ describe.skipIf(skip !== null)(
 		let redis: TestRedis;
 		let raw: Redis;
 		let queues: InternalQueues;
-		let context: PaymentContext;
+		let context: PaymentRequestContext;
 		let keyPrefix: string;
-		const warn = vi.fn<(message: string, fields?: { code?: string }) => void>();
+		const warn = vi.fn<(message: string, fields?: LogFieldInput) => void>();
 		const error =
-			vi.fn<(message: string, fields?: { code?: string }) => void>();
+			vi.fn<(error: Error | string, fields?: LogFieldInput) => void>();
 
-		const contextWith = (
-			client: ReturnType<typeof ioRedisAdapter>,
-		): PaymentContext =>
-			({
+		const contextWith = (client: Fake<RedisClient>): PaymentRequestContext =>
+			partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					trustedIpHeaders: ["x-real-ip"],
-					redis: client,
+					redis: partialFake<RedisClient>(client),
 				},
 				secret: "c2b-conflict-instance-secret-0123456789",
 				dunning: DEFAULT_DUNNING_CONFIG,
@@ -89,8 +95,13 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_c2b_conflict",
-				logger: { debug: () => {}, info: () => {}, warn, error },
-			}) as unknown as PaymentContext;
+				logger: { info: () => {}, warn, error },
+			});
+
+		const endpointContext = () =>
+			partialFake<Parameters<typeof recordUnverifiedC2BConfirmation>[0]>({
+				context,
+			});
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -110,9 +121,7 @@ describe.skipIf(skip !== null)(
 				prefix: `test-c2b-conflict-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
 			keyPrefix = `c2b-conflict-${Date.now()}:`;
-			context = contextWith(
-				ioRedisAdapter({ client: raw as never, keyPrefix }),
-			);
+			context = contextWith(ioRedisAdapter({ client: raw, keyPrefix }));
 		}, 120_000);
 
 		afterAll(async () => {
@@ -167,12 +176,12 @@ describe.skipIf(skip !== null)(
 		const postedConfirmations = new Map<string, C2BCallbackBody>();
 
 		const callRoute = (
-			ctx: PaymentContext,
-			endpoint: unknown,
+			ctx: PaymentRequestContext,
+			endpoint: DirectEndpoint,
 			path: string,
-			body: unknown,
+			body: C2BCallbackBody | ReturnType<typeof completedResult>,
 		) =>
-			(endpoint as (input: unknown) => Promise<unknown>)({
+			endpoint({
 				context: ctx,
 				request: new Request(`https://merchant.example.com${path}`, {
 					method: "POST",
@@ -213,18 +222,20 @@ describe.skipIf(skip !== null)(
 			if (!postedConfirmations.has(transId)) {
 				postedConfirmations.set(transId, body);
 			}
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 			return callRoute(
 				ctx,
-				receiveDarajaC2BConfirmation(),
+				receiveDarajaC2BConfirmation() as DirectEndpoint,
 				"/providers/daraja/c2b/confirmation",
 				body,
 			);
 		};
 
 		const validate = (transId: string, billRef: string, shillings = 50) =>
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 			callRoute(
 				context,
-				receiveDarajaC2BValidation(),
+				receiveDarajaC2BValidation() as DirectEndpoint,
 				"/providers/daraja/c2b/validation",
 				confirmationBody(transId, billRef, shillings),
 			);
@@ -353,18 +364,15 @@ describe.skipIf(skip !== null)(
 
 			await confirm("QKCONFLICT2", a.number);
 			await confirm("QKCONFLICT2", b.number);
-			const recovered = await recoverPulledC2BTransaction(
-				{ context } as never,
-				{
-					transaction_id: "QKCONFLICT2",
-					trx_date: "2026-11-05T12:00:00Z",
-					transaction_at: Date.parse("2026-11-05T12:00:00Z"),
-					msisdn: PAYER,
-					transaction_type: "c2b-pay-bill-debit",
-					bill_ref_number: a.number,
-					amount: 5_000,
-				},
-			);
+			const recovered = await recoverPulledC2BTransaction(endpointContext(), {
+				transaction_id: "QKCONFLICT2",
+				trx_date: "2026-11-05T12:00:00Z",
+				transaction_at: Date.parse("2026-11-05T12:00:00Z"),
+				msisdn: PAYER,
+				transaction_type: "c2b-pay-bill-debit",
+				bill_ref_number: a.number,
+				amount: 5_000,
+			});
 
 			expect(recovered).toBe("duplicate");
 			expect(await receipts()).toEqual(before);
@@ -395,9 +403,10 @@ describe.skipIf(skip !== null)(
 			expect(issued).toBeDefined();
 			await expiredRedisKeys();
 
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 			await callRoute(
 				context,
-				receiveDarajaCallback(),
+				receiveDarajaCallback() as DirectEndpoint,
 				"/payment_intents/callback",
 				completedResult("oc_conflict_3", "QKCONFLICT3"),
 			);
@@ -424,18 +433,19 @@ describe.skipIf(skip !== null)(
 				{ transaction_id: "QKPAIDFIRST" },
 				{ ...NO_CANCEL, c2bConfirmation: protectedConfirmation("QKPAIDFIRST") },
 			);
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 			await callRoute(
 				context,
-				receiveDarajaCallback(),
+				receiveDarajaCallback() as DirectEndpoint,
 				"/payment_intents/callback",
 				completedResult("oc_paid_first", "QKPAIDFIRST"),
 			);
 			expect(await invoiceStatus(invoice.id)).toBe("PAID");
 
 			await initRuntimeLogger("c2b-conflict-test", { silent: true });
-			const logged: Record<string, unknown>[] = [];
+			const logged: WideEvent[] = [];
 			const unsubscribe = subscribeToLogs((event) => {
-				logged.push(event as Record<string, unknown>);
+				logged.push(event);
 			});
 			try {
 				await confirm("QKPAIDFIRST", other.number);
@@ -469,14 +479,14 @@ describe.skipIf(skip !== null)(
 		test("a Redis client without setIfAbsent stores the receipt as verification_unavailable and queues only its end-of-schedule review", async () => {
 			const invoice = await seedOpenInvoice(5_000);
 			const limited = ioRedisAdapter({
-				client: raw as never,
+				client: raw,
 				keyPrefix: `limited-${Date.now()}:`,
 			});
 			const withoutSetIfAbsent = contextWith({
 				get: limited.get.bind(limited),
 				set: limited.set.bind(limited),
 				consume: limited.consume.bind(limited),
-			} as never);
+			});
 
 			await confirm("QKNOATOMIC1", invoice.number, 50, withoutSetIfAbsent);
 
@@ -585,7 +595,7 @@ describe.skipIf(skip !== null)(
 			await Promise.all(
 				Array.from({ length: 12 }, (_, index) =>
 					recordUnverifiedC2BConfirmation(
-						{ context } as never,
+						endpointContext(),
 						body,
 						(
 							[
@@ -608,7 +618,7 @@ describe.skipIf(skip !== null)(
 			const b = await seedOpenInvoice(5_000);
 			const body = confirmationBody("QKRELABEL02", a.number, 50);
 			await recordUnverifiedC2BConfirmation(
-				{ context } as never,
+				endpointContext(),
 				body,
 				"verification_unavailable",
 			);
@@ -620,20 +630,20 @@ describe.skipIf(skip !== null)(
 			await Promise.all([
 				...Array.from({ length: 6 }, () =>
 					recordUnverifiedC2BConfirmation(
-						{ context } as never,
+						endpointContext(),
 						body,
 						"no_transaction_status_result",
 					),
 				),
 				recordUnverifiedC2BConfirmation(
-					{ context } as never,
+					endpointContext(),
 					body,
 					"conflicting_confirmations",
 					evidence,
 				),
 				...Array.from({ length: 6 }, () =>
 					recordUnverifiedC2BConfirmation(
-						{ context } as never,
+						endpointContext(),
 						body,
 						"contradicted_by_transaction_status",
 					),

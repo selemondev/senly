@@ -318,11 +318,9 @@ export const createDarajaClient = (config?: {
 					const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
 						response.error,
 					);
-					if (typeof response.error.status === "number")
-						span.setAttribute(
-							"http.response.status_code",
-							response.error.status,
-						);
+					const responseStatus = z.number().safeParse(response.error.status);
+					if (responseStatus.success)
+						span.setAttribute("http.response.status_code", responseStatus.data);
 					if (errorCode)
 						span.setAttribute("senly.daraja.error_code", errorCode);
 					const registryCode =
@@ -637,7 +635,20 @@ export const createDarajaClient = (config?: {
 				{ result_url: input.result_url, timeout_url: input.timeout_url },
 			);
 			const initiator = initiatorFor(settings, B2C_APP);
-			const built = {
+			type B2CPaymentPayload = {
+				OriginatorConversationID: string;
+				InitiatorName: string | undefined;
+				SecurityCredential: string | undefined;
+				CommandID: B2CPaymentRequest["command_id"];
+				Amount: number;
+				PartyA: string;
+				PartyB: string;
+				Remarks: string;
+				QueueTimeOutURL: string;
+				ResultURL: string;
+				Occasion?: string;
+			};
+			const built: B2CPaymentPayload = {
 				OriginatorConversationID: input.originator_conversation_id,
 				InitiatorName: initiator.name,
 				SecurityCredential: initiator.credential,
@@ -648,8 +659,8 @@ export const createDarajaClient = (config?: {
 				Remarks: input.remarks,
 				QueueTimeOutURL: urls.timeout_url,
 				ResultURL: urls.result_url,
-				...(input.occasion ? { Occasion: input.occasion } : {}),
 			};
+			if (input.occasion) built.Occasion = input.occasion;
 
 			if (!built.InitiatorName || !built.SecurityCredential) {
 				throw new Error(

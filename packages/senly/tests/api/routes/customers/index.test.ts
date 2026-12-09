@@ -11,8 +11,10 @@ import {
 } from "@/core/api/routes/customers/index";
 import type { SubscriptionResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 
 const CUSTOMER_UUID = "01923f3a-7c2e-7000-8000-000000000001";
 const CUSTOMER_ID = `cus_${CUSTOMER_UUID}`;
@@ -20,12 +22,12 @@ const PAYMENT_METHOD_ID = "pm_01923f3a-7c2e-7000-8000-000000000002";
 const EVENT_ID = "evt_01923f3a-7c2e-7000-8000-000000000003";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const customer = (externalId: string | null = "clerk_user_123") => ({
 	id: CUSTOMER_ID,
@@ -56,7 +58,7 @@ const event = {
 	object_type: "customer",
 	object_id: CUSTOMER_ID,
 	api_version: "2026-11-26",
-	idempotency_key: null,
+	idempotency_key: "idem_customer_updated",
 	delivery_count: 0,
 	last_delivered_at: null,
 	last_delivery_status: null,
@@ -68,18 +70,15 @@ const event = {
 
 const buildContext = (
 	internalAdapter: Partial<PaymentContext["internalAdapter"]>,
-) => {
-	const adapter = {
-		transaction: async <T>(fn: (transaction: unknown) => Promise<T>) =>
-			fn(adapter),
-	};
-
-	return {
+) =>
+	partialFake<PaymentContext>({
 		options: { version: "2026-11-26" },
 		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
-		adapter,
+		adapter: {
+			transaction: async (fn) => fn(partialFake<DBTransactionAdapter>({})),
+		},
 		internalAdapter: {
 			createEvent: async () => event,
 			createAuditLog: async () => ({}),
@@ -87,13 +86,13 @@ const buildContext = (
 			...internalAdapter,
 		},
 		runtimeEvents: { emit: <T>(value: T) => value },
-	} as unknown as PaymentContext;
-};
+	});
 
 describe("customer route field forwarding", () => {
 	test("forwards external_id when creating a customer", async () => {
 		let received: unknown;
 		const endpoint = createCustomer(rateLimiters);
+		// SAFETY: passing asResponse: true makes better-call return a Response.
 		const response = (await endpoint({
 			body: {
 				email: "customer@example.com",
@@ -116,6 +115,7 @@ describe("customer route field forwarding", () => {
 	test("forwards mutable identity and default payment method fields", async () => {
 		let received: unknown;
 		const endpoint = updateCustomer(rateLimiters);
+		// SAFETY: passing asResponse: true makes better-call return a Response.
 		const response = (await endpoint({
 			params: { id: CUSTOMER_ID },
 			body: {
@@ -150,6 +150,7 @@ describe("customer route field forwarding", () => {
 	test("forwards external_id as an exact list filter", async () => {
 		let received: unknown;
 		const endpoint = listCustomers(rateLimiters);
+		// SAFETY: passing asResponse: true makes better-call return a Response.
 		const response = (await endpoint({
 			query: { external_id: "clerk_user_123" },
 			context: buildContext({
@@ -180,8 +181,10 @@ describe("customer route field forwarding", () => {
 		"forwards balance_gt=$sent as the number $forwarded",
 		async ({ sent, forwarded }) => {
 			let received: { balance_gt?: number } | undefined;
-			const endpoint = listCustomers(rateLimiters);
-			const response = (await (endpoint as DirectEndpoint)({
+			// SAFETY: better-call endpoints accept raw string query values when invoked directly.
+			const endpoint = listCustomers(rateLimiters) as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes better-call return a Response.
+			const response = (await endpoint({
 				query: { balance_gt: sent },
 				context: buildContext({
 					listCustomers: async (_limit, _after, _before, where) => {
@@ -201,6 +204,7 @@ describe("customer route field forwarding", () => {
 		const clock = "clock_01923f3a-7c2e-7000-8000-000000000004";
 		let received: { test_clock_id?: string } | undefined;
 		const endpoint = listCustomers(rateLimiters);
+		// SAFETY: passing asResponse: true makes better-call return a Response.
 		const response = (await endpoint({
 			query: { test_clock_id: clock },
 			context: buildContext({
@@ -224,10 +228,11 @@ describe("customer route field forwarding", () => {
 	});
 
 	test("refuses a negative balance_gt", async () => {
-		const endpoint = listCustomers(rateLimiters);
+		// SAFETY: better-call endpoints accept raw string query values when invoked directly.
+		const endpoint = listCustomers(rateLimiters) as DirectEndpoint;
 
 		await expect(
-			(endpoint as DirectEndpoint)({
+			endpoint({
 				query: { balance_gt: "-1" },
 				context: buildContext({}),
 				asResponse: true,
@@ -237,10 +242,10 @@ describe("customer route field forwarding", () => {
 });
 
 const subscriptionWith = (status: SubscriptionStatus) =>
-	({
+	partialFake<SubscriptionResponse>({
 		id: "sub_01923f3a-7c2e-7000-8000-000000000004",
 		status,
-	}) as SubscriptionResponse;
+	});
 
 const deleteWith = (statuses: SubscriptionStatus[]) => {
 	const calls = { deleted: false };
@@ -278,20 +283,26 @@ describe("customer delete", () => {
 	])("refuses while a %s subscription has not ended", async (status) => {
 		const { calls, run } = deleteWith([SubscriptionStatus.CANCELED, status]);
 
-		const error = await run().then(
-			() => null,
-			(thrown: unknown) =>
-				thrown instanceof EndpointError ? thrown.cause : thrown,
-		);
+		let error: ApiError | null = null;
+		try {
+			await run();
+		} catch (thrown) {
+			const cause = thrown instanceof EndpointError ? thrown.cause : thrown;
+			expect(cause).toBeInstanceOf(ApiError);
+			if (cause instanceof ApiError) {
+				error = cause;
+			}
+		}
 
 		expect(error).toBeInstanceOf(ApiError);
-		expect((error as ApiError).errorCode).toBe(
-			"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
-		);
-		expect((error as ApiError).message).toBe(
+		if (!error) {
+			throw new Error("Expected ApiError");
+		}
+		expect(error.errorCode).toBe("CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS");
+		expect(error.message).toBe(
 			"Cannot delete a customer with subscriptions that have not ended. Cancel those subscriptions first.",
 		);
-		expect(Number((error as ApiError).statusCode)).toBe(409);
+		expect(Number(error.statusCode)).toBe(409);
 		expect(calls.deleted).toBe(false);
 	});
 
@@ -301,6 +312,7 @@ describe("customer delete", () => {
 			SubscriptionStatus.INCOMPLETE_EXPIRED,
 		]);
 
+		// SAFETY: deleteWith invokes deleteCustomer with asResponse: true.
 		const response = (await run()) as Response;
 
 		expect(response.status).toBe(200);

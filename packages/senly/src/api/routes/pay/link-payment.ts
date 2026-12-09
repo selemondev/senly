@@ -5,6 +5,7 @@ import {
 	PaymentIntentStatus,
 	toKenyanPhoneNumber,
 } from "@senly/shared";
+import { z } from "zod";
 
 import {
 	commonHeaders,
@@ -200,8 +201,10 @@ export const refusePromptOnOtherPhone = async (
 export const requirePaymentPhoneNumber = (
 	body: { phone_number?: unknown } | undefined,
 ): string => {
-	const rawPhoneNumber =
-		typeof body?.phone_number === "string" ? body.phone_number : "";
+	const parsedPhoneNumber = z.string().safeParse(body?.phone_number);
+	const rawPhoneNumber = parsedPhoneNumber.success
+		? parsedPhoneNumber.data
+		: "";
 
 	if (!rawPhoneNumber.trim()) {
 		throw new ApiError(

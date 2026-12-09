@@ -18,6 +18,7 @@ import {
 	createTestClockApp,
 	testClockUnavailable,
 	type CustomerResponse,
+	type JsonObject,
 	type TestClockApp,
 } from "@/test-support/test-clock-harness";
 
@@ -59,7 +60,7 @@ describe.skipIf(skip !== null)(
 		const benefits: Record<string, Resource> = {};
 		let phoneSeq = 0;
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
 				result.status,
@@ -70,7 +71,7 @@ describe.skipIf(skip !== null)(
 		const seedBenefit = async (
 			slug: string,
 			type: string,
-			properties: Record<string, unknown>,
+			properties: JsonObject,
 		) => {
 			benefits[slug] = await created<Resource>("/benefits", {
 				type,
@@ -247,7 +248,7 @@ describe.skipIf(skip !== null)(
 				Array.from({ length: count }, () => ({
 					kind: "payment" as const,
 					network: "mpesa",
-					outcome: "insufficient_funds" as TestClockOutcomeName,
+					outcome: "insufficient_funds" satisfies TestClockOutcomeName,
 				})),
 			);
 

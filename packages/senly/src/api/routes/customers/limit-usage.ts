@@ -65,6 +65,7 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 			params: limitUsageParamsSchema,
 			body: limitUsageChangeRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as LimitUsageChangeRequest },
 				openapi: openapi({
 					summary: "Change a customer's limit usage",

@@ -7,14 +7,18 @@ import {
 	getWorkerAuditMetadata,
 	runWorkerPostCommitEffects,
 } from "@/core/queue/workers/shared";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PayoutRecord,
+} from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
 export const emitPayoutLifecycle = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	change: {
-		result: Record<string, unknown>;
+		result: PayoutRecord;
 		event: {
 			id: string;
 			type: string;
@@ -31,7 +35,7 @@ export const emitPayoutLifecycle = async (
 		objectId: string;
 		outcome?: "succeeded" | "failed";
 		error?: { name: string; message: string; code: string; statusCode: number };
-		before?: Record<string, unknown>;
+		before?: PayoutRecord;
 	},
 ) => {
 	await runWorkerPostCommitEffects(

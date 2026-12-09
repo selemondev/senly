@@ -6,6 +6,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { createDarajaRegistry } from "@/test-support/daraja";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const CALLBACK_URL = "https://acme.test/api/billing/payment_intents/callback";
 const DISCOUNT_URL =
@@ -14,14 +15,13 @@ const ONE_MB = 1024 * 1024;
 
 const neverInit = () => new Promise<never>(() => {});
 
-// SAFETY: these routes read only through internalAdapter and the Redis consume/get/set calls.
 const startSenly = (
 	options: Partial<SenlyOptions>,
-	context: Partial<PaymentContext>,
+	context: Fake<PaymentContext>,
 ) => {
 	const calls: string[] = [];
 	const counts = new Map<string, number>();
-	const redis = {
+	const redis = partialFake<RedisClient>({
 		async get() {
 			calls.push("redis.get");
 			return null;
@@ -40,15 +40,15 @@ const startSenly = (
 				reset: Date.now() + 60_000,
 			};
 		},
-	} as unknown as RedisClient;
-	const fullOptions = {
-		database: {},
+	});
+	const fullOptions: SenlyOptions = {
+		database: partialFake<SenlyOptions["database"]>({}),
 		redis,
 		trustedIpHeaders: ["x-real-ip"],
 		...options,
-	} as unknown as SenlyOptions;
+	};
 	const internalAdapter = new Proxy(
-		{},
+		partialFake<PaymentContext["internalAdapter"]>({}),
 		{
 			get: (_target, method) => async () => {
 				calls.push(String(method));
@@ -56,16 +56,16 @@ const startSenly = (
 			},
 		},
 	);
-	const ctx = {
+	const ctx = partialFake<PaymentContext>({
 		options: { ...fullOptions },
 		pluginNamespaces: {},
 		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },
-		logger: { debug() {}, info() {}, warn() {}, error() {}, logWarning() {} },
+		logger: { info() {}, warn() {}, error() {}, logWarning() {} },
 		...context,
-	} as unknown as PaymentContext;
+	});
 	return {
 		senly: initSenly(fullOptions, async () => ctx),
 		ctx,
@@ -137,11 +137,11 @@ describe("callback base URL outside development and test", () => {
 		else process.env.SENLY_STUDIO = savedStudio;
 	});
 
-	const options = {
-		database: {},
-		redis: {},
+	const options: SenlyOptions = {
+		database: partialFake<SenlyOptions["database"]>({}),
+		redis: partialFake<RedisClient>({}),
 		trustedIpHeaders: ["x-real-ip"],
-	} as unknown as SenlyOptions;
+	};
 
 	test.each(["staging", undefined])(
 		"refuses to start with NODE_ENV=%s and no baseURL or SENLY_URL",
@@ -187,7 +187,7 @@ describe("callback base URL outside development and test", () => {
 				options: {
 					baseURL: undefined,
 					basePath: "/api/billing",
-				} as SenlyOptions,
+				},
 			},
 		);
 		vi.stubEnv("NODE_ENV", "staging");
@@ -206,7 +206,7 @@ describe("callback base URL outside development and test", () => {
 				options: {
 					baseURL: undefined,
 					basePath: "/api/billing",
-				} as SenlyOptions,
+				},
 			},
 		);
 
@@ -241,7 +241,7 @@ describe("request body cap", () => {
 					baseURL: "https://acme.test",
 					basePath: "/api/billing",
 					trustedIpHeaders: ["x-real-ip"],
-				} as SenlyOptions,
+				},
 			},
 		);
 

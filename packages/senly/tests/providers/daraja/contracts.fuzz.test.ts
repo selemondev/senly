@@ -15,6 +15,15 @@ const isUncontrolledCrash = (cause: unknown): boolean =>
 	cause instanceof RangeError ||
 	cause instanceof ReferenceError;
 
+const isNumber = (value: number | undefined): boolean =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+const isBoolean = (value: boolean | undefined): boolean =>
+	Object.prototype.toString.call(value) === "[object Boolean]";
+
+const isString = (value: string | undefined): boolean =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 const adversarialValue = fc.oneof(
 	fc.string(),
 	fc.integer(),
@@ -85,10 +94,7 @@ describe("F9 fuzz — callback parsers never crash on arbitrary input", () => {
 			fc.property(fc.anything(), (body) => {
 				try {
 					const result = parseStkCallbackBody(body);
-					return (
-						typeof result.result_code === "number" &&
-						typeof result.success === "boolean"
-					);
+					return isNumber(result.result_code) && isBoolean(result.success);
 				} catch (error) {
 					return !isUncontrolledCrash(error);
 				}
@@ -102,7 +108,7 @@ describe("F9 fuzz — callback parsers never crash on arbitrary input", () => {
 			fc.property(fc.anything(), (body) => {
 				try {
 					const result = parseC2BCallbackBody(body);
-					return typeof result.transaction_id === "string";
+					return isString(result.transaction_id);
 				} catch (error) {
 					return !isUncontrolledCrash(error);
 				}
@@ -118,13 +124,10 @@ describe("F9 fuzz — structurally-valid adversarial values do not crash the pos
 			fc.property(validStkBody, (body) => {
 				try {
 					const result = parseStkCallbackBody(body);
-					if (
-						result.amount !== undefined &&
-						typeof result.amount !== "number"
-					) {
+					if (result.amount !== undefined && !isNumber(result.amount)) {
 						return false;
 					}
-					return typeof result.result_code === "number";
+					return isNumber(result.result_code);
 				} catch (error) {
 					return !isUncontrolledCrash(error);
 				}
@@ -139,8 +142,8 @@ describe("F9 fuzz — structurally-valid adversarial values do not crash the pos
 				try {
 					const result = parseC2BCallbackBody(body);
 					return (
-						typeof result.transaction_amount === "number" &&
-						(typeof result.transaction_at === "number" ||
+						isNumber(result.transaction_amount) &&
+						(isNumber(result.transaction_at) ||
 							result.transaction_at === undefined)
 					);
 				} catch (error) {
@@ -157,7 +160,7 @@ describe("F9 fuzz — amount/phone normalizers fail controlled, never crash", ()
 		fc.assert(
 			fc.property(fc.string(), (phone) => {
 				try {
-					return typeof normalizePhoneNumber(phone) === "string";
+					return isString(normalizePhoneNumber(phone));
 				} catch (error) {
 					return !isUncontrolledCrash(error);
 				}

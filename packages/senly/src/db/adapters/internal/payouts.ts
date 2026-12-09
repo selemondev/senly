@@ -69,6 +69,7 @@ export const payoutResponse = (
 	idempotency_key: result.idempotency_key,
 	last_error: result.last_error,
 	description: result.description,
+	// SAFETY: payouts.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? {}) as Metadata,
 	reporting,
 	succeeded_at: toUnix(result.succeeded_at),

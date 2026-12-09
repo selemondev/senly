@@ -22,6 +22,7 @@ import type {
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbBenefitFulfillmentInsert } from "@/core/types/db/schema/db";
 
 type BenefitsMethodKeys =
 	| "createBenefit"
@@ -705,7 +706,9 @@ export const createBenefitsMethods = (
 			currentStatuses,
 			patch,
 		) => {
-			const data: Record<string, unknown> = { status: patch.status };
+			const data: Partial<DbBenefitFulfillmentInsert> = {
+				status: patch.status,
+			};
 			if (patch.status === "DELIVERED") data.delivered_at = realClock.now();
 			if (patch.external_ref !== undefined)
 				data.external_ref = patch.external_ref;

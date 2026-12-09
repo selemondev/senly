@@ -4,10 +4,14 @@ import { gzipSync } from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket as WsClient } from "ws";
+import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { startRelay } from "@/core/plugins/tunnel/client";
-import { signFrame } from "@/core/plugins/tunnel/worker/protocol";
+import {
+	type RelayToApp,
+	signFrame,
+} from "@/core/plugins/tunnel/worker/protocol";
 
 import type { ConnectedRelay, Origin, RelayWorker } from "./relay-harness";
 import {
@@ -28,6 +32,8 @@ import {
 } from "./relay-harness";
 
 const cleanups: Array<() => Promise<void> | void> = [];
+const ackFrameSchema = z.object({ t: z.literal("ack") });
+const idFrameSchema = z.object({ id: z.string() });
 
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -203,7 +209,9 @@ describe("pass-through while the app runs", () => {
 				},
 				async (response) => {
 					const chunks: Buffer[] = [];
-					for await (const chunk of response) chunks.push(chunk as Buffer);
+					for await (const chunk of response) {
+						chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+					}
 					done({ headers: response.headers, body: Buffer.concat(chunks) });
 				},
 			).on("error", fail);
@@ -252,7 +260,11 @@ describe("pass-through while the app runs", () => {
 		await until(() => messages.length === 2);
 
 		expect(messages[0]).toBe("hello");
-		expect([...new Uint8Array(messages[1] as ArrayBuffer)]).toEqual([1, 2, 3]);
+		expect(messages[1]).toBeInstanceOf(ArrayBuffer);
+		if (!(messages[1] instanceof ArrayBuffer)) {
+			throw new Error("expected binary ArrayBuffer message");
+		}
+		expect([...new Uint8Array(messages[1])]).toEqual([1, 2, 3]);
 		expect(app.sockets[0]?.url).toBe("/ws/echo?room=1");
 		const closed = new Promise<void>((done) =>
 			socket.addEventListener("close", () => done()),
@@ -498,18 +510,18 @@ describe("duplicate replay", () => {
 		});
 		cleanups.push(() => relay.stop());
 		await fake.connected;
-		const frame = {
-			t: "cb" as const,
+		const frame: RelayToApp = {
+			t: "cb",
 			id: "cb-1",
 			at: Date.now() - 1000,
 			replay: true,
-			kind: "stk" as const,
+			kind: "stk",
 			m: "POST",
 			u: STK_PATH,
 			h: [
 				["host", "localhost"],
 				["content-type", "application/json"],
-			] as [string, string][],
+			],
 			d: Buffer.from('{"id":1}').toString("base64"),
 			ip: SAFARICOM_IP,
 		};
@@ -518,8 +530,8 @@ describe("duplicate replay", () => {
 		fake.send(frame);
 		await until(
 			() =>
-				fake.received.filter((m) => (m as { t: string }).t === "ack").length ===
-				2,
+				fake.received.filter((m) => ackFrameSchema.safeParse(m).success)
+					.length === 2,
 		);
 
 		expect(app.requests).toHaveLength(1);
@@ -705,14 +717,14 @@ describe("signature check", () => {
 		cleanups.push(() => relay.stop());
 		await fake.connected;
 		const frame = {
-			t: "req" as const,
+			t: "req",
 			id: "r1",
 			m: "GET",
 			u: "/health",
-			h: [["host", "localhost"]] as [string, string][],
+			h: [["host", "localhost"]],
 			ip: null,
 			end: true,
-		};
+		} satisfies RelayToApp;
 
 		fake.send(frame, "AAAA");
 		const signed = signFrame(KEY, frame);
@@ -870,7 +882,7 @@ describe("local WebSocket path", () => {
 		await until(() => fake.received.length >= 4);
 
 		const byId = Object.fromEntries(
-			fake.received.map((frame) => [(frame as { id: string }).id, frame]),
+			fake.received.map((frame) => [idFrameSchema.parse(frame).id, frame]),
 		);
 		expect(byId.a).toMatchObject({ t: "wso-err" });
 		expect(byId.b).toMatchObject({ t: "wso-err" });

@@ -80,14 +80,14 @@ const UNKNOWN_ID = "00000000-0000-4000-8000-0000000000ff";
 const expectCursorRefused = async (list: Lister, cursors: string[]) => {
 	for (const cursor of cursors) {
 		for (const param of ["starting_after", "ending_before"] as const) {
-			const refused = await (
-				param === "starting_after"
+			let refused: unknown;
+			try {
+				await (param === "starting_after"
 					? list(PAGE_SIZE, cursor)
-					: list(PAGE_SIZE, undefined, cursor)
-			).then(
-				() => null,
-				(error: unknown) => error,
-			);
+					: list(PAGE_SIZE, undefined, cursor));
+			} catch (error) {
+				refused = error;
+			}
 			expect(refused, `${param}=${JSON.stringify(cursor)}`).toMatchObject({
 				errorCode: "INVALID_CURSOR",
 				statusCode: 400,
@@ -476,9 +476,11 @@ describeIntegration.each(bindings)(
 				backward.unshift(page);
 				cursor = page.has_more ? page.data[0]?.id : undefined;
 			}
+			const lastForward = forward.at(-1);
+			if (!lastForward) throw new Error("forward walk is empty");
 			return {
 				forward: forward.map(ids),
-				backward: [...backward, forward.at(-1) as Page].map(ids),
+				backward: [...backward, lastForward].map(ids),
 			};
 		};
 

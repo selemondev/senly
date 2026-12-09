@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import type { DatabaseRuntime } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
@@ -29,6 +29,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -46,8 +47,7 @@ interface Backend {
 }
 
 const bind = (runtime: DatabaseRuntime): Backend => {
-	// SAFETY: the code under test reads only the version from options.
-	const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+	const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
 	// SAFETY: the drizzle factory returns the adapter for these options.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 	return { adapter, internal: createInternalAdapter(adapter) };
@@ -58,6 +58,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	() => {
 		let pg: TestDatabase;
 		let mysql: MySQLHarness;
+		// SAFETY: beforeAll populates every Dialect key before any test executes.
 		const backends = {} as Record<Dialect, Backend>;
 		let seq = 0;
 
@@ -76,7 +77,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				await createPostgresRuntime(pg.pool, { portableSchema: senlySchema }),
 			);
 			backends.mysql = bind(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
 			);
@@ -207,7 +208,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				);
 
 				for (const read of [redemption, found!]) {
-					expect(typeof read.discount_amount).toBe("number");
+					expect(read.discount_amount).toEqual(expect.any(Number));
 					expect(read.discount_amount).toBe(invoice!.discount);
 				}
 			},

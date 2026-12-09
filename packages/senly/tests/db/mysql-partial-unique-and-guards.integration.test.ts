@@ -2,6 +2,7 @@ import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { senlySchema } from "@/core/db/schema";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
@@ -10,10 +11,41 @@ import {
 	integrationUnavailableReason,
 } from "@/test-support/mysql-harness";
 
-const errorCode = (reason: unknown): string =>
-	reason && typeof reason === "object" && "code" in reason
-		? String(reason.code)
-		: String(reason);
+const mysqlErrorSchema = z.object({
+	code: z.union([z.string(), z.number()]),
+});
+
+// STRUCTURAL: inspects arbitrary PromiseSettledResult rejection reasons for a MySQL error code.
+const errorCode = (reason: unknown): string => {
+	const parsed = mysqlErrorSchema.safeParse(reason);
+	return parsed.success ? String(parsed.data.code) : String(reason);
+};
+
+interface RefundRowFields {
+	id?: string;
+	payment_intent_id?: string;
+	customer_id?: string;
+	amount?: number;
+	currency?: string;
+	provider?: string;
+	status?: string;
+	failed_at?: Date;
+	succeeded_at?: Date;
+	idempotency_key?: string | null;
+	description?: string;
+}
+
+interface LedgerRowFields {
+	id?: string;
+	entry_group_id?: string;
+	direction?: string;
+	amount?: number;
+	currency?: string;
+	account?: string;
+	provider?: string;
+	source_type?: string;
+	source_id?: string;
+}
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"MySQL enforces the billing schema's partial unique keys and guards",
@@ -34,9 +66,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await mysql?.teardown();
 		}, 60_000);
 
-		const insertRefund = async (
-			fields: Record<string, unknown>,
-		): Promise<void> => {
+		const insertRefund = async (fields: RefundRowFields): Promise<void> => {
 			const connection = await mysql.pool.getConnection();
 			try {
 				await connection.query("set foreign_key_checks = 0");
@@ -55,7 +85,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			}
 		};
 
-		const insertLeg = async (fields: Record<string, unknown>) => {
+		const insertLeg = async (fields: LedgerRowFields) => {
 			const connection = await mysql.pool.getConnection();
 			try {
 				await connection.query("set foreign_key_checks = 0");

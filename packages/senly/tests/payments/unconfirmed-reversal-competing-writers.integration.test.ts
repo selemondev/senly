@@ -34,14 +34,20 @@ import {
 	handleRefundResult,
 } from "@/core/queue/workers/refunds";
 import type { PaymentContext } from "@/core/types/context";
+import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import {
 	createPassThroughBreakers,
 	stubDarajaReversal,
+	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -54,13 +60,12 @@ const paymentRegistry = createTestPaymentRegistry();
 const skip = integrationUnavailableReason();
 const VERSION = "2026-11-26";
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type Outcome = {
 	status: number;
@@ -71,10 +76,12 @@ type Outcome = {
 const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 	try {
 		const response = await operation();
+		// SAFETY: refund, credit-note, and reversal responses return JSON containing an id string.
+		const body = (await response.json()) as { id: string };
 		return {
 			status: response.status,
 			code: null,
-			body: (await response.json()) as { id: string },
+			body,
 		};
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
@@ -95,18 +102,17 @@ describe.skipIf(skip !== null)(
 		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
-		const jobs: Array<{ data: { type: string; data: never } }> = [];
+		const jobs: Array<{ data: PaymentJobData }> = [];
 
 		beforeAll(async () => {
 			stubDarajaCollectEnv();
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the refund routes and workers read only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: VERSION,
 				appName: "test",
@@ -116,7 +122,7 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
-						add: async (name: string, data: never) => {
+						add: async (name: string, data: PaymentJobData) => {
 							jobs.push({ data });
 							return { id: name };
 						},
@@ -127,13 +133,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -150,32 +155,45 @@ describe.skipIf(skip !== null)(
 			vi.restoreAllMocks();
 		});
 
-		const create = (body: Record<string, unknown>) =>
-			settle(
-				async () =>
-					(await (createRefund(rateLimiters) as DirectEndpoint)({
-						body,
-						context,
-						request: new Request("https://merchant.example.com", {
-							method: "POST",
-							headers: { "idempotency-key": randomUUID() },
-						}),
-						asResponse: true,
-					})) as Response,
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const createRefundRoute = createRefund(rateLimiters) as DirectEndpoint;
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const processRefundRoute = processRefund(rateLimiters) as DirectEndpoint;
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const createCreditNoteRoute = createCreditNote(
+			rateLimiters,
+		) as DirectEndpoint;
+
+		const callAsResponse = async (
+			endpoint: DirectEndpoint,
+			input: DirectEndpointInput,
+		): Promise<Response> => {
+			// SAFETY: passing asResponse: true makes better-call return a Web Response.
+			return (await endpoint({ ...input, asResponse: true })) as Response;
+		};
+
+		const create = (body: { payment_intent_id: string; amount: number }) =>
+			settle(() =>
+				callAsResponse(createRefundRoute, {
+					body,
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+				}),
 			);
 
 		const process = (refundId: string) =>
-			settle(
-				async () =>
-					(await (processRefund(rateLimiters) as DirectEndpoint)({
-						body: {},
-						params: { id: refundId },
-						context,
-						request: new Request("https://merchant.example.com", {
-							method: "POST",
-						}),
-						asResponse: true,
-					})) as Response,
+			settle(() =>
+				callAsResponse(processRefundRoute, {
+					body: {},
+					params: { id: refundId },
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+					}),
+				}),
 			);
 
 		const seedSucceededIntent = async (amount: number, invoiceId?: string) => {
@@ -238,15 +256,15 @@ describe.skipIf(skip !== null)(
 				context,
 				kit.internalAdapter,
 				kit.adapter,
-				VERSION as never,
+				VERSION,
 				createPassThroughBreakers(),
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 
 		const deliverFailedResult = async (refundId: string) => {
 			const refund = await kit.internalAdapter.findRefundById(refundId);
 			const originator = refund!.provider_reference!;
-			await processDarajaCallback(context as never, {
+			await processDarajaCallback(context, {
 				Result: {
 					ResultType: 0,
 					ResultCode: 1,
@@ -256,15 +274,14 @@ describe.skipIf(skip !== null)(
 					TransactionID: `RVS_${originator.slice(3, 11)}`,
 				},
 			});
-			for (const job of jobs
-				.splice(0)
-				.filter((queued) => queued.data.type === "refund_result")) {
+			for (const job of jobs.splice(0)) {
+				if (job.data.type !== "refund_result") continue;
 				await handleRefundResult(
 					job.data.data,
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				);
 			}
 		};
@@ -278,15 +295,15 @@ describe.skipIf(skip !== null)(
 					...context,
 					options: {
 						...context.options,
-						redis: {
+						redis: partialFake<PaymentContext["options"]["redis"]>({
 							get: async (key: string) =>
 								key === issuedTransactionStatusQueryKey(query)
 									? { original_conversation_id: originator }
 									: null,
-							set: async () => "OK",
-						},
+							set: async () => {},
+						}),
 					},
-				} as never,
+				},
 				{
 					Result: {
 						ResultType: 0,
@@ -305,15 +322,14 @@ describe.skipIf(skip !== null)(
 					},
 				},
 			);
-			for (const job of jobs
-				.splice(0)
-				.filter((queued) => queued.data.type === "refund_result")) {
+			for (const job of jobs.splice(0)) {
+				if (job.data.type !== "refund_result") continue;
 				await handleRefundResult(
 					job.data.data,
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					VERSION as never,
+					VERSION,
 				);
 			}
 		};
@@ -429,21 +445,19 @@ describe.skipIf(skip !== null)(
 		};
 
 		const creditNoteRefund = (invoiceId: string, amount: number) =>
-			settle(
-				async () =>
-					(await (createCreditNote(rateLimiters) as DirectEndpoint)({
-						body: {
-							invoice_id: invoiceId,
-							outcome: CreditNoteOutcome.REFUND,
-							amount,
-						},
-						context,
-						request: new Request("https://merchant.example.com", {
-							method: "POST",
-							headers: { "idempotency-key": randomUUID() },
-						}),
-						asResponse: true,
-					})) as Response,
+			settle(() =>
+				callAsResponse(createCreditNoteRoute, {
+					body: {
+						invoice_id: invoiceId,
+						outcome: CreditNoteOutcome.REFUND,
+						amount,
+					},
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+				}),
 			);
 
 		test("a REFUND credit note for the paid amount is refused while an earlier refund's failed reversal is unconfirmed", async () => {

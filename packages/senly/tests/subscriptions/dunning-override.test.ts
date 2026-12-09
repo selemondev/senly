@@ -12,6 +12,7 @@ import {
 	validateDunningOverride,
 } from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
 const ZONE = "Africa/Nairobi";
 const INVOICE_ID = "6f1c1e0a-6b0e-4f0a-9d44-0a8d6c7e1b11";
@@ -20,15 +21,14 @@ const FAILED_AT = new Date("2030-03-04T07:00:00.000Z");
 const base = resolveDunningConfig({ retryDelaysDays: [1, 3, 5, 7] });
 
 const adapterWith = (dunning: Parameters<typeof applyDunningOverride>[1]) =>
-	// SAFETY: resolveInvoiceDunningState reads only findInvoiceDunningState.
-	({
+	partialFake<InternalAdapter>({
 		findInvoiceDunningState: async () => ({
 			dunning_started_at: FAILED_AT,
 			dunning_reminded_attempt: null,
 			billing_time_zone: ZONE,
 			dunning,
 		}),
-	}) as unknown as InternalAdapter;
+	});
 
 const nextPrompt = (config: typeof base) =>
 	planNextRetry({
@@ -105,10 +105,10 @@ describe("validateDunningOverride", () => {
 			validateDunningOverride(base, { retryDelaysDays: [1, 31] });
 		} catch (error) {
 			expect(error).toBeInstanceOf(InvalidDunningOverrideError);
-			const refusal = error as InvalidDunningOverrideError;
-			expect(refusal.statusCode).toBe(400);
-			expect(refusal.errorCode).toBe("INVALID_DUNNING_OVERRIDE");
-			expect(refusal.context).toMatchObject({
+			if (!(error instanceof InvalidDunningOverrideError)) throw error;
+			expect(error.statusCode).toBe(400);
+			expect(error.errorCode).toBe("INVALID_DUNNING_OVERRIDE");
+			expect(error.context).toMatchObject({
 				param: "dunning.retryDelaysDays",
 				allowed: "1 to 8 whole-day delays, each from 1 to 30",
 			});

@@ -21,13 +21,14 @@ import {
 	handlePaymentStatusCheck,
 	handlePaymentStatusPoll,
 } from "@/core/queue/workers/payments";
-import type { PaymentContext } from "@/core/types/context";
+import type { PaymentRequestContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createDarajaBreakers,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -51,17 +52,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let raw: Redis;
-		let context: PaymentContext;
+		let context: PaymentRequestContext;
 		const jobs: Array<{ name: string; data: { type: string } }> = [];
-		const queues = {
+		const queues = partialFake<InternalQueues>({
 			payment: {
-				add: async (name: string, data: { type: string }) => {
+				add: async (name, data) => {
 					jobs.push({ name, data });
 					return { id: `${name}-${jobs.length}` };
 				},
-				getJob: async () => null,
+				getJob: async () => undefined,
 			},
-		} as unknown as InternalQueues;
+		});
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -72,12 +73,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				lazyConnect: true,
 			});
 			await raw.connect();
-			// SAFETY: the pay route, status check and poll read only these context fields.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: raw,
 						keyPrefix: `stk-pending-${Date.now()}:`,
 					}),
 				},
@@ -94,14 +94,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				pluginEvents: {},
 				requestId: "req_stk_pending",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 					logWarning: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -208,7 +207,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					kit.internalAdapter,
 					queues,
 					createDarajaBreakers(),
-					testDarajaAdapterFor({ stkQuery: async () => pending } as never),
+					testDarajaAdapterFor({ stkQuery: async () => pending }),
 				);
 			}
 
@@ -241,7 +240,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const stuck = await kit.internalAdapter.findPaymentIntentById(intentId);
 			const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
 			await startInvoiceTokenPayment(
-				{ context } as never,
+				{ context },
 				invoice!,
 				requirePaymentPhoneNumber({ phone_number: PHONE }),
 				{ scope: "pay.token.initiate" },

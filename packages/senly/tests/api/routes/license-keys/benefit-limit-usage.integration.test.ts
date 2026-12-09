@@ -2,10 +2,14 @@ import { BenefitType } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { validateLicenseKey } from "@/core/api/routes/license-keys/index";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -13,16 +17,16 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
 	validate: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+};
 
 describe.skipIf(skip !== null)(
 	"license key benefit limit_usage (real PostgreSQL)",
@@ -32,7 +36,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -45,19 +49,18 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
-		const issueKey = async (properties: Record<string, unknown>) => {
+		const issueKey = async (properties: UnknownRecord) => {
 			const suffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `limit-usage-${suffix}@example.com`,
@@ -86,9 +89,10 @@ describe.skipIf(skip !== null)(
 		};
 
 		const validate = async (key: string, increment_usage: number) => {
-			const response = (await (
-				validateLicenseKey(rateLimiters) as unknown as DirectEndpoint
-			)({
+			// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+			const endpoint = validateLicenseKey(rateLimiters) as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+			const response = (await endpoint({
 				method: "POST",
 				body: { key, increment_usage },
 				context,
@@ -97,6 +101,7 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: the validate license key route returns JSON matching { valid, code }.
 			return (await response.json()) as { valid: boolean; code: string };
 		};
 

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { QueryFn } from "@senly/schema/engine";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import {
 	AuditActor,
@@ -21,7 +22,7 @@ import {
 } from "@/core/customer-balance";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import type { DatabaseRuntime } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -35,6 +36,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -43,7 +45,7 @@ import {
 
 const DIALECTS = ["postgres", "mysql"] as const;
 type Dialect = (typeof DIALECTS)[number];
-type Row = Record<string, unknown>;
+type Row = Awaited<ReturnType<QueryFn>>["rows"][number];
 
 interface Backend {
 	adapter: DBAdapter<SenlyOptions>;
@@ -63,6 +65,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	() => {
 		let pg: TestDatabase;
 		let mysql: MySQLHarness;
+		// SAFETY: populated for both dialects in beforeAll before any test runs.
 		const backends = {} as Record<Dialect, Backend>;
 		let seq = 0;
 
@@ -70,8 +73,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			runtime: DatabaseRuntime,
 			query: Backend["query"],
 		): Backend => {
-			// SAFETY: the code under test reads only the version from options.
-			const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+			const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
 			// SAFETY: the drizzle factory returns the adapter for these options.
 			const adapter = drizzleAdapter(runtime)(
 				options,
@@ -95,7 +97,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				async (text, params = []) => (await pg.pool.query(text, params)).rows,
 			);
 			backends.mysql = bind(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
 				async (text, params = []) => {
@@ -103,6 +105,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 						text.replace(/\$\d+/g, "?"),
 						params,
 					);
+					// SAFETY: every query in this file is a SELECT returning row objects.
 					return rows as Row[];
 				},
 			);
@@ -132,10 +135,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
+			// SAFETY: partial update only sets invoice total columns on the seeded draft row.
+			const patch = { subtotal: total, total, amount_due: total } as never;
 			await backend.adapter.update({
 				model: "invoices",
 				where: [{ field: "id", value: stripPrefix(invoice.id) }],
-				update: { subtotal: total, total, amount_due: total } as never,
+				update: patch,
 			});
 			return invoice;
 		};

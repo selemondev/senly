@@ -1,7 +1,10 @@
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -24,7 +27,7 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(
 				[200, 201],

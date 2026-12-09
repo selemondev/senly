@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { LogFieldInput } from "@senly/logger";
 import {
 	CollectionMethod,
 	Currency,
@@ -49,6 +50,7 @@ import {
 	createTestDarajaAdapter,
 } from "@/test-support/daraja";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -79,16 +81,20 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 		let priceId: string;
 		let productId: string;
-		const warnings: Array<{ message: string; detail: unknown }> = [];
+		const warnings: Array<{
+			message: string;
+			detail: LogFieldInput | undefined;
+		}> = [];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
 			const prefix = `test-ac-limit-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
-			// SAFETY: no Daraja call is made on these paths, so the client and breakers are never read.
-			context = {
-				options: { version: DEFAULT_VERSION },
+			context = partialFake<PaymentContext>({
+				options: partialFake<PaymentContext["options"]>({
+					version: DEFAULT_VERSION,
+				}),
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -101,15 +107,14 @@ describe.skipIf(skip !== null)(
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
-					warn: (message: string, detail: unknown) => {
+					warn: (message, detail) => {
 						warnings.push({ message, detail });
 					},
 					error: () => {},
-				},
-			} as unknown as PaymentContext;
+				}),
+			});
 			// SAFETY: no Daraja call is made on these paths, so the client and breakers are never read.
 			workers = createWorkers({
 				context,

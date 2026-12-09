@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { ApiError } from "@senly/errors";
+import { ApiError, type ErrorContext } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -51,27 +51,21 @@ import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
-const priceCurrencyEnum = Object.values(Currency) as [string, ...string[]];
-const priceTypeEnum = Object.values(Price) as [string, ...string[]];
-const priceModelEnum = Object.values(Model) as [string, ...string[]];
-const usageAggregationEnum = Object.values(UsageAggregation) as [
-	string,
-	...string[],
-];
-const transformQuantityRoundEnum = Object.values(TransformQuantityRound) as [
-	string,
-	...string[],
-];
+const priceCurrencyEnum = Object.values(Currency);
+const priceTypeEnum = Object.values(Price);
+const priceModelEnum = Object.values(Model);
+const usageAggregationEnum = Object.values(UsageAggregation);
+const transformQuantityRoundEnum = Object.values(TransformQuantityRound);
 const taxBehaviorEnum = Object.values(TaxBehavior);
 
 const toPriceCurrency = (value: string | undefined): Currency | undefined =>
-	value && priceCurrencyEnum.includes(value) ? (value as Currency) : undefined;
+	priceCurrencyEnum.find((currency) => currency === value);
 
 const toPriceType = (value: string | undefined): Price | undefined =>
-	value && priceTypeEnum.includes(value) ? (value as Price) : undefined;
+	priceTypeEnum.find((priceType) => priceType === value);
 
 const toPriceModel = (value: string | undefined): Model | undefined =>
-	value && priceModelEnum.includes(value) ? (value as Model) : undefined;
+	priceModelEnum.find((model) => model === value);
 
 const refuseUnchargeablePriceAmounts = (
 	router: Pick<PaymentMethodRouter, "amountRules">,
@@ -271,7 +265,7 @@ const emitPriceFailure = (
 		startedAt: number;
 		error: unknown;
 		priceId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -306,6 +300,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: priceCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PriceCreateRequest,
 				},
@@ -561,6 +556,7 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 			params: priceRetrieveSchema,
 			body: priceUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as PriceUpdateRequest,
 				},
@@ -662,7 +658,9 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 					return ctx.json(existing, { status: 200 });
 				}
 
-				const previousAttributes: Record<string, unknown> = {};
+				const previousAttributes: Partial<
+					Pick<PriceResponse, "active" | "currency_options" | "metadata">
+				> = {};
 				if (active !== undefined && active !== existing.active) {
 					previousAttributes.active = existing.active;
 				}
@@ -893,6 +891,7 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: priceListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as PriceListRequest,
 				},

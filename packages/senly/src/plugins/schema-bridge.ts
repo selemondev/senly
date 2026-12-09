@@ -12,11 +12,13 @@ export const pluginSchemasToSchemaPlugins = (
 			? [
 					{
 						name: pluginIdToNamespace(plugin.id),
-						tables: () =>
-							(plugin.schema?.tables ?? {}) as unknown as Record<
+						tables: () => {
+							// SAFETY: schema-bridge plugins declare `@senly/schema` TableBuilder or TableIR table definitions.
+							return (plugin.schema?.tables ?? {}) as Record<
 								string,
 								TableBuilder | TableIR
-							>,
+							>;
+						},
 					},
 				]
 			: [],

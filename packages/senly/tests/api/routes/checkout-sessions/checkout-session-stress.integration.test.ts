@@ -18,6 +18,7 @@ import {
 	test,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -31,6 +32,7 @@ import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { CheckoutSessionResponse } from "@/core/schemas";
 import {
 	MAX_CHECKOUT_SESSION_LINE_ITEMS,
@@ -44,6 +46,11 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -55,18 +62,34 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type CheckoutSessionBody = {
+	mode: string;
+	customer_id: string;
+	success_url: string;
+	cancel_url: string;
+	line_items: Array<{ price_id: string; quantity: number }>;
+};
 
+const errorStatusSchema = z.object({ statusCode: z.number().optional() });
+
+// STRUCTURAL: Promise rejection handler; unwraps EndpointError and checks for ApiError.
 const apiErrorOf = (error: unknown) => {
 	const cause = error instanceof EndpointError ? error.cause : error;
 	return cause instanceof ApiError ? cause : null;
+};
+
+// STRUCTURAL: Promise rejection handler; reads statusCode from EndpointError or validation errors.
+const statusCodeOf = (caught: unknown): number | undefined => {
+	const cause = caught instanceof EndpointError ? caught.cause : caught;
+	const parsed = errorStatusSchema.safeParse(cause);
+	return parsed.success ? parsed.data.statusCode : undefined;
 };
 
 const mulberry32 = (seed: number) => () => {
@@ -95,7 +118,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-checkout-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -104,18 +127,18 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				requestId: "checkout-stress-test",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
+					logWarning: () => {},
 					error: () => {},
 				},
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -131,19 +154,27 @@ describe.skipIf(skip !== null)(
 			await queues.payment.obliterate({ force: true });
 		});
 
-		const call = (endpoint: unknown, input: Record<string, unknown>) =>
-			(endpoint as DirectEndpoint)({ context, ...input });
+		// STRUCTURAL: type-erased direct-call wrapper for checkout and payment endpoints with varied route shapes.
+		const call = (endpoint: unknown, input: DirectEndpointInput) => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const run = endpoint as DirectEndpoint;
+			return run({ context, ...input });
+		};
 
-		const create = (body: Record<string, unknown>, key = randomUUID()) =>
-			call(createCheckoutSession(rateLimiters), {
+		const create = (body: CheckoutSessionBody, key = randomUUID()) => {
+			// SAFETY: createCheckoutSession resolves to CheckoutSessionResponse on success.
+			return call(createCheckoutSession(rateLimiters), {
 				body,
 				headers: { "idempotency-key": key },
 			}) as Promise<CheckoutSessionResponse>;
+		};
 
-		const expire = (id: string) =>
-			call(expireCheckoutSession(rateLimiters), {
+		const expire = (id: string) => {
+			// SAFETY: expireCheckoutSession resolves to CheckoutSessionResponse on success.
+			return call(expireCheckoutSession(rateLimiters), {
 				params: { id: addPrefix("checkout_sessions", id) },
 			}) as Promise<CheckoutSessionResponse>;
+		};
 
 		let seq = 0;
 		const seedCustomer = async () => {
@@ -350,6 +381,7 @@ describe.skipIf(skip !== null)(
 				),
 			);
 			expect(created.line_items).toHaveLength(MAX_CHECKOUT_SESSION_LINE_ITEMS);
+			// SAFETY: retrieveCheckoutSession resolves to CheckoutSessionResponse on success.
 			const retrieved = (await call(retrieveCheckoutSession(rateLimiters), {
 				params: { id: created.id },
 			})) as CheckoutSessionResponse;
@@ -369,6 +401,7 @@ describe.skipIf(skip !== null)(
 					),
 				);
 			}
+			// SAFETY: listCheckoutSessions resolves to a page with `data: CheckoutSessionResponse[]`.
 			const page = (await call(listCheckoutSessions(rateLimiters), {
 				query: { limit: 20, customer_id: customer.id },
 			})) as { data: CheckoutSessionResponse[] };
@@ -385,14 +418,8 @@ describe.skipIf(skip !== null)(
 				...bodyFor(customer.id, [price.id]),
 				line_items: [{ price_id: price.id, quantity: 2_147_483_648 }],
 			};
-			const error = await create(body).then(
-				() => null,
-				(caught: unknown) =>
-					(caught instanceof EndpointError ? caught.cause : caught) as {
-						statusCode?: number;
-					},
-			);
-			expect(error?.statusCode).toBe(400);
+			const statusCode = await create(body).then(() => null, statusCodeOf);
+			expect(statusCode).toBe(400);
 		});
 
 		test("30 concurrent expires succeed once and record one expired event", async () => {

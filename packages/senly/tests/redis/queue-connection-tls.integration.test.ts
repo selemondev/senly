@@ -31,7 +31,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		let redis: TestTlsRedis;
 		let tlsConnect: MockInstance<typeof tls.connect>;
 		const clients: Redis[] = [];
-		const closers: Array<() => Promise<unknown>> = [];
+		const closers: Array<() => Promise<void>> = [];
 
 		beforeAll(async () => {
 			const connect = tls.connect;
@@ -74,9 +74,11 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				connection,
 				prefix: `tls-${randomUUID().slice(0, 8)}`,
 			});
-			closers.push(() =>
-				Promise.allSettled(Object.values(queues).map((queue) => queue.close())),
-			);
+			closers.push(async () => {
+				await Promise.allSettled(
+					Object.values(queues).map((queue) => queue.close()),
+				);
+			});
 			return queues;
 		};
 

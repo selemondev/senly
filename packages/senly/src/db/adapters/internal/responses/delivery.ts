@@ -42,6 +42,7 @@ export const idempotencyRecordResponse = (result: DbIdempotencyRecord) => ({
 	scope: result.scope,
 	key: result.key,
 	request_hash: result.request_hash,
+	// SAFETY: idempotency_records.status is constrained to these four states by the database enum.
 	status: result.status as "pending" | "completed" | "failed" | "expired",
 	response_body: result.response_body,
 	response_status: result.response_status,
@@ -64,6 +65,7 @@ export const providerEventRecordResponse = (result: DbProviderEventRecord) => ({
 	checkout_session_id: result.checkout_session_id,
 	raw_payload: result.raw_payload,
 	payload_hash: result.payload_hash,
+	// SAFETY: provider_event_records.status is constrained to these four states by the database enum.
 	status: result.status as "processing" | "processed" | "ignored" | "failed",
 	processed_at: toUnix(result.processed_at),
 	created_at: toUnix(result.created_at)!,
@@ -75,7 +77,9 @@ export const eventResponse = <T extends EventType = EventType>(
 ) => ({
 	id: addPrefix("events", result.id),
 	object: "event" as const,
+	// SAFETY: caller supplies the event type T corresponding to this stored event row.
 	type: result.type as T,
+	// SAFETY: events.data is persisted matching the event type T.
 	data: result.data as EventDataFor<T>,
 	object_type: result.object_type,
 	object_id: result.object_id,
@@ -138,13 +142,10 @@ export const webhookEventPayload = <T extends EventType>(
 			? WebhookEventShape.THIN
 			: WebhookEventShape.SNAPSHOT;
 
-	return {
+	const envelope = {
 		id: event.id,
 		object: event.object,
 		type: event.type,
-		...(effectiveShape === WebhookEventShape.SNAPSHOT
-			? { data: webhookEventData(event.data) }
-			: {}),
 		object_type: event.object_type,
 		object_id: event.object_id,
 		sequence: event.sequence,
@@ -153,6 +154,10 @@ export const webhookEventPayload = <T extends EventType>(
 		timestamp: new Date(event.created_at * 1000).toISOString(),
 		created_at: event.created_at,
 	};
+	if (effectiveShape === WebhookEventShape.SNAPSHOT) {
+		return { ...envelope, data: webhookEventData(event.data) };
+	}
+	return envelope;
 };
 
 const subscriptionStatusEventDataSchema = z.object({
@@ -173,10 +178,12 @@ export const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	is_active: result.is_active,
 	event_shape: result.event_shape,
 	api_version: result.api_version,
+	// SAFETY: webhook_endpoints.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
 	previous_secret_expires_at: toUnix(result.previous_secret_expires_at),
+	// SAFETY: disabled_reason is the webhook_endpoint_disabled_reason enum, whose values are WebhookEndpointDisabledReason.
 	disabled_reason:
 		result.disabled_reason as WebhookEndpointDisabledReason | null,
 	disabled_at: toUnix(result.disabled_at),
@@ -220,9 +227,10 @@ export const webhookDeliveryResponse = (result: DbWebhookDelivery) => ({
 	endpoint_id: addPrefix("webhook_endpoints", result.endpoint_id),
 	event_id: addPrefix("events", result.event_id),
 	url: result.url,
-	payload: result.payload as Record<string, unknown>,
+	// SAFETY: webhook_deliveries.payload is persisted from webhookEventPayload as a JSON object.
+	payload: result.payload as WebhookDeliveryResponse["payload"],
 	headers: result.headers,
-	status_code: result.status_code as number | null,
+	status_code: result.status_code,
 	response_body: result.response_body,
 	response_time_ms: result.response_time_ms,
 	error: result.error,
@@ -269,14 +277,17 @@ export const providerCallbackResponse = (
 	route: result.route,
 	kind: publishedCallbackKindSchema.catch("unknown").parse(result.kind),
 	source_ip: result.source_ip,
+	// SAFETY: provider_callbacks.headers is persisted as a string-to-string HTTP header map.
 	headers: result.headers as Record<string, string>,
 	token_present: result.token_present,
-	body: result.body as Record<string, unknown> | unknown[] | null,
+	// SAFETY: provider_callbacks.body is persisted as a JSON object, JSON array, or null.
+	body: result.body as ProviderCallbackResponse["body"],
 	body_bytes: result.body_bytes,
 	body_sha256: result.body_sha256,
 	body_truncated: result.body_truncated,
 	http_status: result.http_status,
 	response_body: result.response_body,
+	// SAFETY: provider_callbacks.outcome is constrained to ProviderCallbackOutcome enum values.
 	outcome: result.outcome as ProviderCallbackOutcome,
 	outcome_code: result.outcome_code ?? result.provider_code,
 	provider_reference: result.provider_reference,
@@ -304,6 +315,7 @@ export const auditLogResponse = (result: DbAuditLog) => ({
 	actor_id: result.actor_id ?? null,
 	object_type: result.object_type,
 	object_id: result.object_id,
+	// SAFETY: audit_logs.changes is written only as { before?, after? } or null.
 	changes: result.changes as {
 		before?: UnknownRecord;
 		after?: UnknownRecord;
@@ -311,6 +323,7 @@ export const auditLogResponse = (result: DbAuditLog) => ({
 	ip_address: result.ip_address ?? null,
 	user_agent: result.user_agent ?? null,
 	api_version: result.api_version ?? null,
+	// SAFETY: audit_logs.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });

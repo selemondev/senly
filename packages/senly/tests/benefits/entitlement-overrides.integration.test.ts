@@ -16,7 +16,6 @@ import {
 	test,
 } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	deleteEntitlementOverride,
 	listEntitlementOverrides,
@@ -25,10 +24,12 @@ import {
 import { buildCustomerState } from "@/core/benefits/customer-state";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { stripPrefix } from "@/core/db/utils";
+import { createRateLimiters } from "@/core/redis/rate-limit";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -36,16 +37,7 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+const rateLimiters = createRateLimiters({ rateLimit: { enabled: false } });
 
 type OverrideBody = {
 	id: string;
@@ -67,8 +59,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the routes under test read only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -81,12 +72,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -98,14 +88,14 @@ describe.skipIf(skip !== null)(
 		}, 60_000);
 
 		const invoke = async (
-			endpoint: unknown,
+			endpoint: DirectEndpoint,
 			input: {
 				method: "GET" | "PUT" | "DELETE";
 				params: Record<string, string>;
-				body?: Record<string, unknown>;
+				body?: { key: string; limit: number };
 			},
 		) => {
-			const response = (await (endpoint as DirectEndpoint)({
+			const response = await endpoint({
 				...input,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -113,31 +103,48 @@ describe.skipIf(skip !== null)(
 					headers: { "idempotency-key": crypto.randomUUID() },
 				}),
 				asResponse: true,
-			})) as Response;
-			return {
-				status: response.status,
-				body: (await response.json()) as OverrideBody,
-			};
+			});
+			if (!(response instanceof Response)) {
+				throw new Error("expected Response");
+			}
+			// SAFETY: entitlement override endpoints return OverrideBody JSON payloads.
+			const body = (await response.json()) as OverrideBody;
+			return { status: response.status, body };
 		};
 
-		const setOverride = (subscriptionId: string, key: string, limit: number) =>
-			invoke(setEntitlementOverride(rateLimiters), {
+		const setOverride = (
+			subscriptionId: string,
+			key: string,
+			limit: number,
+		) => {
+			// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+			const endpoint = setEntitlementOverride(rateLimiters) as DirectEndpoint;
+			return invoke(endpoint, {
 				method: "PUT",
 				params: { id: subscriptionId },
 				body: { key, limit },
 			});
+		};
 
-		const deleteOverride = (subscriptionId: string, key: string) =>
-			invoke(deleteEntitlementOverride(rateLimiters), {
+		const deleteOverride = (subscriptionId: string, key: string) => {
+			// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+			const endpoint = deleteEntitlementOverride(
+				rateLimiters,
+			) as DirectEndpoint;
+			return invoke(endpoint, {
 				method: "DELETE",
 				params: { id: subscriptionId, key },
 			});
+		};
 
-		const listOverrides = (subscriptionId: string) =>
-			invoke(listEntitlementOverrides(rateLimiters), {
+		const listOverrides = (subscriptionId: string) => {
+			// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+			const endpoint = listEntitlementOverrides(rateLimiters) as DirectEndpoint;
+			return invoke(endpoint, {
 				method: "GET",
 				params: { id: subscriptionId },
 			});
+		};
 
 		const seedCustomer = () => {
 			seq += 1;

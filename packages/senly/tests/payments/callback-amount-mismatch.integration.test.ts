@@ -5,6 +5,7 @@ import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -19,14 +20,15 @@ describe.skipIf(skip !== null)(
 		let database: TestDatabase;
 		const warnings: string[] = [];
 
-		const context = {
+		const context = partialFake<PaymentContext>({
 			logger: {
-				warn: (message: string) => warnings.push(message),
+				warn: (message: string) => {
+					warnings.push(message);
+				},
 				info: () => {},
 				error: () => {},
-				debug: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 
 		beforeAll(async () => {
 			database = await createTestDatabase();

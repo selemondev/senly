@@ -8,6 +8,7 @@ import { createBenefit } from "@/core/api/routes/benefits/index";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -16,12 +17,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"benefit slug conflict (real PostgreSQL)",
@@ -31,7 +32,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -44,20 +45,21 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createBenefitRoute = createBenefit(rateLimiters) as DirectEndpoint;
 		const create = (slug: string) =>
-			(createBenefit(rateLimiters) as DirectEndpoint)({
+			createBenefitRoute({
 				body: { type: "CUSTOM", name: "Priority support", slug },
 				context,
 			});
@@ -66,15 +68,16 @@ describe.skipIf(skip !== null)(
 			const slug = `support-${randomUUID().slice(0, 8)}`;
 			await create(slug);
 
-			const error = await create(slug).then(
+			const thrown = await create(slug).then(
 				() => null,
-				(thrown: unknown) =>
-					thrown instanceof EndpointError ? thrown.cause : thrown,
+				(caught: Error) => caught,
 			);
+			const error = thrown instanceof EndpointError ? thrown.cause : thrown;
 
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).statusCode).toBe(409);
-			expect((error as ApiError).errorCode).toBe("BENEFIT_SLUG_CONFLICT");
+			if (!(error instanceof ApiError)) throw new Error("Expected ApiError");
+			expect(error.statusCode).toBe(409);
+			expect(error.errorCode).toBe("BENEFIT_SLUG_CONFLICT");
 		});
 	},
 );

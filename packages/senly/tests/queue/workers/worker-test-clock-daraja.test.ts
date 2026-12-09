@@ -1,17 +1,30 @@
 import { ApiError, TestClocksDisabledError } from "@senly/errors";
+import { RefundStatus } from "@senly/shared";
 import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
+import type {
+	DarajaClient,
+	STKQueryResponse,
+} from "@/core/providers/daraja/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentAttemptRecord,
+	PaymentContext,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
-import type { PaymentInitiationJobData } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+	RefundInitiationJobData,
+} from "@/core/types/queues.interface";
 import {
 	createDarajaBreakers,
 	darajaBreaker,
@@ -20,18 +33,24 @@ import {
 import {
 	asInternalAdapter,
 	fakeTransactionAdapter,
+	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const workerContext = {
+type RefundPatch = Parameters<InternalAdapter["updateRefund"]>[1];
+
+const workerContext = partialFake<PaymentContext>({
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
-	logger: console,
+	logger: { info: () => {}, warn: () => {}, error: () => {} },
 	adapter: fakeTransactionAdapter,
 	paymentRegistry: createTestPaymentRegistry(),
-} as never;
+});
+
+const emptyContext = partialFake<PaymentContext>({});
+const emptyQueues = partialFake<InternalQueues>({});
 
 const CLOCK_ID = "clock_01923f3a-7c2e-7000-8000-0000000000c1";
 
@@ -42,7 +61,7 @@ const openBreakers = () => {
 };
 
 const makeIntentAdapter = (testClockId: string | null) => {
-	const updates: Array<Record<string, unknown>> = [];
+	const updates: IntentPatch[] = [];
 	const intent = {
 		id: "pi_1",
 		amount: 100,
@@ -61,7 +80,7 @@ const makeIntentAdapter = (testClockId: string | null) => {
 			id: CLOCK_ID,
 			frozen_time: 1_893_456_000,
 		}),
-		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
+		updatePaymentIntent: async (_id: string, data: IntentPatch) => {
 			updates.push(data);
 			Object.assign(intent, data);
 			return structuredClone(intent);
@@ -70,10 +89,10 @@ const makeIntentAdapter = (testClockId: string | null) => {
 };
 
 const makeRefundAdapter = (testClockId: string | null) => {
-	const refundUpdates: Array<Record<string, unknown>> = [];
+	const refundUpdates: RefundPatch[] = [];
 	const refund = {
 		id: "ref_1",
-		status: "PROCESSING",
+		status: RefundStatus.PROCESSING,
 		provider: "DARAJA",
 		payment_intent_id: "pi_1",
 		amount: 100,
@@ -81,8 +100,7 @@ const makeRefundAdapter = (testClockId: string | null) => {
 		provider_metadata: {},
 		test_clock_id: testClockId,
 	};
-	return {
-		refundUpdates,
+	const adapter = partialFake<InternalAdapter>({
 		findRefundById: async () => structuredClone(refund),
 		lockRefund: async () => structuredClone(refund),
 		findPaymentIntentById: async () => ({
@@ -95,13 +113,13 @@ const makeRefundAdapter = (testClockId: string | null) => {
 			new Map([
 				[
 					"pi_1",
-					{
+					partialFake<PaymentAttemptRecord>({
 						provider: "DARAJA",
 						flow: "PUSH_PROMPT",
 						provider_reference: "ws_CO_1",
 						raw: { provider_receipt_number: "SIM0000001" },
 						last_error: null,
-					},
+					}),
 				],
 			]),
 		findTestClockById: async () => ({
@@ -110,12 +128,13 @@ const makeRefundAdapter = (testClockId: string | null) => {
 		}),
 		findRefundsByPaymentIntent: async () => [],
 		sumReversedShillingsByPaymentIntent: async () => 0,
-		updateRefund: async (_id: string, data: Record<string, unknown>) => {
+		updateRefund: async (_id, data) => {
 			refundUpdates.push(data);
 			Object.assign(refund, data);
 			return structuredClone(refund);
 		},
-	};
+	});
+	return { adapter, refundUpdates };
 };
 
 const noLateCredits = partialFake<DBAdapter>({ findMany: async () => [] });
@@ -156,23 +175,23 @@ const refusingClientFor = (testClockId: string | null) => {
 
 describe("clocked rows and the shared Daraja circuit breaker", () => {
 	test("a clocked STK push runs while the breaker is open", async () => {
-		const stkPush = vi.fn(async () => stkAccepted);
+		const stkPush = vi.fn<DarajaClient["stkPush"]>(async () => stkAccepted);
 		const { adapter, job } = await openInitiation(CLOCK_ID);
 
 		await handlePaymentInitiation(
 			job,
 			workerContext,
 			asInternalAdapter(adapter),
-			{} as never,
+			emptyQueues,
 			openBreakers(),
-			testDarajaAdapterFor({ stkPush } as never),
+			testDarajaAdapterFor({ stkPush }),
 		);
 
 		expect(stkPush).toHaveBeenCalledTimes(1);
 	});
 
 	test("a real-time STK push is still held back by an open breaker", async () => {
-		const stkPush = vi.fn(async () => stkAccepted);
+		const stkPush = vi.fn<DarajaClient["stkPush"]>(async () => stkAccepted);
 		const { adapter, job } = await openInitiation(null);
 
 		await expect(
@@ -180,9 +199,9 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				job,
 				workerContext,
 				asInternalAdapter(adapter),
-				{} as never,
+				emptyQueues,
 				openBreakers(),
-				testDarajaAdapterFor({ stkPush } as never),
+				testDarajaAdapterFor({ stkPush }),
 			),
 		).rejects.toMatchObject({ code: "EOPENBREAKER" });
 
@@ -198,7 +217,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				job,
 				workerContext,
 				asInternalAdapter(adapter),
-				{} as never,
+				emptyQueues,
 				breakers,
 				testDarajaAdapterFor({
 					stkPush: async () => {
@@ -216,11 +235,13 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 	});
 
 	test("a clocked STK query runs while the breaker is open", async () => {
-		const stkQuery = vi.fn(async () => ({
-			ResponseCode: "0",
-			ResultCode: "0",
-			ResultDesc: "The service request is processed successfully.",
-		}));
+		const stkQuery = vi.fn<DarajaClient["stkQuery"]>(async () =>
+			partialFake<STKQueryResponse>({
+				ResponseCode: "0",
+				ResultCode: "0",
+				ResultDesc: "The service request is processed successfully.",
+			}),
+		);
 		const add = vi.fn(async () => ({}));
 
 		await handlePaymentStatusCheck(
@@ -231,38 +252,40 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 				provider_transaction_id: "ws_CO_1",
 				attempt: 1,
 				max_attempts: 3,
-			} as never,
+			},
 			workerContext,
-			makeIntentAdapter(CLOCK_ID) as unknown as InternalAdapter,
-			{ payment: { add } } as never,
+			asInternalAdapter(makeIntentAdapter(CLOCK_ID)),
+			partialFake<InternalQueues>({ payment: { add } }),
 			openBreakers(),
-			testDarajaAdapterFor({ stkQuery } as never),
+			testDarajaAdapterFor({ stkQuery }),
 		);
 
 		expect(stkQuery).toHaveBeenCalledTimes(1);
 	});
 
 	test("a clocked reversal runs while the breaker is open", async () => {
-		const adapter = makeRefundAdapter(CLOCK_ID);
-		const reversalRequest = vi.fn(async () => ({
-			OriginatorConversationID: "oc_1",
-			ConversationID: "c_1",
-			ResponseCode: "0",
-			ResponseDescription: "Accept the service request successfully.",
-		}));
+		const { adapter, refundUpdates } = makeRefundAdapter(CLOCK_ID);
+		const reversalRequest = vi.fn<DarajaClient["reversalRequest"]>(
+			async () => ({
+				OriginatorConversationID: "oc_1",
+				ConversationID: "c_1",
+				ResponseCode: "0",
+				ResponseDescription: "Accept the service request successfully.",
+			}),
+		);
 
 		await handleRefundInitiation(
-			{ refund_id: "ref_1" } as never,
-			{} as never,
-			adapter as unknown as InternalAdapter,
-			db as never,
+			partialFake<RefundInitiationJobData>({ refund_id: "ref_1" }),
+			emptyContext,
+			adapter,
+			db,
 			"2026-11-26",
 			openBreakers(),
-			testDarajaAdapterFor({ reversalRequest } as never),
+			testDarajaAdapterFor({ reversalRequest }),
 		);
 
 		expect(reversalRequest).toHaveBeenCalledTimes(1);
-		expect(adapter.refundUpdates.at(-1)).toMatchObject({
+		expect(refundUpdates.at(-1)).toMatchObject({
 			provider_reference: "oc_1",
 		});
 	});
@@ -278,10 +301,10 @@ describe("clocked rows in a process without test clocks", () => {
 		const adapter = makeIntentAdapter(CLOCK_ID);
 
 		const failure = handlePaymentInitiation(
-			initiationJob as never,
+			initiationJob,
 			workerContext,
-			adapter as unknown as InternalAdapter,
-			{} as never,
+			asInternalAdapter(adapter),
+			emptyQueues,
 			createProviderCircuitBreakers(),
 			refusingClientFor,
 		);
@@ -292,12 +315,12 @@ describe("clocked rows in a process without test clocks", () => {
 	});
 
 	test("refund initiation fails for good with the refusal's code", async () => {
-		const adapter = makeRefundAdapter(CLOCK_ID);
+		const { adapter, refundUpdates } = makeRefundAdapter(CLOCK_ID);
 
 		const failure = handleRefundInitiation(
-			{ refund_id: "ref_1" } as never,
-			{} as never,
-			adapter as unknown as InternalAdapter,
+			partialFake<RefundInitiationJobData>({ refund_id: "ref_1" }),
+			emptyContext,
+			adapter,
 			db,
 			"2026-11-26",
 			createProviderCircuitBreakers(),
@@ -306,6 +329,6 @@ describe("clocked rows in a process without test clocks", () => {
 
 		await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
 		await expect(failure).rejects.toMatchObject(refusal);
-		expect(adapter.refundUpdates).toEqual([]);
+		expect(refundUpdates).toEqual([]);
 	});
 });

@@ -101,7 +101,7 @@ export const createAdapterFactory =
 			create: async ({ data, model, forceAllowId = false }) => {
 				const input = { ...data };
 				if (!forceAllowId && "id" in input && input.id !== undefined) {
-					(input as { id?: unknown }).id = undefined;
+					Object.assign(input, { id: undefined });
 				}
 				return adapterInstance.create({ data: input, model });
 			},

@@ -119,15 +119,20 @@ export const creditNoteResponse = (
 	number: row.number,
 	invoice_id: addPrefix("invoices", row.invoice_id),
 	customer_id: addPrefix("customers", row.customer_id),
+	// SAFETY: credit_notes.status is persisted only from CreditNoteStatus enum values.
 	status: row.status as CreditNoteStatus,
+	// SAFETY: credit_notes.outcome is persisted only from CreditNoteOutcome enum values.
 	outcome: row.outcome as CreditNoteOutcome,
+	// SAFETY: credit_notes.reason is persisted only from CreditNoteReason enum values.
 	reason: row.reason as CreditNoteReason,
 	amount: row.amount,
 	tax: row.tax,
 	currency: row.currency,
+	// SAFETY: credit_notes.lines is persisted only as CreditNoteLineResponse entries.
 	lines: (row.lines ?? []) as CreditNoteLineResponse[],
 	refund_id: row.refund_id ? addPrefix("refunds", row.refund_id) : null,
 	memo: row.memo ?? null,
+	// SAFETY: credit_notes.metadata is persisted only from validated Metadata objects.
 	metadata: (row.metadata ?? {}) as Metadata,
 	reporting,
 	voided_at: row.voided_at ? Math.floor(row.voided_at.getTime() / 1000) : null,
@@ -377,10 +382,9 @@ const audit = async (
 	action: AuditAction,
 	objectType: string,
 	objectId: string,
-	changes: {
-		before?: Record<string, unknown>;
-		after: Record<string, unknown>;
-	},
+	changes: NonNullable<
+		Parameters<InternalAdapter["createAuditLog"]>[0]["changes"]
+	>,
 ) =>
 	internalAdapter.createAuditLog({
 		action,
@@ -424,6 +428,14 @@ const assertNoPaymentInProgress = async (
 	}
 };
 
+interface InvoiceCreditPatch {
+	amount_credited: number;
+	tax_credited: number;
+	amount_due: number;
+	status?: InvoiceStatus;
+	paid_at?: Date;
+}
+
 const changeAmountCredited = async (
 	adapter: DBAdapter,
 	invoice: DbInvoice,
@@ -431,6 +443,15 @@ const changeAmountCredited = async (
 	tax: number,
 ) => {
 	const amountDue = Number(invoice.amount_due) - amount;
+	const patch: InvoiceCreditPatch = {
+		amount_credited: Number(invoice.amount_credited) + amount,
+		tax_credited: Number(invoice.tax_credited) + tax,
+		amount_due: amountDue,
+	};
+	if (amountDue === 0) {
+		patch.status = InvoiceStatus.PAID;
+		patch.paid_at = now();
+	}
 	return getAdapterOperations(adapter).update(
 		"invoices",
 		[
@@ -442,14 +463,7 @@ const changeAmountCredited = async (
 			},
 			{ field: "amount_credited", value: invoice.amount_credited },
 		],
-		{
-			amount_credited: Number(invoice.amount_credited) + amount,
-			tax_credited: Number(invoice.tax_credited) + tax,
-			amount_due: amountDue,
-			...(amountDue === 0
-				? { status: InvoiceStatus.PAID, paid_at: now() }
-				: {}),
-		},
+		patch,
 	);
 };
 
@@ -469,6 +483,7 @@ export const createCreditNote = async (
 				adapter,
 				invoiceId,
 			);
+			// SAFETY: invoices.status is persisted only from InvoiceStatus enum values.
 			const status = locked.status as InvoiceStatus;
 			if (status !== InvoiceStatus.OPEN && status !== InvoiceStatus.PAID) {
 				throw new ApiError(
@@ -803,12 +818,12 @@ export const voidCreditNote = async (
 			const existing = await ops.findOne("credit_notes", [
 				{ field: "id", value: id },
 			]);
-			if (
-				!existing ||
-				!VOIDABLE_CREDIT_NOTE_STATUSES.includes(
-					existing.status as CreditNoteStatus,
-				)
-			) {
+			if (!existing) {
+				throw notVoidable(found, "it is already void.");
+			}
+			// SAFETY: credit_notes.status is persisted only from CreditNoteStatus enum values.
+			const existingStatus = existing.status as CreditNoteStatus;
+			if (!VOIDABLE_CREDIT_NOTE_STATUSES.includes(existingStatus)) {
 				throw notVoidable(found, "it is already void.");
 			}
 			if (existing.outcome === CreditNoteOutcome.REFUND) {
@@ -848,25 +863,28 @@ export const voidCreditNote = async (
 						},
 					],
 				);
-				const movement = await debitBalance(
-					internalAdapter,
-					adapter,
-					{
-						customerId: existing.customer_id,
-						type: CustomerBalanceTransactionType.CREDIT_NOTE_VOID,
-						amount: existing.amount,
-						currency: existing.currency,
-						tax: existing.tax,
-						invoiceId: existing.invoice_id,
-						idempotencyKey: `credit_note_void:${existing.id}`,
-						description: `Credit note ${existing.number} voided`,
-						metadata: {
-							credit_note_id: addPrefix("credit_notes", existing.id),
+				let movement: Awaited<ReturnType<typeof debitBalance>>;
+				try {
+					movement = await debitBalance(
+						internalAdapter,
+						adapter,
+						{
+							customerId: existing.customer_id,
+							type: CustomerBalanceTransactionType.CREDIT_NOTE_VOID,
+							amount: existing.amount,
+							currency: existing.currency,
+							tax: existing.tax,
+							invoiceId: existing.invoice_id,
+							idempotencyKey: `credit_note_void:${existing.id}`,
+							description: `Credit note ${existing.number} voided`,
+							metadata: {
+								credit_note_id: addPrefix("credit_notes", existing.id),
+							},
+							reversesMovementId: credited?.id,
 						},
-						reversesMovementId: credited?.id,
-					},
-					writer,
-				).catch((error: unknown) => {
+						writer,
+					);
+				} catch (error) {
 					if (
 						error instanceof ApiError &&
 						error.errorCode === "CUSTOMER_BALANCE_INSUFFICIENT"
@@ -877,7 +895,7 @@ export const voidCreditNote = async (
 						);
 					}
 					throw error;
-				});
+				}
 				if (movement.event) events.push(movement.event);
 			}
 

@@ -7,6 +7,7 @@ import {
 	BenefitGrantStatus,
 	BenefitType,
 } from "@senly/shared";
+import * as z from "zod";
 
 import {
 	FIRST_FAILURE_FULFILLMENT_STATUSES,
@@ -29,6 +30,10 @@ export type {
 const PROVIDER = "SLACK_CONNECT" as const;
 const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
 	type: "DELIVER_SUCCEEDED",
+});
+
+const slackBenefitPropertiesSchema = z.object({
+	channel_id: z.string().optional(),
 });
 
 export const slack = (options: SlackPluginOptions) => {
@@ -84,11 +89,12 @@ export const slack = (options: SlackPluginOptions) => {
 						return;
 					}
 
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const channelId = properties.channel_id as string | undefined;
+					const parsedProperties = slackBenefitPropertiesSchema.safeParse(
+						benefit.properties,
+					);
+					const channelId = parsedProperties.success
+						? parsedProperties.data.channel_id
+						: undefined;
 
 					const fulfillment =
 						await jobCtx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
@@ -147,10 +153,12 @@ export const slack = (options: SlackPluginOptions) => {
 							botToken: options.botToken,
 						});
 
-						transitionBenefitFulfillment(
-							fulfillment.status as BenefitFulfillmentStatus,
-							{ type: "DELIVER_SUCCEEDED" },
-						);
+						// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+						const currentStatus =
+							fulfillment.status as BenefitFulfillmentStatus;
+						transitionBenefitFulfillment(currentStatus, {
+							type: "DELIVER_SUCCEEDED",
+						});
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,

@@ -11,7 +11,7 @@ import {
 	paymentMethodCreateRequestSchema,
 } from "@/core/schemas";
 
-const thrown = (run: () => unknown) => {
+const thrown = (run: () => void) => {
 	try {
 		run();
 	} catch (error) {

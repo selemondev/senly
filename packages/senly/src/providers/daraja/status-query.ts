@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 
 import { ApiError, ProviderUnavailableError } from "@senly/errors";
+import type { LogFieldInput } from "@senly/logger";
 import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -47,7 +48,7 @@ export const restoreC2BConfirmation = (
 	stored: ProtectedC2BConfirmation,
 	instanceSecret: string,
 	logger?: {
-		warn: (message: string, fields?: Record<string, unknown>) => void;
+		warn: (message: string, fields?: LogFieldInput) => void;
 	},
 ): C2BCallbackBody => {
 	const { msisdn_sealed: sealedMsisdn, ...confirmation } = stored;
@@ -63,7 +64,9 @@ export const restoreC2BConfirmation = (
 			{
 				code: "DARAJA_C2B_MSISDN_UNREADABLE",
 				transactionId: confirmation.TransID,
-				error: error instanceof Error ? error.message : String(error),
+				error: {
+					message: error instanceof Error ? error.message : String(error),
+				},
 			},
 		);
 		return { ...confirmation, MSISDN: "" };
@@ -100,16 +103,19 @@ export const issueTransactionStatusQuery = async (
 			"Daraja transaction status acknowledgement has no OriginatorConversationID.",
 		);
 	}
+	const issuedQuery: IssuedTransactionStatusQuery = {
+		original_conversation_id: request.original_conversation_id ?? null,
+		c2b_receipt: options.c2bReceipt,
+	};
+	if (options?.c2bConfirmation) {
+		issuedQuery.c2b_confirmation = options.c2bConfirmation;
+	}
+	if (options?.stkReceipt) {
+		issuedQuery.stk_receipt = options.stkReceipt;
+	}
 	await redis.set<IssuedTransactionStatusQuery>(
 		issuedTransactionStatusQueryKey(ack.OriginatorConversationID),
-		{
-			original_conversation_id: request.original_conversation_id ?? null,
-			...(options?.c2bConfirmation
-				? { c2b_confirmation: options.c2bConfirmation }
-				: {}),
-			c2b_receipt: options.c2bReceipt,
-			...(options?.stkReceipt ? { stk_receipt: options.stkReceipt } : {}),
-		},
+		issuedQuery,
 		ISSUED_QUERY_TTL_MS,
 	);
 	return ack;
@@ -369,17 +375,13 @@ export const recordC2BConfirmationBinding = async (
 	return { kind: "unavailable" };
 };
 
+const conflictingVerificationSchema = z.object({
+	reason: z.literal(CONFLICTING_CONFIRMATIONS),
+});
+
 export const isConflictingC2BReceipt = (
 	receipt: Pick<PaymentReceiptRecord, "raw"> | null,
-) => {
-	const verification = receipt?.raw.verification;
-	return (
-		typeof verification === "object" &&
-		verification !== null &&
-		"reason" in verification &&
-		verification.reason === CONFLICTING_CONFIRMATIONS
-	);
-};
+) => conflictingVerificationSchema.safeParse(receipt?.raw.verification).success;
 
 export const receiptC2BConfirmationBinding = (
 	receipt: Pick<PaymentReceiptRecord, "raw">,

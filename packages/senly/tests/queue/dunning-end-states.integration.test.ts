@@ -35,6 +35,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -65,8 +66,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-dunning-end-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			// SAFETY: the handlers under test read only these context fields.
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: resolveDunningConfig({
 					retryHours: { start: 0, end: 24 },
@@ -84,12 +84,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -270,15 +269,16 @@ describe.skipIf(skip !== null)(
 				),
 			).toEqual([attempt]);
 			const [job] = jobs;
+			if (!job) throw new Error("expected a queued dunning job");
 			await handleSubscriptionDunning(
 				runContext,
-				job as Job<SubscriptionJobData>,
+				job,
 				kit.internalAdapter,
 				queues,
 				kit.adapter,
 				DEFAULT_VERSION,
 			);
-			await job!.remove();
+			await job.remove();
 		};
 
 		const subscriptionStatus = async (subscriptionId: string) =>
@@ -440,15 +440,16 @@ describe.skipIf(skip !== null)(
 			expect(await intentCount(seeded.invoiceId)).toBe(0);
 		});
 
-		const endingWith = (endAction: "UNPAID" | "CANCEL" | "PAST_DUE") =>
-			({
-				...context,
-				dunning: resolveDunningConfig({
-					retryHours: { start: 0, end: 24 },
-					spreadMinutes: 0,
-					endAction,
-				}),
-			}) as PaymentContext;
+		const endingWith = (
+			endAction: "UNPAID" | "CANCEL" | "PAST_DUE",
+		): PaymentContext => ({
+			...context,
+			dunning: resolveDunningConfig({
+				retryHours: { start: 0, end: 24 },
+				spreadMinutes: 0,
+				endAction,
+			}),
+		});
 
 		const exhaustRetries = async (
 			endAction: "UNPAID" | "CANCEL" | "PAST_DUE",

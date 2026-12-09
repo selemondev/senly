@@ -206,7 +206,7 @@ export const createCheckoutSessionForVisitor = async (
 		trial_period_days: number | null;
 		payment_link_id: string;
 		test_clock_id: string | null;
-		metadata: Record<string, unknown> | null;
+		metadata: Metadata | null;
 		beforeCreate?: () => Promise<void>;
 	},
 ): Promise<CheckoutSessionResponse> => {
@@ -241,7 +241,7 @@ const openVisitorSession = async (
 		trial_period_days: input.trial_period_days,
 		discount_id: null,
 		payment_link_id: input.payment_link_id,
-		metadata: (input.metadata ?? {}) as Metadata,
+		metadata: input.metadata ?? {},
 		beforeCreate: input.beforeCreate,
 	});
 };

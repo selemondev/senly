@@ -36,11 +36,14 @@ describe.skipIf(skip !== null)("customers.state routes", () => {
 
 	const seedCustomer = (externalId?: string) => {
 		seq += 1;
-		return app.context.internalAdapter.createCustomer({
+		const input: Parameters<
+			TestClockApp["context"]["internalAdapter"]["createCustomer"]
+		>[0] = {
 			email: `state-route-${Date.now()}-${seq}@example.com`,
 			first_name: "Akinyi",
-			...(externalId ? { external_id: externalId } : {}),
-		});
+		};
+		if (externalId) input.external_id = externalId;
+		return app.context.internalAdapter.createCustomer(input);
 	};
 
 	const grantCustomBenefit = async (customerId: string) => {

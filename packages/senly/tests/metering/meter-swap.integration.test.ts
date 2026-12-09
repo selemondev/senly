@@ -38,14 +38,18 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 		});
 
-		const deactivate = (meterId: string) =>
-			kit.internalAdapter.updateMeter(meterId, { active: false }).then(
-				(meter) => (meter.active ? "active" : "deactivated"),
-				(error: unknown) =>
-					error instanceof ApiError
-						? `${error.statusCode} ${error.errorCode}`
-						: String(error),
-			);
+		const deactivate = async (meterId: string) => {
+			try {
+				const meter = await kit.internalAdapter.updateMeter(meterId, {
+					active: false,
+				});
+				return meter.active ? "active" : "deactivated";
+			} catch (error) {
+				return error instanceof ApiError
+					? `${error.statusCode} ${error.errorCode}`
+					: String(error);
+			}
+		};
 
 		const itemRows = async (subscriptionId: string) => {
 			const { rows } = await kit.pool.query<{

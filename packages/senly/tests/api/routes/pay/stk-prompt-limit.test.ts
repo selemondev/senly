@@ -21,42 +21,105 @@ import {
 	STK_PROMPT_LIMITS,
 } from "@/core/payments/stk-prompt-limit";
 import { deriveInstanceKey } from "@/core/security/instance-key";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
+import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
+	fakeTransactionAdapter,
 	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-type InitiationJob = {
-	type: string;
-	data: {
-		attempt_id?: string;
-		payment_intent_id?: string;
-		phone_number?: string;
-	};
-};
+type InitiationJob = Extract<
+	PaymentJobData,
+	{ type: "attempt_send" | "payment_initiation" }
+>;
 
 const initiated: InitiationJob["data"][] = [];
 const paymentQueue = {
-	async add(_name: string, job: InitiationJob) {
+	async add(_name: string, job: PaymentJobData) {
 		if (job.type === "attempt_send" || job.type === "payment_initiation") {
 			initiated.push(job.data);
 		}
+		return {};
 	},
 };
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+interface FakeInvoice {
+	id: string;
+	number: string;
+	customer_id: string;
+	status: InvoiceStatus;
+	amount_due: number;
+	currency: Currency;
+	description: string;
+	subscription_id: string | null;
+	payment_intent_id: string | null;
+	test_clock_id?: string | null;
+}
+
+interface FakePaymentIntent {
+	id: string;
+	status: PaymentIntentStatus;
+	provider: string;
+	test_clock_id: string | null;
+	invoice_id?: string | null;
+	customer_id?: string;
+	phone_number?: string | null;
+	amount?: number;
+	currency?: Currency;
+	description?: string | null;
+	metadata?: IntentPatch["metadata"];
+	provider_transaction_id?: string | null;
+	provider_metadata?: IntentPatch["provider_metadata"];
+	last_error?: IntentPatch["last_error"];
+}
+
+type FakeIntentUpdate = {
+	status?: PaymentIntentStatus;
+	amount?: number;
+	phone_number?: string;
+	description?: string;
+	metadata?: IntentPatch["metadata"];
+	provider_transaction_id?: string;
+	provider_metadata?: IntentPatch["provider_metadata"];
+	last_error?: IntentPatch["last_error"];
+};
+
+const applyIntentPatch = (
+	intent: FakePaymentIntent,
+	data: FakeIntentUpdate,
+): FakePaymentIntent => {
+	const updated: FakePaymentIntent = { ...intent };
+	if (data.status !== undefined) updated.status = data.status;
+	if (data.amount !== undefined) updated.amount = data.amount;
+	if (data.phone_number !== undefined) updated.phone_number = data.phone_number;
+	if (data.description !== undefined) updated.description = data.description;
+	if (data.metadata !== undefined) updated.metadata = data.metadata;
+	if (data.provider_transaction_id !== undefined) {
+		updated.provider_transaction_id = data.provider_transaction_id;
+	}
+	if (data.provider_metadata !== undefined) {
+		updated.provider_metadata = data.provider_metadata;
+	}
+	if (data.last_error !== undefined) updated.last_error = data.last_error;
+	return updated;
+};
 
 const createMemoryRedis = () => {
 	const hits = new Map<string, number[]>();
@@ -72,7 +135,7 @@ const createMemoryRedis = () => {
 				(hits.get(key) ?? []).filter((at) => at > now - windowSeconds * 1000),
 			);
 			const results = buckets.map(({ maxRequests, windowSeconds }, index) => {
-				const inWindow = windows[index] as number[];
+				const inWindow = windows[index] ?? [];
 				return {
 					admitted: inWindow.length < maxRequests,
 					count: inWindow.length,
@@ -82,7 +145,7 @@ const createMemoryRedis = () => {
 			});
 			const admitted = results.every((result) => result.admitted);
 			for (const [index, { key }] of buckets.entries()) {
-				const inWindow = windows[index] as number[];
+				const inWindow = windows[index] ?? [];
 				if (admitted) inWindow.push(now);
 				hits.set(key, inWindow);
 			}
@@ -93,8 +156,8 @@ const createMemoryRedis = () => {
 };
 
 class FakeInternalAdapter {
-	invoices = new Map<string, Record<string, unknown>>();
-	paymentIntents = new Map<string, Record<string, unknown>>();
+	invoices = new Map<string, FakeInvoice>();
+	paymentIntents = new Map<string, FakePaymentIntent>();
 	customerClocks = new Map<string, string>();
 	seq = 0;
 
@@ -129,14 +192,14 @@ class FakeInternalAdapter {
 
 	async updatePaymentIntentStatusIfCurrent(
 		id: string,
-		currentStatuses: string[],
-		data: Record<string, unknown>,
-	) {
+		currentStatuses: PaymentIntentStatus[],
+		data: Parameters<InternalAdapter["updatePaymentIntentStatusIfCurrent"]>[2],
+	): Promise<FakePaymentIntent | null> {
 		const intent = this.paymentIntents.get(id);
-		if (!intent || !currentStatuses.includes(intent.status as string)) {
+		if (!intent || !currentStatuses.includes(intent.status)) {
 			return null;
 		}
-		const updated = { ...intent, ...data };
+		const updated = applyIntentPatch(intent, data);
 		this.paymentIntents.set(id, updated);
 		return updated;
 	}
@@ -151,12 +214,14 @@ class FakeInternalAdapter {
 		);
 	}
 
-	setInvoice(token: string, patch: Record<string, unknown>) {
+	setInvoice(token: string, patch: Partial<FakeInvoice>) {
 		const invoice = this.invoices.get(token);
 		if (invoice) this.invoices.set(token, { ...invoice, ...patch });
 	}
 
-	async createPaymentIntent(input: Record<string, unknown>) {
+	async createPaymentIntent(
+		input: Parameters<InternalAdapter["createPaymentIntent"]>[0],
+	): Promise<FakePaymentIntent> {
 		const open = [...this.paymentIntents.values()].some(
 			(existing) =>
 				existing.invoice_id === input.invoice_id &&
@@ -169,28 +234,46 @@ class FakeInternalAdapter {
 				constraint: "payment_intent_open_invoice_idx",
 			});
 		}
-		const intent = {
+		const intent: FakePaymentIntent = {
 			id: `pi_${++this.seq}`,
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			provider: "daraja",
-			test_clock_id:
-				this.customerClocks.get(input.customer_id as string) ?? null,
+			test_clock_id: input.customer_id
+				? (this.customerClocks.get(input.customer_id) ?? null)
+				: null,
 			...input,
 		};
 		this.paymentIntents.set(intent.id, intent);
 		return intent;
 	}
 
-	async updateInvoice(id: string, data: Record<string, unknown>) {
+	async updateInvoice(
+		id: string,
+		data: Parameters<InternalAdapter["updateInvoice"]>[1],
+	): Promise<Partial<FakeInvoice>> {
 		for (const [token, invoice] of this.invoices) {
-			if (invoice.id === id) this.invoices.set(token, { ...invoice, ...data });
+			if (invoice.id === id) {
+				const updated: FakeInvoice = { ...invoice };
+				if (data.description !== undefined) {
+					updated.description = data.description;
+				}
+				if (data.payment_intent_id !== undefined) {
+					updated.payment_intent_id = data.payment_intent_id;
+				}
+				this.invoices.set(token, updated);
+				return updated;
+			}
 		}
+		return {};
 	}
 
-	async updatePaymentIntent(id: string, data: IntentPatch) {
+	async updatePaymentIntent(
+		id: string,
+		data: IntentPatch,
+	): Promise<Partial<FakePaymentIntent>> {
 		const intent = this.paymentIntents.get(id);
-		if (!intent) return null;
-		const updated = { ...intent, ...data };
+		if (!intent) return {};
+		const updated = applyIntentPatch(intent, data);
 		this.paymentIntents.set(id, updated);
 		return updated;
 	}
@@ -198,21 +281,26 @@ class FakeInternalAdapter {
 	async confirmPaymentIntent(id: string) {
 		const intent = this.paymentIntents.get(id);
 		if (!intent) return null;
-		const confirmed = { ...intent, status: PaymentIntentStatus.PROCESSING };
+		const confirmed: FakePaymentIntent = {
+			...intent,
+			status: PaymentIntentStatus.PROCESSING,
+		};
 		this.paymentIntents.set(id, confirmed);
 		return confirmed;
 	}
 
-	async createEvent(input: Record<string, unknown>) {
+	async createEvent(input: Parameters<InternalAdapter["createEvent"]>[0]) {
 		return { id: `evt_${++this.seq}`, ...input };
 	}
 
-	async createAuditLog() {}
+	async createAuditLog() {
+		return {};
+	}
 
 	cancelLatestIntent() {
 		const latest = [...this.paymentIntents.values()].at(-1);
 		if (latest) {
-			this.paymentIntents.set(latest.id as string, {
+			this.paymentIntents.set(latest.id, {
 				...latest,
 				status: PaymentIntentStatus.CANCELED,
 			});
@@ -237,16 +325,16 @@ beforeEach(() => {
 	internalAdapter = new FakeInternalAdapter();
 	internalAdapter.addInvoice("tokenA");
 	internalAdapter.addInvoice("tokenB");
-	context = {
+	context = partialFake<PaymentRequestContext>({
 		options: { version: "2026-11-26", redis: partialFake<RedisClient>(redis) },
 		version: "2026-11-26",
 		appName: "test",
 		baseURL: "https://merchant.example.com",
 		adapter: {
-			transaction: async <T>(fn: (trx: unknown) => Promise<T>) => {
+			transaction: async (fn) => {
 				const intents = new Map(internalAdapter.paymentIntents);
 				try {
-					return await fn({});
+					return await fn(fakeTransactionAdapter);
 				} catch (error) {
 					internalAdapter.paymentIntents = intents;
 					throw error;
@@ -263,32 +351,35 @@ beforeEach(() => {
 		pluginEvents: {},
 		logger: {
 			logWarning: () => {},
-			debug: () => {},
 			info: () => {},
 			warn: () => {},
 			error: () => {},
 		},
-	} as unknown as PaymentContext;
+	});
 });
 
-const pay = (token: string, phone: string) =>
-	(initiatePaymentByToken(rateLimiters) as unknown as DirectEndpoint)({
-		method: "POST",
-		params: { token },
-		body: { phone_number: phone },
-		context,
-		request: new Request(`https://merchant.example.com/pay/${token}`, {
+const pay = async (token: string, phone: string) => {
+	// SAFETY: better-call endpoints are callable directly with request parts and context.
+	const endpoint = initiatePaymentByToken(rateLimiters) as DirectEndpoint;
+	try {
+		// SAFETY: `asResponse: true` makes better-call resolve with a Response.
+		const response = (await endpoint({
 			method: "POST",
-		}),
-		asResponse: true,
-	}).then(
-		(response) => ({ status: (response as Response).status, error: null }),
-		(error: unknown) => {
-			const cause = error instanceof EndpointError ? error.cause : error;
-			if (!(cause instanceof ApiError)) throw cause;
-			return { status: cause.statusCode as number, error: cause };
-		},
-	);
+			params: { token },
+			body: { phone_number: phone },
+			context,
+			request: new Request(`https://merchant.example.com/pay/${token}`, {
+				method: "POST",
+			}),
+			asResponse: true,
+		})) as Response;
+		return { status: response.status, error: null };
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		if (!(cause instanceof ApiError)) throw cause;
+		return { status: Number(cause.statusCode), error: cause };
+	}
+};
 
 const payThenCancel = async (token: string, phone: string) => {
 	const result = await pay(token, phone);
@@ -319,10 +410,9 @@ describe("STK prompt limits on /pay/:token", () => {
 			attempt < STK_PROMPT_LIMITS.perPaymentLink.maxPrompts;
 			attempt++
 		) {
-			const result = await payThenCancel(
-				"tokenA",
-				phones[attempt % 3] as string,
-			);
+			const phone = phones[attempt % 3];
+			if (!phone) throw new Error("missing test phone");
+			const result = await payThenCancel("tokenA", phone);
 			expect(result.status).toBe(202);
 		}
 		expect(initiated).toHaveLength(5);
@@ -401,14 +491,22 @@ describe("STK prompt limits on /pay/:token", () => {
 	});
 
 	test("attempt and page reads never consume the prompt budget", async () => {
-		const read = (endpoint: unknown, path: string) =>
-			(endpoint as DirectEndpoint)({
+		const read = (
+			endpoint:
+				| ReturnType<typeof retrievePaymentAttemptByToken>
+				| ReturnType<typeof retrievePaymentByToken>,
+			path: string,
+		) => {
+			// SAFETY: better-call endpoints are callable directly with request parts and context.
+			const direct = endpoint as DirectEndpoint;
+			return direct({
 				method: "GET",
 				params: { token: "tokenA" },
 				context,
 				request: new Request(`https://merchant.example.com${path}`),
 				asResponse: true,
 			});
+		};
 		for (let poll = 0; poll < 20; poll++) {
 			await read(
 				retrievePaymentAttemptByToken(rateLimiters),

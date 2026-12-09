@@ -25,6 +25,7 @@ import { paymentReceiptListRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -55,12 +56,11 @@ describe.skipIf(skip !== null)(
 			});
 			await raw.connect();
 			stubDarajaCollectEnv();
-			// SAFETY: the C2B settle and receipt paths read only these PaymentContext fields; ioRedisAdapter takes an ioredis client.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: raw,
 						keyPrefix: `c2b-split-${Date.now()}:`,
 					}),
 				},
@@ -73,11 +73,12 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					payment: {
+						// STRUCTURAL: captures arbitrary BullMQ job payloads pushed to the fake queue.
 						add: async (name: string, data: unknown) => {
 							queuedJobs.push({ name, data });
 							return { id: `job_${queuedJobs.length}` };
 						},
-						getJob: async () => null,
+						getJob: async () => undefined,
 					},
 				},
 				runtimeEvents: { emit: <T>(value: T) => value },
@@ -85,12 +86,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_c2b_split",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {

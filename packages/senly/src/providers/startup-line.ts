@@ -24,10 +24,15 @@ const reasonText = (reason: Reason): string => {
 	}
 };
 
+export interface ProvidersStartupLine {
+	level: "info" | "warn" | "error";
+	message: string;
+}
+
 export const providersStartupLine = (
 	report: ProvidersReport,
 	run: { production: boolean; studio: boolean },
-): { level: "info" | "warn" | "error"; message: string } => {
+): ProvidersStartupLine => {
 	let anyActive = false;
 	let anyReason = false;
 	let anyWarning = false;

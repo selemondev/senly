@@ -12,6 +12,7 @@ import type { BenefitPortalSessionResponse } from "@/core/schemas";
 import { memoryStorageAdapter } from "@/core/storage/memory-storage-adapter";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
@@ -26,15 +27,35 @@ const FILE_ID = "bfi_01923f3a-7c2e-7000-8000-000000000001";
 const STORAGE_KEY = "benefits/ben_file_0001/uuid/asset.zip";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-const stubRateLimiters = {
+const stubRateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type AdapterOverrides = Partial<
-	Omit<PaymentContext["internalAdapter"], "findPortalSessionById">
+interface BenefitPortalBody {
+	object: string;
+	customer: { id: string; email: string };
+	benefits: Array<{
+		benefit: { type: string };
+		files?: Array<{
+			id: string;
+			filename: string;
+			size: number;
+			content_type: string;
+		}>;
+		license_keys?: Array<{
+			display_key: string;
+			status: string;
+			expires_at: number;
+		}>;
+	}>;
+}
+
+type AdapterOverrides = Omit<
+	Fake<PaymentContext["internalAdapter"]>,
+	"findPortalSessionById"
 > & {
 	findPortalSessionById?: (
 		kind: PortalSessionKind,
@@ -46,7 +67,7 @@ const tokenFor = (sessionId: string, expiresAt = EXPIRES_AT) =>
 	signBenefitPortalToken({ sessionId, expiresAt }, SECRET);
 
 const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
-	({
+	partialFake<PaymentContext["internalAdapter"]>({
 		findPortalSessionById: async (_kind: string, id: string) => {
 			const customerId =
 				id === SESSION_ID
@@ -74,14 +95,14 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 							id: GRANT_ID,
 							benefit_id: FILE_BENEFIT_ID,
 							customer_id: CUSTOMER_ID,
-							status: "GRANTED",
+							status: "GRANTED" as const,
 							granted_at: 1_700_000_000,
 						},
 						{
 							id: "bgr_0002",
 							benefit_id: LICENSE_BENEFIT_ID,
 							customer_id: CUSTOMER_ID,
-							status: "GRANTED",
+							status: "GRANTED" as const,
 							granted_at: 1_700_000_100,
 						},
 					]
@@ -90,13 +111,13 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 			[
 				{
 					id: FILE_BENEFIT_ID,
-					type: "FILE_DOWNLOADS",
+					type: "FILE_DOWNLOADS" as const,
 					name: "Asset pack",
 					description: "Downloadable assets",
 				},
 				{
 					id: LICENSE_BENEFIT_ID,
-					type: "LICENSE_KEYS",
+					type: "LICENSE_KEYS" as const,
 					name: "Pro license",
 					description: null,
 				},
@@ -106,7 +127,7 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 				? [
 						{
 							id: FILE_ID,
-							object: "benefit_file",
+							object: "benefit_file" as const,
 							benefit_id: FILE_BENEFIT_ID,
 							storage_key: STORAGE_KEY,
 							filename: "asset.zip",
@@ -124,7 +145,7 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 							benefit_grant_id: "bgr_0002",
 							key: "SECRET-RAW-KEY-NEVER-LEAK",
 							display_key: "PRO-XXXX-XXXX-1234",
-							status: "GRANTED",
+							status: "GRANTED" as const,
 							expires_at: 1_800_000_000,
 						},
 					]
@@ -135,7 +156,7 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 			id === FILE_ID
 				? {
 						id: FILE_ID,
-						object: "benefit_file",
+						object: "benefit_file" as const,
 						benefit_id: FILE_BENEFIT_ID,
 						storage_key: STORAGE_KEY,
 						filename: "asset.zip",
@@ -145,29 +166,30 @@ const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 					}
 				: null,
 		...overrides,
-	}) as unknown as PaymentContext["internalAdapter"];
+	});
 
 const buildContext = (opts: {
 	storage?: PaymentContext["storage"];
 	internalAdapter?: PaymentContext["internalAdapter"];
 }) =>
-	({
-		options: { version: "2026-11-26" },
+	partialFake<PaymentContext>({
+		options: partialFake<PaymentContext["options"]>({ version: "2026-11-26" }),
 		secret: SECRET,
 		baseURL: "https://merchant.example.com",
 		internalAdapter: opts.internalAdapter ?? buildInternalAdapter(),
 		storage: opts.storage,
-	}) as unknown as PaymentContext;
+	});
 
-const expectApiError = async (
-	fn: () => Promise<unknown>,
-): Promise<ApiError> => {
+const expectApiError = async <T>(fn: () => Promise<T>): Promise<ApiError> => {
 	try {
 		await fn();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error(`expected ApiError, got ${String(cause)}`);
+		}
+		return cause;
 	}
 	throw new Error("expected the endpoint to throw");
 };
@@ -177,6 +199,7 @@ describe("GET /benefits/:token (portal summary)", () => {
 		const token = tokenFor(SESSION_ID);
 		const endpoint = retrieveBenefitPortal(stubRateLimiters);
 
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await endpoint({
 			params: { token },
 			context: buildContext({ storage: memoryStorageAdapter() }),
@@ -185,7 +208,8 @@ describe("GET /benefits/:token (portal summary)", () => {
 		})) as Response;
 
 		expect(res.status).toBe(200);
-		const body = (await res.json()) as any;
+		// SAFETY: GET /benefits/:token returns the benefit portal summary JSON body.
+		const body = (await res.json()) as BenefitPortalBody;
 		expect(body.object).toBe("benefit_portal");
 		expect(body.customer).toEqual({
 			id: CUSTOMER_ID,
@@ -194,9 +218,9 @@ describe("GET /benefits/:token (portal summary)", () => {
 		expect(body.benefits).toHaveLength(2);
 
 		const fileBenefit = body.benefits.find(
-			(b: any) => b.benefit.type === "FILE_DOWNLOADS",
+			(b) => b.benefit.type === "FILE_DOWNLOADS",
 		);
-		expect(fileBenefit.files).toEqual([
+		expect(fileBenefit?.files).toEqual([
 			{
 				id: FILE_ID,
 				filename: "asset.zip",
@@ -207,9 +231,9 @@ describe("GET /benefits/:token (portal summary)", () => {
 		expect(JSON.stringify(fileBenefit)).not.toContain(STORAGE_KEY);
 
 		const licenseBenefit = body.benefits.find(
-			(b: any) => b.benefit.type === "LICENSE_KEYS",
+			(b) => b.benefit.type === "LICENSE_KEYS",
 		);
-		expect(licenseBenefit.license_keys).toEqual([
+		expect(licenseBenefit?.license_keys).toEqual([
 			{
 				display_key: "PRO-XXXX-XXXX-1234",
 				status: "GRANTED",
@@ -302,6 +326,7 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 		const token = tokenFor(SESSION_ID);
 		const endpoint = retrieveBenefitPortalFileDownload(stubRateLimiters);
 
+		// SAFETY: calling a route endpoint with asResponse: true resolves to a Response.
 		const res = (await endpoint({
 			params: { token, fileId: FILE_ID },
 			context: buildContext({ storage }),
@@ -310,6 +335,7 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 		})) as Response;
 
 		expect(res.status).toBe(200);
+		// SAFETY: GET /benefits/:token/files/:fileId returns { url: string }.
 		const body = (await res.json()) as { url: string };
 		expect(body.url.startsWith("memory://")).toBe(true);
 		expect(body.url).toContain("ttl=300");

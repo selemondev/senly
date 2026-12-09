@@ -154,6 +154,12 @@ const statusOf = (event: ModelMap["events"]["select"]): string | null => {
 	return null;
 };
 
+type PageQueryOptions = {
+	limit: number;
+	sortBy: { field: string; direction: "asc" | "desc" };
+	select?: string[];
+};
+
 const findAll = async <
 	M extends
 		| "events"
@@ -168,17 +174,20 @@ const findAll = async <
 	select?: string[],
 ): Promise<Array<ModelMap[M]["select"]>> => {
 	const rows: Array<ModelMap[M]["select"]> = [];
+	const options: PageQueryOptions = {
+		limit: PAGE_SIZE,
+		sortBy: { field: "id", direction: "asc" },
+	};
+	if (select) {
+		options.select = select;
+	}
 	for (let after: string | number | undefined; ;) {
 		const page = await ops.findMany(
 			model,
 			after === undefined
 				? where
 				: [...where, { field: "id", value: after, operator: "gt" }],
-			{
-				limit: PAGE_SIZE,
-				sortBy: { field: "id", direction: "asc" },
-				...(select ? { select } : {}),
-			},
+			options,
 		);
 		rows.push(...page);
 		const last = page.at(-1);

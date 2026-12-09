@@ -34,6 +34,7 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -45,6 +46,11 @@ const AMOUNT = 10_000;
 const HOUR_MS = 3_600_000;
 
 type Adjustment = { amount: number; reason: string };
+type CreditsPackProperties = {
+	meter_slug: string;
+	units: number;
+	expires_days?: number;
+};
 
 describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 	let kit: TestDatabase;
@@ -54,12 +60,12 @@ describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext>({
 			options: {
 				version: DEFAULT_VERSION,
 				redis: {
 					get: async (key: string) => cursor.get(key) ?? null,
-					set: async (key: string, value: unknown) => {
+					set: async <T>(key: string, value: T) => {
 						cursor.set(key, value);
 					},
 					del: async (key: string) => {
@@ -77,12 +83,11 @@ describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -120,15 +125,16 @@ describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 
 	const seedPack = (meterSlug: string, units: number, expiresDays?: number) => {
 		seq += 1;
+		const properties: CreditsPackProperties = {
+			meter_slug: meterSlug,
+			units,
+		};
+		if (expiresDays !== undefined) properties.expires_days = expiresDays;
 		return kit.internalAdapter.createBenefit({
 			type: BenefitType.CREDITS,
 			name: `${units} credits ${seq}`,
 			slug: `expiry-pack-${Date.now()}-${seq}`,
-			properties: {
-				meter_slug: meterSlug,
-				units,
-				...(expiresDays === undefined ? {} : { expires_days: expiresDays }),
-			},
+			properties,
 		});
 	};
 

@@ -21,6 +21,7 @@ import {
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { senlySchema } from "@/core/db/schema";
@@ -46,11 +47,13 @@ import {
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
-import type { PaymentContext } from "@/core/types/context";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type {
-	InternalQueues,
-	PaymentCallbackJobData,
-} from "@/core/types/queues.interface";
+	GenericEndpointContext,
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
@@ -60,6 +63,7 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -75,13 +79,16 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const breakers = createPassThroughBreakers();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+	validate: passthrough,
+};
 
 describe.skipIf(skip !== null)(
 	"STK payments on a database migrated with the production mutation guards (real PostgreSQL + Redis)",
@@ -105,12 +112,12 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-stk-guards-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
 						get: async () => null,
-						consumeAll: async (buckets: unknown[]) =>
+						consumeAll: async (buckets) =>
 							buckets.map(() => ({
 								admitted: true,
 								count: 0,
@@ -127,19 +134,18 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_stk_guards",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 					logWarning: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -225,7 +231,7 @@ describe.skipIf(skip !== null)(
 					ResultCode: "0",
 					ResultDesc: "The service request is processed successfully.",
 				}),
-			} as never);
+			});
 
 		const drainCallbacks = async (checkoutRequestId: string) => {
 			for (;;) {
@@ -234,9 +240,10 @@ describe.skipIf(skip !== null)(
 				).filter((job) => job?.data.type === "callback");
 				if (jobs.length === 0) return;
 				for (const job of jobs) {
+					if (!job || job.data.type !== "callback") continue;
 					await job.remove();
 					await handlePaymentCallbackDurable(
-						job.data.data as PaymentCallbackJobData,
+						job.data.data,
 						context,
 						kit.internalAdapter,
 						kit.adapter,
@@ -282,17 +289,18 @@ describe.skipIf(skip !== null)(
 			return intent!;
 		};
 
-		const outcomeOf = (work: Promise<unknown>) =>
-			work.then(
-				() => "ok",
-				(error: unknown) => {
-					const cause = error instanceof EndpointError ? error.cause : error;
-					if (cause instanceof ApiError) return cause.errorCode;
-					return cause instanceof Error
-						? String(cause.cause ?? cause.message)
-						: String(cause);
-				},
-			);
+		const outcomeOf = async (work: Promise<unknown>) => {
+			try {
+				await work;
+				return "ok";
+			} catch (error) {
+				const cause = error instanceof EndpointError ? error.cause : error;
+				if (cause instanceof ApiError) return cause.errorCode;
+				return cause instanceof Error
+					? String(cause.cause ?? cause.message)
+					: String(cause);
+			}
+		};
 
 		test("the paybill record of an STK payment settled by the status query is stored and gives the payment its M-PESA receipt", async () => {
 			const customer = await seedCustomer();
@@ -301,15 +309,18 @@ describe.skipIf(skip !== null)(
 			const intent = await settleByStatusQuery(stk);
 
 			const outcome = await outcomeOf(
-				recoverPulledC2BTransaction({ context } as never, {
-					transaction_id: "QKGUARD001",
-					trx_date: "",
-					transaction_at: Date.now(),
-					msisdn: customer.phone_number!.replace("+", ""),
-					transaction_type: "Pay Bill Online",
-					bill_ref_number: stkAccountReference(intent),
-					amount: 2_600,
-				}),
+				recoverPulledC2BTransaction(
+					partialFake<GenericEndpointContext>({ context }),
+					{
+						transaction_id: "QKGUARD001",
+						trx_date: "",
+						transaction_at: Date.now(),
+						msisdn: customer.phone_number!.replace("+", ""),
+						transaction_type: "Pay Bill Online",
+						bill_ref_number: stkAccountReference(intent),
+						amount: 2_600,
+					},
+				),
 			);
 
 			const { rows } = await kit.pool.query<{
@@ -339,15 +350,18 @@ describe.skipIf(skip !== null)(
 			const intent = await settleByStatusQuery(stk);
 
 			await outcomeOf(
-				recoverPulledC2BTransaction({ context } as never, {
-					transaction_id: "QKUPPER001",
-					trx_date: "",
-					transaction_at: Date.now(),
-					msisdn: customer.phone_number!.replace("+", ""),
-					transaction_type: "Pay Bill",
-					bill_ref_number: stkAccountReference(intent).toUpperCase(),
-					amount: 2_600,
-				}),
+				recoverPulledC2BTransaction(
+					partialFake<GenericEndpointContext>({ context }),
+					{
+						transaction_id: "QKUPPER001",
+						trx_date: "",
+						transaction_at: Date.now(),
+						msisdn: customer.phone_number!.replace("+", ""),
+						transaction_type: "Pay Bill",
+						bill_ref_number: stkAccountReference(intent).toUpperCase(),
+						amount: 2_600,
+					},
+				),
 			);
 
 			const { rows } = await kit.pool.query<{
@@ -387,8 +401,9 @@ describe.skipIf(skip !== null)(
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "2600",
-			} as never);
+			});
 
+			// SAFETY: PaymentIntentResponse from findPaymentIntentById carries all fields read by resolveReversalTransactionId.
 			expect(
 				await resolveReversalTransactionId(
 					context,
@@ -426,15 +441,18 @@ describe.skipIf(skip !== null)(
 				const transId = claimed ? "QKMASKOK01" : "QKMASKBAD1";
 
 				await outcomeOf(
-					recoverPulledC2BTransaction({ context } as never, {
-						transaction_id: transId,
-						trx_date: "",
-						transaction_at: Date.now(),
-						msisdn: mask(customer.phone_number!.replace("+", "")),
-						transaction_type: "Pay Bill Online",
-						bill_ref_number: stkAccountReference(intent),
-						amount: 2_600,
-					}),
+					recoverPulledC2BTransaction(
+						partialFake<GenericEndpointContext>({ context }),
+						{
+							transaction_id: transId,
+							trx_date: "",
+							transaction_at: Date.now(),
+							msisdn: mask(customer.phone_number!.replace("+", "")),
+							transaction_type: "Pay Bill Online",
+							bill_ref_number: stkAccountReference(intent),
+							amount: 2_600,
+						},
+					),
 				);
 
 				const { rows } = await kit.pool.query<{
@@ -512,8 +530,9 @@ describe.skipIf(skip !== null)(
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "2600",
-			} as never);
+			});
 
+			// SAFETY: PaymentIntentResponse from findPaymentIntentById carries all fields read by resolveReversalTransactionId.
 			const reversal = await resolveReversalTransactionId(
 				context,
 				kit.adapter,
@@ -557,7 +576,7 @@ describe.skipIf(skip !== null)(
 				network: "mpesa",
 				asset_id: "KES",
 				asset_amount: "2600",
-			} as never);
+			});
 			const refund = await kit.internalAdapter.createRefund({
 				payment_intent_id: stk.id,
 				customer_id: customer.id,
@@ -590,7 +609,7 @@ describe.skipIf(skip !== null)(
 					kit.adapter,
 					DEFAULT_VERSION,
 					breakers,
-					{} as never,
+					testDarajaAdapterFor({}),
 				),
 			);
 
@@ -633,18 +652,17 @@ describe.skipIf(skip !== null)(
 					payment_intent_id: confirmed!.id,
 					provider: "DARAJA",
 					provider_account_id: "default",
-					phone_number: customer.phone_number!.replace("+", ""),
 					amount: 1_000,
 					currency: Currency.KES,
 					initiation_attempt: currentPromptRound(
 						await readAttemptRound(kit.internalAdapter, confirmed!.id),
 					),
-				} as never,
+				},
 				context,
 				kit.internalAdapter,
 				queues,
 				breakers,
-				testDarajaAdapterFor(client as never),
+				testDarajaAdapterFor(client),
 			);
 
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
@@ -682,6 +700,7 @@ describe.skipIf(skip !== null)(
 				},
 			};
 
+			// SAFETY: DirectEndpoint invokes the better-call endpoint directly in tests.
 			const outcome = await outcomeOf(
 				(confirmPaymentIntent(rateLimiters) as DirectEndpoint)({
 					method: "POST",

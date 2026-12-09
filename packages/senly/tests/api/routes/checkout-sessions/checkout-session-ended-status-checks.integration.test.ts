@@ -4,7 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import { noteLiveStkAttempt } from "@/core/payments/attempts/attempt-rounds";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -36,7 +39,7 @@ describe.skipIf(skip !== null)(
 
 		const created = async <T extends { id: string }>(
 			path: string,
-			body: unknown,
+			body: JsonObject,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(
@@ -102,15 +105,12 @@ describe.skipIf(skip !== null)(
 			return { clock, session, code, intentId: intent!.id };
 		};
 
-		const pay = <T = Record<string, unknown>>(token: string) =>
+		const pay = <T = JsonObject>(token: string) =>
 			app.request<T>("POST", `/checkout/sessions/public/${token}/pay`, {
 				phone_number: NO_RESPONSE_PHONE,
 			});
 
-		const applyCode = <T = Record<string, unknown>>(
-			token: string,
-			code: string,
-		) =>
+		const applyCode = <T = JsonObject>(token: string, code: string) =>
 			app.request<T>("POST", `/checkout/sessions/public/${token}/discount`, {
 				code,
 			});

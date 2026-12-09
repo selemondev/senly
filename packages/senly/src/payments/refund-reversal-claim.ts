@@ -32,7 +32,11 @@ import {
 	wakeRefundReceiptLookup,
 } from "@/core/queue/queues/jobs";
 import { REFUND_CONSUMING_STATUSES, type RefundResponse } from "@/core/schemas";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	ProviderMetadata,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
@@ -567,34 +571,38 @@ const ATTEMPT_STATE_KEYS = new Set([
 	"provider_callback_id",
 ]);
 
+const providerMetadataObjectSchema = z.looseObject({});
+
+const readProviderMetadataObject = (metadata: unknown) => {
+	const parsed = providerMetadataObjectSchema.safeParse(metadata);
+	return parsed.success ? parsed.data : {};
+};
+
 export const newAttemptMetadata = (
 	refund: { provider_metadata: unknown },
 	attempt: number,
 ) => {
 	const retiring = currentReversalRequest(refund);
-	return {
-		...Object.fromEntries(
-			Object.entries(
-				(refund.provider_metadata ?? {}) as Record<string, unknown>,
-			).filter(([key]) => !ATTEMPT_STATE_KEYS.has(key)),
+	const metadata = Object.fromEntries(
+		Object.entries(readProviderMetadataObject(refund.provider_metadata)).filter(
+			([key]) => !ATTEMPT_STATE_KEYS.has(key),
 		),
-		...(retiring
-			? {
-					retired_reversal_requests: [
-						...retiredReversalRequests(refund),
-						retiring,
-					],
-				}
-			: {}),
-		processing_attempt: attempt,
-	};
+	);
+	if (retiring) {
+		metadata.retired_reversal_requests = [
+			...retiredReversalRequests(refund),
+			retiring,
+		];
+	}
+	metadata.processing_attempt = attempt;
+	return metadata;
 };
 
 export const previousAttemptMetadata = (
 	refund: { provider_metadata: unknown },
 	attempt: number,
 ) => ({
-	...((refund.provider_metadata ?? {}) as Record<string, unknown>),
+	...readProviderMetadataObject(refund.provider_metadata),
 	processing_attempt: attempt,
 });
 
@@ -610,7 +618,7 @@ export const claimReversalRequest = (
 		{ type: "REQUEST" },
 		(current) => ({
 			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
+				...readProviderMetadataObject(current.provider_metadata),
 				awaiting_receipt: undefined,
 				[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
 				reversal_attempts: (sendState(current).reversal_attempts ?? 0) + 1,
@@ -625,7 +633,7 @@ export const failUnsentRefund = (
 	refundId: string,
 	options: {
 		provider_reference: string | null;
-		provider_metadata: Record<string, unknown>;
+		provider_metadata: ProviderMetadata;
 		apiVersion: string;
 		requestId?: string;
 	},
@@ -685,7 +693,7 @@ export const markReversalResultNotReceived = async (
 		{ type: "RESULT_NOT_RECEIVED" },
 		(current) => ({
 			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
+				...readProviderMetadataObject(current.provider_metadata),
 				reconciliation: {
 					...reconciliationState(current),
 					reason:
@@ -785,7 +793,7 @@ export const flagUnconfirmedReversal = async (
 								new Date(nowMs),
 							),
 							provider_metadata: {
-								...(current.provider_metadata as Record<string, unknown>),
+								...readProviderMetadataObject(current.provider_metadata),
 								reconciliation: {
 									pending: true,
 									reason: "reversal_reference_missing",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ApiError } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
 import { LedgerAccount, PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
@@ -25,6 +26,7 @@ import { handlePayoutSend } from "@/core/queue/workers/neutral-payouts";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { PayoutHarness } from "@/test-support/payout-harness";
 import {
 	API_VERSION,
@@ -34,12 +36,17 @@ import { integrationUnavailableReason } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
+
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const createPayoutRoute = createPayout(rateLimiters) as DirectEndpoint;
+// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+const cancelPayoutRoute = cancelPayout(rateLimiters) as DirectEndpoint;
 
 const FUNDED = 300_000;
 const PAYOUT = 100_000;
@@ -96,10 +103,11 @@ describe.skipIf(skip !== null)(
 
 		const create = async (
 			customerId: string,
-			body: Record<string, unknown> = {},
+			body: { from_balance?: boolean } = {},
 			key: string = randomUUID(),
 		) => {
-			const response = (await (createPayout(rateLimiters) as DirectEndpoint)({
+			// SAFETY: calling with asResponse: true returns a Response.
+			const response = (await createPayoutRoute({
 				body: {
 					customer_id: customerId,
 					amount: PAYOUT,
@@ -114,14 +122,17 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: createPayout returns PayoutBody JSON on success.
+			const parsed = (await response.json()) as PayoutBody;
 			return {
 				status: response.status,
-				body: (await response.json()) as PayoutBody,
+				body: parsed,
 			};
 		};
 
 		const cancel = async (payoutId: string) => {
-			const response = (await (cancelPayout(rateLimiters) as DirectEndpoint)({
+			// SAFETY: calling with asResponse: true returns a Response.
+			const response = (await cancelPayoutRoute({
 				body: {},
 				params: { id: payoutId },
 				context: h.context,
@@ -130,6 +141,7 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: cancelPayout returns PayoutBody JSON on success.
 			return (await response.json()) as PayoutBody;
 		};
 
@@ -176,11 +188,17 @@ describe.skipIf(skip !== null)(
 				(violation) => violation.invariant,
 			);
 
-		const refusal = async (operation: () => Promise<unknown>) => {
+		const refusal = async <T>(
+			operation: () => Promise<T>,
+		): Promise<ApiError> => {
 			try {
 				await operation();
 			} catch (error) {
-				return toCallError(error) as ApiError;
+				const callError = toCallError(error);
+				if (!(callError instanceof ApiError)) {
+					throw new Error("Expected ApiError");
+				}
+				return callError;
 			}
 			throw new Error("Expected ApiError");
 		};
@@ -218,7 +236,7 @@ describe.skipIf(skip !== null)(
 				const customer = await fundedCustomer(PAYOUT - 100);
 
 				const error = await refusal(() =>
-					(createPayout(rateLimiters) as DirectEndpoint)({
+					createPayoutRoute({
 						body: {
 							customer_id: customer.id,
 							amount: PAYOUT,
@@ -315,11 +333,11 @@ describe.skipIf(skip !== null)(
 					h.kit.adapter,
 					API_VERSION,
 					await h.reload(body.id),
-					{
+					partialFake<PaymentError>({
 						type: "provider_error",
 						code: "payout_initiation_failed",
 						message: "refused",
-					} as never,
+					}),
 					{ type: "FAIL_UNSENT" },
 				);
 
@@ -480,12 +498,7 @@ describe.skipIf(skip !== null)(
 						source_type: "payout",
 					},
 				]);
-				expect(
-					(await h.reload(payout.id)).provider_metadata as Record<
-						string,
-						unknown
-					>,
-				).toMatchObject({
+				expect((await h.reload(payout.id)).provider_metadata).toMatchObject({
 					balance_reclaimed: 40_000,
 					balance_reclaim_shortfall: 60_000,
 				});

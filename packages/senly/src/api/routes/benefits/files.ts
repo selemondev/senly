@@ -105,7 +105,7 @@ const requireFileDownloadsBenefit = async (
 			404,
 		);
 	}
-	if ((benefit.type as string) !== BenefitType.FILE_DOWNLOADS) {
+	if (benefit.type !== BenefitType.FILE_DOWNLOADS) {
 		throw new ApiError(
 			`Benefit ${benefitId} is not a FILE_DOWNLOADS benefit; files can only be attached to downloadable benefits`,
 			"BENEFIT_NOT_FILE_DOWNLOADS",
@@ -310,6 +310,7 @@ export const listBenefitFiles = (rateLimiter: RateLimiters) =>
 			params: benefitRetrieveRequestSchema,
 			query: benefitFileListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as BenefitFileListRequest },
 				openapi: openapi({
 					summary: "List benefit files",

@@ -4,6 +4,7 @@ import {
 	SubscriptionStatus,
 	TrialMissingPaymentMethod,
 } from "@senly/shared";
+import * as z from "zod";
 
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
@@ -27,11 +28,14 @@ export const DEFAULT_REMINDER_LEAD_DAYS: ReminderLeadDays = {
 const MIN_LEAD_DAYS = 0.5;
 const MAX_LEAD_DAYS = 30;
 
+const leadDaysSchema = z
+	.number()
+	.finite()
+	.min(MIN_LEAD_DAYS)
+	.max(MAX_LEAD_DAYS);
+
 const validLead = (value: unknown): boolean =>
-	typeof value === "number" &&
-	Number.isFinite(value) &&
-	value >= MIN_LEAD_DAYS &&
-	value <= MAX_LEAD_DAYS;
+	leadDaysSchema.safeParse(value).success;
 
 export const validateReminderLeadDays = (
 	input: SenlyOptions["subscriptions"],

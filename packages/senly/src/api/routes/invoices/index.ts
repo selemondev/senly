@@ -1,5 +1,6 @@
 import {
 	ApiError,
+	type ErrorContext,
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 	IdempotencyOwnershipLostError,
@@ -169,6 +170,11 @@ const getInvoiceApiEventMeta = (
 			}
 		: null;
 
+const asInvoiceStatus = (status: string): InvoiceStatus => {
+	// SAFETY: InvoiceResponse.status and invoiceListRequestSchema.status are constrained to InvoiceStatus values.
+	return status as InvoiceStatus;
+};
+
 const emitInvoiceFailure = (
 	ctx: InvoiceRouteContext,
 	options: {
@@ -177,7 +183,7 @@ const emitInvoiceFailure = (
 		startedAt: number;
 		error: unknown;
 		invoiceId?: string | null;
-		input?: Record<string, unknown>;
+		input?: ErrorContext;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -361,6 +367,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: invoiceCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoiceCreateRequest,
 				},
@@ -752,6 +759,7 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 			params: invoiceRetrieveRequestSchema,
 			body: invoiceUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoiceUpdateRequest,
 				},
@@ -840,7 +848,19 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						const previous_attributes: Record<string, unknown> = {};
+						type InvoicePreviousAttributes = Partial<
+							Pick<
+								InvoiceResponse,
+								| "description"
+								| "collection_method"
+								| "auto_advance"
+								| "partial_payments"
+								| "metadata"
+							> & {
+								days_until_due: InvoiceResponse["due_date"];
+							}
+						>;
+						const previous_attributes: InvoicePreviousAttributes = {};
 						if (
 							description !== undefined &&
 							description !== existing.description
@@ -984,6 +1004,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 			params: invoiceRetrieveRequestSchema,
 			body: invoiceFinalizeRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoiceFinalizeRequest,
 				},
@@ -1058,7 +1079,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 						existing.test_clock_id,
 					),
 					async () => {
-						transitionInvoice(existing.status as InvoiceStatus, {
+						transitionInvoice(asInvoiceStatus(existing.status), {
 							type: "FINALIZE",
 						});
 
@@ -1124,6 +1145,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 			params: invoiceRetrieveRequestSchema,
 			body: invoicePayRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as InvoicePayRequest,
 				},
@@ -1236,7 +1258,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				transitionInvoice(existing.status as InvoiceStatus, { type: "PAY" });
+				transitionInvoice(asInvoiceStatus(existing.status), { type: "PAY" });
 				const paymentAmount = requireInvoicePaymentAmount(
 					ctx.context.options,
 					existing,
@@ -1381,7 +1403,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							[
 								PaymentIntentStatus.REQUIRES_CONFIRMATION,
 								PaymentIntentStatus.REQUIRES_ACTION,
-							].includes(paymentIntent.status as PaymentIntentStatus) &&
+							].includes(paymentIntent.status) &&
 							paymentIntent.amount !== paymentAmount
 						) {
 							if (
@@ -1406,7 +1428,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											const canceledIntent =
 												await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 													stale.id,
-													[stale.status as PaymentIntentStatus],
+													[stale.status],
 													{
 														status: PaymentIntentStatus.CANCELED,
 														canceled_at: now(),
@@ -1448,7 +1470,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								PaymentIntentStatus.SUCCEEDED,
 								PaymentIntentStatus.FAILED,
 								PaymentIntentStatus.CANCELED,
-							].includes(paymentIntent.status as PaymentIntentStatus);
+							].includes(paymentIntent.status);
 
 						if (paymentIntent?.status === PaymentIntentStatus.PROCESSING) {
 							throw new ApiError(
@@ -1494,7 +1516,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 												404,
 											);
 										}
-										transitionInvoice(current.status as InvoiceStatus, {
+										transitionInvoice(asInvoiceStatus(current.status), {
 											type: "PAY",
 										});
 										const chargeAmount = requireInvoicePaymentAmount(
@@ -1601,18 +1623,21 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 												}
 											: null,
 								},
-							).catch((error: unknown) => {
-								if (
-									violatesConstraint(error, "payment_intent_open_invoice_idx")
-								) {
-									throw new ApiError(
-										`Invoice '${id}' already has a payment attempt in progress`,
-										"PAYMENT_INTENT_ALREADY_PROCESSING",
-										409,
-									);
-								}
-								throw error;
-							});
+							).catch(
+								// STRUCTURAL: promise rejection callbacks receive an unparsed throwable before constraint inspection.
+								(error: unknown) => {
+									if (
+										violatesConstraint(error, "payment_intent_open_invoice_idx")
+									) {
+										throw new ApiError(
+											`Invoice '${id}' already has a payment attempt in progress`,
+											"PAYMENT_INTENT_ALREADY_PROCESSING",
+											409,
+										);
+									}
+									throw error;
+								},
+							);
 							await runCanceledInvoicePaymentIntentEffects(
 								ctx.context,
 								attempt.superseded,
@@ -1693,7 +1718,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										const settled =
 											await ctx.context.internalAdapter.findInvoiceById(id);
 										if (settled) {
-											transitionInvoice(settled.status as InvoiceStatus, {
+											transitionInvoice(asInvoiceStatus(settled.status), {
 												type: "PAY",
 											});
 										}
@@ -1894,7 +1919,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 						existing.test_clock_id,
 					),
 					async () => {
-						transitionInvoice(existing.status as InvoiceStatus, {
+						transitionInvoice(asInvoiceStatus(existing.status), {
 							type: "VOID",
 						});
 
@@ -2051,7 +2076,7 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 						existing.test_clock_id,
 					),
 					async () => {
-						transitionInvoice(existing.status as InvoiceStatus, {
+						transitionInvoice(asInvoiceStatus(existing.status), {
 							type: "MARK_UNCOLLECTIBLE",
 						});
 
@@ -2498,7 +2523,7 @@ export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
 						existing.test_clock_id,
 					),
 					async () => {
-						transitionInvoice(existing.status as InvoiceStatus, {
+						transitionInvoice(asInvoiceStatus(existing.status), {
 							type: "PAY",
 						});
 
@@ -2652,7 +2677,11 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 					limit,
 					starting_after,
 					ending_before,
-					{ customer_id, subscription_id, status } as { status: InvoiceStatus },
+					{
+						customer_id,
+						subscription_id,
+						status: status ? asInvoiceStatus(status) : undefined,
+					},
 				);
 
 				emitEvent(ctx.context, {

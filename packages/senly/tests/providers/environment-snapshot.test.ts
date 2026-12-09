@@ -9,9 +9,11 @@ import {
 } from "@/core/providers/daraja/utils";
 import { installProviderEnvironment } from "@/core/providers/load";
 import type { EnvSnapshot } from "@/core/providers/types";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 
 const STARTUP: EnvSnapshot = Object.freeze({
 	NODE_ENV: "production",
@@ -75,12 +77,12 @@ describe("callback URLs after SENLY_URL and NODE_ENV change at runtime", () => {
 
 	it("sets the context base URL from the startup SENLY_URL", async () => {
 		const ctx = await createPaymentContext(
-			{} as never,
-			{
-				database: {},
-				redis: {},
+			partialFake<DBAdapter<SenlyOptions>>({}),
+			partialFake<SenlyOptions>({
+				database: partialFake<SenlyOptions["database"]>({}),
+				redis: partialFake<SenlyOptions["redis"]>({}),
 				trustedIpHeaders: ["x-real-ip"],
-			} as unknown as SenlyOptions,
+			}),
 		);
 
 		expect(ctx.baseURL).toBe("https://billing.acme.test/api/billing");

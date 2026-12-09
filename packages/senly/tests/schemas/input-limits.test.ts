@@ -4,13 +4,16 @@ import { customerCreateSchema } from "@/core/schemas/versions/2026-11-26/api/cus
 import { priceCreateSchema } from "@/core/schemas/versions/2026-11-26/api/price.schema";
 import { subscriptionCreateRequestSchema } from "@/core/schemas/versions/2026-11-26/api/subscription.schema";
 
-const nested = (levels: number): Record<string, unknown> => {
-	let value: unknown = "leaf";
+type NestedNode = string | { next: NestedNode };
+type NestedMetadata = { root: NestedNode };
+
+const nested = (levels: number): NestedMetadata => {
+	let value: NestedNode = "leaf";
 	for (let level = 0; level < levels; level += 1) value = { next: value };
 	return { root: value };
 };
 
-const customerWith = (metadata: unknown) =>
+const customerWith = (metadata: NestedMetadata) =>
 	customerCreateSchema.safeParse({
 		email: "wanjiku@example.com",
 		first_name: "Wanjiku",

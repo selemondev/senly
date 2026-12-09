@@ -29,13 +29,19 @@ const OTHER_ADDRESS = "203.0.113.8";
 const BATCH = 50;
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
-const ENV_OVERRIDES: Record<string, string> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
+} satisfies Record<string, string>;
+
+type ValidateResponseBody = {
+	valid?: boolean;
+	code?: string;
+	error?: { code?: string };
 };
 
 type Answer = {
@@ -132,11 +138,8 @@ describe.skipIf(unavailable !== null)(
 					body: JSON.stringify({ key }),
 				}),
 			);
-			const json = (await response.json()) as {
-				valid?: boolean;
-				code?: string;
-				error?: { code?: string };
-			};
+			// SAFETY: license validation responses return a JSON object matching ValidateResponseBody.
+			const json = (await response.json()) as ValidateResponseBody;
 			return {
 				status: response.status,
 				valid: json.valid ?? null,

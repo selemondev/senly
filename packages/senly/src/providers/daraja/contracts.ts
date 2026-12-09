@@ -8,6 +8,7 @@ import {
 	REDACTED,
 	SECRET_KEYS,
 } from "@/core/api/utils/redaction-keys";
+import { jsonValueSchema } from "@/core/utils/metadata";
 
 import { DARAJA_APPS } from "./apps";
 import { isWholeShillingAmount, shillingsToMinorUnits } from "./money-scale";
@@ -54,7 +55,7 @@ const optionalTrimmedString = () =>
 	z
 		.union([z.string(), z.null(), z.undefined()])
 		.transform((value) => {
-			if (typeof value !== "string") {
+			if (value === null || value === undefined) {
 				return undefined;
 			}
 			const normalized = value.trim();
@@ -299,7 +300,7 @@ export const transactionStatusResultSchema = z.object({
 
 export const transactionStatusTimeoutSchema = z.record(
 	z.string(),
-	z.unknown(),
+	jsonValueSchema,
 ) satisfies z.ZodType<TransactionStatusTimeoutBody>;
 
 const toParameterMap = (
@@ -309,17 +310,19 @@ const toParameterMap = (
 		| undefined,
 ) => {
 	const items = !input ? [] : Array.isArray(input) ? input : [input];
-	return Object.fromEntries(
-		items.map((item) => [item.Key, item.Value]),
-	) as Record<string, string | undefined>;
+	const map: Record<string, string | undefined> = Object.create(null);
+	for (const item of items) {
+		map[item.Key] = item.Value;
+	}
+	return map;
 };
 
-const normalizeC2BMsisdn = (
-	msisdn: string,
-): {
+interface NormalizedC2BMsisdn {
 	normalized_msisdn?: string;
 	msisdn_is_masked: boolean;
-} => {
+}
+
+const normalizeC2BMsisdn = (msisdn: string): NormalizedC2BMsisdn => {
 	try {
 		return {
 			normalized_msisdn: normalizePhoneNumber(msisdn),
@@ -402,13 +405,14 @@ export const buildC2BValidationResponse = (input?: {
 }): C2BValidationResponseBody => {
 	const accepted =
 		input?.accepted ?? (!input?.result_code || input.result_code === "0");
-	return c2bValidationResponseSchema.parse({
+	const validationResponse: C2BValidationResponseBody = {
 		ResultCode: accepted ? "0" : (input?.result_code ?? "C2B00016"),
 		ResultDesc: accepted ? "Accepted" : "Rejected",
-		...(input?.third_party_transaction_id
-			? { ThirdPartyTransID: input.third_party_transaction_id }
-			: {}),
-	});
+	};
+	if (input?.third_party_transaction_id) {
+		validationResponse.ThirdPartyTransID = input.third_party_transaction_id;
+	}
+	return c2bValidationResponseSchema.parse(validationResponse);
 };
 
 export const parseTransactionStatusResultBody = (
@@ -420,13 +424,14 @@ export const parseTransactionStatusResultBody = (
 	const resultParameters = toParameterMap(
 		result.ResultParameters?.ResultParameter,
 	);
+	const parsedResultCode = z.string().safeParse(result.ResultCode);
 
 	return {
 		conversation_id: result.ConversationID,
 		originator_conversation_id: result.OriginatorConversationID,
 		result_code:
-			typeof result.ResultCode === "string" && /^-?\d+$/.test(result.ResultCode)
-				? Number(result.ResultCode)
+			parsedResultCode.success && /^-?\d+$/.test(parsedResultCode.data)
+				? Number(parsedResultCode.data)
 				: result.ResultCode,
 		result_desc: result.ResultDesc,
 		result_type: result.ResultType,
@@ -451,6 +456,7 @@ const signedMinorUnits = (value: string | undefined): number | undefined => {
 const isSuccessfulResultCode = (resultCode: number | string): boolean =>
 	Number(resultCode) === 0 && String(resultCode).trim() !== "";
 
+// STRUCTURAL: parses an unvalidated Daraja B2C callback body via parseTransactionStatusResultBody.
 export const parseB2CResult = (body: unknown): ParsedB2CResult => {
 	const status = parseTransactionStatusResultBody(body);
 	const parameters = status.result_parameters;
@@ -495,14 +501,20 @@ const parseAccountBalanceAccount = (
 	const fields = segment.split("|").map((field) => field.trim());
 	if (fields.length !== ACCOUNT_BALANCE_FIELD_COUNT) return undefined;
 	const [name, currency, current, available, reserved, uncleared] = fields;
-	const amounts = [current, available, reserved, uncleared].map(
-		signedMinorUnits,
-	);
-	if (!name || !currency || amounts.some((amount) => amount === undefined)) {
+	const currentUnits = signedMinorUnits(current);
+	const availableUnits = signedMinorUnits(available);
+	const reservedUnits = signedMinorUnits(reserved);
+	const unclearedUnits = signedMinorUnits(uncleared);
+	if (
+		!name ||
+		!currency ||
+		currentUnits === undefined ||
+		availableUnits === undefined ||
+		reservedUnits === undefined ||
+		unclearedUnits === undefined
+	) {
 		return undefined;
 	}
-	const [currentUnits, availableUnits, reservedUnits, unclearedUnits] =
-		amounts as [number, number, number, number];
 	return {
 		name,
 		currency,
@@ -513,6 +525,7 @@ const parseAccountBalanceAccount = (
 	};
 };
 
+// STRUCTURAL: parses an unvalidated Daraja Account Balance callback body via parseTransactionStatusResultBody.
 export const parseAccountBalanceResult = (
 	body: unknown,
 ): ParsedAccountBalanceResult => {
@@ -575,9 +588,9 @@ export const pullTransactionsResponseSchema = z
 		ResponseRefID: coercedString().optional(),
 		ResponseCode: coercedString(),
 		ResponseMessage: coercedString().optional(),
-		Response: z.unknown().optional(),
+		Response: jsonValueSchema.optional(),
 	})
-	.passthrough();
+	.catchall(jsonValueSchema);
 
 const responseCode = () => coercedString().pipe(z.string().min(1));
 const responseText = () => z.string().default("");
@@ -652,7 +665,7 @@ export const c2bAckResponseSchema = z
 
 export const pullRegisterUrlsResponseSchema = z
 	.object({ ResponseStatus: coercedString().optional() })
-	.passthrough() satisfies z.ZodType<PullRegisterUrlsResponse>;
+	.catchall(jsonValueSchema) satisfies z.ZodType<PullRegisterUrlsResponse>;
 
 /** Drops unparseable rows instead of failing the page, so one bad row cannot abort a recovery sweep. */
 export const parsePullTransactionsResponse = (
@@ -676,7 +689,7 @@ export const parsePullTransactionsResponse = (
 		for (const inner of response) {
 			if (Array.isArray(inner)) {
 				rawRows.push(...inner);
-			} else if (inner && typeof inner === "object") {
+			} else if (inner instanceof Object) {
 				rawRows.push(inner);
 			}
 		}

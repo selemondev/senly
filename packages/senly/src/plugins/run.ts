@@ -1,3 +1,4 @@
+import type { BenefitResponse } from "../schemas";
 import type { ResolvedSenlyPlugin } from "./link";
 import { createPluginLogger } from "./link";
 import type { SenlyAnyPlugin, SenlyPluginContext } from "./types";
@@ -84,14 +85,13 @@ export const runPluginLifecycleHook = async <Name extends LifecycleHookName>(
 	if (!handler) return { status: "completed" };
 	const timeoutMs = resolved.hookTimeoutMs ?? DEFAULT_PLUGIN_HOOK_TIMEOUT_MS;
 	try {
+		// SAFETY: `handler` was indexed by `name`, so it accepts `LifecycleHookEvent<Name>` and `SenlyPluginContext`.
+		const invoke = handler as (
+			e: LifecycleHookEvent<Name>,
+			ctx: SenlyPluginContext,
+		) => void | Promise<void>;
 		const timedOut = await runsPastDeadline(
-			() =>
-				(
-					handler as (
-						e: typeof event,
-						ctx: SenlyPluginContext,
-					) => void | Promise<void>
-				)(event, resolved.pluginContext),
+			() => invoke(event, resolved.pluginContext),
 			timeoutMs,
 		);
 		if (timedOut) {
@@ -126,7 +126,7 @@ export const dispatchPluginLifecycleHook = async <
 
 export const dispatchPluginValidateBenefit = async (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
-	input: { type: string; properties: Record<string, unknown> },
+	input: { type: string; properties: BenefitResponse["properties"] },
 ): Promise<void> => {
 	for (const resolved of plugins ?? []) {
 		await resolved.plugin.validateBenefit?.(input, resolved.pluginContext);

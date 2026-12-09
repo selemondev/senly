@@ -1,3 +1,4 @@
+import type { LogFieldInput } from "@senly/logger";
 import { RefundStatus, TransactionStatus } from "@senly/shared";
 
 import type { PaymentIntentResponse } from "@/core/schemas";
@@ -94,10 +95,12 @@ export const selectStaleRefunds = <T extends StaleRefundCandidate>(
 	);
 
 export interface ReconcileStaleRefundDeps {
+	// STRUCTURAL: awaited only for completion; callers return provider status query responses that Promise<void> would reject.
 	queryReversalStatus: () => Promise<unknown>;
+	// STRUCTURAL: awaited only for completion; callers return booleans that Promise<void> would reject.
 	markReconciliationPending: (statusQueried: boolean) => Promise<unknown>;
 	logger?: {
-		warn: (message: string, fields?: Record<string, unknown>) => void;
+		warn: (message: string, fields?: LogFieldInput) => void;
 	};
 }
 
@@ -118,7 +121,9 @@ export const reconcileStaleRefund = async (
 			"Stale refund: provider status query failed; leaving PROCESSING for reconciliation (never failed by age)",
 			{
 				refundId: refund.id,
-				error: error instanceof Error ? error.message : String(error),
+				error: {
+					message: error instanceof Error ? error.message : String(error),
+				},
 			},
 		);
 	}

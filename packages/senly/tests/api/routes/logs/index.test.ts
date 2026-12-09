@@ -2,34 +2,50 @@ import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { streamLogs } from "@/core/api/routes/logs/index";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = { read: passthrough } as unknown as RateLimiters;
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+	validate: passthrough,
+};
 
-const context = {
+const context = partialFake<PaymentContext>({
 	appName: "Billing",
 	baseURL: "",
 	tunnelURL: "",
 	version: "2026-11-26",
 	options: { version: "2026-11-26" },
-	runtimeEvents: { emit: (event: unknown) => event },
-} as unknown as PaymentContext;
+	runtimeEvents: { emit: <T>(event: T) => event },
+});
 
-const logFrames = async (
-	response: Response,
-): Promise<Array<Record<string, unknown>>> => {
+interface LogFrame {
+	message?: string;
+	event?: { type?: string; data?: { domain?: string } };
+	domain?: string;
+}
+
+const logFrames = async (response: Response): Promise<LogFrame[]> => {
 	const text = await response.text();
-	return text
-		.split("\n\n")
-		.filter((frame) => frame.includes("event: log\n"))
-		.map(
-			(frame) =>
-				JSON.parse(frame.split("data: ")[1] ?? "") as Record<string, unknown>,
-		);
+	const frames: LogFrame[] = [];
+	for (const frame of text.split("\n\n")) {
+		if (!frame.includes("event: log\n")) continue;
+		// SAFETY: SSE log frames serialize JSON payloads produced by the runtime logger.
+		const parsed = JSON.parse(frame.split("data: ")[1] ?? "") as LogFrame;
+		frames.push(parsed);
+	}
+	return frames;
 };
 
 describe("GET /logs/stream", () => {
@@ -46,7 +62,10 @@ describe("GET /logs/stream", () => {
 		await flushRuntimeLogs();
 
 		const abort = new AbortController();
-		const response = (await streamLogs(rateLimiters)({
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const endpoint = streamLogs(rateLimiters) as DirectEndpoint;
+		// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+		const response = (await endpoint({
 			query: { domain: "customer" },
 			context,
 			request: new Request(
@@ -54,7 +73,7 @@ describe("GET /logs/stream", () => {
 				{ signal: abort.signal },
 			),
 			asResponse: true,
-		} as never)) as Response;
+		})) as Response;
 		abort.abort();
 
 		const [connected, ...replayed] = await logFrames(response);

@@ -499,6 +499,27 @@ describe.skipIf(unavailable !== null)(
 			const [transfer] = looked.transfers;
 			if (transfer === undefined)
 				throw new Error("no transfer in the landed tx");
+			type OriginRecord = {
+				source: number;
+				sources: number;
+				blockId: string;
+				eventIndex?: number;
+				id?: string;
+			};
+			let origin: OriginRecord | null = null;
+			if (transfer.origin !== null) {
+				origin = {
+					source: transfer.origin.source,
+					sources: transfer.origin.sources,
+					blockId: transfer.origin.blockId,
+				};
+				if (transfer.origin.eventIndex !== undefined) {
+					origin.eventIndex = transfer.origin.eventIndex;
+				}
+				if (transfer.origin.id !== undefined) {
+					origin.id = transfer.origin.id;
+				}
+			}
 			const receipt = await app.context.internalAdapter.createPaymentReceipt({
 				provider: "EVM",
 				network: transfer.network,
@@ -521,7 +542,7 @@ describe.skipIf(unavailable !== null)(
 				payer_is_masked: false,
 				raw: {
 					transaction: transfer.transaction,
-					origin: transfer.origin,
+					origin,
 					match_keys: [...transfer.matchKeys],
 				},
 			});

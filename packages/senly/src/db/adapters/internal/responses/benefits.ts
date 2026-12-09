@@ -26,8 +26,10 @@ export const benefitResponse = (result: DbBenefit): BenefitResponse => ({
 	name: result.name,
 	slug: result.slug,
 	description: result.description,
-	properties: (result.properties ?? {}) as Record<string, unknown>,
+	// SAFETY: benefits.properties is validated by benefit schemas before persistence.
+	properties: (result.properties ?? {}) as BenefitResponse["properties"],
 	active: result.active,
+	// SAFETY: benefits.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? null) as Metadata | null,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -53,8 +55,10 @@ export const benefitGrantResponse = (
 	granted_at: toUnix(result.granted_at),
 	revoked_at: toUnix(result.revoked_at),
 	expires_at: toUnix(result.expires_at),
-	properties: (result.properties ?? {}) as Record<string, unknown>,
+	// SAFETY: benefit_grants.properties is written only as a JSON object by grant writers.
+	properties: (result.properties ?? {}) as BenefitGrantResponse["properties"],
 	error: result.error,
+	// SAFETY: benefit_grants.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? null) as Metadata | null,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -72,6 +76,7 @@ export const benefitFulfillmentResponse = (
 	attempts: result.attempts,
 	last_error: result.last_error,
 	delivered_at: toUnix(result.delivered_at),
+	// SAFETY: benefit_fulfillments.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? null) as Metadata | null,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -104,6 +109,7 @@ export const benefitOauthLinkResponse = (
 	refresh_token: result.refresh_token,
 	scopes: result.scopes,
 	expires_at: toUnix(result.expires_at),
+	// SAFETY: benefit_oauth_links.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? null) as Metadata | null,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -126,6 +132,7 @@ export const licenseKeyResponse = (
 	validations: result.validations,
 	last_validated_at: toUnix(result.last_validated_at),
 	expires_at: toUnix(result.expires_at),
+	// SAFETY: license_keys.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? null) as Metadata | null,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),

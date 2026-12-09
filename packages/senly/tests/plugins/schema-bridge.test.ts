@@ -1,10 +1,15 @@
 import { column, defineTable } from "@senly/schema";
-import { buildSchema, generateSQL } from "@senly/schema/engine";
+import {
+	buildSchema,
+	generateSQL,
+	type PluginSchemaBuilder,
+} from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import { defineSenlyPlugin } from "@/core/plugins/types";
 import { customerAuthLinksSchema } from "@/test-support/better-auth-schema";
+import { partialFake } from "@/test-support/partial-fake";
 
 const linksTable = defineTable("customer_auth_links", {
 	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
@@ -32,11 +37,8 @@ describe("pluginSchemasToSchemaPlugins", () => {
 	it("maps a manifest to a compiler plugin named by its namespace", () => {
 		const [compiled] = pluginSchemasToSchemaPlugins([betterAuth]);
 		expect(compiled!.name).toBe("betterAuth");
-		const tables = compiled!.tables?.(
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			undefined as any,
-		) as unknown as Record<string, unknown>;
-		expect(tables.customerAuthLinks).toBeDefined();
+		const tables = compiled!.tables?.(partialFake<PluginSchemaBuilder>({}));
+		expect(tables).toMatchObject({ customerAuthLinks: expect.anything() });
 	});
 
 	it("skips plugins that declare no tables", () => {

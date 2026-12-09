@@ -89,10 +89,13 @@ describeRedis("provider activation at startup", () => {
 			(event) => event.action === "providers.activation",
 		).map((event) => {
 			const [entry] = Array.isArray(event.requestLogs) ? event.requestLogs : [];
-			const error = event.error as { message?: unknown } | undefined;
+			const errorMessage =
+				event.error instanceof Object && "message" in event.error
+					? event.error.message
+					: undefined;
 			return {
 				level: event.level,
-				message: String(entry?.message ?? error?.message),
+				message: String(entry?.message ?? errorMessage),
 			};
 		});
 		return { senly, lines };

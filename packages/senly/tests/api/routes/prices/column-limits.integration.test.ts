@@ -1,4 +1,4 @@
-import { EndpointError } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import {
 	Currency,
 	Model,
@@ -8,6 +8,7 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { toCallError } from "@/core/api";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	createPriceTiers,
@@ -15,6 +16,7 @@ import {
 } from "@/core/api/routes/price-tiers/index";
 import { createPrice } from "@/core/api/routes/prices/index";
 import { createProduct } from "@/core/api/routes/products/index";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import {
 	meterCreateSchema,
 	priceCreateSchema,
@@ -22,6 +24,8 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -31,30 +35,14 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-const failureOf = (error: unknown) => {
-	const cause = error instanceof EndpointError ? error.cause : error;
-	// SAFETY: both APIError classes expose statusCode and a code.
-	const { statusCode, errorCode, body } = cause as {
-		statusCode?: unknown;
-		errorCode?: string;
-		body?: { code?: string };
-	};
-	if (typeof statusCode !== "number") throw error;
-	return {
-		status: statusCode,
-		body: { error: { code: errorCode ?? body?.code } },
-	};
-};
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
-type Body = Record<string, unknown>;
+type Body = Record<string, JsonRecordValue>;
 
 const INT32_MAX = 2_147_483_647;
 const MAX_TRIAL_PERIOD_DAYS = 730;
@@ -73,7 +61,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -87,12 +75,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 			productId = (
 				await kit.internalAdapter.createProduct(
 					productCreateRequestSchema.parse({
@@ -120,22 +107,45 @@ describe.skipIf(skip !== null)(
 		});
 
 		const send = async (
-			endpoint: unknown,
+			endpoint: DirectEndpoint,
 			input: { body: Body; params?: Record<string, string> },
 		) => {
 			try {
-				const response = (await (endpoint as DirectEndpoint)({
+				const response = await endpoint({
 					...input,
 					context,
 					asResponse: true,
-				})) as Response;
+				});
+				if (!(response instanceof Response)) {
+					throw new TypeError("route did not return a Response");
+				}
 				return { status: response.status, body: await response.json() };
 			} catch (error) {
-				return failureOf(error);
+				const cause = toCallError(error);
+				if (cause instanceof ApiError) {
+					return {
+						status: Number(cause.statusCode),
+						body: { error: { code: cause.errorCode } },
+					};
+				}
+				throw error;
 			}
 		};
 
-		const recurring = (overrides: Body): Body => ({
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createPriceRoute = createPrice(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createProductRoute = createProduct(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createPriceTiersRoute = createPriceTiers(
+			rateLimiters,
+		) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const replacePriceTiersRoute = replacePriceTiers(
+			rateLimiters,
+		) as DirectEndpoint;
+
+		const recurring = (overrides: Body) => ({
 			product_id: productId,
 			currency: Currency.KES,
 			type: Price.RECURRING,
@@ -191,7 +201,7 @@ describe.skipIf(skip !== null)(
 			unit_amount: (value: number) => ({ unit_amount: value }),
 		} satisfies Record<string, (value: number) => Body>;
 
-		const productBody = (priceData: Body): Body => {
+		const productBody = (priceData: Body) => {
 			seq += 1;
 			return {
 				name: `Limits product ${seq}`,
@@ -207,7 +217,7 @@ describe.skipIf(skip !== null)(
 			test.each(Object.entries(priceInt32Bodies))(
 				"%s at 2^31 is a 400",
 				async (_field, buildBody) => {
-					const result = await send(createPrice(rateLimiters), {
+					const result = await send(createPriceRoute, {
 						body: buildBody(INT32_MAX + 1),
 					});
 
@@ -221,7 +231,7 @@ describe.skipIf(skip !== null)(
 			test.each(Object.entries(priceInt32Bodies))(
 				"%s at its largest accepted value creates the price",
 				async (field, buildBody) => {
-					const result = await send(createPrice(rateLimiters), {
+					const result = await send(createPriceRoute, {
 						body: buildBody(largestAccepted(field)),
 					});
 
@@ -233,7 +243,7 @@ describe.skipIf(skip !== null)(
 			test.each(Object.entries(priceBigintBodies))(
 				"%s above 2^31-1 creates the price",
 				async (_field, buildBody) => {
-					const result = await send(createPrice(rateLimiters), {
+					const result = await send(createPriceRoute, {
 						body: buildBody(INT32_MAX + 1),
 					});
 
@@ -243,7 +253,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			test("transform_quantity.divide_by 2.5 is a 400", async () => {
-				const result = await send(createPrice(rateLimiters), {
+				const result = await send(createPriceRoute, {
 					body: priceInt32Bodies["transform_quantity.divide_by"](2.5),
 				});
 
@@ -255,7 +265,7 @@ describe.skipIf(skip !== null)(
 			test.each(Object.entries(productInt32Bodies))(
 				"%s at 2^31 is a 400",
 				async (_field, buildBody) => {
-					const result = await send(createProduct(rateLimiters), {
+					const result = await send(createProductRoute, {
 						body: productBody(buildBody(INT32_MAX + 1)),
 					});
 
@@ -269,7 +279,7 @@ describe.skipIf(skip !== null)(
 			test.each(Object.entries(productInt32Bodies))(
 				"%s at its largest accepted value creates the product",
 				async (field, buildBody) => {
-					const result = await send(createProduct(rateLimiters), {
+					const result = await send(createProductRoute, {
 						body: productBody(buildBody(largestAccepted(field))),
 					});
 
@@ -281,7 +291,7 @@ describe.skipIf(skip !== null)(
 			test.each(Object.entries(productBigintBodies))(
 				"%s above 2^31-1 creates the product",
 				async (_field, buildBody) => {
-					const result = await send(createProduct(rateLimiters), {
+					const result = await send(createProductRoute, {
 						body: productBody(buildBody(INT32_MAX + 1)),
 					});
 
@@ -291,7 +301,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			test("transform_quantity.divide_by 2.5 is a 400", async () => {
-				const result = await send(createProduct(rateLimiters), {
+				const result = await send(createProductRoute, {
 					body: productBody(
 						productInt32Bodies["transform_quantity.divide_by"](2.5),
 					),
@@ -332,15 +342,15 @@ describe.skipIf(skip !== null)(
 			};
 
 			const routes = [
-				{ name: "POST", endpoint: createPriceTiers, seeded: false },
-				{ name: "PUT", endpoint: replacePriceTiers, seeded: true },
+				{ name: "POST", route: createPriceTiersRoute, seeded: false },
+				{ name: "PUT", route: replacePriceTiersRoute, seeded: true },
 			] as const;
 
-			describe.each(routes)("$name", ({ endpoint, seeded }) => {
+			describe.each(routes)("$name", ({ route, seeded }) => {
 				test("up_to at 2^31 is a 400", async () => {
 					const priceId = await seedTieredPrice(seeded);
 
-					const result = await send(endpoint(rateLimiters), {
+					const result = await send(route, {
 						params: { price_id: priceId },
 						body: { tiers: tiersWith("up_to", INT32_MAX + 1) },
 					});
@@ -359,7 +369,7 @@ describe.skipIf(skip !== null)(
 					async (field) => {
 						const priceId = await seedTieredPrice(seeded);
 
-						const result = await send(endpoint(rateLimiters), {
+						const result = await send(route, {
 							params: { price_id: priceId },
 							body: { tiers: tiersWith(field, INT32_MAX + 1) },
 						});
@@ -372,12 +382,12 @@ describe.skipIf(skip !== null)(
 					},
 				);
 
-				test.each(["up_to", "unit_amount", "flat_amount"])(
+				test.each(["up_to", "unit_amount", "flat_amount"] as const)(
 					"%s at 2^31-1 is stored",
 					async (field) => {
 						const priceId = await seedTieredPrice(seeded);
 
-						const result = await send(endpoint(rateLimiters), {
+						const result = await send(route, {
 							params: { price_id: priceId },
 							body: { tiers: tiersWith(field, INT32_MAX) },
 						});
@@ -386,7 +396,7 @@ describe.skipIf(skip !== null)(
 						const stored = (
 							await kit.internalAdapter.findPriceTiersByPrice(priceId)
 						).data;
-						expect(stored[0]?.[field as "up_to"]).toBe(INT32_MAX);
+						expect(stored[0]?.[field]).toBe(INT32_MAX);
 					},
 				);
 			});

@@ -1,3 +1,4 @@
+import type { ErrorContext } from "@senly/errors";
 import {
 	BillingInterval,
 	CollectionMethod,
@@ -32,7 +33,13 @@ const PRO_TOTAL = 174_000;
 const PRO_TAX = 24_000;
 
 type ErrorBody = {
-	error: { code: string; message: string; context?: Record<string, unknown> };
+	error: { code: string; message: string; context?: ErrorContext };
+};
+type CreditNoteBody = {
+	invoice_id: string;
+	outcome: CreditNoteOutcome;
+	amount?: number;
+	lines?: { invoice_item_id: string; amount: number }[];
 };
 type Line = {
 	id: string;
@@ -169,7 +176,7 @@ describe.skipIf(skip !== null)(
 			return invoice;
 		};
 
-		const credit = (body: Record<string, unknown>, key?: string) =>
+		const credit = (body: CreditNoteBody, key?: string) =>
 			app.request<CreditNote & ErrorBody>("POST", "/credit_notes", body, key);
 
 		const creditNoteTotals = async (invoiceId: string) =>

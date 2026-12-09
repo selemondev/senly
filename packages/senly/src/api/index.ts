@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import type { ErrorContext, ErrorContextValue } from "@senly/errors/types";
 import { isProductionEnv } from "@senly/std-env";
 import type {
 	EndpointContext,
@@ -20,7 +21,11 @@ import { runWithEndpointContext } from "../context/endpoint-context";
 import type { PaymentMethodRouter } from "../payments/payment-method-router";
 import { createRateLimiters } from "../redis/rate-limit";
 import { recordRoute } from "../tracing";
-import type { PaymentContext, PaymentRequestContext } from "../types/context";
+import type {
+	PaymentContext,
+	PaymentEndpointContext,
+	PaymentRequestContext,
+} from "../types/context";
 import type { Awaitable } from "../types/helper";
 import type { SenlyOptions } from "../types/init";
 import type { RateLimiters } from "../types/redis";
@@ -413,11 +418,56 @@ const createEndpointWithOptions = createEndpoint.create({
 	use: [optionsMiddleware],
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-	return typeof value === "object" && value !== null;
+// STRUCTURAL: request bodies have route-specific shapes normalized into ErrorContext for persistence error reporting.
+const toErrorContextValue = (
+	value: unknown,
+	seen: Set<unknown>,
+): ErrorContextValue => {
+	if (value === null || value === undefined || value instanceof Date) {
+		return value;
+	}
+	const tag = Object.prototype.toString.call(value);
+	if (
+		tag === "[object String]" ||
+		tag === "[object Number]" ||
+		tag === "[object Boolean]" ||
+		tag === "[object BigInt]"
+	) {
+		// SAFETY: Object.prototype.toString tag verified the primitive type above.
+		return value as string | number | boolean | bigint;
+	}
+	if (Array.isArray(value)) {
+		if (seen.has(value)) return "[Circular]";
+		seen.add(value);
+		return value.map((item) => toErrorContextValue(item, seen));
+	}
+	if (value instanceof Object) {
+		if (seen.has(value)) return "[Circular]";
+		seen.add(value);
+		const result: Record<string, ErrorContextValue> = {};
+		for (const [key, entryValue] of Object.entries(value)) {
+			result[key] = toErrorContextValue(entryValue, seen);
+		}
+		return result;
+	}
+	return String(value);
 };
 
-export const toCallError = (thrown: unknown): unknown => {
+// STRUCTURAL: normalizes an arbitrary parsed request body object into an ErrorContext dictionary.
+const toErrorContext = (value: unknown): ErrorContext | undefined => {
+	if (!(value instanceof Object) || Array.isArray(value)) {
+		return undefined;
+	}
+	const seen = new Set<unknown>([value]);
+	const result: Record<string, ErrorContextValue> = {};
+	for (const [key, entryValue] of Object.entries(value)) {
+		result[key] = toErrorContextValue(entryValue, seen);
+	}
+	return result;
+};
+
+// STRUCTURAL: catch-block error normalizer accepts any thrown value and returns non-API causes unchanged.
+export const toCallError = (thrown: unknown) => {
 	const error = thrown instanceof EndpointError ? thrown.cause : thrown;
 	if (error instanceof StoredErrorResponse) return error;
 
@@ -473,23 +523,15 @@ const parseVersionedInputs = (
 
 	if (options.body) {
 		const bodySchema = resolveSchemaValueForVersion(version, options.body);
-		if ("safeParse" in (bodySchema as object)) {
-			parsed.body = parseVersionedInput(
-				"body",
-				bodySchema as z.ZodTypeAny,
-				input.body,
-			);
+		if (bodySchema instanceof z.ZodType) {
+			parsed.body = parseVersionedInput("body", bodySchema, input.body);
 		}
 	}
 
 	if (options.query) {
 		const querySchema = resolveSchemaValueForVersion(version, options.query);
-		if ("safeParse" in (querySchema as object)) {
-			parsed.query = parseVersionedInput(
-				"query",
-				querySchema as z.ZodTypeAny,
-				input.query,
-			);
+		if (querySchema instanceof z.ZodType) {
+			parsed.query = parseVersionedInput("query", querySchema, input.query);
 		}
 	}
 
@@ -986,20 +1028,43 @@ export const createEndpointTree = (
 	rateLimiters: RateLimiters,
 ): SenlyEndpointTree => buildEndpointTree(endpointFactories(), rateLimiters);
 
-const flattenEndpoints = (
-	obj: Record<string, unknown>,
-	prefix = "",
-): Record<string, unknown> => {
-	const result: Record<string, unknown> = {};
+export type FlattenedEndpointEntry =
+	| RouterEndpoints[string]
+	| {
+			readonly path?: string;
+			readonly options?: {
+				readonly method?: unknown;
+				readonly body?: unknown;
+				readonly params?: unknown;
+				readonly query?: unknown;
+				readonly operationId?: string;
+				readonly metadata?: unknown;
+			};
+	  };
 
-	for (const [key, value] of Object.entries(obj)) {
+export interface FlattenedEndpointMap {
+	[key: string]: FlattenedEndpointEntry;
+}
+
+type EndpointTreeNode = {
+	readonly [key: string]: FlattenedEndpointEntry | EndpointTreeNode;
+};
+
+const isEndpointTreeNode = (
+	value: FlattenedEndpointEntry | EndpointTreeNode,
+): value is EndpointTreeNode => value instanceof Object && !("path" in value);
+
+const flattenEndpoints = (
+	tree: EndpointTreeNode,
+	prefix = "",
+): FlattenedEndpointMap => {
+	const result: FlattenedEndpointMap = {};
+
+	for (const [key, value] of Object.entries(tree)) {
 		const flatKey = prefix ? `${prefix}.${key}` : key;
 
-		if (typeof value === "object" && value !== null && !("path" in value)) {
-			Object.assign(
-				result,
-				flattenEndpoints(value as Record<string, unknown>, flatKey),
-			);
+		if (isEndpointTreeNode(value)) {
+			Object.assign(result, flattenEndpoints(value, flatKey));
 		} else {
 			result[flatKey] = value;
 		}
@@ -1017,13 +1082,7 @@ export const getEndpoints = <O extends SenlyOptions>(
 	rateLimiters: RateLimiters,
 ): PaymentEndpointSet => {
 	const endpoints = createEndpointTree(rateLimiters);
-	const api = toPaymentEndpoints(
-		endpoints,
-		// SAFETY: Options only narrows the caller's option types, which the wrapped endpoints never read.
-		ctx as unknown as
-			| Awaitable<PaymentContext>
-			| (() => Promise<PaymentContext>),
-	);
+	const api = toPaymentEndpoints(endpoints, ctx);
 
 	// SAFETY: toPaymentEndpoints keeps every key of the tree and only wraps each endpoint's handler.
 	return { api: api as SenlyEndpointTree };
@@ -1031,7 +1090,7 @@ export const getEndpoints = <O extends SenlyOptions>(
 
 export const getRouterEndpoints = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
-): Record<string, unknown> =>
+): FlattenedEndpointMap =>
 	flattenEndpoints({
 		...createEndpointTree(createRateLimiters(ctx.options)),
 		...ctx.pluginNamespaces,
@@ -1043,16 +1102,15 @@ const REFERENCE_PAGE = {
 	theme: "dark",
 };
 
-const createReferenceEndpoint = (flat: Record<string, unknown>) => {
-	const documented = Object.fromEntries(
-		Object.entries(flat).filter(([, endpoint]) => {
-			const options =
-				typeof endpoint === "function" && "options" in endpoint
-					? endpoint.options
-					: null;
-			return !(isRecord(options) && isHiddenFromReference(options.metadata));
-		}),
-	) as Parameters<typeof generator>[0];
+const createReferenceEndpoint = (flat: FlattenedEndpointMap) => {
+	const documentedEntries = Object.entries(flat).filter(([, endpoint]) => {
+		const metadata = endpoint.options?.metadata;
+		return !isHiddenFromReference(metadata);
+	});
+	// SAFETY: flat contains only better-call endpoints from createEndpointTree, pluginNamespaces, and router endpoints.
+	const documented = Object.fromEntries(documentedEntries) as Parameters<
+		typeof generator
+	>[0];
 
 	return createEndpoint("/reference", { method: "GET" }, async () =>
 		isProductionEnv()
@@ -1261,9 +1319,11 @@ export const router = <O extends SenlyOptions>(
 	flat.openapiDocument = createOpenApiDocumentEndpoint(ctx);
 	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
+	// SAFETY: flat contains only better-call endpoints from createEndpointTree, pluginNamespaces, and the two built-in documentation endpoints.
+	const flatEndpoints = flat as RouterEndpoints;
 	const declared = routeServerOnly
-		? withServerOnlyRouted(flat as RouterEndpoints, routeServerOnly)
-		: (flat as RouterEndpoints);
+		? withServerOnlyRouted(flatEndpoints, routeServerOnly)
+		: flatEndpoints;
 	const endpoints = mountInbound(declared, ctx.paymentRegistry.router(), {
 		testClock,
 	});
@@ -1380,43 +1440,75 @@ export function createPaymentEndpoint<
 					ctx.context.options!.version!,
 					options.params,
 				);
-				const runtimeParams: { params: unknown } = ctx;
-				runtimeParams.params = parseVersionedInput(
-					"path",
-					paramsSchema as z.ZodTypeAny,
-					ctx.params,
-				);
+				if (paramsSchema instanceof z.ZodType) {
+					const runtimeParams: { params: unknown } = ctx;
+					runtimeParams.params = parseVersionedInput(
+						"path",
+						paramsSchema,
+						ctx.params,
+					);
+				}
 			}
 
-			const result = await runWithEndpointContext(
-				ctx as unknown as Parameters<typeof runWithEndpointContext>[0],
-				() => handler(ctx),
+			const endpointContext: PaymentEndpointContext = {
+				context: ctx.context,
+				path: ctx.path,
+				request: ctx.request,
+				headers: ctx.headers,
+				setHeader: ctx.setHeader,
+				setStatus: ctx.setStatus,
+				getHeader: ctx.getHeader,
+				getCookie: ctx.getCookie,
+				getSignedCookie: ctx.getSignedCookie,
+				setCookie: ctx.setCookie,
+				setSignedCookie: ctx.setSignedCookie,
+				redirect: ctx.redirect,
+				json: ctx.json,
+				error: ctx.error,
+			};
+			const result = await runWithEndpointContext(endpointContext, () =>
+				handler(ctx),
 			);
 
 			if (result instanceof Response) {
 				return result;
 			}
 
-			const payload =
-				isRecord(result) && result._flag === "json" && "body" in result
-					? result.body
-					: result;
-			if (isRecord(payload) && payload.object === "list") {
+			const isJsonFlagged =
+				result instanceof Object &&
+				"_flag" in result &&
+				result._flag === "json" &&
+				"body" in result;
+			const payload: unknown = isJsonFlagged ? result.body : result;
+			if (
+				payload instanceof Object &&
+				"object" in payload &&
+				payload.object === "list"
+			) {
 				const basePath = (
 					URL.canParse(ctx.context.baseURL)
 						? new URL(ctx.context.baseURL).pathname
 						: (ctx.context.options?.basePath ?? "")
 				).replace(/\/$/, "");
-				const params: Record<string, unknown> = isRecord(ctx.params)
-					? ctx.params
-					: {};
-				payload.url = `${basePath}${ctx.path.replace(
+				const paramsMap = new Map<string, string>();
+				if (ctx.params instanceof Object) {
+					for (const [key, value] of Object.entries(ctx.params)) {
+						const parsedParam = z.string().safeParse(value);
+						if (parsedParam.success) {
+							paramsMap.set(key, parsedParam.data);
+						}
+					}
+				}
+				const listUrl = `${basePath}${ctx.path.replace(
 					/:(\w+)/g,
-					(segment, name: string) =>
-						typeof params[name] === "string"
-							? encodeURIComponent(params[name])
-							: segment,
+					(segment, name: string) => {
+						const paramValue = paramsMap.get(name);
+						return paramValue !== undefined
+							? encodeURIComponent(paramValue)
+							: segment;
+					},
 				)}`;
+				Object.assign(payload, { url: listUrl });
 			}
 
 			const responseSchema = resolveResponseSchemaForVersion(
@@ -1424,9 +1516,9 @@ export function createPaymentEndpoint<
 				options,
 			);
 
-			if (responseSchema && "parse" in (responseSchema as object)) {
-				const parsed = (responseSchema as z.ZodTypeAny).parse(payload);
-				return payload === result ? parsed : { ...result, body: parsed };
+			if (responseSchema instanceof z.ZodType) {
+				const parsed = responseSchema.parse(payload);
+				return isJsonFlagged ? { ...result, body: parsed } : parsed;
 			}
 
 			return result;
@@ -1434,7 +1526,7 @@ export function createPaymentEndpoint<
 			throw new EndpointError(error, {
 				path,
 				method: ctx.request?.method,
-				body: isRecord(ctx.body) ? ctx.body : undefined,
+				body: toErrorContext(ctx.body),
 				requestId: ctx.context.requestId,
 			});
 		}

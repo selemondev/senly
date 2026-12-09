@@ -15,6 +15,7 @@ const answerFrom = async (body: string): Promise<string> => {
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	try {
+		// SAFETY: server.listen bound an IPv4 socket on 127.0.0.1, so server.address() returns an AddressInfo.
 		const { port } = server.address() as AddressInfo;
 		const response = await new Promise<Response>((resolve, reject) => {
 			request({ host: "127.0.0.1", port, method: "POST" }, (message) => {

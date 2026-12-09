@@ -166,9 +166,11 @@ describe("discount stacking options", () => {
 		expect(validateDiscountStacking({ maxStacked: 0 })).toMatch(/maxStacked/);
 		expect(validateDiscountStacking({ maxStacked: 11 })).toMatch(/maxStacked/);
 		expect(validateDiscountStacking({ maxStacked: 1.5 })).toMatch(/maxStacked/);
-		expect(
-			validateDiscountStacking({ stacking: "both" as unknown as "add" }),
-		).toMatch(/stacking/);
+		// SAFETY: exercising runtime rejection of an unsupported stacking mode.
+		const unsupportedMode = "both" as never;
+		expect(validateDiscountStacking({ stacking: unsupportedMode })).toMatch(
+			/stacking/,
+		);
 		expect(
 			validateDiscountStacking({ maxStacked: 3, stacking: "largest" }),
 		).toBe(null);

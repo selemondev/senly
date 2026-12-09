@@ -11,11 +11,9 @@ import {
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { InternalAdapter } from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
@@ -23,6 +21,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 
 const skip = integrationUnavailableReason();
 
@@ -41,16 +40,11 @@ describe.skipIf(skip !== null)(
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			const runtime = await createMySqlRuntime(
-				// SAFETY: mysql2's promise Pool is the driver createMySqlRuntime wraps.
-				mysql.pool as unknown as MySqlPool,
-				{ portableSchema: senlySchema },
-			);
-			// SAFETY: the adapter only reads `version` from options.
-			const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
-			const adapter = drizzleAdapter(runtime)(
-				options,
-			) as DBAdapter<SenlyOptions>;
+			const runtime = await createMySqlRuntime(mysql.pool, {
+				portableSchema: senlySchema,
+			});
+			const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
+			const adapter = drizzleAdapter(runtime)(options);
 			internal = createInternalAdapter(adapter);
 		}, 240_000);
 
@@ -135,8 +129,7 @@ describe.skipIf(skip !== null)(
 						).get(intent.id);
 						const metadata = attempt?.raw;
 						return String(
-							typeof metadata === "object" &&
-								metadata !== null &&
+							metadata instanceof Object &&
 								"provider_receipt_number" in metadata
 								? metadata.provider_receipt_number
 								: undefined,

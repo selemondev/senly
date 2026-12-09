@@ -18,6 +18,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { reconcileWebhookDeliveries } from "@/core/queue/workers/worker.config";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
+import type { JsonValue } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -298,14 +299,19 @@ describe.skipIf(skip !== null)(
 				{ timeoutMs: 30_000, label: "the invoice.paid delivery to be sent" },
 			);
 
-			const body = JSON.parse(receiver.requests[0]?.body ?? "{}") as {
+			interface InvoicePaidWebhookBody {
 				type: string;
 				data: {
-					invoice: Record<string, unknown> & {
+					invoice: {
 						lines: { description: string }[];
+						[key: string]: JsonValue;
 					};
 				};
-			};
+			}
+			// SAFETY: receiver.requests[0].body is the JSON invoice.paid webhook payload verified below.
+			const body = JSON.parse(
+				receiver.requests[0]?.body ?? "{}",
+			) as InvoicePaidWebhookBody;
 			const { invoice } = body.data;
 			expect(body.type).toBe("invoice.paid");
 			expect(invoice.lines.map((line) => line.description)).toEqual(

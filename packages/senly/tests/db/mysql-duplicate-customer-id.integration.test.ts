@@ -7,7 +7,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createCustomer } from "@/core/api/routes/customers/index";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import type { DatabaseRuntime } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { PaymentContext } from "@/core/types/context";
@@ -15,11 +15,13 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -27,13 +29,12 @@ import {
 } from "@/test-support/pg-harness";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: every limiter slot takes the same pass-through middleware.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const silent = {
 	debug: () => {},
@@ -43,12 +44,10 @@ const silent = {
 };
 
 const contextFor = (runtime: DatabaseRuntime): PaymentContext => {
-	// SAFETY: the route reads only the version from options.
-	const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+	const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
 	// SAFETY: the drizzle factory returns the adapter for these options.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
-	// SAFETY: customer creation touches only these context fields.
-	return {
+	return partialFake<PaymentContext>({
 		options,
 		version: DEFAULT_VERSION,
 		appName: "duplicate-id",
@@ -59,7 +58,7 @@ const contextFor = (runtime: DatabaseRuntime): PaymentContext => {
 		plugins: [],
 		pluginEvents: {},
 		logger: silent,
-	} as unknown as PaymentContext;
+	});
 };
 
 describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
@@ -67,7 +66,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	() => {
 		let pg: TestDatabase;
 		let mysql: MySQLHarness;
-		const contexts = {} as Record<"postgres" | "mysql", PaymentContext>;
+		const contexts: Partial<Record<"postgres" | "mysql", PaymentContext>> = {};
 
 		beforeAll(async () => {
 			[pg, mysql] = await Promise.all([
@@ -84,7 +83,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				await createPostgresRuntime(pg.pool, { portableSchema: senlySchema }),
 			);
 			contexts.mysql = contextFor(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
 			);
@@ -97,10 +96,10 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		it.each(["postgres", "mysql"] as const)(
 			"%s: answers 409 CUSTOMER_ALREADY_EXISTS",
 			async (dialect) => {
-				// SAFETY: endpoints are callable directly with an input object.
-				const endpoint = createCustomer(rateLimiters) as unknown as (
-					input: Record<string, unknown>,
-				) => Promise<unknown>;
+				// SAFETY: better-call endpoints are callable directly with an input object.
+				const endpoint = createCustomer(rateLimiters) as DirectEndpoint;
+				const context = contexts[dialect];
+				if (!context) throw new Error(`missing ${dialect} context`);
 				const id = uuidv7();
 				const call = (n: number) =>
 					endpoint({
@@ -110,21 +109,23 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 							email: `dup-${dialect}-${n}-${id}@example.com`,
 							first_name: "Otieno",
 						},
-						context: contexts[dialect],
+						context,
 						request: new Request("https://merchant.example.com/customers", {
 							method: "POST",
 						}),
 					});
 				await call(1);
-				const second = await call(2).then(
-					() => "created",
-					(error: unknown) => {
-						const cause = error instanceof EndpointError ? error.cause : error;
-						return cause instanceof ApiError
+				let second: string;
+				try {
+					await call(2);
+					second = "created";
+				} catch (error) {
+					const cause = error instanceof EndpointError ? error.cause : error;
+					second =
+						cause instanceof ApiError
 							? `${cause.statusCode} ${cause.errorCode}`
 							: String(cause);
-					},
-				);
+				}
 				expect(second).toBe("409 CUSTOMER_ALREADY_EXISTS");
 			},
 		);

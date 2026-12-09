@@ -8,8 +8,10 @@ import { sendgridAdapter } from "@senly/email/sendgrid-adapter";
 import type { TelemetryClient, TelemetryClientOptions } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { defineSenlyPlugin } from "@/core/plugins/types";
 import type * as Boot from "@/core/telemetry/boot";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const ioredisRaw = {
@@ -21,8 +23,13 @@ const upstashRaw = {
 	client: { request: async () => ({}) },
 	pipeline: () => ({}),
 };
-const redisOver = (raw: unknown) =>
-	({ getRawClient: () => raw }) as unknown as SenlyOptions["redis"];
+type RawRedisStub =
+	| typeof ioredisRaw
+	| typeof upstashRaw
+	| Record<string, never>;
+
+const redisOver = (raw: RawRedisStub) =>
+	partialFake<SenlyOptions["redis"]>({ getRawClient: () => raw });
 
 const pgPool = { connect: () => ({}), totalCount: 0 };
 
@@ -90,12 +97,15 @@ describe("coreBootProperties", () => {
 		const properties = coreBootProperties(
 			options({
 				plugins: [
-					{ id: "better-auth" },
-					{ id: "tunnel" },
-					{ id: "acme-internal-billing-sync" },
-				] as unknown as SenlyOptions["plugins"],
-				email: { send: async () => ({}), provider: "resend" } as never,
-				storage: {} as SenlyOptions["storage"],
+					defineSenlyPlugin({ id: "better-auth" }),
+					defineSenlyPlugin({ id: "tunnel" }),
+					defineSenlyPlugin({ id: "acme-internal-billing-sync" }),
+				],
+				email: {
+					send: async () => ({ provider: "resend", accepted: [] }),
+					provider: "resend",
+				},
+				storage: partialFake<NonNullable<SenlyOptions["storage"]>>({}),
 				trustedOrigins: ["https://shop.example.com"],
 				rateLimit: { enabled: false },
 				queueConnection: { host: "localhost", port: 6379 },
@@ -139,7 +149,10 @@ describe("coreBootProperties", () => {
 		const { coreBootProperties } = await loadBoot();
 		const properties = coreBootProperties(
 			options({
-				email: { send: async () => ({}), provider: "My Mailer!" } as never,
+				email: {
+					send: async () => ({ provider: "My Mailer!", accepted: [] }),
+					provider: "My Mailer!",
+				},
 			}),
 			context(),
 		);
@@ -230,6 +243,7 @@ describe("coreBootProperties", () => {
 		],
 	])("reads the database from %s", async (_, database, ctx, expected) => {
 		const { coreBootProperties } = await loadBoot();
+		// SAFETY: each table row supplies a runtime database shape accepted by coreBootProperties.
 		const properties = coreBootProperties(
 			options({ database: database as SenlyOptions["database"] }),
 			ctx,
@@ -338,11 +352,11 @@ describe("recordCoreBoot", () => {
 		const { recordCoreBoot } = await loadBoot();
 		const telemetry = fakeTelemetry();
 		const broken = options({
-			redis: {
+			redis: partialFake<SenlyOptions["redis"]>({
 				getRawClient: () => {
 					throw new Error("closed");
 				},
-			} as unknown as SenlyOptions["redis"],
+			}),
 		});
 
 		await expect(

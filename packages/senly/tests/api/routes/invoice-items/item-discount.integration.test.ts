@@ -5,6 +5,7 @@ import { CollectionMethod, Currency, Price } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createDiscount } from "@/core/api/routes/discounts/index";
 import {
 	createInvoiceItem,
@@ -19,6 +20,11 @@ import type {
 import { priceCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -26,15 +32,16 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+	validate: passthrough,
+};
 
 describe.skipIf(skip !== null)(
 	"a discount on one invoice item (real PostgreSQL)",
@@ -45,7 +52,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -58,23 +65,35 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createProductRoute = createProduct(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createDiscountRoute = createDiscount(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createInvoiceItemRoute = createInvoiceItem(
+			rateLimiters,
+		) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const updateInvoiceItemRoute = updateInvoiceItem(
+			rateLimiters,
+		) as DirectEndpoint;
+
 		const call = async <T>(
-			endpoint: unknown,
-			input: Record<string, unknown>,
+			endpoint: DirectEndpoint,
+			input: DirectEndpointInput,
 		): Promise<T> => {
-			const response = (await (endpoint as DirectEndpoint)({
+			const response = await endpoint({
 				method: "POST",
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -82,7 +101,11 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 				...input,
-			})) as Response;
+			});
+			if (!(response instanceof Response)) {
+				throw new Error("Expected Response from endpoint");
+			}
+			// SAFETY: callers specify the route's JSON response type.
 			return (await response.json()) as T;
 		};
 
@@ -101,7 +124,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const priceFor = async (tax: number, unitAmount: number) => {
-			const product = await call<ProductResponse>(createProduct(rateLimiters), {
+			const product = await call<ProductResponse>(createProductRoute, {
 				body: { name: `Item discount ${randomUUID()}`, tax },
 			});
 			return kit.internalAdapter.createPrice(
@@ -116,7 +139,7 @@ describe.skipIf(skip !== null)(
 
 		const percentOff = (value: number) => {
 			seq += 1;
-			return call<DiscountResponse>(createDiscount(rateLimiters), {
+			return call<DiscountResponse>(createDiscountRoute, {
 				body: {
 					code: `ITEMOFF${seq}${Date.now()}`,
 					type: "PERCENTAGE",
@@ -133,7 +156,7 @@ describe.skipIf(skip !== null)(
 			unitAmount: number,
 			discountId?: string,
 		) =>
-			call<InvoiceItemsResponse>(createInvoiceItem(rateLimiters), {
+			call<InvoiceItemsResponse>(createInvoiceItemRoute, {
 				body: {
 					invoice_id: invoiceId,
 					price_id: priceId,
@@ -211,13 +234,10 @@ describe.skipIf(skip !== null)(
 			const half = await percentOff(50);
 			const setup = await addItem(invoice.id, setupPrice.id, 200_000, half.id);
 
-			const updated = await call<InvoiceItemsResponse>(
-				updateInvoiceItem(rateLimiters),
-				{
-					params: { id: setup.id },
-					body: { discount_id: null },
-				},
-			);
+			const updated = await call<InvoiceItemsResponse>(updateInvoiceItemRoute, {
+				params: { id: setup.id },
+				body: { discount_id: null },
+			});
 
 			expect(updated).toMatchObject({
 				discount_id: null,
@@ -238,19 +258,15 @@ describe.skipIf(skip !== null)(
 			const invoice = await draftInvoice();
 			const price = await priceFor(0, 100_000);
 
-			const failure = await addItem(
-				invoice.id,
-				price.id,
-				100_000,
-				`di_${randomUUID()}`,
-			).then(
-				() => null,
-				(error: unknown) => {
-					const cause = error instanceof EndpointError ? error.cause : error;
-					// SAFETY: both APIError classes expose a code.
-					return cause as { errorCode?: string; body?: { code?: string } };
-				},
-			);
+			type ApiErrorPayload = { errorCode?: string; body?: { code?: string } };
+			let failure: ApiErrorPayload | null = null;
+			try {
+				await addItem(invoice.id, price.id, 100_000, `di_${randomUUID()}`);
+			} catch (error) {
+				const cause = error instanceof EndpointError ? error.cause : error;
+				// SAFETY: both APIError classes expose a code.
+				failure = cause as ApiErrorPayload;
+			}
 
 			expect(failure?.errorCode ?? failure?.body?.code).toBe(
 				"DISCOUNT_NOT_FOUND",

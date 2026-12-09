@@ -39,6 +39,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: test helper forwards arbitrary JSON route request payloads to app.request.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
@@ -74,7 +75,13 @@ describe.skipIf(unavailable !== null)(
 				billing_interval_count: 1,
 			});
 
-		const link = (priceId: string, extra: Record<string, unknown> = {}) =>
+		const link = (
+			priceId: string,
+			extra: {
+				trial_period_days?: number;
+				allow_promotion_codes?: boolean;
+			} = {},
+		) =>
 			created<{ token: string }>("/payment_links", {
 				line_items: [{ price_id: priceId, quantity: 1 }],
 				success_url: "/thanks",

@@ -189,7 +189,7 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 						}),
 					),
 				)
-				.catch((error: unknown) => error);
+				.catch((error: { errorCode?: string; statusCode?: number }) => error);
 			const settled = inflight.then(() => true);
 			for (;;) {
 				const done = await Promise.race([
@@ -253,7 +253,7 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 						idempotency_key: randomUUID(),
 					}),
 				)
-				.catch((error: unknown) => error);
+				.catch((error: { errorCode?: string; statusCode?: number }) => error);
 			const settled = inflight.then(() => true);
 			for (;;) {
 				const done = await Promise.race([

@@ -1,6 +1,8 @@
+import type { LogFieldInput } from "@senly/logger";
+import type { TableBuilder, TableIR } from "@senly/schema/engine";
 import type { TaxBehavior } from "@senly/shared";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
-import type { JobsOptions } from "bullmq";
+import type { Job, JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
 import type { EventDataFor } from "../db/adapters/internal/adapter-event-types";
@@ -11,10 +13,13 @@ import type {
 } from "../reporting/reporting-values";
 import type { SenlyRuntimeEvents } from "../runtime/events";
 import type {
+	BenefitResponse,
 	CapWebhookLists,
 	CustomerResponse,
+	EventResponse,
 	InvoiceExternalReferenceInput,
 	InvoiceResponse,
+	JsonValue,
 	RefundResponse,
 	SenlyWebhookEvent,
 	SenlyWebhookEventEnvelope,
@@ -86,8 +91,13 @@ export type SenlyPluginJobDefinition<Payload = unknown> = {
 
 export type SenlyPluginJobMap = Record<string, SenlyPluginJobDefinition<never>>;
 
+export type SenlyPluginTableDefinition =
+	| TableBuilder
+	| TableIR
+	| { name?: string; modelName?: string };
+
 export type SenlyPluginSchema = {
-	tables?: Record<string, unknown>;
+	tables?: Record<string, SenlyPluginTableDefinition>;
 };
 
 export interface SenlyEndpointRegistry {
@@ -98,7 +108,7 @@ export interface SenlyEndpointRegistry {
 }
 
 export interface SenlyPluginLogger {
-	set(context: Record<string, unknown>): void;
+	set(context: LogFieldInput): void;
 	debug(message: string, ...args: unknown[]): void;
 	info(message: string, ...args: unknown[]): void;
 	warn(message: string, ...args: unknown[]): void;
@@ -106,6 +116,7 @@ export interface SenlyPluginLogger {
 }
 
 /** Middleware for better-call's `use` chain and plugin mounts. */
+// STRUCTURAL: better-call middleware returns arbitrary context enrichments or void; the host forwards it without inspecting the value.
 export type SenlyPluginMiddleware = (
 	context: never,
 ) => Promise<unknown> | unknown;
@@ -198,6 +209,8 @@ export type SenlyPluginHooks = Partial<{
 	): void | Promise<void>;
 }>;
 
+export type SenlyPluginEventData = Record<string, JsonValue | undefined>;
+
 export type SenlyPluginEventEmitOptions = {
 	objectType?: string | undefined;
 	objectId?: string | undefined;
@@ -229,19 +242,19 @@ export type SenlyPluginContext = {
 	events: {
 		emit(
 			name: string,
-			data: Record<string, unknown>,
+			data: SenlyPluginEventData,
 			options?: SenlyPluginEventEmitOptions,
-		): Promise<unknown>;
+		): Promise<EventResponse>;
 	};
 	jobs: {
-		enqueue(
+		enqueue<Payload>(
 			name: string,
-			payload: unknown,
+			payload: Payload,
 			options?: JobsOptions,
-		): Promise<unknown>;
+		): Promise<Job | null>;
 	};
 	email: {
-		enqueue(data: EmailJobData): Promise<unknown>;
+		enqueue(data: EmailJobData): Promise<Job | null>;
 	};
 	invoices: {
 		/** Stores this plugin's reference on the invoice under its namespace and emits `invoice.updated`. */
@@ -273,10 +286,18 @@ export type SenlyPluginVersion =
 	| `${SenlyExactVersion}+${string}`
 	| `${SenlyExactVersion}-${string}+${string}`;
 
-// Loosely constrained because StrictEndpoint is contravariant in its options; `isStrictEndpoint` checks at runtime.
+// STRUCTURAL: erased endpoint leaf for generic plugin trees; StrictEndpoint is contravariant in its options, so `(...args: never[]) => unknown` is the sound supertype.
+export type SenlyPluginEndpointLeaf = (...args: never[]) => unknown;
+export type SenlyPluginEndpointNode =
+	| SenlyPluginEndpointLeaf
+	| SenlyPluginEndpointMap;
+export type SenlyPluginEndpointMap = {
+	[key: string]: SenlyPluginEndpointNode;
+};
+
 export type SenlyPlugin<
 	Id extends string = string,
-	Endpoints extends Record<string, unknown> = Record<string, unknown>,
+	Endpoints extends SenlyPluginEndpointMap = SenlyPluginEndpointMap,
 	Events extends SenlyPluginEvents = SenlyPluginEvents,
 > = {
 	id: Id;
@@ -291,7 +312,7 @@ export type SenlyPlugin<
 	/** Runs before a benefit create or properties update is written; a throw rejects the request. */
 	validateBenefit?:
 		| ((
-				input: { type: string; properties: Record<string, unknown> },
+				input: { type: string; properties: BenefitResponse["properties"] },
 				ctx: SenlyPluginContext,
 		  ) => void | Promise<void>)
 		| undefined;
@@ -312,7 +333,7 @@ export type SenlyPlugin<
 
 export type SenlyAnyPlugin = SenlyPlugin<
 	string,
-	Record<string, unknown>,
+	SenlyPluginEndpointMap,
 	SenlyPluginEvents
 >;
 
@@ -387,7 +408,7 @@ type FlattenEndpointLeaf<T> =
 type FlattenEndpoint<T> =
 	T extends StrictEndpoint<string, infer _Opts, infer _R>
 		? FlattenEndpointLeaf<T>
-		: T extends Record<string, unknown>
+		: T extends SenlyPluginEndpointMap
 			? string extends keyof T
 				? {}
 				: OmitNever<{ [K in keyof T]: FlattenEndpoint<T[K]> }>

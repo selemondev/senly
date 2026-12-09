@@ -3,7 +3,6 @@ import { Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -41,10 +40,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
 			mysqlAdapter = drizzleAdapter(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
-			)(options) as DBAdapter<SenlyOptions>;
+			)(options);
 		}, 240_000);
 
 		afterAll(async () => {
@@ -83,9 +82,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				model: "ledger_entries",
 				where: [{ field: "source_id", value: `big-${_}` }],
 			});
-			expect(
-				(stored as Array<{ amount: number }>).map((row) => Number(row.amount)),
-			).toEqual([ABOVE_INT32, ABOVE_INT32]);
+			expect(stored.map((row) => Number(row.amount))).toEqual([
+				ABOVE_INT32,
+				ABOVE_INT32,
+			]);
 			expect(await checkLedgerConservation(adapter)).toEqual([]);
 		});
 	},

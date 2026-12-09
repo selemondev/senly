@@ -232,11 +232,16 @@ export const priceInvoiceLines = (
 	};
 };
 
+export type PricedInvoiceLines = {
+	lines: InvoicePricingLine[];
+	pricing: InvoicePricing;
+};
+
 export const priceInvoiceLinesWithoutNegativeTax = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
 	lineTax?: InvoiceLineTax,
-): { lines: InvoicePricingLine[]; pricing: InvoicePricing } => {
+): PricedInvoiceLines => {
 	const pricing = priceInvoiceLines(lines, discountAmount, lineTax);
 	let shortfall = -pricing.tax;
 	if (shortfall <= 0) return { lines: [...lines], pricing };

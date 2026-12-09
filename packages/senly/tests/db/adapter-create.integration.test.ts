@@ -1,12 +1,14 @@
 import { TestClockStatus } from "@senly/shared";
 import { Kysely, PostgresDialect } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
 import { getTables } from "@/core/db/get-tables";
 import type { ModelName } from "@/core/db/hooks";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -32,6 +34,20 @@ const testClock = (name: string) => ({
 	updated_at: new Date("2026-01-01T00:00:00.000Z"),
 });
 
+type ColumnValue =
+	| string
+	| number
+	| boolean
+	| Date
+	| null
+	| undefined
+	| string[]
+	| Record<string, string | number | boolean | null>;
+
+type DynamicRow = Record<string, ColumnValue>;
+
+const pgErrorSchema = z.object({ code: z.string() });
+
 const pgCodeOf = async (
 	promise: Promise<unknown>,
 ): Promise<string | undefined> => {
@@ -42,26 +58,23 @@ const pgCodeOf = async (
 			error instanceof Error && error.cause instanceof Error
 				? error.cause
 				: error;
-		return source instanceof Error &&
-			"code" in source &&
-			typeof source.code === "string"
-			? source.code
-			: undefined;
+		const parsed = pgErrorSchema.safeParse(source);
+		return parsed.success ? parsed.data.code : undefined;
 	}
 	return undefined;
 };
 
 describeIntegration("adapter create", () => {
 	let database: TestDatabase;
-	let kysely: Kysely<Record<string, Record<string, unknown>>>;
+	let kysely: Kysely<Record<string, DynamicRow>>;
 	const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
 		["drizzle", () => database.adapter],
 		[
 			"kysely",
 			() =>
-				kyselyAdapter(kysely)({
-					version: "2026-11-26",
-				} as unknown as SenlyOptions),
+				kyselyAdapter(kysely)(
+					partialFake<SenlyOptions>({ version: "2026-11-26" }),
+				),
 		],
 	];
 
@@ -125,7 +138,7 @@ describeIntegration("adapter create", () => {
 		return rows[0]?.parent.replaceAll('"', "");
 	};
 
-	const filler = async (column: ColumnInfo): Promise<unknown> => {
+	const filler = async (column: ColumnInfo): Promise<ColumnValue> => {
 		if (column.dataType === "ARRAY") return [];
 		if (column.dataType === "USER-DEFINED") {
 			const { rows } = await database.pool.query<{ label: string }>(
@@ -194,9 +207,7 @@ describeIntegration("adapter create", () => {
 				 values (${names.map((_, index) => `$${index + 1}`).join(", ")})
 				 returning id`,
 				values.map((value) =>
-					value !== null &&
-					typeof value === "object" &&
-					!(value instanceof Date)
+					value instanceof Object && !(value instanceof Date)
 						? JSON.stringify(value)
 						: value,
 				),
@@ -209,7 +220,7 @@ describeIntegration("adapter create", () => {
 	};
 
 	const rowFor = async (table: string, columns: ColumnInfo[]) => {
-		const data: Record<string, unknown> = {};
+		const data: DynamicRow = {};
 		for (const column of columns) {
 			if (column.nullable || column.hasDefault) continue;
 			if (["id", "created_at", "updated_at"].includes(column.name)) continue;
@@ -236,16 +247,16 @@ describeIntegration("adapter create", () => {
 	describe.each(adapters)("%s", (_name, adapterOf) => {
 		it("generates a UUIDv7 id when the row has none and reads it back", async () => {
 			const adapter = adapterOf();
-			const created = (await adapter.create({
+			const created = await adapter.create({
 				model: "test_clocks",
 				data: testClock("one"),
-			})) as { id: string };
+			});
 
 			expect(created.id).toMatch(UUID_V7);
-			const found = (await adapter.findOne({
+			const found = await adapter.findOne({
 				model: "test_clocks",
 				where: [{ field: "id", value: created.id }],
-			})) as { id: string; name: string } | null;
+			});
 			expect(found).toMatchObject({ id: created.id, name: "one" });
 		}, 30_000);
 
@@ -253,10 +264,10 @@ describeIntegration("adapter create", () => {
 			const adapter = adapterOf();
 			const ids = await Promise.all(
 				Array.from({ length: 200 }, async (_, index) => {
-					const row = (await adapter.create({
+					const row = await adapter.create({
 						model: "test_clocks",
 						data: testClock(`clock-${index}`),
-					})) as { id: string };
+					});
 					return row.id;
 				}),
 			);
@@ -265,11 +276,11 @@ describeIntegration("adapter create", () => {
 		}, 60_000);
 
 		it("keeps an id the caller supplies", async () => {
-			const created = (await adapterOf().create({
+			const created = await adapterOf().create({
 				model: "test_clocks",
 				data: { ...testClock("mine"), id: CALLER_ID },
 				forceAllowId: true,
-			})) as { id: string };
+			});
 			expect(created.id).toBe(CALLER_ID);
 		}, 30_000);
 
@@ -300,10 +311,10 @@ describeIntegration("adapter create", () => {
 				 values ($1, $2, 'KES', 'TIERED', 'SUM', 'RECURRING', 'MONTH', 1, now())`,
 				[PRICE, PRODUCT],
 			);
-			const created = (await adapterOf().create({
+			const created = await adapterOf().create({
 				model: "price_tiers",
 				data: { currency: "KES", price_id: PRICE, up_to: null, unit_amount: 5 },
-			})) as { id: number };
+			});
 			expect(Number.isSafeInteger(created.id)).toBe(true);
 			expect(created.id).toBeGreaterThan(0);
 		}, 30_000);
@@ -324,7 +335,7 @@ describeIntegration("adapter create", () => {
 			const verified: string[] = [];
 			for (const table of tables) {
 				const columns = await columnsOf(table);
-				let created: Record<string, unknown> | undefined;
+				let created = false;
 				try {
 					const data = await rowFor(table, columns);
 					if (table === "usage_alerts")
@@ -333,14 +344,16 @@ describeIntegration("adapter create", () => {
 					if (id && id.dataType === "uuid" && !id.hasDefault && !data.id) {
 						data.id = randomUuid();
 					}
-					created = (await adapterOf().create({
+					await adapterOf().create({
 						// SAFETY: `table` comes from the migrated schema, every table of which is a registered model.
 						model: table as ModelName,
 						data,
 						forceAllowId: "id" in data,
-					})) as Record<string, unknown>;
+					});
+					created = true;
 				} catch (error) {
-					const text = String(error) + String((error as Error).cause ?? "");
+					const cause = error instanceof Error ? (error.cause ?? "") : "";
+					const text = String(error) + String(cause);
 					if (text.includes('column "updated_at"')) mismatches.push(table);
 					continue;
 				}
@@ -352,7 +365,7 @@ describeIntegration("adapter create", () => {
 				const row = rows[0];
 				if (
 					!row ||
-					created === undefined ||
+					!created ||
 					row.updated_at.getTime() !== row.created_at.getTime()
 				) {
 					mismatches.push(table);

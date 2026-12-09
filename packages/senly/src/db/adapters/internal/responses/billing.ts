@@ -106,6 +106,7 @@ const subscriptionItemResponse = (
 	price: priceResponse(price, currencyOptions ?? {}),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	quantity: result.quantity,
+	// SAFETY: subscription_items.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -118,6 +119,7 @@ export const subscriptionItemBasicResponse = (result: DbSubscriptionItem) => ({
 	price_id: addPrefix("prices", result.price_id),
 	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
 	quantity: result.quantity,
+	// SAFETY: subscription_items.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? {}) as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -136,9 +138,11 @@ export const subscriptionSeatResponse = (
 	customer_id: result.customer_id
 		? addPrefix("customers", result.customer_id)
 		: null,
+	// SAFETY: subscription_seats.status is constrained to SeatStatus enum values.
 	status: result.status as SeatStatus,
 	assigned_at: Math.floor(result.assigned_at.getTime() / 1000),
 	revoked_at: toUnix(result.revoked_at),
+	// SAFETY: subscription_seats.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? {}) as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -181,7 +185,7 @@ export const subscriptionResponse = (
 		discounts: subscriptionDiscountIds(result).map((id) => ({
 			discount_id: addPrefix("discounts", id),
 		})),
-		status: result.status as string,
+		status: result.status,
 		items: itemResponses,
 		current_period_start: Math.floor(
 			result.current_period_start.getTime() / 1000,
@@ -199,12 +203,13 @@ export const subscriptionResponse = (
 		cancel_at_period_end: result.cancel_at_period_end,
 		canceled_at: toUnix(result.canceled_at),
 		cancel_at: toUnix(result.cancel_at),
-		collection_method: result.collection_method as string,
+		collection_method: result.collection_method,
 		days_until_due: result.days_until_due,
 		billing_thresholds: result.billing_threshold_amount_gte
 			? { amount_gte: result.billing_threshold_amount_gte }
 			: null,
 		ended_at: toUnix(result.ended_at),
+		// SAFETY: subscriptions.metadata is validated by metadataSchema before write.
 		metadata: result.metadata as Metadata,
 		dunning: storedDunning(result.dunning),
 		paused_at: toUnix(result.paused_at),
@@ -264,6 +269,7 @@ const invoiceResponse = (
 	customer_email: result.customer_email,
 	customer_phone: result.customer_phone,
 	description: result.description,
+	// SAFETY: invoices.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	reporting,
 	// SAFETY: setInvoiceExternalReference is the only writer and always stores a namespace-keyed map.
@@ -303,6 +309,7 @@ export const lineItemResponse = (result: DbInvoiceLineItem) => ({
 	tax_amount: result.tax_amount,
 	invoice_period_start: toUnix(result.period_start),
 	invoice_period_end: toUnix(result.period_end),
+	// SAFETY: invoice_line_items.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
@@ -320,6 +327,7 @@ const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
 		start: toUnix(result.period_start),
 		end: toUnix(result.period_end),
 	},
+	// SAFETY: invoice_line_items.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: null,
@@ -571,6 +579,7 @@ export const refundResponse = (
 	last_error: result.last_error,
 	description: result.description,
 	reporting,
+	// SAFETY: refunds.metadata is validated by metadataSchema before write.
 	metadata: (result.metadata ?? {}) as Metadata,
 	succeeded_at: toUnix(result.succeeded_at),
 	failed_at: toUnix(result.failed_at),
@@ -603,8 +612,10 @@ export const transactionResponse = (result: DbTransaction) => ({
 	status: result.status,
 	payment_provider: result.provider,
 	provider_reference: result.provider_reference,
+	// SAFETY: transactions.provider_metadata is persisted as a JSON object or null.
 	provider_metadata: result.provider_metadata as UnknownRecord | null,
 	description: result.description,
+	// SAFETY: transactions.metadata is validated by metadataSchema before write.
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
@@ -684,7 +695,9 @@ export const checkoutSessionResponse = (
 	const checkoutLink = result.public_token
 		? {
 				token: result.public_token,
+				// SAFETY: checkout_path is populated whenever public_token is set.
 				path: result.checkout_path as string,
+				// SAFETY: checkout_url is populated whenever public_token is set.
 				url: result.checkout_url as string,
 			}
 		: null;
@@ -724,6 +737,7 @@ export const checkoutSessionResponse = (
 		line_items: lineItems.map(checkoutSessionLineItemResponse),
 		expires_at: Math.floor(result.expires_at.getTime() / 1000),
 		completed_at: toUnix(result.completed_at),
+		// SAFETY: checkout_sessions.metadata is validated by metadataSchema before write.
 		metadata: result.metadata as Metadata,
 		created_at: Math.floor(result.created_at.getTime() / 1000),
 		updated_at: toUnix(result.updated_at),

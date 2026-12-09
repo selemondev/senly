@@ -7,11 +7,15 @@ import type {
 } from "@/core/types/context";
 import type { DbTestClock } from "@/core/types/db/schema/db";
 
-export const outcomeQueueOf = (clock: DbTestClock) =>
-	clock.outcome_queue as TestClockOutcome[];
+export const outcomeQueueOf = (clock: DbTestClock) => {
+	// SAFETY: test_clocks.outcome_queue is written only as a JSON array of TestClockOutcome entries.
+	return clock.outcome_queue as TestClockOutcome[];
+};
 
-export const simulatedResultsOf = (clock: DbTestClock | null) =>
-	(clock?.simulated_results ?? {}) as Record<string, SimulatedResult>;
+export const simulatedResultsOf = (clock: DbTestClock | null) => {
+	// SAFETY: test_clocks.simulated_results is written only as a map of SimulatedResult entries.
+	return (clock?.simulated_results ?? {}) as Record<string, SimulatedResult>;
+};
 
 export const testClockResponse = (result: DbTestClock): TestClockResponse => ({
 	id: addPrefix("test_clocks", result.id),

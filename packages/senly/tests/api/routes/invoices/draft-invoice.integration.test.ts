@@ -3,12 +3,14 @@ import { CollectionMethod, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import {
 	createInvoiceItem,
 	deleteInvoiceItem,
 	updateInvoiceItem,
 } from "@/core/api/routes/invoice-items/index";
 import { updateInvoice } from "@/core/api/routes/invoices/index";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	InvoiceItemDeleteResponse,
@@ -18,6 +20,8 @@ import type {
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -25,23 +29,29 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+	validate: passthrough,
+};
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
-
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error("Expected ApiError");
+		}
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -53,7 +63,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26" },
 			version: "2026-11-26",
 			appName: "test",
@@ -63,6 +73,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			internalAdapter: kit.internalAdapter,
 			runtimeEvents: {
 				emit: <T>(value: T) => {
+					// SAFETY: runtimeEvents.emit is called with event payloads that may carry a type field.
 					emittedEvents.push(value as { type?: string });
 					return value;
 				},
@@ -71,12 +82,11 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -84,14 +94,15 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 	});
 
 	const invoke = async <T>(
-		endpoint: unknown,
+		endpoint: DirectEndpoint,
 		input: {
 			method: "POST" | "PUT" | "DELETE";
-			body?: Record<string, unknown>;
+			body?: UnknownRecord;
 			params?: Record<string, string>;
 		},
 	): Promise<T> => {
-		const response = (await (endpoint as DirectEndpoint)({
+		// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+		const response = (await endpoint({
 			...input,
 			context,
 			request: new Request("https://merchant.example.com", {
@@ -99,6 +110,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			}),
 			asResponse: true,
 		})) as Response;
+		// SAFETY: the route returns JSON matching the caller's expected response type T.
 		return (await response.json()) as T;
 	};
 
@@ -142,22 +154,31 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		);
 	};
 
-	const createLine = (body: Record<string, unknown>) =>
-		invoke<InvoiceItemsResponse>(createInvoiceItem(rateLimiters), {
+	const createLine = (body: UnknownRecord) => {
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const endpoint = createInvoiceItem(rateLimiters) as DirectEndpoint;
+		return invoke<InvoiceItemsResponse>(endpoint, {
 			method: "POST",
 			body: { currency: Currency.KES, ...body },
 		});
-	const updateLine = (id: string, body: Record<string, unknown>) =>
-		invoke<InvoiceItemsResponse>(updateInvoiceItem(rateLimiters), {
+	};
+	const updateLine = (id: string, body: UnknownRecord) => {
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const endpoint = updateInvoiceItem(rateLimiters) as DirectEndpoint;
+		return invoke<InvoiceItemsResponse>(endpoint, {
 			method: "PUT",
 			params: { id },
 			body,
 		});
-	const deleteLine = (id: string) =>
-		invoke<InvoiceItemDeleteResponse>(deleteInvoiceItem(rateLimiters), {
+	};
+	const deleteLine = (id: string) => {
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const endpoint = deleteInvoiceItem(rateLimiters) as DirectEndpoint;
+		return invoke<InvoiceItemDeleteResponse>(endpoint, {
 			method: "DELETE",
 			params: { id },
 		});
+	};
 
 	const totalsOf = async (invoiceId: string) => {
 		const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
@@ -372,7 +393,9 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 		const before = await totalsOf(invoice.id);
 		expect(before.total).toBe(1_160);
 
-		for (const write of [
+		const writes: Array<
+			() => Promise<InvoiceItemsResponse | InvoiceItemDeleteResponse>
+		> = [
 			() =>
 				createLine({
 					invoice_id: invoice.id,
@@ -382,7 +405,8 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 				}),
 			() => updateLine(line.id, { quantity: 5 }),
 			() => deleteLine(line.id),
-		]) {
+		];
+		for (const write of writes) {
 			const error = await expectApiError(write);
 			expect(error.errorCode).toBe("INVOICE_NOT_DRAFT");
 			expect(Number(error.statusCode)).toBe(409);
@@ -395,10 +419,13 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 	});
 
 	test("answers INVOICE_ITEM_NOT_FOUND when updating or deleting a line that does not exist", async () => {
-		for (const write of [
+		const writes: Array<
+			() => Promise<InvoiceItemsResponse | InvoiceItemDeleteResponse>
+		> = [
 			() => updateLine("il_999999", { quantity: 2 }),
 			() => deleteLine("il_999999"),
-		]) {
+		];
+		for (const write of writes) {
 			const error = await expectApiError(write);
 			expect(error.errorCode).toBe("INVOICE_ITEM_NOT_FOUND");
 			expect(Number(error.statusCode)).toBe(404);
@@ -624,29 +651,25 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			days_until_due: 30,
 		});
 
-		const shortened = await invoke<InvoiceResponse>(
-			updateInvoice(rateLimiters),
-			{
-				method: "PUT",
-				params: { id: sendInvoice.id },
-				body: { days_until_due: 7 },
-			},
-		);
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const updateInvoiceEndpoint = updateInvoice(rateLimiters) as DirectEndpoint;
+		const shortened = await invoke<InvoiceResponse>(updateInvoiceEndpoint, {
+			method: "PUT",
+			params: { id: sendInvoice.id },
+			body: { days_until_due: 7 },
+		});
 		expect(shortened.due_date).toBe(sendInvoice.created_at + 7 * DAY);
 
 		const autoInvoice = await seedDraft();
 		expect(autoInvoice.due_date).toBeNull();
-		const switched = await invoke<InvoiceResponse>(
-			updateInvoice(rateLimiters),
-			{
-				method: "PUT",
-				params: { id: autoInvoice.id },
-				body: {
-					collection_method: CollectionMethod.SEND_INVOICE,
-					days_until_due: 14,
-				},
+		const switched = await invoke<InvoiceResponse>(updateInvoiceEndpoint, {
+			method: "PUT",
+			params: { id: autoInvoice.id },
+			body: {
+				collection_method: CollectionMethod.SEND_INVOICE,
+				days_until_due: 14,
 			},
-		);
+		});
 		expect(switched.collection_method).toBe(CollectionMethod.SEND_INVOICE);
 		expect(switched.due_date).toBe(autoInvoice.created_at + 14 * DAY);
 	});

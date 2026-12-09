@@ -35,6 +35,13 @@ export const SUCCEEDABLE_PAYOUT_STATUSES = payoutLifecycle.sources({
 	type: "PAYOUT_SUCCEEDED",
 });
 
+const providerMetadataObjectSchema = z.looseObject({});
+
+export const readPayoutMetadataObject = (metadata: unknown) => {
+	const parsed = providerMetadataObjectSchema.safeParse(metadata);
+	return parsed.success ? parsed.data : {};
+};
+
 const sendStateFieldsSchema = z.object({
 	[PAYOUT_REQUESTED_AT]: z.number().optional(),
 	payout_attempts: z.number().int().optional(),
@@ -259,7 +266,7 @@ export const claimPayoutRequest = (
 		{ type: "REQUEST" },
 		(current) => ({
 			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
+				...readPayoutMetadataObject(current.provider_metadata),
 				[PAYOUT_REQUESTED_AT]: realClock.now().getTime(),
 				payout_attempts:
 					(payoutSendStateFields(current).payout_attempts ?? 0) + 1,
@@ -280,7 +287,7 @@ export const markPayoutResultNotReceived = async (
 		{ type: "RESULT_NOT_RECEIVED" },
 		(current) => ({
 			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
+				...readPayoutMetadataObject(current.provider_metadata),
 				reconciliation: {
 					...payoutReconciliation(current),
 					reason:

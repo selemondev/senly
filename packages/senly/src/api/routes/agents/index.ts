@@ -157,16 +157,19 @@ const getAgentApiEventMeta = (
 			}
 		: null;
 
+type AgentAuditLogChanges = NonNullable<
+	Parameters<
+		AgentRouteContext["context"]["internalAdapter"]["createAuditLog"]
+	>[0]["changes"]
+>;
+
 const createAgentAuditLog = async (
 	ctx: AgentRouteContext,
 	input: {
 		action: AuditAction;
 		object_type: string;
 		object_id: string;
-		changes: {
-			before?: Record<string, unknown>;
-			after?: Record<string, unknown>;
-		};
+		changes: AgentAuditLogChanges;
 		api_version?: string | null;
 	},
 ) => {
@@ -204,6 +207,7 @@ const idempotencyReuseResponse = errorResponseOpenApi(
 	["IDEMPOTENCY_KEY_REUSE"],
 );
 
+// STRUCTURAL: request is an arbitrary route body forwarded solely to idempotency hashing.
 const claimAgentCreateIdempotency = async <TResponse>(
 	ctx: Parameters<typeof claimRouteIdempotencyKey>[0],
 	scope: string,
@@ -222,6 +226,7 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: agentIdentityCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentIdentityCreateRequest },
 				openapi: openapi({
 					summary: "Create an agent identity",
@@ -363,6 +368,7 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 			params: agentIdentityRetrieveRequestSchema,
 			body: agentIdentityUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentIdentityUpdateRequest },
 				openapi: openapi({
 					summary: "Update an agent identity",
@@ -477,6 +483,7 @@ export const listAgentIdentities = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentIdentityListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as AgentIdentityListRequest },
 				openapi: openapi({
 					summary: "List agent identities",
@@ -511,6 +518,7 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: agentAuthorizationPolicyCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentAuthorizationPolicyCreateRequest },
 				openapi: openapi({
 					summary: "Create an authorization policy",
@@ -668,6 +676,7 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 			params: agentAuthorizationPolicyRetrieveRequestSchema,
 			body: agentAuthorizationPolicyUpdateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentAuthorizationPolicyUpdateRequest },
 				openapi: openapi({
 					summary: "Update an authorization policy",
@@ -767,6 +776,7 @@ export const listAgentAuthorizationPolicies = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentAuthorizationPolicyListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as AgentAuthorizationPolicyListRequest },
 				openapi: openapi({
 					summary: "List authorization policies",
@@ -807,6 +817,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: agentQuoteCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentQuoteCreateRequest },
 				openapi: openapi({
 					summary: "Create an agent quote",
@@ -1070,6 +1081,7 @@ export const listAgentQuotes = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentQuoteListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as AgentQuoteListRequest },
 				openapi: openapi({
 					summary: "List agent quotes",
@@ -1223,6 +1235,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: agentOrderCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentOrderCreateRequest },
 				openapi: openapi({
 					summary: "Create an agent order",
@@ -1432,6 +1445,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 							evaluateAgentAuthorizationPolicy(
 								{
 									totalAmount: quote.total_amount,
+									// SAFETY: agent_quotes.currency stores a validated Currency code.
 									currency: quote.currency as Currency,
 									provider: quote.provider,
 								},
@@ -1625,6 +1639,7 @@ export const listAgentOrders = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: agentOrderListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as AgentOrderListRequest },
 				openapi: openapi({
 					summary: "List agent orders",
@@ -1668,6 +1683,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 			params: agentOrderRetrieveRequestSchema,
 			body: agentOrderApproveRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentOrderApproveRequest },
 				openapi: openapi({
 					summary: "Approve an agent order",
@@ -1975,6 +1991,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 			params: agentOrderRetrieveRequestSchema,
 			body: agentOrderRejectRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentOrderRejectRequest },
 				openapi: openapi({
 					summary: "Reject an agent order",
@@ -2407,6 +2424,7 @@ export const listAgentOrderApprovals = (rateLimiter: RateLimiters) =>
 			params: agentOrderRetrieveRequestSchema,
 			query: agentOrderApprovalListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as AgentOrderApprovalListRequest },
 				openapi: openapi({
 					summary: "List agent order approvals",
@@ -2457,6 +2475,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 			params: agentOrderRetrieveRequestSchema,
 			body: agentOrderCreateCheckoutSessionRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as AgentOrderCreateCheckoutSessionRequest },
 				openapi: openapi({
 					summary: "Create an order checkout session",
@@ -2631,9 +2650,10 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 					const customerId = stripPrefix(order.customer_id);
 
 					try {
-						const subscriptionStarted: {
+						type SubscriptionStartRef = {
 							start: CheckoutSubscriptionStart | null;
-						} = { start: null };
+						};
+						const subscriptionStarted: SubscriptionStartRef = { start: null };
 						const {
 							result: { session, updatedOrder, created, repairedOrderBefore },
 							event,
@@ -2723,12 +2743,8 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										existingPaymentIntent?.status ===
 										PaymentIntentStatus.CANCELED
 									) {
-										const canceledFromStatus = (
-											existingPaymentIntent.metadata as Record<
-												string,
-												unknown
-											> | null
-										)?.canceled_from_status;
+										const canceledFromStatus =
+											existingPaymentIntent.metadata?.canceled_from_status;
 										if (
 											canceledFromStatus !==
 												PaymentIntentStatus.REQUIRES_CONFIRMATION &&
@@ -2831,6 +2847,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 								evaluateAgentAuthorizationPolicy(
 									{
 										totalAmount: order.total_amount,
+										// SAFETY: agent_orders.currency stores a validated Currency code.
 										currency: order.currency as Currency,
 										provider: order.provider,
 									},

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
+import type { Pool as MySql2Pool } from "mysql2/promise";
 import { Pool } from "pg";
 import {
 	afterAll,
@@ -82,6 +83,23 @@ const EVERY_ROUTE = [
 	new Request(`${BASE}/no-such-route`),
 ];
 
+const keepPoolOpen = (pool: MigratedDatabase["pool"]) => {
+	if (pool instanceof Pool) {
+		return {
+			query: pool.query.bind(pool),
+			connect: pool.connect.bind(pool),
+			end: async () => {},
+		};
+	}
+	// SAFETY: non-pg pools from startMigratedDatabase are mysql2/promise Pool instances.
+	const mysqlPool = pool as MySql2Pool;
+	return {
+		query: mysqlPool.query.bind(mysqlPool),
+		getConnection: mysqlPool.getConnection.bind(mysqlPool),
+		end: async () => {},
+	};
+};
+
 describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 	"the schema guard on %s",
 	(engine: MigratedEngine) => {
@@ -107,17 +125,7 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			await db.query(
 				`insert into senly_migrations (id) values ('${SERVED_STEP}')`,
 			);
-			const pool = db.pool as unknown as Record<
-				string,
-				(...args: unknown[]) => unknown
-			>;
-			const kept = {
-				query: (...args: unknown[]) => pool.query?.(...args),
-				...(dialect === "postgres"
-					? { connect: () => pool.connect?.() }
-					: { getConnection: () => pool.getConnection?.() }),
-				end: async () => {},
-			};
+			const kept = keepPoolOpen(db.pool);
 			Object.assign(globalThis, {
 				[DATABASE_KEY]: { schema: schemaWithout([]), pool: kept },
 			});
@@ -157,25 +165,36 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			await db.query(`delete from senly_migrations where id = '${LATER_STEP}'`);
 		});
 
-		const start = (database = db.pool) =>
-			createSenly({
+		const start = (
+			database: MigratedDatabase["pool"] = db.pool,
+		): Payment<SenlyOptions> => {
+			// SAFETY: ioredis Redis satisfies ioRedisAdapter's IORedisClient contract at runtime.
+			const redis = ioRedisAdapter({ client: client as never });
+			const options: SenlyOptions = {
 				appName: "schema-guard",
 				baseURL: "http://127.0.0.1:3000",
-				database,
-				redis: ioRedisAdapter({ client: client as never }),
+				// SAFETY: createSenly accepts both pg.Pool and mysql2 Pool at runtime.
+				database: database as never,
+				redis,
 				telemetry: { enabled: false },
-			} as never) as Payment<SenlyOptions>;
+			};
+			return createSenly(options);
+		};
 
 		const customerCount = async () =>
 			Number(
 				(await db.query("select count(*) as n from customers")).rows[0]?.n,
 			);
 
-		const createCustomer = (senly: Payment<SenlyOptions>) =>
-			senly.customers.create({
-				email: "amina@example.com",
-				first_name: "Amina",
-			} as never);
+		const createCustomer = (
+			senly: Payment<SenlyOptions>,
+			email = "amina@example.com",
+			first_name = "Amina",
+		) =>
+			senly.customers.create(
+				// SAFETY: customerCreateSchema supplies defaults for omitted fields at runtime.
+				{ email, first_name } as never,
+			);
 
 		const paymentWorkers = async (senly: Payment<SenlyOptions>) => {
 			const queue = (await senly.$queues)?.payment;
@@ -246,20 +265,17 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 			"answers 500 STARTUP_FAILED with no unhandled rejection when the database is unreachable at start",
 			async () => {
 				const unhandled: unknown[] = [];
-				const record = (reason: unknown) => unhandled.push(reason);
+				// STRUCTURAL: Node's unhandledRejection listener receives arbitrary rejection reasons.
+				const record = (reason: unknown) => {
+					unhandled.push(reason);
+				};
 				process.on("unhandledRejection", record);
 				const unreachable = new Pool({
 					connectionString: "postgres://postgres:senly@127.0.0.1:1/none",
 					connectionTimeoutMillis: 1_000,
 				});
 				try {
-					const senly = createSenly({
-						appName: "schema-guard",
-						baseURL: "http://127.0.0.1:3000",
-						database: unreachable,
-						redis: ioRedisAdapter({ client: client as never }),
-						telemetry: { enabled: false },
-					} as never) as Payment<SenlyOptions>;
+					const senly = start(unreachable);
 					const response = await senly.handler(
 						new Request(`${BASE}/customers`),
 					);
@@ -348,10 +364,7 @@ describe.skipIf(skip !== null).each(MIGRATED_ENGINES)(
 				{ timeout: 30_000, interval: 100 },
 			);
 			const before = await customerCount();
-			await senly.customers.create({
-				email: "baraka@example.com",
-				first_name: "Baraka",
-			} as never);
+			await createCustomer(senly, "baraka@example.com", "Baraka");
 			expect(await customerCount()).toBe(before + 1);
 		});
 

@@ -28,6 +28,7 @@ import { postPaymentCapture } from "@/core/payments/capture";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
 import type { PaymentContext } from "@/core/types/context";
 import { KES_DARAJA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -37,11 +38,10 @@ import {
 const skip = integrationUnavailableReason();
 
 const MONTH_MS = 31 * 86_400_000;
-// SAFETY: payment capture reads only options.tax and calls logger.warn.
-const captureContext = {
+const captureContext = partialFake<Pick<PaymentContext, "options" | "logger">>({
 	options: {},
 	logger: { warn: () => {} },
-} as unknown as Pick<PaymentContext, "options" | "logger">;
+});
 
 describe.skipIf(skip !== null)("accrual postings (real PostgreSQL)", () => {
 	setDefaultTimeout(60_000);

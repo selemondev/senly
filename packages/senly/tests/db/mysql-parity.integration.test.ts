@@ -20,6 +20,7 @@ import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context/transaction";
@@ -62,6 +63,10 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import { KES_MPESA } from "@/test-support/ledger-network";
@@ -70,6 +75,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -99,15 +105,16 @@ interface Backend {
 
 const DIALECTS: DialectName[] = ["pg", "mysql"];
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
-
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+	validate: passthrough,
+};
 
 const silent = {
 	debug: () => {},
@@ -116,6 +123,7 @@ const silent = {
 	error: () => {},
 };
 
+// STRUCTURAL: promise rejection reasons from Promise.allSettled have type unknown and are classified here.
 const failureCode = (reason: unknown): string => {
 	const cause = reason instanceof EndpointError ? reason.cause : reason;
 	if (cause instanceof ApiError) return cause.errorCode;
@@ -124,15 +132,16 @@ const failureCode = (reason: unknown): string => {
 };
 
 const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
-	const options = {
+	const options = partialFake<SenlyOptions>({
 		version: DEFAULT_VERSION,
-		redis: { get: async () => null, set: async () => "OK" },
-	} as unknown as SenlyOptions;
+		redis: { get: async () => null, set: async () => {} },
+	});
+	// SAFETY: drizzleAdapter builds a DBAdapter for this DatabaseRuntime and SenlyOptions.
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 	const internal = createInternalAdapter(adapter, {
 		instanceSecret: "mysql-parity-instance-secret-0123456789abcdef",
 	});
-	const context = {
+	const context = partialFake<PaymentContext>({
 		options,
 		version: DEFAULT_VERSION,
 		appName: "parity",
@@ -147,7 +156,7 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		pluginEvents: {},
 		logger: silent,
 		paymentRegistry: createTestPaymentRegistry(),
-	} as unknown as PaymentContext;
+	});
 	return { adapter, internal, context };
 };
 
@@ -156,6 +165,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	let mysql: MySQLHarness;
 	let redis: TestRedis;
 	const queues: InternalQueues[] = [];
+	// SAFETY: beforeAll populates both "pg" and "mysql" backends before any test runs.
 	const backends = {} as Record<DialectName, Backend>;
 
 	beforeAll(async () => {
@@ -186,7 +196,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			queuesFor("pg"),
 		);
 		backends.mysql = bind(
-			await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+			await createMySqlRuntime(partialFake<MySqlPool>(mysql.pool), {
 				portableSchema: senlySchema,
 			}),
 			queuesFor("mysql"),
@@ -567,7 +577,9 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				);
 			};
 
-			let queuedBeforeCommit: unknown = "not checked";
+			let queuedBeforeCommit:
+				| Awaited<ReturnType<typeof queuedJob>>
+				| "not checked" = "not checked";
 			const { linked, silent } = await runWithTransaction(
 				adapter,
 				async () => {
@@ -705,9 +717,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				amount_due: settled?.amount_due,
 			},
 			intent: paid?.status,
-			ledger: (
-				ledger as Array<{ account: string; direction: string; amount: number }>
-			)
+			ledger: ledger
 				.map((row) => `${row.account}:${row.direction}:${row.amount}`)
 				.sort(),
 			violations: await checkLedgerConservation(adapter),
@@ -826,10 +836,10 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		if (!meteredItem) throw new Error("metered item missing");
 		const initial = new Set(
 			(
-				(await adapter.findMany({
+				await adapter.findMany({
 					model: "invoices",
 					where: [{ field: "subscription_id", value: subscriptionId }],
-				})) as Array<{ id: string }>
+				})
 			).map((invoice) => invoice.id),
 		);
 
@@ -877,6 +887,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			start = end;
 		}
 
+		// SAFETY: adapter.findMany returns snake_case invoice columns at runtime.
 		const invoices = (await adapter.findMany({
 			model: "invoices",
 			where: [{ field: "subscription_id", value: subscriptionId }],
@@ -893,6 +904,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		const rows = [];
 		for (const invoice of invoices) {
 			if (initial.has(invoice.id)) continue;
+			// SAFETY: adapter.findMany returns snake_case invoice_line_items columns at runtime.
 			const lines = (await adapter.findMany({
 				model: "invoice_line_items",
 				where: [{ field: "invoice_id", value: invoice.id }],
@@ -957,14 +969,14 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		expect(onMysql).toEqual(onPg);
 		for (const dialect of DIALECTS) {
 			const { adapter } = backends[dialect];
-			const products = (await adapter.findMany({
+			const products = await adapter.findMany({
 				model: "products",
 				where: [{ field: "tax_basis_points", value: 750 }],
-			})) as Array<{ id: string }>;
-			const discounts = (await adapter.findMany({
+			});
+			const discounts = await adapter.findMany({
 				model: "discounts",
 				where: [{ field: "percent_basis_points", value: 1_250 }],
-			})) as Array<{ id: string }>;
+			});
 			expect(products.length).toBeGreaterThan(0);
 			expect(discounts.length).toBeGreaterThan(0);
 		}
@@ -1032,18 +1044,18 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			where: [{ field: "id", value: subscriptionId }],
 			update: { status: SubscriptionStatus.ACTIVE },
 		});
-		const [draft] = (await adapter.findMany({
+		const [draft] = await adapter.findMany({
 			model: "invoices",
 			where: [{ field: "subscription_id", value: subscriptionId }],
-		})) as Array<{ id: string; status: string }>;
+		});
 		if (!draft) throw new Error("subscription has no invoice");
 		if (draft.status === InvoiceStatus.DRAFT) {
 			await internal.finalizeInvoice(draft.id);
 		}
-		const [intent] = (await adapter.findMany({
+		const [intent] = await adapter.findMany({
 			model: "payment_intents",
 			where: [{ field: "invoice_id", value: draft.id }],
-		})) as Array<{ id: string; amount: number }>;
+		});
 		if (!intent) throw new Error("subscription invoice has no payment intent");
 		await internal.updateInvoice(draft.id, { payment_intent_id: intent.id });
 		await internal.confirmPaymentIntent(intent.id);
@@ -1113,9 +1125,10 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		);
 		const create = async (key: string) => {
 			try {
-				const response = (await (
-					createRefund(rateLimiters) as unknown as DirectEndpoint
-				)({
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+				const endpoint = createRefund(rateLimiters) as DirectEndpoint;
+				// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+				const response = (await endpoint({
 					body: { payment_intent_id: intent.id, amount: 10_000 },
 					context,
 					request: new Request("https://merchant.example.com", {
@@ -1124,6 +1137,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 					}),
 					asResponse: true,
 				})) as Response;
+				// SAFETY: the refund route returns JSON carrying an optional error.code.
 				const body = (await response.json()) as { error?: { code?: string } };
 				return `${response.status}:${body.error?.code ?? "created"}`;
 			} catch (error) {
@@ -1139,10 +1153,10 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				create(`refund-${dialect}-${seq}-${index}`),
 			),
 		);
-		const refunds = (await adapter.findMany({
+		const refunds = await adapter.findMany({
 			model: "refunds",
 			where: [{ field: "payment_intent_id", value: stripPrefix(intent.id) }],
-		})) as Array<{ amount: number; status: string }>;
+		});
 		return {
 			unexpected: [...sameKey, ...distinctKeys].filter(
 				(outcome) =>
@@ -1183,37 +1197,37 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		);
 		const call = async (
 			endpoint: DirectEndpoint,
-			input: Record<string, unknown>,
-		) =>
-			(await (
-				(await endpoint({
-					...input,
-					context,
-					asResponse: true,
-				})) as Response
-			).json()) as { id: string; status: string };
+			input: DirectEndpointInput,
+		) => {
+			// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+			const response = (await endpoint({
+				...input,
+				context,
+				asResponse: true,
+			})) as Response;
+			// SAFETY: refund routes return JSON carrying id and status.
+			return (await response.json()) as { id: string; status: string };
+		};
 		seq += 1;
-		const pending = await call(
-			createRefund(rateLimiters) as unknown as DirectEndpoint,
-			{
-				body: { payment_intent_id: intent.id },
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-					headers: { "idempotency-key": `process-${dialect}-${seq}` },
-				}),
-			},
-		);
-		const processed = await call(
-			processRefund(rateLimiters) as unknown as DirectEndpoint,
-			{
-				body: {},
-				params: { id: pending.id },
-				request: new Request("https://merchant.example.com", {
-					method: "POST",
-					headers: { "idempotency-key": crypto.randomUUID() },
-				}),
-			},
-		);
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const createRefundEndpoint = createRefund(rateLimiters) as DirectEndpoint;
+		const pending = await call(createRefundEndpoint, {
+			body: { payment_intent_id: intent.id },
+			request: new Request("https://merchant.example.com", {
+				method: "POST",
+				headers: { "idempotency-key": `process-${dialect}-${seq}` },
+			}),
+		});
+		// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+		const processRefundEndpoint = processRefund(rateLimiters) as DirectEndpoint;
+		const processed = await call(processRefundEndpoint, {
+			body: {},
+			params: { id: pending.id },
+			request: new Request("https://merchant.example.com", {
+				method: "POST",
+				headers: { "idempotency-key": crypto.randomUUID() },
+			}),
+		});
 		const job = await context.internalQueues?.payment.getJob(
 			refundSendJobId(processed.id),
 		);
@@ -1266,12 +1280,16 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		try {
 			await connection.query("set time_zone = '+03:00'");
 			const runtime = await createMySqlRuntime(
-				connection as unknown as MySqlPool,
+				partialFake<MySqlPool>(connection),
 				{ portableSchema: senlySchema },
 			);
-			const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+			const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
+			// SAFETY: drizzleAdapter builds a DBAdapter for this DatabaseRuntime and SenlyOptions.
+			const mysqlAdapter = drizzleAdapter(runtime)(
+				options,
+			) as DBAdapter<SenlyOptions>;
 			const onMysql = await buildRevenueReport(
-				drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>,
+				mysqlAdapter,
 				{ start, end, interval: "day" },
 				end,
 			);
@@ -1297,10 +1315,11 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		try {
 			await connection.query("set time_zone = '+03:00'");
 			const runtime = await createMySqlRuntime(
-				connection as unknown as MySqlPool,
+				partialFake<MySqlPool>(connection),
 				{ portableSchema: senlySchema },
 			);
-			const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+			const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
+			// SAFETY: drizzleAdapter builds a DBAdapter for this DatabaseRuntime and SenlyOptions.
 			const adapter = drizzleAdapter(runtime)(
 				options,
 			) as DBAdapter<SenlyOptions>;

@@ -42,13 +42,32 @@ export type RelayWorker = {
 export const connectHeaders = (
 	key = KEY,
 	issuedAt = realClock.now().getTime(),
-): Record<string, string> => ({
+) => ({
 	[CONNECT_HEADER]: connectHeaderValue(key, issuedAt),
 });
+
+type WorkerBindings = {
+	CALLBACK_PATHS: string;
+	ALLOWED_IPS: string;
+	RELAY_KEY: string;
+	RETENTION_MS?: string;
+	MAX_QUEUED?: string;
+};
 
 export const startWorker = async (
 	options: { retentionMs?: number; maxQueued?: number } = {},
 ): Promise<RelayWorker> => {
+	const bindings: WorkerBindings = {
+		CALLBACK_PATHS: JSON.stringify(CALLBACK_PATHS),
+		ALLOWED_IPS: JSON.stringify([SAFARICOM_IP]),
+		RELAY_KEY: KEY,
+	};
+	if (options.retentionMs !== undefined) {
+		bindings.RETENTION_MS = String(options.retentionMs);
+	}
+	if (options.maxQueued !== undefined) {
+		bindings.MAX_QUEUED = String(options.maxQueued);
+	}
 	const mf = new Miniflare({
 		modules: [
 			{ type: "ESModule", path: "worker.js", contents: RELAY_WORKER_SOURCE },
@@ -56,17 +75,7 @@ export const startWorker = async (
 		compatibilityDate: "2025-09-01",
 		compatibilityFlags: ["nodejs_compat"],
 		durableObjects: { RELAY: { className: "SenlyRelay", useSQLite: true } },
-		bindings: {
-			CALLBACK_PATHS: JSON.stringify(CALLBACK_PATHS),
-			ALLOWED_IPS: JSON.stringify([SAFARICOM_IP]),
-			RELAY_KEY: KEY,
-			...(options.retentionMs === undefined
-				? {}
-				: { RETENTION_MS: String(options.retentionMs) }),
-			...(options.maxQueued === undefined
-				? {}
-				: { MAX_QUEUED: String(options.maxQueued) }),
-		},
+		bindings,
 	});
 	const url = await mf.ready;
 	return {
@@ -118,7 +127,9 @@ export const startOrigin = async (
 	const sockets: Origin["sockets"] = [];
 	const server = createServer(async (request, response) => {
 		const chunks: Buffer[] = [];
-		for await (const chunk of request) chunks.push(chunk as Buffer);
+		for await (const chunk of request) {
+			chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+		}
 		const seen = {
 			method: request.method ?? "GET",
 			url: request.url ?? "/",
@@ -143,6 +154,7 @@ export const startOrigin = async (
 		);
 	});
 	await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+	// SAFETY: server.listen bound an IPv4 TCP socket on 127.0.0.1, so server.address() returns AddressInfo.
 	const bound = (server.address() as AddressInfo).port;
 	return {
 		url: `http://127.0.0.1:${bound}`,
@@ -218,6 +230,7 @@ export const startFakeRelay = async (): Promise<FakeRelay> => {
 		resolve();
 	});
 	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	// SAFETY: server.listen bound an IPv4 TCP socket on 127.0.0.1, so server.address() returns AddressInfo.
 	const { port } = server.address() as AddressInfo;
 	return {
 		url: `http://127.0.0.1:${port}`,
@@ -259,6 +272,7 @@ export const readUntil = async (
 	return text;
 };
 
+// STRUCTURAL: test helper accepts any JSON-serializable callback payload to POST to the relay.
 export const callback = (
 	relayWorker: RelayWorker,
 	path: string,

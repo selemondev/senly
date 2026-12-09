@@ -11,6 +11,7 @@ import {
 } from "@/core/providers/daraja/constant";
 import type { RedisClient } from "@/core/types/redis";
 import { initFetch } from "@/core/utils/fetch";
+import { partialFake } from "@/test-support/partial-fake";
 
 const CONSUMER_KEY = "fallback-consumer-key";
 
@@ -20,12 +21,12 @@ const refused = async (): Promise<never> => {
 	});
 };
 
-const unreachableRedis = {
+const unreachableRedis = partialFake<RedisClient>({
 	get: refused,
 	set: refused,
 	setIfAbsent: refused,
 	delIfValue: refused,
-} as unknown as RedisClient;
+});
 
 beforeEach(() => {
 	vi.stubEnv("DARAJA_CONSUMER_KEY", CONSUMER_KEY);
@@ -53,9 +54,10 @@ afterEach(() => {
 
 test("a process that cannot reach Redis issues its own token and logs one warning without the key or token", async () => {
 	await initRuntimeLogger("token-fallback-test", { silent: true });
-	const events: Record<string, unknown>[] = [];
+	type LogEvent = Parameters<Parameters<typeof subscribeToLogs>[0]>[0];
+	const events: LogEvent[] = [];
 	const unsubscribe = subscribeToLogs((event) => {
-		events.push(event as Record<string, unknown>);
+		events.push(event);
 	});
 	shareDarajaTokenThrough(unreachableRedis);
 

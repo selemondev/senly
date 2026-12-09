@@ -30,6 +30,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -57,7 +58,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-proration-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -71,12 +72,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				paymentRegistry: createTestPaymentRegistry(),
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -301,9 +301,9 @@ describe.skipIf(skip !== null)(
 
 			test("two upgrades whose commits land before either charge hook both get a prompt", async () => {
 				const subscription = await activeAfterTwoUpgrades();
-				const routeCtx = { context } as Parameters<
-					typeof startSubscriptionProrationAutoCharge
-				>[0];
+				const routeCtx = partialFake<
+					Parameters<typeof startSubscriptionProrationAutoCharge>[0]
+				>({ context });
 
 				await startSubscriptionProrationAutoCharge(
 					routeCtx,
@@ -330,9 +330,9 @@ describe.skipIf(skip !== null)(
 
 			test("two charge hooks running at once send one prompt per proration invoice", async () => {
 				const subscription = await activeAfterTwoUpgrades();
-				const routeCtx = { context } as Parameters<
-					typeof startSubscriptionProrationAutoCharge
-				>[0];
+				const routeCtx = partialFake<
+					Parameters<typeof startSubscriptionProrationAutoCharge>[0]
+				>({ context });
 
 				const hooks = await Promise.allSettled([
 					startSubscriptionProrationAutoCharge(
@@ -505,7 +505,7 @@ describe.skipIf(skip !== null)(
 			const renewAt = (subscriptionId: string, periodEnd: Date) =>
 				handleSubscriptionRenewal(
 					context,
-					{
+					partialFake<Job<SubscriptionJobData>>({
 						id: `renew-${next()}`,
 						data: {
 							type: "renewal",
@@ -514,7 +514,7 @@ describe.skipIf(skip !== null)(
 								period_end: periodEnd.toISOString(),
 							},
 						},
-					} as Job<SubscriptionJobData>,
+					}),
 					kit.internalAdapter,
 					queues,
 					kit.adapter,
@@ -523,7 +523,7 @@ describe.skipIf(skip !== null)(
 
 			const canceledEventSubscription = async (subscriptionId: string) => {
 				const { rows } = await kit.pool.query<{
-					data: { subscription: Record<string, unknown> };
+					data: { subscription: { status: string } };
 				}>(
 					"select data from events where type = 'subscription.canceled' and object_id = $1",
 					[stripPrefix(subscriptionId)],

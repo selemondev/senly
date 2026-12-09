@@ -2,6 +2,7 @@ import { ApiError } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { ProviderRequestStatus } from "@senly/machines";
 import { EventsEnum, PayoutStatus } from "@senly/shared";
+import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -55,6 +56,7 @@ import {
 	PAYOUT_REQUESTED_AT,
 	type PayoutSendEvent,
 	payoutSendState,
+	readPayoutMetadataObject,
 } from "./send-state";
 
 const B2C_ORIGINATOR_ALREADY_USED = "500.002.1001";
@@ -62,6 +64,11 @@ const B2C_ORIGINATOR_ALREADY_USED = "500.002.1001";
 const DEFAULT_REMARKS = "Payout";
 
 type InitiationOutcome = "retry_unsent" | "unknown" | "rejected";
+
+const providerCodeOf = (cause: ApiError): string | undefined => {
+	const parsed = z.string().safeParse(cause.context?.provider_code);
+	return parsed.success ? parsed.data : undefined;
+};
 
 const classifyPayoutInitiation = (cause: unknown): InitiationOutcome => {
 	if (isBreakerRefusal(cause)) return "retry_unsent";
@@ -78,8 +85,8 @@ const classifyPayoutInitiation = (cause: unknown): InitiationOutcome => {
 		return "unknown";
 	}
 	if (!(cause instanceof ApiError)) return "retry_unsent";
-	const providerCode = cause.context?.provider_code;
-	return isFinalProviderRefusal(cause) || typeof providerCode === "string"
+	const providerCode = providerCodeOf(cause);
+	return isFinalProviderRefusal(cause) || providerCode !== undefined
 		? "rejected"
 		: "retry_unsent";
 };
@@ -91,11 +98,8 @@ const payoutErrorFromCause = (
 	at: Date,
 ): PaymentError => {
 	if (cause instanceof ApiError) {
-		const providerCode = cause.context?.provider_code;
-		if (
-			typeof providerCode === "string" &&
-			cause.errorCode.startsWith("payout_")
-		) {
+		const providerCode = providerCodeOf(cause);
+		if (providerCode !== undefined && cause.errorCode.startsWith("payout_")) {
 			return providerResultError(
 				context,
 				{ provider },
@@ -148,7 +152,7 @@ export const markPayoutInitiationFailed = async (
 					failed_at: now(),
 					last_error: lastError,
 					provider_metadata: {
-						...(current.provider_metadata as Record<string, unknown>),
+						...readPayoutMetadataObject(current.provider_metadata),
 						[PAYOUT_REQUESTED_AT]: undefined,
 					},
 				},
@@ -229,13 +233,16 @@ const sendPayout = async (
 			internalAdapter,
 			payout.id,
 			{ type: "RELEASE" },
-			(current) => ({
-				...(lastError ? { last_error: lastError } : {}),
-				provider_metadata: {
-					...(current.provider_metadata as Record<string, unknown>),
-					[PAYOUT_REQUESTED_AT]: undefined,
-				},
-			}),
+			(current) => {
+				const update: Parameters<InternalAdapter["updatePayout"]>[1] = {
+					provider_metadata: {
+						...readPayoutMetadataObject(current.provider_metadata),
+						[PAYOUT_REQUESTED_AT]: undefined,
+					},
+				};
+				if (lastError) update.last_error = lastError;
+				return update;
+			},
 		);
 
 	let ack: B2CPaymentResponse;
@@ -274,7 +281,7 @@ const sendPayout = async (
 						realClock.now(),
 					),
 					provider_metadata: {
-						...(current.provider_metadata as Record<string, unknown>),
+						...readPayoutMetadataObject(current.provider_metadata),
 						...outcomeUnknownMetadata,
 					},
 				}),
@@ -324,7 +331,7 @@ const sendPayout = async (
 			conversation_id: ack.ConversationID,
 			last_error: null,
 			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
+				...readPayoutMetadataObject(current.provider_metadata),
 				payout_ack: {
 					response_code: ack.ResponseCode,
 					response_description: ack.ResponseDescription,
@@ -397,7 +404,7 @@ export const markPayoutInitiationExhausted = async (
 				realClock.now(),
 			),
 			provider_metadata: {
-				...(current.provider_metadata as Record<string, unknown>),
+				...readPayoutMetadataObject(current.provider_metadata),
 				...outcomeUnknownMetadata,
 			},
 		}),

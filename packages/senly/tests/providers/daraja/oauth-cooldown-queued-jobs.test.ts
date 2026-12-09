@@ -1,6 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "@/core/types/queues.interface";
 import { shutdownBreakers } from "@/test-support/daraja";
+import type { IntentPatch } from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
+
+type StoredIntent = Omit<IntentPatch, "provider_transaction_id"> & {
+	id: string;
+	status: string;
+	amount: number;
+	currency: string;
+	phone_number: string;
+	provider_transaction_id: string | null;
+};
 
 const COOLDOWN_MS = 30_000;
 
@@ -81,14 +97,11 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 			}),
 		);
 		const breakers = daraja.createDarajaBreakers(darajaAdapter);
-		const intents = new Map<string, Record<string, unknown>>();
+		const intents = new Map<string, StoredIntent>();
 		const adapter = claim.withInitiationClaim({
 			findPaymentIntentById: async (id: string) =>
 				structuredClone(intents.get(id) ?? null),
-			updatePaymentIntent: async (
-				id: string,
-				data: Record<string, unknown>,
-			) => {
+			updatePaymentIntent: async (id: string, data: IntentPatch) => {
 				Object.assign(intents.get(id)!, data);
 				return structuredClone(intents.get(id));
 			},
@@ -108,28 +121,32 @@ describe("STK jobs queued behind a refused OAuth token request", () => {
 			const round = await adapter.openStkRound(id);
 			const run = worker
 				.handlePaymentInitiation(
-					{
+					partialFake<PaymentInitiationJobData>({
 						payment_intent_id: id,
-						phone_number: "254712345678",
 						amount: 100,
+						currency: "KES",
 						provider: "DARAJA",
 						provider_account_id: "600000",
 						initiation_attempt: round,
-					} as never,
-					{
+					}),
+					partialFake<PaymentContext>({
 						runtimeEvents: events.createRuntimeEvents(),
 						options: {},
-						logger: console,
+						logger: {
+							info: () => {},
+							warn: () => {},
+							error: () => {},
+						},
 						adapter: claim.fakeTransactionAdapter,
 						paymentRegistry: registry.createTestPaymentRegistry(),
-					} as never,
-					adapter as never,
-					{
+					}),
+					claim.asInternalAdapter(adapter),
+					partialFake<InternalQueues>({
 						payment: {
 							add: async () => ({ id: "job" }),
-							getJob: async () => null,
+							getJob: async () => undefined,
 						},
-					} as never,
+					}),
 					breakers,
 					() => darajaAdapter,
 				)

@@ -25,7 +25,8 @@ import {
 } from "@/core/customer-balance";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import type { ModelMap, ModelName } from "@/core/db/hooks";
+import type { DatabaseRuntime } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -59,6 +60,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -71,7 +73,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const DIALECTS = ["postgres", "mysql"] as const;
 type Dialect = (typeof DIALECTS)[number];
 
-type Row = Record<string, unknown>;
+type QueryCell = string | number | boolean | Date | bigint | null;
+type Row = Record<string, QueryCell>;
 
 interface Backend {
 	adapter: DBAdapter<SenlyOptions>;
@@ -80,21 +83,17 @@ interface Backend {
 	query: (text: string, params?: unknown[]) => Promise<Row[]>;
 }
 
-const silent = {
-	debug: () => {},
+const silent = partialFake<PaymentContext["logger"]>({
 	info: () => {},
 	warn: () => {},
 	error: () => {},
-};
+});
 
 const bind = (runtime: DatabaseRuntime, query: Backend["query"]): Backend => {
-	// SAFETY: the code under test reads only the version from options.
-	const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
-	// SAFETY: the drizzle factory returns the adapter for these options.
-	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
+	const options = partialFake<SenlyOptions>({ version: DEFAULT_VERSION });
+	const adapter = drizzleAdapter(runtime)(options);
 	const internal = createInternalAdapter(adapter);
-	// SAFETY: the code under test touches only these context fields.
-	const context = {
+	const context = partialFake<PaymentContext>({
 		options,
 		version: DEFAULT_VERSION,
 		appName: "billing-features",
@@ -105,15 +104,16 @@ const bind = (runtime: DatabaseRuntime, query: Backend["query"]): Backend => {
 		plugins: [],
 		pluginEvents: {},
 		logger: silent,
-	} as unknown as PaymentContext;
+	});
 	return { adapter, internal, context, query };
 };
 
-const failureOf = async (operation: () => Promise<unknown>) => {
+const failureOf = async <T>(operation: () => Promise<T>): Promise<Error> => {
 	try {
 		await operation();
 	} catch (error) {
-		return error;
+		if (error instanceof Error) return error;
+		throw new Error(`Expected Error rejection, got ${String(error)}`);
 	}
 	throw new Error("Expected the call to fail");
 };
@@ -123,6 +123,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 	() => {
 		let pg: TestDatabase;
 		let mysql: MySQLHarness;
+		// SAFETY: beforeAll assigns both postgres and mysql before any test executes.
 		const backends = {} as Record<Dialect, Backend>;
 
 		beforeAll(async () => {
@@ -141,7 +142,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				async (text, params = []) => (await pg.pool.query(text, params)).rows,
 			);
 			backends.mysql = bind(
-				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+				await createMySqlRuntime(mysql.pool, {
 					portableSchema: senlySchema,
 				}),
 				async (text, params = []) => {
@@ -149,6 +150,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 						text.replace(/\$\d+/g, "?"),
 						params,
 					);
+					// SAFETY: SELECT statements on mysql2 return row arrays matching Row[].
 					return rows as Row[];
 				},
 			);
@@ -174,17 +176,16 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			});
 		};
 
-		const patch = (
+		const patch = <M extends ModelName>(
 			backend: Backend,
-			model: string,
+			model: M,
 			id: string,
-			update: Record<string, unknown>,
+			update: ModelMap[M]["update"],
 		) =>
 			backend.adapter.update({
-				// SAFETY: model names are literals from the schema.
-				model: model as never,
+				model,
 				where: [{ field: "id", value: stripPrefix(id) }],
-				update: update as never,
+				update,
 			});
 
 		const seedInvoice = async (

@@ -28,14 +28,20 @@ import {
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
-import type { ReversalRequest } from "@/core/providers/daraja/types";
+import type {
+	DarajaClient,
+	ReversalRequest,
+} from "@/core/providers/daraja/types";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
 	handleStkReceiptVerification,
 } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentJobData,
@@ -50,6 +56,7 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -68,16 +75,16 @@ const paymentRegistry = createTestPaymentRegistry();
 const SAFARICOM_IP = "196.201.214.200";
 const PHONE = "254722000111";
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type Job = PaymentJobData;
 
+// STRUCTURAL: extracts the HTTP status code from any thrown API or endpoint error.
 const statusOf = (error: unknown) => {
 	const cause = error instanceof EndpointError ? error.cause : error;
 	if (cause instanceof ApiError) return Number(cause.statusCode);
@@ -104,8 +111,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		let refuseStkQuery = false;
 		const events: Array<{ type: string; data: unknown }> = [];
 		const delayOf = new WeakMap<object, number>();
-		const queues = {
-			payment: {
+		const queues = partialFake<InternalQueues>({
+			payment: partialFake<InternalQueues["payment"]>({
 				add: async (name: string, data: Job, opts?: { delay?: number }) => {
 					if (queueDown) throw new Error("Connection is closed.");
 					if (data.type === "stk_receipt_verification") {
@@ -126,9 +133,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					delayOf.set(data, opts?.delay ?? 0);
 					return { id: `${name}-${jobs.length}` };
 				},
-				getJob: async () => null,
-			},
-		} as unknown as InternalQueues;
+				getJob: async () => undefined,
+			}),
+		});
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -143,16 +150,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
-			// SAFETY: the callback route, payment worker and refund routes read only these context fields.
-			context = {
-				options: {
+			context = partialFake<PaymentRequestContext>({
+				options: partialFake<PaymentContext["options"]>({
 					version: DEFAULT_VERSION,
 					trustedIpHeaders: ["x-real-ip"],
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: raw,
 						keyPrefix: `stk-queue-down-${Date.now()}:`,
 					}),
-				},
+				}),
 				secret: "stk-queue-down-secret-0123456789abcdef",
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -170,14 +176,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_stk_queue_down",
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
 					warn: () => {},
 					error: () => {},
-				},
+				}),
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -239,7 +244,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			receipt: string,
 		) => {
 			try {
-				await (receiveDarajaCallback() as DirectEndpoint)({
+				// SAFETY: direct-call test invocation of the Daraja callback endpoint.
+				const callbackEndpoint = receiveDarajaCallback() as DirectEndpoint;
+				await callbackEndpoint({
 					context,
 					request: new Request(
 						"https://merchant.example.com/payment_intents/callback",
@@ -278,42 +285,45 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const breakers = createDarajaBreakers();
 
 		const darajaClientFor = (checkout: string, merchant: string) =>
-			testDarajaAdapterFor({
-				stkQuery: async () => {
-					if (failStkQuery) throw new Error("STK Query is unavailable.");
-					if (refuseStkQuery) {
+			testDarajaAdapterFor(
+				partialFake<DarajaClient>({
+					stkQuery: async () => {
+						if (failStkQuery) throw new Error("STK Query is unavailable.");
+						if (refuseStkQuery) {
+							return {
+								ResponseCode: "1",
+								ResponseDescription: "The service request was refused.",
+								MerchantRequestID: merchant,
+								CheckoutRequestID: checkout,
+								ResultCode: "",
+								ResultDesc: "",
+							};
+						}
 						return {
-							ResponseCode: "1",
-							ResponseDescription: "The service request was refused.",
+							ResponseCode: "0",
+							ResponseDescription:
+								"The service request has been accepted successfully",
 							MerchantRequestID: merchant,
 							CheckoutRequestID: checkout,
-							ResultCode: "",
-							ResultDesc: "",
+							ResultCode: "0",
+							ResultDesc: "The service request is processed successfully.",
 						};
-					}
-					return {
-						ResponseCode: "0",
-						ResponseDescription:
-							"The service request has been accepted successfully",
-						MerchantRequestID: merchant,
-						CheckoutRequestID: checkout,
-						ResultCode: "0",
-						ResultDesc: "The service request is processed successfully.",
-					};
-				},
-				transactionStatusQuery: async (request: {
-					transaction_id?: string;
-				}) => {
-					issuedQueries.push(request.transaction_id ?? "");
-					if (failTransactionStatus) throw new Error("Daraja is unavailable.");
-					return {
-						OriginatorConversationID: `oc_${issuedQueries.length}`,
-						ConversationID: `AG_${issuedQueries.length}`,
-						ResponseCode: "0",
-						ResponseDescription: "Accept the service request successfully.",
-					};
-				},
-			} as never);
+					},
+					transactionStatusQuery: async (request: {
+						transaction_id?: string;
+					}) => {
+						issuedQueries.push(request.transaction_id ?? "");
+						if (failTransactionStatus)
+							throw new Error("Daraja is unavailable.");
+						return {
+							OriginatorConversationID: `oc_${issuedQueries.length}`,
+							ConversationID: `AG_${issuedQueries.length}`,
+							ResponseCode: "0",
+							ResponseDescription: "Accept the service request successfully.",
+						};
+					},
+				}),
+			);
 
 		const runQueued = async (checkout: string, merchant: string) => {
 			for (const job of jobs.splice(0)) {
@@ -923,7 +933,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			stubDarajaReversal(paymentRegistry, reverse);
 
-			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
+			// SAFETY: direct-call test invocation of the refund creation endpoint.
+			const createRefundEndpoint = createRefund(rateLimiters) as DirectEndpoint;
+			const created = await createRefundEndpoint({
 				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -931,10 +943,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					headers: { "idempotency-key": randomUUID() },
 				}),
 				asResponse: true,
-			})) as Response;
+			});
+			if (!(created instanceof Response)) {
+				throw new Error("Expected Response");
+			}
 			const createdBody: { id: string } = await created.json();
 			const refundId = createdBody.id;
-			await (processRefund(rateLimiters) as DirectEndpoint)({
+			// SAFETY: direct-call test invocation of the refund processing endpoint.
+			const processRefundEndpoint = processRefund(
+				rateLimiters,
+			) as DirectEndpoint;
+			await processRefundEndpoint({
 				body: {},
 				params: { id: refundId },
 				context,
@@ -954,7 +973,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				createPassThroughBreakers(),
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 			const refund = await kit.internalAdapter.findRefundById(refundId);
 

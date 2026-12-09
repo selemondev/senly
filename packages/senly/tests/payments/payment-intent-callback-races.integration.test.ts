@@ -21,6 +21,7 @@ import { cancelPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
@@ -30,6 +31,7 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -41,12 +43,12 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"one STK payment under concurrent callbacks and API calls (real PostgreSQL)",
@@ -64,7 +66,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-pi-races-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -73,19 +75,18 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				requestId: "pi-races",
 				dunning: DEFAULT_DUNNING_CONFIG,
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -148,20 +149,23 @@ describe.skipIf(skip !== null)(
 			amount: number,
 			resultCode: number,
 			eventSuffix: string,
-		): PaymentCallbackJobData => ({
-			provider: "DARAJA",
-			provider_account_id: "600000",
-			payment_intent_id: intentId,
-			provider_transaction_id: `ws_CO_${intentId}`,
-			provider_event_id: `EVT_${eventSuffix}_${intentId}`,
-			provider_event_payload_hash: `hash_${eventSuffix}_${intentId}`,
-			result_code: resultCode,
-			result_description:
-				resultCode === 0
-					? "The service request is processed successfully."
-					: "Request cancelled by user",
-			...(resultCode === 0 ? { amount } : {}),
-		});
+		): PaymentCallbackJobData => {
+			const job: PaymentCallbackJobData = {
+				provider: "DARAJA",
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: `ws_CO_${intentId}`,
+				provider_event_id: `EVT_${eventSuffix}_${intentId}`,
+				provider_event_payload_hash: `hash_${eventSuffix}_${intentId}`,
+				result_code: resultCode,
+				result_description:
+					resultCode === 0
+						? "The service request is processed successfully."
+						: "Request cancelled by user",
+			};
+			if (resultCode === 0) job.amount = amount;
+			return job;
+		};
 
 		const callback = (data: PaymentCallbackJobData) =>
 			handlePaymentCallbackDurable(
@@ -239,8 +243,12 @@ describe.skipIf(skip !== null)(
 
 		test("a merchant cancel racing the success callback of an open prompt still captures the payment once", async () => {
 			const { intentId, invoiceId } = await seedProcessingIntent(3000);
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const cancelEndpoint = cancelPaymentIntent(
+				rateLimiters,
+			) as DirectEndpoint;
 			const cancel = () =>
-				(cancelPaymentIntent(rateLimiters) as DirectEndpoint)({
+				cancelEndpoint({
 					method: "POST",
 					params: { id: addPrefix("payment_intents", intentId) },
 					body: { cancellation_reason: "requested_by_customer" },

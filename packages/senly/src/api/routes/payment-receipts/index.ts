@@ -417,6 +417,7 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 			query: paymentReceiptListRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					query: {} as PaymentReceiptListRequest,
 				},
 				openapi: openapi({
@@ -624,6 +625,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 			body: paymentReceiptCreditRequestSchema,
 			metadata: {
 				$Infer: {
+					// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 					body: {} as PaymentReceiptCreditRequest,
 				},
 				openapi: openapi({
@@ -738,7 +740,9 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 									},
 								);
 								if (result.created) {
-									await ctx.context.internalAdapter.createAuditLog({
+									const auditEntry: Parameters<
+										typeof ctx.context.internalAdapter.createAuditLog
+									>[0] = {
 										action: AuditAction.UPDATE,
 										actor_type: AuditActor.API,
 										object_type: "payment_receipt",
@@ -759,10 +763,13 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 										),
 										user_agent:
 											ctx.request?.headers.get("user-agent") ?? undefined,
-										...(ctx.context.requestId
-											? { metadata: { request_id: ctx.context.requestId } }
-											: {}),
-									});
+									};
+									if (ctx.context.requestId) {
+										auditEntry.metadata = {
+											request_id: ctx.context.requestId,
+										};
+									}
+									await ctx.context.internalAdapter.createAuditLog(auditEntry);
 								}
 								return result;
 							},

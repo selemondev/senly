@@ -6,12 +6,12 @@ import {
 	importOptionalPackage,
 	importPeer,
 } from "../../utils/optional-package";
-import type { DatabaseRuntime } from "./database-runtime";
+import type { DatabaseRuntime, DrizzleSchemaSource } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
 
 export interface PostgresRuntimeOptions {
-	schema?: Record<string, unknown>;
+	schema?: DrizzleSchemaSource;
 
 	portableSchema?: SchemaIR | SchemaInput;
 }

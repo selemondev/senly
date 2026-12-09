@@ -230,14 +230,16 @@ describe.skipIf(skip !== null)(
 			return { start: new Date(end.getTime() - 30 * DAY_MS), end };
 		};
 
-		const outcome = (work: Promise<unknown>) =>
-			work.then(
-				() => "ok",
-				(error: unknown) =>
-					error instanceof ApiError
-						? `${error.statusCode} ${error.errorCode}`
-						: String(error),
-			);
+		const outcome = async <T>(work: Promise<T>): Promise<string> => {
+			try {
+				await work;
+				return "ok";
+			} catch (error) {
+				return error instanceof ApiError
+					? `${error.statusCode} ${error.errorCode}`
+					: String(error);
+			}
+		};
 
 		test("an ended item with no live item on its meter bills usage from the period start to the moment it ended", async () => {
 			const window = period();

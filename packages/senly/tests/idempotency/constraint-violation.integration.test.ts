@@ -20,11 +20,12 @@ import {
 
 const skip = integrationUnavailableReason();
 
-const caught = async (run: () => Promise<unknown>): Promise<unknown> => {
+const caught = async <T>(run: () => Promise<T>): Promise<Error> => {
 	try {
 		await run();
 	} catch (error) {
-		return error;
+		if (error instanceof Error) return error;
+		throw new Error(`expected an Error, got ${String(error)}`);
 	}
 	throw new Error("expected the write to fail");
 };
@@ -96,9 +97,7 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 
-			expect((error as Error).message).not.toContain(
-				"customer_phone_number_idx",
-			);
+			expect(error.message).not.toContain("customer_phone_number_idx");
 			expect(isUniqueConstraintViolation(error)).toBe(true);
 			expect(violatesConstraint(error, "customer_phone_number_idx")).toBe(true);
 			expect(violatesConstraint(error, "customers_pkey")).toBe(false);
@@ -121,7 +120,7 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 
-			expect((error as Error).message).not.toContain(
+			expect(error.message).not.toContain(
 				"invoices_customer_id_customers_id_fk_0",
 			);
 			expect(

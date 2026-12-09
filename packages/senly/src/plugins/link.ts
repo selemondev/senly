@@ -1,7 +1,8 @@
 import { SenlyError } from "@senly/errors";
-import { createLogContext } from "@senly/logger";
+import { createLogContext, type LogFieldInput } from "@senly/logger";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { Job, Queue, Worker } from "bullmq";
+import * as z from "zod";
 
 import {
 	createRateLimitMiddleware,
@@ -22,10 +23,9 @@ import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
 import { setReportingValue } from "../reporting/reporting-values";
 import type { EventType } from "../schemas";
-import type { InternalAdapter, PaymentContext } from "../types/context";
+import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
-import type { RateLimitCategory } from "../types/redis";
 import type { SenlyPluginGraph, SenlyPluginNode } from "./collect";
 import { queuePluginLifecycleHook } from "./lifecycle";
 import { EndpointRegistry } from "./registries";
@@ -35,6 +35,7 @@ import type {
 	SenlyPluginContext,
 	SenlyPluginEndpointScope,
 	SenlyPluginEndpointTree,
+	SenlyPluginEventData,
 	SenlyPluginEvents,
 	SenlyPluginJobMap,
 	SenlyPluginLogger,
@@ -43,27 +44,20 @@ import type {
 	SenlyWrappedEndpointTree,
 } from "./types";
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+const endpointScopeSchema = z.object({
+	scope: z.enum(["http", "server", "rpc"]),
+});
 
 const isStrictEndpoint = (
 	value: unknown,
 ): value is StrictEndpoint<string, EndpointOptions, unknown> =>
-	typeof value === "function" && "path" in value;
+	value instanceof Function && "path" in value;
 
 const getEndpointScope = (
 	endpoint: StrictEndpoint<string, EndpointOptions, unknown>,
 ): SenlyPluginEndpointScope => {
-	const metadata = endpoint.options?.metadata;
-
-	if (!isPlainObject(metadata)) {
-		return "rpc";
-	}
-
-	const scope = metadata["scope"];
-	return scope === "http" || scope === "server" || scope === "rpc"
-		? scope
-		: "rpc";
+	const parsed = endpointScopeSchema.safeParse(endpoint.options?.metadata);
+	return parsed.success ? parsed.data.scope : "rpc";
 };
 
 const filterPluginEndpoints = (
@@ -89,7 +83,7 @@ const filterPluginEndpoints = (
 			continue;
 		}
 
-		if (typeof value === "object" && value !== null) {
+		if (value instanceof Object) {
 			const nested = filterPluginEndpoints(value, target);
 			if (Object.keys(nested).length > 0) {
 				filtered[key] = nested;
@@ -104,7 +98,7 @@ const getRouteMethods = (method: EndpointOptions["method"] | undefined) =>
 	Array.isArray(method) ? method : [method ?? "GET"];
 
 const collectEndpointSignatures = (
-	input: Record<string, unknown>,
+	input: SenlyPluginEndpointTree,
 	owner: string,
 	seen: Map<string, string>,
 	diagnostics: string[],
@@ -127,13 +121,8 @@ const collectEndpointSignatures = (
 			continue;
 		}
 
-		if (typeof value === "object" && value !== null) {
-			collectEndpointSignatures(
-				value as Record<string, unknown>,
-				owner,
-				seen,
-				diagnostics,
-			);
+		if (value instanceof Object) {
+			collectEndpointSignatures(value, owner, seen, diagnostics);
 		}
 	}
 };
@@ -176,16 +165,11 @@ const applyPluginMiddlewares = (
 				return value(inputContext);
 			};
 
-			Object.assign(wrappedEndpoint, value);
-			wrapped[key] = wrappedEndpoint as unknown as StrictEndpoint<
-				string,
-				EndpointOptions,
-				unknown
-			>;
+			wrapped[key] = Object.assign(wrappedEndpoint, value);
 			continue;
 		}
 
-		if (typeof value === "object" && value !== null) {
+		if (value instanceof Object) {
 			wrapped[key] = applyPluginMiddlewares(value, mounts);
 		}
 	}
@@ -213,8 +197,45 @@ const parseWithPayloadSchema = async (
 	return "value" in result ? result.value : value;
 };
 
+type PluginLogValue = LogFieldInput["details"];
+
+// STRUCTURAL: plugin logger variadic arguments accept any runtime value; converts each argument into a `LogFieldValue`.
+const toLogFieldValue = (value: unknown): PluginLogValue => {
+	if (
+		value === null ||
+		value === undefined ||
+		value instanceof Date ||
+		value instanceof Error ||
+		value instanceof RegExp ||
+		value instanceof URL
+	) {
+		return value;
+	}
+	const tag = Object.prototype.toString.call(value);
+	if (
+		tag === "[object String]" ||
+		tag === "[object Number]" ||
+		tag === "[object Boolean]" ||
+		tag === "[object BigInt]"
+	) {
+		// SAFETY: `Object.prototype.toString` matched a primitive log field tag.
+		return value as string | number | boolean | bigint;
+	}
+	if (Array.isArray(value)) {
+		return value.map(toLogFieldValue);
+	}
+	if (value instanceof Object) {
+		const record: Record<string, PluginLogValue> = {};
+		for (const [key, entry] of Object.entries(value)) {
+			record[key] = toLogFieldValue(entry);
+		}
+		return record;
+	}
+	return String(value);
+};
+
 export const createPluginLogger = (pluginId: string): SenlyPluginLogger => {
-	let context: Record<string, unknown> = {
+	let context: LogFieldInput = {
 		domain: "plugin",
 		plugin: {
 			id: pluginId,
@@ -227,11 +248,12 @@ export const createPluginLogger = (pluginId: string): SenlyPluginLogger => {
 		args: unknown[],
 	) => {
 		const logger = createLogContext(context);
-		const details = args.length ? { args } : undefined;
-		const fields = {
-			details,
+		const fields: LogFieldInput = {
 			action: `plugin.${level}`,
 		};
+		if (args.length > 0) {
+			fields.details = { args: args.map(toLogFieldValue) };
+		}
 
 		if (level === "error") {
 			logger.error(message, fields);
@@ -293,20 +315,34 @@ type EvaluatedPlugin = {
 	setJobQueue: (queue: Queue | null) => void;
 };
 
+type RuntimePaymentContext<Options extends SenlyOptions> = Omit<
+	PaymentContext<Options>,
+	"adapter"
+> & { adapter: DBAdapter };
+
+const widenContext = <Options extends SenlyOptions>(
+	ctx: PaymentContext<Options>,
+): PaymentContext => {
+	// SAFETY: `Options extends SenlyOptions` only narrows `options` and `adapter.createSchema(options)`, which plugin runtime helpers do not invoke with widened options.
+	return ctx as RuntimePaymentContext<Options>;
+};
+
+type BuiltPluginContext = {
+	pluginContext: SenlyPluginContext;
+	setJobDefinitions: (definitions: SenlyPluginJobMap) => void;
+	setJobQueue: (queue: Queue | null) => void;
+	getJobDefinitions: () => SenlyPluginJobMap;
+};
+
 const buildPluginContext = <Options extends SenlyOptions>(
 	ctx: PaymentContext<Options>,
 	node: SenlyPluginNode,
 	endpointRegistry: EndpointRegistry,
 	rateLimitStore: RateLimitStore,
-): {
-	pluginContext: SenlyPluginContext;
-	setJobDefinitions: (definitions: SenlyPluginJobMap) => void;
-	setJobQueue: (queue: Queue | null) => void;
-	getJobDefinitions: () => SenlyPluginJobMap;
-} => {
+): BuiltPluginContext => {
 	const { plugin, namespace } = node;
 	const logger = createPluginLogger(plugin.id);
-	const runtimeCtx = ctx as unknown as PaymentContext;
+	const runtimeCtx = widenContext(ctx);
 
 	let jobDefinitions: SenlyPluginJobMap = {};
 	let jobQueue: Queue | null = null;
@@ -319,8 +355,8 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		version: ctx.version,
 		secret: ctx.secret,
 		options: ctx.options,
-		adapter: ctx.adapter as unknown as DBAdapter,
-		internalAdapter: ctx.internalAdapter as unknown as InternalAdapter,
+		adapter: runtimeCtx.adapter,
+		internalAdapter: runtimeCtx.internalAdapter,
 		runtimeEvents: ctx.runtimeEvents,
 		lifecycle: {
 			customerResolved(event) {
@@ -341,28 +377,28 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		endpoints: endpointRegistry,
 		logger,
 		rateLimit(options) {
-			if (typeof options === "string") {
-				if (!RATE_LIMIT_CATEGORIES.has(options)) {
-					throw new SenlyError(
-						`Unknown rate limit category '${options}' requested by plugin '${plugin.id}'.`,
-					);
-				}
-
-				return createRateLimitMiddleware(
+			if (options instanceof Object) {
+				return createSlidingWindowRateLimitMiddleware(
 					rateLimitStore,
-					options as RateLimitCategory,
-					ctx.options.rateLimit,
+					options.key ?? `plugin:${plugin.id}`,
+					{
+						maxRequests: options.max,
+						windowSeconds: options.window,
+					},
+					ctx.options.rateLimit?.enabled,
 				);
 			}
 
-			return createSlidingWindowRateLimitMiddleware(
+			if (!RATE_LIMIT_CATEGORIES.has(options)) {
+				throw new SenlyError(
+					`Unknown rate limit category '${options}' requested by plugin '${plugin.id}'.`,
+				);
+			}
+
+			return createRateLimitMiddleware(
 				rateLimitStore,
-				options.key ?? `plugin:${plugin.id}`,
-				{
-					maxRequests: options.max,
-					windowSeconds: options.window,
-				},
-				ctx.options.rateLimit?.enabled,
+				options,
+				ctx.options.rateLimit,
 			);
 		},
 		events: {
@@ -385,9 +421,13 @@ const buildPluginContext = <Options extends SenlyOptions>(
 						)
 					: data;
 
+				// SAFETY: plugin event names are validated against `node.events` and accepted by `createEvent`'s open string union.
+				const eventType = name as EventType;
+				// SAFETY: plugin events carry either `SenlyPluginEventData` or the declared plugin schema's parsed output object.
+				const eventData = payload as SenlyPluginEventData;
 				const event = await runtimeCtx.internalAdapter.createEvent({
-					type: name as EventType,
-					data: payload as Record<string, unknown>,
+					type: eventType,
+					data: eventData,
 					object_type: emitOptions?.objectType,
 					object_id: emitOptions?.objectId,
 					api_version: ctx.version,
@@ -396,7 +436,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 
 				emitEvent(runtimeCtx, {
 					type: name,
-					data: payload,
+					data: eventData,
 				});
 
 				if (definition.webhook) {
@@ -477,12 +517,13 @@ export const linkPlugins = <Options extends SenlyOptions>(
 ): ResolvedSenlyPlugin[] => {
 	const endpointRegistry = new EndpointRegistry();
 	const rateLimitStore = new RateLimitStore();
-	const runtimeCtx = ctx as unknown as PaymentContext;
+	const runtimeCtx = widenContext(ctx);
 
 	const evaluated: EvaluatedPlugin[] = graph.nodes.map((node) => {
 		const { pluginContext, setJobDefinitions, setJobQueue, getJobDefinitions } =
 			buildPluginContext(ctx, node, endpointRegistry, rateLimitStore);
 
+		// SAFETY: plugin `endpoints` factories return nested `StrictEndpoint` trees whose entries are validated by `isStrictEndpoint` at runtime.
 		const endpointTree = node.plugin.endpoints?.(pluginContext) as
 			| SenlyPluginEndpointTree
 			| undefined;
@@ -508,7 +549,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 
 		const routed = filterPluginEndpoints(entry.endpointTree, "router");
 		collectEndpointSignatures(
-			routed as Record<string, unknown>,
+			routed,
 			entry.node.plugin.id,
 			signatures,
 			diagnostics,
@@ -587,6 +628,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 								);
 							}
 
+							// SAFETY: the job was enqueued under `job.name`, so `job.data` matches that definition's payload type.
 							await definition.handler(job.data as never, pluginContext);
 						},
 						{ connection },

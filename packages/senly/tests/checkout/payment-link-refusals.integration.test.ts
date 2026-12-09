@@ -1,7 +1,10 @@
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -14,12 +17,12 @@ type Link = Resource & {
 	token: string;
 	active: boolean;
 	allow_promotion_codes: boolean;
-	metadata: Record<string, unknown>;
+	metadata: JsonObject;
 };
 type Failure = { error: { code: string } };
 type LinkEventData = {
 	payment_link: Link;
-	previous_attributes?: Record<string, unknown>;
+	previous_attributes?: JsonObject;
 };
 
 describe.skipIf(skip !== null)(
@@ -64,7 +67,7 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
-		async function created<T>(path: string, body: unknown): Promise<T> {
+		async function created<T>(path: string, body: JsonObject): Promise<T> {
 			const result = await app.request<T>("POST", path, body);
 			expect(
 				[200, 201],
@@ -75,8 +78,8 @@ describe.skipIf(skip !== null)(
 
 		const linkBody = (
 			priceIds: string[],
-			extra: Record<string, unknown> = {},
-		) => ({
+			extra: JsonObject = {},
+		): JsonObject => ({
 			line_items: priceIds.map((price_id) => ({ price_id, quantity: 1 })),
 			success_url: "/thanks",
 			cancel_url: "/cancel",
@@ -197,7 +200,8 @@ describe.skipIf(skip !== null)(
 				(row) => row.object_id === link.id.replace(/^plink_/, ""),
 			);
 			expect(createdEvents).toHaveLength(1);
-			const createdData = createdEvents[0]?.data as unknown as LinkEventData;
+			// SAFETY: payment_link.created events carry the LinkEventData payload shape.
+			const createdData = createdEvents[0]?.data as LinkEventData;
 			expect(createdData.payment_link).toMatchObject({
 				id: link.id,
 				active: true,
@@ -228,7 +232,8 @@ describe.skipIf(skip !== null)(
 				(row) => row.object_id === link.id.replace(/^plink_/, ""),
 			);
 			expect(updatedEvents).toHaveLength(1);
-			const updatedData = updatedEvents[0]?.data as unknown as LinkEventData;
+			// SAFETY: payment_link.updated events carry the LinkEventData payload shape.
+			const updatedData = updatedEvents[0]?.data as LinkEventData;
 			expect(updatedData.payment_link).toMatchObject({
 				id: link.id,
 				active: false,

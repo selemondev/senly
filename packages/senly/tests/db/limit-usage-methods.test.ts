@@ -2,34 +2,42 @@ import { beforeEach, describe, expect, test } from "vitest";
 
 import { createLimitUsageMethods } from "@/core/db/adapters/internal/limit-usage";
 
-type Row = Record<string, unknown>;
-type Where = { field: string; value: unknown };
+type RowValue = string | number | boolean | Date | null | undefined;
+type Row = Record<string, RowValue>;
+type Where = { field: string; value: RowValue };
+type TableName = "limit_usage_counters" | "limit_usage_changes";
+type LimitUsageTables = {
+	limit_usage_counters: Row[];
+	limit_usage_changes: Row[];
+};
 
 const makeOps = () => {
-	const tables: Record<string, Row[]> = {
+	const tables: LimitUsageTables = {
 		limit_usage_counters: [],
 		limit_usage_changes: [],
 	};
 	const matches = (row: Row, where: readonly Where[]) =>
 		where.every((clause) => row[clause.field] === clause.value);
 	const ops = {
-		create: async (table: string, data: Row) => {
+		create: async (table: TableName, data: Row) => {
 			const row = { id: crypto.randomUUID(), ...data };
-			tables[table]?.push(row);
+			tables[table].push(row);
 			return row;
 		},
-		findOne: async (table: string, where: readonly Where[]) =>
-			tables[table]?.find((row) => matches(row, where)) ?? null,
-		findAll: async (table: string, where: readonly Where[]) =>
-			tables[table]?.filter((row) => matches(row, where)) ?? [],
-		update: async (table: string, where: readonly Where[], data: Row) => {
-			const row = tables[table]?.find((candidate) => matches(candidate, where));
+		findOne: async (table: TableName, where: readonly Where[]) =>
+			tables[table].find((row) => matches(row, where)) ?? null,
+		findAll: async (table: TableName, where: readonly Where[]) =>
+			tables[table].filter((row) => matches(row, where)),
+		update: async (table: TableName, where: readonly Where[], data: Row) => {
+			const row = tables[table].find((candidate) => matches(candidate, where));
 			if (!row) return null;
 			Object.assign(row, data);
 			return row;
 		},
 	};
-	return { tables, methods: createLimitUsageMethods(ops as never) };
+	// SAFETY: the in-memory table store implements the subset of AdapterOperations called by createLimitUsageMethods.
+	const methods = createLimitUsageMethods(ops as never);
+	return { tables, methods };
 };
 
 const CUSTOMER = "0192b3a4-7c2e-7000-8000-000000000001";

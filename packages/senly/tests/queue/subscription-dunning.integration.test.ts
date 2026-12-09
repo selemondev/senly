@@ -41,6 +41,8 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -49,8 +51,11 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type DunningRouteEndpoint =
+	| ReturnType<typeof payInvoice>
+	| ReturnType<typeof initiatePaymentByToken>;
 
 const skip = integrationUnavailableReason();
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,8 +77,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-dunning-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			// SAFETY: the handlers under test read only these context fields.
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: resolveDunningConfig({
 					retryHours: { start: 0, end: 24 },
@@ -91,12 +95,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -348,6 +351,7 @@ describe.skipIf(skip !== null)(
 				}
 				await handleInvoiceAutoCharge(
 					context,
+					// SAFETY: every job fetched from queues.invoice has InvoiceJobData payload.
 					job as Job<InvoiceJobData>,
 					kit.internalAdapter,
 					queues,
@@ -677,23 +681,25 @@ describe.skipIf(skip !== null)(
 		});
 
 		const passthrough = createPaymentMiddleware(async () => ({}));
-		const routeLimiters = {
+		const routeLimiters = partialFake<RateLimiters>({
 			read: passthrough,
 			create: passthrough,
 			update: passthrough,
 			delete: passthrough,
-		} as unknown as RateLimiters;
+		});
 
 		const callRoute = async (
-			endpoint: unknown,
+			endpoint: DunningRouteEndpoint,
 			input: {
 				params: Record<string, string>;
-				body: Record<string, unknown>;
+				body: JsonObject;
 				context?: PaymentContext;
 			},
 		) => {
 			// SAFETY: better-call endpoints are callable with a direct input object.
-			const response = (await (endpoint as DirectEndpoint)({
+			const direct = endpoint as DirectEndpoint;
+			// SAFETY: `asResponse: true` makes better-call resolve with a Response.
+			const response = (await direct({
 				method: "POST",
 				params: input.params,
 				body: input.body,
@@ -704,9 +710,11 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: tested invoice and pay-link routes return a JSON object body.
+			const body = (await response.json()) as JsonObject;
 			return {
 				status: response.status,
-				body: (await response.json()) as Record<string, unknown>,
+				body,
 			};
 		};
 
@@ -745,17 +753,17 @@ describe.skipIf(skip !== null)(
 			const paid = await callRoute(payInvoice(routeLimiters), {
 				params: { id: addPrefix("invoices", seeded.invoiceId) },
 				body: { payment_method_id: method!.id },
-				context: {
+				context: partialFake<PaymentContext>({
 					...context,
 					secret: "dunning-test-instance-secret-0123456789",
 					options: {
 						...context.options,
 						redis: {
-							consumeAll: async (buckets: unknown[]) =>
+							consumeAll: async (buckets) =>
 								buckets.map(() => ({ admitted: true })),
 						},
 					},
-				} as unknown as PaymentContext,
+				}),
 			});
 			expect(paid.status).toBe(200);
 			await callback(stripPrefix(String(paid.body.payment_intent_id)), 0);
@@ -776,17 +784,17 @@ describe.skipIf(skip !== null)(
 				"update invoices set collection_method = 'SEND_INVOICE', payment_token = $2 where id = $1",
 				[seeded.invoiceId, token],
 			);
-			const linkContext = {
+			const linkContext = partialFake<PaymentContext>({
 				...context,
 				secret: "test-secret",
 				options: {
 					...context.options,
 					redis: {
-						consumeAll: async (buckets: unknown[]) =>
+						consumeAll: async (buckets) =>
 							buckets.map(() => ({ admitted: true })),
 					},
 				},
-			} as unknown as PaymentContext;
+			});
 
 			const started = await callRoute(initiatePaymentByToken(routeLimiters), {
 				params: { token },

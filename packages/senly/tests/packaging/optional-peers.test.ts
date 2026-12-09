@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const packageRoot = resolve(import.meta.dirname, "../..");
+// SAFETY: package.json is this package's own manifest with dependency maps.
 const manifest = JSON.parse(
 	readFileSync(join(packageRoot, "package.json"), "utf8"),
 ) as {

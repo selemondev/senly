@@ -41,6 +41,7 @@ describe.skipIf(unavailable !== null)(
 			await app?.teardown();
 		}, 120_000);
 
+		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
 		async function created<T>(path: string, body: unknown): Promise<T> {
 			const result = await app.request<T>("POST", path, body);
 			expect(
@@ -50,7 +51,7 @@ describe.skipIf(unavailable !== null)(
 			return result.json;
 		}
 
-		const openLink = (extra: Record<string, unknown>) =>
+		const openLink = (extra: { purchase_limit?: number; ends_at?: number }) =>
 			created<Link>("/payment_links", {
 				line_items: [{ price_id: price.id, quantity: 1 }],
 				success_url: "/thanks",

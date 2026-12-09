@@ -137,9 +137,22 @@ const referentialAction = (
 	return action;
 };
 
-const columnType = (
-	column: CanonicalColumnIR,
-): { type: ColumnType; autoIncrement: boolean } => {
+interface LoweredColumnType {
+	readonly type: ColumnType;
+	readonly autoIncrement: boolean;
+}
+
+interface LoweredColumnDefault {
+	readonly default: PortableDefault | JsonDefault | null;
+	readonly defaultNow: boolean;
+}
+
+const isBigInt = (
+	value: string | number | boolean | bigint | null,
+): value is bigint =>
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const columnType = (column: CanonicalColumnIR): LoweredColumnType => {
 	const base = column.array ? column.array.elementType : column.type;
 	switch (base) {
 		case "id":
@@ -154,14 +167,14 @@ const columnType = (
 const columnDefault = (
 	table: CanonicalTableIR,
 	column: CanonicalColumnIR,
-): { default: PortableDefault | JsonDefault | null; defaultNow: boolean } => {
+): LoweredColumnDefault => {
 	const value = column.default;
 	if (!value) return { default: null, defaultNow: false };
 	if (value.kind === "now") return { default: null, defaultNow: true };
 	if (value.kind === "json") {
 		return { default: { kind: "json", value: value.value }, defaultNow: false };
 	}
-	if (typeof value.value === "bigint") {
+	if (isBigInt(value.value)) {
 		if (
 			value.value > BigInt(Number.MAX_SAFE_INTEGER) ||
 			value.value < BigInt(Number.MIN_SAFE_INTEGER)

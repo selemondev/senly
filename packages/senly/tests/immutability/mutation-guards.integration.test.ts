@@ -19,7 +19,7 @@ const skip = integrationUnavailableReason();
 
 const assertGuardRejects = async (
 	kit: TestDatabase,
-	run: () => Promise<unknown>,
+	run: () => ReturnType<TestDatabase["pool"]["query"]>,
 	expected: { table: string; op: "UPDATE" | "DELETE"; guard: string },
 ): Promise<void> => {
 	try {
@@ -28,6 +28,7 @@ const assertGuardRejects = async (
 			`expected mutation guard to reject ${expected.op} on ${expected.table}`,
 		);
 	} catch (error) {
+		// SAFETY: postgres driver rejections expose optional SQLSTATE code and message fields.
 		const pgError = error as { code?: string; message?: string };
 		assert.equal(
 			pgError.code,

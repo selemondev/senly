@@ -3,12 +3,19 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createPrice } from "@/core/api/routes/prices/index";
 import { createProduct, updateProduct } from "@/core/api/routes/products/index";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import type { PriceResponse, ProductResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -19,15 +26,16 @@ import {
 import { createMeteringKit } from "../../../metering/kit";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+	validate: passthrough,
+};
 
 describe.skipIf(skip !== null)(
 	"product and price create defaults (real PostgreSQL)",
@@ -37,7 +45,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -51,32 +59,42 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createProductRoute = createProduct(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const createPriceRoute = createPrice(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const updateProductRoute = updateProduct(rateLimiters) as DirectEndpoint;
+
 		const post = async <T>(
-			endpoint: unknown,
-			body: Record<string, unknown>,
-		) => {
-			const response = (await (endpoint as DirectEndpoint)({
+			endpoint: DirectEndpoint,
+			body: UnknownRecord,
+		): Promise<T> => {
+			const response = await endpoint({
 				body,
 				context,
 				asResponse: true,
-			})) as Response;
+			});
+			if (!(response instanceof Response)) {
+				throw new Error("Expected Response from endpoint");
+			}
+			// SAFETY: callers specify the route's JSON response type.
 			return (await response.json()) as T;
 		};
 
 		test("a product without a type is a service, and its price rounds usage up", async () => {
-			const product = await post<ProductResponse>(createProduct(rateLimiters), {
+			const product = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 				default_price_data: {
 					unit_amount: 100,
@@ -93,11 +111,11 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a price with transform_quantity but no round rounds up", async () => {
-			const product = await post<ProductResponse>(createProduct(rateLimiters), {
+			const product = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 			});
 
-			const price = await post<PriceResponse>(createPrice(rateLimiters), {
+			const price = await post<PriceResponse>(createPriceRoute, {
 				product_id: product.id,
 				unit_amount: 100,
 				currency: "KES",
@@ -108,11 +126,11 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a product returns its tax rate, and 0 when created without one", async () => {
-			const taxed = await post<ProductResponse>(createProduct(rateLimiters), {
+			const taxed = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 				tax: 16,
 			});
-			const untaxed = await post<ProductResponse>(createProduct(rateLimiters), {
+			const untaxed = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 			});
 
@@ -124,15 +142,15 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a product keeps a fractional tax rate exactly and stores it as basis points", async () => {
-			const nigeria = await post<ProductResponse>(createProduct(rateLimiters), {
+			const nigeria = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 				tax: 7.5,
 			});
-			const finer = await post<ProductResponse>(createProduct(rateLimiters), {
+			const finer = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 				tax: 16.25,
 			});
-			const whole = await post<ProductResponse>(createProduct(rateLimiters), {
+			const whole = await post<ProductResponse>(createProductRoute, {
 				name: `Plan ${randomUUID()}`,
 				tax: 16,
 			});
@@ -158,44 +176,59 @@ describe.skipIf(skip !== null)(
 
 		test("a tax rate with more than two decimals or above 100 is rejected", async () => {
 			for (const tax of [7.555, 100.01, -1]) {
-				const response = (await (
-					createProduct(rateLimiters) as unknown as DirectEndpoint
-				)({
-					body: { name: `Plan ${randomUUID()}`, tax },
-					context,
-					asResponse: true,
-				}).catch((error: unknown) => error)) as
-					| Response
-					| { statusCode?: number };
-				const status =
-					response instanceof Response ? response.status : response.statusCode;
+				let status: number | undefined;
+				try {
+					const response = await createProductRoute({
+						body: { name: `Plan ${randomUUID()}`, tax },
+						context,
+						asResponse: true,
+					});
+					if (response instanceof Response) {
+						status = response.status;
+					}
+				} catch (error) {
+					// SAFETY: validation rejections from the endpoint expose a numeric statusCode.
+					status = (error as { statusCode?: number }).statusCode;
+				}
 				expect(status).toBe(400);
 			}
 		});
 
 		describe("default_price_data.billing_thresholds", () => {
+			type ThresholdResultJson = Partial<ProductResponse> & {
+				error?: { code: string };
+			};
 			const send = async (
-				endpoint: unknown,
-				input: Record<string, unknown>,
+				endpoint: DirectEndpoint,
+				input: DirectEndpointInput,
 			): Promise<{
 				status: number | undefined;
-				json: ProductResponse & { error?: { code: string } };
+				json: ThresholdResultJson;
 			}> => {
-				const response = (await (endpoint as DirectEndpoint)({
-					...input,
-					context,
-					asResponse: true,
-				}).catch((error: unknown) => error)) as
-					| Response
-					| { cause?: { statusCode?: number; errorCode?: string } };
-				return response instanceof Response
-					? { status: response.status, json: await response.json() }
-					: {
-							status: response.cause?.statusCode,
-							json: {
-								error: { code: response.cause?.errorCode ?? "" },
-							} as ProductResponse & { error: { code: string } },
-						};
+				try {
+					const response = await endpoint({
+						...input,
+						context,
+						asResponse: true,
+					});
+					if (response instanceof Response) {
+						// SAFETY: product routes respond with JSON matching ProductResponse or an error envelope.
+						const json = (await response.json()) as ThresholdResultJson;
+						return { status: response.status, json };
+					}
+					throw new Error("Expected Response from endpoint");
+				} catch (error) {
+					// SAFETY: EndpointError wraps ApiError with statusCode and errorCode on cause.
+					const caught = error as {
+						cause?: { statusCode?: number; errorCode?: string };
+					};
+					return {
+						status: caught.cause?.statusCode,
+						json: {
+							error: { code: caught.cause?.errorCode ?? "" },
+						},
+					};
+				}
 			};
 
 			const meteredPriceData = async (pricingModel: string) => {
@@ -222,7 +255,7 @@ describe.skipIf(skip !== null)(
 			};
 
 			test("a product created with a KES 500 threshold on its default price stores and returns it", async () => {
-				const created = await send(createProduct(rateLimiters), {
+				const created = await send(createProductRoute, {
 					body: {
 						name: `Calls ${randomUUID()}`,
 						default_price_data: await meteredPriceData("PER_UNIT"),
@@ -237,14 +270,11 @@ describe.skipIf(skip !== null)(
 			});
 
 			test("a product updated with a KES 500 threshold on a new default price stores and returns it", async () => {
-				const product = await post<ProductResponse>(
-					createProduct(rateLimiters),
-					{
-						name: `Calls ${randomUUID()}`,
-					},
-				);
+				const product = await post<ProductResponse>(createProductRoute, {
+					name: `Calls ${randomUUID()}`,
+				});
 
-				const updated = await send(updateProduct(rateLimiters), {
+				const updated = await send(updateProductRoute, {
 					params: { id: product.id },
 					body: { default_price_data: await meteredPriceData("PER_UNIT") },
 				});
@@ -257,7 +287,7 @@ describe.skipIf(skip !== null)(
 			});
 
 			test("a threshold on a VOLUME default price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED", async () => {
-				const refused = await send(createProduct(rateLimiters), {
+				const refused = await send(createProductRoute, {
 					body: {
 						name: `Calls ${randomUUID()}`,
 						default_price_data: await meteredPriceData("VOLUME"),

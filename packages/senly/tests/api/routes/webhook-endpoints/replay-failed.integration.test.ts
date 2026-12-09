@@ -51,15 +51,16 @@ describe.skipIf(skip !== null)(
 			endpointId: string,
 			idempotencyKey?: string,
 		) => {
+			const headers = new Headers({
+				authorization: `Bearer ${tunnelEventsToken(app.context.secret)}`,
+			});
+			if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
 			const response = await app.senly.handler(
 				new Request(
 					`${BASE_URL}/api/billing/webhook-endpoints/${endpointId}/replay_failed`,
 					{
 						method: "POST",
-						headers: {
-							authorization: `Bearer ${tunnelEventsToken(app.context.secret)}`,
-							...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
-						},
+						headers,
 					},
 				),
 			);

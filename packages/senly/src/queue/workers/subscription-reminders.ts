@@ -59,10 +59,8 @@ export const handleSubscriptionReminder = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 ) => {
-	const { data } = job.data as Extract<
-		SubscriptionJobData,
-		{ type: "reminder" }
-	>;
+	if (job.data.type !== "reminder") return;
+	const { data } = job.data;
 	const subscription = await internalAdapter.findSubscriptionById(
 		data.subscription_id,
 	);

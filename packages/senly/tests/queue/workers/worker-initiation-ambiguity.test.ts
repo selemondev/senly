@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { RefundStatus } from "@senly/shared";
 import { UnrecoverableError } from "bullmq";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -13,9 +14,16 @@ import {
 import { handlePaymentInitiation } from "@/core/queue/workers/payments";
 import { handleRefundInitiation } from "@/core/queue/workers/refunds";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentAttemptRecord,
+	PaymentContext,
+} from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
-import type { $fetch } from "@/core/utils/fetch";
+import type {
+	InternalQueues,
+	PaymentInitiationJobData,
+} from "@/core/types/queues.interface";
 import {
 	createDarajaRegistry,
 	createPassThroughBreakers,
@@ -24,19 +32,23 @@ import {
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import {
+	asInternalAdapter,
 	fakeTransactionAdapter,
+	type IntentPatch,
 	withInitiationClaim,
 } from "@/test-support/initiation-claim";
 import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-const workerContext = {
+const workerContext = partialFake<PaymentContext>({
 	runtimeEvents: createRuntimeEvents(),
 	options: {},
 	logger: console,
 	adapter: fakeTransactionAdapter,
 	paymentRegistry: createTestPaymentRegistry(),
-} as never;
+});
+
+const emptyQueues = partialFake<InternalQueues>({});
 
 describe("classifyProviderInitiationFailure", () => {
 	test("an ApiError is a definitive provider rejection", () => {
@@ -63,7 +75,7 @@ describe("classifyProviderInitiationFailure", () => {
 
 describe("handlePaymentInitiation ambiguity", () => {
 	const makeAdapter = () => {
-		const updates: Array<Record<string, unknown>> = [];
+		const updates: IntentPatch[] = [];
 		const intent = {
 			id: "pi_1",
 			status: "PROCESSING",
@@ -77,10 +89,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 		return withInitiationClaim({
 			updates,
 			findPaymentIntentById: async () => structuredClone(intent),
-			updatePaymentIntent: async (
-				_id: string,
-				data: Record<string, unknown>,
-			) => {
+			updatePaymentIntent: async (_id: string, data: IntentPatch) => {
 				updates.push(data);
 				Object.assign(intent, data);
 				return structuredClone(intent);
@@ -88,17 +97,17 @@ describe("handlePaymentInitiation ambiguity", () => {
 		});
 	};
 
-	const baseJobData = {
+	const baseJobData: PaymentInitiationJobData = {
 		payment_intent_id: "pi_1",
-		phone_number: "254712345678",
 		amount: 100,
+		currency: "KES",
 		provider: "DARAJA",
 		provider_account_id: "600000",
 	};
 
 	const openRound = async (adapter: {
 		openStkRound: (id: string) => Promise<string>;
-	}) => ({
+	}): Promise<PaymentInitiationJobData> => ({
 		...baseJobData,
 		initiation_attempt: await adapter.openStkRound("pi_1"),
 	});
@@ -115,12 +124,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 		};
 
 		await handlePaymentInitiation(
-			jobData as never,
+			jobData,
 			workerContext,
-			adapter as unknown as InternalAdapter,
-			{} as never,
+			asInternalAdapter(adapter),
+			emptyQueues,
 			passThroughBreaker,
-			testDarajaAdapterFor(darajaClient as never),
+			testDarajaAdapterFor(darajaClient),
 		);
 
 		expect(adapter.updates).toEqual([]);
@@ -157,12 +166,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 		await expect(
 			handlePaymentInitiation(
-				jobData as never,
+				jobData,
 				workerContext,
-				adapter as unknown as InternalAdapter,
-				{} as never,
+				asInternalAdapter(adapter),
+				emptyQueues,
 				passThroughBreaker,
-				testDarajaAdapterFor(darajaClient as never),
+				testDarajaAdapterFor(darajaClient),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 	});
@@ -181,12 +190,12 @@ describe("handlePaymentInitiation ambiguity", () => {
 
 		await expect(
 			handlePaymentInitiation(
-				jobData as never,
+				jobData,
 				workerContext,
-				adapter as unknown as InternalAdapter,
-				{} as never,
+				asInternalAdapter(adapter),
+				emptyQueues,
 				passThroughBreaker,
-				testDarajaAdapterFor(darajaClient as never),
+				testDarajaAdapterFor(darajaClient),
 			),
 		).rejects.toBeInstanceOf(UnrecoverableError);
 
@@ -222,30 +231,31 @@ describe("handlePaymentInitiation ambiguity", () => {
 			const adapter = makeAdapter();
 			const jobData = await openRound(adapter);
 			const queueAccess: PropertyKey[] = [];
-			const queues = new Proxy(
-				{},
-				{
-					get: (_target, key) => {
-						queueAccess.push(key);
-						return undefined;
+			const queues = partialFake<InternalQueues>(
+				new Proxy(
+					{},
+					{
+						get: (_target, key) => {
+							queueAccess.push(key);
+							return undefined;
+						},
 					},
-				},
+				),
 			);
-			// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-			const fetch = (async () => ({
+			const fetch = async () => ({
 				data,
 				error: null,
-			})) as unknown as typeof $fetch;
+			});
 			const darajaClient = createDarajaClient({
 				baseURL: "https://acme.test/api/billing",
 				fetch,
 			});
 
 			await handlePaymentInitiation(
-				jobData as never,
+				jobData,
 				workerContext,
-				adapter as unknown as InternalAdapter,
-				queues as never,
+				asInternalAdapter(adapter),
+				queues,
 				passThroughBreaker,
 				testDarajaAdapterFor(darajaClient),
 			);
@@ -269,19 +279,20 @@ describe("handlePaymentInitiation ambiguity", () => {
 });
 
 describe("handleRefundInitiation ambiguity", () => {
+	type RefundPatch = Parameters<InternalAdapter["updateRefund"]>[1];
+
 	const makeAdapter = () => {
-		const refundUpdates: Array<Record<string, unknown>> = [];
+		const refundUpdates: RefundPatch[] = [];
 		const refund = {
 			id: "ref_1",
-			status: "PROCESSING",
+			status: RefundStatus.PROCESSING,
 			provider: "DARAJA",
 			payment_intent_id: "pi_1",
 			amount: 100,
 			description: null,
 			provider_metadata: {},
 		};
-		return {
-			refundUpdates,
+		const adapter = partialFake<InternalAdapter>({
 			findRefundById: async () => structuredClone(refund),
 			lockRefund: async () => structuredClone(refund),
 			findPaymentIntentById: async () => ({
@@ -293,24 +304,25 @@ describe("handleRefundInitiation ambiguity", () => {
 				new Map([
 					[
 						"pi_1",
-						{
+						partialFake<PaymentAttemptRecord>({
 							provider: "DARAJA",
 							flow: "PUSH_PROMPT",
 							provider_reference: "ws_CO_1",
 							raw: { provider_receipt_number: "RCP0000001" },
 							last_error: null,
-						},
+						}),
 					],
 				]),
 			findRefundsByPaymentIntent: async () => [],
 			sumReversedShillingsByPaymentIntent: async () => 0,
-			updateRefund: async (_id: string, data: Record<string, unknown>) => {
+			updateRefund: async (_id: string, data: RefundPatch) => {
 				refundUpdates.push(data);
 				Object.assign(refund, data);
 				return structuredClone(refund);
 			},
 			updateRefundStatusIfCurrent: async () => null,
-		};
+		});
+		return { adapter, refundUpdates };
 	};
 	const noLateCredits = partialFake<DBAdapter>({ findMany: async () => [] });
 	const db = partialFake<DBAdapter>({
@@ -319,7 +331,7 @@ describe("handleRefundInitiation ambiguity", () => {
 	});
 
 	test("ambiguous transport failure records unknown and does not rethrow", async () => {
-		const adapter = makeAdapter();
+		const { adapter, refundUpdates } = makeAdapter();
 		const paymentRegistry = createDarajaRegistry(
 			createTestDarajaAdapter({
 				reversalRequest: async () => {
@@ -329,17 +341,21 @@ describe("handleRefundInitiation ambiguity", () => {
 		);
 
 		await handleRefundInitiation(
-			{ refund_id: "ref_1" } as never,
-			{ paymentRegistry } as never,
-			adapter as unknown as InternalAdapter,
-			db as never,
+			{
+				refund_id: "ref_1",
+				provider: "DARAJA",
+				provider_account_id: "600000",
+			},
+			partialFake<PaymentContext>({ paymentRegistry }),
+			adapter,
+			db,
 			"2026-11-26",
 			createPassThroughBreakers(),
 			testDarajaAdapterFor({}),
 		);
 
-		const [claim, outcome] = adapter.refundUpdates;
-		expect(adapter.refundUpdates).toHaveLength(2);
+		const [claim, outcome] = refundUpdates;
+		expect(refundUpdates).toHaveLength(2);
 		expect(claim!.provider_metadata).toMatchObject({
 			reversal_requested_at_ms: expect.any(Number),
 		});

@@ -24,7 +24,11 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
-import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -35,18 +39,25 @@ import {
 const skip = integrationUnavailableReason();
 const VERSION = "2026-11-26";
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the rate limiter middleware slots.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-const settle = async (operation: () => Promise<unknown>) => {
+type SettleResult = { status: number; code: string | null };
+
+const settle = async (
+	endpoint: DirectEndpoint,
+	input: DirectEndpointInput,
+): Promise<SettleResult> => {
 	try {
-		const response = (await operation()) as Response;
-		return { status: response.status, code: null as string | null };
+		const response = await endpoint(input);
+		if (!(response instanceof Response)) {
+			throw new Error("Expected a Response from asResponse: true");
+		}
+		return { status: response.status, code: null };
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		return cause instanceof ApiError
@@ -67,33 +78,33 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			// SAFETY: the routes read only these context fields.
 			context = {
-				options: {
+				...partialFake<PaymentContext & { requestId: string }>({
+					options: {
+						version: VERSION,
+						redis: { get: async () => null, set: async () => {} },
+					},
 					version: VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
-				},
-				version: VERSION,
-				appName: "test",
-				baseURL: "https://merchant.example.com",
-				tunnelURL: "",
+					appName: "test",
+					baseURL: "https://merchant.example.com",
+					tunnelURL: "",
+					internalQueues: {
+						payment: { add: async (name: string) => ({ id: name }) },
+					},
+					runtimeEvents: { emit: <T>(value: T) => value },
+					requestId: "credit-note-in-flight",
+					plugins: [],
+					pluginEvents: {},
+					logger: {
+						info: () => {},
+						warn: () => {},
+						error: () => {},
+					},
+				}),
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				internalQueues: {
-					payment: { add: async (name: string) => ({ id: name }) },
-				},
-				runtimeEvents: { emit: <T>(value: T) => value },
-				requestId: "credit-note-in-flight",
-				plugins: [],
-				pluginEvents: {},
-				logger: {
-					debug: () => {},
-					info: () => {},
-					warn: () => {},
-					error: () => {},
-				},
 				paymentRegistry: createTestPaymentRegistry(),
-			} as unknown as PaymentContext;
+			};
 		}, 180_000);
 
 		afterAll(async () => {
@@ -141,33 +152,35 @@ describe.skipIf(skip !== null)(
 				"update invoices set payment_intent_id = $2 where id = $1",
 				[invoiceId, stripPrefix(intent.id)],
 			);
-			const pending = await settle(() =>
-				(createRefund(rateLimiters) as DirectEndpoint)({
-					body: { payment_intent_id: intent.id, amount: 500 },
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": randomUUID() },
-					}),
-					asResponse: true,
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const createRefundRoute = createRefund(rateLimiters) as DirectEndpoint;
+			const pending = await settle(createRefundRoute, {
+				body: { payment_intent_id: intent.id, amount: 500 },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": randomUUID() },
 				}),
-			);
+				asResponse: true,
+			});
 
-			const creditNote = await settle(() =>
-				(createCreditNote(rateLimiters) as DirectEndpoint)({
-					body: {
-						invoice_id: addPrefix("invoices", invoiceId),
-						outcome: CreditNoteOutcome.REFUND,
-						amount: 500,
-					},
-					context,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": randomUUID() },
-					}),
-					asResponse: true,
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const createCreditNoteRoute = createCreditNote(
+				rateLimiters,
+			) as DirectEndpoint;
+			const creditNote = await settle(createCreditNoteRoute, {
+				body: {
+					invoice_id: addPrefix("invoices", invoiceId),
+					outcome: CreditNoteOutcome.REFUND,
+					amount: 500,
+				},
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": randomUUID() },
 				}),
-			);
+				asResponse: true,
+			});
 
 			expect(pending.status).toBe(201);
 			expect(creditNote.status).toBe(409);

@@ -11,6 +11,7 @@ import {
 	STK_PROMPT_LIMITS,
 } from "@/core/payments/stk-prompt-limit";
 import { deriveInstanceKey } from "@/core/security/instance-key";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -33,10 +34,12 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 		await raw.connect();
 		context = {
 			options: {
-				redis: ioRedisAdapter({ client: raw as never, keyPrefix: KEY_PREFIX }),
+				redis: ioRedisAdapter({ client: raw, keyPrefix: KEY_PREFIX }),
 			},
 			secret: SECRET,
-			logger: { logWarning: () => {} } as never,
+			logger: partialFake<
+				Parameters<typeof consumeStkPromptAllowance>[0]["logger"]
+			>({ logWarning: () => {} }),
 		};
 	}, 60_000);
 
@@ -59,18 +62,19 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 			`${KEY_PREFIX}stk_prompts:phone:${createHmac("sha256", deriveInstanceKey(SECRET, "stk-prompt-limit")).update(phoneNumber).digest("hex")}`,
 		);
 
-	const prompt = (paymentLinkId: string, phoneNumber: string) =>
-		consumeStkPromptAllowance(context, {
-			paymentLinkId,
-			phoneNumber,
-			testClockId: null,
-		}).then(
-			() => null,
-			(error: unknown) => {
-				if (!(error instanceof ApiError)) throw error;
-				return error;
-			},
-		);
+	const prompt = async (paymentLinkId: string, phoneNumber: string) => {
+		try {
+			await consumeStkPromptAllowance(context, {
+				paymentLinkId,
+				phoneNumber,
+				testClockId: null,
+			});
+			return null;
+		} catch (error) {
+			if (!(error instanceof ApiError)) throw error;
+			return error;
+		}
+	};
 
 	it("refuses a phone at its limit without spending the link's allowance", async () => {
 		const phone = uniquePhone();

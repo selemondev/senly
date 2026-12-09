@@ -13,8 +13,12 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	EmailJobData,
+	InternalQueues,
+} from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -447,9 +451,11 @@ describe.skipIf(skip !== null)(
 					invoice_id: invoice.id,
 				});
 			} catch (error) {
-				const cause = (
-					error as { cause?: { constraint?: string; message?: string } }
-				).cause;
+				// SAFETY: database driver errors optionally expose a structured cause with constraint and message.
+				const errorWithCause = error as {
+					cause?: { constraint?: string; message?: string };
+				};
+				const cause = errorWithCause.cause;
 				rejected =
 					cause?.constraint === "payment_intent_open_invoice_idx" ||
 					Boolean(
@@ -497,19 +503,18 @@ describe.skipIf(skip !== null)(
 				[`due-${Date.now()}@example.com`, stripPrefix(invoice.id)],
 			);
 
-			const enqueued: Array<{ name: string; data: Record<string, unknown> }> =
-				[];
-			const queues = {
+			const enqueued: Array<{ name: string; data: EmailJobData }> = [];
+			const queues = partialFake<InternalQueues>({
 				email: {
-					add: async (name: string, data: Record<string, unknown>) => {
+					add: async (name: string, data: EmailJobData) => {
 						enqueued.push({ name, data });
 						return { id: "job_1" };
 					},
 				},
-			} as unknown as InternalQueues;
+			});
 
 			const warnings: string[] = [];
-			const context = {
+			const context = partialFake<PaymentContext>({
 				options: {},
 				dunning: {
 					...DEFAULT_DUNNING_CONFIG,
@@ -520,9 +525,8 @@ describe.skipIf(skip !== null)(
 					warn: (message: string) => warnings.push(message),
 					info: () => {},
 					error: () => {},
-					debug: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 
 			const result = await handleInvoiceDunningSweep(
 				context,
@@ -535,10 +539,7 @@ describe.skipIf(skip !== null)(
 			assert.equal(result.reminded, 1, "one reminder should be sent");
 			assert.equal(result.uncollectible, 0);
 			assert.equal(enqueued.length, 1, "exactly one email enqueued");
-			const emailJob = enqueued[0]!.data as {
-				type: string;
-				data: { stage?: string; invoice_number?: string };
-			};
+			const emailJob = enqueued[0]!.data;
 			assert.equal(emailJob.type, "invoice.reminder");
 			assert.equal(emailJob.data.stage, "due");
 			assert.equal(emailJob.data.invoice_number, finalized?.number);

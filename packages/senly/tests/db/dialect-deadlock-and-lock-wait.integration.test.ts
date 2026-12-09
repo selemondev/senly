@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { Product } from "@senly/shared";
 import { createPool } from "mysql2/promise";
-import type { Pool as MySqlPoolHandle } from "mysql2/promise";
+import type { Pool as MySqlPoolHandle, RowDataPacket } from "mysql2/promise";
 import { Pool as PgPool } from "pg";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,7 +13,6 @@ import { runWithTransaction } from "@/core/context/transaction";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
@@ -49,20 +48,35 @@ interface Adversary {
 const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
 const DEADLOCK_CODES = ["ER_LOCK_DEADLOCK", "40P01"];
 
+interface CodedError {
+	code?: unknown;
+	cause?: unknown;
+}
+
+// STRUCTURAL: walks arbitrary pg, mysql2, or Drizzle error cause chains for SQL error codes.
 const codesOf = (error: unknown): string[] => {
 	const codes: string[] = [];
 	let current: unknown = error;
-	for (
-		let depth = 0;
-		depth < 10 && current && typeof current === "object";
-		depth++
-	) {
-		if ("code" in current && typeof current.code === "string") {
-			codes.push(current.code);
+	for (let depth = 0; depth < 10 && current instanceof Object; depth++) {
+		// SAFETY: current was narrowed by instanceof Object; CodedError fields are all optional.
+		const node = current as CodedError;
+		if (Object.prototype.toString.call(node.code) === "[object String]") {
+			// SAFETY: Object.prototype.toString verified node.code is a string.
+			codes.push(node.code as string);
 		}
-		current = "cause" in current ? current.cause : undefined;
+		current = node.cause;
 	}
 	return codes;
+};
+
+const captureFailure = async <T>(
+	operation: () => Promise<T>,
+): Promise<{ value: T; error: null } | { value: null; error: unknown }> => {
+	try {
+		return { value: await operation(), error: null };
+	} catch (error) {
+		return { value: null, error };
+	}
 };
 
 describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
@@ -74,7 +88,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		let shortWait: Backend;
 		let pgShortWaitPool: PgPool;
 		let pgShortWait: Backend;
-		const backends = {} as Record<DialectName, Backend>;
+		let backends: Record<DialectName, Backend>;
 
 		beforeAll(async () => {
 			[pg, mysql] = await Promise.all([
@@ -88,16 +102,19 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
 			const bind = async (pool: MySqlPoolHandle): Promise<Backend> => {
-				const runtime = await createMySqlRuntime(pool as unknown as MySqlPool, {
+				const runtime = await createMySqlRuntime(pool, {
 					portableSchema: senlySchema,
 				});
+				// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 				const adapter = drizzleAdapter(runtime)(
 					options,
 				) as DBAdapter<SenlyOptions>;
 				return { adapter, internal: createInternalAdapter(adapter) };
 			};
-			backends.pg = { adapter: pg.adapter, internal: pg.internalAdapter };
-			backends.mysql = await bind(mysql.pool);
+			backends = {
+				pg: { adapter: pg.adapter, internal: pg.internalAdapter },
+				mysql: await bind(mysql.pool),
+			};
 			const { host, port, user, password, database } = mysql.connection.config;
 			shortWaitPool = createPool({
 				host,
@@ -116,6 +133,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				max: 5,
 				options: "-c lock_timeout=1000",
 			});
+			// SAFETY: drizzleAdapter's factory returns the DBAdapter its options describe.
 			const pgAdapter = drizzleAdapter(
 				await createPostgresRuntime(pgShortWaitPool, {
 					portableSchema: senlySchema,
@@ -160,10 +178,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				);
 				return rows[0]?.n ?? 0;
 			}
-			const [rows] = await mysql.pool.query(
+			const [rows] = await mysql.pool.query<
+				Array<RowDataPacket & { n: number | string }>
+			>(
 				"select count(*) as n from performance_schema.data_lock_waits w join performance_schema.data_locks l on l.engine_lock_id = w.requesting_engine_lock_id where l.object_schema = database()",
 			);
-			return Number((rows as Array<{ n: number | string }>)[0]?.n ?? 0);
+			return Number(rows[0]?.n ?? 0);
 		};
 
 		const waitUntilBlocked = async (
@@ -272,42 +292,43 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			const tag = uuidv7();
 			const ops = getAdapterOperations(adapter);
 			let attempts = 0;
-			let previous: Adversary | null = null;
+			interface AdversarySlot {
+				current: Adversary | null;
+			}
+			const previous: AdversarySlot = { current: null };
 
-			const outcome = await runWithTransaction(adapter, async () => {
-				attempts += 1;
-				await previous?.finish();
-				previous = null;
-				await internal.createProduct(
-					productCreateRequestSchema.parse({
-						name: `half-written-${tag}`,
-						type: Product.SERVICE,
-					}),
-				);
-				await ops.update("customers", [{ field: "id", value: a }], {
-					first_name: `attempt-${attempts}`,
-				});
-				if (attempts <= forced) {
-					const other = await adversary(dialect);
-					await other.lock([b, ...heavy]);
-					await other.request(a);
-					previous = other;
-					await waitUntilBlocked(dialect, () => null);
-					await ops.update("customers", [{ field: "id", value: b }], {
-						last_name: `attempt-${attempts}`,
+			const outcome = await captureFailure(() =>
+				runWithTransaction(adapter, async () => {
+					attempts += 1;
+					await previous.current?.finish();
+					previous.current = null;
+					await internal.createProduct(
+						productCreateRequestSchema.parse({
+							name: `half-written-${tag}`,
+							type: Product.SERVICE,
+						}),
+					);
+					await ops.update("customers", [{ field: "id", value: a }], {
+						first_name: `attempt-${attempts}`,
 					});
-				} else {
-					await ops.update("customers", [{ field: "id", value: b }], {
-						last_name: `attempt-${attempts}`,
-					});
-				}
-				return "committed" as const;
-			}).then(
-				(value) => ({ value, error: null }),
-				(error: unknown) => ({ value: null, error }),
+					if (attempts <= forced) {
+						const other = await adversary(dialect);
+						await other.lock([b, ...heavy]);
+						await other.request(a);
+						previous.current = other;
+						await waitUntilBlocked(dialect, () => null);
+						await ops.update("customers", [{ field: "id", value: b }], {
+							last_name: `attempt-${attempts}`,
+						});
+					} else {
+						await ops.update("customers", [{ field: "id", value: b }], {
+							last_name: `attempt-${attempts}`,
+						});
+					}
+					return "committed" as const;
+				}),
 			);
-			const trailing = previous as Adversary | null;
-			await trailing?.finish();
+			await previous.current?.finish();
 			return {
 				...outcome,
 				attempts,
@@ -384,20 +405,19 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					[a],
 				);
 
-				const error = await runWithTransaction(adapter, async () => {
-					attempts += 1;
-					await internal.createProduct(
-						productCreateRequestSchema.parse({
-							name: `half-written-${tag}`,
-							type: Product.SERVICE,
-						}),
-					);
-					await ops.update("customers", [{ field: "id", value: a }], {
-						first_name: "waited",
-					});
-				}).then(
-					() => null,
-					(thrown: unknown) => thrown,
+				const { error } = await captureFailure(() =>
+					runWithTransaction(adapter, async () => {
+						attempts += 1;
+						await internal.createProduct(
+							productCreateRequestSchema.parse({
+								name: `half-written-${tag}`,
+								type: Product.SERVICE,
+							}),
+						);
+						await ops.update("customers", [{ field: "id", value: a }], {
+							first_name: "waited",
+						});
+					}),
 				);
 
 				expect(error).not.toBeNull();
@@ -433,13 +453,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					[a],
 				);
 
-				const error = await runWithTransaction(adapter, async () => {
-					await ops.update("customers", [{ field: "id", value: a }], {
-						first_name: "waited",
-					});
-				}).then(
-					() => null,
-					(thrown: unknown) => thrown,
+				const { error } = await captureFailure(() =>
+					runWithTransaction(adapter, async () => {
+						await ops.update("customers", [{ field: "id", value: a }], {
+							first_name: "waited",
+						});
+					}),
 				);
 
 				const response = errorResponse(error, "lock-wait-parity");
@@ -467,20 +486,19 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					[a],
 				);
 
-				const error = await runWithTransaction(adapter, async () => {
-					attempts += 1;
-					await internal.createProduct(
-						productCreateRequestSchema.parse({
-							name: `half-written-${tag}`,
-							type: Product.SERVICE,
-						}),
-					);
-					await ops.update("customers", [{ field: "id", value: a }], {
-						first_name: "waited",
-					});
-				}).then(
-					() => null,
-					(thrown: unknown) => thrown,
+				const { error } = await captureFailure(() =>
+					runWithTransaction(adapter, async () => {
+						attempts += 1;
+						await internal.createProduct(
+							productCreateRequestSchema.parse({
+								name: `half-written-${tag}`,
+								type: Product.SERVICE,
+							}),
+						);
+						await ops.update("customers", [{ field: "id", value: a }], {
+							first_name: "waited",
+						});
+					}),
 				);
 
 				expect(codesOf(error)).toContain("55P03");

@@ -30,6 +30,7 @@ export const paymentLinkResponse = (
 ): PaymentLinkResponse => ({
 	id: addPrefix("payment_links", row.id),
 	object: "payment_link",
+	// SAFETY: payment_links.mode is persisted only from PaymentLinkMode values.
 	mode: row.mode as PaymentLinkMode,
 	currency: parseCurrency(row.currency),
 	active: row.active,
@@ -197,6 +198,7 @@ export const openPaymentLinkCheckoutSession = (
 	visitor: { email: string; name?: string | null },
 ) =>
 	createCheckoutSessionForVisitor(context, {
+		// SAFETY: payment_links.mode is persisted only from PaymentLinkMode values.
 		mode: link.mode as PaymentLinkMode,
 		email: visitor.email,
 		name: visitor.name ?? null,
@@ -217,5 +219,5 @@ export const openPaymentLinkCheckoutSession = (
 		beforeCreate: () => refuseWhenSoldOut(context.context.adapter, link),
 		test_clock_id: link.test_clock_id,
 		// SAFETY: metadata is written only from a validated Metadata object.
-		metadata: (link.metadata ?? null) as Record<string, unknown> | null,
+		metadata: (link.metadata ?? null) as Metadata | null,
 	});

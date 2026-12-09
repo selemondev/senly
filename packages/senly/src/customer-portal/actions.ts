@@ -753,20 +753,20 @@ export const commitDefaultChange = async (
 	methodId: string,
 	options: { phoneNumber?: string; portalAction: string },
 ): Promise<CustomerPortalPaymentMethod> => {
-	const { method, events, moved } = await makeDefaultPaymentMethod(
-		ctx,
-		portal,
-		methodId,
-		options,
-	).catch((error: unknown) => {
+	let result: Awaited<ReturnType<typeof makeDefaultPaymentMethod>>;
+	try {
+		result = await makeDefaultPaymentMethod(ctx, portal, methodId, options);
+	} catch (error) {
 		if (
 			options.phoneNumber &&
 			violatesConstraint(error, "payment_method_customer_payer_idx")
 		) {
-			return makeDefaultPaymentMethod(ctx, portal, methodId, options);
+			result = await makeDefaultPaymentMethod(ctx, portal, methodId, options);
+		} else {
+			throw error;
 		}
-		throw error;
-	});
+	}
+	const { method, events, moved } = result;
 	for (const event of events) {
 		await runPostCommitEffects(ctx, {
 			event,

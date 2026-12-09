@@ -62,7 +62,9 @@ beforeAll(async () => {
 		connections++;
 	});
 	await once(server.listen(0, "127.0.0.1"), "listening");
-	port = (server.address() as AddressInfo).port;
+	// SAFETY: server is listening on a TCP host, so server.address() returns an AddressInfo object.
+	const address = server.address() as AddressInfo;
+	port = address.port;
 });
 
 afterAll(async () => {

@@ -1,55 +1,59 @@
 import { describe, expect, it } from "vitest";
 
-import { createLicenseKeyVault } from "@/core/db/adapters/internal/license-keys";
+import {
+	createLicenseKeyVault,
+	type LicenseKeyVaultDeps,
+} from "@/core/db/adapters/internal/license-keys";
 import type { LicenseKeyResponse } from "@/core/schemas";
+import type { Where } from "@/core/types/db/adapter";
 import type { DbLicenseKey } from "@/core/types/db/schema/db";
-
-type Where = { field: string; value: unknown };
+import { partialFake } from "@/test-support/partial-fake";
 
 const SECRET = "test-instance-secret-with-enough-entropy-0123456789";
 const KEY = "SNLY-ABCDEF-GHJKMN-PQRSTU";
 
 const makeRow = (overrides: Partial<DbLicenseKey> = {}): DbLicenseKey =>
-	({
+	partialFake<DbLicenseKey>({
 		id: "00000000-0000-7000-8000-000000000001",
 		key: KEY,
 		key_sealed: null,
 		display_key: "SNLY-****-****-PQRSTU",
 		...overrides,
-	}) as DbLicenseKey;
+	});
 
 const makeVault = (
 	rows: DbLicenseKey[],
 	secret: string | undefined = SECRET,
 ) => {
-	const matches = (row: DbLicenseKey, where: Where[]) =>
-		where.every(
-			(w) => (row as unknown as Record<string, unknown>)[w.field] === w.value,
-		);
-	const ops = {
-		findOne: async (_model: string, where: Where[]) =>
-			rows.find((row) => matches(row, where)) ?? null,
-		findMany: async (
-			_model: string,
-			where: Where[],
-			opts?: { limit?: number },
-		) => rows.filter((row) => matches(row, where)).slice(0, opts?.limit),
-		update: async (
-			_model: string,
-			where: Where[],
-			data: Partial<DbLicenseKey>,
-		) => {
+	const matches = (row: DbLicenseKey, where: Where[]) => {
+		const entries = new Map(Object.entries(row));
+		return where.every((clause) => entries.get(clause.field) === clause.value);
+	};
+	const ops: LicenseKeyVaultDeps["ops"] = {
+		findOne: async (_model, where) => {
+			const row = rows.find((candidate) => matches(candidate, where)) ?? null;
+			// SAFETY: createLicenseKeyVault only queries the license_keys model.
+			return row as never;
+		},
+		findMany: async (_model, where, opts) => {
+			const found = rows
+				.filter((candidate) => matches(candidate, where ?? []))
+				.slice(0, opts?.limit);
+			// SAFETY: createLicenseKeyVault only queries the license_keys model.
+			return found as never;
+		},
+		update: async (_model, where, data) => {
 			const row = rows.find((candidate) => matches(candidate, where));
 			if (!row) return null;
 			Object.assign(row, data);
-			return row;
+			// SAFETY: createLicenseKeyVault only updates the license_keys model.
+			return row as never;
 		},
 	};
 	return createLicenseKeyVault({
-		ops: ops as never,
+		ops,
 		secret,
-		respond: (row, key) =>
-			({ id: row.id, key }) as unknown as LicenseKeyResponse,
+		respond: (row, key) => partialFake<LicenseKeyResponse>({ id: row.id, key }),
 	});
 };
 

@@ -10,6 +10,7 @@ import {
 	getTrustedRequestIp,
 } from "@/core/utils/request-ip";
 import { createDarajaRegistry } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
@@ -26,24 +27,23 @@ const STK_CALLBACK = {
 };
 
 const startSenly = () => {
-	// SAFETY: init never runs here; the handler only reads these fields of the options.
-	const options = {
+	const baseOptions = {
 		database: {},
 		redis: {},
 		trustedIpHeaders: [],
-	} as unknown as SenlyOptions;
+	};
+	const options = partialFake<SenlyOptions>(baseOptions);
 	const internalAdapter = new Proxy({}, { get: () => async () => null });
-	// SAFETY: the callback route reads only through internalAdapter; every lookup answers "not found".
-	const context = {
-		options: { ...options, baseURL: "https://acme.test" },
+	const context = partialFake<PaymentContext>({
+		options: { ...baseOptions, baseURL: "https://acme.test" },
 		baseURL: BASE_URL,
 		pluginNamespaces: {},
 		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		internalAdapter,
 		runtimeEvents: { emit: <T>(event: T) => event },
-		logger: { debug() {}, info() {}, warn() {}, error() {} },
-	} as unknown as PaymentContext;
+		logger: { info() {}, warn() {}, error() {} },
+	});
 	return initSenly(options, async () => context);
 };
 

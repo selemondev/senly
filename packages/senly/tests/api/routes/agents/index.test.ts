@@ -39,6 +39,10 @@ import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { stripPrefix } from "@/core/db/utils";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import {
+	createRuntimeEvents,
+	type SenlyRuntimeEvent,
+} from "@/core/runtime/events";
+import {
 	agentAuthorizationPolicyResponseSchema,
 	agentIdentityResponseSchema,
 	agentOrderApprovalListResponseSchema,
@@ -50,10 +54,13 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
+import type { JsonValue } from "@/core/schemas/response-snapshot";
 import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -63,27 +70,45 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type JsonObject = Record<string, JsonValue>;
+
+type AgentRouteEndpoint =
+	| ReturnType<typeof approveAgentOrder>
+	| ReturnType<typeof cancelAgentOrder>
+	| ReturnType<typeof cancelAgentQuote>
+	| ReturnType<typeof createAgentAuthorizationPolicy>
+	| ReturnType<typeof createAgentIdentity>
+	| ReturnType<typeof createAgentOrder>
+	| ReturnType<typeof createAgentOrderCheckoutSession>
+	| ReturnType<typeof createAgentQuote>
+	| ReturnType<typeof listAgentOrderApprovals>
+	| ReturnType<typeof rejectAgentOrder>
+	| ReturnType<typeof updateAgentAuthorizationPolicy>
+	| ReturnType<typeof updateAgentIdentity>
+	| ReturnType<typeof cancelPaymentIntent>
+	| ReturnType<typeof confirmPaymentIntent>;
 
 const invoke = async (
-	endpoint: unknown,
+	endpoint: AgentRouteEndpoint,
 	context: PaymentContext,
 	input: {
-		body?: Record<string, unknown>;
+		body?: JsonObject;
 		method?: "GET" | "POST";
 		params?: Record<string, string>;
-		query?: Record<string, unknown>;
+		query?: JsonObject;
 		headers?: Record<string, string>;
 	},
 ): Promise<Response> => {
+	// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
 	const direct = endpoint as DirectEndpoint;
+	// SAFETY: invoke passes asResponse: true, so the endpoint resolves to a Response.
 	return (await direct({
 		...input,
 		context,
@@ -95,13 +120,16 @@ const invoke = async (
 	})) as Response;
 };
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+const expectApiError = async <T>(operation: () => Promise<T>) => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error("Expected ApiError");
+		}
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -114,16 +142,20 @@ const checkoutResultSchema = z.object({
 describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 	let kit: TestDatabase;
 	let context: PaymentContext;
-	let emittedEvents: Array<{ type?: string }>;
+	let emittedEvents: SenlyRuntimeEvent[];
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
 		emittedEvents = [];
-		context = {
+		const runtimeEvents = createRuntimeEvents();
+		runtimeEvents.subscribe((event) => {
+			emittedEvents.push(event);
+		});
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: {
 				version: "2026-11-26",
 				redis: {
-					consumeAll: async (limits: unknown[]) =>
+					consumeAll: async (limits) =>
 						limits.map(() => ({ admitted: true, reset: Date.now() })),
 				},
 			},
@@ -134,12 +166,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			tunnelURL: "",
 			adapter: kit.adapter,
 			internalAdapter: kit.internalAdapter,
-			runtimeEvents: {
-				emit: <T>(value: T) => {
-					emittedEvents.push(value as { type?: string });
-					return value;
-				},
-			},
+			runtimeEvents,
 			paymentRegistry: createTestPaymentRegistry(),
 			internalQueues: {
 				payment: {
@@ -150,12 +177,11 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	const createPendingOrder = async (options?: {
@@ -292,7 +318,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				{
 					...context,
 					internalAdapter: racingInternalAdapter,
-				} as PaymentContext,
+				},
 				{
 					params: { id: cancellationRaceIntent.id },
 					body: {},
@@ -1318,9 +1344,9 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 					.total,
 			);
 		const send = async (
-			endpoint: unknown,
+			endpoint: AgentRouteEndpoint,
 			key: string,
-			body: Record<string, unknown>,
+			body: JsonObject,
 		) =>
 			await (
 				await invoke(endpoint, context, {
@@ -1440,7 +1466,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const lateApprovalError = await expectApiError(() =>
 			invoke(
 				approveAgentOrder(rateLimiters),
-				{ ...context, internalAdapter: lateApprovalAdapter } as PaymentContext,
+				{ ...context, internalAdapter: lateApprovalAdapter },
 				{
 					params: { id: approvalCase.order.id },
 					body: {
@@ -1490,7 +1516,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const lateRejectionError = await expectApiError(() =>
 			invoke(
 				rejectAgentOrder(rateLimiters),
-				{ ...context, internalAdapter: lateRejectionAdapter } as PaymentContext,
+				{ ...context, internalAdapter: lateRejectionAdapter },
 				{
 					params: { id: rejectionCase.order.id },
 					body: {
@@ -1546,7 +1572,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		const lateCheckoutError = await expectApiError(() =>
 			invoke(
 				createAgentOrderCheckoutSession(rateLimiters),
-				{ ...context, internalAdapter: lateCheckoutAdapter } as PaymentContext,
+				{ ...context, internalAdapter: lateCheckoutAdapter },
 				{
 					params: { id: checkoutCase.order.id },
 					body: {

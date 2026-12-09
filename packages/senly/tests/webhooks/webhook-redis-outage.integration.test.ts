@@ -15,6 +15,7 @@ import {
 	vi,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
 
 import { createSenly } from "@/core/init";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -58,14 +59,19 @@ const ANSWER_BOUND_MS = 2_000;
 const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
-const ENV_OVERRIDES: Record<string, string> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_SECRET: SECRET,
 	DARAJA_CONSUMER_KEY: "test-consumer-key",
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string>;
+
+const ValidateResponseSchema = z.object({
+	valid: z.boolean().optional(),
+	code: z.string().optional(),
+});
 
 describe.skipIf(skip !== null)(
 	"webhook delivery and rate-limited requests while Redis is down (real PostgreSQL + Redis)",
@@ -76,7 +82,7 @@ describe.skipIf(skip !== null)(
 		let receiver: Receiver;
 		let queues: InternalQueues;
 		let workers: WorkerInstances;
-		const queueErrors: unknown[] = [];
+		const queueErrors: Error[] = [];
 		const savedEnv: Record<string, string | undefined> = {};
 
 		beforeAll(async () => {
@@ -90,7 +96,7 @@ describe.skipIf(skip !== null)(
 			const prefix = `test-webhook-outage-${randomUUID().slice(0, 8)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			for (const queue of Object.values(queues)) {
-				queue.on("error", (error: unknown) => queueErrors.push(error));
+				queue.on("error", (error: Error) => queueErrors.push(error));
 			}
 			workers = await startWorkers({
 				database,
@@ -257,10 +263,7 @@ describe.skipIf(skip !== null)(
 				await redis.start().catch(() => {});
 				const warmUp = await validate();
 				expect(warmUp.headers.get("x-ratelimit-limit")).toBe("1000");
-				const normal = (await warmUp.json()) as {
-					valid?: boolean;
-					code?: string;
-				};
+				const normal = ValidateResponseSchema.parse(await warmUp.json());
 
 				redis.stop();
 				await waitFor(
@@ -273,10 +276,13 @@ describe.skipIf(skip !== null)(
 				);
 
 				const started = performance.now();
-				const request = validate().then(
-					(response) => ({ kind: "answered" as const, response }),
-					(error: unknown) => ({ kind: "rejected" as const, error }),
-				);
+				const request = (async () => {
+					try {
+						return { kind: "answered" as const, response: await validate() };
+					} catch (error) {
+						return { kind: "rejected" as const, error };
+					}
+				})();
 				pending.push(request);
 				const outcome = await Promise.race([
 					request,
@@ -286,10 +292,9 @@ describe.skipIf(skip !== null)(
 				expect(outcome.kind).toBe("answered");
 				expect(elapsedMs).toBeLessThan(ANSWER_BOUND_MS);
 				if (outcome.kind === "answered") {
-					const answer = (await outcome.response.json()) as {
-						valid?: boolean;
-						code?: string;
-					};
+					const answer = ValidateResponseSchema.parse(
+						await outcome.response.json(),
+					);
 					expect(outcome.response.status).toBe(warmUp.status);
 					expect({ valid: answer.valid, code: answer.code }).toEqual({
 						valid: normal.valid,

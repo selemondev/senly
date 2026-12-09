@@ -24,10 +24,16 @@ import {
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createUsageRecord } from "@/core/api/routes/usage-records/index";
+import type { JsonRecordValue } from "@/core/db/adapters/internal/adapter-types";
 import { stripPrefix } from "@/core/db/utils";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -36,14 +42,14 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type UsageRecordPayload = Record<string, JsonRecordValue>;
 
 describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 	let kit: TestDatabase;
@@ -52,8 +58,10 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
-			options: { version: "2026-11-26" },
+		context = partialFake<PaymentRequestContext>({
+			options: partialFake<PaymentContext["options"]>({
+				version: "2026-11-26",
+			}),
 			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
@@ -64,13 +72,12 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 			requestId: "usage-records-test",
 			plugins: [],
 			pluginEvents: {},
-			logger: {
-				debug: () => {},
+			logger: partialFake<PaymentContext["logger"]>({
 				info: () => {},
 				warn: () => {},
 				error: () => {},
-			},
-		} as unknown as PaymentContext;
+			}),
+		});
 	}, 120_000);
 
 	afterAll(async () => {
@@ -85,11 +92,14 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		vi.useRealTimers();
 	});
 
-	const report = async (body: Record<string, unknown>) => {
+	const report = async (body: UsageRecordPayload) => {
 		try {
-			const response = (await (
-				createUsageRecord(rateLimiters) as unknown as DirectEndpoint
-			)({ body, context, asResponse: true })) as Response;
+			// SAFETY: direct-call test invocation of the usage record creation endpoint.
+			const endpoint = createUsageRecord(rateLimiters) as DirectEndpoint;
+			const response = await endpoint({ body, context, asResponse: true });
+			if (!(response instanceof Response)) {
+				throw new Error("Expected Response");
+			}
 			return { status: response.status, body: await response.json() };
 		} catch (error) {
 			const cause = error instanceof EndpointError ? error.cause : error;
@@ -196,17 +206,17 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 	test("a recorded_at of 0 is refused as before the first billing period and stores nothing", async () => {
 		const { itemId } = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
 
-		const refused = await kit.internalAdapter
-			.createUsageRecord({
+		let refused: unknown;
+		try {
+			await kit.internalAdapter.createUsageRecord({
 				subscription_item_id: itemId,
 				quantity: 5,
 				recorded_at: 0,
 				idempotency_key: uuidv7(),
-			})
-			.then(
-				() => null,
-				(error: unknown) => error,
-			);
+			});
+		} catch (error) {
+			refused = error;
+		}
 
 		expect(refused).toBeInstanceOf(ApiError);
 		expect(refused).toMatchObject({

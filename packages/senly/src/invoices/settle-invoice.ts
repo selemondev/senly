@@ -926,8 +926,7 @@ const resumeRefundByIdempotencyKey = async (
 	}
 	const metadata = refund.provider_metadata;
 	if (
-		metadata &&
-		typeof metadata === "object" &&
+		metadata instanceof Object &&
 		"awaiting_receipt" in metadata &&
 		metadata.awaiting_receipt === true
 	) {

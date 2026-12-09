@@ -38,6 +38,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -95,8 +96,7 @@ describe.skipIf(skip !== null)(
 				email: true,
 				prefix: `test-prompt-cap-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			// SAFETY: the handlers under test read only these context fields.
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
@@ -111,12 +111,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -261,8 +260,7 @@ describe.skipIf(skip !== null)(
 		) =>
 			handleSubscriptionDunning(
 				context,
-				// SAFETY: the dunning handler reads only the job id and data.
-				{
+				partialFake<Job<SubscriptionJobData>>({
 					id: `prompt-cap-${attempt}`,
 					moveToDelayed: async () => {},
 					data: {
@@ -274,7 +272,7 @@ describe.skipIf(skip !== null)(
 							max_attempts: maxDunningAttempts(DEFAULT_DUNNING_CONFIG),
 						},
 					},
-				} as unknown as Job<SubscriptionJobData>,
+				}),
 				kit.internalAdapter,
 				queues,
 				kit.adapter,

@@ -120,9 +120,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 							violation.detail === "ledger entry group has fewer than two legs",
 					)
 					.map(({ evidence }) =>
-						evidence &&
-						typeof evidence === "object" &&
-						"entryGroupId" in evidence
+						evidence instanceof Object && "entryGroupId" in evidence
 							? evidence.entryGroupId
 							: undefined,
 					);

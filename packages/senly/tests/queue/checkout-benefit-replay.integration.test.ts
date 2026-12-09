@@ -22,12 +22,17 @@ import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -38,12 +43,11 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const skip = integrationUnavailableReason();
 
-const silentLogger = {
-	debug: () => {},
+const silentLogger = partialFake<PaymentContext["logger"]>({
 	info: () => {},
 	warn: () => {},
 	error: () => {},
-};
+});
 
 describe.skipIf(skip !== null)(
 	"benefits granted when a checkout payment callback is replayed (real PostgreSQL + Redis)",
@@ -55,8 +59,10 @@ describe.skipIf(skip !== null)(
 		let seq = 0;
 
 		const contextWith = (internalAdapter: InternalAdapter): PaymentContext =>
-			({
-				options: { version: DEFAULT_VERSION },
+			partialFake<PaymentRequestContext>({
+				options: partialFake<PaymentContext["options"]>({
+					version: DEFAULT_VERSION,
+				}),
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -69,7 +75,7 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: silentLogger,
-			}) as unknown as PaymentContext;
+			});
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();

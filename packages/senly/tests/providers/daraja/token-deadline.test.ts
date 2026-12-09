@@ -1,6 +1,8 @@
+import type { RedisClient } from "@senly/redis";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { NO_CANCEL } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const CALL_BUDGET_MS = 30_000;
 const TOKEN_BUDGET_MS = 28_000;
@@ -66,17 +68,22 @@ const memoryStore = () => {
 	const values = new Map<string, unknown>();
 	return {
 		values,
-		get: vi.fn(async (key: string) => values.get(key) ?? null),
-		set: vi.fn(async (key: string, value: unknown) => {
+		get: vi.fn(async <T>(key: string): Promise<T | null> => {
+			// SAFETY: in-memory test store returns whatever value was stored under key.
+			return (values.get(key) ?? null) as T | null;
+		}),
+		set: vi.fn(async <T>(key: string, value: T) => {
 			values.set(key, value);
 		}),
-		setIfAbsent: vi.fn(async (key: string, value: unknown) => {
+		setIfAbsent: vi.fn(async <T>(key: string, value: T) => {
 			if (values.has(key)) return false;
 			values.set(key, value);
 			return true;
 		}),
-		delIfValue: vi.fn(async (key: string, value: unknown) => {
-			if (values.get(key) === value) values.delete(key);
+		delIfValue: vi.fn(async <T>(key: string, value: T) => {
+			if (values.get(key) !== value) return false;
+			values.delete(key);
+			return true;
 		}),
 	};
 };
@@ -204,7 +211,7 @@ describe("the shared token lease", () => {
 				throw new Error("the waiter must not call the token endpoint");
 			}),
 		);
-		token.shareDarajaTokenThrough(store as never);
+		token.shareDarajaTokenThrough(partialFake<RedisClient>(store));
 
 		const first = settle(token.getToken());
 		await vi.advanceTimersByTimeAsync(LEASE_WAIT_MS - 1);
@@ -253,18 +260,16 @@ describe("the shared token lease", () => {
 		initOAuth(http);
 		const store = memoryStore();
 		let leaseFreeAt = Number.POSITIVE_INFINITY;
-		store.setIfAbsent.mockImplementation(
-			async (key: string, value: unknown) => {
-				if (Date.now() < leaseFreeAt) return false;
-				store.values.set(key, value);
-				return true;
-			},
-		);
+		store.setIfAbsent.mockImplementation(async <T>(key: string, value: T) => {
+			if (Date.now() < leaseFreeAt) return false;
+			store.values.set(key, value);
+			return true;
+		});
 		const fetchSpy = vi.fn(
 			async () => new Response("unavailable", { status: 503 }),
 		);
 		vi.stubGlobal("fetch", fetchSpy);
-		token.shareDarajaTokenThrough(store as never);
+		token.shareDarajaTokenThrough(partialFake<RedisClient>(store));
 		const startedAt = Date.now();
 		leaseFreeAt = startedAt + 9_000;
 

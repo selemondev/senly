@@ -1,3 +1,5 @@
+import type { JsonValue } from "@/core/utils/metadata";
+
 import type { DarajaApp } from "../apps";
 import type { createDarajaClient } from "../client";
 
@@ -204,7 +206,7 @@ export interface ParsedTransactionStatusResult {
 }
 
 export interface TransactionStatusTimeoutBody {
-	[key: string]: unknown;
+	[key: string]: JsonValue | undefined;
 }
 
 export interface ReversalRequest {
@@ -232,7 +234,7 @@ export interface PullRegisterUrlsRequest {
 
 export interface PullRegisterUrlsResponse {
 	ResponseStatus?: string;
-	[key: string]: unknown;
+	[key: string]: JsonValue | undefined;
 }
 
 export interface PullTransactionsRequest {
@@ -243,7 +245,7 @@ export interface PullTransactionsRequest {
 }
 
 export interface PullTransactionsResponse {
-	[key: string]: unknown;
+	[key: string]: JsonValue | undefined;
 }
 
 export interface ParsedPullTransaction {

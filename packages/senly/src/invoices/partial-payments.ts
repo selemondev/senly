@@ -1,10 +1,11 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, type ErrorContextValue } from "@senly/errors";
 import {
 	type Currency,
 	formatMoney,
 	money,
 	parseCurrency,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { moneyOptionForCurrency } from "@/core/init/money-options";
 import {
@@ -16,6 +17,7 @@ import {
 import type { AmountRules } from "@/core/payments/payment-method-router";
 import { PUBLISHED_CURRENCY } from "@/core/schemas/versions/2026-11-26/api/published-currency";
 import type { SenlyOptions } from "@/core/types/init";
+import { jsonValueSchema } from "@/core/utils/metadata";
 
 export const PARTIAL_PAYMENTS_SETTINGS = ["allowed", "disallowed"] as const;
 
@@ -127,7 +129,7 @@ const AMOUNT_REFUSAL_MESSAGE: Record<InvoicePaymentAmountRefusal, string> = {
 const invoicePaymentAmountError = (
 	options: PartialPaymentOptions,
 	invoice: { id: string } & PartialPaymentInvoice,
-	requested: unknown,
+	requested: ErrorContextValue,
 	reason: InvoicePaymentAmountRefusal,
 	rules?: AmountRules,
 ) =>
@@ -163,20 +165,28 @@ export const requireInvoicePaymentAmount = (
 		);
 		return invoice.amount_due;
 	}
+	const parsedAmount = z.number().safeParse(requested);
 	if (
-		typeof requested !== "number" ||
-		!Number.isSafeInteger(requested) ||
-		requested <= 0
+		!parsedAmount.success ||
+		!Number.isSafeInteger(parsedAmount.data) ||
+		parsedAmount.data <= 0
 	) {
+		const parsedContextValue = jsonValueSchema.safeParse(requested);
+		const contextAmount: ErrorContextValue = parsedAmount.success
+			? parsedAmount.data
+			: parsedContextValue.success
+				? parsedContextValue.data
+				: String(requested);
 		throw invoicePaymentAmountError(
 			options,
 			invoice,
-			requested,
+			contextAmount,
 			"not_positive_integer",
 			resolvedRules,
 		);
 	}
-	if (requested === invoice.amount_due) {
+	const amount = parsedAmount.data;
+	if (amount === invoice.amount_due) {
 		refuseAmountOffStep(
 			invoice.amount_due,
 			currency,
@@ -185,11 +195,11 @@ export const requireInvoicePaymentAmount = (
 		);
 		return invoice.amount_due;
 	}
-	if (requested > invoice.amount_due) {
+	if (amount > invoice.amount_due) {
 		throw invoicePaymentAmountError(
 			options,
 			invoice,
-			requested,
+			amount,
 			"exceeds_amount_due",
 			resolvedRules,
 		);
@@ -197,30 +207,30 @@ export const requireInvoicePaymentAmount = (
 	const check = checkInvoicePaymentAmount(
 		options,
 		invoice,
-		requested,
+		amount,
 		resolvedRules,
 	);
 	if (check.ok) {
-		const remainder = invoice.amount_due - requested;
+		const remainder = invoice.amount_due - amount;
 		if (!isOnAmountStep(remainder, resolvedRules.step)) {
 			throw new ApiError(
-				`Paying ${requested} on invoice '${invoice.id}' leaves ${remainder} minor units (${formatMoney(money(remainder, parseCurrency(currency)))}) due, which is not a multiple of ${resolvedRules.step}; pay the whole amount due or an amount that leaves a multiple of ${resolvedRules.step}`,
+				`Paying ${amount} on invoice '${invoice.id}' leaves ${remainder} minor units (${formatMoney(money(remainder, parseCurrency(currency)))}) due, which is not a multiple of ${resolvedRules.step}; pay the whole amount due or an amount that leaves a multiple of ${resolvedRules.step}`,
 				"INVALID_AMOUNT",
 				400,
 				{
 					param: "amount",
-					amount: requested,
+					amount,
 					amount_due: invoice.amount_due,
 					remainder,
 				},
 			);
 		}
-		return requested;
+		return amount;
 	}
 	throw invoicePaymentAmountError(
 		options,
 		invoice,
-		requested,
+		amount,
 		check.reason,
 		resolvedRules,
 	);

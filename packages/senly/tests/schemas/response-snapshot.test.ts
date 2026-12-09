@@ -12,9 +12,15 @@ import {
 	snapshotResponseSchemas,
 } from "@/core/schemas/response-snapshot";
 
+// SAFETY: SCHEMA_VERSION_REGISTRY keys are the RegisteredSchemaVersion union.
 const registeredVersions = Object.keys(
 	SCHEMA_VERSION_REGISTRY,
 ) as RegisteredSchemaVersion[];
+
+type JsonObject = { [key: string]: JsonValue };
+
+const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
+	value instanceof Object && !Array.isArray(value);
 
 const invoice = (
 	properties: ResponseSnapshot,
@@ -58,11 +64,7 @@ describe("response schema snapshots", () => {
 		(version) => {
 			const events = snapshotResponseSchemas(version).eventDataResponseSchema;
 			const described =
-				typeof events === "object" &&
-				events !== null &&
-				!Array.isArray(events) &&
-				typeof events.properties === "object" &&
-				events.properties !== null
+				isJsonObject(events) && isJsonObject(events.properties)
 					? Object.keys(events.properties)
 					: [];
 			expect(
@@ -326,12 +328,8 @@ describe("snapshotResponseSchemas", () => {
 		const product = snapshot.productResponseSchema;
 		expect({
 			productDescription:
-				typeof product === "object" &&
-				product !== null &&
-				!Array.isArray(product) &&
-				typeof product.properties === "object" &&
-				product.properties !== null &&
-				!Array.isArray(product.properties) &&
+				isJsonObject(product) &&
+				isJsonObject(product.properties) &&
 				"description" in product.properties,
 			customerState: "customerStateSchema" in snapshot,
 		}).toEqual({ productDescription: true, customerState: true });

@@ -19,30 +19,64 @@ export interface DuplicateWorkGuardOptions {
 	skipReason?: string;
 }
 
+type LogFieldValue = LogFieldInput["details"];
+
+type LogFieldRecord = { readonly [key: string]: LogFieldValue };
+
+type CoordinationLogDetails = {
+	coordinationKey: string;
+	ttlMs: number;
+	duplicate?: boolean;
+	lockContention?: boolean;
+	error?: string;
+};
+
+const isLogFieldRecord = (
+	value: LogFieldInput["details"],
+): value is LogFieldRecord =>
+	value !== null &&
+	value !== undefined &&
+	value instanceof Object &&
+	!Array.isArray(value) &&
+	!(value instanceof Date) &&
+	!(value instanceof Error) &&
+	!(value instanceof RegExp) &&
+	!(value instanceof URL);
+
 const logFields = (
 	fields: LogFieldInput | undefined,
 	options: {
 		outcome?: LogFieldInput["outcome"];
 		reason?: string;
 		degraded?: boolean;
-		details?: Record<string, unknown>;
+		details?: CoordinationLogDetails;
 	},
-): LogFieldInput => ({
-	...fields,
-	...(options.outcome ? { outcome: options.outcome } : {}),
-	coordination: {
-		...fields?.coordination,
-		mechanism: "redis",
-		leaseKey: (options.details?.coordinationKey as string | undefined) ?? null,
-		reason: options.reason ?? null,
-		ttlMs: (options.details?.ttlMs as number | undefined) ?? null,
-		degraded: options.degraded ?? null,
-	},
-	details: {
-		...(fields?.details as Record<string, unknown> | undefined),
+): LogFieldInput => {
+	const fieldDetails = fields?.details;
+	const existingDetails = isLogFieldRecord(fieldDetails)
+		? fieldDetails
+		: undefined;
+	const details = {
+		...existingDetails,
 		...options.details,
-	},
-});
+	} satisfies LogFieldRecord;
+	const result: LogFieldInput = {
+		...fields,
+		coordination: {
+			...fields?.coordination,
+			mechanism: "redis",
+			leaseKey: options.details?.coordinationKey ?? null,
+			reason: options.reason ?? null,
+			ttlMs: options.details?.ttlMs ?? null,
+			degraded: options.degraded ?? null,
+		},
+		details,
+	};
+	if (options.outcome) {
+		result.outcome = options.outcome;
+	}
+	return result;
+};
 
 export const acquireDuplicateWorkGuard = async (
 	options: DuplicateWorkGuardOptions,

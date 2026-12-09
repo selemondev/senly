@@ -9,11 +9,12 @@ import {
 import type { RedisClient } from "@/core/types/redis";
 import { partialFake } from "@/test-support/partial-fake";
 
-const thrownBy = async (run: () => Promise<void>): Promise<unknown> => {
+const thrownBy = async (run: () => Promise<void>): Promise<ApiError> => {
 	try {
 		await run();
 	} catch (error) {
-		return error;
+		if (error instanceof ApiError) return error;
+		throw error;
 	}
 	throw new Error("expected a throw");
 };
@@ -38,8 +39,7 @@ describe("after_wait guidance names its wait", () => {
 		};
 
 		expect(response.status).toBe(429);
-		// SAFETY: the throw above is the ApiError the block check raises.
-		expect((error as ApiError).headers).toEqual({ "Retry-After": "600" });
+		expect(error.headers).toEqual({ "Retry-After": "600" });
 		expect(body.error.agent?.retry).toBe("after_wait");
 		expect(body.error.agent?.wait_seconds).toBe(600);
 	});

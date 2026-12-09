@@ -1,3 +1,4 @@
+import type { LogFieldInput } from "@senly/logger";
 import { ProviderCallbackOutcome } from "@senly/shared";
 
 import { now } from "@/core/context/clock";
@@ -52,12 +53,15 @@ export interface VerifyC2BWithTransactionStatusDeps {
 	isSettled: (transactionId: string) => Promise<boolean>;
 	isContradicted: (transactionId: string) => Promise<boolean>;
 	isConflicting: (transactionId: string) => Promise<boolean>;
+	// STRUCTURAL: awaited only for completion; callers return provider query responses that Promise<void> would reject.
 	query: (job: C2BTransactionStatusVerificationJobData) => Promise<unknown>;
 	isUnavailable: (error: Error) => boolean;
+	// STRUCTURAL: awaited only for completion; callers return queue job records that Promise<void> would reject.
 	reschedule: (
 		data: C2BTransactionStatusVerificationJobData,
 		delayMs: number,
 	) => Promise<unknown>;
+	// STRUCTURAL: awaited only for completion; callers return stored receipt records that Promise<void> would reject.
 	storeUnverified: (
 		job: C2BTransactionStatusVerificationJobData,
 		reason: UnverifiedC2BReason,
@@ -66,8 +70,8 @@ export interface VerifyC2BWithTransactionStatusDeps {
 		job: C2BTransactionStatusVerificationJobData,
 	) => Promise<PaymentReceiptRecord | null>;
 	logger?: {
-		warn: (message: string, fields?: Record<string, unknown>) => void;
-		error: (message: string, fields?: Record<string, unknown>) => void;
+		warn: (message: string, fields?: LogFieldInput) => void;
+		error: (message: string, fields?: LogFieldInput) => void;
 	};
 }
 
@@ -151,7 +155,9 @@ export const verifyC2BWithTransactionStatus = async (
 			{
 				transactionId: job.transaction_id,
 				attempt: job.attempt,
-				error: error instanceof Error ? error.message : String(error),
+				error: {
+					message: error instanceof Error ? error.message : String(error),
+				},
 			},
 		);
 	}

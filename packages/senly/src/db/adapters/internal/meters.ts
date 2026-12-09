@@ -16,6 +16,7 @@ import type {
 } from "@/core/schemas";
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbMeterInsert } from "@/core/types/db/schema/db";
 
 type MetersMethodKeys =
 	| "createMeter"
@@ -171,20 +172,23 @@ export const createMetersMethods = (
 						if (prices.length < SUBSCRIPTION_ITEM_PAGE) break;
 					}
 				}
+				const patch: Partial<DbMeterInsert> = {
+					name: input.name,
+					event_name: input.event_name,
+					filter: input.filter,
+					aggregation: input.aggregation,
+					aggregation_property: input.aggregation_property,
+					active: input.active,
+					metadata: input.metadata,
+					updated_at: realClock.now(),
+				};
+				if (billingFieldChanged) {
+					patch.rollups_ready_at = null;
+				}
 				const result = await update(
 					"meters",
 					[{ field: "id", value: meterId }],
-					{
-						name: input.name,
-						event_name: input.event_name,
-						filter: input.filter,
-						aggregation: input.aggregation,
-						aggregation_property: input.aggregation_property,
-						active: input.active,
-						metadata: input.metadata,
-						...(billingFieldChanged ? { rollups_ready_at: null } : {}),
-						updated_at: realClock.now(),
-					},
+					patch,
 				);
 				if (!result) throw new Error(`Meter ${meterId} not found`);
 				return result;

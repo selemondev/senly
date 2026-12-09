@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import * as z from "zod";
+
 import { compileSenlySchemaAtVersion } from "@/core/schema-registry";
 
 import type { RegisteredSchemaVersion } from "./registry";
@@ -15,24 +17,43 @@ export const SCHEMA_VERSION_LOCK_PATH = join(
 	"schema-version-lock.json",
 );
 
-const canonicalize = (value: unknown): unknown => {
+type CanonicalValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| CanonicalValue[]
+	| { [key: string]: CanonicalValue };
+
+const canonicalPrimitiveSchema = z.union([
+	z.string(),
+	z.number(),
+	z.boolean(),
+	z.null(),
+	z.undefined(),
+]);
+
+const canonicalize = (value: unknown): CanonicalValue => {
 	if (Array.isArray(value)) {
 		return value.map(canonicalize);
 	}
-	if (typeof value === "bigint") {
-		return `${value}n`;
+	const bigintValue = z.bigint().safeParse(value);
+	if (bigintValue.success) {
+		return `${bigintValue.data}n`;
 	}
-	if (value && typeof value === "object") {
+	if (value instanceof Object && !(value instanceof Function)) {
 		return Object.fromEntries(
-			Object.keys(value as Record<string, unknown>)
-				.sort()
-				.map((key) => [
+			Object.entries(value)
+				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+				.map(([key, entryValue]): [string, CanonicalValue] => [
 					key,
-					canonicalize((value as Record<string, unknown>)[key]),
+					canonicalize(entryValue),
 				]),
 		);
 	}
-	return value;
+	const primitive = canonicalPrimitiveSchema.safeParse(value);
+	return primitive.success ? primitive.data : undefined;
 };
 
 export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
@@ -41,22 +62,21 @@ export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
 		a.name.localeCompare(b.name),
 	);
 	return createHash("sha256")
-		.update(
-			JSON.stringify(canonicalize(tables), (_key, value: unknown) =>
-				typeof value === "bigint" ? `${value}n` : value,
-			),
-		)
+		.update(JSON.stringify(canonicalize(tables)))
 		.digest("hex");
 };
 
 export const computeSchemaVersionLock = (): SchemaVersionLock => {
-	const lock: SchemaVersionLock = {};
-	for (const version of Object.keys(
+	// SAFETY: Object.keys over SCHEMA_VERSION_REGISTRY yields only registered schema version keys.
+	const versions = Object.keys(
 		SCHEMA_VERSION_REGISTRY,
-	) as RegisteredSchemaVersion[]) {
-		lock[version] = hashSchemaVersion(version);
-	}
-	return lock;
+	) as RegisteredSchemaVersion[];
+	return Object.fromEntries(
+		versions.map((version): [RegisteredSchemaVersion, string] => [
+			version,
+			hashSchemaVersion(version),
+		]),
+	);
 };
 
 export const readSchemaVersionLock = (): SchemaVersionLock | null => {

@@ -57,4 +57,4 @@ export const openSecret = (
 };
 
 export const isSealed = (value: string | null | undefined): boolean =>
-	typeof value === "string" && value.startsWith(`${VERSION}${SEPARATOR}`);
+	value != null && value.startsWith(`${VERSION}${SEPARATOR}`);

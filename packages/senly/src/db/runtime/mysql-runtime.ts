@@ -6,7 +6,7 @@ import {
 	importOptionalPackage,
 	importPeer,
 } from "../../utils/optional-package";
-import type { DatabaseRuntime } from "./database-runtime";
+import type { DatabaseRuntime, DrizzleSchemaSource } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
 
@@ -17,7 +17,7 @@ export interface MySqlPool {
 }
 
 export interface MySqlRuntimeOptions {
-	schema?: Record<string, unknown>;
+	schema?: DrizzleSchemaSource;
 
 	portableSchema?: SchemaIR | SchemaInput;
 }
@@ -137,6 +137,13 @@ const verifySession = async (
 	}
 };
 
+type MySqlPoolClient = MySqlPool &
+	Partial<MySqlCorePool> &
+	Partial<MySqlCoreConnection> & {
+		pool?: MySqlCorePool;
+		connection?: MySqlCoreConnection;
+	};
+
 export const createMySqlRuntime = async (
 	pool: MySqlPool,
 	options: MySqlRuntimeOptions = {},
@@ -146,14 +153,11 @@ export const createMySqlRuntime = async (
 		"The MySQL database runtime",
 		() => importPeer<typeof DrizzleMySql>("drizzle-orm/mysql2"),
 	);
-	// SAFETY: mysql2 pools and connections are read only through the optional wrapper fields named here.
-	const client = pool as MySqlPool & {
-		pool?: MySqlCorePool;
-		connection?: MySqlCoreConnection;
-	};
-	if (typeof client.getConnection === "function") {
+	// SAFETY: mysql2 pools and connections are read only through the optional wrapper and core driver fields named on MySqlPoolClient.
+	const client = pool as MySqlPoolClient;
+	if (client.getConnection instanceof Function) {
 		// SAFETY: a mysql2/promise pool wraps its callback pool in `pool`; a mysql2 callback pool is that callback pool itself.
-		const corePool = client.pool ?? (pool as unknown as MySqlCorePool);
+		const corePool = client.pool ?? (client as MySqlCorePool);
 		if (corePool.config?.resetOnRelease) {
 			throw refuseSession(
 				"the mysql2 pool option resetOnRelease clears both settings after each query; remove resetOnRelease from createPool",
@@ -172,11 +176,11 @@ export const createMySqlRuntime = async (
 		await verifySession(() => readPoolSession(corePool));
 	} else {
 		// SAFETY: a mysql2/promise connection wraps its callback connection in `connection`; a mysql2 callback connection is that connection itself.
-		const connection =
-			client.connection ?? (pool as unknown as MySqlCoreConnection);
+		const connection = client.connection ?? (client as MySqlCoreConnection);
 		applySession(connection);
 		await verifySession(() => readSession(connection));
 	}
+	// SAFETY: mysql2 pool satisfies Drizzle's mysql2 client contract; MySqlPool avoids a hard mysql2 type import.
 	const db = drizzle({ client: pool as never });
 	return createDrizzleRuntime(db, {
 		provider: "mysql",

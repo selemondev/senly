@@ -12,12 +12,13 @@ import {
 	runWithTransaction,
 } from "@/core/context/transaction";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import { partialFake } from "@/test-support/partial-fake";
 
 const run = promisify(execFile);
 
 const transactionHarness = (order: string[]) => {
-	const base = {} as DBAdapter;
-	const transaction = {} as DBTransactionAdapter;
+	const base = partialFake<DBAdapter>({});
+	const transaction = partialFake<DBTransactionAdapter>({});
 	let calls = 0;
 
 	base.transaction = async (callback) => {
@@ -103,12 +104,12 @@ describe("adapter transaction context", () => {
 });
 
 const noTransactionAdapter = (writes: string[]) => {
-	const adapter = {
+	const adapter = partialFake<DBAdapter>({
 		id: "kysely",
 		options: {
 			adapterConfig: { adapterId: "kysely", transaction: false },
 		},
-	} as unknown as DBAdapter;
+	});
 	adapter.transaction = async (callback) => {
 		writes.push("transaction:start");
 		return callback(adapter);
@@ -142,7 +143,9 @@ describe("an adapter configured with transaction: false", () => {
 		const adapter = noTransactionAdapter(writes);
 
 		const result = await runWithTransaction(adapter, async () => {
-			expect(await getCurrentAdapter({} as DBTransactionAdapter)).toBe(adapter);
+			expect(
+				await getCurrentAdapter(partialFake<DBTransactionAdapter>({})),
+			).toBe(adapter);
 			await queueAfterTransactionHook(async () => {
 				writes.push("hook");
 			});
@@ -268,7 +271,7 @@ console.log("OUTCOMES " + JSON.stringify(outcomes));
 
 describe("concurrent transactions", () => {
 	const senlyContext = __getSenlyGlobal().context;
-	let savedStorage: (typeof senlyContext)[string] | undefined;
+	let savedStorage: (typeof senlyContext)["adapterAsyncStorage"];
 
 	beforeEach(() => {
 		savedStorage = senlyContext.adapterAsyncStorage;
@@ -281,11 +284,11 @@ describe("concurrent transactions", () => {
 
 	test("each callback sees only its own transaction adapter, from the first call onward", async () => {
 		const opened: DBTransactionAdapter[] = [];
-		const base = {} as DBAdapter;
+		const base = partialFake<DBAdapter>({});
 		base.transaction = async (callback) => {
-			const trx = {
+			const trx = partialFake<DBTransactionAdapter>({
 				id: `trx_${opened.length}`,
-			} as unknown as DBTransactionAdapter;
+			});
 			opened.push(trx);
 			return callback(trx);
 		};
@@ -316,7 +319,7 @@ describe("concurrent transactions", () => {
 
 describe("deadlock retries", () => {
 	const deadlockingAdapter = (failures: number) => {
-		const adapter = {} as DBAdapter;
+		const adapter = partialFake<DBAdapter>({});
 		let attempts = 0;
 		adapter.transaction = async (callback) => {
 			attempts += 1;
@@ -325,21 +328,21 @@ describe("deadlock retries", () => {
 					code: "ER_LOCK_DEADLOCK",
 				});
 			}
-			return callback({} as DBTransactionAdapter);
+			return callback(partialFake<DBTransactionAdapter>({}));
 		};
 		return { adapter, attempts: () => attempts };
 	};
 
+	const stubImmediateTimeout = (delays: number[]) =>
+		vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, ms) => {
+			delays.push(ms ?? 0);
+			if (callback instanceof Function) callback();
+			return partialFake<ReturnType<typeof setTimeout>>({});
+		});
+
 	test("retries a deadlock after a growing random delay and returns the later success", async () => {
 		const delays: number[] = [];
-		const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-			resolve: () => void,
-			ms?: number,
-		) => {
-			delays.push(ms ?? 0);
-			resolve();
-			return 0;
-		}) as unknown as typeof setTimeout);
+		const timeout = stubImmediateTimeout(delays);
 		const random = vi.spyOn(Math, "random").mockReturnValue(1);
 		try {
 			const { adapter, attempts } = deadlockingAdapter(3);
@@ -359,14 +362,7 @@ describe("deadlock retries", () => {
 
 	test("throws the deadlock after the eighth attempt without a final delay", async () => {
 		const delays: number[] = [];
-		const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-			resolve: () => void,
-			ms?: number,
-		) => {
-			delays.push(ms ?? 0);
-			resolve();
-			return 0;
-		}) as unknown as typeof setTimeout);
+		const timeout = stubImmediateTimeout(delays);
 		try {
 			const { adapter, attempts } = deadlockingAdapter(100);
 

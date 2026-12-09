@@ -2,7 +2,10 @@ import { CheckoutSessionStatus, Currency, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -34,7 +37,7 @@ describe.skipIf(skip !== null)(
 
 		const created = async <T extends { id: string }>(
 			path: string,
-			body: unknown,
+			body: JsonObject,
 		): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
 			expect(
@@ -85,7 +88,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const pay = (token: string) =>
-			app.request<ErrorBody & Record<string, unknown>>(
+			app.request<Partial<ErrorBody>>(
 				"POST",
 				`/checkout/sessions/public/${token}/pay`,
 				{ phone_number: PHONE },

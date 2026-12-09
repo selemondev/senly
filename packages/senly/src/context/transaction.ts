@@ -1,4 +1,5 @@
 import { DatabaseTransactionsRequiredError } from "@senly/errors";
+import * as z from "zod";
 
 import type { AsyncLocalStorage } from "../hooks";
 import { getAsyncLocalStorage } from "../hooks";
@@ -7,16 +8,22 @@ import type { DBAdapter, DBTransactionAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
 import { __getSenlyGlobal } from "./global";
 
-const ensureAsyncStorage = async () => {
+const ensureAsyncStorage = async (): Promise<
+	AsyncLocalStorage<HookContext>
+> => {
 	const senlyGlobal = __getSenlyGlobal();
-	if (!senlyGlobal.context.adapterAsyncStorage) {
-		const AsyncLocalStorage = await getAsyncLocalStorage().catch(() => {
-			throw new DatabaseTransactionsRequiredError("async_local_storage");
-		});
-		senlyGlobal.context.adapterAsyncStorage ??= new AsyncLocalStorage();
+	const existing = senlyGlobal.context.adapterAsyncStorage;
+	if (existing) {
+		return existing;
 	}
-	return senlyGlobal.context
-		.adapterAsyncStorage as AsyncLocalStorage<HookContext>;
+	const AsyncLocalStorage = await getAsyncLocalStorage().catch(() => {
+		throw new DatabaseTransactionsRequiredError("async_local_storage");
+	});
+	const storage =
+		senlyGlobal.context.adapterAsyncStorage ??
+		new AsyncLocalStorage<HookContext>();
+	senlyGlobal.context.adapterAsyncStorage = storage;
+	return storage;
 };
 
 export const getCurrentDBAdapterAsyncLocalStorage = () => ensureAsyncStorage();
@@ -47,8 +54,10 @@ export const runWithAdapter = async <R, O extends SenlyOptions = SenlyOptions>(
 			let error: unknown;
 			let hasError = false;
 			try {
+				// SAFETY: `O extends SenlyOptions` only narrows `createSchema(options)`, which transaction-scoped adapter calls do not invoke.
+				const scopedAdapter = adapter as DBAdapter;
 				result = await als.run(
-					{ adapter: adapter as DBAdapter, pendingHooks, inTransaction: false },
+					{ adapter: scopedAdapter, pendingHooks, inTransaction: false },
 					fn,
 				);
 			} catch (err) {
@@ -76,18 +85,24 @@ export const runWithAdapter = async <R, O extends SenlyOptions = SenlyOptions>(
 const DEADLOCK_ATTEMPTS = 8;
 const DEADLOCK_BACKOFF_MS = 5;
 
-const DEADLOCK_CODES: Record<string, true> = {
-	ER_LOCK_DEADLOCK: true,
-	"40P01": true,
-};
+const DEADLOCK_CODES = new Set(["ER_LOCK_DEADLOCK", "40P01"]);
 
+const errorCauseSchema = z.object({
+	code: z.unknown().optional(),
+	cause: z.unknown().optional(),
+});
+
+const stringCodeSchema = z.string();
+
+// STRUCTURAL: walks arbitrary thrown database errors and their cause chains to detect deadlock SQLSTATE/driver codes.
 const isDeadlock = (error: unknown): boolean => {
 	let current = error;
 	for (let depth = 0; depth < 8; depth++) {
-		if (!current || typeof current !== "object") return false;
-		const code = "code" in current ? current.code : undefined;
-		if (typeof code === "string" && DEADLOCK_CODES[code]) return true;
-		current = "cause" in current ? current.cause : undefined;
+		const parsed = errorCauseSchema.safeParse(current);
+		if (!parsed.success) return false;
+		const code = stringCodeSchema.safeParse(parsed.data.code);
+		if (code.success && DEADLOCK_CODES.has(code.data)) return true;
+		current = parsed.data.cause;
 	}
 	return false;
 };
@@ -99,7 +114,7 @@ export type RunWithTransactionOptions = {
 
 const opensTransactions = (adapter: DBAdapter): boolean => {
 	const config = adapter.options?.adapterConfig;
-	return !config || typeof config.transaction === "function";
+	return !config || config.transaction instanceof Function;
 };
 
 const runsWithoutTransaction = (

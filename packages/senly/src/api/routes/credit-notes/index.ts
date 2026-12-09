@@ -82,19 +82,22 @@ const requestMeta = (
 	realIp: ctx.request?.headers.get("x-real-ip") ?? null,
 });
 
-const writerFor = (ctx: CreditNoteRouteContext): CreditNoteWriter => ({
-	apiVersion: ctx.context.version,
-	requestId: ctx.context.requestId,
-	paymentRegistry: ctx.context.paymentRegistry,
-	audit: {
+const writerFor = (ctx: CreditNoteRouteContext): CreditNoteWriter => {
+	const audit: CreditNoteWriter["audit"] = {
 		actor_type: AuditActor.API,
 		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
-		...(ctx.context.requestId
-			? { metadata: { request_id: ctx.context.requestId } }
-			: {}),
-	},
-});
+	};
+	if (ctx.context.requestId) {
+		audit.metadata = { request_id: ctx.context.requestId };
+	}
+	return {
+		apiVersion: ctx.context.version,
+		requestId: ctx.context.requestId,
+		paymentRegistry: ctx.context.paymentRegistry,
+		audit,
+	};
+};
 
 const deliverChange = async (
 	ctx: CreditNoteRouteContext,
@@ -183,6 +186,7 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: creditNoteCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as CreditNoteCreateRequest },
 				openapi: openapi({
 					summary: "Create a credit note",
@@ -251,9 +255,13 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 				...idempotencyRequestHashes(body),
 			});
 			if (idempotency.kind === "replay") {
-				return ctx.json(idempotency.response as Record<string, unknown>, {
-					status: idempotency.responseStatus ?? 201,
-				});
+				// SAFETY: idempotency records for credit_note.create store serialized CreditNoteChange["creditNote"] payloads.
+				return ctx.json(
+					idempotency.response as CreditNoteChange["creditNote"],
+					{
+						status: idempotency.responseStatus ?? 201,
+					},
+				);
 			}
 			let claim: { recordId: string; lockToken: number } | null = {
 				recordId: idempotency.recordId,
@@ -449,6 +457,7 @@ export const listCreditNotes = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: creditNoteListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as CreditNoteListRequest },
 				openapi: openapi({
 					summary: "List credit notes",

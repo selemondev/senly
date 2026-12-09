@@ -19,6 +19,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -45,7 +46,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-renewal-dedupe-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -58,12 +59,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -141,24 +141,27 @@ describe.skipIf(skip !== null)(
 			return { subscriptionId: subscription.id, key, periodEnd };
 		};
 
-		const runRenewal = (subscriptionId: string, periodEnd: Date) =>
-			handleSubscriptionRenewal(
-				context,
-				{
-					id: "renewal-dedupe-test",
+		const runRenewal = (subscriptionId: string, periodEnd: Date) => {
+			// SAFETY: handleSubscriptionRenewal only reads job.id and job.data.
+			const job = {
+				id: "renewal-dedupe-test",
+				data: {
+					type: "renewal",
 					data: {
-						type: "renewal",
-						data: {
-							subscription_id: subscriptionId,
-							period_end: periodEnd.toISOString(),
-						},
+						subscription_id: subscriptionId,
+						period_end: periodEnd.toISOString(),
 					},
-				} as Job<SubscriptionJobData>,
+				},
+			} as Job<SubscriptionJobData>;
+			return handleSubscriptionRenewal(
+				context,
+				job,
 				kit.internalAdapter,
 				queues,
 				kit.adapter,
 				DEFAULT_VERSION,
 			);
+		};
 
 		const stateOf = async (key: string) => {
 			const [subscription, invoices] = await Promise.all([
@@ -178,11 +181,14 @@ describe.skipIf(skip !== null)(
 				periodStart: subscription.rows[0]?.current_period_start.getTime(),
 				periodEnd: subscription.rows[0]?.current_period_end,
 				invoices: invoices.rows.length,
-				scheduledPeriodEnds: renewals.map(
-					(job) =>
-						(job.data as Extract<SubscriptionJobData, { type: "renewal" }>).data
-							.period_end,
-				),
+				scheduledPeriodEnds: renewals.map((job) => {
+					// SAFETY: renewal tests only enqueue renewal jobs on the subscription queue.
+					const renewal = job.data as Extract<
+						SubscriptionJobData,
+						{ type: "renewal" }
+					>;
+					return renewal.data.period_end;
+				}),
 			};
 		};
 

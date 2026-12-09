@@ -26,6 +26,8 @@ import type {
 import { meterCreateSchema, meterUpdateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -34,22 +36,42 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type EventPropertyValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| EventPropertyValue[]
+	| { [key: string]: EventPropertyValue };
 
-const expectApiError = async (operation: () => Promise<unknown>) => {
+interface MeterEventBody {
+	external_customer_id: string;
+	event_name: string;
+	properties?: Record<string, EventPropertyValue>;
+	idempotency_key: string;
+	timestamp?: string;
+}
+
+const expectApiError = async <T>(
+	operation: () => Promise<T>,
+): Promise<ApiError> => {
 	try {
 		await operation();
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		expect(cause).toBeInstanceOf(ApiError);
-		return cause as ApiError;
+		if (!(cause instanceof ApiError)) {
+			throw new Error("Expected ApiError");
+		}
+		return cause;
 	}
 	throw new Error("Expected ApiError");
 };
@@ -60,7 +82,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 
 	beforeAll(async () => {
 		kit = await createTestDatabase();
-		context = {
+		context = partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26" },
 			version: "2026-11-26",
 			appName: "test",
@@ -73,22 +95,32 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 			plugins: [],
 			pluginEvents: {},
 			logger: {
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-		} as unknown as PaymentContext;
+		});
 	}, 120_000);
 
 	afterAll(async () => {
 		await kit?.teardown();
 	});
 
-	const recordEvent = async (body: Record<string, unknown>) => {
-		const response = (await (
-			createMeterEvent(rateLimiters) as unknown as DirectEndpoint
-		)({ body, context, asResponse: true })) as Response;
+	const sendMeterEvent = async (body: MeterEventBody): Promise<Response> => {
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const endpoint = createMeterEvent(rateLimiters) as DirectEndpoint;
+		const response = await endpoint({ body, context, asResponse: true });
+		if (!(response instanceof Response)) {
+			throw new Error("Expected Response");
+		}
+		return response;
+	};
+
+	const recordEvent = async (
+		body: MeterEventBody,
+	): Promise<UsageEventResponse> => {
+		const response = await sendMeterEvent(body);
+		// SAFETY: createMeterEvent returns a JSON body matching UsageEventResponse.
 		return (await response.json()) as UsageEventResponse;
 	};
 
@@ -136,9 +168,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		const body = eventBody(externalId, eventName);
 		const before = Date.now();
 
-		const response = (await (
-			createMeterEvent(rateLimiters) as unknown as DirectEndpoint
-		)({ body, context, asResponse: true })) as Response;
+		const response = await sendMeterEvent(body);
 		const stored = await kit.adapter.findOne({
 			model: "usage_events",
 			where: [{ field: "idempotency_key", value: body.idempotency_key }],
@@ -298,11 +328,12 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 			const eventName = `api.call.${randomUUID()}`;
 			await seedMeter(eventName, true);
 			const externalId = await seedCustomer();
-			const body: Record<string, unknown> = {
-				...eventBody(externalId, eventName),
-				properties,
-			};
-			if (properties === undefined) delete body.properties;
+			const body: MeterEventBody = eventBody(externalId, eventName);
+			if (properties === undefined) {
+				delete body.properties;
+			} else {
+				body.properties = properties;
+			}
 			if (properties === undefined || !("quantity" in properties)) {
 				await kit.pool.query(
 					"update meters set aggregation = 'COUNT', aggregation_property = null where event_name = $1",
@@ -310,24 +341,24 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 				);
 			}
 
-			const first = (await (
-				createMeterEvent(rateLimiters) as unknown as DirectEndpoint
-			)({ body, context, asResponse: true })) as Response;
+			const first = await sendMeterEvent(body);
+			// SAFETY: createMeterEvent returns a JSON body matching UsageEventResponse.
 			const firstBody = (await first.json()) as UsageEventResponse;
 			const replay = await recordEvent(body);
 
 			expect(first.status, JSON.stringify(firstBody)).toBe(201);
 			expect(replay).toEqual(firstBody);
-			await expect(
-				storedEventCount(body.idempotency_key as string),
-			).resolves.toBe(1);
+			await expect(storedEventCount(body.idempotency_key)).resolves.toBe(1);
 		},
 	);
 
-	const usageOverHttp = async (meterId: string, customerId: string) => {
-		const response = (await (
-			getMeterUsage(rateLimiters) as unknown as DirectEndpoint
-		)({
+	const usageOverHttp = async (
+		meterId: string,
+		customerId: string,
+	): Promise<MeterUsageResponse> => {
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const endpoint = getMeterUsage(rateLimiters) as DirectEndpoint;
+		const response = await endpoint({
 			params: { id: meterId },
 			query: {
 				customer_id: customerId,
@@ -336,7 +367,11 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 			},
 			context,
 			asResponse: true,
-		})) as Response;
+		});
+		if (!(response instanceof Response)) {
+			throw new Error("Expected Response");
+		}
+		// SAFETY: getMeterUsage returns a JSON body matching MeterUsageResponse.
 		return (await response.json()) as MeterUsageResponse;
 	};
 
@@ -378,7 +413,10 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 					...eventBody(externalId, eventName),
 					properties: { tokens: value },
 				});
-				customerId = event.customer_id as string;
+				if (!event.customer_id) {
+					throw new Error("Expected customer_id on recorded event");
+				}
+				customerId = event.customer_id;
 			}
 
 			const usage = await usageOverHttp(tokens.id, customerId);
@@ -389,10 +427,16 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		},
 	);
 
-	const listOverHttp = async (query: Record<string, string>) => {
-		const response = (await (
-			listMeters(rateLimiters) as unknown as DirectEndpoint
-		)({ query, context, asResponse: true })) as Response;
+	const listOverHttp = async (
+		query: Record<string, string>,
+	): Promise<MeterListResponse> => {
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const endpoint = listMeters(rateLimiters) as DirectEndpoint;
+		const response = await endpoint({ query, context, asResponse: true });
+		if (!(response instanceof Response)) {
+			throw new Error("Expected Response");
+		}
+		// SAFETY: listMeters returns a JSON body matching MeterListResponse.
 		return (await response.json()) as MeterListResponse;
 	};
 
@@ -445,14 +489,17 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 			vi.setSystemTime(new Date("2030-01-01T00:00:00.000Z"));
 			const body = { ...eventBody(externalId, eventName), timestamp };
 
-			const outcome = await recordEvent(body).then(
-				(event) => ({ code: null, timestamp: event.timestamp }),
-				(error: unknown) => {
-					const cause = error instanceof EndpointError ? error.cause : error;
-					if (!(cause instanceof ApiError)) throw error;
-					return { code: cause.errorCode, status: cause.statusCode };
-				},
-			);
+			let outcome:
+				| { code: null; timestamp: number }
+				| { code: string; status: number };
+			try {
+				const event = await recordEvent(body);
+				outcome = { code: null, timestamp: event.timestamp };
+			} catch (error) {
+				const cause = error instanceof EndpointError ? error.cause : error;
+				if (!(cause instanceof ApiError)) throw error;
+				outcome = { code: cause.errorCode, status: cause.statusCode };
+			}
 			const stored = await kit.adapter.findOne({
 				model: "usage_events",
 				where: [{ field: "idempotency_key", value: body.idempotency_key }],
@@ -482,11 +529,14 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		const first = await recordEvent(body);
 		vi.setSystemTime(new Date("2030-01-01T00:05:00.000Z"));
 
-		const retried = await recordEvent(body).catch((error: unknown) => {
+		let retried: UsageEventResponse | { code: string; status: number };
+		try {
+			retried = await recordEvent(body);
+		} catch (error) {
 			const cause = error instanceof EndpointError ? error.cause : error;
 			if (!(cause instanceof ApiError)) throw error;
-			return { code: cause.errorCode, status: cause.statusCode };
-		});
+			retried = { code: cause.errorCode, status: cause.statusCode };
+		}
 		const stored = await kit.adapter.findMany({
 			model: "usage_events",
 			where: [{ field: "idempotency_key", value: body.idempotency_key }],

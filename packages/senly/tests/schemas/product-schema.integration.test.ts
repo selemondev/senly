@@ -86,16 +86,14 @@ describe(`real product schema — ${PRODUCT_VERSION} (86 tables)`, () => {
 			await kit.pool.query(ddl);
 			await kit.pool.query(triggers);
 
-			const { rows } = await kit.pool.query(
+			const { rows } = await kit.pool.query<{ table_name: string }>(
 				`select table_name
            from information_schema.tables
           where table_schema = current_schema()
             and table_type = 'BASE TABLE'
           order by table_name`,
 			);
-			const actual = (rows as { table_name: string }[]).map(
-				(row) => row.table_name,
-			);
+			const actual = rows.map((row) => row.table_name);
 			const expected = [
 				...schema.tables.map((t) => t.name),
 				REGISTRY_TABLE,

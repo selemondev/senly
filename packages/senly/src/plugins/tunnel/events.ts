@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { AgentGuidance } from "@senly/errors/types";
+import * as z from "zod";
 
 import { createPaymentEndpoint } from "@/core/api";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
@@ -107,7 +108,7 @@ const tunnelErrors = defineSenlyErrors("tunnel", {
 	},
 });
 
-const RUNTIME_TO_TUNNEL_TYPE: Record<string, TunnelEventType> = {
+const RUNTIME_TO_TUNNEL_MAP = {
 	"tunnel.connected": "tunnel.connected",
 	"tunnel.disconnected": "tunnel.disconnected",
 	"tunnel.callback_queued": "tunnel.callback_queued",
@@ -126,7 +127,11 @@ const RUNTIME_TO_TUNNEL_TYPE: Record<string, TunnelEventType> = {
 	"payment_intent.succeeded": "payment.succeeded",
 	"payment_intent.failed": "payment.failed",
 	"payment_intent.canceled": "payment.cancelled",
-};
+} as const satisfies Record<string, TunnelEventType>;
+
+const RUNTIME_TO_TUNNEL_TYPE = new Map<string, TunnelEventType>(
+	Object.entries(RUNTIME_TO_TUNNEL_MAP),
+);
 
 type PaymentIntentEventData = SenlyStructuredEventData<
 	Partial<PaymentIntentResponse>,
@@ -138,18 +143,13 @@ type CheckoutSessionLookup = Pick<
 	"findCheckoutSessionByPaymentIntentId"
 >;
 
+const receiptMetadataSchema = z.object({
+	provider_receipt_number: z.string().min(1),
+});
+
 const receiptNumber = (providerMetadata: unknown): string | undefined => {
-	if (
-		typeof providerMetadata !== "object" ||
-		providerMetadata === null ||
-		!("provider_receipt_number" in providerMetadata)
-	) {
-		return undefined;
-	}
-	const receipt = providerMetadata.provider_receipt_number;
-	return typeof receipt === "string" && receipt.length > 0
-		? receipt
-		: undefined;
+	const parsed = receiptMetadataSchema.safeParse(providerMetadata);
+	return parsed.success ? parsed.data.provider_receipt_number : undefined;
 };
 
 const CHECKOUT_LOOKUP_TIMEOUT_MS = 1_000;
@@ -173,21 +173,23 @@ const findCheckoutSessionId = async (
 	}
 };
 
+const tunnelErrorSchema = z.object({
+	code: z.string().min(1),
+	message: z.string().optional().catch(undefined),
+	action: z.string().optional().catch(undefined),
+	agent: agentGuidanceSchema.optional().catch(undefined),
+	url: z.string().optional().catch(undefined),
+});
+
 const toTunnelError = (lastError: unknown): TunnelEventError | undefined => {
-	if (typeof lastError !== "object" || lastError === null) return undefined;
-	// SAFETY: the object check above passed; each field is checked below before use.
-	const { code, message, action, agent, url } = lastError as Record<
-		string,
-		unknown
-	>;
-	if (typeof code !== "string" || code.length === 0) return undefined;
-	const guidance = agentGuidanceSchema.safeParse(agent);
+	const parsed = tunnelErrorSchema.safeParse(lastError);
+	if (!parsed.success) return undefined;
 	return {
-		code,
-		message: typeof message === "string" ? message : undefined,
-		action: typeof action === "string" ? action : undefined,
-		agent: guidance.success ? guidance.data : undefined,
-		url: typeof url === "string" ? url : undefined,
+		code: parsed.data.code,
+		message: parsed.data.message,
+		action: parsed.data.action,
+		agent: parsed.data.agent,
+		url: parsed.data.url,
 	};
 };
 
@@ -264,7 +266,7 @@ export const toTunnelEvent = async (
 	event: SenlyRuntimeEvent,
 	lookup: CheckoutSessionLookup,
 ): Promise<TunnelEvent | null> => {
-	const type = RUNTIME_TO_TUNNEL_TYPE[event.type];
+	const type = RUNTIME_TO_TUNNEL_TYPE.get(event.type);
 	if (!type) return null;
 
 	const base = { id: event.id, at: new Date(event.timestamp).toISOString() };

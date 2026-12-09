@@ -29,31 +29,36 @@ import {
 import { getCurrentDBAdapterAsyncLocalStorage } from "@/core/context/transaction";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
-import type {
-	InternalQueues,
-	PaymentJobData,
-} from "@/core/types/queues.interface";
+import type { PaymentJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type InvoiceEndpoint =
+	| ReturnType<typeof finalizeInvoice>
+	| ReturnType<typeof markUncollectible>
+	| ReturnType<typeof payInvoice>
+	| ReturnType<typeof updateInvoice>
+	| ReturnType<typeof voidInvoice>;
 
 describe.skipIf(skip !== null)(
 	"one invoice under concurrent requests (real PostgreSQL)",
@@ -74,11 +79,11 @@ describe.skipIf(skip !== null)(
 					return { id: randomUUID() };
 				},
 			};
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
-						consumeAll: async (limits: unknown[]) =>
+						consumeAll: async (limits) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
 				},
@@ -94,19 +99,18 @@ describe.skipIf(skip !== null)(
 					invoice: queue,
 					subscription: queue,
 					email: queue,
-				} as unknown as InternalQueues,
+				},
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "invoice-concurrency",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -120,13 +124,15 @@ describe.skipIf(skip !== null)(
 		});
 
 		const post = async (
-			endpoint: unknown,
+			endpoint: InvoiceEndpoint,
 			id: string,
-			body: Record<string, unknown> = {},
+			body: JsonObject = {},
 			requestContext: PaymentContext = context,
 		): Promise<"ok" | string> => {
 			try {
-				await (endpoint as DirectEndpoint)({
+				// SAFETY: better-call endpoints accept direct-call input objects in integration tests.
+				const direct = endpoint as DirectEndpoint;
+				await direct({
 					method: "POST",
 					params: { id: addPrefix("invoices", id) },
 					body,
@@ -157,7 +163,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711000111" },
 				provider: "DARAJA",
-			} as never);
+			});
 			return { customerId: customer.id, methodId: method.id };
 		};
 
@@ -257,14 +263,16 @@ describe.skipIf(skip !== null)(
 			const racing = withAdapter({
 				finalizeInvoice: async (id, data) => {
 					deletion ??= storage
-						.exit(() =>
-							kit.internalAdapter.deleteInvoiceItem(stripPrefix(line!.id)),
-						)
-						.then(
-							() => "deleted",
-							(error: unknown) =>
-								error instanceof Error ? error.message : String(error),
-						)
+						.exit(async () => {
+							try {
+								await kit.internalAdapter.deleteInvoiceItem(
+									stripPrefix(line!.id),
+								);
+								return "deleted";
+							} catch (error) {
+								return error instanceof Error ? error.message : String(error);
+							}
+						})
 						.finally(() => {
 							deletionSettled = true;
 						});

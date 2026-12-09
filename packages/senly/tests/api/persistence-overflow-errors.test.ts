@@ -9,7 +9,7 @@ const driverError = (fields: { code?: string; errno?: number }) =>
 const inRequest = (cause: unknown) =>
 	new EndpointError(cause, { requestId: "req_1", body: {} });
 
-const answered = (thrown: unknown) => {
+const answered = (thrown: Error) => {
 	const error = createPersistenceApiError(thrown);
 	return error ? `${error.statusCode} ${error.errorCode}` : null;
 };

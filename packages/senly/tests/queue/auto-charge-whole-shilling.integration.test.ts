@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { LogFieldInput } from "@senly/logger";
 import {
 	CollectionMethod,
 	Currency,
@@ -26,6 +27,7 @@ import {
 	handleInvoiceAutoCharge,
 	settleExhaustedInvoiceAutoCharge,
 } from "@/core/queue/workers/invoices";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -43,6 +45,7 @@ import type {
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { withEndpointSecret } from "@/test-support/endpoint-secret";
 import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -50,6 +53,11 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+type AutoChargePayload = Extract<
+	InvoiceJobData,
+	{ type: "auto_charge" }
+>["data"];
 
 const skip = integrationUnavailableReason();
 const VAT_TOTAL = 3_477;
@@ -65,7 +73,10 @@ describe.skipIf(skip !== null)(
 		let queues: InternalQueues;
 		let context: PaymentContext;
 		let productId: string;
-		const warnings: Array<{ message: string; detail: unknown }> = [];
+		const warnings: Array<{
+			message: string;
+			detail: LogFieldInput | undefined;
+		}> = [];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -74,8 +85,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-ac-whole-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			// SAFETY: the refused path never reaches the Daraja client or the circuit breakers.
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
@@ -85,18 +95,20 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
-					warn: (message: string, detail: unknown) => {
+					warn: (message: string, detail?: LogFieldInput) => {
 						warnings.push({ message, detail });
 					},
 					error: () => {},
+					set: () => {},
+					logWarning: () => {},
+					flush: async () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
 					name: `Seat plan ${randomUUID()}`,
@@ -179,27 +191,26 @@ describe.skipIf(skip !== null)(
 			return { invoiceId, subscriptionId };
 		};
 
-		const autoCharge = (invoiceId: string, dunningAttempt?: number) =>
-			handleInvoiceAutoCharge(
+		const autoCharge = (invoiceId: string, dunningAttempt?: number) => {
+			const payload: AutoChargePayload = { invoice_id: invoiceId };
+			if (dunningAttempt !== undefined) {
+				payload.dunning_attempt = dunningAttempt;
+			}
+			return handleInvoiceAutoCharge(
 				context,
-				// SAFETY: the handler reads only the job id and data.
-				{
+				partialFake<Job<InvoiceJobData>>({
 					id: `whole-${randomUUID()}`,
 					data: {
 						type: "auto_charge",
-						data: {
-							invoice_id: invoiceId,
-							...(dunningAttempt === undefined
-								? {}
-								: { dunning_attempt: dunningAttempt }),
-						},
+						data: payload,
 					},
-				} as Job<InvoiceJobData>,
+				}),
 				kit.internalAdapter,
 				queues,
 				kit.adapter,
 				undefined,
 			);
+		};
 
 		const failures = async (invoiceId: string) =>
 			(
@@ -274,27 +285,29 @@ describe.skipIf(skip !== null)(
 
 		test("an auto-charge while M-PESA is inactive fails unrecoverably on the first run, creates no payment intent and records payment_method_inactive", async () => {
 			const { invoiceId } = await seedOpenInvoice(10_000);
-			const inactive = {
+			const inactive: PaymentContext = {
 				...context,
 				paymentRegistry: createInactivePaymentRegistry(),
-			} as PaymentContext;
-			// SAFETY: the handler and the exhaustion settler read only the job id and data.
-			const job = {
+			};
+			const job = partialFake<Job<InvoiceJobData>>({
 				id: `inactive-${randomUUID()}`,
 				data: { type: "auto_charge", data: { invoice_id: invoiceId } },
-			} as Job<InvoiceJobData>;
+			});
 
-			const thrown = await handleInvoiceAutoCharge(
-				inactive,
-				job,
-				kit.internalAdapter,
-				queues,
-				kit.adapter,
-				undefined,
-			).then(
-				() => null,
-				(error: unknown) => error,
-			);
+			let thrown: Error | null = null;
+			try {
+				await handleInvoiceAutoCharge(
+					inactive,
+					job,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					undefined,
+				);
+			} catch (error) {
+				if (!(error instanceof Error)) throw error;
+				thrown = error;
+			}
 			await settleExhaustedInvoiceAutoCharge(
 				inactive,
 				kit.internalAdapter,

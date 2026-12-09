@@ -19,10 +19,16 @@ import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { stkAccountReference } from "@/core/payments/stk-receipt";
 import { stkReconciliation } from "@/core/payments/stk-reconciliation";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
-import type { PaymentContext } from "@/core/types/context";
+import { createRuntimeEvents } from "@/core/runtime/events";
+import type {
+	GenericEndpointContext,
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -44,7 +50,7 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			stubDarajaCollectEnv();
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -53,17 +59,17 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_stk_late_success",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					logWarning: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -81,15 +87,18 @@ describe.skipIf(skip !== null)(
 				first_name: "Akinyi",
 				phone_number: `+${PHONE}`,
 			});
-			await recoverPulledC2BTransaction({ context } as never, {
-				transaction_id: RECEIPT,
-				trx_date: "",
-				transaction_at: Date.now(),
-				msisdn: PHONE,
-				transaction_type: "Pay Bill",
-				bill_ref_number: "NOMATCH",
-				amount: AMOUNT_KES * 100,
-			});
+			await recoverPulledC2BTransaction(
+				partialFake<GenericEndpointContext>({ context }),
+				{
+					transaction_id: RECEIPT,
+					trx_date: "",
+					transaction_at: Date.now(),
+					msisdn: PHONE,
+					transaction_type: "Pay Bill",
+					bill_ref_number: "NOMATCH",
+					amount: AMOUNT_KES * 100,
+				},
+			);
 			const { rows } = await kit.pool.query<{ id: string }>(
 				"select id from payment_receipts where provider_transaction_id = $1",
 				[RECEIPT],
@@ -170,9 +179,15 @@ describe.skipIf(skip !== null)(
 				).rows[0]?.balance ?? 0,
 			);
 
+		type ReconciliationEventData = {
+			payment_intent_id?: string;
+			receipt_number?: string;
+			holder_payment_intent_id?: string;
+		};
+
 		const eventsOf = async (type: string, intentId: string) =>
 			(
-				await kit.pool.query<{ data: Record<string, unknown> }>(
+				await kit.pool.query<{ data: ReconciliationEventData }>(
 					"select data from events where type = $1 and object_id = $2",
 					[type, intentId],
 				)

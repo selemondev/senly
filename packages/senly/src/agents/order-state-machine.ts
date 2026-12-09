@@ -67,9 +67,11 @@ export const agentOrderApprovalWindowElapsed = (
 	now = nowUnix(),
 ) => order.approval_expires_at <= now;
 
-export const getInitialAgentOrderState = (): {
+export type InitialAgentOrderState = {
 	status: AgentOrderStatus.REQUIRES_APPROVAL;
-} => ({
+};
+
+export const getInitialAgentOrderState = (): InitialAgentOrderState => ({
 	status: AgentOrderStatus.REQUIRES_APPROVAL,
 });
 

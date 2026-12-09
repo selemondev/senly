@@ -29,7 +29,7 @@ export const ledgerFindingResponse = (
 	severity: row.severity as LedgerFindingResponse["severity"],
 	detail: row.detail,
 	// SAFETY: evidence is written only from recordLedgerFindings input, always a JSON object.
-	evidence: row.evidence as Record<string, unknown>,
+	evidence: row.evidence as LedgerFindingResponse["evidence"],
 	detected_at: unix(row.detected_at),
 	last_seen_at: unix(row.last_seen_at),
 });

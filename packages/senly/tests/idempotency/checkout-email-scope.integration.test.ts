@@ -11,10 +11,16 @@ import {
 
 import { errorResponse } from "@/core/api/error-response";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { createCheckoutSession } from "@/core/api/routes/checkout-sessions/index";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -24,25 +30,25 @@ import {
 
 const skip = integrationUnavailableReason();
 
-const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: every limiter lets the request through; the route under test only calls them as middleware.
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+	validate: passthrough,
+};
 
 const send = async (
-	endpoint: unknown,
-	input: Record<string, unknown>,
+	endpoint: DirectEndpoint,
+	input: DirectEndpointInput,
 	key: string,
 ) => {
 	try {
-		// SAFETY: better-call endpoints are callable with their input object.
-		const response = (await (endpoint as DirectEndpoint)({
+		// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+		const response = (await endpoint({
 			...input,
 			request: new Request("https://merchant.example.com/checkout/sessions", {
 				method: "POST",
@@ -86,8 +92,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the create route reads only these context fields.
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -101,12 +106,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 180_000);
 
 		afterAll(async () => {
@@ -144,8 +148,10 @@ describe.skipIf(skip !== null)(
 					}),
 				);
 
+				// SAFETY: better-call endpoints accept DirectEndpointInput at runtime.
+				const endpoint = createCheckoutSession(rateLimiters) as DirectEndpoint;
 				const outcome = await send(
-					createCheckoutSession(rateLimiters),
+					endpoint,
 					{
 						body: {
 							mode: CheckoutSessionMode.PAYMENT,

@@ -13,7 +13,7 @@ const order = (status: AgentOrderStatus) =>
 	// SAFETY: the transition helpers read only `status` and `required_approvals`.
 	({ status, required_approvals: 1 }) as AgentOrderRecord;
 
-const refusalCode = (run: () => unknown) => {
+const refusalCode = (run: () => void) => {
 	try {
 		run();
 		return "allowed";

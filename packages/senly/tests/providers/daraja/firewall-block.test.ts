@@ -1,39 +1,46 @@
 import { ApiError } from "@senly/errors";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import { isFinalProviderRefusal } from "@/core/providers/daraja/initiation-outcome";
-import type { $fetch } from "@/core/utils/fetch";
 import { NO_CANCEL, TEST_DARAJA_SETTINGS } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+type MockDarajaFetchError = {
+	status: number;
+	statusText?: string;
+	errorCode?: string;
+	errorMessage?: string;
+	fault?: {
+		faultstring: string;
+		detail: { errorcode: string };
+	};
+};
+
+const fetchMock = vi.fn<DarajaFetch>();
 
 afterEach(() => {
 	fetchMock.mockReset();
 });
 
-const query = async (error: Record<string, unknown>): Promise<ApiError> => {
+const query = async (error: MockDarajaFetchError): Promise<ApiError> => {
 	fetchMock.mockResolvedValue({ data: null, error });
-	return createDarajaClient({
-		baseURL: "https://merchant.example.com/api/billing",
-		fetch,
-		settings: () => TEST_DARAJA_SETTINGS,
-	})
-		.stkQuery(
+	try {
+		const response = await createDarajaClient({
+			baseURL: "https://merchant.example.com/api/billing",
+			fetch: fetchMock,
+			settings: () => TEST_DARAJA_SETTINGS,
+		}).stkQuery(
 			{ checkout_request_id: "ws_CO_141120261021133708374149" },
 			NO_CANCEL,
-		)
-		.then(
-			(response) => {
-				throw new Error(`stkQuery resolved: ${JSON.stringify(response)}`);
-			},
-			(cause: unknown) => {
-				if (cause instanceof ApiError) return cause;
-				throw cause;
-			},
 		);
+		throw new Error(`stkQuery resolved: ${JSON.stringify(response)}`);
+	} catch (cause) {
+		if (cause instanceof ApiError) return cause;
+		throw cause;
+	}
 };
 
 describe("Daraja edge blocks", () => {

@@ -16,7 +16,10 @@ const redisStub = () => {
 	return {
 		store,
 		redis: {
-			get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
+			get: async <T>(key: string): Promise<T | null> => {
+				// SAFETY: callers read back the exact type previously stored under key.
+				return (store.get(key) ?? null) as T | null;
+			},
 			set: async <T>(key: string, value: T) => {
 				store.set(key, value);
 			},

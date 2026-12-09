@@ -61,11 +61,12 @@ type FlattenEndpoint<T> =
 					: Opts extends { method: "GET" | "DELETE" }
 						? (data: PathParams<P>) => Promise<R>
 						: (data: PathParams<P>, options?: SenlyCallOptions) => Promise<R>
-		: T extends Record<string, unknown>
+		: T extends Record<string, infer _Entry>
 			? { [K in keyof T]: FlattenEndpoint<T[K]> }
 			: T;
 export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	/** Serves one request. The second argument carries the connection: a Bun server, a Node server's `{ incoming }` env, or `{ remoteAddress }`. */
+	// STRUCTURAL: runtime-supplied second fetch argument (Bun Server, Node { incoming }, Cloudflare env, or { remoteAddress }) parsed by rememberSocketAddress.
 	handler: (request: Request, connection?: unknown) => Promise<Response>;
 	options: Options;
 	$ERROR_CODES: typeof SENLY_BASE_ERROR_CODES;

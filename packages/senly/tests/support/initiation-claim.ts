@@ -25,6 +25,7 @@ type UnderLockChange = ReturnType<
 >;
 
 type IntentStore = {
+	// STRUCTURAL: fake intent stores return partial or test-specific intent shapes narrowed by withInitiationClaim.
 	findPaymentIntentById: (id: string) => Promise<unknown>;
 	findPaymentIntentPayer?: (
 		id: string,

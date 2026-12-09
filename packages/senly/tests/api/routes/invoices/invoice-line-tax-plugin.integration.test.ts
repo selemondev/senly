@@ -20,7 +20,7 @@ const skip = testClockUnavailable();
 const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"8a1c3e5f7b9d2f4a6c8e0b2d4f6a8c1e3b5d7f9a2c4e6b8d0f1a3c5e7b9d2f4a";
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -28,7 +28,15 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
+
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue | undefined };
 
 const vatInclusive = defineSenlyPlugin({
 	id: "vat-inclusive",
@@ -87,24 +95,29 @@ describe.skipIf(skip !== null)(
 			}
 		}, 120_000);
 
-		const request = async <T>(method: string, path: string, body?: unknown) => {
+		const request = async <T>(
+			method: string,
+			path: string,
+			body?: JsonValue,
+		) => {
+			const init: RequestInit = {
+				method,
+				headers: {
+					"content-type": "application/json",
+					"idempotency-key": crypto.randomUUID(),
+					authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
+				},
+			};
+			if (body !== undefined) init.body = JSON.stringify(body);
 			const response = await senly.handler(
-				new Request(`${BASE_URL}/api/billing${path}`, {
-					method,
-					headers: {
-						"content-type": "application/json",
-						"idempotency-key": crypto.randomUUID(),
-						authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
-					},
-					...(body !== undefined && { body: JSON.stringify(body) }),
-				}),
+				new Request(`${BASE_URL}/api/billing${path}`, init),
 			);
 			const text = await response.text();
 			// SAFETY: callers name the response shape of the route they call.
 			return { status: response.status, json: JSON.parse(text) as T };
 		};
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonValue): Promise<T> => {
 			const result = await request<T>("POST", path, body);
 			expect(
 				[200, 201],

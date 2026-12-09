@@ -13,10 +13,12 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/invoices";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -55,7 +57,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
@@ -64,16 +66,18 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					set: () => {},
+					logWarning: () => {},
+					flush: async () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -87,14 +91,14 @@ describe.skipIf(skip !== null)(
 			vi.setSystemTime(START);
 			reminders = [];
 			const jobIds = new Set<string>();
-			queues = {
+			queues = partialFake<InternalQueues>({
 				email: {
 					add: async (
 						_name: string,
 						data: { data: { invoice_id: string; stage: string } },
 						opts?: { jobId?: string },
 					) => {
-						if (opts?.jobId && jobIds.has(opts.jobId)) return null;
+						if (opts?.jobId && jobIds.has(opts.jobId)) return {};
 						if (opts?.jobId) jobIds.add(opts.jobId);
 						reminders.push({
 							invoiceId: stripPrefix(data.data.invoice_id),
@@ -103,7 +107,7 @@ describe.skipIf(skip !== null)(
 						return {};
 					},
 				},
-			} as unknown as InternalQueues;
+			});
 		});
 
 		afterEach(() => {

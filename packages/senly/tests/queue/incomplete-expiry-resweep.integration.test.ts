@@ -135,7 +135,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const failEveryAttempt = () => {
 			worker = new Worker(
 				queues.subscription.name,
-				async (): Promise<unknown> => {
+				async (): Promise<void> => {
 					throw new Error("handler failed");
 				},
 				{ connection: redis.connection },

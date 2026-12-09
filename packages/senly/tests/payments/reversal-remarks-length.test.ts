@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
-import type { $fetch } from "@/core/utils/fetch";
+import {
+	createDarajaClient,
+	type DarajaFetch,
+} from "@/core/providers/daraja/client";
 import {
 	createTestDarajaAdapter,
 	NO_CANCEL,
 	TEST_DARAJA_SETTINGS,
 } from "@/test-support/daraja";
 
-const fetchMock = vi.fn();
-// SAFETY: the client only calls `$fetch(path, { method, body })` and reads `data`/`error`.
-const fetch = fetchMock as unknown as typeof $fetch;
+const fetchMock = vi.fn<DarajaFetch>();
 
 describe("Daraja reversal Remarks", () => {
 	beforeEach(() => {
@@ -22,6 +22,7 @@ describe("Daraja reversal Remarks", () => {
 				OriginatorConversationID: "oc_1",
 				ConversationID: "c_1",
 			},
+			error: null,
 		});
 	});
 
@@ -34,7 +35,7 @@ describe("Daraja reversal Remarks", () => {
 		const adapter = createTestDarajaAdapter(
 			createDarajaClient({
 				baseURL: "https://acme.test/api/billing",
-				fetch,
+				fetch: fetchMock,
 				settings: () => TEST_DARAJA_SETTINGS,
 			}),
 		);
@@ -49,6 +50,7 @@ describe("Daraja reversal Remarks", () => {
 		);
 
 		const [, init] = fetchMock.mock.calls[0]!;
+		// SAFETY: reversalRequest serializes its JSON request body with Remarks.
 		const body = JSON.parse(init.body) as { Remarks: string };
 		expect(body.Remarks.length).toBeGreaterThanOrEqual(2);
 	});
@@ -65,7 +67,7 @@ describe("Daraja reversal Remarks", () => {
 	])("sends Remarks and Occasion %j as %j", async (description, expected) => {
 		await createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
-			fetch,
+			fetch: fetchMock,
 			settings: () => TEST_DARAJA_SETTINGS,
 		}).reversalRequest(
 			{
@@ -78,6 +80,7 @@ describe("Daraja reversal Remarks", () => {
 		);
 
 		const [, init] = fetchMock.mock.calls[0]!;
+		// SAFETY: reversalRequest serializes its JSON request body with Remarks and Occasion.
 		const body = JSON.parse(init.body) as {
 			Remarks: string;
 			Occasion: string;

@@ -96,7 +96,7 @@ const emitSubscriptionSeatFailure = (
 		error: unknown;
 		seatId?: string | null;
 		itemId?: string | null;
-		input?: Record<string, unknown>;
+		input?: SubscriptionSeatAssignRequest | SubscriptionSeatListRequest;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -208,6 +208,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			params: subscriptionItemRetrieveSchema,
 			body: subscriptionSeatAssignSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as SubscriptionSeatAssignRequest,
 				},
@@ -638,6 +639,7 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 			params: subscriptionItemRetrieveSchema,
 			query: subscriptionSeatListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as SubscriptionSeatListRequest,
 				},

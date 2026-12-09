@@ -14,9 +14,12 @@ import {
 	resumeSubscription,
 } from "@/core/api/routes/subscriptions/index";
 import { stripPrefix } from "@/core/db/utils";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -26,16 +29,25 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+interface SubscriptionPauseBody {
+	pause_behavior?: "VOID" | "KEEP_AS_DRAFT" | "MARK_UNCOLLECTIBLE";
+	resumes_at?: number;
+}
+
+interface SubscriptionResumeBody {
+	proration_behavior?: "CREATE_PRORATIONS" | "ALWAYS_INVOICE";
+}
+
+type SubscriptionRouteBody = SubscriptionPauseBody | SubscriptionResumeBody;
 
 describe.skipIf(skip !== null)(
 	"subscription pause and resume (real PostgreSQL)",
@@ -45,7 +57,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -54,17 +66,16 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				paymentRegistry: createTestPaymentRegistry(),
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				requestId: "subscription-pause-resume-test",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -72,11 +83,12 @@ describe.skipIf(skip !== null)(
 		});
 
 		const invoke = async (
-			endpoint: unknown,
-			input: { params: Record<string, string>; body: Record<string, unknown> },
+			endpoint: DirectEndpoint,
+			input: { params: Record<string, string>; body: SubscriptionRouteBody },
 			ctx: PaymentContext = context,
 		) => {
-			const response = (await (endpoint as DirectEndpoint)({
+			// SAFETY: invoke passes asResponse: true, so the endpoint resolves to a Response.
+			const response = (await endpoint({
 				method: "POST",
 				...input,
 				context: ctx,
@@ -89,11 +101,16 @@ describe.skipIf(skip !== null)(
 			return { status: response.status, body: await response.json() };
 		};
 
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const pauseRoute = pauseSubscription(rateLimiters) as DirectEndpoint;
+		// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+		const resumeRoute = resumeSubscription(rateLimiters) as DirectEndpoint;
+
 		const pause = (
 			id: string,
-			body: Record<string, unknown>,
+			body: SubscriptionPauseBody,
 			ctx: PaymentContext = context,
-		) => invoke(pauseSubscription(rateLimiters), { params: { id }, body }, ctx);
+		) => invoke(pauseRoute, { params: { id }, body }, ctx);
 
 		let seq = 0;
 		const seedBilledSubscription = async () => {
@@ -283,13 +300,16 @@ describe.skipIf(skip !== null)(
 					pause_behavior: "VOID",
 				}).then(
 					() => null,
-					(error: unknown) =>
+					(error: Error) =>
 						error instanceof EndpointError ? error.cause : error,
 				);
 
 				expect(failure).toBeInstanceOf(ApiError);
-				expect((failure as ApiError).errorCode).toBe("PAYMENT_IN_PROGRESS");
-				expect(Number((failure as ApiError).statusCode)).toBe(409);
+				if (!(failure instanceof ApiError)) {
+					throw new Error("Expected ApiError");
+				}
+				expect(failure.errorCode).toBe("PAYMENT_IN_PROGRESS");
+				expect(Number(failure.statusCode)).toBe(409);
 				expect(await subscriptionStatus(subscription.id)).toBe(
 					SubscriptionStatus.ACTIVE,
 				);
@@ -303,7 +323,7 @@ describe.skipIf(skip !== null)(
 			test("an invoice write that fails rolls the pause back", async () => {
 				const { subscription, invoiceId, liveIntent } =
 					await seedBilledSubscription();
-				const failingAudit = {
+				const failingAudit: PaymentContext = {
 					...context,
 					internalAdapter: {
 						...kit.internalAdapter,
@@ -316,7 +336,7 @@ describe.skipIf(skip !== null)(
 							return kit.internalAdapter.createAuditLog(log);
 						},
 					},
-				} as unknown as PaymentContext;
+				};
 
 				await expect(
 					pause(subscription.id, { pause_behavior: "VOID" }, failingAudit),
@@ -346,13 +366,16 @@ describe.skipIf(skip !== null)(
 						resumes_at: resumesAt,
 					}).then(
 						() => null,
-						(error: unknown) =>
+						(error: Error) =>
 							error instanceof EndpointError ? error.cause : error,
 					);
 
 					expect(failure).toBeInstanceOf(ApiError);
-					expect((failure as ApiError).errorCode).toBe("RESUMES_AT_IN_PAST");
-					expect(Number((failure as ApiError).statusCode)).toBe(400);
+					if (!(failure instanceof ApiError)) {
+						throw new Error("Expected ApiError");
+					}
+					expect(failure.errorCode).toBe("RESUMES_AT_IN_PAST");
+					expect(Number(failure.statusCode)).toBe(400);
 				}
 				expect(await subscriptionStatus(subscription.id)).toBe(
 					SubscriptionStatus.ACTIVE,
@@ -401,8 +424,8 @@ describe.skipIf(skip !== null)(
 				return subscription;
 			};
 
-			const resume = (id: string, body: Record<string, unknown>) =>
-				invoke(resumeSubscription(rateLimiters), { params: { id }, body });
+			const resume = (id: string, body: SubscriptionResumeBody) =>
+				invoke(resumeRoute, { params: { id }, body });
 
 			const pendingProration = async (id: string) => {
 				const { rows } = await kit.pool.query<{

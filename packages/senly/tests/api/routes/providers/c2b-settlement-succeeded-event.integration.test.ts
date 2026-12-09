@@ -23,6 +23,7 @@ import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,10 +54,11 @@ describe.skipIf(skip !== null)(
 			});
 			await raw.connect();
 			stubDarajaCollectEnv();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
+						// SAFETY: ioredis Redis implements the IORedisClient command subset used by ioRedisAdapter.
 						client: raw as never,
 						keyPrefix: `c2b-succeeded-${Date.now()}:`,
 					}),
@@ -73,12 +75,11 @@ describe.skipIf(skip !== null)(
 				pluginEvents: {},
 				requestId: "req_c2b_succeeded",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -152,13 +153,13 @@ describe.skipIf(skip !== null)(
 		const creditToBalance = async () => {
 			const invoice = await seedOpenInvoice(10_000);
 			const settle = paybill("QKBAL00001", "NO-SUCH-REF");
-			expect(
-				await settleC2BConfirmationBody(
-					{ context, body: settle } as never,
-					settle,
-					confirmedBy("transaction_status"),
-				),
-			).toBe("unmatched");
+			// SAFETY: settleC2BConfirmationBody reads only context and body from the route context.
+			const outcome = await settleC2BConfirmationBody(
+				{ context, body: settle } as never,
+				settle,
+				confirmedBy("transaction_status"),
+			);
+			expect(outcome).toBe("unmatched");
 			const { rows } = await kit.pool.query<{ id: string }>(
 				"select id::text as id from payment_receipts where provider_transaction_id = 'QKBAL00001'",
 			);
@@ -243,14 +244,14 @@ describe.skipIf(skip !== null)(
 		test("a paybill payment credited to the customer balance runs the onPaymentSucceeded plugin hook", async () => {
 			await creditToBalance();
 			const onPaymentSucceeded = vi.fn();
-			const plugins = [
-				{
+			const plugins: ResolvedSenlyPlugin[] = [
+				partialFake<ResolvedSenlyPlugin>({
 					id: "probe",
 					namespace: "probe",
 					plugin: { hooks: { onPaymentSucceeded } },
 					pluginContext: {},
-				},
-			] as unknown as ResolvedSenlyPlugin[];
+				}),
+			];
 
 			for (const event of await succeededIntentEvents()) {
 				if (event) {

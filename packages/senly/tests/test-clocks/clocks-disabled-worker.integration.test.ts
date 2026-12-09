@@ -38,7 +38,7 @@ import { answerSafaricom, callsSafaricomApi } from "@/test-support/safaricom";
 const unavailable = integrationUnavailableReason() ?? redisUnavailableReason();
 const BASE_URL = "http://localhost:3000";
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET:
@@ -80,6 +80,7 @@ describe.skipIf(unavailable !== null)(
 			await client.connect();
 			resetRedis();
 
+			// SAFETY: database.adapter and ioRedisAdapter supply the runtime SenlyOptions dependencies.
 			senly = createSenly<SenlyOptions>({
 				appName: "clocks-disabled-test",
 				baseURL: BASE_URL,

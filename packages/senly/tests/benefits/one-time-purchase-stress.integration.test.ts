@@ -40,10 +40,12 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 import {
 	createPassThroughBreakers,
 	stubDarajaReversal,
+	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { KES_MPESA } from "@/test-support/ledger-network";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -53,15 +55,20 @@ import {
 
 const paymentRegistry = createTestPaymentRegistry();
 
+type RefundCreateBody = {
+	payment_intent_id: string;
+	amount?: number;
+};
+
 const skip = integrationUnavailableReason();
 const PROVIDER = "DARAJA";
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 const mulberry32 = (seed: number) => {
 	let state = seed >>> 0;
@@ -87,10 +94,10 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
-					redis: { get: async () => null, set: async () => "OK" },
+					redis: { get: async () => null, set: async () => {} },
 				},
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -106,13 +113,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -220,8 +226,11 @@ describe.skipIf(skip !== null)(
 			return { ...intent, providerTransactionId };
 		};
 
-		const createRefundViaApi = async (body: Record<string, unknown>) => {
-			const response = (await (createRefund(rateLimiters) as DirectEndpoint)({
+		const createRefundViaApi = async (body: RefundCreateBody) => {
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const endpoint = createRefund(rateLimiters) as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes the direct endpoint return a Response.
+			const response = (await endpoint({
 				body,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -231,11 +240,15 @@ describe.skipIf(skip !== null)(
 				asResponse: true,
 			})) as Response;
 			expect(response.status).toBe(201);
+			// SAFETY: a 201 refund response body contains id and amount.
 			return (await response.json()) as { id: string; amount: number };
 		};
 
 		const processRefundViaApi = async (refundId: string) => {
-			const response = (await (processRefund(rateLimiters) as DirectEndpoint)({
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const endpoint = processRefund(rateLimiters) as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes the direct endpoint return a Response.
+			const response = (await endpoint({
 				body: {},
 				params: { id: refundId },
 				context,
@@ -293,7 +306,7 @@ describe.skipIf(skip !== null)(
 				kit.adapter,
 				DEFAULT_VERSION,
 				createPassThroughBreakers(),
-				{} as never,
+				testDarajaAdapterFor({}),
 			);
 
 		const refundThroughProvider = async (
@@ -301,10 +314,11 @@ describe.skipIf(skip !== null)(
 			amount?: number,
 			{ failFirst = false } = {},
 		) => {
-			const refund = await createRefundViaApi({
+			const refundBody: RefundCreateBody = {
 				payment_intent_id: paymentIntentId,
-				...(amount === undefined ? {} : { amount }),
-			});
+			};
+			if (amount !== undefined) refundBody.amount = amount;
+			const refund = await createRefundViaApi(refundBody);
 			await processRefundViaApi(refund.id);
 			await initiate(refund.id);
 			if (failFirst) {

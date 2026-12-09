@@ -30,6 +30,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/payments";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import {
 	agentAuthorizationPolicyResponseSchema,
 	agentIdentityResponseSchema,
@@ -44,10 +45,12 @@ import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -57,21 +60,32 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+type JsonObject = Record<string, JsonValue>;
 
+// STRUCTURAL: type-erased direct-call helper for payment endpoints whose bodies and JSON responses vary by route.
 const invoke = async (
 	endpoint: unknown,
 	context: PaymentContext,
-	input: { body?: Record<string, unknown>; params?: Record<string, string> },
+	input: { body?: JsonObject; params?: Record<string, string> },
 ): Promise<unknown> => {
-	const response = (await (endpoint as DirectEndpoint)({
+	// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+	const callEndpoint = endpoint as DirectEndpoint;
+	// SAFETY: asResponse: true makes the direct endpoint return a Web Response.
+	const response = (await callEndpoint({
 		...input,
 		context,
 		request: new Request("https://merchant.example.com", {
@@ -104,7 +118,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -113,31 +127,33 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				paymentRegistry: createTestPaymentRegistry(),
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				internalQueues: { payment: { add: async () => ({}) } },
 				requestId: "agent-tax-test",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
+					logWarning: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
+		type ProductSeedInput = { name: string; type: Product; tax?: number };
 		const seedTaxedPrice = async (unitAmount: number, tax?: number) => {
+			const productInput: ProductSeedInput = {
+				name: `Agent product ${randomUUID()}`,
+				type: Product.SERVICE,
+			};
+			if (tax !== undefined) productInput.tax = tax;
 			const product = await kit.internalAdapter.createProduct(
-				productCreateRequestSchema.parse({
-					name: `Agent product ${randomUUID()}`,
-					type: Product.SERVICE,
-					...(tax === undefined ? {} : { tax }),
-				}),
+				productCreateRequestSchema.parse(productInput),
 			);
 			return kit.internalAdapter.createPrice(
 				priceCreateSchema.parse({

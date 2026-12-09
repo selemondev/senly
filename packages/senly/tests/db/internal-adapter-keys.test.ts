@@ -4,12 +4,15 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
+import { partialFake } from "@/test-support/partial-fake";
 
 import expectedKeys from "./internal-adapter-keys.json";
 
 describe("createInternalAdapter", () => {
 	it("returns every method the adapter had before it was split by record family", () => {
-		const adapter = createInternalAdapter({} as DBAdapter<SenlyOptions>);
+		const adapter = createInternalAdapter(
+			partialFake<DBAdapter<SenlyOptions>>({}),
+		);
 
 		expect(Object.keys(adapter).sort()).toEqual(expectedKeys);
 	});

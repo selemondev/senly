@@ -77,10 +77,14 @@ const decodePayload = (encoded: string): OAuthStatePayload | null => {
 		return null;
 	}
 	const expiresAt = Number(raw.slice(0, firstSep));
-	const provider = raw.slice(firstSep + 1, secondSep) as OAuthStateProvider;
+	const providerRaw = raw.slice(firstSep + 1, secondSep);
+	if (providerRaw !== "DISCORD" && providerRaw !== "GITHUB_REPOSITORY") {
+		return null;
+	}
+	const provider: OAuthStateProvider = providerRaw;
 	const nonceHash = raw.slice(secondSep + 1, thirdSep);
 	const portalToken = raw.slice(thirdSep + 1);
-	if (!Number.isFinite(expiresAt) || !provider || !nonceHash || !portalToken) {
+	if (!Number.isFinite(expiresAt) || !nonceHash || !portalToken) {
 		return null;
 	}
 	return { expiresAt, provider, nonceHash, portalToken };

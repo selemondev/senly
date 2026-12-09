@@ -91,8 +91,10 @@ const inline = (schema: z.ZodType): SenlyOpenAPIResponse["content"] => {
 	const { $schema: _dialect, ...json } = z.toJSONSchema(schema, {
 		io: "output",
 	});
+	// SAFETY: z.toJSONSchema(schema, { io: "output" }) without $schema conforms to BetterCallOpenAPISchema.
+	const openApiSchema = json as BetterCallOpenAPISchema;
 	return {
-		"application/json": { schema: json as BetterCallOpenAPISchema },
+		"application/json": { schema: openApiSchema },
 	};
 };
 
@@ -123,6 +125,7 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: customerPortalSessionCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as CustomerPortalSessionCreateRequest },
 				openapi: openapi({
 					summary: "Create a customer portal session",
@@ -159,6 +162,7 @@ export const listCustomerPortalSessions = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: customerPortalSessionListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as CustomerPortalSessionListRequest },
 				openapi: openapi({
 					summary: "List the portal sessions of a customer",
@@ -190,6 +194,7 @@ export const revokeAllCustomerPortalSessions = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			body: customerPortalSessionRevokeAllRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as CustomerPortalSessionRevokeAllRequest },
 				openapi: openapi({
 					summary: "Revoke every live portal session of a customer",
@@ -313,6 +318,7 @@ export const listCustomerPortalInvoices = (rateLimiter: RateLimiters) =>
 			query: customerPortalInvoiceListRequestSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as CustomerPortalInvoiceListRequest },
 				openapi: openapi({
 					summary: "List the customer's invoices",
@@ -600,6 +606,7 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 			body: customerPortalPaymentMethodCreateRequestSchema,
 			metadata: {
 				public: true,
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as CustomerPortalPaymentMethodCreateRequest },
 				openapi: openapi({
 					summary: "Add an M-PESA number",

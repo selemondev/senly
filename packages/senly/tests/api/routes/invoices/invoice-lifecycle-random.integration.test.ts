@@ -55,11 +55,14 @@ import {
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import type { JsonObject } from "@/test-support/test-clock-harness";
 
 const mpesa = createTestDarajaAdapter({
 	reversalRequest: async () => ({
@@ -74,16 +77,14 @@ const breakers = createPassThroughBreakers();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 const HOUR_MS = 60 * 60 * 1000;
 const WAVES = 100;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 const seededRandom = (seed: number) => {
 	let state = seed >>> 0;
@@ -96,13 +97,13 @@ const seededRandom = (seed: number) => {
 	};
 };
 
-const ALLOWED_INVOICE_MOVES: Record<string, readonly string[]> = {
-	DRAFT: ["DRAFT", "OPEN", "PAID", "VOID"],
-	OPEN: ["OPEN", "PAID", "VOID", "UNCOLLECTIBLE"],
-	UNCOLLECTIBLE: ["UNCOLLECTIBLE", "PAID", "VOID"],
-	PAID: ["PAID"],
-	VOID: ["VOID"],
-};
+const ALLOWED_INVOICE_MOVES = new Map<string, readonly string[]>([
+	["DRAFT", ["DRAFT", "OPEN", "PAID", "VOID"]],
+	["OPEN", ["OPEN", "PAID", "VOID", "UNCOLLECTIBLE"]],
+	["UNCOLLECTIBLE", ["UNCOLLECTIBLE", "PAID", "VOID"]],
+	["PAID", ["PAID"]],
+	["VOID", ["VOID"]],
+]);
 
 const CONSUMING_REFUND_STATUSES: readonly string[] = [
 	RefundStatus.PENDING,
@@ -124,12 +125,12 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			await kit.internalAdapter.ensureInvoiceNumberSequence();
 			const queue = { add: async () => ({ id: randomUUID() }) };
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
 						get: async () => null,
-						consumeAll: async (limits: unknown[]) =>
+						consumeAll: async (limits) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
 				},
@@ -141,25 +142,24 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				internalQueues: {
+				internalQueues: partialFake<InternalQueues>({
 					payment: queue,
 					invoice: queue,
 					subscription: queue,
 					email: queue,
 					webhook: queue,
-				} as unknown as InternalQueues,
+				}),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "invoice-random",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -174,15 +174,16 @@ describe.skipIf(skip !== null)(
 		});
 
 		const call = async (
-			endpoint: unknown,
+			endpoint: DirectEndpoint,
 			input: {
 				params?: Record<string, string>;
-				body?: Record<string, unknown>;
+				body?: JsonObject;
 				key?: string;
 			},
-		): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false }> => {
+		): Promise<{ ok: true; body: JsonObject } | { ok: false }> => {
 			try {
-				const response = (await (endpoint as DirectEndpoint)({
+				// SAFETY: asResponse: true always resolves to a Web Response.
+				const response = (await endpoint({
 					method: "POST",
 					params: input.params ?? {},
 					body: input.body ?? {},
@@ -195,7 +196,8 @@ describe.skipIf(skip !== null)(
 				})) as Response;
 				return {
 					ok: true,
-					body: (await response.json()) as Record<string, unknown>,
+					// SAFETY: successful route responses return a JSON object body.
+					body: (await response.json()) as JsonObject,
 				};
 			} catch (error) {
 				const cause = error instanceof EndpointError ? error.cause : error;
@@ -291,7 +293,7 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					payer: { type: "phone", value: phone },
 					provider: "DARAJA",
-				} as never);
+				});
 				customers.push({ customer, methodId: method.id });
 			}
 
@@ -301,16 +303,19 @@ describe.skipIf(skip !== null)(
 			const createDraft = async () => {
 				const owner = pick(customers)!;
 				const sendInvoice = random() < 0.5;
-				await kit.internalAdapter.createInvoice({
+				const input: Parameters<
+					TestDatabase["internalAdapter"]["createInvoice"]
+				>[0] = {
 					currency: "KES",
 					customer_id: owner.customer.id,
 					collection_method: sendInvoice
 						? CollectionMethod.SEND_INVOICE
 						: CollectionMethod.CHARGE_AUTOMATICALLY,
-					...(sendInvoice
-						? { days_until_due: 1 + Math.floor(random() * 3) }
-						: {}),
-				});
+				};
+				if (sendInvoice) {
+					input.days_until_due = 1 + Math.floor(random() * 3);
+				}
+				await kit.internalAdapter.createInvoice(input);
 			};
 
 			const addLine = async (invoiceId: string) => {
@@ -330,6 +335,23 @@ describe.skipIf(skip !== null)(
 				}
 			};
 
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const payInvoiceRoute = payInvoice(rateLimiters) as DirectEndpoint;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const createRefundRoute = createRefund(rateLimiters) as DirectEndpoint;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const processRefundRoute = processRefund(rateLimiters) as DirectEndpoint;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const finalizeInvoiceRoute = finalizeInvoice(
+				rateLimiters,
+			) as DirectEndpoint;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const markUncollectibleRoute = markUncollectible(
+				rateLimiters,
+			) as DirectEndpoint;
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const voidInvoiceRoute = voidInvoice(rateLimiters) as DirectEndpoint;
+
 			const pay = async (invoiceId: string) => {
 				const { rows } = await kit.pool.query<{ customer_id: string }>(
 					"select customer_id from invoices where id = $1",
@@ -338,7 +360,7 @@ describe.skipIf(skip !== null)(
 				const owner = customers.find(
 					(entry) => stripPrefix(entry.customer.id) === rows[0]?.customer_id,
 				)!;
-				await call(payInvoice(rateLimiters), {
+				await call(payInvoiceRoute, {
 					params: { id: addPrefix("invoices", invoiceId) },
 					body: { payment_method_id: owner.methodId },
 					key: randomUUID(),
@@ -384,7 +406,7 @@ describe.skipIf(skip !== null)(
 					random() < 0.4 || wholeShillings === 0
 						? remaining
 						: (1 + Math.floor(random() * wholeShillings)) * 100;
-				const created = await call(createRefund(rateLimiters), {
+				const created = await call(createRefundRoute, {
 					body: {
 						payment_intent_id: addPrefix("payment_intents", intent.id),
 						amount,
@@ -392,7 +414,7 @@ describe.skipIf(skip !== null)(
 					key: randomUUID(),
 				});
 				if (!created.ok) return;
-				await call(processRefund(rateLimiters), {
+				await call(processRefundRoute, {
 					params: { id: String(created.body.id) },
 				});
 			};
@@ -427,18 +449,19 @@ describe.skipIf(skip !== null)(
 					context,
 					kit.internalAdapter,
 					kit.adapter,
-					DEFAULT_VERSION as never,
+					DEFAULT_VERSION,
 				);
 			};
 
-			const sweep = () =>
-				handleInvoiceDunningSweep(
+			const sweep = async () => {
+				await handleInvoiceDunningSweep(
 					context,
 					kit.internalAdapter,
 					context.internalQueues!,
 					kit.adapter,
 					DEFAULT_VERSION,
 				);
+			};
 
 			const statusHistory = new Map<string, string>();
 			const operationCounts: Record<string, number> = {};
@@ -462,7 +485,7 @@ describe.skipIf(skip !== null)(
 						row.status === RefundStatus.PROCESSING && !row.provider_reference,
 				);
 
-				const menu: Array<[string, number, () => Promise<unknown>]> = [
+				const menu: Array<[string, number, () => Promise<void>]> = [
 					["create", drafts.length + open.length < 6 ? 3 : 0.5, createDraft],
 				];
 				for (const draft of drafts) {
@@ -470,11 +493,12 @@ describe.skipIf(skip !== null)(
 					menu.push([
 						"finalize",
 						1.5,
-						() =>
-							call(finalizeInvoice(rateLimiters), {
+						async () => {
+							await call(finalizeInvoiceRoute, {
 								params: { id: addPrefix("invoices", draft.id) },
 								body: {},
-							}),
+							});
+						},
 					]);
 				}
 				for (const invoice of open) {
@@ -482,20 +506,22 @@ describe.skipIf(skip !== null)(
 					menu.push([
 						"uncollectible",
 						0.2,
-						() =>
-							call(markUncollectible(rateLimiters), {
+						async () => {
+							await call(markUncollectibleRoute, {
 								params: { id: addPrefix("invoices", invoice.id) },
-							}),
+							});
+						},
 					]);
 				}
 				for (const invoice of [...drafts, ...open]) {
 					menu.push([
 						"void",
 						0.3,
-						() =>
-							call(voidInvoice(rateLimiters), {
+						async () => {
+							await call(voidInvoiceRoute, {
 								params: { id: addPrefix("invoices", invoice.id) },
-							}),
+							});
+						},
 					]);
 				}
 				for (const intent of inFlight) {
@@ -520,7 +546,7 @@ describe.skipIf(skip !== null)(
 				menu.push(["sweep", 1, sweep]);
 
 				const totalWeight = menu.reduce((sum, [, weight]) => sum + weight, 0);
-				const operations: Array<[string, () => Promise<unknown>]> = [];
+				const operations: Array<[string, () => Promise<void>]> = [];
 				const width = 1 + Math.floor(random() * 4);
 				for (let slot = 0; slot < width; slot += 1) {
 					let roll = random() * totalWeight;
@@ -567,7 +593,7 @@ describe.skipIf(skip !== null)(
 				const problems: string[] = [];
 				for (const invoice of after.invoices) {
 					const previous = statusHistory.get(invoice.id) ?? "DRAFT";
-					if (!ALLOWED_INVOICE_MOVES[previous]!.includes(invoice.status)) {
+					if (!ALLOWED_INVOICE_MOVES.get(previous)?.includes(invoice.status)) {
 						problems.push(
 							`${invoice.id} moved ${previous} -> ${invoice.status}`,
 						);

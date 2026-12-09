@@ -37,7 +37,7 @@ const SECRET =
 const EAT = "Africa/Nairobi";
 const NEW_YORK = "America/New_York";
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -45,7 +45,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 type Subscription = {
 	id: string;
@@ -119,7 +119,8 @@ describe.skipIf(unavailable !== null)(
 			}
 		}, 120_000);
 
-		const request = async <T = Record<string, unknown>>(
+		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
+		const request = async <T>(
 			method: string,
 			path: string,
 			body?: unknown,
@@ -143,6 +144,7 @@ describe.skipIf(unavailable !== null)(
 			};
 		};
 
+		// STRUCTURAL: body is serialized with JSON.stringify for any route payload.
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await request<T>("POST", path, body);
 			expect([200, 201], JSON.stringify(result.json)).toContain(result.status);
@@ -194,7 +196,7 @@ describe.skipIf(unavailable !== null)(
 		const subscribe = (
 			customerId: string,
 			priceId: string,
-			extra: Record<string, unknown> = {},
+			extra: { discount_id?: string } = {},
 		) =>
 			created<Subscription>("/subscriptions", {
 				customer_id: customerId,

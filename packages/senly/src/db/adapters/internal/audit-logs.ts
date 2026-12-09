@@ -56,7 +56,9 @@ export const createAuditLogsMethods = (
 	return {
 		createAuditLog: async (log) => {
 			const result = await create("audit_logs", {
+				// SAFETY: audit log callers pass AuditAction enum values.
 				action: log.action as AuditAction,
+				// SAFETY: audit log callers pass AuditActor enum values.
 				actor_type: log.actor_type as AuditActor,
 				actor_id: log.actor_id,
 				object_type: log.object_type,

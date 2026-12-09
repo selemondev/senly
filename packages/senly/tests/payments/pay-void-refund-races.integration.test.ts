@@ -27,7 +27,10 @@ import {
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createRefund } from "@/core/api/routes/refunds/index";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type {
 	InternalQueues,
 	PaymentJobData,
@@ -35,6 +38,11 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import type {
+	DirectEndpoint,
+	DirectEndpointInput,
+} from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -46,14 +54,12 @@ const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+});
 
 describe.skipIf(skip !== null)(
 	"invoice pay, void and refund requests that arrive together (real PostgreSQL)",
@@ -87,12 +93,12 @@ describe.skipIf(skip !== null)(
 					return { id };
 				},
 			};
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
 						get: async () => null,
-						consumeAll: async (buckets: unknown[]) =>
+						consumeAll: async (buckets) =>
 							buckets.map(() => ({
 								admitted: true,
 								count: 0,
@@ -108,25 +114,24 @@ describe.skipIf(skip !== null)(
 				tunnelURL: "",
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
-				internalQueues: {
+				internalQueues: partialFake<InternalQueues>({
 					payment: paymentQueue,
 					invoice: queue,
 					subscription: queue,
 					email: queue,
-				} as unknown as InternalQueues,
+				}),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "pay-void-races",
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 					logWarning: () => {},
 				},
 				paymentRegistry,
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -142,11 +147,11 @@ describe.skipIf(skip !== null)(
 		});
 
 		const call = async (
-			endpoint: unknown,
-			input: Record<string, unknown>,
+			endpoint: DirectEndpoint,
+			input: DirectEndpointInput,
 		): Promise<string> => {
 			try {
-				await (endpoint as DirectEndpoint)({
+				await endpoint({
 					method: "POST",
 					context,
 					request: new Request("https://merchant.example.com", {
@@ -175,7 +180,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				payer: { type: "phone", value: "+254711000111" },
 				provider: "DARAJA",
-			} as never);
+			});
 			return { customerId: customer.id, methodId: method.id };
 		};
 
@@ -195,10 +200,14 @@ describe.skipIf(skip !== null)(
 			});
 			const invoiceId = stripPrefix(draft.id);
 			expect(
-				await call(finalizeInvoice(rateLimiters), {
-					params: { id: addPrefix("invoices", invoiceId) },
-					body: {},
-				}),
+				await call(
+					// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+					finalizeInvoice(rateLimiters) as DirectEndpoint,
+					{
+						params: { id: addPrefix("invoices", invoiceId) },
+						body: {},
+					},
+				),
 			).toBe("ok");
 			return invoiceId;
 		};
@@ -213,14 +222,22 @@ describe.skipIf(skip !== null)(
 			const outcomes = await Promise.all(
 				invoiceIds.map((invoiceId) =>
 					Promise.all([
-						call(payInvoice(rateLimiters), {
-							params: { id: addPrefix("invoices", invoiceId) },
-							body: { payment_method_id: methodId },
-						}),
-						call(voidInvoice(rateLimiters), {
-							params: { id: addPrefix("invoices", invoiceId) },
-							body: {},
-						}),
+						call(
+							// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+							payInvoice(rateLimiters) as DirectEndpoint,
+							{
+								params: { id: addPrefix("invoices", invoiceId) },
+								body: { payment_method_id: methodId },
+							},
+						),
+						call(
+							// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+							voidInvoice(rateLimiters) as DirectEndpoint,
+							{
+								params: { id: addPrefix("invoices", invoiceId) },
+								body: {},
+							},
+						),
 					]),
 				),
 			);
@@ -265,11 +282,15 @@ describe.skipIf(skip !== null)(
 				},
 			};
 
-			const outcome = await call(payInvoice(rateLimiters), {
-				params: { id: addPrefix("invoices", invoiceId) },
-				body: { payment_method_id: methodId },
-				context: { ...context, internalAdapter: voidingAdapter },
-			});
+			const outcome = await call(
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+				payInvoice(rateLimiters) as DirectEndpoint,
+				{
+					params: { id: addPrefix("invoices", invoiceId) },
+					body: { payment_method_id: methodId },
+					context: { ...context, internalAdapter: voidingAdapter },
+				},
+			);
 
 			expect({ voided, outcome, pushes }).toEqual({
 				voided: true,
@@ -300,11 +321,15 @@ describe.skipIf(skip !== null)(
 				intents.map((intent) =>
 					Promise.all(
 						[0, 1].map(() =>
-							call(confirmPaymentIntent(rateLimiters), {
-								params: { id: intent.id },
-								body: {},
-								query: {},
-							}),
+							call(
+								// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+								confirmPaymentIntent(rateLimiters) as DirectEndpoint,
+								{
+									params: { id: intent.id },
+									body: {},
+									query: {},
+								},
+							),
 						),
 					),
 				),
@@ -342,9 +367,13 @@ describe.skipIf(skip !== null)(
 
 			const outcomes = await Promise.all(
 				Array.from({ length: 4 }, () =>
-					call(createRefund(rateLimiters), {
-						body: { payment_intent_id: intent.id },
-					}),
+					call(
+						// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
+						createRefund(rateLimiters) as DirectEndpoint,
+						{
+							body: { payment_intent_id: intent.id },
+						},
+					),
 				),
 			);
 

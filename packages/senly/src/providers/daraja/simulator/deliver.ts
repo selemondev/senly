@@ -87,7 +87,7 @@ export const scheduleDelivery = async (input: {
 			}
 		}
 		const body =
-			typeof input.body === "function" ? await input.body() : input.body;
+			input.body instanceof Function ? await input.body() : input.body;
 		if (body) await postToSenly(input.deliver, input.url, body);
 	};
 	const delivery = run();

@@ -200,7 +200,9 @@ export const createBaseHelpers = (
 			[{ field: "id", value: subscriptionId }],
 			{ updated_at: realClock.now() },
 		);
-		return (subscription?.status as SubscriptionStatus | undefined) ?? null;
+		if (!subscription) return null;
+		// SAFETY: subscriptions.status is constrained to SubscriptionStatus enum values.
+		return subscription.status as SubscriptionStatus;
 	};
 
 	const lockModifiableSubscription = async (subscriptionId: string) => {

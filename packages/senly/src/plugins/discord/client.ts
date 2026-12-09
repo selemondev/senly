@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 import { discordErrors } from "./errors";
 import type {
 	AddGuildMemberResult,
@@ -11,6 +13,23 @@ import type {
 const DEFAULT_API_BASE = "https://discord.com/api/v10";
 const TOKEN_ENDPOINT = "https://discord.com/api/oauth2/token";
 
+const discordTokenResponseSchema: z.ZodType<DiscordTokenResponse> = z.object({
+	access_token: z.string(),
+	refresh_token: z.string(),
+	expires_in: z.number(),
+	scope: z.string(),
+});
+
+const discordUserSchema: z.ZodType<DiscordUser> = z.object({
+	id: z.string(),
+	username: z.string(),
+});
+
+type AddGuildMemberBody = {
+	access_token: string;
+	roles?: string[];
+};
+
 const summarizeError = (status: number, body: string): string =>
 	`discord api ${status}: ${body.slice(0, 300)}`;
 
@@ -19,7 +38,7 @@ export const createDiscordClient = (
 ): DiscordClient => {
 	const apiBase = config.apiBase ?? DEFAULT_API_BASE;
 	const doFetch: DiscordFetch =
-		config.fetchImpl ?? (fetch as unknown as DiscordFetch);
+		config.fetchImpl ?? ((url, init) => fetch(url, init));
 
 	const exchangeCode = async (input: {
 		code: string;
@@ -48,8 +67,7 @@ export const createDiscordClient = (
 			});
 		}
 
-		const data = (await response.json()) as DiscordTokenResponse;
-		return data;
+		return discordTokenResponseSchema.parse(await response.json());
 	};
 
 	const refreshToken = async (input: {
@@ -77,7 +95,7 @@ export const createDiscordClient = (
 			});
 		}
 
-		return (await response.json()) as DiscordTokenResponse;
+		return discordTokenResponseSchema.parse(await response.json());
 	};
 
 	const getCurrentUser = async (accessToken: string): Promise<DiscordUser> => {
@@ -93,8 +111,7 @@ export const createDiscordClient = (
 			});
 		}
 
-		const data = (await response.json()) as DiscordUser;
-		return data;
+		return discordUserSchema.parse(await response.json());
 	};
 
 	const addGuildMember = async (input: {
@@ -104,7 +121,7 @@ export const createDiscordClient = (
 		accessToken: string;
 		roles?: string[];
 	}): Promise<AddGuildMemberResult> => {
-		const body: { access_token: string; roles?: string[] } = {
+		const body: AddGuildMemberBody = {
 			access_token: input.accessToken,
 		};
 		if (input.roles && input.roles.length > 0) body.roles = input.roles;

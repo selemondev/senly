@@ -4,9 +4,9 @@ import { router } from "@/core/api";
 import type { OpenApiDocument } from "@/core/api/openapi/generate";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import type { PaymentContext } from "@/core/types/context";
+import { partialFake } from "@/test-support/partial-fake";
 
-// SAFETY: the /reference route reads only options, appName, baseURL, pluginNamespaces and paymentRegistry, so no database or Redis is needed.
-const productionContext = {
+const productionContext = partialFake<PaymentContext>({
 	appName: "Acme",
 	baseURL: "https://billing.acme.test/api/billing",
 	tunnelURL: "",
@@ -14,12 +14,12 @@ const productionContext = {
 	plugins: [],
 	pluginNamespaces: {},
 	paymentRegistry: new ProviderRegistry(),
-	options: {
+	options: partialFake<PaymentContext["options"]>({
 		appName: "Acme",
 		baseURL: "https://billing.acme.test",
 		basePath: "/api/billing",
-	},
-} as unknown as PaymentContext;
+	}),
+});
 
 afterEach(() => {
 	vi.unstubAllEnvs();

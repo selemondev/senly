@@ -28,6 +28,10 @@ import {
 	handleSubscriptionRenewal,
 } from "@/core/queue/workers/subscriptions";
 import { buildEmailContent } from "@/core/queue/workers/worker.config";
+import {
+	createRuntimeEvents,
+	type SenlyRuntimeEvent,
+} from "@/core/runtime/events";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
@@ -36,6 +40,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,14 +58,7 @@ describe.skipIf(skip !== null)(
 		let redis: TestRedis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
-		const emittedEvents: Array<{
-			type?: string;
-			data?: {
-				outcome?: string;
-				resource?: Record<string, unknown> | null;
-				error?: { code?: string } | null;
-			};
-		}> = [];
+		const emittedEvents: SenlyRuntimeEvent[] = [];
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -70,7 +68,11 @@ describe.skipIf(skip !== null)(
 				prefix: `test-sub-cancel-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 				email: true,
 			});
-			context = {
+			const runtimeEvents = createRuntimeEvents();
+			runtimeEvents.subscribe((event) => {
+				emittedEvents.push(event);
+			});
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
@@ -79,21 +81,18 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: {
-					emit: <T>(value: T) => {
-						emittedEvents.push(value as (typeof emittedEvents)[number]);
-						return value;
-					},
-				},
+				runtimeEvents,
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					set: () => {},
+					logWarning: () => {},
+					flush: async () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -159,7 +158,7 @@ describe.skipIf(skip !== null)(
 		const runCancel = (subscriptionId: string, cancelAtPeriodEnd: boolean) =>
 			handleSubscriptionCancel(
 				context,
-				{
+				partialFake<Job<SubscriptionJobData>>({
 					id: "cancel-job-test",
 					data: {
 						type: "cancel",
@@ -169,7 +168,7 @@ describe.skipIf(skip !== null)(
 							cancel_at_period_end: cancelAtPeriodEnd,
 						},
 					},
-				} as Job<SubscriptionJobData>,
+				}),
 				kit.internalAdapter,
 				queues,
 				kit.adapter,
@@ -185,10 +184,13 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(subscription.id)],
 			);
 
-			const failure = await runCancel(subscription.id, true).then(
-				() => null,
-				(error: unknown) => error,
-			);
+			let failure: Error | null = null;
+			try {
+				await runCancel(subscription.id, true);
+			} catch (error) {
+				if (!(error instanceof Error)) throw error;
+				failure = error;
+			}
 
 			expect(failure).toBeInstanceOf(UnrecoverableError);
 			const refused = emittedEvents.find(

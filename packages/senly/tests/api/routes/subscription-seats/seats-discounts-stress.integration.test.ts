@@ -34,6 +34,8 @@ import {
 import { addBillingPeriods } from "@/core/subscriptions/billing-period";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -42,23 +44,29 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+interface StressEndpointBody {
+	id?: string;
+}
+
+type StressRequestBody = { external_seat_id: string } | { quantity: number };
 
 type Outcome =
-	| { ok: true; body: Record<string, unknown> }
+	| { ok: true; body: StressEndpointBody }
 	| { ok: false; code: string; status: number };
 
-const settle = async (operation: () => Promise<unknown>): Promise<Outcome> => {
+const settle = async (
+	operation: () => Promise<StressEndpointBody>,
+): Promise<Outcome> => {
 	try {
-		return { ok: true, body: (await operation()) as Record<string, unknown> };
+		return { ok: true, body: await operation() };
 	} catch (error) {
 		const cause = error instanceof EndpointError ? error.cause : error;
 		if (!(cause instanceof ApiError)) throw cause;
@@ -90,7 +98,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -103,12 +111,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -119,15 +126,19 @@ describe.skipIf(skip !== null)(
 			vi.useRealTimers();
 		});
 
+		// STRUCTURAL: invokes any better-call seat or subscription-item endpoint directly.
 		const invoke = async (
 			endpoint: unknown,
 			input: {
 				method: "POST" | "PUT" | "DELETE";
-				body?: Record<string, unknown>;
+				body?: StressRequestBody;
 				params?: Record<string, string>;
 			},
-		) => {
-			const response = (await (endpoint as DirectEndpoint)({
+		): Promise<StressEndpointBody> => {
+			// SAFETY: better-call endpoints are callable directly with request parts and context.
+			const direct = endpoint as DirectEndpoint;
+			// SAFETY: passing asResponse: true makes better-call return a Response.
+			const response = (await direct({
 				...input,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -136,7 +147,8 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
-			return response.json();
+			// SAFETY: seat and subscription-item endpoints return JSON objects containing id.
+			return (await response.json()) as StressEndpointBody;
 		};
 
 		const assign = (itemId: string, externalSeatId: string) =>
@@ -199,15 +211,21 @@ describe.skipIf(skip !== null)(
 			priceId: string,
 			quantity: number,
 			discountId?: string,
-		) =>
-			kit.internalAdapter.createSubscription({
+		) => {
+			const input: Parameters<
+				typeof kit.internalAdapter.createSubscription
+			>[0] = {
 				customer_id: customerId,
 				items: [{ price_id: priceId, quantity }],
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 				cancel_at_period_end: false,
-				...(discountId ? { discount_id: discountId } : {}),
-			});
+			};
+			if (discountId) {
+				input.discount_id = discountId;
+			}
+			return kit.internalAdapter.createSubscription(input);
+		};
 
 		const seedItem = async (quantity: number) => {
 			const price = await seedPrice(10_000);

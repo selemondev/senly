@@ -14,20 +14,63 @@ import type {
 	PortalRouteContext,
 	PortalSession,
 } from "@/core/customer-portal/session";
-import type { PaymentContext } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
+import type {
+	InternalQueues,
+	PaymentJobData,
+} from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
+import type { Metadata } from "@/core/utils/metadata";
 import {
 	createInactivePaymentRegistry,
 	inactiveRefusal,
 } from "@/test-support/inactive-payment-registry";
-import { withInitiationClaim } from "@/test-support/initiation-claim";
+import {
+	type IntentPatch,
+	withInitiationClaim,
+} from "@/test-support/initiation-claim";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
-type Row = Record<string, unknown>;
+type PaymentIntentCreateInput = Partial<
+	Parameters<InternalAdapter["createPaymentIntent"]>[0]
+>;
+type PaymentMethodCreateInput = Parameters<
+	InternalAdapter["createPaymentMethod"]
+>[0];
+type CustomerUpdateInput = Parameters<InternalAdapter["updateCustomer"]>[1];
+type EventCreateInput = Parameters<InternalAdapter["createEvent"]>[0];
 
-type InitiationJob = {
-	type: string;
-	data: { payment_intent_id: string; phone_number: string };
+type PaymentIntentRow = Omit<PaymentIntentCreateInput, "metadata"> &
+	Omit<IntentPatch, "completed_at" | "canceled_at" | "metadata"> & {
+		id: string;
+		status: PaymentIntentStatus;
+		provider: string;
+		test_clock_id: string | null;
+		metadata?: Metadata;
+		completed_at?: number | null;
+		canceled_at?: number | null;
+	};
+
+type PaymentMethodRow = {
+	id: string;
+	customer_id?: string;
+	phone_number: string;
+	provider?: string;
+};
+
+type SubscriptionRow = {
+	id: string;
+	status: SubscriptionStatus;
+	collection_method: CollectionMethod;
+	payment_method_id: string;
+};
+
+type CustomerRow = {
+	id: string;
+	deleted_at: number | null;
+	default_payment_method: string | null;
 };
 
 const CUSTOMER_ID = "cus_1";
@@ -35,10 +78,10 @@ const OLD_NUMBER = "+254714009011";
 const NEW_NUMBER = "+254714009012";
 
 class FakeInternalAdapter {
-	paymentIntents = new Map<string, Row>();
-	paymentMethods = new Map<string, Row>();
-	subscriptions = new Map<string, Row>();
-	customer: Row = {
+	paymentIntents = new Map<string, PaymentIntentRow>();
+	paymentMethods = new Map<string, PaymentMethodRow>();
+	subscriptions = new Map<string, SubscriptionRow>();
+	customer: CustomerRow = {
 		id: CUSTOMER_ID,
 		deleted_at: null,
 		default_payment_method: "pm_old",
@@ -77,16 +120,14 @@ class FakeInternalAdapter {
 		return this.paymentMethods.get(id) ?? null;
 	}
 
-	async createPaymentMethod({
-		payer,
-		...input
-	}: Row & { payer: { type: string; value: string } }) {
-		const method = {
+	async createPaymentMethod({ payer, ...input }: PaymentMethodCreateInput) {
+		const method: PaymentMethodRow = {
 			id: `pm_${++this.seq}`,
-			...input,
+			customer_id: input.customer_id,
+			provider: input.provider,
 			phone_number: payer.value,
 		};
-		this.paymentMethods.set(method.id as string, method);
+		this.paymentMethods.set(method.id, method);
 		return method;
 	}
 
@@ -102,14 +143,14 @@ class FakeInternalAdapter {
 		return this.paymentIntents.get(id) ?? null;
 	}
 
-	async createPaymentIntent(input: Row) {
-		const intent = {
+	async createPaymentIntent(input: PaymentIntentCreateInput) {
+		const intent: PaymentIntentRow = {
 			id: `pi_${++this.seq}`,
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			provider: "daraja",
 			test_clock_id: null,
-			provider_metadata: null,
-			provider_transaction_id: null,
+			provider_metadata: undefined,
+			provider_transaction_id: undefined,
 			last_error: null,
 			...input,
 		};
@@ -117,10 +158,18 @@ class FakeInternalAdapter {
 		return intent;
 	}
 
-	async updatePaymentIntent(id: string, data: Row) {
+	async updatePaymentIntent(id: string, data: IntentPatch) {
 		const intent = this.paymentIntents.get(id);
-		if (!intent) return null;
-		const updated = { ...intent, ...data };
+		if (!intent) {
+			throw new Error(`PaymentIntent ${id} not found`);
+		}
+		const { completed_at, canceled_at, ...rest } = data;
+		const updated: PaymentIntentRow = {
+			...intent,
+			...rest,
+			completed_at: completed_at ? completed_at.getTime() : intent.completed_at,
+			canceled_at: canceled_at ? canceled_at.getTime() : intent.canceled_at,
+		};
 		this.paymentIntents.set(id, updated);
 		return updated;
 	}
@@ -128,7 +177,10 @@ class FakeInternalAdapter {
 	async confirmPaymentIntent(id: string) {
 		const intent = this.paymentIntents.get(id);
 		if (!intent) return null;
-		const confirmed = { ...intent, status: PaymentIntentStatus.PROCESSING };
+		const confirmed: PaymentIntentRow = {
+			...intent,
+			status: PaymentIntentStatus.PROCESSING,
+		};
 		this.paymentIntents.set(id, confirmed);
 		return confirmed;
 	}
@@ -149,8 +201,13 @@ class FakeInternalAdapter {
 
 	async lockCustomer() {}
 
-	async updateCustomer(_id: string, patch: Row) {
-		this.customer = { ...this.customer, ...patch };
+	async updateCustomer(_id: string, patch: CustomerUpdateInput) {
+		if (patch.default_payment_method !== undefined) {
+			this.customer = {
+				...this.customer,
+				default_payment_method: patch.default_payment_method,
+			};
+		}
 		return this.customer;
 	}
 
@@ -158,7 +215,9 @@ class FakeInternalAdapter {
 		return [...this.subscriptions.values()];
 	}
 
-	async lockSubscription() {}
+	async lockSubscription(id: string) {
+		return this.subscriptions.get(id)?.status ?? null;
+	}
 
 	async moveSubscriptionPaymentMethod(id: string, methodId: string) {
 		const subscription = this.subscriptions.get(id);
@@ -178,32 +237,58 @@ class FakeInternalAdapter {
 		return [];
 	}
 
-	async createEvent(input: Row) {
+	async createEvent(input: EventCreateInput) {
 		return { id: `evt_${++this.seq}`, ...input };
 	}
 
-	async createAuditLog() {}
+	async createAuditLog() {
+		return {};
+	}
 }
 
-const withAttemptStore = (fake: FakeInternalAdapter) => {
-	for (const [key, value] of Object.entries(withInitiationClaim(fake))) {
-		if (!(key in fake)) Object.defineProperty(fake, key, { value });
-	}
-	return fake;
+const toInternalAdapter = (
+	fake: FakeInternalAdapter,
+): PaymentContext["internalAdapter"] => {
+	const claim = withInitiationClaim(fake);
+	return partialFake<PaymentContext["internalAdapter"]>({
+		...claim,
+		findPaymentMethodByCustomerPayer: (customerId, payer) =>
+			fake.findPaymentMethodByCustomerPayer(customerId, payer),
+		findPaymentMethodById: (id) => fake.findPaymentMethodById(id),
+		createPaymentMethod: (input) => fake.createPaymentMethod(input),
+		findPaymentIntentsByCustomer: (customerId, status) =>
+			fake.findPaymentIntentsByCustomer(customerId, status),
+		findPaymentIntentById: (id) => fake.findPaymentIntentById(id),
+		createPaymentIntent: (input) => fake.createPaymentIntent(input),
+		updatePaymentIntent: (id, data) => fake.updatePaymentIntent(id, data),
+		confirmPaymentIntent: (id) => fake.confirmPaymentIntent(id),
+		findCustomerById: () => fake.findCustomerById(),
+		lockCustomer: () => fake.lockCustomer(),
+		updateCustomer: (id, patch) => fake.updateCustomer(id, patch),
+		findSubscriptionsByCustomer: () => fake.findSubscriptionsByCustomer(),
+		lockSubscription: (id) => fake.lockSubscription(id),
+		moveSubscriptionPaymentMethod: (id, methodId) =>
+			fake.moveSubscriptionPaymentMethod(id, methodId),
+		findSubscriptionById: (id) => fake.findSubscriptionById(id),
+		findWebhookDeliveriesByEvent: () => fake.findWebhookDeliveriesByEvent(),
+		createEvent: (input) => fake.createEvent(input),
+		createAuditLog: () => fake.createAuditLog(),
+	});
 };
 
 const initiated: Array<{ attempt_id?: string; payment_intent_id?: string }> =
 	[];
-const paymentQueue = {
-	async add(_name: string, job: InitiationJob) {
+const paymentQueue = partialFake<InternalQueues["payment"]>({
+	async add(_name: string, job: PaymentJobData) {
 		if (job.type === "attempt_send" || job.type === "payment_initiation") {
 			initiated.push(job.data);
 		}
+		return {};
 	},
-};
+});
 
-const memoryRedis = {
-	async consumeAll(buckets: Parameters<RedisClient["consumeAll"]>[0]) {
+const memoryRedis = partialFake<RedisClient>({
+	async consumeAll(buckets) {
 		return buckets.map(({ maxRequests, windowSeconds }) => ({
 			admitted: true,
 			count: 0,
@@ -211,13 +296,12 @@ const memoryRedis = {
 			reset: Date.now() + windowSeconds * 1000,
 		}));
 	},
-};
+});
 
 const portal: PortalSession = {
 	sessionId: "cps_1",
 	expiresAt: 0,
-	// SAFETY: the portal actions read only the customer id from the session's customer.
-	customer: { id: CUSTOMER_ID } as PortalSession["customer"],
+	customer: partialFake<PortalSession["customer"]>({ id: CUSTOMER_ID }),
 };
 
 let internalAdapter: FakeInternalAdapter;
@@ -227,29 +311,29 @@ beforeEach(() => {
 	initiated.length = 0;
 	internalAdapter = new FakeInternalAdapter();
 	ctx = {
-		context: {
+		context: partialFake<PaymentContext & { requestId: string }>({
 			options: { version: "2026-11-26", redis: memoryRedis },
 			version: "2026-11-26",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
-			adapter: { transaction: async (fn: (trx: unknown) => unknown) => fn({}) },
-			internalAdapter: withAttemptStore(internalAdapter),
+			adapter: {
+				transaction: async (fn) => fn(partialFake<DBTransactionAdapter>({})),
+			},
+			internalAdapter: toInternalAdapter(internalAdapter),
 			paymentRegistry: createTestPaymentRegistry(),
 			internalQueues: { payment: paymentQueue },
-			runtimeEvents: { emit: (value: unknown) => value },
+			runtimeEvents: { emit: <T>(value: T) => value },
 			secret: "whsec_test",
 			requestId: "portal-confirmation-test",
 			plugins: [],
 			pluginEvents: {},
 			logger: {
 				logWarning: () => {},
-				debug: () => {},
 				info: () => {},
 				warn: () => {},
 				error: () => {},
 			},
-			// SAFETY: the fake covers the context members that these two portal actions read.
-		} as unknown as PaymentContext,
+		}),
 	};
 });
 
@@ -375,9 +459,9 @@ describe("approving the KES 1 prompt", () => {
 			phone_number: NEW_NUMBER,
 			metadata: {},
 		});
-		internalAdapter.succeed(other.id as string);
+		internalAdapter.succeed(other.id);
 
-		await completePaymentMethodConfirmation(ctx, other.id as string);
+		await completePaymentMethodConfirmation(ctx, other.id);
 
 		expect(internalAdapter.paymentMethods.size).toBe(1);
 		expect(subscriptionMethod()).toBe("pm_old");

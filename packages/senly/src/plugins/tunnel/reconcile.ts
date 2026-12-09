@@ -51,17 +51,17 @@ const defaultWorkerName = (appName: string, hostname: string): string => {
 };
 
 export const resolveTunnelConfig = (appName: string): TunnelConfig => {
+	const accountId = ENV.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID;
+	const apiToken = ENV.SENLY_TUNNEL_CLOUDFLARE_TOKEN;
+	const hostname = ENV.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME;
 	const required = [
-		[
-			"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID",
-			ENV.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID,
-		],
-		["SENLY_TUNNEL_CLOUDFLARE_TOKEN", ENV.SENLY_TUNNEL_CLOUDFLARE_TOKEN],
-		["SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", ENV.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME],
+		["SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID", accountId],
+		["SENLY_TUNNEL_CLOUDFLARE_TOKEN", apiToken],
+		["SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", hostname],
 	] as const;
 	const missing = required.filter(([, value]) => !value);
 
-	if (missing.length > 0) {
+	if (missing.length > 0 || !accountId || !apiToken || !hostname) {
 		throw new Error(
 			`Tunnel plugin is enabled but missing environment variables: ${missing
 				.map(([name]) => name)
@@ -69,10 +69,9 @@ export const resolveTunnelConfig = (appName: string): TunnelConfig => {
 		);
 	}
 
-	const hostname = ENV.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME as string;
 	return {
-		accountId: ENV.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID as string,
-		apiToken: ENV.SENLY_TUNNEL_CLOUDFLARE_TOKEN as string,
+		accountId,
+		apiToken,
 		hostname,
 		workerName: (
 			ENV.SENLY_TUNNEL_CLOUDFLARE_WORKER_NAME ??

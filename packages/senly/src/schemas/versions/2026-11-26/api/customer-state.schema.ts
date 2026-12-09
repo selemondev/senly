@@ -1,6 +1,7 @@
 import type { CustomerState } from "@senly/shared";
 import * as z from "zod";
 
+import { jsonValueSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 const CustomerIdSchema = publicIdSchema("cus");
@@ -19,7 +20,7 @@ const TimestampSchema = z.number().int();
 const customerStateGrantSchema = z.object({
 	id: BenefitGrantIdSchema,
 	granted_at: TimestampSchema,
-	properties: z.record(z.string(), z.unknown()),
+	properties: z.record(z.string(), jsonValueSchema),
 	source: z.discriminatedUnion("kind", [
 		z.object({
 			kind: z.literal("subscription"),

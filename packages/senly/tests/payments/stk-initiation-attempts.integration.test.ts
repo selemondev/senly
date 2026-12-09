@@ -33,6 +33,7 @@ import {
 	resolveUnconfirmedPaymentInitiations,
 } from "@/core/queue/workers/payments";
 import type { PaymentIntentResponse } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -42,6 +43,8 @@ import {
 	TEST_DARAJA_SETTINGS,
 	testDarajaAdapterFor,
 } from "@/test-support/daraja";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -225,13 +228,17 @@ describe.skipIf(skip !== null)(
 					};
 				},
 			};
-			const context = {
+			const context = partialFake<PaymentContext>({
 				runtimeEvents: { emit: <T>(value: T) => value },
-				options: {},
+				options: partialFake<PaymentContext["options"]>({}),
 				adapter: kit.adapter,
-				logger: { debug() {}, info() {}, warn() {}, error() {} },
+				logger: partialFake<PaymentContext["logger"]>({
+					info() {},
+					warn() {},
+					error() {},
+				}),
 				paymentRegistry,
-			} as never;
+			});
 			const job = {
 				payment_intent_id: confirmed.id,
 				provider: "DARAJA",
@@ -252,7 +259,7 @@ describe.skipIf(skip !== null)(
 						kit.internalAdapter,
 						queues,
 						createPassThroughBreakers(),
-						testDarajaAdapterFor(client as never),
+						testDarajaAdapterFor(client),
 					).finally(() => {
 						finished += 1;
 						releaseWhenOthersSettle();
@@ -311,17 +318,21 @@ describe.skipIf(skip !== null)(
 						await readAttemptRound(kit.internalAdapter, confirmed.id),
 					),
 				},
-				{
+				partialFake<PaymentContext>({
 					runtimeEvents: { emit: <T>(value: T) => value },
-					options: {},
+					options: partialFake<PaymentContext["options"]>({}),
 					adapter: kit.adapter,
-					logger: { debug() {}, info() {}, warn() {}, error() {} },
+					logger: partialFake<PaymentContext["logger"]>({
+						info() {},
+						warn() {},
+						error() {},
+					}),
 					paymentRegistry,
-				} as never,
+				}),
 				kit.internalAdapter,
 				queues,
 				createPassThroughBreakers(),
-				testDarajaAdapterFor(client as never),
+				testDarajaAdapterFor(client),
 			);
 			await callbackCommit;
 
@@ -355,14 +366,20 @@ describe.skipIf(skip !== null)(
 			).filter((job) => job?.data.type === "callback");
 			await handlePaymentCallbackDurable(
 				failure!.data.data,
-				{
+				partialFake<PaymentContext>({
 					runtimeEvents: { emit: <T>(value: T) => value },
-					options: { version: DEFAULT_VERSION },
-					logger: { debug() {}, info() {}, warn() {}, error() {} },
+					options: partialFake<PaymentContext["options"]>({
+						version: DEFAULT_VERSION,
+					}),
+					logger: partialFake<PaymentContext["logger"]>({
+						info() {},
+						warn() {},
+						error() {},
+					}),
 					internalAdapter: kit.internalAdapter,
 					adapter: kit.adapter,
 					paymentRegistry,
-				} as never,
+				}),
 				kit.internalAdapter,
 				kit.adapter,
 				DEFAULT_VERSION,
@@ -418,14 +435,18 @@ describe.skipIf(skip !== null)(
 				.filter((job) => job?.data.type === "callback")
 				.map((job) => stripPrefix(job!.data.data.payment_intent_id));
 
-		const holdContext = {
+		const holdContext = partialFake<PaymentContext>({
 			runtimeEvents: { emit: <T>(value: T) => value },
-			options: {},
-			logger: { debug() {}, info() {}, warn() {}, error() {} },
+			options: partialFake<PaymentContext["options"]>({}),
+			logger: partialFake<PaymentContext["logger"]>({
+				info() {},
+				warn() {},
+				error() {},
+			}),
 			get adapter() {
 				return kit.adapter;
 			},
-		} as never;
+		});
 
 		test("a success for an earlier prompt still matches its intent after the intent failed", async () => {
 			const intent = await seedIntent();
@@ -449,7 +470,7 @@ describe.skipIf(skip !== null)(
 				{
 					internalAdapter: kit.internalAdapter,
 					internalQueues: queues,
-					options: { version: DEFAULT_VERSION } as SenlyOptions,
+					options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 				},
 				unknownPromptSuccess("OLD0001"),
 			);
@@ -470,7 +491,7 @@ describe.skipIf(skip !== null)(
 				{
 					internalAdapter: kit.internalAdapter,
 					internalQueues: queues,
-					options: { version: DEFAULT_VERSION } as SenlyOptions,
+					options: partialFake<SenlyOptions>({ version: DEFAULT_VERSION }),
 				},
 				unknownPromptSuccess("OLD0001"),
 			);
@@ -513,26 +534,26 @@ describe.skipIf(skip !== null)(
 				internalQueues: queues,
 				paymentRegistry,
 			};
-			const deliver = (token: string) =>
-				(
-					receiveDarajaCallback() as unknown as (
-						input: unknown,
-					) => Promise<unknown>
-				)({
-					context,
-					request: new Request(
-						`https://merchant.example.com/payment_intents/callback?t=${token}`,
-						{
-							method: "POST",
-							headers: { "x-real-ip": "196.201.214.200" },
-							body: JSON.stringify(unknownPromptSuccess("TOK0001")),
-						},
-					),
-				}).then(
-					() => "accepted",
-					(error: unknown) =>
-						error instanceof Error ? error.message : String(error),
-				);
+			const deliver = async (token: string) => {
+				try {
+					// SAFETY: receiveDarajaCallback is callable through DirectEndpoint.
+					const endpoint = receiveDarajaCallback() as DirectEndpoint;
+					await endpoint({
+						context,
+						request: new Request(
+							`https://merchant.example.com/payment_intents/callback?t=${token}`,
+							{
+								method: "POST",
+								headers: { "x-real-ip": "196.201.214.200" },
+								body: JSON.stringify(unknownPromptSuccess("TOK0001")),
+							},
+						),
+					});
+					return "accepted";
+				} catch (error) {
+					return error instanceof Error ? error.message : String(error);
+				}
+			};
 
 			const forged = await deliver(
 				signCallbackToken(

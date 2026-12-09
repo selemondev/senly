@@ -14,13 +14,16 @@ import type { TestDatabase } from "@/test-support/pg-harness";
 import { createTestDatabase } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
-import { testClockUnavailable } from "@/test-support/test-clock-harness";
+import {
+	type JsonObject,
+	testClockUnavailable,
+} from "@/test-support/test-clock-harness";
 
 const skip = testClockUnavailable();
 const BASE_URL = "http://localhost:3000";
 const SECRET =
 	"8a1c3e5f7b9d2f4a6c8e0b2d4f6a8c1e3b5d7f9a2c4e6b8d0f1a3c5e7b9d2f4a";
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "development",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -28,7 +31,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 const vatInclusive = defineSenlyPlugin({
 	id: "vat-inclusive",
@@ -87,7 +90,11 @@ describe.skipIf(skip !== null)(
 			}
 		}, 120_000);
 
-		const request = async <T>(method: string, path: string, body?: unknown) => {
+		const request = async <T>(
+			method: string,
+			path: string,
+			body?: JsonObject,
+		) => {
 			const response = await senly.handler(
 				new Request(`${BASE_URL}/api/billing${path}`, {
 					method,
@@ -104,7 +111,7 @@ describe.skipIf(skip !== null)(
 			return { status: response.status, json: JSON.parse(text) as T };
 		};
 
-		const created = async <T>(path: string, body: unknown): Promise<T> => {
+		const created = async <T>(path: string, body: JsonObject): Promise<T> => {
 			const result = await request<T>("POST", path, body);
 			expect(
 				[200, 201],

@@ -4,7 +4,7 @@ import {
 	EndpointError,
 	guidanceForErrorCode,
 } from "@senly/errors";
-import type { DatabaseDriverError } from "@senly/errors/types";
+import type { DatabaseDriverError, ErrorContext } from "@senly/errors/types";
 import type { Status } from "better-call";
 import { APIError } from "better-call";
 import * as z from "zod";
@@ -51,45 +51,66 @@ type DriverError = DatabaseDriverError & {
 	readonly sqlMessage?: string;
 };
 
-const DRIVER_VIOLATIONS: Partial<
-	Record<string, "unique" | "check" | "not_null">
-> = {
-	"23505": "unique",
-	ER_DUP_ENTRY: "unique",
-	"1062": "unique",
-	"23514": "check",
-	ER_CHECK_CONSTRAINT_VIOLATED: "check",
-	"3819": "check",
-	"23502": "not_null",
-	ER_BAD_NULL_ERROR: "not_null",
-	"1048": "not_null",
-};
+const DRIVER_VIOLATIONS = new Map<string, "unique" | "check" | "not_null">([
+	["23505", "unique"],
+	["ER_DUP_ENTRY", "unique"],
+	["1062", "unique"],
+	["23514", "check"],
+	["ER_CHECK_CONSTRAINT_VIOLATED", "check"],
+	["3819", "check"],
+	["23502", "not_null"],
+	["ER_BAD_NULL_ERROR", "not_null"],
+	["1048", "not_null"],
+]);
 
-const REQUEST_INPUT_VIOLATIONS: Partial<Record<string, "check">> = {
-	"22001": "check",
-	"22003": "check",
-	ER_DATA_TOO_LONG: "check",
-	"1406": "check",
-	ER_WARN_DATA_OUT_OF_RANGE: "check",
-	"1264": "check",
-	ER_DATA_OUT_OF_RANGE: "check",
-	"1690": "check",
-};
+const REQUEST_INPUT_VIOLATIONS = new Map<string, "check">([
+	["22001", "check"],
+	["22003", "check"],
+	["ER_DATA_TOO_LONG", "check"],
+	["1406", "check"],
+	["ER_WARN_DATA_OUT_OF_RANGE", "check"],
+	["1264", "check"],
+	["ER_DATA_OUT_OF_RANGE", "check"],
+	["1690", "check"],
+]);
 
-const extractDatabaseDriverError = (cause: unknown): DriverError | null => {
-	let currentError = cause as DriverError | undefined;
+const driverErrorSchema = z.object({
+	code: z
+		.union([z.string(), z.number()])
+		.transform(String)
+		.optional()
+		.catch(undefined),
+	errno: z.number().optional().catch(undefined),
+	constraint: z.string().optional().catch(undefined),
+	detail: z.string().optional().catch(undefined),
+	table: z.string().optional().catch(undefined),
+	column: z.string().optional().catch(undefined),
+	sqlMessage: z.string().optional().catch(undefined),
+	cause: z.unknown().optional(),
+});
 
-	while (currentError) {
+const extractDatabaseDriverError = (
+	cause: unknown,
+): { driver: DriverError; rawCause: unknown } | null => {
+	const seen = new Set<unknown>();
+	let current: unknown = cause;
+
+	while (current instanceof Object && !seen.has(current)) {
+		seen.add(current);
+		const parsed = driverErrorSchema.safeParse(current);
+		if (!parsed.success) {
+			break;
+		}
 		if (
-			currentError.code ||
-			currentError.errno ||
-			currentError.constraint ||
-			currentError.detail
+			parsed.data.code ||
+			parsed.data.errno ||
+			parsed.data.constraint ||
+			parsed.data.detail
 		) {
-			return currentError;
+			return { driver: parsed.data, rawCause: current };
 		}
 
-		currentError = currentError.cause as DriverError | undefined;
+		current = parsed.data.cause;
 	}
 
 	return null;
@@ -114,7 +135,7 @@ const extractConstraintField = (
 
 const normalizeRequestFieldName = (
 	field: string,
-	body?: Record<string, unknown>,
+	body?: ErrorContext,
 ): string => {
 	if (field === "email" && body && "email" in body) {
 		return "email";
@@ -161,11 +182,12 @@ const formatFieldName = (field: string): string => {
 
 export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	const { originalError, requestContext } = getEndpointErrorDetails(cause);
-	const databaseError = extractDatabaseDriverError(originalError);
+	const extracted = extractDatabaseDriverError(originalError);
 
-	if (!databaseError) {
+	if (!extracted) {
 		return null;
 	}
+	const { driver: databaseError, rawCause } = extracted;
 
 	const rawField = extractConstraintField(databaseError);
 
@@ -175,7 +197,7 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	const requestId = requestContext?.requestId;
 	const withDriverCause = (error: ApiError) =>
 		Object.defineProperty(error, "cause", {
-			value: databaseError,
+			value: rawCause,
 			enumerable: false,
 			writable: true,
 			configurable: true,
@@ -184,11 +206,11 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	const driverCode = String(databaseError.code ?? "");
 	const driverErrno = String(databaseError.errno ?? "");
 	const violation =
-		DRIVER_VIOLATIONS[driverCode] ??
-		DRIVER_VIOLATIONS[driverErrno] ??
+		DRIVER_VIOLATIONS.get(driverCode) ??
+		DRIVER_VIOLATIONS.get(driverErrno) ??
 		(requestContext
-			? (REQUEST_INPUT_VIOLATIONS[driverCode] ??
-				REQUEST_INPUT_VIOLATIONS[driverErrno])
+			? (REQUEST_INPUT_VIOLATIONS.get(driverCode) ??
+				REQUEST_INPUT_VIOLATIONS.get(driverErrno))
 			: undefined);
 	const resource = formatResourceName(
 		databaseError.table ??
@@ -247,31 +269,41 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
-const UNAVAILABLE_SQLSTATES: Partial<Record<string, true>> = {
-	"08000": true,
-	"08001": true,
-	"08003": true,
-	"08004": true,
-	"08006": true,
-	"57P01": true,
-	"57P02": true,
-	"57P03": true,
-	"53300": true,
-};
+const UNAVAILABLE_SQLSTATES = new Set<string>([
+	"08000",
+	"08001",
+	"08003",
+	"08004",
+	"08006",
+	"57P01",
+	"57P02",
+	"57P03",
+	"53300",
+]);
 
-const UNAVAILABLE_MYSQL_CODES: Partial<Record<string, true>> = {
-	PROTOCOL_CONNECTION_LOST: true,
-	ER_CON_COUNT_ERROR: true,
-};
+const UNAVAILABLE_MYSQL_CODES = new Set<string>([
+	"PROTOCOL_CONNECTION_LOST",
+	"ER_CON_COUNT_ERROR",
+]);
 
-const UNAVAILABLE_SOCKET_CODES: Partial<Record<string, true>> = {
-	ECONNREFUSED: true,
-	ECONNRESET: true,
-	ETIMEDOUT: true,
-	EPIPE: true,
-	ENOTFOUND: true,
-	EAI_AGAIN: true,
-};
+const UNAVAILABLE_SOCKET_CODES = new Set<string>([
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ETIMEDOUT",
+	"EPIPE",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+]);
+
+const unavailableErrorSchema = z.object({
+	code: z.string().optional().catch(undefined),
+	name: z.string().optional().catch(undefined),
+	message: z.string().optional().catch(undefined),
+	cause: z.unknown().optional(),
+	fatal: z.boolean().optional().catch(undefined),
+	query: z.string().optional().catch(undefined),
+	params: z.array(z.unknown()).optional().catch(undefined),
+});
 
 export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 	const { originalError } = getEndpointErrorDetails(cause);
@@ -281,24 +313,17 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 	const seen = new Set<unknown>();
 	let current = originalError;
 	let underDatabaseQuery = false;
-	while (current && typeof current === "object" && !seen.has(current)) {
+	while (current instanceof Object && !seen.has(current)) {
 		if (current instanceof PaymentPromptEnqueueError) return null;
 		seen.add(current);
-		// SAFETY: pg, PGlite, mysql2, pg-pool, ioredis, Drizzle and Node socket errors are objects whose fields read here are all optional.
-		const record = current as {
-			code?: unknown;
-			name?: unknown;
-			message?: unknown;
-			cause?: unknown;
-			fatal?: unknown;
-			query?: unknown;
-			params?: unknown;
-		};
-		const code = typeof record.code === "string" ? record.code : "";
+		const parsed = unavailableErrorSchema.safeParse(current);
+		if (!parsed.success) break;
+		const record = parsed.data;
+		const code = record.code ?? "";
 		if (
-			UNAVAILABLE_SQLSTATES[code] ||
-			UNAVAILABLE_MYSQL_CODES[code] ||
-			(UNAVAILABLE_SOCKET_CODES[code] &&
+			UNAVAILABLE_SQLSTATES.has(code) ||
+			UNAVAILABLE_MYSQL_CODES.has(code) ||
+			(UNAVAILABLE_SOCKET_CODES.has(code) &&
 				(underDatabaseQuery || record.fatal === true)) ||
 			record.name === "MaxRetriesPerRequestError" ||
 			record.message === "timeout exceeded when trying to connect" ||
@@ -319,7 +344,7 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 				},
 			);
 		}
-		if (typeof record.query === "string" && Array.isArray(record.params)) {
+		if (record.query !== undefined && record.params !== undefined) {
 			underDatabaseQuery = true;
 		}
 		current = record.cause;
@@ -327,12 +352,17 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
-const LOCK_CONFLICT_CODES: Partial<Record<string, true>> = {
-	"40P01": true,
-	"55P03": true,
-	ER_LOCK_DEADLOCK: true,
-	ER_LOCK_WAIT_TIMEOUT: true,
-};
+const LOCK_CONFLICT_CODES = new Set<string>([
+	"40P01",
+	"55P03",
+	"ER_LOCK_DEADLOCK",
+	"ER_LOCK_WAIT_TIMEOUT",
+]);
+
+const lockConflictErrorSchema = z.object({
+	code: z.string().optional().catch(undefined),
+	cause: z.unknown().optional(),
+});
 
 const createLockConflictApiError = (cause: unknown): ApiError | null => {
 	const { originalError } = getEndpointErrorDetails(cause);
@@ -341,11 +371,12 @@ const createLockConflictApiError = (cause: unknown): ApiError | null => {
 	}
 	const seen = new Set<unknown>();
 	let current = originalError;
-	while (current && typeof current === "object" && !seen.has(current)) {
+	while (current instanceof Object && !seen.has(current)) {
 		seen.add(current);
-		// SAFETY: pg, PGlite, mysql2 and Drizzle errors are objects whose `code` and `cause` are optional.
-		const record = current as { code?: unknown; cause?: unknown };
-		if (typeof record.code === "string" && LOCK_CONFLICT_CODES[record.code]) {
+		const parsed = lockConflictErrorSchema.safeParse(current);
+		if (!parsed.success) break;
+		const record = parsed.data;
+		if (record.code !== undefined && LOCK_CONFLICT_CODES.has(record.code)) {
 			return Object.defineProperty(
 				new ApiError(
 					"Another request held a lock on the same rows. Send the request again in 5 seconds with the same Idempotency-Key.",
@@ -422,7 +453,10 @@ export const logPersistenceRefusal = (
 	requestId: string,
 	refusal: ApiError,
 ) => {
-	const driver = refusal.cause as DatabaseDriverError;
+	const parsedDriver = driverErrorSchema.safeParse(refusal.cause);
+	const driver: DatabaseDriverError = parsedDriver.success
+		? parsedDriver.data
+		: {};
 	try {
 		logger.warn(
 			`The database refused the write with ${driver.code}; answered ${refusal.statusCode} ${refusal.errorCode}.`,
@@ -481,6 +515,8 @@ const apiErrorResponse = (
 ): ErrorResponse => {
 	const status = apiError.statusCode ?? 500;
 	const { param, location, errors, ...context } = apiError.context ?? {};
+	const parsedParam = z.string().safeParse(param);
+	const parsedLocation = z.string().safeParse(location);
 	const validationErrors = validationErrorsSchema.safeParse(errors);
 	const guidance =
 		apiError.guidance ?? guidanceForErrorCode(apiError.errorCode);
@@ -497,8 +533,8 @@ const apiErrorResponse = (
 				code: apiError.errorCode,
 				status,
 				message: apiError.message,
-				...(typeof param === "string" && { param }),
-				...(typeof location === "string" && { location }),
+				...(parsedParam.success && { param: parsedParam.data }),
+				...(parsedLocation.success && { location: parsedLocation.data }),
 				...(validationErrors.success && { errors: validationErrors.data }),
 				request_id: apiError.requestId ?? requestId,
 				timestamp: apiError.timestamp ?? realClock.now().getTime(),
@@ -526,6 +562,11 @@ export const parseValidationError = (error: APIError) => {
 	};
 };
 
+const apiErrorNameSchema = z.object({
+	name: z.literal("API_ERROR"),
+});
+
+// STRUCTURAL: catch-block error normalizer accepts any thrown value from route handlers and middleware.
 export const errorResponse = (
 	thrown: unknown,
 	requestId: string,
@@ -609,7 +650,10 @@ export const errorResponse = (
 		};
 	}
 
-	if (error instanceof ApiError || (error as Error)?.name === "API_ERROR") {
+	if (
+		error instanceof ApiError ||
+		apiErrorNameSchema.safeParse(error).success
+	) {
 		// SAFETY: guarded by instanceof ApiError or the ApiError name tag directly above.
 		return apiErrorResponse(error as ApiError, requestId, options);
 	}

@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, type ErrorContext } from "@senly/errors";
 import { parseCurrency } from "@senly/shared";
 
 import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
@@ -128,7 +128,7 @@ export const priceCheckoutLines = (
 const notApplicable = (
 	message: string,
 	reason: string,
-	extra: Record<string, unknown> = {},
+	extra: ErrorContext = {},
 ): ApiError =>
 	new ApiError(message, "DISCOUNT_NOT_APPLICABLE", 422, {
 		reason,

@@ -57,10 +57,10 @@ const seeded = (seed: number) => {
 	};
 };
 
-const inBatches = async <T>(
+const inBatches = async <T, R>(
 	items: T[],
 	width: number,
-	run: (item: T) => Promise<unknown>,
+	run: (item: T) => Promise<R>,
 ) => {
 	for (let index = 0; index < items.length; index += width) {
 		await Promise.all(items.slice(index, index + width).map(run));
@@ -316,7 +316,7 @@ describe.skipIf(skip !== null)(
 				timestamp,
 			});
 
-		const expectApiError = async (operation: () => Promise<unknown>) => {
+		const expectApiError = async <T>(operation: () => Promise<T>) => {
 			try {
 				await operation();
 			} catch (error) {
@@ -1098,7 +1098,7 @@ describe.skipIf(skip !== null)(
 			};
 			await setPeriod(subscription.id, closed.start, closed.end);
 			const storage = await getCurrentDBAdapterAsyncLocalStorage();
-			let inflight: Promise<unknown> = Promise.resolve();
+			let inflight: Promise<Error | null> = Promise.resolve(null);
 
 			const invoice = await runWithTransaction(kit.adapter, async () => {
 				await kit.internalAdapter.advanceSubscriptionPeriod(subscription.id, {
@@ -1109,16 +1109,21 @@ describe.skipIf(skip !== null)(
 					subscription.id,
 					closed,
 				);
-				inflight = storage
-					.exit(() =>
-						recordEvent(
-							customer.external_id!,
-							eventName,
-							{ quantity: 9 },
-							new Date(closed.end.getTime() - 1000),
-						),
-					)
-					.catch((error: unknown) => error);
+				inflight = (async () => {
+					try {
+						await storage.exit(() =>
+							recordEvent(
+								customer.external_id!,
+								eventName,
+								{ quantity: 9 },
+								new Date(closed.end.getTime() - 1000),
+							),
+						);
+						return null;
+					} catch (error) {
+						return error instanceof Error ? error : new Error(String(error));
+					}
+				})();
 				const settled = inflight.then(() => true);
 				for (;;) {
 					const done = await Promise.race([
@@ -1248,7 +1253,7 @@ describe.skipIf(skip !== null)(
 			const ingest = async (start: number, end: number) => {
 				let tokenUsage = 0;
 				let requestCount = 0;
-				const sends: Array<() => Promise<unknown>> = [];
+				const sends: Array<() => Promise<void>> = [];
 				const count = 8 + Math.floor(random() * 24);
 				for (let index = 0; index < count; index++) {
 					const timestamp =
@@ -1258,8 +1263,8 @@ describe.skipIf(skip !== null)(
 					const key = `${start}-${index}`;
 					tokenUsage += quantity;
 					requestCount += 1;
-					const send = () =>
-						Promise.all([
+					const send = async () => {
+						await Promise.all([
 							recordEvent(
 								external,
 								tokens,
@@ -1269,6 +1274,7 @@ describe.skipIf(skip !== null)(
 							),
 							recordEvent(external, requests, {}, new Date(timestamp), key),
 						]);
+					};
 					sends.push(send);
 					if (random() < 0.2) sends.push(send);
 				}

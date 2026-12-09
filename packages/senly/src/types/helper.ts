@@ -15,7 +15,7 @@ export type LiteralUnion<LiteralType, BaseType extends Primitive> =
 export type Prettify<T> = Omit<T, never>;
 
 export type PrettifyDeep<T> = {
-	[K in keyof T]: T[K] extends (...args: never[]) => unknown
+	[K in keyof T]: T[K] extends (...args: never[]) => infer _Return
 		? T[K]
 		: T[K] extends object
 			? T[K] extends Array<unknown>

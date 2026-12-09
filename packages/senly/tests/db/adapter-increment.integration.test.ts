@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
-import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -33,16 +32,15 @@ const STALE = new Date("2020-01-01T00:00:00.000Z");
 describeIntegration("adapter increment", () => {
 	let pg: TestDatabase;
 	let mysql: MySQLHarness;
-	const built = {} as Record<
-		"compiledPg" | "mysql" | "kysely",
-		DBAdapter<SenlyOptions>
-	>;
+	let compiledPg: DBAdapter<SenlyOptions>;
+	let mysqlAdapter: DBAdapter<SenlyOptions>;
+	let kysely: DBAdapter<SenlyOptions>;
 
 	const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
 		["drizzle pg (generated schema)", () => pg.adapter],
-		["drizzle pg (compiled schema)", () => built.compiledPg],
-		["drizzle mysql (compiled schema)", () => built.mysql],
-		["kysely pg", () => built.kysely],
+		["drizzle pg (compiled schema)", () => compiledPg],
+		["drizzle mysql (compiled schema)", () => mysqlAdapter],
+		["kysely pg", () => kysely],
 	];
 
 	beforeAll(async () => {
@@ -56,15 +54,15 @@ describeIntegration("adapter increment", () => {
 		await mysql.apply(
 			generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 		);
-		built.compiledPg = drizzleAdapter(
+		compiledPg = drizzleAdapter(
 			await createPostgresRuntime(pg.pool, { portableSchema: senlySchema }),
-		)(options) as DBAdapter<SenlyOptions>;
-		built.mysql = drizzleAdapter(
-			await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+		)(options);
+		mysqlAdapter = drizzleAdapter(
+			await createMySqlRuntime(mysql.pool, {
 				portableSchema: senlySchema,
 			}),
-		)(options) as DBAdapter<SenlyOptions>;
-		built.kysely = kyselyAdapter(
+		)(options);
+		kysely = kyselyAdapter(
 			new Kysely({ dialect: new PostgresDialect({ pool: pg.pool }) }),
 		)(options);
 	}, 240_000);

@@ -1,10 +1,18 @@
+import type { Currency } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { buildEmailContent } from "@/core/queue/workers/worker.config";
 
 const TRIAL_END = Date.parse("2026-10-16T09:00:00Z") / 1000;
 
-const trialEnding = (data: Record<string, unknown>) =>
+interface TrialEndingOverrides {
+	amount_due?: number;
+	currency?: Currency;
+	charges_automatically?: boolean;
+	cancels_at_end?: boolean;
+}
+
+const trialEnding = (data: TrialEndingOverrides) =>
 	buildEmailContent(
 		"subscription.trial_ending",
 		{

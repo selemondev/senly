@@ -34,13 +34,19 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 		});
 
+		type CustomerSeedInput = {
+			email: string;
+			first_name: string;
+			external_id?: string;
+		};
 		const seedCustomer = (externalId?: string) => {
 			seq += 1;
-			return kit.internalAdapter.createCustomer({
+			const input: CustomerSeedInput = {
 				email: `state-${Date.now()}-${seq}@example.com`,
 				first_name: "Wanjiru",
-				...(externalId ? { external_id: externalId } : {}),
-			});
+			};
+			if (externalId) input.external_id = externalId;
+			return kit.internalAdapter.createCustomer(input);
 		};
 
 		test("bump returns 1 then 2", async () => {

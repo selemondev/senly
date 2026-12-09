@@ -1,17 +1,33 @@
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
 import { describe, expect, it } from "vitest";
+import * as z from "zod";
 
 import {
 	isWebhookDeliveryFailureLogged,
 	logWebhookDeliveryFailure,
 } from "@/core/queue/workers/webhook-delivery-log";
 
-const capture = async (run: () => void) => {
+const deliveryLogEventSchema = z.looseObject({
+	level: z.string(),
+	action: z.string(),
+	outcome: z.string().optional(),
+	event: z.looseObject({ type: z.string() }).optional(),
+	details: z.looseObject({ reason: z.string().optional() }).optional(),
+	requestLogs: z.array(z.looseObject({ message: z.string() })).optional(),
+	error: z.looseObject({ message: z.string() }).optional(),
+});
+
+type DeliveryLogEvent = z.output<typeof deliveryLogEventSchema>;
+
+const capture = async (run: () => void): Promise<DeliveryLogEvent[]> => {
 	await initRuntimeLogger("webhook-log-test", { silent: true });
-	const events: Record<string, any>[] = [];
+	const events: DeliveryLogEvent[] = [];
 	const unsubscribe = subscribeToLogs((event) => {
-		events.push(event as Record<string, any>);
+		const parsed = deliveryLogEventSchema.safeParse(event);
+		if (parsed.success && parsed.data.action.startsWith("webhook.delivery")) {
+			events.push(parsed.data);
+		}
 	});
 	try {
 		run();
@@ -19,7 +35,7 @@ const capture = async (run: () => void) => {
 	} finally {
 		unsubscribe();
 	}
-	return events.filter((event) => event.action?.startsWith("webhook.delivery"));
+	return events;
 };
 
 const failure = {
@@ -56,7 +72,7 @@ describe("logWebhookDeliveryFailure", () => {
 				reason: "HTTP 503: upstream unavailable",
 			},
 		});
-		expect(events[0]?.requestLogs[0]?.message).toBe(
+		expect(events[0]?.requestLogs?.[0]?.message).toBe(
 			`Webhook delivery ${failure.deliveryId} to ${failure.endpointId} failed on attempt 2 of 5: HTTP 503: upstream unavailable. Senly retries it.`,
 		);
 	});
@@ -81,7 +97,7 @@ describe("logWebhookDeliveryFailure", () => {
 			outcome: "failed",
 			details: { attempt: 1, statusCode: null },
 		});
-		expect(events[0]?.error.message).toBe(
+		expect(events[0]?.error?.message).toBe(
 			`Webhook delivery ${failure.deliveryId} to ${failure.endpointId} failed after attempt 1 of 5: Webhook destination resolved to a blocked private IPv4 address: 10.0.0.5. Senly stops retrying it.`,
 		);
 	});
@@ -97,7 +113,7 @@ describe("logWebhookDeliveryFailure", () => {
 			}),
 		);
 
-		expect(events[0]?.details.reason).toHaveLength(200);
+		expect(events[0]?.details?.reason).toHaveLength(200);
 	});
 
 	it("marks the logged error so the generic worker failure log can skip it", async () => {

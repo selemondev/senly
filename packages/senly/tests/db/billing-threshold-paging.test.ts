@@ -1,37 +1,45 @@
 import { describe, expect, test } from "vitest";
 
 import { createBillingThresholds } from "@/core/db/adapters/internal/billing-thresholds";
+import type { ModelMap, ModelName } from "@/core/db/hooks";
+import type { Where } from "@/core/types/db/adapter";
+import type { DbSubscription } from "@/core/types/db/schema/db";
+import { partialFake } from "@/test-support/partial-fake";
 
-type Row = Record<string, unknown>;
-type Filter = { field: string; value: unknown; operator?: string };
+type CellValue = string | number | boolean | null | undefined;
+type Row = Record<string, CellValue>;
 type Options = { limit?: number; offset?: number };
 
-const matches = (row: Row, filters: Filter[]): boolean =>
+const matches = (row: Row, filters: Where[]): boolean =>
 	filters.every(({ field, value, operator }) => {
 		if (operator === "in") {
-			return Array.isArray(value) && value.includes(row[field]);
+			if (!Array.isArray(value)) return false;
+			for (const entry of value) {
+				if (entry === row[field]) return true;
+			}
+			return false;
 		}
 		if (operator === "ne") return row[field] !== value;
 		return row[field] === value;
 	});
 
 const build = (tables: Record<string, Row[]>, pageSize: number) => {
-	const findMany = async (
-		model: string,
-		where: Filter[] = [],
+	const findMany = async <M extends ModelName>(
+		model: M,
+		where: Where[] = [],
 		options: Options = {},
-	) => {
+	): Promise<Array<ModelMap[M]["select"]>> => {
 		const rows = (tables[model] ?? [])
 			.filter((row) => matches(row, where))
 			.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 		const offset = options.offset ?? 0;
-		return rows.slice(offset, offset + (options.limit ?? 100));
+		// SAFETY: each test table stores plain rows matching the models queried by createBillingThresholds.
+		return JSON.parse(
+			JSON.stringify(rows.slice(offset, offset + (options.limit ?? 100))),
+		) as Array<ModelMap[M]["select"]>;
 	};
-	// SAFETY: the threshold helpers read only through findMany and findOne.
 	return createBillingThresholds(
-		{ findMany, findOne: async () => null } as unknown as Parameters<
-			typeof createBillingThresholds
-		>[0],
+		{ findMany, findOne: async () => null },
 		pageSize,
 	);
 };
@@ -124,10 +132,12 @@ describe("threshold billing paging", () => {
 			5,
 		);
 		expect(
-			await thresholds.subscriptionThreshold({
-				id: "sub_a",
-				billing_threshold_amount_gte: null,
-			} as never),
+			await thresholds.subscriptionThreshold(
+				partialFake<DbSubscription>({
+					id: "sub_a",
+					billing_threshold_amount_gte: null,
+				}),
+			),
 		).toBe(50);
 	});
 });

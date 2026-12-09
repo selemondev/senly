@@ -25,6 +25,7 @@ export const isSendStateUnreadable = (
 ): error is SendStateUnreadableError =>
 	error instanceof SendStateUnreadableError;
 
+// STRUCTURAL: parses unvalidated provider_metadata through the caller's Zod schema at the send-state boundary.
 export const readSendState = <TSchema extends z.ZodType>(
 	subject: SendStateSubject,
 	schema: TSchema,

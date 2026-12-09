@@ -54,6 +54,11 @@ const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
 
 const REFRESH_SKEW_SECONDS = 60;
 
+const discordBenefitPropertiesSchema = z.object({
+	guild_id: z.string().optional(),
+	role_id: z.string().optional(),
+});
+
 const redirect = (location: string, setCookie: string): Response =>
 	new Response(null, {
 		status: 302,
@@ -303,12 +308,15 @@ export const discord = (options: DiscordPluginOptions) => {
 						return;
 					}
 
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const guildId = properties.guild_id as string | undefined;
-					const roleId = properties.role_id as string | undefined;
+					const parsedProperties = discordBenefitPropertiesSchema.safeParse(
+						benefit.properties,
+					);
+					const guildId = parsedProperties.success
+						? parsedProperties.data.guild_id
+						: undefined;
+					const roleId = parsedProperties.success
+						? parsedProperties.data.role_id
+						: undefined;
 
 					const fulfillment =
 						await jobCtx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
@@ -428,12 +436,12 @@ export const discord = (options: DiscordPluginOptions) => {
 							});
 						}
 
-						transitionBenefitFulfillment(
-							fulfillment.status as BenefitFulfillmentStatus,
-							{
-								type: "DELIVER_SUCCEEDED",
-							},
-						);
+						// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
+						const currentStatus =
+							fulfillment.status as BenefitFulfillmentStatus;
+						transitionBenefitFulfillment(currentStatus, {
+							type: "DELIVER_SUCCEEDED",
+						});
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
@@ -491,12 +499,15 @@ export const discord = (options: DiscordPluginOptions) => {
 					);
 					if (!benefit) return;
 
-					const properties = (benefit.properties ?? {}) as Record<
-						string,
-						unknown
-					>;
-					const guildId = properties.guild_id as string | undefined;
-					const roleId = properties.role_id as string | undefined;
+					const parsedProperties = discordBenefitPropertiesSchema.safeParse(
+						benefit.properties,
+					);
+					const guildId = parsedProperties.success
+						? parsedProperties.data.guild_id
+						: undefined;
+					const roleId = parsedProperties.success
+						? parsedProperties.data.role_id
+						: undefined;
 					if (!guildId || !roleId) return;
 
 					try {

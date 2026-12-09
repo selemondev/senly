@@ -1,4 +1,4 @@
-import { createLogContext } from "@senly/logger";
+import { createLogContext, type LogFieldInput } from "@senly/logger";
 import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
 
 import { queueAfterTransactionHook } from "@/core/context";
@@ -129,13 +129,12 @@ const lifecycleNotificationForEvent = (
 		case EventsEnum.PAYMENT_INTENT_SUCCEEDED:
 			return fixed("onPaymentSucceeded", { paymentIntentId: objectId });
 		case EventsEnum.PAYMENT_INTENT_UPDATED: {
-			const paymentIntent = (
-				event.data as
-					| { payment_intent?: { status?: string } }
-					| null
-					| undefined
-			)?.payment_intent;
-			return paymentIntent?.status === PaymentIntentStatus.SUCCEEDED
+			// SAFETY: payment_intent.updated events carry `{ payment_intent: { status } }` in `data`.
+			const data = event.data as
+				| { payment_intent?: { status?: string } }
+				| null
+				| undefined;
+			return data?.payment_intent?.status === PaymentIntentStatus.SUCCEEDED
 				? fixed("onPaymentSucceeded", { paymentIntentId: objectId })
 				: null;
 		}
@@ -179,11 +178,8 @@ export const pluginsHandleEvent = (
 	);
 };
 
-const logFailure = (
-	action: string,
-	error: unknown,
-	details: Record<string, unknown>,
-) => {
+// STRUCTURAL: normalizes arbitrary thrown values from catch blocks for lifecycle failure logging.
+const logFailure = (action: string, error: unknown, details: LogFieldInput) => {
 	createLogContext({ domain: "plugin", action, outcome: "failed" }).error(
 		error instanceof Error ? error : String(error),
 		details,

@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { rateLimitGuidance } from "@senly/errors";
 import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
 import { subscribeToLogs } from "@senly/logger/stream";
+import type { EndpointOptions } from "better-call";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
@@ -13,18 +14,22 @@ import { initSenly } from "@/core/init/base";
 import { defineSenlyPlugin } from "@/core/plugins";
 import { collectPluginGraph } from "@/core/plugins/collect";
 import { linkPlugins } from "@/core/plugins/link";
+import type { SenlyPluginEndpointTree } from "@/core/plugins/types";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
 import {
 	RATE_LIMIT_REDIS_RETRY_MS,
 	RATE_LIMIT_REDIS_TIMEOUT_MS,
 } from "@/core/redis/store";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { tunnelEventsToken } from "@/core/security/instance-key";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { createDarajaRegistry } from "@/test-support/daraja";
+import { partialFake } from "@/test-support/partial-fake";
 
 const SAFARICOM_IP = "196.201.214.200";
 const CLIENT_A = "203.0.113.1";
@@ -37,7 +42,7 @@ type Consumed = { key: string; maxRequests: number; windowSeconds: number };
 const installCountingRedis = () => {
 	const consumed: Consumed[] = [];
 	const counts = new Map<string, number>();
-	const client = {
+	const client = partialFake<RedisClient>({
 		async consume(key: string, maxRequests: number, windowSeconds: number) {
 			consumed.push({ key, maxRequests, windowSeconds });
 			const count = (counts.get(key) ?? 0) + 1;
@@ -49,25 +54,32 @@ const installCountingRedis = () => {
 				reset: Date.now() + windowSeconds * 1000,
 			};
 		},
-	} as unknown as RedisClient;
+	});
 	initializeRedis(client);
 	return consumed;
 };
 
-const baseOptions = (extra: Partial<SenlyOptions>) =>
-	({
-		database: {},
-		redis: {},
-		...extra,
-	}) as unknown as SenlyOptions;
+const baseOptions = (extra: Partial<SenlyOptions>): SenlyOptions => ({
+	database: partialFake<SenlyOptions["database"]>({}),
+	redis: partialFake<RedisClient>({}),
+	...extra,
+});
 
 let warnings: string[] = [];
 
+type TestPluginEndpoint = { path: string; options: EndpointOptions };
+type TestPluginNamespaces = Record<
+	string,
+	Record<string, TestPluginEndpoint> | SenlyPluginEndpointTree
+>;
+
 const fakeContext = (
 	options: SenlyOptions,
-	pluginNamespaces: Record<string, unknown> = {},
-) =>
-	({
+	pluginNamespaces: TestPluginNamespaces = {},
+): PaymentContext => {
+	// SAFETY: test endpoints in pluginNamespaces are real PaymentEndpoint or StrictEndpoint instances.
+	const namespaces = pluginNamespaces as PaymentContext["pluginNamespaces"];
+	return partialFake<PaymentContext>({
 		appName: "Senly",
 		options: {
 			...options,
@@ -76,21 +88,24 @@ const fakeContext = (
 		},
 		baseURL: "http://localhost/api/billing",
 		secret: INSTANCE_SECRET,
-		pluginNamespaces,
+		pluginNamespaces: namespaces,
 		paymentRegistry: createDarajaRegistry(),
 		adapter: {},
 		logger: {
-			logWarning(_message: string, fields?: { action?: string }) {
-				warnings.push(fields?.action ?? "");
+			logWarning(_message, fields) {
+				warnings.push(
+					fields?.action === undefined ? "" : String(fields.action),
+				);
 			},
 			error() {},
 		},
-		runtimeEvents: { emit() {}, subscribe() {} },
-	}) as unknown as PaymentContext;
+		runtimeEvents: createRuntimeEvents(),
+	});
+};
 
 const startSenly = (
 	options: SenlyOptions,
-	pluginNamespaces: Record<string, unknown> = {},
+	pluginNamespaces: TestPluginNamespaces = {},
 ) => initSenly(options, async () => fakeContext(options, pluginNamespaces));
 
 const post = (
@@ -264,33 +279,41 @@ describe("instance rate limiting", () => {
 	});
 
 	describe("while Redis does not answer", () => {
+		interface UnreliableRedisState {
+			mode: "hang" | "refuse" | "answer";
+			calls: number;
+			count: number;
+		}
+
 		const installUnreliableRedis = () => {
-			const redis = {
-				mode: "hang" as "hang" | "refuse" | "answer",
+			const redis: UnreliableRedisState = {
+				mode: "hang",
 				calls: 0,
 				count: 0,
 			};
 			resetRedis();
-			initializeRedis({
-				async consume(
-					_key: string,
-					maxRequests: number,
-					windowSeconds: number,
-				) {
-					redis.calls += 1;
-					if (redis.mode === "hang") return new Promise<never>(() => {});
-					if (redis.mode === "refuse") {
-						throw new Error("Connection is closed.");
-					}
-					redis.count += 1;
-					return {
-						admitted: redis.count <= maxRequests,
-						count: Math.min(redis.count, maxRequests),
-						remaining: Math.max(0, maxRequests - redis.count),
-						reset: Date.now() + windowSeconds * 1000,
-					};
-				},
-			} as unknown as RedisClient);
+			initializeRedis(
+				partialFake<RedisClient>({
+					async consume(
+						_key: string,
+						maxRequests: number,
+						windowSeconds: number,
+					) {
+						redis.calls += 1;
+						if (redis.mode === "hang") return new Promise<never>(() => {});
+						if (redis.mode === "refuse") {
+							throw new Error("Connection is closed.");
+						}
+						redis.count += 1;
+						return {
+							admitted: redis.count <= maxRequests,
+							count: Math.min(redis.count, maxRequests),
+							remaining: Math.max(0, maxRequests - redis.count),
+							reset: Date.now() + windowSeconds * 1000,
+						};
+					},
+				}),
+			);
 			return redis;
 		};
 
@@ -386,9 +409,16 @@ describe("instance rate limiting", () => {
 	});
 
 	describe("socket address fallback", () => {
+		type TestConnection =
+			| undefined
+			| string
+			| { remoteAddress: string }
+			| { requestIP: (request: Request) => { address: string } | null }
+			| { incoming: { socket: { remoteAddress: string } } };
+
 		const postFrom = (
 			senly: ReturnType<typeof startSenly>,
-			connection: unknown,
+			connection: TestConnection,
 			headers: Record<string, string> = {},
 		) =>
 			senly.handler(
@@ -578,6 +608,7 @@ describe("instance rate limiting", () => {
 		);
 
 		for (let call = 0; call < 3; call += 1) {
+			// SAFETY: toPaymentEndpoints accepts returnHeaders at runtime and resolves to { headers, response }.
 			const result = (await api.probe({ returnHeaders: true } as never)) as {
 				headers: Headers;
 				response: unknown;
@@ -729,7 +760,7 @@ describe("instance rate limiting", () => {
 			new Map(),
 		);
 		const senly = startSenly(options, {
-			[resolved!.namespace]: resolved!.endpoints,
+			[resolved!.namespace]: resolved!.endpoints ?? {},
 		});
 
 		expect((await post(senly, "/limited/ping", CLIENT_A)).status).toBe(200);
@@ -748,10 +779,14 @@ describe("rate limit startup checks", () => {
 		await initRuntimeLogger("rate-limit-test", { silent: true });
 		const actions: string[] = [];
 		const unsubscribe = subscribeToLogs((event) => {
-			actions.push(typeof event.action === "string" ? event.action : "");
+			actions.push(
+				Object.prototype.toString.call(event.action) === "[object String]"
+					? String(event.action)
+					: "",
+			);
 		});
 		try {
-			await createPaymentContext({} as never, options);
+			await createPaymentContext(partialFake<DBAdapter>({}), options);
 			await flushRuntimeLogs();
 		} finally {
 			unsubscribe();
@@ -764,8 +799,7 @@ describe("rate limit startup checks", () => {
 		const trusted = { trustedIpHeaders: ["x-real-ip"] };
 		const withRelease = baseOptions({
 			...trusted,
-			// SAFETY: the startup checks only read whether the Redis client has release.
-			redis: { release: async () => {} } as unknown as SenlyOptions["redis"],
+			redis: partialFake<RedisClient>({ release: async () => {} }),
 		});
 
 		expect(
@@ -805,7 +839,7 @@ describe("rate limit startup checks", () => {
 	])("rejects a non-positive-integer limit %o", async (limit, field) => {
 		await expect(
 			createPaymentContext(
-				{} as never,
+				partialFake<DBAdapter>({}),
 				baseOptions({ rateLimit: { limits: { read: limit } } }),
 			),
 		).rejects.toThrow(`rateLimit.limits.read.${field}`);
@@ -815,9 +849,10 @@ describe("rate limit startup checks", () => {
 		"rejects a limit for the unknown category '%s' instead of ignoring it",
 		async (category) => {
 			const limits = { [category]: { maxRequests: 10, windowSeconds: 60 } };
+			// SAFETY: the unknown rateLimit.limits category is the invalid input under test.
 			await expect(
 				createPaymentContext(
-					{} as never,
+					partialFake<DBAdapter>({}),
 					baseOptions({ rateLimit: { limits } as never }),
 				),
 			).rejects.toThrow(`Unknown rateLimit.limits category '${category}'`);

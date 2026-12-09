@@ -62,21 +62,23 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				for (let n = 0; n < failedAttempts; n++) await attempt("FAILED");
 				await attempt("PROCESSING");
 
-				const outcome = await runWithTransaction(kit.adapter, () =>
-					voidInvoiceInTransaction(kit.internalAdapter, invoiceId, {
-						apiVersion: "2026-11-26",
-						requestId: "req_void",
-						audit: { actor_type: AuditActor.SYSTEM },
-					}),
-				).then(
-					async (voided) => (await voided)?.invoice.status ?? null,
-					(error: unknown) => {
-						const cause = error instanceof EndpointError ? error.cause : error;
-						return cause && typeof cause === "object" && "errorCode" in cause
+				let outcome: unknown;
+				try {
+					const voided = await runWithTransaction(kit.adapter, () =>
+						voidInvoiceInTransaction(kit.internalAdapter, invoiceId, {
+							apiVersion: "2026-11-26",
+							requestId: "req_void",
+							audit: { actor_type: AuditActor.SYSTEM },
+						}),
+					);
+					outcome = voided?.invoice.status ?? null;
+				} catch (error) {
+					const cause = error instanceof EndpointError ? error.cause : error;
+					outcome =
+						cause instanceof Object && "errorCode" in cause
 							? cause.errorCode
 							: String(cause);
-					},
-				);
+				}
 
 				expect(outcome).toBe("PAYMENT_IN_PROGRESS");
 				const { rows } = await kit.pool.query<{ status: string }>(

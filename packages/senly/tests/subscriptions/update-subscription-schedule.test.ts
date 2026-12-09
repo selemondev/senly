@@ -2,14 +2,25 @@ import { EventsEnum, SubscriptionScheduleStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { createSubscriptionScheduleMethods } from "@/core/db/adapters/internal/subscription-schedules";
+import type { SubscriptionScheduleResponse } from "@/core/schemas";
 import { subscriptionScheduleUpdateSchema } from "@/core/schemas";
 import {
 	subscriptionScheduleEditedEvent,
 	subscriptionScheduleEvent,
 } from "@/core/subscriptions/schedule-events";
+import { partialFake } from "@/test-support/partial-fake";
 
-type Row = Record<string, unknown>;
-type Condition = { field: string; value: unknown; operator?: string };
+type Cell =
+	| string
+	| number
+	| boolean
+	| Date
+	| null
+	| undefined
+	| readonly Cell[]
+	| { readonly [key: string]: Cell };
+type Row = Record<string, Cell>;
+type Condition = { field: string; value: Cell; operator?: string };
 
 const SUBSCRIPTION_ID = "0198d6b2-0000-7000-8000-000000000010";
 const SCHEDULE_ID = "0198d6b2-0000-7000-8000-000000000050";
@@ -19,12 +30,12 @@ const PERIOD_END = new Date("2030-03-01T00:00:00.000Z");
 const matches = (row: Row, where: Condition[]) =>
 	where.every(({ field, value, operator }) =>
 		operator === "in"
-			? (value as unknown[]).includes(row[field])
+			? Array.isArray(value) && value.includes(row[field])
 			: row[field] === value,
 	);
 
 const build = (status: SubscriptionScheduleStatus, appliedPhases = 0) => {
-	const tables: Record<string, Row[]> = {
+	const tables = {
 		subscription_schedules: [
 			{
 				id: SCHEDULE_ID,
@@ -65,13 +76,27 @@ const build = (status: SubscriptionScheduleStatus, appliedPhases = 0) => {
 			{ id: PRICE_ID, billing_interval: "MONTH", billing_interval_count: 1 },
 		],
 	};
+	const rowsFor = (table: string): Row[] => {
+		switch (table) {
+			case "subscription_schedules":
+				return tables.subscription_schedules;
+			case "subscriptions":
+				return tables.subscriptions;
+			case "subscription_items":
+				return tables.subscription_items;
+			case "prices":
+				return tables.prices;
+			default:
+				throw new Error(`unexpected table ${table}`);
+		}
+	};
 	const ops = {
 		findOne: async (table: string, where: Condition[]) =>
-			tables[table]!.find((row) => matches(row, where)) ?? null,
+			rowsFor(table).find((row) => matches(row, where)) ?? null,
 		findMany: async (table: string, where: Condition[]) =>
-			tables[table]!.filter((row) => matches(row, where)),
+			rowsFor(table).filter((row) => matches(row, where)),
 		update: async (table: string, where: Condition[], data: Row) => {
-			const rows = tables[table]!;
+			const rows = rowsFor(table);
 			const index = rows.findIndex((candidate) => matches(candidate, where));
 			if (index === -1) return null;
 			rows[index] = { ...rows[index]!, ...data };
@@ -85,11 +110,11 @@ const build = (status: SubscriptionScheduleStatus, appliedPhases = 0) => {
 	const methods = createSubscriptionScheduleMethods({
 		// SAFETY: the fake implements only the operations the schedule edit reads and writes.
 		ops: ops as never,
-		lockSubscription: (async () => undefined) as never,
+		lockSubscription: async () => null,
 		endOrRemoveSubscriptionItem: async () => undefined,
-		keysetPage: (async () => {
+		keysetPage: async () => {
 			throw new Error("not used");
-		}) as never,
+		},
 		createTimestampPair: () => ({
 			created_at: new Date(),
 			updated_at: new Date(),
@@ -139,15 +164,9 @@ describe("updateSubscriptionSchedulePhases", () => {
 				plan(5, null),
 			]),
 		).toBeNull();
+		expect(tables.subscription_schedules[0]!.phases.length).toBe(1);
 		expect(
-			(tables.subscription_schedules![0]!.phases as unknown[]).length,
-		).toBe(1);
-		expect(
-			(
-				tables.subscription_schedules![0]!.phases as {
-					items: { quantity: number }[];
-				}[]
-			)[0]!.items[0]!.quantity,
+			tables.subscription_schedules[0]!.phases[0]!.items[0]!.quantity,
 		).toBe(3);
 	});
 
@@ -164,13 +183,13 @@ describe("updateSubscriptionSchedulePhases", () => {
 
 describe("subscriptionScheduleEditedEvent", () => {
 	const meta = { apiVersion: "2026-11-26", requestId: "req_1" };
-	const schedule = {
+	const schedule = partialFake<SubscriptionScheduleResponse>({
 		id: `ss_${SCHEDULE_ID}`,
 		status: SubscriptionScheduleStatus.PENDING,
 		phases: [],
 		next_phase_at: 1,
 		updated_at: 2,
-	} as never;
+	});
 
 	test("is a subscription_schedule.updated event", () => {
 		const event = subscriptionScheduleEditedEvent(schedule, schedule, meta);

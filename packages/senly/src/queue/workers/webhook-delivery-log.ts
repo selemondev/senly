@@ -16,13 +16,14 @@ export interface WebhookDeliveryFailure {
 }
 
 /** True when `logWebhookDeliveryFailure` already logged this thrown error. */
+// STRUCTURAL: checks WeakSet membership for arbitrary caught error values.
 export const isWebhookDeliveryFailureLogged = (error: unknown): boolean =>
-	typeof error === "object" && error !== null && loggedFailures.has(error);
+	error instanceof Object && loggedFailures.has(error);
 
 /** Logs one failed webhook delivery attempt: a warning while retries remain, an error once delivery stops. */
 export const logWebhookDeliveryFailure = (failure: WebhookDeliveryFailure) => {
 	const { error } = failure;
-	if (typeof error === "object" && error !== null) loggedFailures.add(error);
+	if (error instanceof Object) loggedFailures.add(error);
 	const reason = (error instanceof Error ? error.message : String(error)).slice(
 		0,
 		MAX_REASON_LENGTH,
@@ -70,7 +71,7 @@ export const logWebhookSecretUnreadable = (
 	failure: WebhookSecretUnreadable,
 ) => {
 	const { error } = failure;
-	if (typeof error === "object" && error !== null) loggedFailures.add(error);
+	if (error instanceof Object) loggedFailures.add(error);
 	createWorkerLog({
 		queue: {
 			queueName: "webhook",

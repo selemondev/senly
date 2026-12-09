@@ -12,11 +12,13 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { RateLimitResult } from "@/core/api/middlewares/rate-limit";
 import { voidInvoice } from "@/core/api/routes/invoices/index";
 import {
 	createSubscription,
 	updateSubscription,
 } from "@/core/api/routes/subscriptions/index";
+import type { UnknownRecord } from "@/core/db/adapters/internal/adapter-types";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import type {
@@ -30,6 +32,8 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -37,15 +41,16 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const passthrough = createPaymentMiddleware(
+	async (): Promise<RateLimitResult> => ({}),
+);
+const rateLimiters: RateLimiters = {
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+	validate: passthrough,
+};
 
 describe.skipIf(skip !== null)(
 	"subscription discount applicability (real PostgreSQL)",
@@ -55,7 +60,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -68,12 +73,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -81,14 +85,15 @@ describe.skipIf(skip !== null)(
 		});
 
 		const invoke = async <T>(
-			endpoint: unknown,
+			endpoint: DirectEndpoint,
 			input: {
 				method: "POST" | "PUT";
-				body?: Record<string, unknown>;
+				body?: UnknownRecord;
 				params?: Record<string, string>;
 			},
 		): Promise<T> => {
-			const response = (await (endpoint as DirectEndpoint)({
+			// SAFETY: passing asResponse: true makes the better-call endpoint resolve to a Response.
+			const response = (await endpoint({
 				...input,
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -97,11 +102,14 @@ describe.skipIf(skip !== null)(
 				}),
 				asResponse: true,
 			})) as Response;
+			// SAFETY: the route returns JSON matching the caller's expected response type T.
 			return (await response.json()) as T;
 		};
 
-		const create = (body: Record<string, unknown>) =>
-			invoke<SubscriptionResponse>(createSubscription(rateLimiters), {
+		const create = (body: UnknownRecord) => {
+			// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+			const endpoint = createSubscription(rateLimiters) as DirectEndpoint;
+			return invoke<SubscriptionResponse>(endpoint, {
 				method: "POST",
 				body: {
 					collection_method: CollectionMethod.SEND_INVOICE,
@@ -109,27 +117,33 @@ describe.skipIf(skip !== null)(
 					...body,
 				},
 			});
+		};
 
-		const update = (id: string, body: Record<string, unknown>) =>
-			invoke<SubscriptionResponse>(updateSubscription(rateLimiters), {
+		const update = (id: string, body: UnknownRecord) => {
+			// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+			const endpoint = updateSubscription(rateLimiters) as DirectEndpoint;
+			return invoke<SubscriptionResponse>(endpoint, {
 				method: "PUT",
 				params: { id },
 				body,
 			});
+		};
 
-		const expectRejected = async (promise: Promise<unknown>, code: string) => {
-			const failure = await promise.then(
-				() => null,
-				(error: unknown) =>
-					error instanceof EndpointError ? error.cause : error,
-			);
-			if (!(failure instanceof ApiError)) {
-				throw new Error(`expected an ApiError, got ${String(failure)}`);
+		const expectRejected = async <T>(promise: Promise<T>, code: string) => {
+			try {
+				await promise;
+			} catch (error) {
+				const failure = error instanceof EndpointError ? error.cause : error;
+				if (!(failure instanceof ApiError)) {
+					throw new Error(`expected an ApiError, got ${String(failure)}`);
+				}
+				expect({
+					code: failure.errorCode,
+					status: Number(failure.statusCode),
+				}).toEqual({ code, status: 400 });
+				return;
 			}
-			expect({
-				code: failure.errorCode,
-				status: Number(failure.statusCode),
-			}).toEqual({ code, status: 400 });
+			throw new Error("expected an ApiError, got null");
 		};
 
 		let seq = 0;
@@ -682,13 +696,12 @@ describe.skipIf(skip !== null)(
 					"select id from invoices where subscription_id = $1 order by created_at limit 1",
 					[stripPrefix(subscriptionId)],
 				);
-				const voided = await invoke<{ status: string }>(
-					voidInvoice(rateLimiters),
-					{
-						method: "POST",
-						params: { id: addPrefix("invoices", rows[0]!.id) },
-					},
-				);
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+				const endpoint = voidInvoice(rateLimiters) as DirectEndpoint;
+				const voided = await invoke<{ status: string }>(endpoint, {
+					method: "POST",
+					params: { id: addPrefix("invoices", rows[0]!.id) },
+				});
 				expect(voided.status).toBe("VOID");
 			};
 
@@ -812,7 +825,9 @@ describe.skipIf(skip !== null)(
 				const second = await renew(subscription.id);
 
 				await voidFirstInvoiceOf(subscription.id);
-				await invoke<{ status: string }>(voidInvoice(rateLimiters), {
+				// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with DirectEndpointInput.
+				const endpoint = voidInvoice(rateLimiters) as DirectEndpoint;
+				await invoke<{ status: string }>(endpoint, {
 					method: "POST",
 					params: { id: second.id },
 				});

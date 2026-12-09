@@ -210,13 +210,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const before = await row(id);
 			stubProvider(async (reference) => pending(reference));
 			const options = partialFake<SenlyOptions>({ version: "2026-11-26" });
-			const compiled = createInternalAdapter(
-				drizzleAdapter(
-					await createPostgresRuntime(kit.pool, {
-						portableSchema: senlySchema,
-					}),
-				)(options) as DBAdapter<SenlyOptions>,
-			);
+			const runtime = await createPostgresRuntime(kit.pool, {
+				portableSchema: senlySchema,
+			});
+			// SAFETY: drizzleAdapter builds a DBAdapter backed by the compiled Postgres runtime for these SenlyOptions.
+			const adapter = drizzleAdapter(runtime)(
+				options,
+			) as DBAdapter<SenlyOptions>;
+			const compiled = createInternalAdapter(adapter);
 
 			await poll(compiled);
 

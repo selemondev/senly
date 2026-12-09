@@ -2,11 +2,24 @@ import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.mac
 
 export type InvariantSeverity = "CRITICAL" | "HIGH";
 
+export type ViolationEvidenceValue =
+	| string
+	| number
+	| bigint
+	| boolean
+	| Date
+	| null
+	| undefined
+	| readonly ViolationEvidenceValue[]
+	| { readonly [key: string]: ViolationEvidenceValue };
+
+export type ViolationEvidence = Record<string, ViolationEvidenceValue>;
+
 export interface Violation {
 	readonly invariant: string;
 	readonly severity: InvariantSeverity;
 	readonly detail: string;
-	readonly evidence: Record<string, unknown>;
+	readonly evidence: ViolationEvidence;
 }
 
 export interface LedgerLeg {

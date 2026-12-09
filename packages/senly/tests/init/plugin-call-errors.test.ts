@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { createSenlyEndpoint } from "@/core/init";
 import { initSenly } from "@/core/init/base";
+import type { SenlyWrappedEndpoint } from "@/core/plugins/types";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
+import type { Payment } from "@/core/types/payment";
+import { partialFake } from "@/test-support/partial-fake";
 
 const refund = createSenlyEndpoint(
 	"/shop/refund",
@@ -35,24 +38,32 @@ describe("plugin calls through the instance", () => {
 	});
 
 	test("a plugin route's ApiError reaches the caller unwrapped", async () => {
-		// SAFETY: the plugin route reads nothing from the context, so a stub context and options suffice.
 		const options = {
-			database: {},
-			redis: {},
+			database: partialFake<SenlyOptions["database"]>({}),
+			redis: partialFake<SenlyOptions["redis"]>({}),
 			baseURL: "http://localhost:3000",
 			plugins: [{ id: "shop", endpoints: () => ({}) }],
-		} as unknown as SenlyOptions;
-		const context = {
+		} satisfies SenlyOptions;
+		const wrappedRefund: SenlyWrappedEndpoint = Object.assign(
+			async () => refund(),
+			{ path: refund.path, options: refund.options },
+		);
+		const context = partialFake<PaymentContext<typeof options>>({
 			options,
-			pluginApiNamespaces: { shop: { refund } },
-		} as unknown as PaymentContext;
-		const billing = initSenly(options, async () => context) as unknown as {
-			shop: { refund: (data: unknown) => Promise<unknown> };
+			pluginApiNamespaces: { shop: { refund: wrappedRefund } },
+		});
+		type BillingWithShop = Payment<typeof options> & {
+			shop: { refund: (data: { order_id: string }) => Promise<void> };
 		};
+		// SAFETY: initSenly attaches a runtime namespace proxy for each configured plugin id.
+		const billing = initSenly(options, async () => context) as BillingWithShop;
 
-		const error = await billing.shop
-			.refund({ order_id: "ord_1" })
-			.catch((thrown: unknown) => thrown);
+		let error: unknown;
+		try {
+			await billing.shop.refund({ order_id: "ord_1" });
+		} catch (thrown) {
+			error = thrown;
+		}
 
 		expect(isApiError(error)).toBe(true);
 		expect(error).toMatchObject({

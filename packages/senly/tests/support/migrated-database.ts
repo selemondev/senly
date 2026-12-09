@@ -44,6 +44,8 @@ export interface NumericDecimalPool {
 	close(): Promise<void>;
 }
 
+export type DatabaseRow = Awaited<ReturnType<QueryFn>>["rows"][number];
+
 export interface MigratedDatabase {
 	adapter: DBAdapter<SenlyOptions>;
 	internal: InternalAdapter;
@@ -53,30 +55,23 @@ export interface MigratedDatabase {
 	withConnection<T>(fn: (query: QueryFn) => Promise<T>): Promise<T>;
 	plan(): Promise<MigrationPlan>;
 	apply(migration: MigrationPlan): Promise<void>;
-	insert(table: string, row: Record<string, unknown>): Promise<void>;
-	update(
-		table: string,
-		set: Record<string, unknown>,
-		where: Record<string, unknown>,
-	): Promise<void>;
-	select(
-		table: string,
-		where: Record<string, unknown>,
-	): Promise<Record<string, unknown>[]>;
+	insert(table: string, row: DatabaseRow): Promise<void>;
+	update(table: string, set: DatabaseRow, where: DatabaseRow): Promise<void>;
+	select(table: string, where: DatabaseRow): Promise<DatabaseRow[]>;
 	lockWaits(): Promise<number>;
 	openNumericDecimalPool(): NumericDecimalPool;
 	teardown(): Promise<void>;
 }
 
-const REFUSAL_KINDS: Record<string, Refusal["kind"]> = {
-	"23505": "unique",
-	ER_DUP_ENTRY: "unique",
-	"23514": "check",
-	ER_CHECK_CONSTRAINT_VIOLATED: "check",
-	"23503": "foreign_key",
-	ER_NO_REFERENCED_ROW_2: "foreign_key",
-	ST001: "guard",
-};
+const REFUSAL_KINDS = new Map<string, Refusal["kind"]>([
+	["23505", "unique"],
+	["ER_DUP_ENTRY", "unique"],
+	["23514", "check"],
+	["ER_CHECK_CONSTRAINT_VIOLATED", "check"],
+	["23503", "foreign_key"],
+	["ER_NO_REFERENCED_ROW_2", "foreign_key"],
+	["ST001", "guard"],
+]);
 
 type DriverError = {
 	code?: string;
@@ -88,16 +83,14 @@ type DriverError = {
 };
 
 const refusalKind = (record: DriverError): Refusal["kind"] | undefined =>
-	REFUSAL_KINDS[record.code ?? ""] ?? REFUSAL_KINDS[record.sqlState ?? ""];
+	REFUSAL_KINDS.get(record.code ?? "") ??
+	REFUSAL_KINDS.get(record.sqlState ?? "");
 
+// STRUCTURAL: inspects arbitrary caught pg, mysql2, or Drizzle errors for SQL refusal codes.
 export const classifyRefusal = (error: unknown): Refusal => {
 	// SAFETY: pg, mysql2 and Drizzle errors are objects whose fields here are all optional.
 	let record = error as DriverError;
-	while (
-		!refusalKind(record) &&
-		record.cause &&
-		typeof record.cause === "object"
-	) {
+	while (!refusalKind(record) && record.cause instanceof Object) {
 		// SAFETY: a driver error's cause is another driver error object.
 		record = record.cause as DriverError;
 	}
@@ -213,11 +206,11 @@ const startPostgres = async (
 		rows: (await pool.query(sql, params as unknown[])).rows ?? [],
 	});
 	const { plan, apply } = migrateWith("postgres", query);
-	const columns = (row: Record<string, unknown>) =>
+	const columns = (row: DatabaseRow) =>
 		Object.keys(row)
 			.map((column) => `"${column}"`)
 			.join(", ");
-	const conditions = (where: Record<string, unknown>, offset: number) =>
+	const conditions = (where: DatabaseRow, offset: number) =>
 		Object.keys(where)
 			.map((column, index) => `"${column}" = $${index + offset + 1}`)
 			.join(" and ");
@@ -302,10 +295,9 @@ const startMySql = async (
 		(target: Connection): QueryFn =>
 		async (sql, params) => {
 			const [rows] = await target.query(sql, params);
+			if (!Array.isArray(rows)) return { rows: [] };
 			// SAFETY: a select resolves to row objects; DDL resolves to a result header.
-			return {
-				rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
-			};
+			return { rows: rows as DatabaseRow[] };
 		};
 	const query = queryOn(harness.connection);
 	const { plan, apply } = migrateWith("mysql", query);
@@ -317,21 +309,19 @@ const startMySql = async (
 	});
 	await harness.seed(statementsOf(migration));
 	for (const sql of migration.session) await query(sql);
-	const conditions = (where: Record<string, unknown>) =>
+	const conditions = (where: DatabaseRow) =>
 		Object.keys(where)
 			.map((column) => `\`${column}\` = ?`)
 			.join(" and ");
 	return {
 		...(await internalAdapterOn(
-			// SAFETY: mysql2's promise pool has the shape MySqlPool describes.
-			await createMySqlRuntime(harness.pool as unknown as MySqlPool, {
+			await createMySqlRuntime(harness.pool, {
 				portableSchema: senlySchema,
 			}),
 			internalOptions,
 		)),
 		dialect: "mysql",
-		// SAFETY: mysql2's promise pool has the shape MySqlPool describes.
-		pool: harness.pool as unknown as MySqlPool,
+		pool: harness.pool,
 		query,
 		withConnection: async (fn) => {
 			const connection = await harness.pool.getConnection();
@@ -358,7 +348,7 @@ const startMySql = async (
 				Object.values(where),
 			);
 			// SAFETY: a select resolves to row objects.
-			return rows as Record<string, unknown>[];
+			return rows as DatabaseRow[];
 		},
 		lockWaits: async () => {
 			const [rows] = await harness.pool.query(

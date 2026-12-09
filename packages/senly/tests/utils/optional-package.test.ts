@@ -33,10 +33,11 @@ describe("importOptionalPackage", () => {
 			() => Promise.reject(notFound("bullmq")),
 		).catch((error: Error) => error);
 		expect(failure).toBeInstanceOf(OptionalPackageMissingError);
-		expect((failure as Error).message).toContain("bullmq");
-		expect((failure as Error).message).toContain("background queues");
-		expect((failure as Error).message).toContain("npm install bullmq");
-		expect((failure as Error).message).toContain("bun add bullmq");
+		if (!(failure instanceof OptionalPackageMissingError)) return;
+		expect(failure.message).toContain("bullmq");
+		expect(failure.message).toContain("background queues");
+		expect(failure.message).toContain("npm install bullmq");
+		expect(failure.message).toContain("bun add bullmq");
 	});
 
 	it("names the package when the runtime cannot find it", async () => {
@@ -47,7 +48,8 @@ describe("importOptionalPackage", () => {
 			() => importPeer(missing),
 		).catch((error: Error) => error);
 		expect(failure).toBeInstanceOf(OptionalPackageMissingError);
-		expect((failure as OptionalPackageMissingError).packageName).toBe(missing);
+		if (!(failure instanceof OptionalPackageMissingError)) return;
+		expect(failure.packageName).toBe(missing);
 	});
 
 	it("recognises the Bun and CommonJS not-found wordings", async () => {

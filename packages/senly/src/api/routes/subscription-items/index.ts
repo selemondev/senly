@@ -114,7 +114,10 @@ const emitSubscriptionItemFailure = (
 		startedAt: number;
 		error: unknown;
 		itemId?: string | null;
-		input?: Record<string, unknown>;
+		input?:
+			| SubscriptionItemCreateRequest
+			| SubscriptionItemUpdateRequest
+			| SubscriptionItemListRequest;
 	},
 ) => {
 	const errorMeta = getErrorMeta(options.error);
@@ -224,6 +227,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: subscriptionItemCreateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as SubscriptionItemCreateRequest,
 				},
@@ -580,6 +584,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 			params: subscriptionItemRetrieveSchema,
 			body: subscriptionItemUpdateSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					body: {} as SubscriptionItemUpdateRequest,
 				},
@@ -695,7 +700,12 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 								? "CREATE_PRORATIONS"
 								: undefined);
 
-						const previousAttributes: Record<string, unknown> = {};
+						const previousAttributes: Partial<
+							Pick<
+								SubscriptionItemsResponse,
+								"price_id" | "quantity" | "metadata"
+							>
+						> = {};
 						if (price_id !== undefined) {
 							previousAttributes.price_id = existing.price_id;
 						}
@@ -1135,6 +1145,7 @@ export const listSubscriptionItems = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: subscriptionItemListSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: {
 					query: {} as SubscriptionItemListRequest,
 				},

@@ -13,7 +13,7 @@ describe("bullmq loading", () => {
 	it("hands out the loaded module after loadBullmq", async () => {
 		const { bullmq, loadBullmq } = await import("@/core/queue/bullmq");
 		const loaded = await loadBullmq();
-		expect(typeof loaded.Queue).toBe("function");
+		expect(loaded.Queue).toBeInstanceOf(Function);
 		expect(bullmq()).toBe(loaded);
 	});
 });

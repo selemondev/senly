@@ -25,7 +25,7 @@ const SECRET =
 	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 const DEV_BEARER = `Bearer ${tunnelEventsToken(SECRET)}`;
 
-const ENV_OVERRIDES: Record<string, string | undefined> = {
+const ENV_OVERRIDES = {
 	NODE_ENV: "test",
 	SENLY_STUDIO: undefined,
 	SENLY_SECRET: SECRET,
@@ -33,7 +33,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 	DARAJA_CONSUMER_SECRET: "test-consumer-secret",
 	DARAJA_BUSINESS_SHORT_CODE: "174379",
 	DARAJA_PASS_KEY: "test-pass-key",
-};
+} satisfies Record<string, string | undefined>;
 
 describe.skipIf(unavailable !== null)(
 	"billing.handler over HTTP (real PostgreSQL + Redis)",
@@ -90,18 +90,17 @@ describe.skipIf(unavailable !== null)(
 			method: string,
 			path: string,
 			authorization?: string,
-		): Promise<Response> =>
-			senly.handler(
-				new Request(`${BASE_URL}/api/billing${path}`, {
-					method,
-					headers: {
-						"content-type": "application/json",
-						"idempotency-key": crypto.randomUUID(),
-						...(authorization === undefined ? {} : { authorization }),
-					},
-					...(method === "GET" ? {} : { body: "{}" }),
-				}),
-			);
+		): Promise<Response> => {
+			const headers = new Headers({
+				"content-type": "application/json",
+				"idempotency-key": crypto.randomUUID(),
+			});
+			if (authorization !== undefined)
+				headers.set("authorization", authorization);
+			const init: RequestInit = { method, headers };
+			if (method !== "GET") init.body = "{}";
+			return senly.handler(new Request(`${BASE_URL}/api/billing${path}`, init));
+		};
 
 		const expectHidden = async (response: Response) => {
 			expect(response.status).toBe(404);

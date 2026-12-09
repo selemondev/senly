@@ -20,6 +20,18 @@ type SecretResponse = {
 	previous_secret_expires_at: number | null;
 };
 
+type CreateEndpointPayload = {
+	url: string;
+	enabled_events: string[];
+	api_version: string;
+	secret?: "generate";
+};
+
+type RequestBody = Record<
+	string,
+	string | number | boolean | readonly string[] | undefined
+>;
+
 describe.skipIf(skip !== null)(
 	"webhook endpoint secret rotation (real PostgreSQL + Redis)",
 	() => {
@@ -39,19 +51,22 @@ describe.skipIf(skip !== null)(
 		const call = async <T>(
 			method: string,
 			path: string,
-			body?: unknown,
+			body?: RequestBody,
 			idempotencyKey: string = crypto.randomUUID(),
 		) => {
+			const init: RequestInit = {
+				method,
+				headers: {
+					"content-type": "application/json",
+					"idempotency-key": idempotencyKey,
+					authorization: `Bearer ${tunnelEventsToken(instanceSecret)}`,
+				},
+			};
+			if (body !== undefined) {
+				init.body = JSON.stringify(body);
+			}
 			const response = await app.senly.handler(
-				new Request(`${BASE_URL}/api/billing${path}`, {
-					method,
-					headers: {
-						"content-type": "application/json",
-						"idempotency-key": idempotencyKey,
-						authorization: `Bearer ${tunnelEventsToken(instanceSecret)}`,
-					},
-					...(body !== undefined && { body: JSON.stringify(body) }),
-				}),
+				new Request(`${BASE_URL}/api/billing${path}`, init),
 			);
 			const text = await response.text();
 			// SAFETY: callers name the response shape of the route they call.
@@ -65,15 +80,18 @@ describe.skipIf(skip !== null)(
 			secret?: "generate",
 		): Promise<{ id: string; secret: string }> => {
 			urlSeq += 1;
+			const payload: CreateEndpointPayload = {
+				url: `https://example.com/rotation-${crypto.randomUUID()}-${urlSeq}`,
+				enabled_events: ["invoice.paid"],
+				api_version: "2026-11-26",
+			};
+			if (secret) {
+				payload.secret = secret;
+			}
 			const created = await call<{ id: string; secret: string }>(
 				"POST",
 				"/webhook-endpoints",
-				{
-					url: `https://example.com/rotation-${crypto.randomUUID()}-${urlSeq}`,
-					enabled_events: ["invoice.paid"],
-					api_version: "2026-11-26",
-					...(secret ? { secret } : {}),
-				},
+				payload,
 			);
 			expect(created.status, JSON.stringify(created.json)).toBe(201);
 			return created.json;

@@ -26,8 +26,8 @@ export const createInactivePaymentRegistry = (): ProviderRegistry => {
 	);
 };
 
-export const inactiveRefusal = async (
-	run: () => Promise<unknown>,
+export const inactiveRefusal = async <T>(
+	run: () => Promise<T>,
 ): Promise<{
 	status: number;
 	code: string;

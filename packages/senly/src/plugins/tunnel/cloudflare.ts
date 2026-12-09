@@ -150,7 +150,8 @@ export const RELAY_COMPATIBILITY = {
 	durableObjectClass: DURABLE_OBJECT_CLASS,
 } as const;
 
-type RequestInput = Omit<RequestInit, "body"> & {
+type RequestInput = Omit<RequestInit, "body" | "headers"> & {
+	headers?: Record<string, string>;
 	json?: unknown;
 	form?: FormData;
 	permission?: string;
@@ -166,18 +167,23 @@ export const createCloudflareClient = (
 		init: RequestInput = {},
 	): Promise<{ status: number; result: T | null }> => {
 		const { json, form, permission, ...rest } = init;
+		const headers: HeadersInit =
+			json === undefined
+				? { Authorization: `Bearer ${options.apiToken}`, ...rest.headers }
+				: {
+						Authorization: `Bearer ${options.apiToken}`,
+						"Content-Type": "application/json",
+						...rest.headers,
+					};
 		const response = await doFetch(`${API_BASE}${path}`, {
 			...rest,
-			headers: {
-				Authorization: `Bearer ${options.apiToken}`,
-				...(json === undefined ? {} : { "Content-Type": "application/json" }),
-				...rest.headers,
-			},
+			headers,
 			body: form ?? (json === undefined ? undefined : JSON.stringify(json)),
 		});
 
 		let payload: CloudflareEnvelope<T> | null = null;
 		try {
+			// SAFETY: Cloudflare v4 endpoints return JSON envelopes matching `CloudflareEnvelope<T>`; callers specify `T` per endpoint.
 			payload = (await response.json()) as CloudflareEnvelope<T>;
 		} catch {}
 
@@ -237,6 +243,7 @@ export const createCloudflareClient = (
 		});
 		let payload: CloudflareErrorBody | null = null;
 		try {
+			// SAFETY: Cloudflare v4 error responses return `{ errors?: Array<{ code: number }> }`.
 			payload = (await response.json()) as CloudflareErrorBody;
 		} catch {}
 		if (response.status === 401 || response.status === 403) {

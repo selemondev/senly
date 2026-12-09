@@ -2,11 +2,12 @@ import { ApiError, EndpointError } from "@senly/errors";
 import { BenefitType } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { validateLicenseKey } from "@/core/api/routes/license-keys/index";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import { createRateLimiters } from "@/core/redis/rate-limit";
 import type { PaymentContext } from "@/core/types/context";
-import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -14,16 +15,7 @@ import {
 } from "@/test-support/pg-harness";
 
 const skip = integrationUnavailableReason();
-const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
-	read: passthrough,
-	create: passthrough,
-	update: passthrough,
-	delete: passthrough,
-	validate: passthrough,
-} as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+const rateLimiters = createRateLimiters({ rateLimit: { enabled: false } });
 
 type Validation =
 	| { ok: true; valid: boolean; code: string }
@@ -38,7 +30,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -51,12 +43,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -100,9 +91,9 @@ describe.skipIf(skip !== null)(
 			body: { activation_label?: string; increment_usage?: number },
 		): Promise<Validation> => {
 			try {
-				const response = (await (
-					validateLicenseKey(rateLimiters) as unknown as DirectEndpoint
-				)({
+				// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+				const endpoint = validateLicenseKey(rateLimiters) as DirectEndpoint;
+				const response = await endpoint({
 					method: "POST",
 					body: { key, ...body },
 					context,
@@ -110,7 +101,11 @@ describe.skipIf(skip !== null)(
 						method: "POST",
 					}),
 					asResponse: true,
-				})) as Response;
+				});
+				if (!(response instanceof Response)) {
+					throw new Error("expected Response");
+				}
+				// SAFETY: validateLicenseKey returns a JSON object containing valid and code.
 				const json = (await response.json()) as {
 					valid: boolean;
 					code: string;

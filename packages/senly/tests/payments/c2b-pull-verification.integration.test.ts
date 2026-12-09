@@ -24,14 +24,20 @@ import type {
 } from "@/core/providers/daraja/types";
 import { enqueueC2BConfirmationVerification } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	GenericEndpointContext,
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import type {
 	C2BConfirmationVerificationJobData,
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { stubDarajaCollectEnv } from "@/test-support/daraja-env";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -67,11 +73,11 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-c2b-verify-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: {
 					version: DEFAULT_VERSION,
 					redis: ioRedisAdapter({
-						client: raw as never,
+						client: raw,
 						keyPrefix: `c2b-verify-${Date.now()}:`,
 					}),
 				},
@@ -84,17 +90,17 @@ describe.skipIf(skip !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: createRuntimeEvents(),
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_c2b_verify",
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
+					logWarning: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -211,7 +217,11 @@ describe.skipIf(skip !== null)(
 				nowMs: PAID_AT_MS + 60_000,
 				pullPage: async (_window, offset) =>
 					pullPage(offset === 0 ? listed : []),
-				recover: (tx) => recoverPulledC2BTransaction({ context } as never, tx),
+				recover: (tx) =>
+					recoverPulledC2BTransaction(
+						partialFake<GenericEndpointContext>({ context }),
+						tx,
+					),
 				reschedule: (data, delay) =>
 					enqueueC2BConfirmationVerification(queues, data, { delay }),
 				logger: { warn },
@@ -263,7 +273,10 @@ describe.skipIf(skip !== null)(
 
 			expect(await verify(job, [genuine])).toBe("duplicate");
 			expect(
-				await recoverPulledC2BTransaction({ context } as never, genuine),
+				await recoverPulledC2BTransaction(
+					partialFake<GenericEndpointContext>({ context }),
+					genuine,
+				),
 			).toBe("duplicate");
 			expect(await settledCounts()).toEqual({ receipts: 1, transactions: 1 });
 		});

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Job, JobType, Queue } from "bullmq";
+import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -93,10 +94,12 @@ export const drainTestClock = async (
 	const clockByRow = new Map<string, string | null>();
 	const belongsToClock = async (job: Job): Promise<boolean> => {
 		const payload: unknown = job.data?.data;
-		if (!payload || typeof payload !== "object") return false;
+		if (!(payload instanceof Object)) return false;
+		const entries = new Map(Object.entries(payload));
 		for (const field of ROW_FIELDS) {
-			const id = (payload as Partial<Record<RowField, unknown>>)[field];
-			if (typeof id !== "string") continue;
+			const parsedId = z.string().safeParse(entries.get(field));
+			if (!parsedId.success) continue;
+			const id = parsedId.data;
 			const key = `${field}:${id}`;
 			if (!clockByRow.has(key)) {
 				const rowClockId = await findRowClockId(

@@ -1,3 +1,4 @@
+import type { LogFieldInput } from "@senly/logger";
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
 import {
@@ -265,7 +266,7 @@ export type DarajaCallbackOptions = {
 export const darajaCallbackEnvelope = (
 	body: unknown,
 ): DarajaCallbackEnvelope => {
-	if (!body || typeof body !== "object") return "unknown";
+	if (!(body instanceof Object)) return "unknown";
 	if ("Body" in body) return "stk";
 	if ("Result" in body) return "result";
 	if ("TransactionType" in body && "TransID" in body && "MSISDN" in body) {
@@ -621,8 +622,7 @@ export const processStkCallback = async (
 	const storedMerchantRequestId = providerMetadata?.merchant_request_id;
 	if (
 		storedIntent &&
-		(typeof storedMerchantRequestId !== "string" ||
-			storedMerchantRequestId !== callback.merchant_request_id)
+		storedMerchantRequestId !== callback.merchant_request_id
 	) {
 		context.logger?.warn(
 			"Ignoring STK callback: MerchantRequestID does not match the STK push",
@@ -656,7 +656,7 @@ export const processStkCallback = async (
 	);
 	const rawCallback = {
 		...callback,
-		callback: body as Record<string, unknown>,
+		callback: body,
 	};
 	const providerEventId = buildDarajaStkEventFingerprint(callback);
 
@@ -679,10 +679,13 @@ export const processStkCallback = async (
 		verify_with_provider: true,
 		...providerCallbackIdField(options?.providerCallbackId),
 	};
-	const queuedCallback = await enqueuePaymentCallback(
-		context.internalQueues,
-		callbackJob,
-	).catch(async (error: unknown) => {
+	let queuedCallback: Awaited<ReturnType<typeof enqueuePaymentCallback>>;
+	try {
+		queuedCallback = await enqueuePaymentCallback(
+			context.internalQueues,
+			callbackJob,
+		);
+	} catch (error) {
 		if (callback.result_code === 0) {
 			await recordCallbackCandidate(context, options?.providerCallbackId, {
 				kind: DarajaCallbackKind.STK,
@@ -693,7 +696,7 @@ export const processStkCallback = async (
 			});
 		}
 		throw error;
-	});
+	}
 	await recordRepeatedDelivery(
 		context,
 		context.internalQueues.payment,
@@ -783,14 +786,15 @@ const judgeC2BConfirmation = (
 		}
 		if (comparison === "match") payerMsisdn = tryNormalizePhoneNumber(shown);
 	}
-	return {
+	const confirmedVerdict: Extract<C2BStatusVerdict, { kind: "confirmed" }> = {
 		kind: "confirmed",
 		settlement: {
 			...confirmation,
 			TransAmount: minorUnitsToShillingText(result.amount),
 		},
-		...(payerMsisdn ? { payer_msisdn: payerMsisdn } : {}),
 	};
+	if (payerMsisdn) confirmedVerdict.payer_msisdn = payerMsisdn;
+	return confirmedVerdict;
 };
 
 type StkReceiptVerdict = "confirmed" | "contradicted" | "unchecked";
@@ -866,7 +870,7 @@ const judgeStkReceipt = (
 const settleReversedPayment = async (
 	context: PaymentContext & { requestId?: string },
 	transaction: TransactionResponse,
-	statusResult: Record<string, unknown>,
+	statusResult: ReturnType<typeof transactionStatusResultFields>,
 	recordStatusResult: () => Promise<void>,
 ) => {
 	const { internalAdapter, adapter } = context;
@@ -936,32 +940,36 @@ const settleReversedPayment = async (
 						const current = await internalAdapter.findTransactionById(
 							transaction.id,
 						);
-						const reversed =
+						let reversed = null;
+						if (
 							current &&
-							REVERSIBLE_TRANSACTION_STATUSES.includes(
-								current.status as TransactionStatus,
+							REVERSIBLE_TRANSACTION_STATUSES.some(
+								(status) => status === current.status,
 							)
-								? await internalAdapter.updateTransactionStatusIfCurrent(
-										current.id,
-										REVERSIBLE_TRANSACTION_STATUSES,
-										{
-											status: TransactionStatus.REVERSED,
-											provider_metadata: {
-												...current.provider_metadata,
-												...statusResult,
-												...(alreadyRecorded && existing
-													? {
-															external_reversal: {
-																refund_id: existing.id,
-																provider_reference:
-																	transaction.provider_reference,
-															},
-														}
-													: {}),
+						) {
+							const baseMetadata = {
+								...current.provider_metadata,
+								...statusResult,
+							};
+							const reversedMetadata =
+								alreadyRecorded && existing
+									? {
+											...baseMetadata,
+											external_reversal: {
+												refund_id: existing.id,
+												provider_reference: transaction.provider_reference,
 											},
-										},
-									)
-								: null;
+										}
+									: baseMetadata;
+							reversed = await internalAdapter.updateTransactionStatusIfCurrent(
+								current.id,
+								REVERSIBLE_TRANSACTION_STATUSES,
+								{
+									status: TransactionStatus.REVERSED,
+									provider_metadata: reversedMetadata,
+								},
+							);
+						}
 						if (reversed) {
 							const idempotencyKey = generateEventIdempotencyKey(
 								EventsEnum.TRANSACTION_REVERSED,
@@ -998,17 +1006,18 @@ const settleReversedPayment = async (
 	);
 
 	if (settled.skipReason) {
+		const warnFields: LogFieldInput = {
+			code: "PROVIDER_REVERSAL_NOT_RECORDED",
+			reason: settled.skipReason,
+			transactionId: transaction.id,
+			paymentIntentId,
+		};
+		if (settled.unrecorded > 0) {
+			warnFields.unrecordedAmount = settled.unrecorded;
+		}
 		context.logger.warn(
 			"Daraja transaction status reports a payment reversed; marked the transaction REVERSED and recorded no external reversal",
-			{
-				code: "PROVIDER_REVERSAL_NOT_RECORDED",
-				reason: settled.skipReason,
-				...(settled.unrecorded > 0
-					? { unrecordedAmount: settled.unrecorded }
-					: {}),
-				transactionId: transaction.id,
-				paymentIntentId,
-			},
+			warnFields,
 		);
 	}
 	for (const event of settled.events) {
@@ -1227,7 +1236,7 @@ export const processTransactionStatusResult = async (
 		if (payoutResultQueued && context.internalQueues) {
 			const rawResult = {
 				...result,
-				callback: body as Record<string, unknown>,
+				callback: body,
 			};
 			const providerEventId = hashProviderPayload({
 				provider: DARAJA_PROVIDER_ID,
@@ -1291,7 +1300,7 @@ export const processTransactionStatusResult = async (
 		if (refundResultQueued && context.internalQueues) {
 			const rawResult = {
 				...result,
-				callback: body as Record<string, unknown>,
+				callback: body,
 			};
 			const providerEventId = hashProviderPayload({
 				provider: DARAJA_PROVIDER_ID,
@@ -1409,8 +1418,8 @@ export const processTransactionStatusResult = async (
 
 	if (
 		transaction.type === Transaction.PAYMENT &&
-		REVERSIBLE_TRANSACTION_STATUSES.includes(
-			transaction.status as TransactionStatus,
+		REVERSIBLE_TRANSACTION_STATUSES.some(
+			(status) => status === transaction.status,
 		) &&
 		mappedStatus === TransactionStatus.REVERSED
 	) {
@@ -1462,15 +1471,23 @@ export const processTransactionStatusResult = async (
 			: ProviderEventRecordStatus.IGNORED,
 	);
 
+	if (!updated) {
+		return {
+			received: true as const,
+			matched: true,
+			transaction_id: transaction.id,
+			provider_event_record_id: providerEventRecordId,
+			result,
+			rejection: "transaction_status_not_allowed" as const,
+		};
+	}
+
 	return {
 		received: true as const,
 		matched: true,
 		transaction_id: transaction.id,
 		provider_event_record_id: providerEventRecordId,
 		result,
-		...(updated
-			? {}
-			: { rejection: "transaction_status_not_allowed" as const }),
 	};
 };
 
@@ -1516,7 +1533,7 @@ export const processReversalResult = async (
 
 	const rawResult = {
 		...result,
-		callback: body as Record<string, unknown>,
+		callback: body,
 	};
 	const providerEventId = hashProviderPayload({
 		provider: DARAJA_PROVIDER_ID,
@@ -1525,7 +1542,7 @@ export const processReversalResult = async (
 		result_code: result.result_code,
 	});
 
-	const queuedResult = await enqueueRefundResult(context.internalQueues, {
+	const refundResultJob: Parameters<typeof enqueueRefundResult>[1] = {
 		refund_id: refund.id,
 		provider: DARAJA_PROVIDER_ID,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
@@ -1535,15 +1552,17 @@ export const processReversalResult = async (
 		result_description: result.result_desc,
 		provider_transaction_id: result.transaction_id,
 		reversed_amount: result.amount,
-		...(match.retired
-			? {
-					retired_attempt: true,
-					retired_originator_conversation_id: originatorId,
-					retired_reversal_amount: match.request?.reversal_amount,
-				}
-			: {}),
 		...providerCallbackIdField(options?.providerCallbackId),
-	});
+	};
+	if (match.retired) {
+		refundResultJob.retired_attempt = true;
+		refundResultJob.retired_originator_conversation_id = originatorId;
+		refundResultJob.retired_reversal_amount = match.request?.reversal_amount;
+	}
+	const queuedResult = await enqueueRefundResult(
+		context.internalQueues,
+		refundResultJob,
+	);
 	await recordRepeatedDelivery(
 		context,
 		context.internalQueues.payment,
@@ -1885,12 +1904,16 @@ const processInterimResult = async (
 			},
 		},
 	);
-	return {
+	const interimOutcome: Extract<
+		ProcessDarajaCallbackResult,
+		{ kind: "interim_result" }
+	> = {
 		kind: "interim_result",
 		received: true,
-		...(refund ? { refund_id: refund.id } : {}),
 		result,
 	};
+	if (refund) interimOutcome.refund_id = refund.id;
+	return interimOutcome;
 };
 
 const issuedRequestFor = async (
@@ -1928,6 +1951,7 @@ const payoutResultCodeFromStatus = (
 	return null;
 };
 
+// STRUCTURAL: parses the raw Daraja B2C Result callback body via parseB2CResult.
 const processB2CResult = async (
 	context: PaymentContext & { requestId?: string },
 	issued: IssuedRequest,
@@ -1991,7 +2015,7 @@ const processB2CResult = async (
 			provider_event_id: providerEventId,
 			provider_event_payload_hash: hashProviderPayload({
 				...result,
-				callback: body as Record<string, unknown>,
+				callback: body,
 			}),
 			source: "result",
 			result_code: result.result_code,
@@ -2013,16 +2037,21 @@ const processB2CResult = async (
 		);
 	}
 
-	return {
+	const b2cOutcome: Extract<
+		ProcessDarajaCallbackResult,
+		{ kind: "b2c_result" }
+	> = {
 		kind: "b2c_result",
 		received: true,
 		matched: true,
 		interim,
-		...(payout ? { payout_id: payout.id } : {}),
 		result,
 	};
+	if (payout) b2cOutcome.payout_id = payout.id;
+	return b2cOutcome;
 };
 
+// STRUCTURAL: parses the raw Daraja Account Balance Result callback body via parseAccountBalanceResult.
 const processAccountBalanceResult = async (
 	context: PaymentContext & { requestId?: string },
 	issued: IssuedRequest,
@@ -2069,6 +2098,7 @@ const processAccountBalanceResult = async (
 	};
 };
 
+// STRUCTURAL: parses the raw Daraja Result callback body via parseTransactionStatusResultBody to route by issued request kind.
 const processIssuedResult = async (
 	context: PaymentContext & { requestId?: string },
 	body: unknown,
@@ -2119,13 +2149,17 @@ const processIssuedTimeout = async (
 					payout_id: payout.id,
 				});
 			}
-			return {
+			const timeoutOutcome: Extract<
+				ProcessDarajaCallbackResult,
+				{ kind: "b2c_timeout" }
+			> = {
 				kind: "b2c_timeout",
 				received: true,
 				matched: true,
-				...(payout ? { payout_id: payout.id } : {}),
 				originator_conversation_id: originatorConversationId,
 			};
+			if (payout) timeoutOutcome.payout_id = payout.id;
+			return timeoutOutcome;
 		}
 		case "account_balance":
 			return {

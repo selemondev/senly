@@ -10,15 +10,18 @@ import {
 	stripPrefix,
 } from "@/core/db/utils";
 import { paymentIntentRetrieveRequestSchema } from "@/core/schemas";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	PaymentRequestContext,
+} from "@/core/types/context";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const VERSION = "2026-11-26";
 const UUID = "01a17e77-ad88-7df2-8959-8b82e2ba9e5c";
 
-// SAFETY: with rate limiting off, a malformed id is rejected before anything reads the database or Redis.
-const testContext = {
+const testContext = partialFake<PaymentContext>({
 	appName: "Acme",
 	baseURL: "https://api.acme.test/api/billing",
 	tunnelURL: "",
@@ -32,7 +35,7 @@ const testContext = {
 		version: VERSION,
 		rateLimit: { enabled: false },
 	},
-} as unknown as PaymentContext;
+});
 
 describe("path param validation", () => {
 	const { handler } = router(testContext, { routeServerOnly: "all" });
@@ -95,7 +98,9 @@ describe("path param validation", () => {
 
 		await endpoint({
 			params: { id: `pi_${UUID}` },
-			context: { options: { version: VERSION } } as never,
+			context: partialFake<PaymentRequestContext>({
+				options: { version: VERSION },
+			}),
 		});
 
 		expect(received).toBe(`pi_${UUID}`);
@@ -107,25 +112,25 @@ type RouterEndpoint = {
 	options: { method?: unknown; params?: z.ZodObject };
 };
 
-const NON_SENLY_ID_PARAMS: Record<string, true> = {
-	token: true,
-	external_id: true,
-	key: true,
-};
+const NON_SENLY_ID_PARAMS: ReadonlySet<string> = new Set([
+	"token",
+	"external_id",
+	"key",
+]);
 
-const RESOURCE_BY_SEGMENT: Record<string, keyof typeof PREFIXES> = {
-	sessions: "checkout_sessions",
-	identities: "agent_identities",
-	policies: "agent_authorization_policies",
-	quotes: "agent_quotes",
-	orders: "agent_orders",
-	files: "benefit_files",
-	activations: "license_key_activations",
-	seats: "subscription_seats",
-	meter_events: "usage_events",
-	"webhook-endpoints": "webhook_endpoints",
-	"webhook-deliveries": "webhook_deliveries",
-};
+const RESOURCE_BY_SEGMENT = new Map<string, keyof typeof PREFIXES>([
+	["sessions", "checkout_sessions"],
+	["identities", "agent_identities"],
+	["policies", "agent_authorization_policies"],
+	["quotes", "agent_quotes"],
+	["orders", "agent_orders"],
+	["files", "benefit_files"],
+	["activations", "license_key_activations"],
+	["seats", "subscription_seats"],
+	["meter_events", "usage_events"],
+	["webhook-endpoints", "webhook_endpoints"],
+	["webhook-deliveries", "webhook_deliveries"],
+]);
 
 const isResource = (segment: string): segment is keyof typeof PREFIXES =>
 	segment in PREFIXES;
@@ -137,7 +142,7 @@ const sampleIdOf = (segments: string[], index: number): string | null => {
 		return addPortalSessionPrefix("billing", UUID);
 	}
 	if (portal === "portal") return addPortalSessionPrefix("benefits", UUID);
-	const resource = RESOURCE_BY_SEGMENT[owner] ?? owner;
+	const resource = RESOURCE_BY_SEGMENT.get(owner) ?? owner;
 	if (!isResource(resource)) return null;
 	return resource === "invoice_line_items"
 		? addPrefix(resource, "1")
@@ -147,7 +152,7 @@ const sampleIdOf = (segments: string[], index: number): string | null => {
 describe("mounted routes", () => {
 	const endpoints = Object.values(getRouterEndpoints(testContext)).filter(
 		(value): value is RouterEndpoint =>
-			typeof value === "function" && "path" in value && "options" in value,
+			value instanceof Function && "path" in value && "options" in value,
 	);
 	const idParams: {
 		route: string;
@@ -158,7 +163,7 @@ describe("mounted routes", () => {
 		const segments = endpoint.path.split("/");
 		for (const [index, segment] of segments.entries()) {
 			const name = segment.startsWith(":") ? segment.slice(1) : undefined;
-			if (!name || NON_SENLY_ID_PARAMS[name]) continue;
+			if (!name || NON_SENLY_ID_PARAMS.has(name)) continue;
 			idParams.push({
 				route: `${String(endpoint.options.method)} ${endpoint.path} :${name}`,
 				sampleId: sampleIdOf(segments, index),

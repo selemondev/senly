@@ -47,5 +47,6 @@ export const delayedError = (): Error => new (bullmq().DelayedError)();
 export const unrecoverableError = (message?: string): Error =>
 	new (bullmq().UnrecoverableError)(message);
 
+// STRUCTURAL: checks whether an arbitrary caught value is BullMQ's dynamically loaded UnrecoverableError.
 export const isUnrecoverableError = (error: unknown): boolean =>
 	error instanceof bullmq().UnrecoverableError;

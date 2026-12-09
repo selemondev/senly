@@ -1125,6 +1125,7 @@ export const createProrationHelpers = (
 					billing.daysUntilDue
 						? addDaysToDate(changedAt, billing.daysUntilDue)
 						: null,
+				// SAFETY: billing.collectionMethod is read from the subscription's CollectionMethod enum.
 				collection_method: billing.collectionMethod as CollectionMethod,
 				auto_advance: true,
 				attempt_count: 0,

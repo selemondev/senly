@@ -19,7 +19,6 @@ import {
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import * as simulatorFetch from "@/core/providers/daraja/simulator/fetch";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import type { $fetch } from "@/core/utils/fetch";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -67,7 +66,7 @@ describe.skipIf(skip !== null)(
 						refusePrompts && path === STK_PUSH_PATH
 							? INVALID_CREDENTIALS
 							: inner(path, init);
-					return refusing as unknown as typeof $fetch;
+					return refusing;
 				},
 			);
 		}, 120_000);

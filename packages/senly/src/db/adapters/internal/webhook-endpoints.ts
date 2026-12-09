@@ -13,6 +13,7 @@ import { addPrefix } from "@/core/db/utils";
 import type { WebhookEndpointCreateRequest } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import type { DbWebhookEndpointInsert } from "@/core/types/db/schema/db";
 
 import type { ListOrder } from "./pagination";
 
@@ -121,20 +122,21 @@ export const createWebhookEndpointsMethods = (
 						},
 					);
 				}
-				const result = await update("webhook_endpoints", endpointWhere, {
+				const patch: Partial<DbWebhookEndpointInsert> = {
 					...data,
-					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
-					...(data.is_active === true
-						? {
-								disabled_reason: null,
-								disabled_at: null,
-								failing_since: null,
-								throttled_until: null,
-								consecutive_failures: 0,
-							}
-						: {}),
 					updated_at: realClock.now(),
-				});
+				};
+				if (data.metadata !== undefined) {
+					patch.metadata = data.metadata;
+				}
+				if (data.is_active === true) {
+					patch.disabled_reason = null;
+					patch.disabled_at = null;
+					patch.failing_since = null;
+					patch.throttled_until = null;
+					patch.consecutive_failures = 0;
+				}
+				const result = await update("webhook_endpoints", endpointWhere, patch);
 				if (!result) return null;
 				return webhookEndpointResponse(result);
 			}),

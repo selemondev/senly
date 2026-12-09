@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 import { WebHookStatus } from "@senly/shared";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -116,6 +117,7 @@ export const listWebhookDeliveries = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			query: webhookDeliveryListRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { query: {} as WebhookDeliveryListRequest },
 				openapi: openapi({
 					summary: "List webhook deliveries",
@@ -239,16 +241,19 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 					"WEBHOOK_ENDPOINT_DISABLED",
 					409,
 				);
-			if (delivery.payload_redacted_at !== null)
+			if (delivery.payload_redacted_at !== null) {
+				const objectType = z.string().safeParse(delivery.payload.object_type);
+				const objectId = z.string().safeParse(delivery.payload.object_id);
 				throw new ApiError(
 					`Webhook delivery ${ctx.params.id} payload was removed after the retention window`,
 					"WEBHOOK_DELIVERY_PAYLOAD_REDACTED",
 					409,
 					{
-						object_type: delivery.payload.object_type ?? null,
-						object_id: delivery.payload.object_id ?? null,
+						object_type: objectType.success ? objectType.data : null,
+						object_id: objectId.success ? objectId.data : null,
 					},
 				);
+			}
 			const result = await queueWebhookDeliveryReplay(
 				ctx.context,
 				ctx.params.id,

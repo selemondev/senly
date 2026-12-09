@@ -29,6 +29,8 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -40,12 +42,12 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 describe.skipIf(skip !== null)(
 	"a provider success always lands on the invoice (real PostgreSQL + Redis)",
@@ -62,8 +64,10 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-settle-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
-				options: { version: DEFAULT_VERSION },
+			context = partialFake<PaymentContext>({
+				options: partialFake<PaymentContext["options"]>({
+					version: DEFAULT_VERSION,
+				}),
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -75,13 +79,12 @@ describe.skipIf(skip !== null)(
 				runtimeEvents: { emit: <T>(value: T) => value },
 				plugins: [],
 				pluginEvents: {},
-				logger: {
-					debug: () => {},
+				logger: partialFake<PaymentContext["logger"]>({
 					info: () => {},
 					warn: () => {},
 					error: () => {},
-				},
-			} as unknown as PaymentContext;
+				}),
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -456,12 +459,12 @@ describe.skipIf(skip !== null)(
 				3000,
 				PaymentIntentStatus.PROCESSING,
 			);
-			const crashingAfterCommit = {
+			const crashingAfterCommit: InternalAdapter = {
 				...kit.internalAdapter,
 				findCheckoutSessionByPaymentIntentId: async () => {
 					throw new Error("worker crashed after the success commit");
 				},
-			} as InternalAdapter;
+			};
 
 			await expect(
 				callback(success(intentId, 3000), crashingAfterCommit),
@@ -511,10 +514,10 @@ describe.skipIf(skip !== null)(
 
 			await handleInvoiceAutoCharge(
 				context,
-				{
+				partialFake<Job<InvoiceJobData>>({
 					id: "settle-test",
 					data: { type: "auto_charge", data: { invoice_id: invoiceId } },
-				} as Job<InvoiceJobData>,
+				}),
 				kit.internalAdapter,
 				queues,
 				kit.adapter,
@@ -538,11 +541,9 @@ describe.skipIf(skip !== null)(
 				provider: "DARAJA",
 			});
 
-			const response = (await (
-				payInvoice(rateLimiters) as unknown as (
-					input: Record<string, unknown>,
-				) => Promise<Response>
-			)({
+			// SAFETY: createPaymentEndpoint returns a callable endpoint matching DirectEndpoint.
+			const payInvoiceRoute = payInvoice(rateLimiters) as DirectEndpoint;
+			const response = await payInvoiceRoute({
 				method: "POST",
 				params: { id: addPrefix("invoices", invoiceId) },
 				body: { payment_method_id: paymentMethod.id },
@@ -552,7 +553,10 @@ describe.skipIf(skip !== null)(
 					headers: { "idempotency-key": crypto.randomUUID() },
 				}),
 				asResponse: true,
-			})) as Response;
+			});
+			if (!(response instanceof Response)) {
+				throw new TypeError("route did not return a Response");
+			}
 
 			expect(response.status).toBe(200);
 			expect(await response.json()).toMatchObject({

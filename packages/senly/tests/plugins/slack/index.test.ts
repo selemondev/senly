@@ -1,8 +1,11 @@
+import type { JobsOptions } from "bullmq";
 import { describe, expect, it } from "vitest";
 
 import type { SenlyPluginContext } from "@/core/plugins";
 import { slack } from "@/core/plugins/slack";
 import type { SlackClient } from "@/core/plugins/slack/types";
+import type { DBTransactionAdapter } from "@/core/types/db/adapter";
+import { type Fake, partialFake } from "@/test-support/partial-fake";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
@@ -13,9 +16,7 @@ const INVITE_ID = "I01234567";
 
 type ClientCalls = { inviteToChannel: unknown[] };
 
-const makeFakeClient = (
-	overrides: Partial<SlackClient> = {},
-): { client: SlackClient; calls: ClientCalls } => {
+const makeFakeClient = (overrides: Partial<SlackClient> = {}) => {
 	const calls: ClientCalls = { inviteToChannel: [] };
 	const client: SlackClient = {
 		inviteToChannel: async (input) => {
@@ -27,100 +28,121 @@ const makeFakeClient = (
 	return { client, calls };
 };
 
-type EnqueuedJob = { name: string; payload: unknown; options?: unknown };
+type FulfillmentCreateInput = Parameters<
+	SenlyPluginContext["internalAdapter"]["createBenefitFulfillment"]
+>[0];
+type FulfillmentPatch = Parameters<
+	SenlyPluginContext["internalAdapter"]["updateBenefitFulfillmentStatusIfCurrent"]
+>[2];
+type RecordedEvent = Parameters<
+	SenlyPluginContext["internalAdapter"]["createEvent"]
+>[0];
+type EnqueuedJob = { name: string; payload: unknown; options?: JobsOptions };
 type AdapterUpdate = {
 	id: string;
 	currentStatuses: string[];
-	patch: Record<string, unknown>;
+	patch: FulfillmentPatch;
 };
 
 type CtxParts = {
 	ctx: SenlyPluginContext;
 	enqueued: EnqueuedJob[];
 	updates: AdapterUpdate[];
-	created: unknown[];
-	events: Record<string, unknown>[];
+	created: FulfillmentCreateInput[];
+	events: RecordedEvent[];
 	commits: string[][];
 };
 
 const buildCtx = (
-	adapterOverrides: Record<string, unknown> = {},
+	adapterOverrides: Fake<SenlyPluginContext["internalAdapter"]> = {},
 	{ failEventType }: { failEventType?: string } = {},
 ): CtxParts => {
 	const enqueued: EnqueuedJob[] = [];
 	const updates: AdapterUpdate[] = [];
-	const created: unknown[] = [];
-	const events: Record<string, unknown>[] = [];
+	const created: FulfillmentCreateInput[] = [];
+	const events: RecordedEvent[] = [];
 	const tx = createStagedTransaction();
 	let stateVersion = 0;
 
-	const internalAdapter = {
+	const internalAdapter = partialFake<SenlyPluginContext["internalAdapter"]>({
 		updateBenefitFulfillmentStatusIfCurrent: async (
-			id: string,
-			currentStatuses: string[],
-			patch: Record<string, unknown>,
+			id,
+			currentStatuses,
+			patch,
 		) => {
 			tx.write(`status:${patch.status}`, () =>
 				updates.push({ id, currentStatuses, patch }),
 			);
 			return { id, ...patch };
 		},
-		createBenefitFulfillment: async (input: unknown) => {
+		createBenefitFulfillment: async (input) => {
 			created.push(input);
-			return { id: FULFILLMENT_ID, ...(input as object) };
+			return { id: FULFILLMENT_ID, ...input };
 		},
-		createEvent: async (input: Record<string, unknown>) => {
+		createEvent: async (input) => {
 			if (input.type === failEventType) {
 				throw new Error(`forced ${input.type} failure`);
 			}
 			tx.write(`event:${input.type}`, () => events.push(input));
 			return { id: "evt_slack_0001", ...input };
 		},
-		bumpCustomerStateVersion: async (customerId: string) => {
+		bumpCustomerStateVersion: async (customerId) => {
 			tx.write(`bump:${customerId}`, () => {});
 			stateVersion += 1;
 			return stateVersion;
 		},
-		findBenefitGrantById: async (id: string) => ({
+		findBenefitGrantById: async (id) => ({
 			id,
 			benefit_id: BENEFIT_ID,
 			customer_id: CUSTOMER_ID,
 			status: "GRANTED",
 		}),
 		...adapterOverrides,
-	} as unknown as SenlyPluginContext["internalAdapter"];
+	});
 
-	const ctx = {
-		pluginId: "slack",
-		namespace: "slack",
-		appName: "Test",
-		baseURL: "https://host/api/billing",
-		version: "2026-11-26",
-		secret: "s",
-		options: { version: "2026-11-26" },
-		adapter: tx.adapter,
-		internalAdapter,
-		runtimeEvents: { emit: (event: unknown) => event },
-		logger: {
-			set() {},
-			debug() {},
-			info() {},
-			warn() {},
-			error() {},
-		},
-		jobs: {
-			enqueue: async (name: string, payload: unknown, options?: unknown) => {
-				enqueued.push({ name, payload, options });
+	const ctx: SenlyPluginContext = {
+		...partialFake<SenlyPluginContext>({
+			pluginId: "slack",
+			namespace: "slack",
+			appName: "Test",
+			baseURL: "https://host/api/billing",
+			version: "2026-11-26",
+			secret: "s",
+			options: { version: "2026-11-26" },
+			adapter: {
+				transaction: (callback) =>
+					tx.adapter.transaction(() =>
+						callback(partialFake<DBTransactionAdapter>({})),
+					),
 			},
-		},
-	} as unknown as SenlyPluginContext;
+			runtimeEvents: { emit: <T>(event: T) => event },
+			logger: {
+				set() {},
+				debug() {},
+				info() {},
+				warn() {},
+				error() {},
+			},
+			jobs: {
+				enqueue: async <Payload>(
+					name: string,
+					payload: Payload,
+					options?: JobsOptions,
+				) => {
+					enqueued.push({ name, payload, options });
+					return null;
+				},
+			},
+		}),
+		internalAdapter,
+	};
 
 	return { ctx, enqueued, updates, created, events, commits: tx.commits };
 };
 
-const slackBenefit = (props: Record<string, unknown>) => ({
+const slackBenefit = (props: { channel_id?: string }) => ({
 	id: BENEFIT_ID,
-	type: "SLACK_CONNECT",
+	type: "SLACK_CONNECT" as const,
 	slug: "slack",
 	name: "Community Slack",
 	properties: props,
@@ -196,8 +218,7 @@ describe("slack deliver job", () => {
 		});
 
 		const plugin = slack({ botToken: "xoxb", client });
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -283,9 +304,8 @@ describe("slack deliver job", () => {
 		});
 
 		const plugin = slack({ botToken: "xoxb", client });
-		const jobs = plugin.jobs?.() as any;
 
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,
@@ -329,10 +349,9 @@ describe("slack deliver job", () => {
 		});
 
 		const plugin = slack({ botToken: "xoxb", client });
-		const jobs = plugin.jobs?.() as any;
 
 		await expect(
-			jobs.deliver.handler(
+			plugin.jobs?.().deliver.handler(
 				{
 					benefitGrantId: GRANT_ID,
 					benefitId: BENEFIT_ID,
@@ -353,9 +372,9 @@ describe("slack deliver job", () => {
 		);
 		expect(failedEvent).toBeDefined();
 		expect(failedEvent?.object_id).toBe(FULFILLMENT_ID);
-		expect((failedEvent?.data as any)?.error?.message).toContain(
-			"channel_not_found",
-		);
+		expect(failedEvent?.data).toMatchObject({
+			error: { message: expect.stringContaining("channel_not_found") },
+		});
 	});
 
 	it("is a no-op when the fulfillment is already DELIVERED", async () => {
@@ -376,8 +395,7 @@ describe("slack deliver job", () => {
 		});
 
 		const plugin = slack({ botToken: "xoxb", client });
-		const jobs = plugin.jobs?.() as any;
-		await jobs.deliver.handler(
+		await plugin.jobs?.().deliver.handler(
 			{
 				benefitGrantId: GRANT_ID,
 				benefitId: BENEFIT_ID,

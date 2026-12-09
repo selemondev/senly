@@ -6,34 +6,41 @@ import { buildEmailContent } from "@/core/queue/workers/worker.config";
 import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type { EmailJobData } from "@/core/types/queues.interface";
+import { partialFake } from "@/test-support/partial-fake";
 
-const invoice = {
+const invoice = partialFake<InvoiceResponse>({
 	id: "in_01939f2e-8c1d-7a3b-9d4e-0123456789ab",
 	number: "INV-000042",
-} as InvoiceResponse;
+});
 
-const creditNote = {
+const creditNote = partialFake<CreditNoteResponse>({
 	id: "cn_01939f2e-8c1d-7a3b-9d4e-0123456789ef",
 	number: "CN-000001",
 	customer_id: "cus_01939f2e-8c1d-7a3b-9d4e-0123456789cd",
 	amount: 58_000,
 	reason: CreditNoteReason.PRODUCT_UNSATISFACTORY,
-} as CreditNoteResponse;
+});
 
 const setup = (options?: {
 	invoices?: SenlyOptions["invoices"];
 	customerEmail?: string | null;
 	baseURL?: string | null;
 }) => {
-	const add = vi.fn().mockResolvedValue({});
-	const context = {
+	const add = vi.fn(
+		async (
+			_name: string,
+			_data: EmailJobData,
+			_opts?: { jobId?: string },
+		) => ({}),
+	);
+	const context = partialFake<PaymentContext>({
 		options: { invoices: options?.invoices },
 		baseURL:
 			options?.baseURL === undefined
 				? "https://pay.example.test"
-				: options.baseURL,
-		internalQueues: { email: { add } } as unknown as InternalQueues,
+				: (options.baseURL ?? undefined),
+		internalQueues: { email: { add } },
 		internalAdapter: {
 			findCustomerById: vi.fn().mockResolvedValue({
 				email:
@@ -43,7 +50,7 @@ const setup = (options?: {
 			}),
 			ensureInvoicePaymentToken: vi.fn().mockResolvedValue("tok_abc"),
 		},
-	} as unknown as PaymentContext;
+	});
 	return { add, context };
 };
 
@@ -54,11 +61,10 @@ describe("enqueueCreditNoteEmail", () => {
 		await enqueueCreditNoteEmail(context, creditNote, invoice);
 
 		expect(add).toHaveBeenCalledOnce();
-		const [name, data, opts] = add.mock.calls[0] as [
-			string,
-			Record<string, unknown>,
-			{ jobId: string },
-		];
+		const call = add.mock.calls[0];
+		expect(call).toBeDefined();
+		if (!call) return;
+		const [name, data, opts] = call;
 		expect(name).toBe("email:credit_note.issued");
 		expect(data).toMatchObject({
 			type: "credit_note.issued",
@@ -71,7 +77,7 @@ describe("enqueueCreditNoteEmail", () => {
 				pdf_link: `https://pay.example.test/pay/tok_abc/credit_notes/${creditNote.id}/pdf`,
 			},
 		});
-		expect(opts.jobId).toBe(`email-credit_note.issued-${creditNote.id}`);
+		expect(opts?.jobId).toBe(`email-credit_note.issued-${creditNote.id}`);
 	});
 
 	test("sends nothing when invoices.creditNoteEmail is false", async () => {

@@ -4,29 +4,43 @@ import { createPaymentEndpoint } from "@/core/api";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { initSenly } from "@/core/init/base";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
+import type {
+	SenlyPluginEndpointMap,
+	SenlyPluginEndpointTree,
+} from "@/core/plugins/types";
 import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRateLimiters } from "@/core/redis/rate-limit";
+import { createRuntimeEvents } from "@/core/runtime/events";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RedisClient } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 
 const CLIENT = "203.0.113.1";
 
+const pluginTree = (
+	endpoints: SenlyPluginEndpointMap,
+): SenlyPluginEndpointTree =>
+	// SAFETY: better-call endpoints are contravariant in options; runtime routing reads them as SenlyPluginEndpointTree.
+	endpoints as SenlyPluginEndpointTree;
+
 const installCountingRedis = () => {
 	const counts = new Map<string, number>();
-	initializeRedis({
-		async consume(key: string, maxRequests: number, windowSeconds: number) {
-			const count = (counts.get(key) ?? 0) + 1;
-			counts.set(key, count);
-			return {
-				admitted: count <= maxRequests,
-				count: Math.min(count, maxRequests),
-				remaining: Math.max(0, maxRequests - count),
-				reset: Date.now() + windowSeconds * 1000,
-			};
-		},
-	} as unknown as RedisClient);
+	initializeRedis(
+		partialFake<RedisClient>({
+			async consume(key: string, maxRequests: number, windowSeconds: number) {
+				const count = (counts.get(key) ?? 0) + 1;
+				counts.set(key, count);
+				return {
+					admitted: count <= maxRequests,
+					count: Math.min(count, maxRequests),
+					remaining: Math.max(0, maxRequests - count),
+					reset: Date.now() + windowSeconds * 1000,
+				};
+			},
+		}),
+	);
 };
 
 describe("router construction", () => {
@@ -49,15 +63,15 @@ describe("router construction", () => {
 	});
 
 	it("builds endpoints and rate limiters once, not on every request", async () => {
-		const options = {
+		const options = partialFake<SenlyOptions>({
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],
 			rateLimit: { limits: { create: { maxRequests: 2, windowSeconds: 60 } } },
-		} as unknown as SenlyOptions;
+		});
 		const limiters = createRateLimiters(options);
 		let routerBuilds = 0;
-		const context = {
+		const context = partialFake<PaymentContext>({
 			appName: "Senly",
 			options: {
 				...options,
@@ -69,7 +83,7 @@ describe("router construction", () => {
 			pluginNamespaces: {
 				get probe() {
 					routerBuilds += 1;
-					return {
+					return pluginTree({
 						probe: createPaymentEndpoint(
 							"/probe",
 							{
@@ -79,13 +93,13 @@ describe("router construction", () => {
 							},
 							async () => ({ ok: true }),
 						),
-					};
+					});
 				},
 			},
 			adapter: {},
 			logger: { logWarning() {}, error() {} },
-			runtimeEvents: { emit() {}, subscribe() {} },
-		} as unknown as PaymentContext;
+			runtimeEvents: createRuntimeEvents(),
+		});
 		const senly = initSenly(options, async () => context);
 		const post = () =>
 			senly.handler(
@@ -109,14 +123,14 @@ describe("router construction", () => {
 	});
 
 	it("gives each concurrent request its own context", async () => {
-		const options = {
+		const options = partialFake<SenlyOptions>({
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],
-		} as unknown as SenlyOptions;
+		});
 		const bothInside = Promise.withResolvers<void>();
 		let inside = 0;
-		const context = {
+		const context = partialFake<PaymentContext>({
 			appName: "Senly",
 			options: {
 				...options,
@@ -126,7 +140,7 @@ describe("router construction", () => {
 			baseURL: "http://localhost/api/billing",
 			paymentRegistry: new ProviderRegistry(),
 			pluginNamespaces: {
-				slow: {
+				slow: pluginTree({
 					slow: createPaymentEndpoint(
 						"/slow",
 						{
@@ -141,12 +155,12 @@ describe("router construction", () => {
 							return { seen: ctx.context.requestId };
 						},
 					),
-				},
+				}),
 			},
 			adapter: {},
 			logger: { logWarning() {}, error() {} },
-			runtimeEvents: { emit() {}, subscribe() {} },
-		} as unknown as PaymentContext;
+			runtimeEvents: createRuntimeEvents(),
+		});
 		const senly = initSenly(options, async () => context);
 		const post = () =>
 			senly.handler(
@@ -172,12 +186,12 @@ describe("router construction", () => {
 	});
 
 	it("shows context changes made after the first request to later requests", async () => {
-		const options = {
+		const options = partialFake<SenlyOptions>({
 			database: {},
 			redis: {},
 			trustedIpHeaders: ["x-real-ip"],
-		} as unknown as SenlyOptions;
-		const context = {
+		});
+		const context = partialFake<PaymentContext>({
 			appName: "Senly",
 			options: {
 				...options,
@@ -188,18 +202,18 @@ describe("router construction", () => {
 			paymentRegistry: new ProviderRegistry(),
 			tunnelURL: "",
 			pluginNamespaces: {
-				tunnel: {
+				tunnel: pluginTree({
 					tunnel: createPaymentEndpoint(
 						"/tunnel",
 						{ method: "POST", metadata: { public: true } },
 						async (ctx) => ({ url: ctx.context.tunnelURL }),
 					),
-				},
+				}),
 			},
 			adapter: {},
 			logger: { logWarning() {}, error() {} },
-			runtimeEvents: { emit() {}, subscribe() {} },
-		} as unknown as PaymentContext;
+			runtimeEvents: createRuntimeEvents(),
+		});
 		const senly = initSenly(options, async () => context);
 		const post = async () =>
 			(

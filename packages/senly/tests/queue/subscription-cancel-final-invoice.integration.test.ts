@@ -27,6 +27,7 @@ import type {
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -71,7 +72,7 @@ describe.skipIf(skip !== null)(
 				connection: redis.connection,
 				prefix: `test-cancel-final-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
-			context = {
+			context = partialFake<PaymentContext>({
 				options: { version: DEFAULT_VERSION },
 				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
@@ -85,12 +86,11 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
@@ -334,7 +334,7 @@ describe.skipIf(skip !== null)(
 
 			await handleSubscriptionRenewal(
 				context,
-				{
+				partialFake<Job<SubscriptionJobData>>({
 					id: "cancel-final-renewal",
 					data: {
 						type: "renewal",
@@ -343,7 +343,7 @@ describe.skipIf(skip !== null)(
 							period_end: periodEnd.toISOString(),
 						},
 					},
-				} as Job<SubscriptionJobData>,
+				}),
 				kit.internalAdapter,
 				queues,
 				kit.adapter,
@@ -414,7 +414,7 @@ describe.skipIf(skip !== null)(
 
 			await handleSubscriptionRenewal(
 				context,
-				{
+				partialFake<Job<SubscriptionJobData>>({
 					id: "cancel-final-proration-renewal",
 					data: {
 						type: "renewal",
@@ -423,7 +423,7 @@ describe.skipIf(skip !== null)(
 							period_end: periodEnd.toISOString(),
 						},
 					},
-				} as Job<SubscriptionJobData>,
+				}),
 				kit.internalAdapter,
 				queues,
 				kit.adapter,

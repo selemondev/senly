@@ -1,5 +1,6 @@
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { stripPrefix } from "@/core/db/utils";
 import { formatInvoiceNumber } from "@/core/invoices/invoice-number";
@@ -13,6 +14,11 @@ import {
 
 type Json = string | number | boolean | null | Json[] | JsonObject;
 type JsonObject = { [key: string]: Json | undefined };
+type ProductCreateBody = {
+	name: string;
+	type: Product;
+	tax?: number;
+};
 
 type InvoiceLine = {
 	description: string;
@@ -55,20 +61,15 @@ describeLive(
 		beforeAll(async () => {
 			spy.mockImplementation((deps) => {
 				const inner = realCreateSimulatorFetch(deps);
-				const forward = inner as unknown as (
-					path: string,
-					init?: { body?: string },
-				) => Promise<unknown>;
-				const recording = async (path: string, init?: { body?: string }) => {
+				return async (path, init) => {
 					if (path === "/mpesa/stkpush/v1/processrequest") {
-						const payload = JSON.parse(init?.body ?? "{}") as {
-							Amount: number;
-						};
+						const payload = z
+							.object({ Amount: z.number() })
+							.parse(JSON.parse(init?.body ?? "{}"));
 						stkAmounts.push(payload.Amount);
 					}
-					return forward(path, init);
+					return inner(path, init);
 				};
-				return recording as unknown as typeof inner;
 			});
 			app = await startBillingApp("pg");
 		}, 300_000);
@@ -88,11 +89,14 @@ describeLive(
 
 		const monthlyPrice = async (amount: number, tax?: number) => {
 			seq += 1;
-			const product = await created<{ id: string }>("/products", {
+			const productBody: ProductCreateBody = {
 				name: `Plan ${seq}-${crypto.randomUUID().slice(0, 6)}`,
 				type: Product.SERVICE,
-				...(tax === undefined ? {} : { tax }),
-			});
+			};
+			if (tax !== undefined) {
+				productBody.tax = tax;
+			}
+			const product = await created<{ id: string }>("/products", productBody);
 			return created<{ id: string }>("/prices", {
 				product_id: product.id,
 				unit_amount: amount,

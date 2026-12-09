@@ -148,7 +148,6 @@ import type {
 	TestClockJobData,
 	WebhookDeliveryJobData,
 	WebhookJobData,
-	WorkerMechanicOpts,
 } from "@/core/types/queues.interface";
 import { omit } from "@/core/utils/omit";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
@@ -347,7 +346,10 @@ const ENDPOINT_INACTIVE_SOURCES = webhookDeliveryLifecycle.sources({
 export const getQueueName = (id: keyof typeof QUEUE_IDS, prefix?: string) =>
 	prefix ? `${prefix}-${QUEUE_IDS[id]}` : QUEUE_IDS[id];
 
-const webhookRetryDelay = (err: unknown, attemptsMade: number): number =>
+const webhookRetryDelay = (
+	err: Error | undefined,
+	attemptsMade: number,
+): number =>
 	err instanceof WebhookDeliveryError && err.retryDelayMs !== undefined
 		? err.retryDelayMs
 		: getWebhookRetryDelay(attemptsMade);
@@ -459,8 +461,11 @@ export const reconcileWebhookDeliveries = async (
 	);
 };
 
-export const workerOpts = (connection: ConnectionOptions, key: string) => {
-	const mechanics = DEFAULT_WORKER_OPTIONS[key] as WorkerMechanicOpts;
+export const workerOpts = (
+	connection: ConnectionOptions,
+	key: keyof InternalQueues,
+) => {
+	const mechanics = DEFAULT_WORKER_OPTIONS[key];
 	return {
 		connection,
 		concurrency: mechanics.concurrency,
@@ -522,6 +527,7 @@ export const REVERSAL_BREAKER_WAIT_CAP_MS = 60 * 60_000;
 
 const delayWhileBreakerOpen =
 	(job: Job<PaymentJobData>, token: string | undefined, waitCapMs: number) =>
+	// STRUCTURAL: promise rejection handler inspecting arbitrary caught errors for circuit-breaker refusal.
 	async (error: unknown): Promise<never> => {
 		if (!isBreakerRefusal(error)) throw error;
 		if (realClock.now().getTime() - job.timestamp >= waitCapMs) throw error;
@@ -676,15 +682,20 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				retryable: true,
 				attemptsExhausted,
 			});
+			const secretFailurePatch: Parameters<
+				InternalAdapter["updateWebhookDeliveryStatusIfCurrent"]
+			>[2] = {
+				status,
+				error: WEBHOOK_SECRET_UNREADABLE_ERROR,
+				attempts: attempt,
+			};
+			if (status === WebHookStatus.FAILED) {
+				secretFailurePatch.next_retry_at = null;
+			}
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				ATTEMPT_FAILED_SOURCES,
-				{
-					status,
-					error: WEBHOOK_SECRET_UNREADABLE_ERROR,
-					attempts: attempt,
-					...(status === WebHookStatus.FAILED ? { next_retry_at: null } : {}),
-				},
+				secretFailurePatch,
 			);
 			const failure = new WebhookDeliveryError(
 				WEBHOOK_SECRET_UNREADABLE_ERROR,
@@ -744,6 +755,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		try {
 			await validateWebhookDestination(endpoint.url);
 
+			// SAFETY: breaker.fire forwards the Response returned by postWebhook.
 			const response = (await breaker.fire(() =>
 				postWebhook(endpoint.url, { headers, body }),
 			)) as Response;
@@ -856,19 +868,24 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				retryable: failure.retryable,
 				attemptsExhausted,
 			});
+			const attemptFailurePatch: Parameters<
+				InternalAdapter["updateWebhookDeliveryStatusIfCurrent"]
+			>[2] = {
+				status,
+				status_code: statusCode,
+				response_body: responseBody,
+				response_time_ms: realClock.now().getTime() - start,
+				headers,
+				error: failure.message.slice(0, 1024),
+				attempts: attempt,
+			};
+			if (status === WebHookStatus.FAILED) {
+				attemptFailurePatch.next_retry_at = null;
+			}
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				ATTEMPT_FAILED_SOURCES,
-				{
-					status,
-					status_code: statusCode,
-					response_body: responseBody,
-					response_time_ms: realClock.now().getTime() - start,
-					headers,
-					error: failure.message.slice(0, 1024),
-					attempts: attempt,
-					...(status === WebHookStatus.FAILED ? { next_retry_at: null } : {}),
-				},
+				attemptFailurePatch,
 			);
 
 			await internalAdapter.incrementEventDeliveryCounters(eventId, {
@@ -1252,6 +1269,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	const onFinalFailure = <T>(
 		worker: Worker<T>,
 		operation: string,
+		// STRUCTURAL: awaited only for completion; settle callbacks return handler-specific values that Promise<void> would reject.
 		settle: (job: Job<T>, err: Error) => Promise<unknown>,
 	) => {
 		worker.on("failed", async (job, err) => {
@@ -1548,6 +1566,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						const stale = selectStaleRefunds(
 							candidates.map((refund) => ({
 								id: refund.id,
+								// SAFETY: refunds.status is persisted only from RefundStatus enum values.
 								status: refund.status as RefundStatus,
 								updatedAtMs: refund.updated_at
 									? refund.updated_at * 1000
@@ -1756,6 +1775,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							return { skipped: "pull_not_configured" as const };
 						}
 
+						// SAFETY: recoverPulledC2BTransaction reads only ctx.context.
 						const recoveryCtx = {
 							context: deps.context,
 						} as GenericEndpointContext;
@@ -1773,6 +1793,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					}
 					case "c2b_confirmation_verification": {
 						const verification = job.data.data;
+						// SAFETY: recoverPulledC2BTransaction reads only ctx.context.
 						const recoveryCtx = {
 							context: deps.context,
 						} as GenericEndpointContext;
@@ -1892,16 +1913,21 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								);
 							},
 							isUnavailable: isTransactionStatusQueryUnavailable,
-							storeUnverified: (data, reason) =>
-								recordUnverifiedC2BConfirmation(
-									{ context: deps.context } as GenericEndpointContext,
+							storeUnverified: (data, reason) => {
+								// SAFETY: recordUnverifiedC2BConfirmation reads only ctx.context.
+								const unverifiedCtx = {
+									context: deps.context,
+								} as GenericEndpointContext;
+								return recordUnverifiedC2BConfirmation(
+									unverifiedCtx,
 									restoreC2BConfirmation(
 										data.confirmation,
 										deps.context.secret,
 										deps.context.logger,
 									),
 									reason,
-								),
+								);
+							},
 							review: (data) =>
 								reviewUnverifiedC2BReceipt(
 									internalAdapter,
@@ -1946,8 +1972,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
-		const maxAttempts =
-			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
+		const maxAttempts = job.opts.attempts ?? 1;
 		const unrecoverable = isUnrecoverableError(err);
 		if (!unrecoverable && job.attemptsMade < maxAttempts) {
 			return;
@@ -2281,8 +2306,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 	onFinalFailure(invoiceWorker, "invoice_job_failed", async (job, err) => {
 		if (job.data.type !== "auto_charge") return;
-		const maxAttempts =
-			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
+		const maxAttempts = job.opts.attempts ?? 1;
 		if (!isUnrecoverableError(err) && job.attemptsMade < maxAttempts) {
 			return;
 		}
@@ -2422,15 +2446,30 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		traceJob(tracing, "callback_intake", replayCallbackIntake(deps.context)),
 		workerOpts(connection, "callbackIntake"),
 	);
-	for (const [name, worker] of Object.entries({
+	const workers: WorkerInstances = {
 		webhook: webhookWorker,
 		payment: paymentWorker,
 		invoice: invoiceWorker,
 		subscription: subscriptionWorker,
-		...(emailWorker ? { email: emailWorker } : {}),
-		...(testClockWorker ? { testClock: testClockWorker } : {}),
 		callbackIntake: callbackIntakeWorker,
-	})) {
+	};
+	if (emailWorker) {
+		workers.email = emailWorker;
+	}
+	if (testClockWorker) {
+		workers.testClock = testClockWorker;
+	}
+	const workerEntries: [keyof WorkerInstances, Worker | undefined][] = [
+		["webhook", workers.webhook],
+		["payment", workers.payment],
+		["invoice", workers.invoice],
+		["subscription", workers.subscription],
+		["callbackIntake", workers.callbackIntake],
+		["email", workers.email],
+		["testClock", workers.testClock],
+	];
+	for (const [name, worker] of workerEntries) {
+		if (!worker) continue;
 		worker.on("failed", (job, err) => logWorkerJobFailure(name, job, err));
 
 		worker.on("error", (err) => {
@@ -2449,15 +2488,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		});
 	}
 
-	return {
-		webhook: webhookWorker,
-		payment: paymentWorker,
-		invoice: invoiceWorker,
-		subscription: subscriptionWorker,
-		...(emailWorker ? { email: emailWorker } : {}),
-		...(testClockWorker ? { testClock: testClockWorker } : {}),
-		callbackIntake: callbackIntakeWorker,
-	};
+	return workers;
 };
 
 export const shutdownWorkers = async (
@@ -2552,6 +2583,11 @@ const RETRY_CLASS_REASONS: Record<RetryClass, string> = {
 	stop: "The saved payment method cannot receive automatic charges.",
 };
 
+interface EmailBody {
+	html: string;
+	text: string;
+}
+
 const buildArrearsEmailBody = (args: {
 	intro: string;
 	amountDue: number;
@@ -2561,7 +2597,7 @@ const buildArrearsEmailBody = (args: {
 	due?: { date: number | undefined; timeZone: string };
 	details?: string[];
 	linkFallback?: string;
-}): { html: string; text: string } => {
+}): EmailBody => {
 	const amount = formatMinorUnits(args.amountDue, args.currency);
 	const partlyPaid = (args.amountPaid ?? 0) > 0;
 	const amountLabel = partlyPaid ? "Amount remaining" : "Amount due";
@@ -2607,7 +2643,7 @@ const buildDunningEmailBody = (args: {
 	currency?: Currency;
 	paymentLink: string | null;
 	details: string[];
-}): { html: string; text: string } => {
+}): EmailBody => {
 	if (args.paymentLink) {
 		return buildArrearsEmailBody({
 			intro: args.intro,
@@ -2637,17 +2673,23 @@ export type EmailContent = {
 	text: string;
 };
 
+type EmailJobPayload = {
+	[K in EmailJobData["type"]]: {
+		type: K;
+		data: Extract<EmailJobData, { type: K }>["data"];
+	};
+}[EmailJobData["type"]];
+
 export const buildEmailContent = (
 	type: EmailJobData["type"],
 	data: EmailJobData["data"],
 	timeZone: string,
 ): EmailContent => {
-	switch (type) {
+	// SAFETY: callers always pass the paired type and data from a single EmailJobData union member.
+	const email = { type, data } as EmailJobPayload;
+	switch (email.type) {
 		case "invoice.finalized": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "invoice.finalized" }
-			>["data"];
+			const payload = email.data;
 			if (!payload.payment_link) {
 				return {
 					subject: `Invoice #${payload.invoice_number} ready`,
@@ -2669,10 +2711,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "invoice.reminder": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "invoice.reminder" }
-			>["data"];
+			const payload = email.data;
 			const stageCopy = {
 				upcoming: {
 					subject: `Reminder: Invoice #${payload.invoice_number} is due soon`,
@@ -2702,10 +2741,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "invoice.paid": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "invoice.paid" }
-			>["data"];
+			const payload = email.data;
 			const paidLines = [
 				`Payment of ${formatMinorUnits(payload.amount_paid, payload.currency)} received for invoice #${payload.invoice_number}.`,
 				...(payload.payment_lines ?? []).map((line) => `Paid with ${line}.`),
@@ -2728,10 +2764,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "credit_note.issued": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "credit_note.issued" }
-			>["data"];
+			const payload = email.data;
 			const amount = formatMinorUnits(payload.amount, payload.currency);
 			const reason = CREDIT_NOTE_REASON_LABEL[payload.reason];
 			const line = `Credit note ${payload.credit_note_number} credits ${amount} against invoice #${payload.invoice_number}.`;
@@ -2751,10 +2784,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "invoice.payment_failed": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "invoice.payment_failed" }
-			>["data"];
+			const payload = email.data;
 			if (payload.error_code === "invalid_amount") {
 				const body = buildDunningEmailBody({
 					intro:
@@ -2803,10 +2833,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "invoice.payment_retry_upcoming": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "invoice.payment_retry_upcoming" }
-			>["data"];
+			const payload = email.data;
 			const date = formatZonedDate(payload.next_attempt_at, payload.time_zone);
 			const dateTime = formatZonedDateTime(
 				payload.next_attempt_at,
@@ -2845,10 +2872,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "subscription.unpaid": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "subscription.unpaid" }
-			>["data"];
+			const payload = email.data;
 			const amount = formatMinorUnits(payload.amount_due, payload.currency);
 			const body = buildDunningEmailBody({
 				intro: `The subscription is unpaid after ${payload.max_attempts} payment attempts.`,
@@ -2867,10 +2891,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "invoice.upcoming": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "invoice.upcoming" }
-			>["data"];
+			const payload = email.data;
 			const renewsOn = formatDueDate(payload.renews_at, payload.time_zone);
 			const line = `The subscription renews on ${renewsOn}. A payment request for ${formatMinorUnits(payload.amount_due, payload.currency)} arrives that day.`;
 			return {
@@ -2880,10 +2901,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "subscription.trial_ending": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "subscription.trial_ending" }
-			>["data"];
+			const payload = email.data;
 			const endsOn = formatDueDate(payload.trial_end, payload.time_zone);
 			const amountDue = payload.amount_due;
 			const firstPayment = (() => {
@@ -2905,10 +2923,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "subscription.cancel_scheduled": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "subscription.cancel_scheduled" }
-			>["data"];
+			const payload = email.data;
 			const endsOn = formatDueDate(payload.cancel_at, payload.time_zone);
 			const line = `The subscription ends on ${endsOn}.${payload.reason ? ` Reason: ${payload.reason}` : ""}`;
 			return {
@@ -2918,10 +2933,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "subscription.canceled": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "subscription.canceled" }
-			>["data"];
+			const payload = email.data;
 			return {
 				subject: "Subscription canceled",
 				html: `<p>Your subscription has been canceled. ${payload.reason ? `Reason: ${payload.reason}` : ""}</p>`,
@@ -2929,10 +2941,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "benefits.ready": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "benefits.ready" }
-			>["data"];
+			const payload = email.data;
 			const button = `<p style="margin:24px 0;"><a href="${payload.portal_link}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-family:sans-serif;">View your benefits</a></p>`;
 			return {
 				subject: "Your benefits are ready",
@@ -2945,10 +2954,7 @@ export const buildEmailContent = (
 			};
 		}
 		case "usage_alert.threshold_reached": {
-			const payload = data as Extract<
-				EmailJobData,
-				{ type: "usage_alert.threshold_reached" }
-			>["data"];
+			const payload = email.data;
 			const meter = payload.meter_name ?? "Metered usage";
 			const level =
 				payload.threshold.type === "PERCENT"
@@ -2969,7 +2975,7 @@ export const buildEmailContent = (
 			};
 		}
 		default: {
-			const unknown: never = type;
+			const unknown: never = email;
 			throw new Error(`Unknown email type: ${String(unknown)}`);
 		}
 	}

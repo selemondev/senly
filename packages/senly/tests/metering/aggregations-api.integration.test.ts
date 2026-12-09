@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Currency, Price, Product, UsageAggregation } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import type { TestClockApp } from "@/test-support/test-clock-harness";
+import type {
+	JsonObject,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -35,7 +38,7 @@ describe.skipIf(unavailable !== null)(
 		const sendEvent = (
 			externalId: string,
 			eventName: string,
-			properties: Record<string, unknown>,
+			properties: JsonObject,
 		) =>
 			app.request<ErrorBody & { id?: string }>("POST", "/meter_events", {
 				external_customer_id: externalId,

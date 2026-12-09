@@ -7,6 +7,7 @@ import {
 	Product,
 } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import * as z from "zod";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
@@ -19,6 +20,8 @@ import type { InvoiceItemsResponse } from "@/core/schemas";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -27,28 +30,37 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
-type Body = Record<string, unknown>;
+interface LineItemPayload {
+	invoice_id?: string;
+	description?: string;
+	currency?: string;
+	quantity?: number;
+	unit_amount?: number;
+}
 
+const errorResponseSchema = z.object({
+	statusCode: z.number(),
+	errorCode: z.string().optional(),
+	body: z.object({ code: z.string().optional() }).optional(),
+});
+
+// STRUCTURAL: extracts status and error code from thrown endpoint errors caught in a catch block.
 const failureOf = (error: unknown) => {
 	const cause = error instanceof EndpointError ? error.cause : error;
-	// SAFETY: both APIError classes expose statusCode and a code.
-	const { statusCode, errorCode, body } = cause as {
-		statusCode?: unknown;
-		errorCode?: string;
-		body?: { code?: string };
-	};
-	if (typeof statusCode !== "number") throw error;
+	const parsed = errorResponseSchema.safeParse(cause);
+	if (!parsed.success) throw error;
 	return {
-		status: statusCode,
-		body: { error: { code: errorCode ?? body?.code } },
+		status: parsed.data.statusCode,
+		body: {
+			error: { code: parsed.data.errorCode ?? parsed.data.body?.code },
+		},
 	};
 };
 
@@ -64,7 +76,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			context = {
+			context = partialFake<PaymentContext & { requestId: string }>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -77,24 +89,37 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {
 			await kit?.teardown();
 		});
 
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const createInvoiceItemRoute = createInvoiceItem(
+			rateLimiters,
+		) as DirectEndpoint;
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const updateInvoiceItemRoute = updateInvoiceItem(
+			rateLimiters,
+		) as DirectEndpoint;
+		// SAFETY: better-call endpoints accept DirectEndpointInput when invoked directly with asResponse: true.
+		const retrieveInvoiceItemRoute = retrieveInvoiceItem(
+			rateLimiters,
+		) as DirectEndpoint;
+
 		const send = async (
-			endpoint: unknown,
-			input: { body?: Body; params?: Record<string, string> },
+			endpoint: DirectEndpoint,
+			input: { body?: LineItemPayload; params?: Record<string, string> },
 		) => {
 			try {
-				const response = (await (endpoint as DirectEndpoint)({
+				// SAFETY: passing asResponse: true makes better-call return a Web Response.
+				const response = (await endpoint({
 					...input,
 					context,
 					asResponse: true,
@@ -122,8 +147,8 @@ describe.skipIf(skip !== null)(
 				days_until_due: 7,
 			});
 
-		const createLine = (invoiceId: string, extra: Body) =>
-			send(createInvoiceItem(rateLimiters), {
+		const createLine = (invoiceId: string, extra: LineItemPayload) =>
+			send(createInvoiceItemRoute, {
 				body: {
 					invoice_id: invoiceId,
 					description: "Bulk licence",
@@ -132,8 +157,18 @@ describe.skipIf(skip !== null)(
 				},
 			});
 
-		const updateLine = (lineId: string, body: Body) =>
-			send(updateInvoiceItem(rateLimiters), {
+		const createLineItem = async (
+			invoiceId: string,
+			extra: LineItemPayload,
+		) => {
+			// SAFETY: valid createLine requests return an InvoiceItemsResponse body.
+			return (await createLine(invoiceId, extra)) as {
+				body: InvoiceItemsResponse;
+			};
+		};
+
+		const updateLine = (lineId: string, body: LineItemPayload) =>
+			send(updateInvoiceItemRoute, {
 				params: { id: lineId },
 				body,
 			});
@@ -187,10 +222,10 @@ describe.skipIf(skip !== null)(
 
 			test("PUT /invoice_line_items/{id} with unit_amount 2^31 is accepted and reads back as an integer", async () => {
 				const invoice = await seedDraft();
-				const line = (await createLine(invoice.id, {
+				const line = await createLineItem(invoice.id, {
 					quantity: 1,
 					unit_amount: 1_000,
-				})) as { body: InvoiceItemsResponse };
+				});
 
 				const result = await updateLine(line.body.id, {
 					unit_amount: INT32_MAX + 1,
@@ -209,10 +244,10 @@ describe.skipIf(skip !== null)(
 
 			test("PUT /invoice_line_items/{id} with unit_amount 2^31-1 updates the line", async () => {
 				const invoice = await seedDraft();
-				const line = (await createLine(invoice.id, {
+				const line = await createLineItem(invoice.id, {
 					quantity: 1,
 					unit_amount: 1_000,
-				})) as { body: InvoiceItemsResponse };
+				});
 
 				const result = await updateLine(line.body.id, {
 					unit_amount: INT32_MAX,
@@ -244,10 +279,10 @@ describe.skipIf(skip !== null)(
 
 			test("PUT with only quantity is a 400 when the stored unit_amount makes the product too large", async () => {
 				const invoice = await seedDraft();
-				const line = (await createLine(invoice.id, {
+				const line = await createLineItem(invoice.id, {
 					quantity: 1,
 					unit_amount: INT32_MAX,
-				})) as { body: InvoiceItemsResponse };
+				});
 
 				const result = await updateLine(line.body.id, {
 					quantity: QUANTITY_FOR_2_POW_54,
@@ -265,10 +300,10 @@ describe.skipIf(skip !== null)(
 
 			test("PUT with only unit_amount is a 400 when the stored quantity makes the product too large", async () => {
 				const invoice = await seedDraft();
-				const line = (await createLine(invoice.id, {
+				const line = await createLineItem(invoice.id, {
 					quantity: QUANTITY_FOR_2_POW_54,
 					unit_amount: 1,
-				})) as { body: InvoiceItemsResponse };
+				});
 				expect(line.body).toMatchObject({ amount: QUANTITY_FOR_2_POW_54 });
 
 				const result = await updateLine(line.body.id, {
@@ -318,7 +353,7 @@ describe.skipIf(skip !== null)(
 			const stored = Number(rows[0]?.amount);
 			expect(stored).toBeGreaterThan(INT32_MAX);
 
-			const read = await send(retrieveInvoiceItem(rateLimiters), {
+			const read = await send(retrieveInvoiceItemRoute, {
 				params: { id: `il_${rows[0]?.id}` },
 			});
 			expect(read.status).toBe(200);

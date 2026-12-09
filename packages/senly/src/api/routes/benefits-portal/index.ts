@@ -40,17 +40,19 @@ type PortalRouteContext = {
 
 const DOWNLOAD_URL_TTL_SECONDS = 300;
 
-const INTEGRATION_PROVIDERS: Record<
-	string,
-	{
-		provider: "DISCORD" | "GITHUB_REPOSITORY" | "SLACK_CONNECT";
-		connectPath?: string;
-	}
-> = {
-	DISCORD: { provider: "DISCORD", connectPath: "discord" },
-	GITHUB_REPOSITORY: { provider: "GITHUB_REPOSITORY", connectPath: "github" },
-	SLACK_CONNECT: { provider: "SLACK_CONNECT" },
+type IntegrationProviderInfo = {
+	provider: "DISCORD" | "GITHUB_REPOSITORY" | "SLACK_CONNECT";
+	connectPath?: string;
 };
+
+const INTEGRATION_PROVIDERS = new Map<string, IntegrationProviderInfo>([
+	["DISCORD", { provider: "DISCORD", connectPath: "discord" }],
+	[
+		"GITHUB_REPOSITORY",
+		{ provider: "GITHUB_REPOSITORY", connectPath: "github" },
+	],
+	["SLACK_CONNECT", { provider: "SLACK_CONNECT" }],
+]);
 
 const requireStorage = (ctx: PortalRouteContext): StorageAdapter => {
 	const storage = ctx.context.storage;
@@ -122,7 +124,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 			);
 			const integrationOf = (grant: (typeof grants)[number]) => {
 				const type = benefitById.get(grant.benefit_id)?.type;
-				return type ? INTEGRATION_PROVIDERS[type] : undefined;
+				return type ? INTEGRATION_PROVIDERS.get(type) : undefined;
 			};
 			const fileBenefitIds = [...benefitById.values()].flatMap((benefit) =>
 				benefit.type === BenefitType.FILE_DOWNLOADS ? [benefit.id] : [],
@@ -315,7 +317,9 @@ const sessionBody = (schema: z.ZodType): SenlyOpenAPIResponse["content"] => {
 	const { $schema: _dialect, ...json } = z.toJSONSchema(schema, {
 		io: "output",
 	});
-	return { "application/json": { schema: json as BetterCallOpenAPISchema } };
+	// SAFETY: z.toJSONSchema(schema, { io: "output" }) without $schema conforms to BetterCallOpenAPISchema.
+	const openApiSchema = json as BetterCallOpenAPISchema;
+	return { "application/json": { schema: openApiSchema } };
 };
 
 export const createBenefitPortalSession = (rateLimiter: RateLimiters) =>
@@ -327,6 +331,7 @@ export const createBenefitPortalSession = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: benefitPortalSessionCreateRequestSchema,
 			metadata: {
+				// SAFETY: $Infer is a compile-time phantom type marker read by better-call.
 				$Infer: { body: {} as BenefitPortalSessionCreateRequest },
 				openapi: openapi({
 					summary: "Create a benefit portal session",

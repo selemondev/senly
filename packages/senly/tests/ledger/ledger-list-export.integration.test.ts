@@ -17,9 +17,10 @@ import {
 	listLedgerEntries,
 	retrieveLedgerBalances,
 } from "@/core/api/routes/ledger/index";
-import type { PaymentContext } from "@/core/types/context";
+import type { PaymentRequestContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { partialFake } from "@/test-support/partial-fake";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -28,13 +29,12 @@ import {
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
-// SAFETY: the routes only call the read limiter, which is the passthrough.
-const rateLimiters = {
+const rateLimiters = partialFake<RateLimiters>({
 	read: passthrough,
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
-} as unknown as RateLimiters;
+});
 
 type Seed = {
 	id: string;
@@ -84,12 +84,11 @@ describe.skipIf(skip !== null)(
 	() => {
 		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
-		let context: PaymentContext;
+		let context: PaymentRequestContext;
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
-			// SAFETY: the two routes read only the adapter from the context.
-			context = {
+			context = partialFake<PaymentRequestContext>({
 				options: { version: "2026-11-26" },
 				version: "2026-11-26",
 				appName: "test",
@@ -102,12 +101,12 @@ describe.skipIf(skip !== null)(
 				plugins: [],
 				pluginEvents: {},
 				logger: {
-					debug: () => {},
 					info: () => {},
 					warn: () => {},
+					logWarning: () => {},
 					error: () => {},
 				},
-			} as unknown as PaymentContext;
+			});
 		}, 120_000);
 
 		afterAll(async () => {

@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import * as jobs from "@/core/queue/queues/jobs";
+import type { JsonValue } from "@/core/schemas";
 import type {
 	CustomerResponse,
 	TestClockApp,
@@ -35,6 +36,15 @@ type Subscription = {
 	items: { id: string; price: { id: string } }[];
 	billing_thresholds: Thresholds;
 };
+type SubscriptionCreateBody = {
+	customer_id: string;
+	payment_method_id?: string;
+	items: { price_id: string; quantity: number }[];
+	collection_method: CollectionMethod;
+	days_until_due?: number;
+	trial_period_days?: number;
+	billing_thresholds?: { amount_gte: number };
+};
 type MeteredPrice = { id: string; billing_thresholds: Thresholds };
 type InvoiceRow = {
 	id: string;
@@ -51,7 +61,7 @@ type LineRow = {
 	amount: number;
 	quantity: number;
 	meter_id: string | null;
-	metadata: Record<string, unknown> | null;
+	metadata: Record<string, JsonValue> | null;
 };
 
 describe.skipIf(unavailable !== null)(
@@ -164,9 +174,8 @@ describe.skipIf(unavailable !== null)(
 						phone_number: `+${phone}`,
 					})
 				: null;
-			const subscription = await created<Subscription>("/subscriptions", {
+			const subscriptionBody: SubscriptionCreateBody = {
 				customer_id: customer.id,
-				...(method && { payment_method_id: method.id }),
 				items: [
 					{ price_id: pro.id, quantity: 1 },
 					{ price_id: metered.id, quantity: 1 },
@@ -174,12 +183,19 @@ describe.skipIf(unavailable !== null)(
 				collection_method: options.status
 					? CollectionMethod.CHARGE_AUTOMATICALLY
 					: CollectionMethod.SEND_INVOICE,
-				...(options.status ? {} : { days_until_due: 30 }),
-				...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
-				...(options.thresholdAt === "subscription" && {
-					billing_thresholds: threshold,
-				}),
-			});
+			};
+			if (method) subscriptionBody.payment_method_id = method.id;
+			if (!options.status) subscriptionBody.days_until_due = 30;
+			if (options.trialDays) {
+				subscriptionBody.trial_period_days = options.trialDays;
+			}
+			if (options.thresholdAt === "subscription") {
+				subscriptionBody.billing_thresholds = threshold;
+			}
+			const subscription = await created<Subscription>(
+				"/subscriptions",
+				subscriptionBody,
+			);
 			if (!options.trialDays) {
 				await app.database.pool.query(
 					"update subscriptions set status = $2 where id = $1",

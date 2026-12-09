@@ -109,6 +109,7 @@ export const subscriptionScheduleResponse = (
 		canceled_at: toUnix(row.canceled_at),
 		failed_at: toUnix(row.failed_at),
 		last_error: lastError.success ? lastError.data : null,
+		// SAFETY: subscription_schedules.metadata is validated by metadataSchema before write.
 		metadata: (row.metadata ?? {}) as Metadata,
 		created_at: Math.floor(row.created_at.getTime() / 1000),
 		updated_at: toUnix(row.updated_at),
@@ -571,6 +572,8 @@ export const createSubscriptionScheduleMethods = (
 			);
 			const appliedAt = Math.floor(boundary.getTime() / 1000);
 			const next = starts[1];
+			// SAFETY: subscription_schedules.status is constrained to SubscriptionScheduleStatus enum values.
+			const currentStatus = row.status as SubscriptionScheduleStatus;
 			const settled = await settle(row, PHASE_APPLICABLE_SCHEDULE_STATUSES, {
 				phases: phases.map((entry, index) =>
 					index < row.applied_phases
@@ -586,10 +589,10 @@ export const createSubscriptionScheduleMethods = (
 				),
 				applied_phases: row.applied_phases + 1,
 				next_phase_at: next ?? null,
-				status: subscriptionScheduleLifecycle.transition(
-					row.status as SubscriptionScheduleStatus,
-					{ type: "APPLY_PHASE", finalPhase: !next },
-				),
+				status: subscriptionScheduleLifecycle.transition(currentStatus, {
+					type: "APPLY_PHASE",
+					finalPhase: !next,
+				}),
 				completed_at: next ? null : boundary,
 			});
 			return {
