@@ -28,12 +28,13 @@ Use `createSenlyMcpHttpHandler` to mount **`@senly/mcp`** directly in any Web St
 import { createSenlyMcpHttpHandler } from "@senly/mcp";
 
 const mcpHandler = createSenlyMcpHttpHandler({
-  mode: "read-only",
-  baseUrl: process.env.SENLY_BASE_URL,
-  bearerToken: process.env.SENLY_MCP_AGENT_TOKEN,
-  expectedAuthToken: process.env.SENLY_MCP_SERVER_TOKEN,
-  allowedOrigins: ["https://studio.example.com"],
-  stateless: true,
+	mode: "read-only",
+	baseUrl: process.env.SENLY_BASE_URL,
+	bearerToken: process.env.SENLY_MCP_AGENT_TOKEN,
+	expectedAuthToken: process.env.SENLY_MCP_SERVER_TOKEN,
+	allowedOrigins: ["https://studio.example.com"],
+	allowedHosts: ["billing.example.com"],
+	stateless: true,
 });
 ```
 
@@ -47,20 +48,24 @@ app.all("/mcp", (c) => mcpHandler.handleRequest(c.req.raw));
 
 ```ts
 export async function POST(request: Request) {
-  return mcpHandler.handleRequest(request);
+	return mcpHandler.handleRequest(request);
 }
 
 export async function GET(request: Request) {
-  return mcpHandler.handleRequest(request);
+	return mcpHandler.handleRequest(request);
 }
 
 export async function DELETE(request: Request) {
-  return mcpHandler.handleRequest(request);
+	return mcpHandler.handleRequest(request);
 }
 ```
 
 ## Security controls
 
 - **Constant-time Bearer verification**: `expectedAuthToken` is compared using SHA-256 digests and `timingSafeEqual`. Missing or invalid tokens receive HTTP `401`.
-- **Origin allow-listing**: Supply `allowedOrigins` to block cross-origin browser requests and DNS rebinding with HTTP `403`.
-- **Body size limit**: `maxRequestBodySize` defaults to `4 MiB` per the official MCP SDK transport.
+- **Host allow-listing**: Supply `allowedHosts` (such as `127.0.0.1:3845`) to refuse DNS-rebinding requests, which reach the server under the attacker's host name, with HTTP `403`. `senly-mcp --transport http` sets it for loopback addresses automatically; add names with `--allowed-host`.
+- **Origin allow-listing**: A request that carries an `Origin` header is refused with HTTP `403` unless the origin is in `allowedOrigins` (`--allowed-origin`) or, without `allowedOrigins`, its host is in `allowedHosts`.
+- **No unauthenticated remote listener**: `senly-mcp --transport http` refuses to bind to a non-loopback host unless `SENLY_MCP_SERVER_TOKEN` is set.
+- **One runtime per handler**: The audit chain, redactor, and indexes are created once and shared by every stateless request. Stateful sessions close after 30 minutes idle (`sessionIdleTimeoutMs`).
+- **Human approvals**: Elicitation needs a stateful session. In stateless mode an over-cap action is always blocked.
+- **Body size limit**: `maxRequestBodySize` defaults to `4 MiB` per the official MCP SDK transport. The CLI server stops reading a larger body and answers HTTP `413`.
