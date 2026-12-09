@@ -1,9 +1,9 @@
 ---
-title: "ai"
+title: "agents run"
 description: Hand a billing task to an installed coding agent with Senly context and verify the result automatically.
 ---
 
-Use `senly agents run` to pass a plain-language billing task to an installed coding agent CLI, along with your billing configuration summary, Senly rules, and Senly skill. Once the agent finishes editing files, the CLI shows the diff and executes `doctor` plus your project's type check.
+Use `senly agents run` (a subcommand of `agents`, not a standalone `ai` command) to pass a plain-language billing task to an installed coding agent CLI, along with the billing configuration summary, Senly rules, and Senly skill. Once the agent finishes editing files, the CLI shows the diff and executes `doctor` plus the project's type check.
 
 ## Usage
 
@@ -33,35 +33,35 @@ bunx @senly/cli agents run "add a Pro plan at 2000 USD minor units per month"
 
 ## Supported agent CLIs
 
-| Agent                     | ID        | Command invoked                                    |
-| ------------------------- | --------- | -------------------------------------------------- |
-| Claude Code               | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
-| Codex                     | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
-| Grok Build (prev. Cursor) | `cursor`  | `cursor-agent -p --force <prompt>`                 |
-| Gemini CLI                | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
-| GitHub Copilot            | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
+| Agent               | ID        | Command invoked                                    |
+| ------------------- | --------- | -------------------------------------------------- |
+| Claude Code         | `claude`  | `claude -p <prompt> --permission-mode acceptEdits` |
+| Codex               | `codex`   | `codex exec --sandbox workspace-write <prompt>`    |
+| Grok Build (Cursor) | `cursor`  | `cursor-agent -p --force <prompt>`                 |
+| Gemini CLI          | `gemini`  | `gemini -p <prompt> --approval-mode auto_edit`     |
+| GitHub Copilot      | `copilot` | `copilot -p <prompt> --allow-tool=write`           |
 
 Zed operates inside its editor and has no headless terminal binary, so selecting `zed` stops with exit `1` (**`agent_no_cli`**). If the chosen agent binary is missing from **`PATH`**, `agents run` prints its install command and exits with code `1` (**`agent_not_installed`**).
 
 ## Zero-secret isolation and **`@senly/mcp`**
 
-Before invoking the coding agent, `agents run` strips sensitive Senly, database, Redis, email, and payment provider variables (`SENLY_SECRET`, `DATABASE_URL`, `REDIS_URL`, `STRIPE_*`, `MPESA_*`, `RESEND_API_KEY`, `SENLY_MCP_AGENT_TOKEN`) from the agent's environment while keeping the agent's own LLM API keys intact.
+Before invoking the coding agent, `agents run` strips sensitive Senly, database, Redis, email, cloud, and payment provider variables (`SENLY_SECRET`, `SENLY_MCP_AGENT_TOKEN`, `SENLY_MCP_SERVER_TOKEN`, `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RESEND_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `DOTENV_PRIVATE_KEY`, and matching `SENLY_*`, `STRIPE_*`, `MPESA_*`, `PAYSTACK_*`, `FLUTTERWAVE_*`, `RESEND_*`, `POSTMARK_*`, `SENDGRID_*`, `MAILERSEND_*`, `SMTP_*`, `DB_*`, `POSTGRES_*`, `MYSQL_*`, and `REDIS_*` credentials) from the agent's environment while keeping the agent's own LLM API keys intact.
 
-For Claude Code, `agents run` also attaches a short-lived **`@senly/mcp`** config (`--mcp-config`) in `read-only` mode so the agent can query the latest Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock env checks (`senly_env_check`) without ever seeing raw credentials. See the [MCP documentation](/docs/mcp) for full details.
+For Claude Code, `agents run` attaches a short-lived **`@senly/mcp`** config (`--mcp-config`) in `read-only` mode so the agent can query the latest Senly documentation (`senly_search_docs`, `senly_read_doc`), live OpenAPI routes (`senly_search_api`), canonical error codes (`senly_lookup_error`), and Varlock env checks (`senly_env_check`) without seeing raw credentials. See the [MCP documentation](/docs/mcp) for full details.
 
 ## Prompt context and verification
 
 Before invoking the agent, `agents run` assembles a prompt containing:
 
-1. Your `<task>` string.
-2. A summary of your billing file (path, `basePath`, `baseURL`, active plugin IDs, and schema table count).
-3. Your project's Senly rules and skill documentation.
+1. The `<task>` string.
+2. A summary of the billing file (path, `basePath`, `baseURL`, active plugin IDs, and schema table count).
+3. The project's Senly rules and skill documentation.
 
 After the agent process exits `0`, `agents run`:
 
 1. Prints `git diff --stat` and `git diff` when invoked inside a Git repository.
 2. Executes [`senly doctor`](/docs/cli/doctor) checks.
-3. Executes your project's type-check script (`check-types`, `typecheck`, or `type-check` in `package.json`), or falls back to `tsc --noEmit` when `tsconfig.json` exists.
+3. Executes the project's type-check script (`check-types`, `typecheck`, or `type-check` in `package.json`), or falls back to `tsc --noEmit` when `tsconfig.json` exists.
 
 ## JSON output
 

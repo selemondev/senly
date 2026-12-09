@@ -18,21 +18,30 @@ Every Senly CLI command accepts a shared set of global flags. Pass them before o
 | `--no-color`        |       | boolean | Turn off ANSI color output.                                                   |
 | `--non-interactive` |       | boolean | Disable all prompts and fail with the missing option if input is required.    |
 
-Commands that load your billing file (`migrate`, `generate`, `rehash`, `doctor`, `listen`, `trigger`, `clocks`, `dev pay`, `studio`, `paybill`, `providers accept-account`, and `agents`) also accept `--runtime <node|bun>`.
+Commands that load the billing file (`migrate`, `generate`, `rehash`, `doctor`, `listen`, `trigger`, `clocks`, `dev pay`, `studio`, `paybill register-urls`, `providers accept-account`, `agents` subcommands `add`, `list`, `remove`, and `run`, and `mcp`) also accept `--runtime <node|bun>`.
 
 ## Billing file discovery
 
-When `--config` is omitted, the CLI searches relative to `--cwd` (or the current directory) in this order, checking `.ts` then `.js` for each stem:
+When `--config` is omitted, the CLI searches relative to `--cwd` (or the current directory). It checks all seven `.ts` paths in order first, then checks all seven `.js` paths in the same order:
 
-1. `src/billing`
-2. `lib/billing`
-3. `billing`
-4. `src/lib/billing`
-5. `server/utils/billing`
-6. `src/lib/server/billing`
-7. `app/lib/billing.server`
+1. `src/billing.ts`
+2. `lib/billing.ts`
+3. `billing.ts`
+4. `src/lib/billing.ts`
+5. `server/utils/billing.ts`
+6. `src/lib/server/billing.ts`
+7. `app/lib/billing.server.ts`
+8. `src/billing.js`
+9. `lib/billing.js`
+10. `billing.js`
+11. `src/lib/billing.js`
+12. `server/utils/billing.js`
+13. `src/lib/server/billing.js`
+14. `app/lib/billing.server.js`
 
-These paths match the files created by [`senly init`](/docs/cli/init), so most repositories do not need `--config`. Your billing file must export your `createSenly(...)` instance as `billing`, `default`, or a named export on the module.
+Checking every `.ts` candidate before any `.js` candidate means `lib/billing.ts` takes priority over `src/billing.js`.
+
+These paths match the files created by [`senly init`](/docs/cli/init), so most repositories do not need `--config`. The billing file must export a `createSenly(...)` instance as `billing`, `default`, or a named export on the module.
 
 When no billing file is found, the CLI exits with `1` and **`config_not_found`**. When the file throws while loading or exports no `createSenly(...)` instance, the CLI exits with `1` and **`invalid_config`**.
 
@@ -42,14 +51,25 @@ The CLI switches to non-interactive mode automatically when any of these conditi
 
 - `--non-interactive` or `--json` is passed
 - **`CI`** is set to a truthy value
-- A coding agent environment variable is set (such as **`AI_AGENT`**, **`CLAUDECODE`**, **`CODEX_SANDBOX`**, **`CURSOR_AGENT`**, **`GEMINI_CLI`**, or **`COPILOT_MODEL`**)
+- Any of the 11 coding agent environment variables is set to a truthy value: **`AI_AGENT`**, **`AUGMENT_AGENT`**, **`CLAUDECODE`**, **`CLAUDE_CODE`**, **`CODEX_SANDBOX`**, **`CODEX_THREAD_ID`**, **`COPILOT_MODEL`**, **`CURSOR_AGENT`**, **`GEMINI_CLI`**, **`OPENCODE`**, or **`REPL_ID`**
 - `stdin` or `stderr` is not a TTY
 
 In non-interactive mode, commands never wait on prompts. Commands that write files or change data require explicit confirmation flags such as `--yes` (`-y`) or `--database <name>`, or they exit with code `2` and **`confirmation_required`**.
 
-## Color control
+## Color and terminal control
 
-Disable terminal colors with `--no-color` or by setting **`NO_COLOR=1`**. Force color output in non-TTY logs by setting **`FORCE_COLOR=1`**.
+- `--no-color` disables ANSI color output.
+- Any non-empty **`NO_COLOR`** value (including `NO_COLOR=0`) disables ANSI color output and overrides **`FORCE_COLOR`**.
+- **`FORCE_COLOR`** forces ANSI color output in non-TTY logs unless set to `0` or `false`, which disables color.
+- **`TERM=dumb`** disables ANSI color output (unless **`FORCE_COLOR`** overrides it) and switches status glyphs from Unicode (`✓` and `✗`) to plain ASCII (`+` and `x`).
+
+## Built-in `help` command
+
+The CLI includes a `help` command for inspecting command usage without network access:
+
+- `help [command...]`: Prints help for a command or subcommand (equivalent to `<command> --help`).
+- `help --all`: Lists every command with its summary, or emits every command's full schema with `--json`.
+- `help search <words>`: Prints up to 10 matching commands ranked by where the search words appear.
 
 ## Examples
 

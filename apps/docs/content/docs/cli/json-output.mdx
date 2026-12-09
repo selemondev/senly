@@ -54,7 +54,7 @@ When present, `warnings` contains `{ reason, message }` objects and `next` conta
 }
 ```
 
-When stdout is a TTY, JSON is formatted with 2-space indentation. When stdout is piped or redirected, JSON is compact single-line output.
+When stdout is a TTY, stdout JSON uses 2-space indentation. When stdout is piped or redirected, stdout JSON is compact single-line output. Error JSON written to stderr is always compact single-line output, even on a TTY.
 
 ## Error documents
 
@@ -147,3 +147,8 @@ bunx @senly/cli migrate --help --json
 ```
 
 Pass `--version --json` to print `{"version":"..."}`.
+
+Use the built-in `help` command with `--json` to inspect every command or search commands offline:
+
+- `help --all --json` emits the full catalog of commands with their arguments, options, and result schemas.
+- `help search <words> --json` returns `{ "query": "...", "results": [...] }` with up to 10 matching commands.

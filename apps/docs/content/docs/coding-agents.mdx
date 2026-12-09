@@ -24,7 +24,7 @@ When building with AI coding agents, `senly init` writes secret-protection guard
 ["Read(./.env)", "Read(./.env.*)", "Read(./**/.env)", "Read(./**/.env.*)"]
 ```
 
-### Cursor
+### Grok Build (Cursor)
 
 `senly init --agent cursor` appends two lines to `.cursorignore`:
 
@@ -35,18 +35,18 @@ When building with AI coding agents, `senly init` writes secret-protection guard
 
 ## Billing rules and skills (`senly agents`)
 
-`senly init` and `senly agents add` install Senly billing conventions (calling the flat SDK, supplying `idempotencyKey` on money-moving calls, avoiding direct SQL or ORM writes to Senly tables, using integer minor units, and invoking `migrate` and `doctor`) and store your chosen agents in `senly.json`:
+`senly init` and `senly agents add` install Senly billing conventions (calling the flat SDK, supplying `idempotencyKey` on money-moving calls, avoiding direct SQL or ORM writes to Senly tables, using integer minor units, and invoking `migrate` and `doctor`) and store the chosen agents in `senly.json`:
 
-| Agent                     | ID        | Files written                                |
-| ------------------------- | --------- | -------------------------------------------- |
-| Claude Code               | `claude`  | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
-| Codex                     | `codex`   | `AGENTS.md`                                  |
-| Grok Build (prev. Cursor) | `cursor`  | `.cursor/rules/senly.mdc`                    |
-| Gemini CLI                | `gemini`  | `GEMINI.md`                                  |
-| GitHub Copilot            | `copilot` | `.github/copilot-instructions.md`            |
-| Zed                       | `zed`     | `.rules`                                     |
+| Agent               | ID        | Files written                                |
+| ------------------- | --------- | -------------------------------------------- |
+| Claude Code         | `claude`  | `CLAUDE.md`, `.claude/skills/senly/SKILL.md` |
+| Codex               | `codex`   | `AGENTS.md`                                  |
+| Grok Build (Cursor) | `cursor`  | `.cursor/rules/senly.mdc`                    |
+| Gemini CLI          | `gemini`  | `GEMINI.md`                                  |
+| GitHub Copilot      | `copilot` | `.github/copilot-instructions.md`            |
+| Zed                 | `zed`     | `.rules`                                     |
 
-Shared files keep your existing instructions intact and update only the block between `<!-- senly:start -->` and `<!-- senly:end -->`. Run `agents add` to install or refresh rules:
+Shared files keep existing instructions intact and update only the block between `<!-- senly:start -->` and `<!-- senly:end -->`. Invoke `agents add` to install or refresh rules, and pass `--mcp` to configure **`@senly/mcp`** in `read-only` mode (`.mcp.json` for `claude`, `codex`, `gemini`, and `copilot`; `.cursor/mcp.json` for `cursor`; `.zed/settings.json` for `zed`):
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli agents add --agent claude,codex --yes
@@ -66,7 +66,7 @@ bunx @senly/cli agents add --agent claude,codex --yes
 
 ## Verify deny rules with `doctor`
 
-`senly doctor` reports **`agent_deny_rules_missing`** (**`warn`**) when it detects Claude Code or Cursor in the repository without their `.env` deny entries. Invoke `senly init` again with `--agent` to add them:
+`senly doctor` reports **`agent_deny_rules_missing`** (**`warn`**) when it detects Claude Code or Grok Build (Cursor) in the repository without their `.env` deny entries. Invoke `senly init` again with `--agent` to add them:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli init --agent claude
@@ -92,4 +92,5 @@ bunx @senly/cli init --agent claude
 - [Env file checks](/docs/env-checks)
 - [Encrypted env files](/docs/encrypted-env)
 - [agents](/docs/cli/agents)
-- [AI task runner](/docs/cli/ai)
+- [`agents run`](/docs/cli/ai)
+- [mcp](/docs/cli/mcp)

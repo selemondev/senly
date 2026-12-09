@@ -1,25 +1,25 @@
 ---
-title: "Forward events to your app"
-description: "Forward signed webhook events from your local dev server to a local endpoint without configuring a public URL or tunnel."
+title: "Forward events to a local application"
+description: "Forward signed webhook events from a local dev server to a local endpoint without configuring a public URL or tunnel."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Use `listen --forward-to` with `trigger` to test your webhook route locally end-to-end. Forwarding polls your active application's `/events` API and signs each request locally, so no public URL or dev tunnel is needed.
+Use `listen --forward-to` with `trigger` to test a local webhook route end-to-end. Forwarding polls the active application's `/events` API and signs each request locally, requiring no public URL or dev tunnel.
 
 <Steps>
 <Step>
 
-### Start your dev server
+### Start the dev server
 
-Start your application with **`NODE_ENV`** set to `development` and **`SENLY_SECRET`** set in `.env`.
+Start the application with **`NODE_ENV`** set to `development` and **`SENLY_SECRET`** set in `.env`.
 
 </Step>
 <Step>
 
 ### Start webhook forwarding
 
-In Terminal 1, point `listen --forward-to` at your local webhook route:
+In Terminal 1, point `listen --forward-to` at the local webhook route:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli listen --forward-to http://localhost:3000/webhooks
@@ -44,12 +44,12 @@ Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
 Signing secret: whsec_…
 ```
 
-If your webhook handler verifies against a stored endpoint secret from your database, pass `--secret whsec_...` instead.
+To verify against a stored endpoint secret from the database, pass `--secret whsec_...` instead.
 
 </Step>
 <Step>
 
-### Verify the signature in your route
+### Verify the signature in the route
 
 Pass the incoming `Request` and signing secret to `webhooks.verifyWebhookFromRequest` from **`@senly/core`**. See [Webhooks](/docs/webhooks) for a full handler example.
 
@@ -58,7 +58,7 @@ Pass the incoming `Request` and signing secret to `webhooks.verifyWebhookFromReq
 
 ### Trigger a test event
 
-In Terminal 2, generate a billing event through your active dev server:
+In Terminal 2, generate a billing event through the active dev server:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli trigger invoice.paid
@@ -110,15 +110,15 @@ When `--timeout` expires, it prints `{"event":"stopped","reason":"timeout","time
 
 ## Differences from production deliveries
 
-Forwarded requests pass `webhooks.verifyWebhookFromRequest` and carry `webhook-id`, `webhook-timestamp`, `webhook-signature`, and `senly-event-type` headers, with two differences from production deliveries:
+Forwarded requests pass `webhooks.verifyWebhookFromRequest` and carry `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, and `senly-attempt` headers, with two differences from production deliveries:
 
 - `webhook-id` contains the event ID (`evt_…`) rather than a delivery attempt ID (`whd_…`).
 - `senly-endpoint-id` is set to `listen`.
 
 ## Failures and reconnection
 
-- **Target route errors**: If your local webhook route refuses the connection or times out after 10 seconds, `listen` logs **`forward_failed`** and keeps forwarding subsequent events.
-- **App restarts**: If the dev server restarts, `listen` retries with exponential backoff up to 30 seconds and exits with code `1` (**`stream_closed`**) after 5 minutes disconnected.
+- **Target route errors**: If the local webhook route refuses the connection or times out after 10 seconds, `listen` logs **`forward_failed`** and keeps forwarding subsequent events.
+- **Application restarts**: If the dev server restarts, `listen` retries with exponential backoff up to 30 seconds and exits with code `1` (**`stream_closed`**) after 5 minutes disconnected.
 - **Secret and URL errors**: Missing secrets fail with **`missing_secret`** (exit `2`), invalid `whsec_` values or secrets matching **`SENLY_SECRET`** fail with **`invalid_secret`** (exit `2`), non-HTTP(S) URLs fail with **`invalid_url`** (exit `2`), and `/events` API failures exit with `1` (**`events_failed`**).
 
 ## Related pages
