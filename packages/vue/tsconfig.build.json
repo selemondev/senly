@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src"],
+  "include": ["src", "../ui/src/styles.d.ts"],
   "compilerOptions": {
     "composite": false,
     "incremental": true,
