@@ -35,12 +35,18 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+function querySvg(host: HTMLElement): SVGSVGElement {
+	const svg = host.querySelector<SVGSVGElement>("svg");
+	if (!svg) throw new Error("expected an svg element");
+	return svg;
+}
+
 describe("QrCode", () => {
 	it("decodes an address without a mark", () => {
 		const host = render(
 			h(QrCode, { value: ADDRESS, label: "Address QR code" }),
 		);
-		const svg = host.querySelector("svg") as SVGSVGElement;
+		const svg = querySvg(host);
 		expect(svg.getAttribute("role")).toBe("img");
 		expect(svg.getAttribute("aria-label")).toBe("Address QR code");
 		expect(decodeQr(svg)).toBe(ADDRESS);
@@ -54,7 +60,7 @@ describe("QrCode", () => {
 				label: "Address QR code",
 			}),
 		);
-		const svg = host.querySelector("svg") as SVGSVGElement;
+		const svg = querySvg(host);
 		expect(svg.querySelector("svg")).not.toBeNull();
 		expect(decodeQr(svg)).toBe(ADDRESS);
 	});
@@ -67,7 +73,7 @@ describe("QrCode", () => {
 				label: "Link QR code",
 			}),
 		);
-		expect(decodeQr(host.querySelector("svg") as SVGSVGElement)).toBe(WC_URI);
+		expect(decodeQr(querySvg(host))).toBe(WC_URI);
 	});
 });
 

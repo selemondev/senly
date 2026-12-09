@@ -4,6 +4,7 @@ import {
 	type CustomerPortalClient,
 	type CustomerPortalClientSnapshot,
 	type CustomerPortalData,
+	type CustomerPortalSection,
 	defaultCustomerPortalLabels,
 	HOLD_DEFAULTS,
 } from "@senly/billing-core";
@@ -20,7 +21,9 @@ import { defineComponent, h, nextTick, ref } from "vue";
 import {
 	AnimatedNumber,
 	CustomerPortal,
+	type CustomerPortalProps,
 	HoldToConfirm,
+	type HoldToConfirmProps,
 	ScrollFadeList,
 } from "../../src/components/portal";
 
@@ -39,7 +42,11 @@ afterEach(() => {
 describe("HoldToConfirm", () => {
 	beforeEach(() => vi.useFakeTimers());
 
-	const mountHold = (props: Record<string, unknown> = {}) =>
+	type HoldMountProps = Partial<HoldToConfirmProps> & {
+		onConfirm?: () => void;
+	};
+
+	const mountHold = (props: HoldMountProps = {}) =>
 		attach(
 			mount(HoldToConfirm, {
 				props: { label: "Remove", holdLabel: "Keep holding", ...props },
@@ -135,7 +142,10 @@ describe("HoldToConfirm", () => {
 
 	it("exposes its timings as CSS variables", () => {
 		const wrapper = mountHold({ durationMs: 900, undoMs: 3000 });
-		const style = (wrapper.element as HTMLElement).style;
+		if (!(wrapper.element instanceof HTMLElement)) {
+			throw new Error("expected an HTMLElement");
+		}
+		const style = wrapper.element.style;
 		expect(style.getPropertyValue("--senly-hold-ms")).toBe("900ms");
 		expect(style.getPropertyValue("--senly-hold-undo-ms")).toBe("3000ms");
 	});
@@ -146,7 +156,10 @@ describe("ScrollFadeList", () => {
 		const wrapper = attach(
 			mount(ScrollFadeList, { slots: { default: () => h("p", "Row") } }),
 		);
-		const node = wrapper.element as HTMLElement;
+		if (!(wrapper.element instanceof HTMLElement)) {
+			throw new Error("expected an HTMLElement");
+		}
+		const node = wrapper.element;
 		Object.defineProperty(node, "clientHeight", { value: 100 });
 		Object.defineProperty(node, "scrollHeight", { value: 300 });
 		node.scrollTop = 50;
@@ -287,10 +300,10 @@ const basePortal = {
 	invoices,
 };
 
-const mountPortal = (props: Record<string, unknown> = {}) =>
+const mountPortal = (props: Partial<CustomerPortalProps> = {}) =>
 	attach(
 		mount(CustomerPortal, {
-			props: { ...basePortal, ...props } as never,
+			props: { ...basePortal, ...props },
 			attachTo: document.body,
 		}),
 	);
@@ -335,7 +348,7 @@ describe("CustomerPortal", () => {
 		expect(onSectionChange).toHaveBeenCalledWith("invoices");
 		expect(wrapper.emitted("update:section")).toEqual([["invoices"]]);
 
-		await wrapper.setProps({ section: "plans" } as never);
+		await wrapper.setProps({ section: "plans" });
 		expect(panel()).toBe("plans");
 	});
 
@@ -349,7 +362,7 @@ describe("CustomerPortal", () => {
 	});
 
 	it("round-trips v-model:section", async () => {
-		const section = ref("overview");
+		const section = ref<CustomerPortalSection>("overview");
 		const wrapper = attach(
 			mount(
 				defineComponent(
@@ -357,10 +370,10 @@ describe("CustomerPortal", () => {
 						h(CustomerPortal, {
 							...basePortal,
 							section: section.value,
-							"onUpdate:section": (next: string) => {
+							"onUpdate:section": (next: CustomerPortalSection) => {
 								section.value = next;
 							},
-						} as never),
+						}),
 				),
 			),
 		);
@@ -384,7 +397,7 @@ describe("CustomerPortal", () => {
 		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
 		expect(wrapper.emitted("update:checkoutPlanId")).toEqual([["pro"]]);
 
-		await wrapper.setProps({ checkoutPlanId: "pro" } as never);
+		await wrapper.setProps({ checkoutPlanId: "pro" });
 		expect(drawer.attributes("data-open")).toBe("true");
 		await wrapper.trigger("keydown", { key: "Escape" });
 		expect(drawer.attributes("data-open")).toBe("true");

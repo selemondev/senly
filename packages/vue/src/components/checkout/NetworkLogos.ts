@@ -5,7 +5,7 @@ import {
 	type NetworkLogo,
 	scopeNetworkLogo,
 } from "@senly/billing-core";
-import type { Component, PropType } from "vue";
+import type { Component } from "vue";
 import { defineComponent, h, useId, type VNode } from "vue";
 
 import type { CheckoutNetwork } from "./types";
@@ -54,14 +54,13 @@ function logoChildren(logo: NetworkLogo): VNode[] {
 	];
 }
 
-export const LogoMark = defineComponent({
-	name: "LogoMark",
-	inheritAttrs: false,
-	props: {
-		logo: { type: Object as PropType<NetworkLogo>, required: true },
-		size: { type: Number, default: undefined },
-	},
-	setup(props, { attrs }) {
+interface LogoMarkProps {
+	logo: NetworkLogo;
+	size?: number;
+}
+
+export const LogoMark = defineComponent(
+	(props: LogoMarkProps, { attrs }) => {
 		const id = useId();
 		return () => {
 			const scoped = scopeNetworkLogo(props.logo, id);
@@ -79,7 +78,12 @@ export const LogoMark = defineComponent({
 			);
 		};
 	},
-});
+	{
+		name: "LogoMark",
+		inheritAttrs: false,
+		props: ["logo", "size"],
+	},
+);
 
 function logoComponent(logo: NetworkLogo): Component {
 	return defineComponent({

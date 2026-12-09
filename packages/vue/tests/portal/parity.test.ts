@@ -1,3 +1,7 @@
+import type {
+	CustomerPortalSection,
+	CustomerPortalSubscriptionStatus,
+} from "@senly/billing-core";
 import {
 	AnimatedNumber as ReactAnimatedNumber,
 	CustomerPortal as ReactCustomerPortal,
@@ -143,18 +147,40 @@ const exceptions = {
 	ignore: { ".senly-customer-portal__annual": ["id"] },
 };
 
-async function comparePortal(props: Record<string, unknown>) {
+interface PortalCompareOverrides {
+	section?: CustomerPortalSection;
+	checkoutPlanId?: string | null;
+	subscription?: {
+		planName: string;
+		status: CustomerPortalSubscriptionStatus;
+		amount: number;
+		interval: "month" | "year";
+		renewsOn?: string;
+		cancelAtPeriodEnd?: boolean;
+		trialEndsOn?: string;
+	};
+	onViewInvoice?: () => void;
+	onPayInvoice?: () => void;
+	onUpdatePaymentMethod?: () => void;
+	onMakeDefaultPaymentMethod?: () => void;
+	onRemovePaymentMethod?: () => void;
+	onEditBillingDetails?: () => void;
+	onCancelSubscription?: () => void;
+	onResumeSubscription?: () => void;
+}
+
+async function comparePortal(props: PortalCompareOverrides) {
 	const react = await renderReact(
 		createElement(ReactCustomerPortal, {
 			...portalData(createElement("span", { className: "logo" }, "M")),
 			...props,
-		} as never),
+		}),
 	);
 	const vue = await renderVue(() =>
 		h(CustomerPortal, {
 			...portalData(h("span", { class: "logo" }, "M")),
 			...props,
-		} as never),
+		}),
 	);
 	expect(serialize(vue, exceptions)).toBe(serialize(react, exceptions));
 	await expectNoAxeViolations(react);
@@ -162,12 +188,17 @@ async function comparePortal(props: Record<string, unknown>) {
 }
 
 describe("CustomerPortal parity", () => {
-	it.each(["overview", "plans", "payment-methods", "invoices", "usage"])(
-		"%s section with handlers",
-		(section) => comparePortal({ section, ...handlers }),
+	it.each<CustomerPortalSection>([
+		"overview",
+		"plans",
+		"payment-methods",
+		"invoices",
+		"usage",
+	])("%s section with handlers", (section) =>
+		comparePortal({ section, ...handlers }),
 	);
 
-	it.each(["overview", "payment-methods", "invoices"])(
+	it.each<CustomerPortalSection>(["overview", "payment-methods", "invoices"])(
 		"%s section without handlers",
 		(section) => comparePortal({ section }),
 	);
@@ -188,7 +219,9 @@ describe("CustomerPortal parity", () => {
 		await expectNoAxeViolations(vue);
 	});
 
-	it.each([
+	const subscriptionCases: Array<
+		[string, Partial<NonNullable<PortalCompareOverrides["subscription"]>>]
+	> = [
 		[
 			"trialing, cancels at period end",
 			{ status: "trialing", cancelAtPeriodEnd: true },
@@ -198,7 +231,9 @@ describe("CustomerPortal parity", () => {
 			"yearly past due",
 			{ status: "past_due", interval: "year", trialEndsOn: "x" },
 		],
-	])("subscription %s", (_, overrides) =>
+	];
+
+	it.each(subscriptionCases)("subscription %s", (_, overrides) =>
 		comparePortal({
 			subscription: { ...portalData(null).subscription, ...overrides },
 			onResumeSubscription: noop,
@@ -207,7 +242,13 @@ describe("CustomerPortal parity", () => {
 });
 
 describe("HoldToConfirm parity", () => {
-	it.each([
+	const holdCases: Array<{
+		label: string;
+		tone?: "destructive" | "default";
+		holdLabel?: string;
+		disabled?: boolean;
+		hint?: string;
+	}> = [
 		{ label: "Remove", tone: "destructive" },
 		{
 			label: "Cancel",
@@ -215,11 +256,13 @@ describe("HoldToConfirm parity", () => {
 			disabled: true,
 			hint: "Hold it",
 		},
-	])("%o", async (props) => {
+	];
+
+	it.each(holdCases)("%o", async (props) => {
 		const react = await renderReact(
-			createElement(ReactHoldToConfirm, { ...props, onConfirm: noop } as never),
+			createElement(ReactHoldToConfirm, { ...props, onConfirm: noop }),
 		);
-		const vue = await renderVue(() => h(HoldToConfirm, props as never));
+		const vue = await renderVue(() => h(HoldToConfirm, props));
 		expect(serialize(vue)).toBe(serialize(react));
 	});
 });

@@ -8,29 +8,21 @@ import {
 	stablecoinNetworkLogo,
 	stablecoinFeeNote,
 } from "@senly/billing-core";
-import type { PropType, VNodeChild } from "vue";
+import type { VNodeChild } from "vue";
 import { defineComponent, h, ref } from "vue";
 
 import { LogoMark } from "../NetworkLogos";
 import { tintStyle } from "./tint";
 
-export default defineComponent({
-	name: "AssetChoice",
-	props: {
-		id: { type: String, required: true },
-		networks: {
-			type: Array as PropType<readonly StablecoinNetworkOption[]>,
-			required: true,
-		},
-		note: { type: null as unknown as PropType<VNodeChild>, default: null },
-		onContinue: {
-			type: Function as PropType<
-				(choice: { network: string; asset: string }) => void
-			>,
-			required: true,
-		},
-	},
-	setup(props) {
+interface AssetChoiceProps {
+	id: string;
+	networks: readonly StablecoinNetworkOption[];
+	note?: VNodeChild;
+	onContinue: (choice: { network: string; asset: string }) => void;
+}
+
+export default defineComponent(
+	(props: AssetChoiceProps) => {
 		const tokensOf = () => [
 			...new Set(
 				props.networks.flatMap((entry) =>
@@ -135,7 +127,7 @@ export default defineComponent({
 							stablecoinFeeNote(chosen, token.value),
 						)
 					: null,
-				props.note,
+				props.note ?? null,
 				h("div", { class: "senly-checkout__stablecoin-actions" }, [
 					h(
 						"button",
@@ -154,4 +146,8 @@ export default defineComponent({
 			];
 		};
 	},
-});
+	{
+		name: "AssetChoice",
+		props: ["id", "networks", "note", "onContinue"],
+	},
+);

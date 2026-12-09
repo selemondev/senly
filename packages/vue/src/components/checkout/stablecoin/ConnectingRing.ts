@@ -3,22 +3,21 @@ import {
 	type IconRect,
 	type NetworkLogo,
 } from "@senly/billing-core";
-import type { PropType } from "vue";
 import { defineComponent, h, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { WalletIcon } from "./WalletRow";
 
-export default defineComponent({
-	name: "ConnectingRing",
-	props: {
-		icon: { type: String as PropType<string | null>, default: null },
-		name: { type: String, required: true },
-		logo: { type: Object as PropType<NetworkLogo | null>, default: null },
-		from: { type: Object as PropType<IconRect | null>, default: null },
-	},
-	setup(props) {
+interface ConnectingRingProps {
+	icon?: string | null;
+	name: string;
+	logo?: NetworkLogo | null;
+	from?: IconRect | null;
+}
+
+export default defineComponent(
+	(props: ConnectingRingProps) => {
 		const iconRef = ref<HTMLSpanElement | null>(null);
-		const carried = props.from;
+		const carried = props.from ?? null;
 		let animation: Animation | null = null;
 		onMounted(() => {
 			if (iconRef.value) animation = carryIcon(iconRef.value, carried);
@@ -63,12 +62,16 @@ export default defineComponent({
 					},
 					[
 						h(WalletIcon, {
-							icon: props.icon,
+							icon: props.icon ?? null,
 							name: props.name,
-							logo: props.logo,
+							logo: props.logo ?? null,
 						}),
 					],
 				),
 			]);
 	},
-});
+	{
+		name: "ConnectingRing",
+		props: ["icon", "name", "logo", "from"],
+	},
+);

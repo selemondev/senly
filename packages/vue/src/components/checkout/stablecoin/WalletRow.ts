@@ -13,9 +13,17 @@ import { LogoMark } from "../NetworkLogos";
 export const WalletIcon = defineComponent({
 	name: "WalletIcon",
 	props: {
-		icon: { type: String as PropType<string | null>, default: null },
+		icon: {
+			// SAFETY: Vue checks the runtime String type; null is the declared default when a wallet has no icon.
+			type: String as PropType<string | null>,
+			default: null,
+		},
 		name: { type: String, required: true },
-		logo: { type: Object as PropType<NetworkLogo | null>, default: null },
+		logo: {
+			// SAFETY: Vue checks the runtime Object type; callers pass a typed NetworkLogo or null.
+			type: Object as PropType<NetworkLogo | null>,
+			default: null,
+		},
 	},
 	setup(props) {
 		return () => {
@@ -51,13 +59,22 @@ export const WalletRow = defineComponent({
 	name: "WalletRow",
 	props: {
 		name: { type: String, required: true },
-		icon: { type: String as PropType<string | null>, default: null },
-		logo: { type: Object as PropType<NetworkLogo | null>, default: null },
+		icon: {
+			// SAFETY: Vue checks the runtime String type; null is the declared default when a wallet has no icon.
+			type: String as PropType<string | null>,
+			default: null,
+		},
+		logo: {
+			// SAFETY: Vue checks the runtime Object type; callers pass a typed NetworkLogo or null.
+			type: Object as PropType<NetworkLogo | null>,
+			default: null,
+		},
 		detail: { type: String, default: undefined },
 		detailWarning: { type: Boolean, default: false },
 		accessibleName: { type: String, required: true },
 		href: { type: String, default: undefined },
 		onSelect: {
+			// SAFETY: Vue checks the runtime Function type; callers pass an optional selection callback.
 			type: Function as PropType<(iconRect: IconRect | null) => void>,
 			default: undefined,
 		},

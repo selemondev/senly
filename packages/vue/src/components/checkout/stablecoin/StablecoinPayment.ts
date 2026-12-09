@@ -146,24 +146,33 @@ function useAppLinkFallback() {
 export default defineComponent({
 	name: "StablecoinPayment",
 	props: {
-		client: { type: Object as PropType<CheckoutClient>, required: true },
+		client: {
+			// SAFETY: Vue checks the runtime Object type; callers pass a typed CheckoutClient.
+			type: Object as PropType<CheckoutClient>,
+			required: true,
+		},
 		wallets: {
+			// SAFETY: Vue checks the runtime Array type; callers pass typed StablecoinFamilyClient entries.
 			type: Array as PropType<readonly StablecoinFamilyClient[]>,
 			required: true,
 		},
 		customer: {
+			// SAFETY: Vue checks the runtime Object type; callers pass a typed checkout customer payload.
 			type: Object as PropType<CheckoutPayInput["customer"]>,
 			required: true,
 		},
 		validateContact: {
+			// SAFETY: Vue checks the runtime Function type; callers pass a typed contact-validation callback.
 			type: Function as PropType<() => CheckoutPayInput["customer"] | null>,
 			required: true,
 		},
 		onLockChange: {
+			// SAFETY: Vue checks the runtime Function type; callers pass a typed lock-change callback.
 			type: Function as PropType<(locked: boolean) => void>,
 			required: true,
 		},
 		onPaid: {
+			// SAFETY: Vue checks the runtime Function type; callers pass a typed receipt callback.
 			type: Function as PropType<(receipt: StablecoinReceipt) => void>,
 			required: true,
 		},
