@@ -79,6 +79,48 @@ const upperToken = (seed: string, length: number) =>
 		.toUpperCase()
 		.slice(0, length);
 
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue };
+
+type JsonObject = { readonly [key: string]: JsonValue };
+
+interface PayoutProviderMetadata {
+	payout_requested_at?: number;
+	payout_attempts?: number;
+	result_code?: number;
+	result_desc?: string;
+	transaction_id?: string | null;
+	transaction_completed_time?: string;
+	receiver_party_public_name?: string;
+	exhausted_result_event_id?: string;
+	reconciliation?:
+		| {
+				pending: true;
+				reason: "payout_result_not_received";
+				last_reconcile_attempt_at_ms: number;
+				status_query_initiated: true;
+		  }
+		| {
+				pending: true;
+				reason: "payout_result_unapplied";
+				flagged_at_ms: number;
+		  };
+}
+
+interface ReconciledIntentMetadata {
+	receipt_number: string | null;
+	holder_payment_intent_id: string;
+	flagged_at: number;
+	credited_at?: number;
+	balance_transaction_id?: string;
+}
+
 const query = async <Row extends object>(
 	text: string,
 	values?: unknown[],
@@ -366,7 +408,7 @@ const seedPayoutsAndBalances = async (live: CustomerRow[]) => {
 		const updatedAt =
 			succeededAt ?? failedAt ?? canceledAt ?? spec.at + 2 * SECOND_MS;
 
-		const providerMetadata: Record<string, unknown> = {};
+		const providerMetadata: PayoutProviderMetadata = {};
 		if (conversationId !== null) {
 			providerMetadata.payout_requested_at = spec.at + SECOND_MS;
 			providerMetadata.payout_attempts = 1;
@@ -812,15 +854,11 @@ const seedLedgerFindings = async (invoices: InvoiceRow[]) => {
 	const failed = pick(failedIntents, 0, "failed payment intent");
 	const canceled = pick(failedIntents, 3, "canceled payment intent");
 
-	const identity = (evidence: Record<string, unknown>) =>
+	const identity = (evidence: JsonObject) =>
 		["entryGroupId", "paymentIntentId", "providerEventId", "check"].map(
 			(field) => String(evidence[field] ?? ""),
 		);
-	const key = (
-		invariant: string,
-		detail: string,
-		evidence: Record<string, unknown>,
-	) =>
+	const key = (invariant: string, detail: string, evidence: JsonObject) =>
 		`${invariant}:${sha256(JSON.stringify([invariant, detail, identity(evidence)])).slice(0, 32)}`;
 
 	const specs = [
@@ -1336,7 +1374,7 @@ const seedReconciledIntents = async () => {
 		customer_id: string;
 		amount: string;
 		latest_attempt_id: string | null;
-		provider_metadata: Record<string, unknown> | null;
+		provider_metadata: JsonObject | null;
 		created_at: Date;
 	}>(
 		`select pi.id, pi.customer_id, pi.amount, pi.latest_attempt_id, a.raw as provider_metadata, pi.created_at
@@ -1408,7 +1446,7 @@ const seedReconciledIntents = async () => {
 		const holder = pick(holders, n * 3 + 1, "paid intent");
 		const flaggedAt = toMs(intent.created_at) + 3 * HOUR_MS;
 		const amount = Number(intent.amount);
-		const reconciliation: Record<string, unknown> = {
+		const reconciliation: ReconciledIntentMetadata = {
 			receipt_number: holder.receipt,
 			holder_payment_intent_id: `pi_${holder.id}`,
 			flagged_at: unix(flaggedAt),

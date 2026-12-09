@@ -1204,7 +1204,7 @@ const seedBenefitGrants = async (
 				`studio fixture: manual grant ${spec.slug} needs its benefit and customer ${spec.customerIndex}`,
 			);
 		}
-		plans.push({
+		const plan: Plan = {
 			benefit,
 			customer,
 			subscriptionId: null,
@@ -1216,11 +1216,12 @@ const seedBenefitGrants = async (
 				spec.expiresInDays === null
 					? EPOCH
 					: EPOCH + spec.expiresInDays * DAY_MS,
-			...(spec.expiresInDays === null
-				? {}
-				: { expiresAt: EPOCH + spec.expiresInDays * DAY_MS }),
 			source: { source: "manual", reason: spec.reason },
-		});
+		};
+		if (spec.expiresInDays !== null) {
+			plan.expiresAt = EPOCH + spec.expiresInDays * DAY_MS;
+		}
+		plans.push(plan);
 	}
 	const grants: SeededGrant[] = [];
 	const rows: unknown[][] = [];
@@ -1656,7 +1657,7 @@ const FULFILLMENT_PROVIDERS: FulfillmentProvider[] = [
 ];
 
 const isFulfillmentProvider = (type: string): type is FulfillmentProvider =>
-	(FULFILLMENT_PROVIDERS as string[]).includes(type);
+	FULFILLMENT_PROVIDERS.some((provider) => provider === type);
 
 const RETRY_ERRORS: Record<FulfillmentProvider, string> = {
 	DISCORD: "Discord API 429: You are being rate limited.",
@@ -1959,7 +1960,7 @@ const benefitPayload = (
 	benefit: SeededBenefit,
 	active: boolean,
 	updatedAt: number,
-): JsonObject => ({
+) => ({
 	id: `ben_${benefit.id}`,
 	object: "benefit",
 	type: benefit.type,
@@ -1977,7 +1978,7 @@ const grantPayload = (
 	grant: SeededGrant,
 	status: string,
 	updatedAt: number,
-): JsonObject => ({
+) => ({
 	id: `bgr_${grant.id}`,
 	object: "benefit_grant",
 	benefit_id: `ben_${grant.benefit.id}`,
@@ -2002,7 +2003,7 @@ const grantPayload = (
 const fulfillmentPayload = (
 	fulfillment: SeededFulfillment,
 	state: FulfillmentState,
-): JsonObject => ({
+) => ({
 	id: `bfl_${fulfillment.id}`,
 	object: "benefit_fulfillment",
 	benefit_grant_id: `bgr_${fulfillment.grant.id}`,
