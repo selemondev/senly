@@ -1,3 +1,14 @@
+const isObject = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
+
+const isBigInt = (value: unknown): value is bigint =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const isSymbol = (value: unknown): value is symbol =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object Symbol]";
+
 // STRUCTURAL: encodes any IR fragment, including bigints, functions, symbols, cycles and `undefined`.
 export const stable = (value: unknown, seen?: Set<object>): string => {
 	if (Array.isArray(value)) {
@@ -10,7 +21,7 @@ export const stable = (value: unknown, seen?: Set<object>): string => {
 		const timestamp = value.getTime();
 		return `<date:${Number.isNaN(timestamp) ? "invalid" : timestamp}>`;
 	}
-	if (value && typeof value === "object") {
+	if (isObject(value)) {
 		if (seen?.has(value)) return "<circular>";
 		const next = new Set(seen).add(value);
 		return `{${Object.entries(value)
@@ -20,12 +31,12 @@ export const stable = (value: unknown, seen?: Set<object>): string => {
 			.join(",")}}`;
 	}
 	// JSON.stringify throws on bigint and drops functions and symbols, so they are encoded here.
-	if (typeof value === "bigint") return `${value.toString()}n`;
-	if (typeof value === "function") return "<function>";
-	if (typeof value === "symbol") return String(value);
+	if (isBigInt(value)) return `${value.toString()}n`;
+	if (value instanceof Function) return "<function>";
+	if (isSymbol(value)) return String(value);
 	if (value === undefined) return "undefined";
 	// JSON.stringify turns NaN and infinities into `null`, which would collide with a real null.
-	if (typeof value === "number" && !Number.isFinite(value)) {
+	if (Number.isNaN(value) || value === Infinity || value === -Infinity) {
 		return `<${String(value)}>`;
 	}
 	return JSON.stringify(value) ?? "undefined";

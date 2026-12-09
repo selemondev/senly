@@ -1,5 +1,6 @@
 // Runs introspect + diffSchema against a real MySQL, whose catalog spellings fakes can only guess at.
 // Skips with a stated reason without docker, like the other oracle suites.
+import type { RowDataPacket } from "mysql2/promise";
 import {
 	afterAll,
 	beforeAll,
@@ -27,6 +28,7 @@ import type { MigrationPlan, PlannedStatement } from "@/engine/diff/plan";
 import { diffSchema } from "@/engine/diff/plan";
 import type { QueryFn } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
+import type { SchemaIR, SchemaTableInput, TableExtraInput } from "@/engine/ir";
 import { registrySQL } from "@/engine/registry";
 import { oracleUnavailableReason } from "@/harness/oracle/docker";
 import type { MysqlOracle } from "@/harness/oracle/mysql";
@@ -36,6 +38,10 @@ const skip = oracleUnavailableReason();
 
 // A backslash label exercises both the COLUMN_TYPE and the CHECK_CLAUSE escaping.
 const Kind = { plain: "plain", slash: "a\\b" } as const;
+
+type PetsTableExtras =
+	| { ownerFk: TableExtraInput }
+	| { ownerFk: TableExtraInput; ownerCheck: TableExtraInput };
 
 const tablesWith = (options: {
 	onDelete: "cascade" | "restrict";
@@ -72,15 +78,19 @@ const tablesWith = (options: {
 			ownerId: column.bigint("owner_id").notNull(),
 			name: column.string("name", { length: 32 }),
 		},
-		(table) => ({
-			ownerFk: foreignKey("pets_owner_id_fk")
+		(table): PetsTableExtras => {
+			const ownerFk = foreignKey("pets_owner_id_fk")
 				.columns(table.ownerId)
 				.references((schema) => schema.owners!.id!)
-				.onDelete(options.onDelete),
-			...(options.petsCheck
-				? { ownerCheck: nonNegative("pets_owner_check", table.ownerId) }
-				: {}),
-		}),
+				.onDelete(options.onDelete);
+			if (options.petsCheck) {
+				return {
+					ownerFk,
+					ownerCheck: nonNegative("pets_owner_check", table.ownerId),
+				};
+			}
+			return { ownerFk };
+		},
 	),
 	ledgerEntries: defineTable(
 		"ledger_entries",
@@ -118,12 +128,12 @@ const query: QueryFn = async (sql, params) => {
 	const [rows] = await mysql.connection.query(sql, params);
 	// SAFETY: a select returns an array of row objects; DDL returns a result header instead.
 	return {
-		rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+		rows: Array.isArray(rows) ? (rows as RowDataPacket[]) : [],
 	};
 };
 
 const plan = async (
-	target: unknown = schema,
+	target: SchemaIR<Record<string, SchemaTableInput>> = schema,
 	acceptDataLoss = false,
 	renames?: ReadonlyArray<{ from: string; to: string }>,
 ): Promise<MigrationPlan> =>
@@ -144,24 +154,26 @@ const apply = async (migration: MigrationPlan): Promise<void> => {
 	}
 };
 
-const tableNames = async (): Promise<string[]> =>
-	(
-		(
-			await mysql.connection.query(
-				"select table_name as name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE' and table_name <> 'senly_tables' order by table_name",
-			)
-		)[0] as { name: string }[]
-	).map((row) => row.name);
+const tableNames = async (): Promise<string[]> => {
+	const [rows] = await mysql.connection.query<
+		(RowDataPacket & { name: string })[]
+	>(
+		"select table_name as name from information_schema.tables where table_schema = database() and table_type = 'BASE TABLE' and table_name <> 'senly_tables' order by table_name",
+	);
+	return rows.map((row) => row.name);
+};
 
 const ddl = (migration: MigrationPlan): PlannedStatement[] =>
 	migration.statements.filter((entry) => entry.kind !== "registry");
 
-const registryRows = async (): Promise<unknown> =>
-	(
-		await mysql.connection.query(
-			"select `table_name`, `owner` from `senly_tables` order by `table_name`",
-		)
-	)[0];
+const registryRows = async (): Promise<
+	{ table_name: string; owner: string }[]
+> => {
+	const [rows] = await mysql.connection.query<
+		(RowDataPacket & { table_name: string; owner: string })[]
+	>("select `table_name`, `owner` from `senly_tables` order by `table_name`");
+	return rows;
+};
 
 const ownedRename = (from: string, to: string) =>
 	`"${from}" in the database belongs to the application, which no longer declares it and would get "${to}" created empty, so this looks like a rename. Rename the table by hand with RENAME TABLE \`${from}\` TO \`${to}\`; or, if nothing uses "${from}", drop it by hand.`;
@@ -496,18 +508,22 @@ describe.skipIf(skip !== undefined)(
 					"insert into `pets` (`owner_id`) values (1)",
 				);
 			};
-			const keyTarget = async (): Promise<unknown> =>
-				(
-					await mysql.connection.query(
-						"select referenced_table_name as target from information_schema.referential_constraints where constraint_schema = database() and constraint_name = 'pets_owner_id_fk'",
-					)
-				)[0];
-			const emulationTriggers = async (): Promise<unknown> =>
-				(
-					await mysql.connection.query(
-						"select event_object_table as on_table from information_schema.triggers where trigger_schema = database() and event_object_table <> 'ledger_entries'",
-					)
-				)[0];
+			const keyTarget = async (): Promise<{ target: string }[]> => {
+				const [rows] = await mysql.connection.query<
+					(RowDataPacket & { target: string })[]
+				>(
+					"select referenced_table_name as target from information_schema.referential_constraints where constraint_schema = database() and constraint_name = 'pets_owner_id_fk'",
+				);
+				return rows;
+			};
+			const emulationTriggers = async (): Promise<{ on_table: string }[]> => {
+				const [rows] = await mysql.connection.query<
+					(RowDataPacket & { on_table: string })[]
+				>(
+					"select event_object_table as on_table from information_schema.triggers where trigger_schema = database() and event_object_table <> 'ledger_entries'",
+				);
+				return rows;
+			};
 
 			it("refuses the new table when a foreign key or check name it needs is held by a table it leaves in place", async () => {
 				await seed();
@@ -570,7 +586,7 @@ describe.skipIf(skip !== undefined)(
 						await mysql.connection.query("select count(*) as n from `accounts`")
 					)[0],
 				).toEqual([{ n: 1 }]);
-				const recorded = (await registryRows()) as { table_name: string }[];
+				const recorded = await registryRows();
 				expect(recorded.map((row) => row.table_name)).toContain("accounts");
 				expect(recorded.map((row) => row.table_name)).not.toContain("owners");
 			});

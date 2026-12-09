@@ -20,9 +20,7 @@ export const FIXTURE_SIZES = [
 	{ name: "1,600-table", tables: 1_600 },
 ] as const;
 
-export const createTables = (
-	tableCount: number,
-): Record<string, TableBuilder> => {
+export const createTables = (tableCount: number) => {
 	const tables: Record<string, TableBuilder> = {};
 
 	for (let tableIndex = 0; tableIndex < tableCount; tableIndex += 1) {

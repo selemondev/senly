@@ -9,7 +9,9 @@ import type {
 	ExpressionValue,
 	ForeignKeyIR,
 	IndexIR,
+	JsonValue,
 	MutationGuardIR,
+	MutationGuardPredicate,
 	RuntimeSchemaReference,
 	SchemaReference,
 	SchemaReferenceResolver,
@@ -136,12 +138,13 @@ type WhereCapable<TExtra extends IndexIR | UniqueIR> = Omit<
 	$ir(): TExtra;
 	where(expression: ExpressionIR): WhereCapable<TExtra>;
 	when(expression: ExpressionIR): WhereCapable<TExtra>;
-	metadata(metadata: Record<string, unknown>): WhereCapable<TExtra>;
+	metadata(metadata: Record<string, JsonValue>): WhereCapable<TExtra>;
 };
 
 const withWhere = <TExtra extends IndexIR | UniqueIR>(
 	state: TExtra,
 ): WhereCapable<TExtra> =>
+	// SAFETY: Spreading `state` preserves all `Omit<TExtra, "where" | "metadata">` fields while replacing `where`/`metadata` with builder methods.
 	({
 		...state,
 		$ir: () => immutableSnapshot(state),
@@ -149,7 +152,7 @@ const withWhere = <TExtra extends IndexIR | UniqueIR>(
 			withWhere({ ...state, where: expression }),
 		when: (expression: ExpressionIR) =>
 			withWhere({ ...state, where: expression }),
-		metadata: (metadata: Record<string, unknown>) =>
+		metadata: (metadata: Record<string, JsonValue>) =>
 			withWhere({ ...state, metadata: { ...state.metadata, ...metadata } }),
 	}) as WhereCapable<TExtra>;
 
@@ -170,7 +173,7 @@ export const unique = (name: string) => ({
 const makeCheck = (
 	name: string,
 	expression: ExpressionIR,
-	metadata?: Record<string, unknown>,
+	metadata?: Record<string, JsonValue>,
 ): CheckIR => ({
 	kind: "check",
 	name,
@@ -202,7 +205,7 @@ export function check(
 			expr: (expression: ExpressionIR): CheckIR => makeCheck(name, expression),
 		};
 	}
-	if (typeof expressionOrFactory === "function") {
+	if (expressionOrFactory instanceof Function) {
 		return {
 			$irForTable: (table: TableRef<Record<string, ColumnIR>, unknown>) =>
 				makeCheck(name, expressionOrFactory(table)),
@@ -333,20 +336,26 @@ export const freezeWhen = <TColumn extends ColumnIR>(
 	column: FreezeColumnRef<TColumn>,
 	values: readonly [ColumnValue<TColumn>, ...ColumnValue<TColumn>[]],
 	options: { writable?: readonly AnyColumnRef[] } = {},
-): MutationGuardIR => ({
-	kind: "mutation_guard",
-	name: "freeze_when",
-	operations: ["update", "delete"],
-	predicate: {
-		kind: "old_column_in",
-		column: column.name,
-		values: [...values] as ExpressionValue[],
-		...(options.writable?.length
-			? { writable: options.writable.map((entry) => entry.name) }
-			: {}),
-	},
-	metadata: { guard: "freeze_when" },
-});
+): MutationGuardIR => {
+	// SAFETY: `FreezeColumnRef<TColumn>` excludes array, json, timestamp, and timestamptz columns, so `ColumnValue<TColumn>` is an `ExpressionValue`.
+	const frozenValues = [...values] as ExpressionValue[];
+	const predicate: Extract<MutationGuardPredicate, { kind: "old_column_in" }> =
+		{
+			kind: "old_column_in",
+			column: column.name,
+			values: frozenValues,
+		};
+	if (options.writable?.length) {
+		predicate.writable = options.writable.map((entry) => entry.name);
+	}
+	return {
+		kind: "mutation_guard",
+		name: "freeze_when",
+		operations: ["update", "delete"],
+		predicate,
+		metadata: { guard: "freeze_when" },
+	};
+};
 
 const withActions = <TColumns extends readonly AnyColumnRef[]>(
 	state: ForeignKeyIR,
@@ -367,8 +376,8 @@ const eraseReferenceResolver = <
 >(
 	resolver: (schema: DefinedSchemaContext<TSchemaContext>) => TReferenced,
 ): SchemaReferenceResolver => {
-	// Resolvers are stored erased so the registry can run them after every plugin has contributed.
 	return (schema: RuntimeSchemaReference) =>
+		// SAFETY: Resolvers are stored erased so the registry can invoke them after every plugin has contributed its table references.
 		resolver(schema as DefinedSchemaContext<TSchemaContext>);
 };
 

@@ -40,14 +40,9 @@ const statementsFor = (schema: SchemaIR, dialect: Target): string[] => [
 ];
 
 const runOne = async (
-	oracle: PostgresOracle | MysqlOracle,
-	target: Target,
+	run: (statement: string) => Promise<StatementResult>,
 	testCase: SemanticCase,
 ): Promise<DialectResult> => {
-	const run =
-		target === "postgres"
-			? (statement: string) => runPostgres(oracle as PostgresOracle, statement)
-			: (statement: string) => runMysql(oracle as MysqlOracle, statement);
 	for (const statement of testCase.setup) {
 		const result = await run(statement);
 		if (!result.ok) return { result, setupFailure: { statement, result } };
@@ -90,8 +85,11 @@ export const runLiveSemantics = async (opts: {
 		await apply("mysql");
 		outcomes.push({
 			case: testCase,
-			postgres: await runOne(postgres, "postgres", testCase),
-			mysql: await runOne(mysql, "mysql", testCase),
+			postgres: await runOne(
+				(statement) => runPostgres(postgres, statement),
+				testCase,
+			),
+			mysql: await runOne((statement) => runMysql(mysql, statement), testCase),
 		});
 	}
 	return outcomes;

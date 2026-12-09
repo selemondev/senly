@@ -4,6 +4,7 @@ import type {
 	LiveIndex,
 	LiveSchema,
 	QueryFn,
+	QueryRow,
 } from "./index.js";
 import { groupTables, optionalText, readRegistry, text } from "./rows.js";
 
@@ -56,26 +57,26 @@ left join pg_enum e on e.enumtypid = t.oid
 where n.nspname = current_schema() and t.typtype = 'e'
 order by t.typname, e.enumsortorder`;
 
-const CONSTRAINT_KINDS: Record<string, LiveConstraint["kind"]> = {
-	p: "primary-key",
-	u: "unique",
-	f: "foreign-key",
-	c: "check",
-};
+const CONSTRAINT_KINDS = new Map<string, LiveConstraint["kind"]>([
+	["p", "primary-key"],
+	["u", "unique"],
+	["f", "foreign-key"],
+	["c", "check"],
+]);
 
 // pg_constraint's confdeltype/confupdtype codes.
-const ACTIONS: Record<string, LiveForeignKey["onDelete"]> = {
-	a: "no_action",
-	r: "restrict",
-	c: "cascade",
-	n: "set_null",
-	d: "set_default",
-};
+const ACTIONS = new Map<string, LiveForeignKey["onDelete"]>([
+	["a", "no_action"],
+	["r", "restrict"],
+	["c", "cascade"],
+	["n", "set_null"],
+	["d", "set_default"],
+]);
 
-const foreignKey = (row: Record<string, unknown>): LiveForeignKey => {
+const foreignKey = (row: QueryRow): LiveForeignKey => {
 	const action = (name: string) => {
 		const code = text(row, name);
-		const value = ACTIONS[code];
+		const value = ACTIONS.get(code);
 		if (!value) throw new Error(`Unknown foreign key action "${code}".`);
 		return value;
 	};
@@ -95,7 +96,7 @@ const foreignKey = (row: Record<string, unknown>): LiveForeignKey => {
 };
 
 /** Spells the type the way `format_type` does, which is what the generator's types compare against. */
-const columnType = (row: Record<string, unknown>): string => {
+const columnType = (row: QueryRow): string => {
 	const dataType = text(row, "data_type").toLowerCase();
 	const udt = text(row, "udt_name");
 	if (dataType === "user-defined") return udt;
@@ -137,10 +138,13 @@ const splitKeyParts = (list: string): string[] => {
 	return parts;
 };
 
+interface IndexParts {
+	keys: string[];
+	predicate: string | null;
+}
+
 /** Splits `CREATE [UNIQUE] INDEX name ON tbl USING method (parts) [WITH (...)] [WHERE predicate]` into its key list and predicate. */
-const indexParts = (
-	definition: string,
-): { keys: string[]; predicate: string | null } => {
+const indexParts = (definition: string): IndexParts => {
 	const using = / USING \S+ \(/.exec(definition);
 	if (!using) return { keys: [], predicate: null };
 	const open = using.index + using[0].length;
@@ -222,7 +226,7 @@ export const introspectPostgres = async (
 			return { table: text(row, "table_name"), index };
 		}),
 		constraints: constraints.rows.flatMap((row) => {
-			const kind = CONSTRAINT_KINDS[text(row, "constraint_type")];
+			const kind = CONSTRAINT_KINDS.get(text(row, "constraint_type"));
 			if (!kind) return [];
 			const constraint: LiveConstraint = {
 				name: text(row, "constraint_name"),

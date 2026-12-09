@@ -28,7 +28,10 @@ import {
 	expectedFromIR,
 	formatDifferences,
 } from "@/harness/oracle/observed";
-import type { PostgresOracle } from "@/harness/oracle/postgres";
+import type {
+	PostgresOracle,
+	StatementResult,
+} from "@/harness/oracle/postgres";
 import {
 	applyPostgres,
 	introspectPostgres,
@@ -170,21 +173,25 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 					await applyPostgres(postgres, ddl(spec, "postgres"));
 					await applyMysql(mysql, ddl(spec, "mysql"));
 
-					for (const [dialect, run, apply] of [
-						["postgres", runPostgres, postgres],
-						["mysql", runMysql, mysql],
-					] as const) {
-						const setupFailed = await runSetup(sequence, dialect, run, apply);
+					const targets = [
+						{
+							dialect: "postgres" as const,
+							exec: (statement: string) => runPostgres(postgres, statement),
+						},
+						{
+							dialect: "mysql" as const,
+							exec: (statement: string) => runMysql(mysql, statement),
+						},
+					];
+					for (const { dialect, exec } of targets) {
+						const setupFailed = await runSetup(sequence, dialect, exec);
 						if (setupFailed) {
 							skipped.push(
 								`${sequence.id} on ${dialect}: setup could not be established — the attack was not run`,
 							);
 							continue;
 						}
-						const result = await (run as typeof runPostgres)(
-							apply as PostgresOracle,
-							render(dialect, sequence.attack),
-						);
+						const result = await exec(render(dialect, sequence.attack));
 						const outcome = result.ok ? "accept" : "reject";
 						const expected = sequence.expect[dialect];
 						if (outcome !== expected) {
@@ -306,12 +313,10 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 					"mysql",
 					Number(
 						(
-							(
-								await mysql.connection.query<RowDataPacket[]>(
-									"select count(*) as n from `order_lines`",
-								)
-							)[0][0] as { n: number } | undefined
-						)?.n,
+							await mysql.connection.query<(RowDataPacket & { n: number })[]>(
+								"select count(*) as n from `order_lines`",
+							)
+						)[0][0]?.n,
 					),
 				],
 			] as const) {
@@ -411,14 +416,10 @@ describe.skipIf(skip !== undefined)("live-database oracle", () => {
 const runSetup = async (
 	sequence: WriteSequence,
 	dialect: "postgres" | "mysql",
-	run: typeof runPostgres | typeof runMysql,
-	oracle: PostgresOracle | MysqlOracle,
+	exec: (statement: string) => Promise<StatementResult>,
 ): Promise<boolean> => {
 	for (const statement of sequence.setup) {
-		const result = await (run as typeof runPostgres)(
-			oracle as PostgresOracle,
-			render(dialect, statement),
-		);
+		const result = await exec(render(dialect, statement));
 		if (!result.ok) return true;
 	}
 	return false;

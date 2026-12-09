@@ -22,6 +22,7 @@ export type JsonValue =
 	| JsonPrimitive
 	| { readonly [key: string]: JsonValue }
 	| readonly JsonValue[];
+export type JsonRecord = Record<string, JsonValue>;
 
 export type ReferentialAction =
 	| "cascade"
@@ -65,7 +66,7 @@ export interface ColumnIR {
 	enumValues?: readonly string[] | undefined;
 	generated?: GeneratedValueIR | undefined;
 	onUpdate?: OnUpdateValueIR | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 	/** Type-level only: the `.$type<T>()` shape for row types; no generator reads it. */
 	$typeHint?: unknown;
 }
@@ -221,7 +222,7 @@ export interface IndexIR {
 	expressions?: ExpressionIR[] | undefined;
 	where?: ExpressionIR | undefined;
 	propertyName?: string | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 }
 
 export interface UniqueIR {
@@ -231,7 +232,7 @@ export interface UniqueIR {
 	expressions?: ExpressionIR[] | undefined;
 	where?: ExpressionIR | undefined;
 	propertyName?: string | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 }
 
 export interface ForeignKeyIR {
@@ -247,7 +248,7 @@ export interface ForeignKeyIR {
 	// `set_default` is absent because MySQL InnoDB rejects it.
 	onUpdate?: ReferentialAction | undefined;
 	propertyName?: string | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 }
 
 export interface CheckIR {
@@ -255,7 +256,7 @@ export interface CheckIR {
 	name: string;
 	expression: ExpressionIR;
 	propertyName?: string | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 }
 
 export type MutationGuardOperation = "update" | "delete";
@@ -276,7 +277,7 @@ export interface MutationGuardIR {
 	operations: readonly MutationGuardOperation[];
 	predicate: MutationGuardPredicate;
 	propertyName?: string | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 }
 
 export type TableExtraIR =
@@ -307,7 +308,7 @@ export interface TableIR<
 	mutationGuard?: MutationGuardIR | undefined;
 	owner?: SchemaOwner | undefined;
 	ownership?: TableOwnershipIR | undefined;
-	metadata?: Record<string, unknown> | undefined;
+	metadata?: JsonRecord | undefined;
 }
 
 export interface TableOwnershipIR {

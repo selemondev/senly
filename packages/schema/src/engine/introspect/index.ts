@@ -2,11 +2,25 @@ import type { Dialect, ReferentialAction } from "../ir.js";
 import { introspectMysql } from "./mysql.js";
 import { introspectPostgres } from "./postgres.js";
 
+export type QueryValue =
+	| string
+	| number
+	| bigint
+	| boolean
+	| null
+	| undefined
+	| Date
+	| Uint8Array
+	| readonly QueryValue[]
+	| { readonly [key: string]: QueryValue };
+
+export type QueryRow = Record<string, QueryValue>;
+
 /** Runs one catalog query; PostgreSQL params are `$1`-style, MySQL params `?`-style. */
 export type QueryFn = (
 	sql: string,
 	params?: unknown[],
-) => Promise<{ rows: Record<string, unknown>[] }>;
+) => Promise<{ rows: QueryRow[] }>;
 
 export interface LiveColumn {
 	name: string;

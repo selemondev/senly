@@ -129,11 +129,16 @@ const postgresFunctionBody = (
 	].join("\n");
 };
 
+interface RenderedPostgresGuard {
+	statements: string[];
+	body: string;
+}
+
 // DROP IF EXISTS + CREATE keeps it idempotent.
 const renderPostgres = (
 	guard: MutationGuardIR,
 	table: TableIR,
-): { statements: string[]; body: string } => {
+): RenderedPostgresGuard => {
 	const kind = guardKind(guard);
 	const tableName = table.name;
 	const names = triggerNames(tableName);
@@ -185,11 +190,16 @@ const renderPostgres = (
 	return { statements, body };
 };
 
+interface RenderedMysqlGuard {
+	statements: string[];
+	bodies: Record<string, string>;
+}
+
 // MySQL has no `CREATE OR REPLACE TRIGGER`, so this is DROP IF EXISTS + CREATE; `generateTriggers` wraps bodies in `DELIMITER $$`.
 const renderMysql = (
 	guard: MutationGuardIR,
 	table: TableIR,
-): { statements: string[]; bodies: Record<string, string> } => {
+): RenderedMysqlGuard => {
 	const kind = guardKind(guard);
 	const tableName = table.name;
 	const names = triggerNames(tableName);

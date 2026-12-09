@@ -1,9 +1,21 @@
+const isNonNullObject = (value: unknown): value is object =>
+	Object(value) === value && !(value instanceof Function);
+
+// STRUCTURAL: reads an own property of an arbitrary plain object or array during snapshot traversal.
+const readOwnProperty = (target: unknown, key: PropertyKey): unknown => {
+	const descriptor = Object.getOwnPropertyDescriptor(target, key);
+	if (descriptor === undefined) return undefined;
+	return descriptor.get !== undefined
+		? descriptor.get.call(target)
+		: descriptor.value;
+};
+
 // STRUCTURAL: clones any value; `JsonValue` rejects `{ a: undefined }` and the functions kept by identity.
 const cloneAndFreeze = (
 	value: unknown,
 	seen: Map<object, unknown>,
 ): unknown => {
-	if (typeof value !== "object" || value === null) return value;
+	if (!isNonNullObject(value)) return value;
 
 	const existing = seen.get(value);
 	if (existing !== undefined) return existing;
@@ -24,13 +36,10 @@ const cloneAndFreeze = (
 	const prototype = Object.getPrototypeOf(value);
 	if (prototype !== Object.prototype && prototype !== null) return value;
 
-	const copy = Object.create(prototype) as Record<PropertyKey, unknown>;
+	const copy: object = Object.create(prototype);
 	seen.set(value, copy);
 	for (const key of Reflect.ownKeys(value)) {
-		copy[key] = cloneAndFreeze(
-			(value as Record<PropertyKey, unknown>)[key],
-			seen,
-		);
+		Reflect.set(copy, key, cloneAndFreeze(readOwnProperty(value, key), seen));
 	}
 	return Object.freeze(copy);
 };
@@ -43,12 +52,7 @@ const sameSnapshotValueInner = (
 	rightSeen: Map<object, object>,
 ): boolean => {
 	if (Object.is(left, right)) return true;
-	if (
-		typeof left !== "object" ||
-		left === null ||
-		typeof right !== "object" ||
-		right === null
-	) {
+	if (!isNonNullObject(left) || !isNonNullObject(right)) {
 		return false;
 	}
 
@@ -94,8 +98,6 @@ const sameSnapshotValueInner = (
 		return true;
 	}
 
-	const leftRecord = left as Record<PropertyKey, unknown>;
-	const rightRecord = right as Record<PropertyKey, unknown>;
 	const leftKeys = Reflect.ownKeys(left);
 	const rightKeys = Reflect.ownKeys(right);
 	if (leftKeys.length !== rightKeys.length) return false;
@@ -103,8 +105,8 @@ const sameSnapshotValueInner = (
 		if (!Object.hasOwn(right, key)) return false;
 		if (
 			!sameSnapshotValueInner(
-				leftRecord[key],
-				rightRecord[key],
+				readOwnProperty(left, key),
+				readOwnProperty(right, key),
 				leftSeen,
 				rightSeen,
 			)
@@ -120,8 +122,10 @@ export const sameSnapshotValue = (left: unknown, right: unknown): boolean =>
 	sameSnapshotValueInner(left, right, new Map(), new Map());
 
 /** Returns a detached, deeply frozen snapshot of arrays and plain IR objects. */
-export const immutableSnapshot = <T>(value: T): T =>
-	cloneAndFreeze(value, new Map()) as T;
+export const immutableSnapshot = <T>(value: T): T => {
+	// SAFETY: `cloneAndFreeze` preserves the runtime structure and type of `value` across primitives, dates, arrays, plain objects, and opaque values.
+	return cloneAndFreeze(value, new Map()) as T;
+};
 
 // STRUCTURAL: checks whether an arbitrary object graph is frozen the way `immutableSnapshot` freezes it.
 export const isImmutableSnapshot = (root: unknown): boolean => {
@@ -129,8 +133,7 @@ export const isImmutableSnapshot = (root: unknown): boolean => {
 	const seen = new WeakSet<object>();
 	while (pending.length > 0) {
 		const value = pending.pop();
-		if (typeof value !== "object" || value === null || seen.has(value))
-			continue;
+		if (!isNonNullObject(value) || seen.has(value)) continue;
 		seen.add(value);
 		const prototype = Object.getPrototypeOf(value);
 		if (
@@ -142,7 +145,7 @@ export const isImmutableSnapshot = (root: unknown): boolean => {
 		}
 		if (!Object.isFrozen(value)) return false;
 		for (const key of Reflect.ownKeys(value)) {
-			pending.push((value as Record<PropertyKey, unknown>)[key]);
+			pending.push(readOwnProperty(value, key));
 		}
 	}
 	return true;

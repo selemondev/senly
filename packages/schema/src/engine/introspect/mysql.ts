@@ -57,20 +57,20 @@ from information_schema.triggers
 where trigger_schema = database()
 order by event_object_table, trigger_name`;
 
-const CONSTRAINT_KINDS: Record<string, LiveConstraint["kind"]> = {
-	"PRIMARY KEY": "primary-key",
-	UNIQUE: "unique",
-	"FOREIGN KEY": "foreign-key",
-	CHECK: "check",
-};
+const CONSTRAINT_KINDS = new Map<string, LiveConstraint["kind"]>([
+	["PRIMARY KEY", "primary-key"],
+	["UNIQUE", "unique"],
+	["FOREIGN KEY", "foreign-key"],
+	["CHECK", "check"],
+]);
 
-const RULES: Record<string, LiveForeignKey["onDelete"]> = {
-	"NO ACTION": "no_action",
-	RESTRICT: "restrict",
-	CASCADE: "cascade",
-	"SET NULL": "set_null",
-	"SET DEFAULT": "set_default",
-};
+const RULES = new Map<string, LiveForeignKey["onDelete"]>([
+	["NO ACTION", "no_action"],
+	["RESTRICT", "restrict"],
+	["CASCADE", "cascade"],
+	["SET NULL", "set_null"],
+	["SET DEFAULT", "set_default"],
+]);
 
 /**
  * Drops the integer display widths MySQL before 8.0.19 reports; `tinyint(1)` stays, it is how booleans read back.
@@ -145,7 +145,7 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 				);
 				const body = triggerBodies.get(`${referencedTable}\u0000${trigger}`);
 				const rule = text(row, `${operation}_rule`).toUpperCase();
-				const declared = RULES[rule];
+				const declared = RULES.get(rule);
 				if (!declared) throw new Error(`Unknown foreign key rule "${rule}".`);
 				return (body && emulatedAction(operation, body)) || declared;
 			};
@@ -213,7 +213,9 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 		})),
 		indexes: [...indexes.values()],
 		constraints: constraints.rows.flatMap((row) => {
-			const kind = CONSTRAINT_KINDS[text(row, "constraint_type").toUpperCase()];
+			const kind = CONSTRAINT_KINDS.get(
+				text(row, "constraint_type").toUpperCase(),
+			);
 			if (!kind) return [];
 			const table = text(row, "table_name");
 			const name = text(row, "constraint_name");

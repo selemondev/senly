@@ -27,9 +27,15 @@ interface Fit {
 	normalizedRmse: number;
 }
 
+interface LinearRegressionResult {
+	intercept: number;
+	slope: number;
+}
+
 const reportPath = resolve(
 	process.argv[2] ?? "benchmark-results/schema-core.json",
 );
+// SAFETY: Vitest's JSON benchmark reporter emits the BenchmarkReport structure produced by `bench:json`.
 const report = JSON.parse(readFileSync(reportPath, "utf8")) as BenchmarkReport;
 const byOperation = new Map<string, Point[]>();
 
@@ -54,7 +60,7 @@ for (const file of report.testResults) {
 const linearRegression = (
 	xs: readonly number[],
 	ys: readonly number[],
-): { intercept: number; slope: number } => {
+): LinearRegressionResult => {
 	const xMean = xs.reduce((sum, value) => sum + value, 0) / xs.length;
 	const yMean = ys.reduce((sum, value) => sum + value, 0) / ys.length;
 	let numerator = 0;
@@ -191,21 +197,21 @@ for (const [operation, unsorted] of byOperation) {
 		points.map((point) => Math.log(point.tables)),
 		points.map((point) => Math.log(point.duration)),
 	).slope;
-	const fits = [
-		fitBasis("linear", points, (tables) => tables),
-		fitBasis("n log n", points, (tables) => tables * Math.log2(tables)),
-		fitBasis("quadratic", points, (tables) => tables ** 2),
-		fitExponential(points),
-	];
+	const linear = fitBasis("linear", points, (tables) => tables);
+	const nLogN = fitBasis(
+		"n log n",
+		points,
+		(tables) => tables * Math.log2(tables),
+	);
+	const quadratic = fitBasis("quadratic", points, (tables) => tables ** 2);
+	const exponential = fitExponential(points);
+	const fits = [linear, nLogN, quadratic, exponential];
 	const best = [...fits].sort(
 		(left, right) => left.normalizedRmse - right.normalizedRmse,
 	)[0]!;
-	const errors = Object.fromEntries(
-		fits.map((fit) => [fit.name, fit.normalizedRmse]),
-	) as Record<ModelName, number>;
 
 	console.log(
-		`| ${operation} | ${power.toFixed(3)} | ${best.name} | ${percent(errors.linear)} | ${percent(errors["n log n"])} | ${percent(errors.quadratic)} | ${percent(errors.exponential)} |`,
+		`| ${operation} | ${power.toFixed(3)} | ${best.name} | ${percent(linear.normalizedRmse)} | ${percent(nLogN.normalizedRmse)} | ${percent(quadratic.normalizedRmse)} | ${percent(exponential.normalizedRmse)} |`,
 	);
 }
 

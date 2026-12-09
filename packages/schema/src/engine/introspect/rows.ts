@@ -5,6 +5,8 @@ import type {
 	LiveIndex,
 	LiveTable,
 	QueryFn,
+	QueryRow,
+	QueryValue,
 } from "./index.js";
 
 /** Groups catalog rows into tables, keeping first-seen table order; rows for tables without columns are dropped. */
@@ -44,32 +46,41 @@ export const groupTables = (rows: {
 	return [...tables.values()];
 };
 
+const runtimeTag = (value: QueryValue): string =>
+	Object.prototype.toString.call(value);
+
+const isString = (value: QueryValue): value is string =>
+	runtimeTag(value) === "[object String]";
+
+const isNumberOrBigInt = (value: QueryValue): value is number | bigint => {
+	const tag = runtimeTag(value);
+	return tag === "[object Number]" || tag === "[object BigInt]";
+};
+
 /** Reads a catalog field whatever case the driver returns its name in. */
-export const field = (row: Record<string, unknown>, name: string): unknown =>
+export const field = (row: QueryRow, name: string): QueryValue =>
 	row[name] ?? row[name.toUpperCase()];
 
-export const text = (row: Record<string, unknown>, name: string): string => {
+export const text = (row: QueryRow, name: string): string => {
 	const value = field(row, name);
-	if (typeof value === "string") return value;
-	if (typeof value === "number" || typeof value === "bigint") {
+	if (isString(value)) return value;
+	if (isNumberOrBigInt(value)) {
 		return String(value);
 	}
 	if (value instanceof Uint8Array) return new TextDecoder().decode(value);
 	throw new Error(
-		`Catalog row is missing "${name}": ${JSON.stringify(row, (_, v) => (typeof v === "bigint" ? String(v) : v))}`,
+		`Catalog row is missing "${name}": ${JSON.stringify(row, (_, v) => (Object.prototype.toString.call(v) === "[object BigInt]" ? String(v) : v))}`,
 	);
 };
 
-export const optionalText = (
-	row: Record<string, unknown>,
-	name: string,
-): string | null => (field(row, name) == null ? null : text(row, name));
+export const optionalText = (row: QueryRow, name: string): string | null =>
+	field(row, name) == null ? null : text(row, name);
 
 export const readRegistry = async (
 	query: QueryFn,
-	columns: Record<string, unknown>[],
+	columns: QueryRow[],
 ): Promise<{
-	columns: Record<string, unknown>[];
+	columns: QueryRow[];
 	owners: Record<string, string> | null;
 }> => {
 	const declared = columns.filter(

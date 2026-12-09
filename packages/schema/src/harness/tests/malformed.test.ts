@@ -35,12 +35,19 @@ describe("rejections", () => {
 			thrown,
 			`expected "${entry.description}" to be rejected`,
 		).toBeDefined();
+		const detail =
+			thrown instanceof Error
+				? `${thrown.name}: ${thrown.message.split("\n")[0]}`
+				: String(thrown);
 		expect(
 			thrown,
-			`rejections must arrive as SchemaError, got ${String((thrown as Error)?.name)}: ${String((thrown as Error)?.message).split("\n")[0]}`,
+			`rejections must arrive as SchemaError, got ${detail}`,
 		).toBeInstanceOf(SchemaError);
+		if (!(thrown instanceof SchemaError)) {
+			throw new Error(`expected SchemaError, got ${detail}`);
+		}
 
-		const codes = (thrown as SchemaError).issues.map((issue) => issue.code);
+		const codes = thrown.issues.map((issue) => issue.code);
 		expect(
 			codes,
 			`expected issue code "${entry.code}", got [${codes.join(", ")}]`,
@@ -73,7 +80,8 @@ describe("rejections", () => {
 		const emitted = new Set<string>();
 		for (const source of sources) {
 			for (const match of source.matchAll(/\bcode: "([a-z_]+)"/g)) {
-				emitted.add(match[1] as string);
+				const code = match[1];
+				if (code !== undefined) emitted.add(code);
 			}
 		}
 		const unreachable = new Set(

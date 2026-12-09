@@ -1,4 +1,5 @@
 // Acceptance cases prove the server accepts the write silently, not that it fails with an unrelated error.
+import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
@@ -9,7 +10,7 @@ import { diffSchema } from "@/engine/diff/plan";
 import { generateSQL } from "@/engine/generators/sql";
 import type { QueryFn } from "@/engine/introspect/index";
 import { introspect } from "@/engine/introspect/index";
-import type { SchemaIR, TableIR } from "@/engine/ir";
+import type { AnyColumnRef, SchemaIR, TableIR } from "@/engine/ir";
 import { oracleUnavailableReason } from "@/harness/oracle/docker";
 import type { MysqlOracle } from "@/harness/oracle/mysql";
 import { applyMysql, runMysql, startMysql } from "@/harness/oracle/mysql";
@@ -124,7 +125,20 @@ describe.skipIf(skip !== undefined)(
 					{
 						kind: "foreign_key",
 						name: "members_org_fk",
-						columns: [{ kind: "column_ref", name: "org_id" } as never],
+						columns: [
+							{
+								kind: "column_ref",
+								name: "org_id",
+								isNull: () => ({
+									kind: "is_null",
+									expression: { kind: "column", name: "org_id" },
+								}),
+								isNotNull: () => ({
+									kind: "is_not_null",
+									expression: { kind: "column", name: "org_id" },
+								}),
+							} satisfies AnyColumnRef,
+						],
 						references: { table: "orgs", columns: ["id"] },
 						onUpdate: "cascade",
 					},
@@ -167,38 +181,36 @@ describe.skipIf(skip !== undefined)(
 							isFinal: column.boolean("is_final"),
 							finalizedAt: column.timestamptz("finalized_at"),
 						},
-						(table) =>
-							[
-								{
-									kind: "check" as const,
-									name: "inv_finalized",
-									expression: {
-										kind: "logical" as const,
-										operator: "or" as const,
-										expressions: [
-											{
-												kind: "binary" as const,
-												operator: "!=" as const,
-												left: {
-													kind: "binary" as const,
-													operator: "=" as const,
-													left: { kind: "column" as const, name: "is_final" },
-													right: { kind: "value" as const, value: true },
-												},
-												right: { kind: "value" as const, value: true },
+						() => [
+							{
+								kind: "check",
+								name: "inv_finalized",
+								expression: {
+									kind: "logical",
+									operator: "or",
+									expressions: [
+										{
+											kind: "binary",
+											operator: "!=",
+											left: {
+												kind: "binary",
+												operator: "=",
+												left: { kind: "column", name: "is_final" },
+												right: { kind: "value", value: true },
 											},
-											{
-												kind: "is_not_null" as const,
-												expression: {
-													kind: "column" as const,
-													name: "finalized_at",
-												},
+											right: { kind: "value", value: true },
+										},
+										{
+											kind: "is_not_null",
+											expression: {
+												kind: "column",
+												name: "finalized_at",
 											},
-										],
-									},
+										},
+									],
 								},
-								table.id,
-							].filter((entry) => entry !== table.id) as never,
+							},
+						],
 					),
 				},
 			});
@@ -358,9 +370,12 @@ describe.skipIf(skip !== undefined)(
 				},
 			});
 			const query: QueryFn = async (sql, params) => {
-				const [rows] = await mysql.connection.query(sql, params);
+				const [rows] = await mysql.connection.query<RowDataPacket[]>(
+					sql,
+					params,
+				);
 				return {
-					rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+					rows: Array.isArray(rows) ? rows : [],
 				};
 			};
 			const plan = async () =>

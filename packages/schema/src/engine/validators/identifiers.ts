@@ -30,8 +30,11 @@ export const truncateIdentifier = (value: string): string =>
 export const isDangerousObjectKey = (value: string): boolean =>
 	value === "__proto__" || value === "constructor" || value === "prototype";
 
-export const isValidIdentifier = (value: unknown): value is string =>
-	typeof value === "string" &&
+const isString = (value: unknown): value is string =>
+	Object(value) !== value &&
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isValidIdentifierName = (value: string): boolean =>
 	value.length > 0 &&
 	value.trim() === value &&
 	!value.includes("\0") &&
@@ -40,8 +43,11 @@ export const isValidIdentifier = (value: unknown): value is string =>
 	!unsafeIdentifierPattern.test(value) &&
 	!reserved.has(value.toLowerCase());
 
+export const isValidIdentifier = (value: unknown): value is string =>
+	isString(value) && isValidIdentifierName(value);
+
 export const quoteIdentifier = (dialect: Dialect, value: string): string => {
-	if (!isValidIdentifier(value)) {
+	if (!isValidIdentifierName(value)) {
 		throw new Error(
 			`Invalid identifier "${value}". Use letters, numbers, and underscores, starting with a letter.`,
 		);

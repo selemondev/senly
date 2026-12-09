@@ -4,6 +4,7 @@ import type {
 	ColumnIR,
 	Dialect,
 	ExpressionIR,
+	ExpressionValue,
 	SchemaIR,
 	TableIR,
 	UniqueIR,
@@ -12,6 +13,18 @@ import { parsePortableRegexClassPattern } from "@/engine/patterns";
 import { quoteIdentifier } from "@/engine/validators/identifiers";
 
 export type SqlValue = string | number | boolean | null | { raw: string };
+
+const isBigIntValue = (value: ExpressionValue): value is bigint =>
+	Object.prototype.toString.call(value) === "[object BigInt]";
+
+const isNumberValue = (value: ExpressionValue | SqlValue): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+const isRawSqlValue = (value: SqlValue): value is { raw: string } =>
+	value !== null && Object.prototype.toString.call(value) === "[object Object]";
+
+const expressionValueToSqlValue = (value: ExpressionValue): SqlValue =>
+	isBigIntValue(value) ? { raw: value.toString() } : value;
 
 export type Statement =
 	| { kind: "insert"; table: string; values: Record<string, SqlValue> }
@@ -126,7 +139,7 @@ const findColumn = (
 	Object.values(table.columns).find((column) => column.name === physicalName);
 
 // Satisfies every NOT NULL and CHECK; `variant` shifts every value so two rows never collide.
-const baseRow = (table: TableIR, variant: number): Record<string, SqlValue> => {
+const baseRow = (table: TableIR, variant: number) => {
 	const row: Record<string, SqlValue> = {};
 	for (const column of Object.values(table.columns)) {
 		// Let the database supply identity/serial values and anything defaulted.
@@ -164,7 +177,8 @@ const violatingMatchesWitness = (
 	// Escaped letters and digits introduce classes or backreferences, so only escaped punctuation is literal.
 	let literal = "";
 	for (let index = 1; index < pattern.length; index += 1) {
-		const character = pattern[index] as string;
+		const character = pattern[index];
+		if (character === undefined) break;
 		if (character === "\\") {
 			const next = pattern[index + 1];
 			if (next === undefined) return undefined;
@@ -185,20 +199,19 @@ const violatingMatchesWitness = (
 // A fixed legal value could equal the literal and misattribute the rejection; `undefined` means no portable witness.
 const differentFrom = (
 	column: ColumnIR,
-	literal: unknown,
+	literal: ExpressionValue,
 ): SqlValue | undefined => {
 	// `col = NULL` is NULL, never FALSE: no row falsifies it.
-	if (literal === null || literal === undefined) return undefined;
+	if (literal === null) return undefined;
 	switch (column.type) {
 		case "boolean":
-			return typeof literal === "boolean" ? !literal : undefined;
+			return literal === true || literal === false ? !literal : undefined;
 		case "id":
 		case "integer":
 		case "bigint":
 			// Use bigint arithmetic: `Number(x) ± 1` rounds back to x above 2^53.
-			if (typeof literal === "bigint")
-				return { raw: (literal + 1n).toString() };
-			return typeof literal === "number" ? literal + 1 : undefined;
+			if (isBigIntValue(literal)) return { raw: (literal + 1n).toString() };
+			return isNumberValue(literal) ? literal + 1 : undefined;
 		case "decimal": {
 			const numeric = Number(literal);
 			return Number.isFinite(numeric) ? `${numeric + 1}.0` : undefined;
@@ -238,7 +251,10 @@ const differentFrom = (
 };
 
 // A fixed non-positive witness fails for negative bounds: `col > -5` accepts -1.
-const oneLess = (column: ColumnIR, literal: unknown): SqlValue | undefined => {
+const oneLess = (
+	column: ColumnIR,
+	literal: ExpressionValue,
+): SqlValue | undefined => {
 	if (column.type === "decimal") {
 		const numeric = Number(literal);
 		return Number.isFinite(numeric) ? `${numeric - 1}.0` : undefined;
@@ -248,8 +264,8 @@ const oneLess = (column: ColumnIR, literal: unknown): SqlValue | undefined => {
 		column.type === "bigint" ||
 		column.type === "id"
 	) {
-		if (typeof literal === "bigint") return { raw: (literal - 1n).toString() };
-		return typeof literal === "number" ? literal - 1 : undefined;
+		if (isBigIntValue(literal)) return { raw: (literal - 1n).toString() };
+		return isNumberValue(literal) ? literal - 1 : undefined;
 	}
 	return undefined;
 };
@@ -257,7 +273,7 @@ const oneLess = (column: ColumnIR, literal: unknown): SqlValue | undefined => {
 // `literal` falsifies `col < L`; `literal + 1` falsifies `col <= L`.
 const oneOrMore = (
 	column: ColumnIR,
-	literal: unknown,
+	literal: ExpressionValue,
 	above: boolean,
 ): SqlValue | undefined => {
 	if (column.type === "decimal") {
@@ -271,10 +287,10 @@ const oneOrMore = (
 		column.type === "bigint" ||
 		column.type === "id"
 	) {
-		if (typeof literal === "bigint") {
+		if (isBigIntValue(literal)) {
 			return { raw: (literal + (above ? 1n : 0n)).toString() };
 		}
-		return typeof literal === "number" ? literal + (above ? 1 : 0) : undefined;
+		return isNumberValue(literal) ? literal + (above ? 1 : 0) : undefined;
 	}
 	return undefined;
 };
@@ -296,7 +312,7 @@ const solveExpression = (
 			if (
 				expression.left.kind !== "column" &&
 				expression.right.kind === "value" &&
-				typeof expression.right.value === "boolean" &&
+				(expression.right.value === true || expression.right.value === false) &&
 				(expression.operator === "=" || expression.operator === "!=")
 			) {
 				const equals = expression.operator === "=";
@@ -317,7 +333,7 @@ const solveExpression = (
 			}
 			const literal = expression.right.value;
 			if (!wantFalse) {
-				row[column.name] = literal as SqlValue;
+				row[column.name] = expressionValueToSqlValue(literal);
 				return undefined;
 			}
 			if (expression.operator === ">" || expression.operator === ">=") {
@@ -338,10 +354,10 @@ const solveExpression = (
 			}
 			if (expression.operator === "!=") {
 				// `col != NULL` is NULL, never FALSE, so no row falsifies it.
-				if (literal === null || literal === undefined) {
+				if (literal === null) {
 					return `cannot falsify ${expression.operator} NULL — the comparison is always NULL, never FALSE`;
 				}
-				row[column.name] = literal as SqlValue;
+				row[column.name] = expressionValueToSqlValue(literal);
 				return undefined;
 			}
 			if (expression.operator === "<" || expression.operator === "<=") {
@@ -384,7 +400,8 @@ const solveExpression = (
 			return undefined;
 		}
 		case "logical": {
-			if (expression.expressions.length === 0) {
+			const firstTerm = expression.expressions[0];
+			if (firstTerm === undefined) {
 				return "empty logical node — the emitted DDL does not parse";
 			}
 			// ¬(a AND b) needs one false conjunct; ¬(a OR b) needs all false.
@@ -405,7 +422,7 @@ const solveExpression = (
 				return failures[0];
 			}
 			if (!wantFalse) {
-				const failure = apply(expression.expressions[0] as ExpressionIR, false);
+				const failure = apply(firstTerm, false);
 				return failure;
 			}
 			// Each disjunct is solved against the base row, not cumulatively, so later terms can't overwrite earlier ones.
@@ -420,14 +437,27 @@ const solveExpression = (
 			}
 			const read = (terms: ExpressionIR[], into: Set<string>): void => {
 				for (const term of terms) {
-					if (term.kind === "column") {
-						into.add(term.name);
-					} else if (term.kind === "logical") {
-						read(term.expressions, into);
-					} else if ("expression" in term && term.expression) {
-						read([term.expression as ExpressionIR], into);
-					} else if ("left" in term && term.left) {
-						read([term.left as ExpressionIR, term.right as ExpressionIR], into);
+					switch (term.kind) {
+						case "column":
+							into.add(term.name);
+							break;
+						case "logical":
+							read(term.expressions, into);
+							break;
+						case "not":
+						case "is_null":
+						case "is_not_null":
+						case "in":
+						case "not_in":
+						case "like":
+						case "matches":
+							read([term.expression], into);
+							break;
+						case "binary":
+							read([term.left, term.right], into);
+							break;
+						case "value":
+							break;
 					}
 				}
 			};
@@ -470,10 +500,10 @@ const solveExpression = (
 				const member = expression.values.find(
 					(value) =>
 						column.type !== "enum" ||
-						(column.enumValues ?? []).includes(value as string),
+						(column.enumValues ?? []).some((enumValue) => enumValue === value),
 				);
 				if (member === undefined) return "empty IN list";
-				row[column.name] = member as SqlValue;
+				row[column.name] = expressionValueToSqlValue(member);
 				return undefined;
 			}
 			// Try many variants: a fixed one could land inside a small list and satisfy the predicate.
@@ -627,17 +657,12 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				});
 				continue;
 			}
-			const partial = unique.where !== undefined;
+			const where = unique.where;
 			// Solve the predicate for both rows, or they may fall outside the partial index and look unenforced.
 			let first: Record<string, SqlValue>;
 			let second: Record<string, SqlValue>;
-			if (partial) {
-				const solvedFirst = predicateRow(
-					table,
-					unique.where as ExpressionIR,
-					1,
-					false,
-				);
+			if (where !== undefined) {
+				const solvedFirst = predicateRow(table, where, 1, false);
 				if ("reason" in solvedFirst) {
 					unattackable.push({
 						table: table.name,
@@ -646,12 +671,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 					});
 					continue;
 				}
-				const solvedSecond = predicateRow(
-					table,
-					unique.where as ExpressionIR,
-					2,
-					false,
-				);
+				const solvedSecond = predicateRow(table, where, 2, false);
 				if ("reason" in solvedSecond) {
 					unattackable.push({
 						table: table.name,
@@ -668,7 +688,8 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 			}
 			// Copying key members can't re-falsify the predicate, since solver assignments are variant-independent.
 			for (const member of unique.columns) {
-				second[member.name] = first[member.name] as SqlValue;
+				const value = first[member.name];
+				if (value !== undefined) second[member.name] = value;
 			}
 			// Rows must differ on every other unique key; adjacent variants keep low-cardinality columns distinct.
 			const collision = collidesOnAnotherKey(table, unique, first, second);
@@ -687,27 +708,22 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				setup: [{ kind: "insert", table: table.name, values: first }],
 				attack: { kind: "insert", table: table.name, values: second },
 				expect: { postgres: "reject", mysql: "reject" },
-				rationale: partial
-					? `two rows colliding on partial unique "${unique.name}" with the predicate satisfied; postgres uses a partial index, MySQL an emulated tinyint generated column, and both must reject when the predicate holds`
-					: `two rows colliding on unique "${unique.name}" must be rejected on both targets`,
+				rationale:
+					where !== undefined
+						? `two rows colliding on partial unique "${unique.name}" with the predicate satisfied; postgres uses a partial index, MySQL an emulated tinyint generated column, and both must reject when the predicate holds`
+						: `two rows colliding on unique "${unique.name}" must be rejected on both targets`,
 			});
 			// The same collision with a false predicate must be accepted, or conditional uniqueness is over-broad.
-			if (partial) {
-				const outsideFirst = predicateRow(
-					table,
-					unique.where as ExpressionIR,
-					1,
-					true,
-				);
+			if (where !== undefined) {
+				const outsideFirst = predicateRow(table, where, 1, true);
 				const outsideSecond =
 					"reason" in outsideFirst
 						? outsideFirst
-						: predicateRow(table, unique.where as ExpressionIR, 2, true);
+						: predicateRow(table, where, 2, true);
 				if (!("reason" in outsideFirst) && !("reason" in outsideSecond)) {
 					for (const member of unique.columns) {
-						outsideSecond.row[member.name] = outsideFirst.row[
-							member.name
-						] as SqlValue;
+						const value = outsideFirst.row[member.name];
+						if (value !== undefined) outsideSecond.row[member.name] = value;
 					}
 					const outsideCollision = collidesOnAnotherKey(
 						table,
@@ -764,7 +780,7 @@ export const planWriteSequences = (schema: SchemaIR): WriteSequencePlan => {
 				});
 				continue;
 			}
-			seedRow[column.name] = value as SqlValue;
+			seedRow[column.name] = expressionValueToSqlValue(value);
 		}
 
 		const keyColumn = Object.values(table.columns).find(
@@ -933,7 +949,7 @@ const referencedParents = (
 					const remote = foreignKey.references.columns[i];
 					if (!local || !remote) continue;
 					const value = row[local];
-					if (value === undefined || typeof value === "object") {
+					if (value === undefined || value === null || isRawSqlValue(value)) {
 						complete = false;
 						break;
 					}
@@ -968,9 +984,10 @@ const referencedParents = (
 
 const renderValue = (dialect: Dialect, value: SqlValue): string => {
 	if (value === null) return "NULL";
-	if (typeof value === "object") return value.raw;
-	if (typeof value === "boolean") return value ? "true" : "false";
-	if (typeof value === "number") return String(value);
+	if (isRawSqlValue(value)) return value.raw;
+	if (value === true) return "true";
+	if (value === false) return "false";
+	if (isNumberValue(value)) return String(value);
 	const escaped =
 		dialect === "mysql"
 			? value.replaceAll("\\", "\\\\").replaceAll("'", "''")

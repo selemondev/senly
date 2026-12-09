@@ -74,6 +74,11 @@ export interface FaultSweep {
 	failures: FaultOutcome[];
 }
 
+const formatUnexpectedError = (cause: unknown): string =>
+	cause instanceof Error
+		? `${cause.name}: ${cause.message.split("\n")[0] ?? ""}`
+		: (String(cause).split("\n")[0] ?? "");
+
 const stableViolations = (violations: readonly Violation[]): string =>
 	formatViolations(
 		[...violations].sort((a, b) =>
@@ -107,7 +112,7 @@ export const sweepCompilationFaults = (
 				outcome.faulted = true;
 			} else {
 				outcome.faulted = injector.triggered;
-				outcome.unexpectedError = `${(error as Error).name}: ${(error as Error).message.split("\n")[0]}`;
+				outcome.unexpectedError = formatUnexpectedError(error);
 			}
 		}
 
@@ -160,7 +165,7 @@ export const sweepCompoundFaults = (spec: SchemaSpec): FaultSweep => {
 				} catch (error) {
 					if (error instanceof InjectedFault) outcome.faulted = true;
 					else {
-						outcome.unexpectedError = `${(error as Error).name}: ${(error as Error).message.split("\n")[0]}`;
+						outcome.unexpectedError = formatUnexpectedError(error);
 					}
 				}
 			}
@@ -201,9 +206,10 @@ export const observeErrorChannel = (
 			report.schemaErrors += 1;
 			return;
 		}
+		const message = cause instanceof Error ? cause.message : String(cause);
 		report.rawThrows.push({
 			stage,
-			message: String((cause as Error)?.message ?? cause).split("\n")[0] ?? "",
+			message: message.split("\n")[0] ?? "",
 		});
 	};
 

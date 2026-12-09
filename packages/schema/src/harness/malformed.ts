@@ -6,19 +6,21 @@ import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import type { BuildSchemaInput } from "@/engine/compiler";
 import type {
+	AnyColumnRef,
 	ColumnIR,
-	ColumnRef,
+	DefaultValue,
+	EmptyRecord,
 	ExpressionIR,
 	SchemaIR,
 	SchemaPlugin,
-	TableBuilder,
 	TableIR,
 } from "@/engine/ir";
 
 const id = (): ColumnIR => column.id().$ir();
 
-const ref = (name: string): ColumnRef =>
-	({ kind: "column_ref", name }) as ColumnRef;
+const ref = (name: string): AnyColumnRef =>
+	// SAFETY: hand-built IR cases only pass refs to compiler/validator paths that read `kind` and `name`, never builder methods.
+	({ kind: "column_ref", name }) as AnyColumnRef;
 
 /** A minimal hand-built table, so a single field can be made invalid in place. */
 const table = (name: string, patch: Partial<TableIR> = {}): TableIR => ({
@@ -43,11 +45,58 @@ const col = (patch: Partial<ColumnIR> & { name: string }): ColumnIR => ({
 	...patch,
 });
 
-/** Legacy IR shape retained only to verify the clean raw-SQL refusal. */
-const rawExpression = (sql: string): ExpressionIR => {
-	const legacy = { kind: "raw", sql };
-	return legacy as unknown as ExpressionIR;
+type MalformedExpression =
+	| { kind: "raw"; sql: string }
+	| {
+			kind: "binary";
+			operator: "+";
+			left: ExpressionIR;
+			right: ExpressionIR;
+	  };
+
+const malformedExpression = (
+	expression: ExpressionIR | MalformedExpression,
+): ExpressionIR => {
+	// SAFETY: deliberately constructs an invalid expression node to exercise compiler rejection branches.
+	return expression as ExpressionIR;
 };
+
+type MalformedDefaultValue =
+	| { kind: "sequence" }
+	| { kind: "json"; value: { missing: undefined } };
+
+const malformedDefault = (
+	value: DefaultValue | MalformedDefaultValue,
+): DefaultValue => {
+	// SAFETY: deliberately constructs an invalid default value to exercise compiler rejection branches.
+	return value as DefaultValue;
+};
+
+const malformedInput = (value: BuildSchemaInput | null): BuildSchemaInput => {
+	// SAFETY: deliberately passes null to exercise the `invalid_schema_input` runtime guard.
+	return value as BuildSchemaInput;
+};
+
+const malformedPlugin = (value: SchemaPlugin | null): SchemaPlugin => {
+	// SAFETY: deliberately passes null to exercise the `invalid_plugin_definition` runtime guard.
+	return value as SchemaPlugin;
+};
+
+const malformedTable = (value: TableIR | null): TableIR => {
+	// SAFETY: deliberately passes null to exercise the `invalid_table_input` runtime guard.
+	return value as TableIR;
+};
+
+const malformedTablesCallback = (
+	callback: NonNullable<SchemaPlugin["tables"]> | (() => Promise<EmptyRecord>),
+): NonNullable<SchemaPlugin["tables"]> => {
+	// SAFETY: deliberately returns a Promise from `tables` to exercise the `invalid_callback_result` runtime guard.
+	return callback as NonNullable<SchemaPlugin["tables"]>;
+};
+
+/** Legacy IR shape retained only to verify the clean raw-SQL refusal. */
+const rawExpression = (sql: string): ExpressionIR =>
+	malformedExpression({ kind: "raw", sql });
 
 export interface MalformedCase {
 	code: string;
@@ -67,7 +116,7 @@ export const BUILD_SCHEMA_EXEMPT_CODES: readonly {
 ];
 
 const plugin = (definition: Parameters<typeof definePlugin>[0]): SchemaPlugin =>
-	definePlugin(definition) as SchemaPlugin;
+	definePlugin(definition);
 
 export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
@@ -131,8 +180,8 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
 		code: "unsafe_table_property",
 		description: "a table keyed by __proto__",
-		// A computed key: a literal `__proto__` sets the prototype, so `Object.entries` would never see it.
-		input: { tables: { ["__proto__"]: table("t") } as Record<string, TableIR> },
+		// `Object.fromEntries` defines an own enumerable `__proto__` property instead of mutating the prototype.
+		input: { tables: Object.fromEntries([["__proto__", table("t")]]) },
 	},
 	{
 		code: "unsafe_column_property",
@@ -715,13 +764,12 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						fk: {
 							kind: "foreign_key" as const,
 							name: "fk",
-							columns: [t.parentId as ColumnRef],
+							columns: [t.parentId],
 							references: { table: "", columns: [] },
-							referenceResolver: (schema: Record<string, unknown>) =>
-								(schema.absent as { id: ColumnRef } | undefined)?.id,
+							referenceResolver: (schema) => schema.absent?.id,
 						},
 					}),
-				) as TableBuilder,
+				),
 			},
 		},
 	},
@@ -912,12 +960,12 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						{
 							kind: "check",
 							name: "json_math_check",
-							expression: {
+							expression: malformedExpression({
 								kind: "binary",
 								operator: "+",
 								left: { kind: "column", name: "payload" },
 								right: { kind: "value", value: 1 },
-							} as unknown as ExpressionIR,
+							}),
 						},
 					],
 				}),
@@ -938,12 +986,12 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						{
 							kind: "check",
 							name: "numeric_math_check",
-							expression: {
+							expression: malformedExpression({
 								kind: "binary",
 								operator: "+",
 								left: { kind: "column", name: "amount" },
 								right: { kind: "value", value: 1 },
-							} as unknown as ExpressionIR,
+							}),
 						},
 					],
 				}),
@@ -1400,13 +1448,16 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 					name: "first",
 					extend: (schema) => ({
 						users: schema.extendTable("users", {
-							extras: (t) => [
-								{
-									kind: "index" as const,
-									name: "contested_idx",
-									columns: [t.id as ColumnRef],
-								},
-							],
+							extras: (t) => {
+								if (!t.id) throw new Error("expected users.id column ref");
+								return [
+									{
+										kind: "index" as const,
+										name: "contested_idx",
+										columns: [t.id],
+									},
+								];
+							},
 						}),
 					}),
 				}),
@@ -1414,13 +1465,16 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 					name: "second",
 					extend: (schema) => ({
 						users: schema.extendTable("users", {
-							extras: (t) => [
-								{
-									kind: "index" as const,
-									name: "contested_idx",
-									columns: [t.id as ColumnRef],
-								},
-							],
+							extras: (t) => {
+								if (!t.id) throw new Error("expected users.id column ref");
+								return [
+									{
+										kind: "index" as const,
+										name: "contested_idx",
+										columns: [t.id],
+									},
+								];
+							},
 						}),
 					}),
 				}),
@@ -1544,7 +1598,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						id: id(),
 						n: {
 							...col({ name: "n", type: "integer" }),
-							default: { kind: "sequence" } as never,
+							default: malformedDefault({ kind: "sequence" }),
 						},
 					},
 				}),
@@ -1669,10 +1723,10 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 						payload: col({
 							name: "payload",
 							type: "json",
-							default: {
+							default: malformedDefault({
 								kind: "json",
 								value: { missing: undefined },
-							} as never,
+							}),
 						}),
 					},
 				}),
@@ -1896,20 +1950,20 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 	{
 		code: "invalid_schema_input",
 		description: "the structured compiler input is null",
-		input: null as unknown as BuildSchemaInput,
+		input: malformedInput(null),
 	},
 	{
 		code: "invalid_plugin_definition",
 		description: "the plugin array contains a non-object value",
 		input: {
-			plugins: [null as unknown as SchemaPlugin],
+			plugins: [malformedPlugin(null)],
 		},
 	},
 	{
 		code: "invalid_table_input",
 		description: "a table map value is not a table",
 		input: {
-			tables: { invalid: null as unknown as TableIR },
+			tables: { invalid: malformedTable(null) },
 		},
 	},
 	{
@@ -1920,9 +1974,7 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 			plugins: [
 				plugin({
 					name: "async_tables",
-					tables: (() => Promise.resolve({})) as unknown as NonNullable<
-						SchemaPlugin["tables"]
-					>,
+					tables: malformedTablesCallback(() => Promise.resolve({})),
 				}),
 			],
 		},
@@ -1974,7 +2026,7 @@ export const VALID_PLUGIN_CASES: readonly {
 								{
 									kind: "index" as const,
 									name: "users_tier_idx",
-									columns: [t.tier as ColumnRef],
+									columns: [t.tier],
 								},
 							],
 						}),

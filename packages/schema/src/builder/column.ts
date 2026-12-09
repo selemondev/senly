@@ -1,9 +1,11 @@
 import type {
+	BaseColumnBuilder,
 	ColumnBuilder,
 	ColumnDataType,
 	ColumnIR,
 	DefaultColumnPatch,
 	DefaultValueForColumn,
+	JsonValue,
 	MergeColumn,
 } from "../engine/ir.js";
 import { immutableSnapshot } from "../internal/snapshot.js";
@@ -116,22 +118,29 @@ type RuntimeColumnBuilder<T extends ColumnIR> = {
 	$ir(): T;
 };
 
-type ColumnBuilderMarker = {
-	readonly [COLUMN_BUILDER]?: unknown;
-};
+interface ColumnBuilderTag {
+	readonly kind: "column_builder";
+}
 
 type ColumnPatch = Partial<Omit<ColumnIR, "kind" | "name" | "type">>;
 
 const castBuilder = <T extends ColumnIR>(
-	builder: RuntimeColumnBuilder<T>,
+	builder: BaseColumnBuilder<T>,
 ): ColumnBuilder<T> =>
-	// One cast links the runtime capability tables to the conditional type instead of one per method.
-	builder as unknown as ColumnBuilder<T>;
+	// SAFETY: createBuilder installs every capability method matching `column.type` and `column.array` before calling castBuilder.
+	builder as ColumnBuilder<T>;
+
+const castTypeHintBuilder = <T extends ColumnIR, TValue>(
+	builder: ColumnBuilderTag,
+): ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>> =>
+	// SAFETY: `$type` is a phantom type-level hint on JSON columns; the runtime builder already carries all JSON capabilities.
+	builder as ColumnBuilder<MergeColumn<T, { $typeHint: TValue }>>;
 
 const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 	const next = <const TPatch extends ColumnPatch>(
 		patch: TPatch,
 	): ColumnBuilder<MergeColumn<T, TPatch>> =>
+		// SAFETY: Spreading `patch` over `column` preserves all fields of `ColumnIR` and overrides exactly `keyof TPatch`.
 		createBuilder({ ...column, ...patch } as MergeColumn<T, TPatch>);
 
 	const builder: RuntimeColumnBuilder<T> = {
@@ -159,6 +168,7 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 
 	if (defaultCapable.has(column.type)) {
 		builder.default = (value: DefaultValueForColumn<T>) =>
+			// SAFETY: Branching on `column.type === "json"` produces the exact `DefaultColumnPatch<T>` variant for json vs literal columns.
 			next({
 				default:
 					column.type === "json"
@@ -183,10 +193,7 @@ const createBuilder = <T extends ColumnIR>(column: T): ColumnBuilder<T> => {
 
 	if (column.type === "json") {
 		// Type-level only: returns the same column, so the hint never reaches the IR or the DDL.
-		builder.$type = <TValue>() =>
-			builder as unknown as ColumnBuilder<
-				MergeColumn<T, { $typeHint: TValue }>
-			>;
+		builder.$type = <TValue>() => castTypeHintBuilder<T, TValue>(builder);
 	}
 
 	if (!column.array && autoIncrementCapable.has(column.type)) {
@@ -270,7 +277,7 @@ const maxCharacterLength = (values: readonly string[]): number => {
 	return maximum;
 };
 
-export type ColumnOptions = { metadata?: Record<string, unknown> };
+export type ColumnOptions = { metadata?: Record<string, JsonValue> };
 export type UuidColumnOptions = ColumnOptions & {
 	generated?: { kind: "uuidv7" };
 };
@@ -278,18 +285,25 @@ export type TemporalColumnOptions = ColumnOptions & {
 	onUpdate?: { kind: "runtime_now" };
 };
 
+function idColumn(): ColumnBuilder<IdColumn<"id">>;
+function idColumn<const TName extends string>(
+	name: TName,
+): ColumnBuilder<IdColumn<TName>>;
+function idColumn(name = "id"): ColumnBuilder<IdColumn> {
+	return createBuilder({
+		kind: "column",
+		name,
+		type: "id",
+		nullable: false,
+		primaryKey: true,
+		unique: false,
+		indexed: false,
+		autoIncrement: true,
+	} satisfies IdColumn);
+}
+
 export const column = {
-	id: <const TName extends string = "id">(name: TName = "id" as TName) =>
-		createBuilder({
-			kind: "column",
-			name,
-			type: "id",
-			nullable: false,
-			primaryKey: true,
-			unique: false,
-			indexed: false,
-			autoIncrement: true,
-		} satisfies IdColumn<TName>),
+	id: idColumn,
 	uuid: <const TName extends string>(
 		name: TName,
 		options: UuidColumnOptions = {},
@@ -344,15 +358,22 @@ export const column = {
 		values: keyof TEnum extends never ? never : TEnum,
 		options: { enumName?: string; length?: number } = {},
 	) => {
-		const enumValues = Object.values(values) as unknown as readonly [
-			TEnum[keyof TEnum],
-			...TEnum[keyof TEnum][],
-		];
-		if (enumValues.length === 0) {
+		const rawValues: TEnum[keyof TEnum][] = [];
+		for (const key of Object.keys(values)) {
+			// SAFETY: `Object.keys(values)` yields own enumerable string keys of `TEnum`.
+			const typedKey = key as Extract<keyof TEnum, string>;
+			rawValues.push(values[typedKey]);
+		}
+		const [firstValue, ...restValues] = rawValues;
+		if (firstValue === undefined) {
 			throw new Error(
 				"invalid_enum_values: enumOf() requires at least one value.",
 			);
 		}
+		const enumValues: readonly [TEnum[keyof TEnum], ...TEnum[keyof TEnum][]] = [
+			firstValue,
+			...restValues,
+		];
 		return createBuilder({
 			kind: "column",
 			name,
@@ -408,10 +429,15 @@ export const json = column.json;
 export const decimal = column.decimal;
 export const enumColumn = column.enum;
 
+interface ColumnBuilderMarker {
+	readonly [COLUMN_BUILDER]?: boolean;
+}
+
 export const isColumnBuilder = (value: unknown): value is ColumnBuilder =>
-	typeof value === "object" &&
-	value !== null &&
+	value instanceof Object &&
+	COLUMN_BUILDER in value &&
+	// SAFETY: `COLUMN_BUILDER in value` confirms the private column-builder brand symbol exists on this object.
 	(value as ColumnBuilderMarker)[COLUMN_BUILDER] === true;
 
 export const toColumnIR = (value: ColumnIR | ColumnBuilder): ColumnIR =>
-	isColumnBuilder(value) ? value.$ir() : value;
+	value.kind === "column_builder" ? value.$ir() : value;

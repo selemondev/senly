@@ -55,7 +55,7 @@ const tokenize = (source: string): Token[] => {
 		let value = "";
 		position += 1;
 		while (position < source.length) {
-			const char = source[position] as string;
+			const char = source.charAt(position);
 			if (char === close) {
 				if (source[position + 1] === close) {
 					value += close;
@@ -71,7 +71,7 @@ const tokenize = (source: string): Token[] => {
 		throw new Error("unterminated quote");
 	};
 	while (position < source.length) {
-		const char = source[position] as string;
+		const char = source.charAt(position);
 		if (/\s/.test(char)) {
 			position += 1;
 			continue;
@@ -106,39 +106,26 @@ const tokenize = (source: string): Token[] => {
 	return tokens;
 };
 
-const KEYWORDS: Record<string, true> = {
-	and: true,
-	or: true,
-	not: true,
-	is: true,
-	null: true,
-	in: true,
-	like: true,
-	escape: true,
-	any: true,
-	all: true,
-	array: true,
-	true: true,
-	false: true,
-	regexp: true,
-	rlike: true,
-};
+const KEYWORDS = new Set([
+	"and",
+	"or",
+	"not",
+	"is",
+	"null",
+	"in",
+	"like",
+	"escape",
+	"any",
+	"all",
+	"array",
+	"true",
+	"false",
+	"regexp",
+	"rlike",
+]);
 
-const COMPARISONS: Record<string, true> = {
-	"=": true,
-	"<>": true,
-	"!=": true,
-	"<": true,
-	"<=": true,
-	">": true,
-	">=": true,
-};
-const PATTERN_OPERATORS: Record<string, true> = {
-	"~": true,
-	"~*": true,
-	"!~": true,
-	"!~*": true,
-};
+const COMPARISONS = new Set(["=", "<>", "!=", "<", "<=", ">", ">="]);
+const PATTERN_OPERATORS = new Set(["~", "~*", "!~", "!~*"]);
 
 const parse = (source: string): Node => {
 	const tokens = tokenize(source);
@@ -160,7 +147,7 @@ const parse = (source: string): Node => {
 
 	const isTypeWord = (token: Token | undefined): boolean =>
 		token?.type === "name" ||
-		(token?.type === "word" && KEYWORDS[token.value.toLowerCase()] !== true);
+		(token?.type === "word" && !KEYWORDS.has(token.value.toLowerCase()));
 
 	const skipType = (): void => {
 		if (!isTypeWord(peek())) throw new Error("expected a type name");
@@ -234,17 +221,20 @@ const parse = (source: string): Node => {
 				position += 1;
 				const name = token.value.toLowerCase();
 				const args = list(")");
+				const [firstArg, secondArg, thirdArg] = args;
 				node =
 					name === "regexp_like" &&
+					firstArg !== undefined &&
+					secondArg !== undefined &&
 					(args.length === 2 ||
 						(args.length === 3 &&
-							args[2]?.kind === "text" &&
-							args[2].value === "c"))
+							thirdArg?.kind === "text" &&
+							thirdArg.value === "c"))
 						? {
 								kind: "compare",
 								operator: "~",
-								left: args[0] as Node,
-								right: args[1] as Node,
+								left: firstArg,
+								right: secondArg,
 							}
 						: { kind: "call", name, args };
 			} else {
@@ -320,18 +310,24 @@ const parse = (source: string): Node => {
 		if (operator === "~~" || operator === "!~~") {
 			position += 1;
 			const right = primary();
-			const like: Node =
-				right.kind === "call" && right.name === "like_escape"
-					? {
-							kind: "like",
-							operand: left,
-							pattern: right.args[0] as Node,
-							escape: right.args[1] ?? null,
-						}
-					: { kind: "like", operand: left, pattern: right, escape: null };
+			let like: Node;
+			if (right.kind === "call" && right.name === "like_escape") {
+				const [pattern, escape = null] = right.args;
+				if (pattern === undefined) {
+					throw new Error("expected like_escape pattern");
+				}
+				like = {
+					kind: "like",
+					operand: left,
+					pattern,
+					escape,
+				};
+			} else {
+				like = { kind: "like", operand: left, pattern: right, escape: null };
+			}
 			return operator === "!~~" ? { kind: "not", operand: like } : like;
 		}
-		if (PATTERN_OPERATORS[operator] === true) {
+		if (PATTERN_OPERATORS.has(operator)) {
 			position += 1;
 			return {
 				kind: "compare",
@@ -340,7 +336,7 @@ const parse = (source: string): Node => {
 				right: primary(),
 			};
 		}
-		if (COMPARISONS[operator] !== true) return left;
+		if (!COMPARISONS.has(operator)) return left;
 		position += 1;
 		const normalized = operator === "!=" ? "<>" : operator;
 		const right = quantified();
@@ -364,11 +360,10 @@ const parse = (source: string): Node => {
 	};
 
 	const chain = (operator: "and" | "or", next: () => Node): Node => {
-		const items = [next()];
+		const first = next();
+		const items = [first];
 		while (acceptWord(operator)) items.push(next());
-		return items.length === 1
-			? (items[0] as Node)
-			: { kind: "logical", operator, items };
+		return items.length === 1 ? first : { kind: "logical", operator, items };
 	};
 	const and = (): Node => chain("and", not);
 	function or(): Node {
