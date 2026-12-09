@@ -97,7 +97,7 @@ export async function createTelemetry(
 			debugLog(JSON.stringify(JSON.parse(body), null, 2));
 			return;
 		}
-		if (typeof globalThis.fetch !== "function") return;
+		if (!(globalThis.fetch instanceof Function)) return;
 		const response = await fetch(`${config.endpoint}/v1/events`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -141,7 +141,7 @@ export async function createTelemetry(
 					controller.abort();
 					resolve();
 				}, TELEMETRY_TIMEOUT_MS);
-				if (typeof timer === "object" && "unref" in timer) timer.unref();
+				if (timer instanceof Object && "unref" in timer) timer.unref();
 			});
 			try {
 				await Promise.race([send(pending, controller.signal), timeout]);

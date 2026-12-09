@@ -3,6 +3,7 @@ import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import {
 	TELEMETRY_NOTICE,
@@ -40,8 +41,17 @@ const command = (
 
 const settingsFile = () => join(env.dir, "senly", "telemetry.json");
 
-const storedSettings = (): unknown =>
-	JSON.parse(readFileSync(settingsFile(), "utf8"));
+const storedSettingsSchema = z
+	.object({
+		enabled: z.boolean().optional(),
+		anonymousId: z.string().optional(),
+		projectSecret: z.string().optional(),
+		noticeShownAt: z.string().optional(),
+	})
+	.strict();
+
+const storedSettings = () =>
+	storedSettingsSchema.parse(JSON.parse(readFileSync(settingsFile(), "utf8")));
 
 function project(): string {
 	const root = join(env.dir, "project");
@@ -72,8 +82,8 @@ const cli = (cwd?: string) =>
 	});
 
 function sentBody(spy: ReturnType<typeof stubFetch>): string {
-	const init = spy.mock.calls[0]?.[1];
-	return typeof init?.body === "string" ? init.body : "";
+	const parsed = z.string().safeParse(spy.mock.calls[0]?.[1]?.body);
+	return parsed.success ? parsed.data : "";
 }
 
 describe("createTelemetry sending", () => {
@@ -144,10 +154,12 @@ describe("createTelemetry sending", () => {
 			"cli.command",
 			command({ flags: ["--database-url=postgres://u:p@h/db"] }),
 		);
-		client.record("cli.command", {
+		// SAFETY: Deliberately injects an undeclared key to verify runtime schema rejection in client.record.
+		const invalidPayload = {
 			...command(),
 			email: "a@b.co",
-		} as CliCommandProperties);
+		} as CliCommandProperties;
+		client.record("cli.command", invalidPayload);
 		await client.flush();
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
@@ -281,11 +293,18 @@ describe("createTelemetry never throws or blocks", () => {
 	it("ignores an unknown event name from untyped callers", async () => {
 		const fetchSpy = accepted();
 		const client = await cli();
+		const badProps = (
+			value: CliCommandProperties | null,
+		): CliCommandProperties => {
+			// SAFETY: Deliberately passes null to exercise client.record's runtime guard for untyped callers.
+			return value as CliCommandProperties;
+		};
+		const badEvent = (name: string): "cli.command" => {
+			// SAFETY: Deliberately passes an unknown event name to exercise client.record's runtime guard.
+			return name as "cli.command";
+		};
 		expect(() =>
-			client.record(
-				"cli.unknown" as "cli.command",
-				null as unknown as CliCommandProperties,
-			),
+			client.record(badEvent("cli.unknown"), badProps(null)),
 		).not.toThrow();
 		await client.flush();
 		expect(fetchSpy).not.toHaveBeenCalled();

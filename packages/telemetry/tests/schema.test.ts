@@ -72,7 +72,9 @@ const studioEvent = () => ({
 	},
 });
 
-const withProperties = (overrides: Record<string, unknown>) => {
+type PropertyOverrideValue = string | number | boolean | null | string[];
+
+const withProperties = (overrides: Record<string, PropertyOverrideValue>) => {
 	const event = cliEvent();
 	return { ...event, properties: { ...event.properties, ...overrides } };
 };

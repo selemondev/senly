@@ -15,7 +15,7 @@ let loading: Promise<NodeBuiltins | null> | undefined;
 
 async function load(): Promise<NodeBuiltins | null> {
 	const proc = globalThis.process;
-	if (typeof proc?.cwd !== "function") return null;
+	if (!(proc?.cwd instanceof Function)) return null;
 	try {
 		const [fs, os, path] = await Promise.all([
 			import(/* @vite-ignore */ /* webpackIgnore: true */ "node:fs"),

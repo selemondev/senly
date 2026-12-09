@@ -15,7 +15,11 @@ const TELEMETRY_ENV_KEYS = [
 	"APPDATA",
 ] as const;
 
-export function useCleanTelemetryEnv(): { readonly dir: string } {
+export interface TelemetryTestEnv {
+	readonly dir: string;
+}
+
+export function useCleanTelemetryEnv(): TelemetryTestEnv {
 	const state = { dir: "" };
 	beforeEach(() => {
 		state.dir = mkdtempSync(join(tmpdir(), "senly-telemetry-"));
