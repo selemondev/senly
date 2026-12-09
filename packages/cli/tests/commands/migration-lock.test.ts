@@ -1,18 +1,17 @@
+import type { QueryFn } from "@senly/schema/engine";
 import { describe, expect, it } from "vitest";
 
 import { withMigrationLock } from "../../src/commands/migration-lock";
 import { CliError } from "../../src/core/errors";
 
-type Rows = { rows: Record<string, unknown>[] };
-
-const recorder = (locked: unknown, log: string[]) => async (sql: string) => {
-	log.push(sql);
-	const rows: Rows =
-		sql.includes("try_advisory") || sql.includes("get_lock")
+const recorder =
+	(locked: boolean | number | string | null, log: string[]): QueryFn =>
+	async (sql) => {
+		log.push(sql);
+		return sql.includes("try_advisory") || sql.includes("get_lock")
 			? { rows: [{ locked }] }
 			: { rows: [] };
-	return rows;
-};
+	};
 
 const capture = async (promise: Promise<unknown>): Promise<CliError> => {
 	try {

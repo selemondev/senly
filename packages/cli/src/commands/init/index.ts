@@ -913,17 +913,19 @@ export default defineCommand({
 						const changes = count(countChanges(migration), "change");
 						const applying = output.spinner();
 						applying.start(`Applying ${changes}…`);
-						await applyPlan(
-							db.dialect,
-							locked,
-							migration.session,
-							migration.statements,
-							again(),
-							steps.onWrite,
-						).catch((error: unknown) => {
+						try {
+							await applyPlan(
+								db.dialect,
+								locked,
+								migration.session,
+								migration.statements,
+								again(),
+								steps.onWrite,
+							);
+						} catch (error) {
 							applying.clear();
 							throw error;
-						});
+						}
 						applying.stop(`Applied ${changes}`);
 						await runSteps();
 						return {

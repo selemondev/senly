@@ -30,12 +30,12 @@ const CREATE_MIGRATIONS_TABLE: Record<SqlDialect, string> = {
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
-const MYSQL_ISOLATION_LEVELS: Record<string, string> = {
-	"READ-UNCOMMITTED": "read uncommitted",
-	"READ-COMMITTED": "read committed",
-	"REPEATABLE-READ": "repeatable read",
-	SERIALIZABLE: "serializable",
-};
+const MYSQL_ISOLATION_LEVELS = new Map<string, string>([
+	["READ-UNCOMMITTED", "read uncommitted"],
+	["READ-COMMITTED", "read committed"],
+	["REPEATABLE-READ", "repeatable read"],
+	["SERIALIZABLE", "serializable"],
+]);
 
 export const schemaTablesOf = (loaded: LoadedConfig): Set<string> =>
 	new Set(
@@ -154,7 +154,7 @@ export const withReadCommitted = async <T>(
 	try {
 		return await fn();
 	} finally {
-		const restore = MYSQL_ISOLATION_LEVELS[level];
+		const restore = MYSQL_ISOLATION_LEVELS.get(level);
 		if (restore !== undefined) {
 			await query(`set session transaction isolation level ${restore}`);
 		}

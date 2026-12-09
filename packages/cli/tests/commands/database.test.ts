@@ -100,8 +100,9 @@ describe("openDatabase", () => {
 			type: "mysql",
 			db: {
 				getExecutor: () => ({
-					provideConnection: (fn: (c: unknown) => Promise<unknown>) =>
-						fn(connection),
+					provideConnection: <T>(
+						fn: (c: typeof connection) => Promise<T>,
+					): Promise<T> => fn(connection),
 				}),
 				destroy: async () => {
 					destroyed = true;

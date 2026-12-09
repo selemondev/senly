@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PGlite } from "@electric-sql/pglite";
-import { diffSchema, introspect } from "@senly/schema/engine";
+import {
+	diffSchema,
+	introspect,
+	type PlannedStatement,
+	type QueryFn,
+} from "@senly/schema/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderMigrationSQL } from "../../src/commands/generate";
@@ -18,6 +23,7 @@ import {
 	useShippedMigrationSteps,
 } from "../support/migration-steps";
 import { pgliteDataDirs } from "../support/pglite-data";
+import type { JsonValue } from "./dev-app";
 
 useNpxRunner();
 const freshDataDir = pgliteDataDirs();
@@ -59,11 +65,28 @@ interface ErrorDocument {
 	reason: string;
 	message: string;
 	next: { command: string; argv: string[]; when: string }[];
-	data: Record<string, unknown>;
+	data: Record<string, JsonValue>;
 }
 
-const stdoutJson = (): Record<string, any> => JSON.parse(last.stdout);
-const migration = (): Record<string, any> => stdoutJson().migration;
+interface MigrationDocument {
+	upToDate?: boolean;
+	applied?: number;
+	statements: PlannedStatement[];
+	effectsDigest?: string;
+	damage?: JsonValue[];
+	path?: string | null;
+	steps?: JsonValue[];
+}
+
+interface StdoutDocument {
+	outcome: string;
+	migration: MigrationDocument;
+	warnings?: JsonValue[];
+	next?: JsonValue[];
+}
+
+const stdoutJson = (): StdoutDocument => JSON.parse(last.stdout);
+const migration = (): MigrationDocument => stdoutJson().migration;
 const failure = (): ErrorDocument => {
 	const lines = last.stderr.trim().split("\n");
 	return JSON.parse(lines.at(-1) ?? "");
@@ -536,7 +559,7 @@ describe("migrate", () => {
 					"clients=customers",
 				]),
 			).toBe(0);
-			const planned = migration().statements as { sql: string; kind: string }[];
+			const planned = migration().statements;
 			expect(planned[0]).toMatchObject({
 				sql: `ALTER TABLE "clients" RENAME TO "customers";`,
 				kind: "alter",
@@ -835,8 +858,8 @@ describe("applyPlan", () => {
 	};
 
 	const failOn =
-		(failing: string, log: string[]) =>
-		async (sql: string): Promise<{ rows: Record<string, unknown>[] }> => {
+		(failing: string, log: string[]): QueryFn =>
+		async (sql) => {
 			log.push(sql);
 			if (sql === failing) throw new Error(`${failing} broke`);
 			return { rows: [] };

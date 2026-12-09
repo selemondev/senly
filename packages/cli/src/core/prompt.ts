@@ -94,8 +94,8 @@ export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
 		},
 		select: async (input) => {
 			guard(input, input.message);
+			// SAFETY: clack.select<string> only resolves to a value from input.options (or cancel, ruled out by settle); generic T extends string cannot satisfy clack's conditional Option<T> type directly.
 			return settle(
-				// SAFETY: clack's option type conditionally requires a label for non-primitive values; Choice<string> always satisfies it.
 				await clack.select<string>({
 					...streams,
 					message: input.message,
@@ -111,6 +111,7 @@ export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
 		},
 		multiselect: async (input) => {
 			guard(input, input.message);
+			// SAFETY: clack.multiselect<string> only resolves to values from input.options (or cancel, ruled out by settle); generic T extends string cannot satisfy clack's conditional Option<T> type directly.
 			return settle(
 				await clack.multiselect<string>({
 					...streams,

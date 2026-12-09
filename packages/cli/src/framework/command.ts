@@ -51,13 +51,15 @@ export interface GlobalValues {
 }
 
 export type ParsedOptions<O extends OptionsDef> = {
-	[K in keyof O]: O[K] extends { type: "boolean" }
+	[K in keyof O]: O[K]["type"] extends "boolean"
 		? boolean
-		: O[K] extends { required: true }
-			? string
-			: O[K] extends { default: string }
+		: "boolean" extends O[K]["type"]
+			? string | boolean | undefined
+			: O[K] extends { required: true }
 				? string
-				: string | undefined;
+				: O[K] extends { default: string }
+					? string
+					: string | undefined;
 };
 
 export type ParsedArgs<A extends ArgsDef> = {
@@ -65,7 +67,9 @@ export type ParsedArgs<A extends ArgsDef> = {
 		? string[]
 		: A[K] extends { required: true }
 			? string
-			: string | undefined;
+			: boolean extends A[K]["variadic"]
+				? string | string[] | undefined
+				: string | undefined;
 };
 
 export interface Warning {
@@ -74,7 +78,7 @@ export interface Warning {
 }
 
 export interface CommandResult {
-	json: Record<string, unknown>;
+	json: object;
 	text?: string;
 	next?: NextStep[];
 	warnings?: Warning[];
@@ -126,8 +130,7 @@ export const defineCommand = <
 	const A extends ArgsDef = Record<never, ArgDef>,
 >(
 	def: CommandDef<O, A>,
-	// SAFETY: run is declared with method syntax, so it accepts the wider context; the framework builds each context from this command's own options and args.
-): Command => def as unknown as Command;
+): Command => def;
 
 export const usesAppRuntime = (cmd: Command): boolean =>
 	cmd.context?.includes("billing-file") === true;

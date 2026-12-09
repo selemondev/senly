@@ -19,6 +19,7 @@ import { runMain, silentTelemetry } from "../support/cli";
 import {
 	CONNECTED,
 	type DevApp,
+	type JsonValue,
 	json,
 	makeProject,
 	startDevApp,
@@ -88,32 +89,34 @@ const stream = (
 		throw new ExitCalled(Number(code));
 	});
 	const terminal = { isTTY: false, columns: 80 };
-	const done = runCli(main, ["listen", "--cwd", project.dir, ...args], {
-		telemetry,
-		mode: {
-			env: {
-				SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun",
-			},
-			stdin: terminal,
-			stdout: terminal,
-			stderr: terminal,
-		},
-	}).then(
-		() => -1,
-		(error: unknown) => {
+	const done = (async (): Promise<number> => {
+		try {
+			await runCli(main, ["listen", "--cwd", project.dir, ...args], {
+				telemetry,
+				mode: {
+					env: {
+						SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun",
+					},
+					stdin: terminal,
+					stdout: terminal,
+					stderr: terminal,
+				},
+			});
+			return -1;
+		} catch (error) {
 			if (error instanceof ExitCalled) return error.code;
 			throw error;
-		},
-	);
+		}
+	})();
 	return { done, out: () => stdout.join(""), err: () => stderr.join("") };
 };
 
-const errorDocument = (stderr: string): Record<string, unknown> =>
+const errorDocument = (stderr: string): Record<string, JsonValue> =>
 	JSON.parse(stderr.trim().split("\n").at(-1) ?? "");
 
 const frame = (
 	type: string,
-	data: { id: string; at: string } & Record<string, unknown>,
+	data: { id: string; at: string } & Record<string, JsonValue>,
 ): string =>
 	`id: ${data.id}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 

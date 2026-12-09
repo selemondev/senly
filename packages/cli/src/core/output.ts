@@ -35,6 +35,7 @@ export interface Output {
 	spinner(): Spinner;
 	print(text: string): void;
 	table(header: string[], rows: string[][]): void;
+	// STRUCTURAL: serializes any structured CLI JSON document to stdout.
 	document(data: unknown): void;
 	fail(error: CliError): void;
 	debug(text: string): void;

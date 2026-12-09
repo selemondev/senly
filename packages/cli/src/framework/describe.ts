@@ -97,28 +97,30 @@ export const describeCommand = (
 	cmd: Command,
 	path: string[],
 	meta: { group?: string; aliases?: string[] } = {},
-): CommandDoc => ({
-	path,
-	summary: cmd.summary,
-	group: meta.group ?? cmd.group ?? null,
-	aliases: meta.aliases ?? [],
-	usage: usageOf(path, cmd),
-	arguments: argumentDocs(cmd.args ?? {}),
-	options: optionDocs({
-		...(usesAppRuntime(cmd) ? { runtime: RUNTIME_OPTION } : {}),
-		...cmd.options,
-	}),
-	commands: Object.entries(cmd.commands ?? {})
-		.filter(([, entry]) => entry.hidden !== true)
-		.map(([name, entry]) => ({
-			name,
-			summary: entry.summary,
-			aliases: entry.aliases ?? [],
-		})),
-	examples: cmd.examples ?? [],
-	notes: cmd.notes ?? [],
-	result: cmd.result ?? null,
-});
+): CommandDoc => {
+	const options: OptionsDef = {};
+	if (usesAppRuntime(cmd)) options.runtime = RUNTIME_OPTION;
+	if (cmd.options !== undefined) Object.assign(options, cmd.options);
+	return {
+		path,
+		summary: cmd.summary,
+		group: meta.group ?? cmd.group ?? null,
+		aliases: meta.aliases ?? [],
+		usage: usageOf(path, cmd),
+		arguments: argumentDocs(cmd.args ?? {}),
+		options: optionDocs(options),
+		commands: Object.entries(cmd.commands ?? {})
+			.filter(([, entry]) => entry.hidden !== true)
+			.map(([name, entry]) => ({
+				name,
+				summary: entry.summary,
+				aliases: entry.aliases ?? [],
+			})),
+		examples: cmd.examples ?? [],
+		notes: cmd.notes ?? [],
+		result: cmd.result ?? null,
+	};
+};
 
 const collect = async (
 	cmd: Command,

@@ -342,17 +342,19 @@ export default defineCommand({
 
 				const applying = output.spinner();
 				applying.start(`Applying ${changes}…`);
-				await applyPlan(
-					database.dialect,
-					query,
-					plan.session,
-					plan.statements,
-					rerun(),
-					steps.onWrite,
-				).catch((error: unknown) => {
+				try {
+					await applyPlan(
+						database.dialect,
+						query,
+						plan.session,
+						plan.statements,
+						rerun(),
+						steps.onWrite,
+					);
+				} catch (error) {
 					applying.error("Migration stopped");
 					throw error;
-				});
+				}
 				applying.clear();
 				output.receipt("Applied", changes);
 				await runAfterDiff();

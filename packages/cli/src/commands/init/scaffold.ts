@@ -33,7 +33,16 @@ const isEmptyOrMissing = async (dir: string): Promise<boolean> => {
 	return (await readdir(dir)).length === 0;
 };
 
-const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly JsonValue[]
+	| { readonly [key: string]: JsonValue | undefined };
+
+const json = (value: JsonValue): string =>
+	`${JSON.stringify(value, null, 2)}\n`;
 
 const NODE_TSCONFIG = {
 	compilerOptions: {
@@ -93,9 +102,18 @@ const NODE_DEV_DEPENDENCIES = {
 
 const TSX_DEV = "tsx watch --env-file=.env src/index.ts";
 
-const minimalApp = (
-	framework: FrameworkId,
-): { manifest: Record<string, unknown>; entry: string | null } => {
+type MinimalManifest = {
+	scripts: { dev: string };
+	dependencies?: Record<string, string>;
+	devDependencies: Record<string, string>;
+};
+
+interface MinimalApp {
+	manifest: MinimalManifest;
+	entry: string | null;
+}
+
+const minimalApp = (framework: FrameworkId): MinimalApp => {
 	switch (framework) {
 		case "bun":
 			return {
@@ -249,14 +267,13 @@ export const scaffoldApp = async (
 	});
 	if (result.code !== 0) {
 		const detail = plain(result.stderr.trim().split("\n").slice(-3).join("\n"));
+		const rows: [string, string][] = [["Command", command]];
+		if (detail !== "") rows.push(["Detail", detail]);
+		rows.push(["Docs", plan.docs]);
 		throw new CliError({
 			reason: "scaffold_failed",
 			message: `Failed to create ${name}. ${bin} exited with code ${result.code}.`,
-			rows: [
-				["Command", command],
-				...(detail === "" ? [] : [["Detail", detail] as [string, string]]),
-				["Docs", plan.docs],
-			],
+			rows,
 			fix: {
 				text: `Run the command above yourself, then run this inside ${name}:`,
 				command: fixes.inside,

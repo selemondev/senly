@@ -1007,20 +1007,28 @@ describe("init", () => {
 				[],
 				true,
 			]);
-			const recording = Object.fromEntries(
-				(["confirm", "select", "multiselect", "text", "password"] as const).map(
-					(kind) => [
-						kind,
-						async (input: { option: string }) => {
-							options.push(input.option);
-							// SAFETY: the test forwards each prompt's input unchanged to the matching fake.
-							return (prompts[kind] as (input: unknown) => Promise<unknown>)(
-								input,
-							);
-						},
-					],
-				),
-			) as unknown as Prompts;
+			const recording: Prompts = {
+				confirm: (input) => {
+					options.push(input.option);
+					return prompts.confirm(input);
+				},
+				select: (input) => {
+					options.push(input.option);
+					return prompts.select(input);
+				},
+				multiselect: (input) => {
+					options.push(input.option);
+					return prompts.multiselect(input);
+				},
+				text: (input) => {
+					options.push(input.option);
+					return prompts.text(input);
+				},
+				password: (input) => {
+					options.push(input.option);
+					return prompts.password(input);
+				},
+			};
 
 			const result = await runWith(
 				{ terminal: true, prompts: recording },

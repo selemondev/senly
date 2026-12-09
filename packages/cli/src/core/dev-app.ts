@@ -81,6 +81,19 @@ export const resolveDevApp = (
 	return { apiURL, origin: url.origin, secret, rerun };
 };
 
+const isObject = (value: unknown): value is object =>
+	value instanceof Object && !Array.isArray(value);
+
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isBoolean = (value: unknown): value is boolean =>
+	Object.prototype.toString.call(value) === "[object Boolean]";
+
+const isNumber = (value: unknown): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]";
+
+// STRUCTURAL: extracts a human-readable connection failure message from any thrown error or AggregateError.
 export const connectionFailure = (error: unknown): string => {
 	if (error instanceof AggregateError) {
 		const reasons = [...new Set(error.errors.map(connectionFailure))].filter(
@@ -90,7 +103,7 @@ export const connectionFailure = (error: unknown): string => {
 	}
 	if (!(error instanceof Error)) return String(error);
 	if (error.message !== "") return error.message;
-	return "code" in error && typeof error.code === "string" ? error.code : "";
+	return "code" in error && isString(error.code) ? error.code : "";
 };
 
 export const callApp = async (
@@ -152,6 +165,7 @@ export const callApp = async (
 	}
 };
 
+// STRUCTURAL: parses an arbitrary HTTP JSON response whose schema is validated by each caller.
 export const readJson = async (response: Response): Promise<unknown> => {
 	try {
 		return await response.json();
@@ -160,15 +174,14 @@ export const readJson = async (response: Response): Promise<unknown> => {
 	}
 };
 
+// STRUCTURAL: extracts an error message from an untyped HTTP JSON error payload.
 export const apiErrorMessage = (response: Response, body: unknown): string => {
 	if (
-		typeof body === "object" &&
-		body !== null &&
+		isObject(body) &&
 		"error" in body &&
-		typeof body.error === "object" &&
-		body.error !== null &&
+		isObject(body.error) &&
 		"message" in body.error &&
-		typeof body.error.message === "string"
+		isString(body.error.message)
 	)
 		return body.error.message;
 	return `The app answered HTTP ${response.status}.`;
@@ -182,28 +195,26 @@ const RETRIES: Record<AgentGuidance["retry"], true> = {
 	none: true,
 };
 
+// STRUCTURAL: extracts validated AgentGuidance from an untyped HTTP JSON error payload.
 export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
 	if (
-		typeof body !== "object" ||
-		body === null ||
+		!isObject(body) ||
 		!("error" in body) ||
-		typeof body.error !== "object" ||
-		body.error === null ||
+		!isObject(body.error) ||
 		!("agent" in body.error)
 	)
 		return undefined;
 	const { agent } = body.error;
 	if (
-		typeof agent !== "object" ||
-		agent === null ||
+		!isObject(agent) ||
 		!("retry" in agent) ||
-		typeof agent.retry !== "string" ||
+		!isString(agent.retry) ||
 		!Object.hasOwn(RETRIES, agent.retry) ||
 		!("needs_customer" in agent) ||
-		typeof agent.needs_customer !== "boolean" ||
+		!isBoolean(agent.needs_customer) ||
 		!("instruction" in agent) ||
-		typeof agent.instruction !== "string" ||
-		("wait_seconds" in agent && typeof agent.wait_seconds !== "number")
+		!isString(agent.instruction) ||
+		("wait_seconds" in agent && !isNumber(agent.wait_seconds))
 	)
 		return undefined;
 	// SAFETY: every AgentGuidance field was checked above.
@@ -211,16 +222,15 @@ export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
 };
 
 export const isTunnelStatus = (value: unknown): value is TunnelStatus => {
-	if (typeof value !== "object" || value === null || !("state" in value))
-		return false;
+	if (!isObject(value) || !("state" in value)) return false;
 	switch (value.state) {
 		case "disabled":
 		case "connecting":
 			return true;
 		case "connected":
-			return "url" in value && typeof value.url === "string";
+			return "url" in value && isString(value.url);
 		case "error":
-			return "message" in value && typeof value.message === "string";
+			return "message" in value && isString(value.message);
 		default:
 			return false;
 	}

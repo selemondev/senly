@@ -7,8 +7,7 @@ export const DATABASE_LABELS: Record<DatabaseId, string> = {
 };
 
 export const isDatabaseId = (value: unknown): value is DatabaseId =>
-	typeof value === "string" &&
-	(DATABASE_IDS as readonly string[]).includes(value);
+	DATABASE_IDS.some((id) => id === value);
 
 export const REDIS_IDS = ["ioredis", "upstash"] as const;
 export type RedisId = (typeof REDIS_IDS)[number];
@@ -19,4 +18,4 @@ export const REDIS_LABELS: Record<RedisId, string> = {
 };
 
 export const isRedisId = (value: unknown): value is RedisId =>
-	typeof value === "string" && (REDIS_IDS as readonly string[]).includes(value);
+	REDIS_IDS.some((id) => id === value);

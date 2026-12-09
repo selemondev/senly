@@ -20,7 +20,9 @@ const nonInteractive = createPrompts(
 	}),
 );
 
-const failure = async (run: () => Promise<unknown>): Promise<CliError> => {
+type PromptResult = string | boolean | string[];
+
+const failure = async (run: () => Promise<PromptResult>): Promise<CliError> => {
 	try {
 		await run();
 	} catch (error) {

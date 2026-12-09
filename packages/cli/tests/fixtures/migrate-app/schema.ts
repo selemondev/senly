@@ -4,27 +4,28 @@ import { buildSchema } from "@senly/schema/engine";
 const renamed = Boolean(process.env.SENLY_FIXTURE_RENAMED);
 const customersName = renamed ? "clients" : "customers";
 
-const customers = defineTable(
-	customersName,
-	{
-		id: column.uuid("id").primaryKey(),
-		email: column.string("email", { length: 255 }).notNull(),
-		name: column.text("name"),
-		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		status: column
-			.enumOf(
-				"status",
-				{ active: "active", archived: "archived" },
-				{ enumName: "customer_status" },
-			)
-			.default("archived")
-			.notNull(),
-		...(renamed ? { phone: column.text("phone") } : {}),
-	},
-	(table) => ({
-		emailUnique: unique(`${customersName}_email_unique`).on(table.email),
-	}),
-);
+const baseCustomerColumns = {
+	id: column.uuid("id").primaryKey(),
+	email: column.string("email", { length: 255 }).notNull(),
+	name: column.text("name"),
+	createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+	status: column
+		.enumOf(
+			"status",
+			{ active: "active", archived: "archived" },
+			{ enumName: "customer_status" },
+		)
+		.default("archived")
+		.notNull(),
+};
+
+const customerColumns = renamed
+	? { ...baseCustomerColumns, phone: column.text("phone") }
+	: baseCustomerColumns;
+
+const customers = defineTable(customersName, customerColumns, (table) => ({
+	emailUnique: unique(`${customersName}_email_unique`).on(table.email),
+}));
 
 const ledgerEntries = defineTable(
 	"ledger_entries",

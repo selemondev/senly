@@ -41,7 +41,7 @@ afterEach(async () => {
 const run = (...args: string[]) =>
 	runMain(["trigger", ...args, "--cwd", project.dir]);
 
-const errorDocument = (stderr: string): Record<string, unknown> =>
+const errorDocument = (stderr: string): Record<string, JsonValue> =>
 	JSON.parse(stderr.trim().split("\n").at(-1) ?? "");
 
 const INTENT = {

@@ -155,13 +155,45 @@ export interface Fix {
 
 export type Row = [label: string, value: string];
 
+export interface CliErrorData {
+	readonly option?: string;
+	readonly installUrl?: string;
+}
+
+interface MutableCliErrorData {
+	option?: string;
+	installUrl?: string;
+}
+
+const normalizeErrorData = (input: CliErrorInput): CliErrorData => {
+	const { data } = input;
+	if (data === undefined) return {};
+	const entries = Object.entries(data);
+	const optionValue = entries.find(([key]) => key === "option")?.[1];
+	const installUrlValue = entries.find(([key]) => key === "installUrl")?.[1];
+	const optionOk =
+		optionValue === undefined ||
+		Object.prototype.toString.call(optionValue) === "[object String]";
+	const installUrlOk =
+		installUrlValue === undefined ||
+		Object.prototype.toString.call(installUrlValue) === "[object String]";
+	if (optionOk && installUrlOk) {
+		// SAFETY: verified option and installUrl are string | undefined above; preserves all other own fields for JSON serialization.
+		return data as CliErrorData;
+	}
+	const copy: MutableCliErrorData = { ...data };
+	if (!optionOk) copy.option = undefined;
+	if (!installUrlOk) copy.installUrl = undefined;
+	return copy;
+};
+
 export interface CliErrorInput {
 	reason: Reason;
 	message: string;
 	why?: string;
 	rows?: Row[];
 	fix?: Fix;
-	data?: Record<string, unknown>;
+	data?: object;
 	agent?: AgentGuidance | undefined;
 }
 
@@ -170,7 +202,7 @@ export class CliError extends Error {
 	readonly why: string | undefined;
 	readonly rows: Row[];
 	readonly fix: Fix | undefined;
-	readonly data: Record<string, unknown>;
+	readonly data: CliErrorData;
 	readonly agent: AgentGuidance;
 	readonly class: ErrorClass;
 	readonly exit: number;
@@ -185,13 +217,14 @@ export class CliError extends Error {
 			plain(value),
 		]);
 		this.fix = input.fix;
-		this.data = input.data ?? {};
+		this.data = normalizeErrorData(input);
 		this.agent = input.agent ?? CLI_ERROR_AGENT[input.reason];
 		this.class = REASON_CLASS[input.reason];
 		this.exit = CLASS_EXIT[this.class];
 	}
 }
 
+// STRUCTURAL: converts any thrown value from a catch block into a CliError.
 export const toCliError = (error: unknown): CliError => {
 	if (error instanceof CliError) return error;
 	return new CliError({
@@ -217,9 +250,21 @@ export const nextStep = (when: string, command: string): NextStep => ({
 	when,
 });
 
-export const errorDocument = (error: CliError): Record<string, unknown> => {
+export interface ErrorDocument {
+	status: "action_required" | "error";
+	reason: Reason;
+	message: string;
+	next: NextStep[];
+	data: CliErrorData;
+	userActionRequired?: true;
+	retryable: boolean;
+	retryAfter?: number;
+	agent: AgentGuidance;
+}
+
+export const errorDocument = (error: CliError): ErrorDocument => {
 	const { agent, fix } = error;
-	return {
+	const doc: ErrorDocument = {
 		status:
 			error.class === "usage" || error.class === "missing"
 				? "action_required"
@@ -237,13 +282,12 @@ export const errorDocument = (error: CliError): Record<string, unknown> => {
 						},
 					],
 		data: error.data,
-		...(agent.needs_customer ? { userActionRequired: true } : {}),
 		retryable: agent.retry !== "none",
-		...(agent.wait_seconds === undefined
-			? {}
-			: { retryAfter: agent.wait_seconds }),
 		agent,
 	};
+	if (agent.needs_customer) doc.userActionRequired = true;
+	if (agent.wait_seconds !== undefined) doc.retryAfter = agent.wait_seconds;
+	return doc;
 };
 
 export const splitCommand = (command: string): string[] => {

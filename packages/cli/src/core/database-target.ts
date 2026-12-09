@@ -28,34 +28,46 @@ const LOCAL_HOSTS = new Set([
 const SECRET_PARAM = /pass|secret|token|key/i;
 const URL_VARIABLE = /URL|URI|DSN|CONNECTION/i;
 
-const record = (value: unknown): Record<string, unknown> | null =>
-	(typeof value === "object" || typeof value === "function") && value !== null
-		? Object.fromEntries(Object.entries(value))
-		: null;
+const isObjectLike = (value: unknown): value is object =>
+	value !== null && Object(value) === value;
 
-const text = (value: unknown): string | undefined => {
-	if (typeof value === "number") return String(value);
-	return typeof value === "string" && value !== "" ? value : undefined;
-};
-
-const connectionFrom = (
-	fields: Record<string, unknown> | null,
-): Connection => ({
-	url: text(fields?.connectionString) ?? text(fields?.uri),
-	host: text(fields?.host),
-	port: text(fields?.port),
-	database: text(fields?.database),
-	user: text(fields?.user),
+const connectionFrom = (fields: ReadonlyMap<string, string>): Connection => ({
+	url: fields.get("connectionString") ?? fields.get("uri"),
+	host: fields.get("host"),
+	port: fields.get("port"),
+	database: fields.get("database"),
+	user: fields.get("user"),
 });
 
+// STRUCTURAL: extracts string/number connection fields from an opaque driver config object into a typed Map.
+const readConnectionFields = (target: unknown): Map<string, string> => {
+	const fields = new Map<string, string>();
+	if (!isObjectLike(target)) return fields;
+	for (const [key, value] of Object.entries(target)) {
+		const tag = Object.prototype.toString.call(value);
+		if (tag === "[object Number]") fields.set(key, String(value));
+		else if (tag === "[object String]") {
+			const text = String(value);
+			if (text !== "") fields.set(key, text);
+		}
+	}
+	return fields;
+};
+
+// STRUCTURAL: inspects an opaque driver-specific database option (pg/mysql2 pool or adapter) to extract display metadata.
 const connectionOf = (option: unknown): Connection => {
-	const pool = record(option);
-	if (pool === null) return {};
-	const pg = record(pool.options);
-	if (pg !== null) return connectionFrom(pg);
-	const core = record(pool.pool) ?? pool;
-	const mysql = record(record(core.config)?.connectionConfig);
-	return connectionFrom(mysql);
+	if (!isObjectLike(option)) return {};
+	const topEntries = Object.entries(option);
+	const pg = topEntries.find(([k]) => k === "options")?.[1];
+	if (isObjectLike(pg)) return connectionFrom(readConnectionFields(pg));
+	const pool = topEntries.find(([k]) => k === "pool")?.[1];
+	const core = isObjectLike(pool) ? pool : option;
+	const config = Object.entries(core).find(([k]) => k === "config")?.[1];
+	if (!isObjectLike(config)) return {};
+	const mysql = Object.entries(config).find(
+		([k]) => k === "connectionConfig",
+	)?.[1];
+	return connectionFrom(readConnectionFields(mysql));
 };
 
 const isLocal = (host: string | null): boolean | null => {
@@ -100,6 +112,7 @@ const sourceOf = (
 	return `${key} in ${file ?? "the environment"}`;
 };
 
+// STRUCTURAL: accepts the opaque database option from a user's billing config to describe the target database.
 export const describeTarget = (
 	option: unknown,
 	dialect: SqlDialect,

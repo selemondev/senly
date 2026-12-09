@@ -78,27 +78,29 @@ const start = (argv: string[]): Running => {
 		throw new ExitCalled(Number(code));
 	});
 	const terminal = { isTTY: false, columns: 80 };
-	const done = runCli(main, [...argv, "--cwd", project.dir, "--json"], {
-		telemetry: silentTelemetry,
-		mode: {
-			env: {
-				SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun",
-			},
-			stdin: terminal,
-			stdout: terminal,
-			stderr: terminal,
-		},
-	}).then(
-		() => -1,
-		(error: unknown) => {
+	const done = (async (): Promise<number> => {
+		try {
+			await runCli(main, [...argv, "--cwd", project.dir, "--json"], {
+				telemetry: silentTelemetry,
+				mode: {
+					env: {
+						SENLY_RUNTIME: process.versions.bun === undefined ? "node" : "bun",
+					},
+					stdin: terminal,
+					stdout: terminal,
+					stderr: terminal,
+				},
+			});
+			return -1;
+		} catch (error) {
 			if (error instanceof ExitCalled) return error.code;
 			throw error;
-		},
-	);
+		}
+	})();
 	return { done, err: () => stderr.join("") };
 };
 
-const errorDocument = (running: Running): Record<string, unknown> =>
+const errorDocument = (running: Running): Record<string, JsonValue> =>
 	JSON.parse(running.err().trim().split("\n").at(-1) ?? "");
 
 const waitForRequest = (target: DevApp, method: string, path: string) =>

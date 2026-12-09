@@ -53,6 +53,7 @@ describe("CLI @senly/mcp integration", () => {
 				postgres: { command: "npx", args: ["-y", "pg-mcp"] },
 			},
 		});
+		// SAFETY: mergeMcpJsonConfig returns serialized JSON containing the merged mcpServers map.
 		const merged = JSON.parse(
 			mergeMcpJsonConfig(existing, "bun", "http://127.0.0.1:3000/api/senly"),
 		) as { mcpServers: Record<string, { command: string; args: string[] }> };
@@ -74,6 +75,7 @@ describe("CLI @senly/mcp integration", () => {
 				SENLY_MCP_AGENT_TOKEN: "sealed_token_123",
 			},
 		});
+		// SAFETY: createTemporaryMcpConfig writes a JSON config with mcpServers.senly.env.
 		const content = JSON.parse(await readFile(handle.path, "utf8")) as {
 			mcpServers: { senly: { env: Record<string, string> } };
 		};
@@ -104,12 +106,15 @@ describe("CLI @senly/mcp integration", () => {
 		]);
 		expect(result.code).toBe(0);
 
+		// SAFETY: senly agents add --mcp writes a JSON config containing mcpServers.
 		const rootMcp = JSON.parse(
 			await readFile(join(dir, ".mcp.json"), "utf8"),
 		) as { mcpServers: { senly?: unknown } };
+		// SAFETY: senly agents add --mcp writes a Cursor JSON config containing mcpServers.
 		const cursorMcp = JSON.parse(
 			await readFile(join(dir, ".cursor/mcp.json"), "utf8"),
 		) as { mcpServers: { senly?: unknown } };
+		// SAFETY: senly agents add --mcp writes a Zed JSON config containing context_servers.
 		const zedSettings = JSON.parse(
 			await readFile(join(dir, ".zed/settings.json"), "utf8"),
 		) as { context_servers: { senly?: unknown } };

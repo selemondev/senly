@@ -270,8 +270,9 @@ export const pickAgent = async (opts: {
 	});
 };
 
+// STRUCTURAL: inspects an opaque user-exported Senly $schema whose shape varies by schema representation.
 const countTables = (schema: unknown): number => {
-	if (typeof schema !== "object" || schema === null) return 0;
+	if (!(schema instanceof Object) || schema instanceof Function) return 0;
 	if ("tables" in schema && Array.isArray(schema.tables))
 		return schema.tables.length;
 	return Object.keys(schema).length;
@@ -334,11 +335,15 @@ export const typeCheckCommand = async (
 			await readFile(join(cwd, "package.json"), "utf8"),
 		);
 		const scripts =
-			typeof pkg === "object" && pkg !== null && "scripts" in pkg
+			pkg instanceof Object && !Array.isArray(pkg) && "scripts" in pkg
 				? pkg.scripts
 				: undefined;
 		for (const name of ["check-types", "typecheck", "type-check"]) {
-			if (typeof scripts === "object" && scripts !== null && name in scripts)
+			if (
+				scripts instanceof Object &&
+				!Array.isArray(scripts) &&
+				name in scripts
+			)
 				return { cmd: pm, args: ["run", name] };
 		}
 	} catch {}

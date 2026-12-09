@@ -157,13 +157,14 @@ export interface RedisProbeResult {
 
 const withTarget = (check: Check, target: DatabaseTarget): Check => {
 	const alert = nonLocalWarning(target, "doctor reads it.");
-	return {
-		...check,
-		...(target.url === null
-			? {}
-			: { detail: `${target.url} from ${target.source}` }),
-		...(alert === null ? {} : { alert }),
-	};
+	const next: Check = { ...check };
+	if (target.url !== null) {
+		next.detail = `${target.url} from ${target.source}`;
+	}
+	if (alert !== null) {
+		next.alert = alert;
+	}
+	return next;
 };
 
 type LocalChainFamily = "evm" | "solana";
@@ -238,6 +239,7 @@ const skipped = (id: CheckId, reason: string, fix: string): Check => ({
 	fix,
 });
 
+// STRUCTURAL: formats any thrown value from try/catch blocks into a user-facing check message.
 const describeError = (error: unknown): string => {
 	if (error instanceof CliError) {
 		const detail = [error.why, ...error.rows.map(([, value]) => value)]
@@ -375,7 +377,8 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 	}
 	const value = env.SENLY_SECRET;
 	const problem =
-		typeof value === "string"
+		value !== undefined &&
+		Object.prototype.toString.call(value) === "[object String]"
 			? findWebhookSecretProblem(value)
 			: "is not a string";
 	if (problem !== undefined) {
@@ -401,11 +404,14 @@ export const checkWalletConnect = (
 	return pass("walletConnect", fromOptions || fromEnv ? "set" : "not set");
 };
 
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
 const checkEndpointSecrets = async (
 	database: Database,
 	secret: string,
 ): Promise<Check> => {
-	let rows: Record<string, unknown>[];
+	let rows: Awaited<ReturnType<Database["query"]>>["rows"];
 	try {
 		({ rows } = await within(
 			database.query(
@@ -435,13 +441,13 @@ const checkEndpointSecrets = async (
 	} of rows) {
 		const endpointId = `we_${String(id)}`;
 		const previousExpiresAt =
-			expiresAt instanceof Date || typeof expiresAt === "string"
+			expiresAt instanceof Date || isString(expiresAt)
 				? new Date(expiresAt)
 				: null;
 		const check = checkWebhookEndpointSecrets(
 			{
 				secret_sealed: String(current),
-				previous_secret_sealed: typeof previous === "string" ? previous : null,
+				previous_secret_sealed: isString(previous) ? previous : null,
 				previous_secret_expires_at: previousExpiresAt,
 			},
 			secret,
@@ -1341,7 +1347,7 @@ const readTunnelState = async (config: LoadedConfig): Promise<TunnelRead> => {
 
 const tunnelFromApp = (read: TunnelRead, before: Check | string): Check => {
 	if (read.kind === "silent") {
-		if (typeof before === "string") {
+		if (!(before instanceof Object)) {
 			return {
 				id: "tunnel",
 				status: "warn",
@@ -1483,9 +1489,17 @@ export interface RedisConnection {
 	on(event: "error", listener: (error: Error) => void): void;
 }
 
+interface RedisClientOptions {
+	lazyConnect: boolean;
+	connectTimeout: number;
+	maxRetriesPerRequest: number;
+	enableOfflineQueue: boolean;
+	retryStrategy: () => null;
+}
+
 type RedisConstructor = new (
 	url: string,
-	options: Record<string, unknown>,
+	options: RedisClientOptions,
 ) => RedisConnection;
 
 const nonEmptyText = (value: string | null | undefined): string | null => {
@@ -3033,14 +3047,17 @@ export const doctorDocument = (
 	projectEnv: ProjectEnv,
 ): DoctorDocument => ({
 	context: { envFiles: projectEnv.files, decryption: projectEnv.decryption },
-	checks: checks.map(({ id, status, message, findings, detail, fix }) => ({
-		id,
-		status,
-		message,
-		findings: findings ?? [],
-		...(detail === undefined ? {} : { detail }),
-		...(fix === undefined ? {} : { fix }),
-	})),
+	checks: checks.map(({ id, status, message, findings, detail, fix }) => {
+		const entry: DoctorDocument["checks"][number] = {
+			id,
+			status,
+			message,
+			findings: findings ?? [],
+		};
+		if (detail !== undefined) entry.detail = detail;
+		if (fix !== undefined) entry.fix = fix;
+		return entry;
+	}),
 	outcome: checks.some((check) => check.status === "fail")
 		? "failed"
 		: checks.some((check) => check.status === "warn")
