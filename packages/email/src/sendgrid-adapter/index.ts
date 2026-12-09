@@ -16,9 +16,10 @@ import {
 
 export type SendGridClient = Pick<typeof sendgrid, "send" | "setApiKey">;
 
-const isRetryableSendGridError = (error: unknown): boolean =>
-	isRetryableHttpStatus(readErrorField(error, "code"));
+const isRetryableSendGridError = (cause: unknown): boolean =>
+	isRetryableHttpStatus(readErrorField(cause, "code"));
 
+// SAFETY: @sendgrid/mail exports a singleton MailService instance whose constructor creates isolated clients.
 const SendGridMailService = sendgrid.constructor as new () => SendGridClient;
 
 export interface SendGridAdapterOptions extends EmailAdapterOptions {
