@@ -15,8 +15,8 @@ import {
 	validateEmailField,
 } from "../utils.js";
 
-const isRetryablePostmarkError = (error: unknown): boolean =>
-	isRetryableHttpStatus(readErrorField(error, "statusCode"));
+const isRetryablePostmarkError = (cause: unknown): boolean =>
+	isRetryableHttpStatus(readErrorField(cause, "statusCode"));
 
 export interface PostmarkAdapterOptions extends EmailAdapterOptions {
 	serverToken: string;

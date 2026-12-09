@@ -101,16 +101,45 @@ export const parseSenderAddress = (
 	return name && email ? { name, email } : { name: "", email: from.trim() };
 };
 
+const isObjectLike = (cause: unknown): cause is object =>
+	Object(cause) === cause && !(cause instanceof Function);
+
+const isNumberValue = (value: unknown): value is number =>
+	Object.prototype.toString.call(value) === "[object Number]" &&
+	!(value instanceof Number);
+
+const isStringValue = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]" &&
+	!(value instanceof String);
+
+// STRUCTURAL: inspects an arbitrary own property on a caught third-party email SDK error.
 export const readErrorField = (cause: unknown, key: string): unknown =>
-	typeof cause === "object" && cause !== null
+	isObjectLike(cause)
 		? Object.entries(cause).find(([name]) => name === key)?.[1]
 		: undefined;
+
+export const readErrorNumber = (
+	cause: unknown,
+	key: string,
+): number | undefined => {
+	const value = readErrorField(cause, key);
+	return isNumberValue(value) ? value : undefined;
+};
+
+export const readErrorString = (
+	cause: unknown,
+	key: string,
+): string | undefined => {
+	const value = readErrorField(cause, key);
+	return isStringValue(value) ? value : undefined;
+};
 
 export const isTransientHttpStatus = (status: number): boolean =>
 	status === 408 || status === 429 || status >= 500;
 
+// STRUCTURAL: classifies an untyped HTTP status value read from a caught third-party email SDK error.
 export const isRetryableHttpStatus = (status: unknown): boolean =>
-	typeof status !== "number" || status < 400 || isTransientHttpStatus(status);
+	!isNumberValue(status) || status < 400 || isTransientHttpStatus(status);
 
 export const createEmailAdapterError = (
 	provider: string,

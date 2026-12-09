@@ -9,7 +9,8 @@ import { SenlyError } from "../index.js";
 import {
 	createEmailAdapterError,
 	normalizeSendParams,
-	readErrorField,
+	readErrorNumber,
+	readErrorString,
 	serializeEmailRecipients,
 	validateEmailAdapterOptions,
 	validateEmailField,
@@ -24,13 +25,13 @@ const PERMANENT_NODEMAILER_CODES = new Set([
 	"EREQUIRETLS",
 ]);
 
-const isRetryableSmtpError = (error: unknown): boolean => {
-	const responseCode = readErrorField(error, "responseCode");
-	if (typeof responseCode === "number" && responseCode >= 400) {
+const isRetryableSmtpError = (cause: unknown): boolean => {
+	const responseCode = readErrorNumber(cause, "responseCode");
+	if (responseCode !== undefined && responseCode >= 400) {
 		return responseCode < 500;
 	}
-	const code = readErrorField(error, "code");
-	return !(typeof code === "string" && PERMANENT_NODEMAILER_CODES.has(code));
+	const code = readErrorString(cause, "code");
+	return !(code !== undefined && PERMANENT_NODEMAILER_CODES.has(code));
 };
 
 export interface NodemailerAdapterOptions extends EmailAdapterOptions {

@@ -11,6 +11,8 @@ import {
 	normalizeSendParams,
 	parseSenderAddress,
 	readErrorField,
+	readErrorNumber,
+	readErrorString,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
@@ -21,12 +23,12 @@ export interface MailerSendAdapterOptions extends EmailAdapterOptions {
 
 const mailerSendFailure = (cause: unknown): Error => {
 	if (cause instanceof Error) return cause;
-	const statusCode = readErrorField(cause, "statusCode");
-	const message = readErrorField(readErrorField(cause, "body"), "message");
+	const statusCode = readErrorNumber(cause, "statusCode");
+	const message = readErrorString(readErrorField(cause, "body"), "message");
 	return new Error(
-		typeof message === "string" && message
+		message
 			? message
-			: `MailerSend request failed${typeof statusCode === "number" ? ` with status ${statusCode}` : ""}`,
+			: `MailerSend request failed${statusCode !== undefined ? ` with status ${statusCode}` : ""}`,
 	);
 };
 
