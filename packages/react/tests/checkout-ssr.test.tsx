@@ -45,12 +45,12 @@ const TOTALS: CheckoutSessionTotals = {
 };
 
 function render(initial: boolean): string {
-	const client = createCheckoutClient({
-		transport,
-		...(initial
-			? { initialPaymentOptions: { currency: "KES", options: OPTIONS } }
-			: {}),
-	});
+	const client = initial
+		? createCheckoutClient({
+				transport,
+				initialPaymentOptions: { currency: "KES", options: OPTIONS },
+			})
+		: createCheckoutClient({ transport });
 	const markup = renderToString(
 		<Checkout
 			merchant={{ name: "Senly Hono" }}

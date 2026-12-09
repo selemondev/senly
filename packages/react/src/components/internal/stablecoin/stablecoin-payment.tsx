@@ -106,9 +106,11 @@ function shortId(value: string): string {
 }
 
 function tintStyle(tint: string | null): CSSProperties | undefined {
-	return tint
-		? ({ "--senly-stablecoin-tint": tint } as CSSProperties)
-		: undefined;
+	if (!tint) return undefined;
+	const style: CSSProperties & Record<`--${string}`, string> = {
+		"--senly-stablecoin-tint": tint,
+	};
+	return style;
 }
 
 function idempotencyKey(): string {

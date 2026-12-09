@@ -41,9 +41,11 @@ function useWalletAccent(
 		: logo
 			? logoAccent(logo)
 			: null;
-	return accent
-		? ({ "--senly-wallet-accent": accent } as CSSProperties)
-		: undefined;
+	if (!accent) return undefined;
+	const style: CSSProperties & Record<`--${string}`, string> = {
+		"--senly-wallet-accent": accent,
+	};
+	return style;
 }
 
 export function WalletIcon({

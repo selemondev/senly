@@ -171,7 +171,7 @@ function title(host: HTMLElement) {
 }
 
 function payButton(host: HTMLElement) {
-	return host.querySelector(".senly-checkout__pay");
+	return host.querySelector<HTMLButtonElement>(".senly-checkout__pay");
 }
 
 function walletRows(host: HTMLElement) {
@@ -414,7 +414,9 @@ describe("Checkout mobile money through a client", () => {
 	}
 
 	async function payByPhone(host: HTMLElement) {
-		act(() => (payButton(host) as HTMLButtonElement).click());
+		const button = payButton(host);
+		if (!button) throw new Error("expected pay button");
+		act(() => button.click());
 		await flush();
 	}
 
