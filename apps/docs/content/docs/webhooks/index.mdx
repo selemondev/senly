@@ -18,23 +18,147 @@ Senly follows the [**Standard Webhooks**](https://www.standardwebhooks.com/) spe
 
 ## Endpoint registration
 
-`billing.webhooks.create()` registers a receiver URL and returns a unique `whsec_` signing secret once in the response.
+`billing.webhooks.create()` registers a receiver URL and returns a unique `whsec_` signing secret once in the response. Full endpoint management operations live in the [Webhook Endpoints API](/docs/api/webhook-endpoints).
 
 ```ts title="src/register-webhook.ts"
 const endpoint = await billing.webhooks.create({
 	url: "https://hooks.example.com/senly",
 	enabled_events: ["invoice.paid", "checkout_session.completed"],
 	api_version: "2026-11-26",
+	event_shape: "snapshot",
+	description: "Production billing webhook",
 });
 ```
 
-- `url` must use `https://` on a public host with no embedded credentials. Localhost, `.local` hosts, private IP addresses, and duplicate URLs are refused.
-- `enabled_events` accepts exact [event types](/docs/basics/events#event-types) only. Wildcards such as `invoice.*` fail with `400` `INVALID_EVENT_TYPE`.
-- `api_version` must match a shipped API version such as `"2026-11-26"`.
-- Omitting `secret` (or passing `secret: "generate"`) creates a 32-byte `whsec_` secret. Passing a `whsec_` value of 24 to 64 base64 bytes imports it, and that value cannot match `SENLY_SECRET`.
-- The receiver reads `endpoint.secret` from an environment variable. `billing.webhooks.retrieve()` omits the secret, and `billing.webhooks.retrieveSecret({ id })` returns it.
+### Endpoint properties
+
+`POST /webhook-endpoints` and `PUT /webhook-endpoints/:id` accept the following fields:
+
+| Property         | Type                        | Requirement                     | Description                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------- | --------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`            | `string`                    | Required (max 600 chars)        | Public `https://` receiver URL with no embedded credentials. Localhost, `.local` hosts, private IP addresses, and duplicate URLs are refused.                                                                                                                                                                                                                 |
+| `enabled_events` | `string[]`                  | Required (min 1 item)           | Exact [event types](/docs/basics/events#event-types) to subscribe to. Wildcards such as `invoice.*` fail with `400` `INVALID_EVENT_TYPE`.                                                                                                                                                                                                                     |
+| `api_version`    | `string`                    | Required                        | Shipped API version such as `"2026-11-26"`. Invalid values fail with `400` `INVALID_API_VERSION`. Senly stores this value in `endpoint.api_version`. Deliveries carry the event's own `api_version` in the JSON body and in the `senly-version` header, so changing `endpoint.api_version` does not reshape already-emitted events.                           |
+| `event_shape`    | `"snapshot" \| "thin"`      | Optional (default `"snapshot"`) | Payload shape for deliveries. `"snapshot"` includes the full `data` object, with nested arrays `lines`, `items`, and `line_items` capped at 10 entries plus a `has_more_<name>` boolean flag. `"thin"` omits `data` whenever the event names an object in `object_type` and `object_id`, so the receiver fetches the latest resource state from the HTTP API. |
+| `secret`         | `string`                    | Optional on create              | Signing secret for the endpoint. Omitting `secret` or passing `"generate"` creates a 32-byte `whsec_` secret. Passing a `whsec_` value of 24 to 64 base64 bytes imports an existing secret, and that value cannot match `SENLY_SECRET`. Returned once on creation and through `billing.webhooks.retrieveSecret({ id })`.                                      |
+| `description`    | `string \| null`            | Optional                        | Human-readable label for the endpoint.                                                                                                                                                                                                                                                                                                                        |
+| `metadata`       | `Record<string, JsonValue>` | Optional                        | Key-value metadata attached to the endpoint.                                                                                                                                                                                                                                                                                                                  |
+| `is_active`      | `boolean`                   | Editable on update              | Active status of the endpoint. Setting `false` disables the endpoint and fails pending or retrying deliveries (`disabled_reason: "manual"`). Setting `true` reactivates it and clears `disabled_reason`, `disabled_at`, `failing_since`, and `throttled_until`.                                                                                               |
+
+### Read-only operational fields
+
+Every `WebhookEndpoint` response includes the following read-only operational fields:
+
+| Field                        | Type                                      | Description                                                                                              |
+| ---------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `id`                         | `string`                                  | Prefixed endpoint ID (`we_...`).                                                                         |
+| `object`                     | `"webhook_endpoint"`                      | Object discriminator.                                                                                    |
+| `previous_secret_expires_at` | `integer \| null`                         | Unix timestamp in seconds when the previous rotated secret expires, or `null` outside an overlap window. |
+| `disabled_reason`            | `"manual" \| "gone" \| "failing" \| null` | Reason the endpoint was disabled, or `null` when active.                                                 |
+| `disabled_at`                | `integer \| null`                         | Unix timestamp in seconds when the endpoint was disabled, or `null` when active.                         |
+| `failing_since`              | `integer \| null`                         | Unix timestamp in seconds of the first failure in the current consecutive failure streak, or `null`.     |
+| `throttled_until`            | `integer \| null`                         | Unix timestamp in seconds until deliveries resume after a rate-limit or `5xx` pause, or `null`.          |
+| `deleted`                    | `boolean`                                 | `true` when the endpoint has been deleted.                                                               |
+| `deleted_at`                 | `integer \| null`                         | Unix timestamp in seconds when the endpoint was deleted, or `null`.                                      |
+| `created_at`                 | `integer`                                 | Unix timestamp in seconds when the endpoint was created.                                                 |
+| `updated_at`                 | `integer \| null`                         | Unix timestamp in seconds when the endpoint was last updated, or `null`.                                 |
+
+The receiver reads `endpoint.secret` from an environment variable. `billing.webhooks.retrieve()` omits the secret, while `billing.webhooks.retrieveSecret({ id })` returns it.
 
 Local testing without a public URL uses [CLI webhook forwarding](/docs/cli/local-webhooks).
+
+## Delivery headers
+
+Every webhook `POST` request sends 8 HTTP headers: 3 required **Standard Webhooks** signing headers and 5 Senly delivery metadata headers.
+
+| Header              | Requirement | Description                                                                                                                                 |
+| ------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhook-id`        | Required    | Delivery ID (`whd_...`), constant across retries and replays of one delivery to one endpoint.                                               |
+| `webhook-timestamp` | Required    | Unix timestamp in seconds when Senly signed the attempt.                                                                                    |
+| `webhook-signature` | Required    | Space-separated `v1,<base64>` **HMAC-SHA256** signatures over `<webhook-id>.<webhook-timestamp>.<raw body>`, one per active signing secret. |
+| `senly-event-type`  | Always sent | Event type string, matching `type` in the JSON body.                                                                                        |
+| `senly-version`     | Always sent | API version that shaped the payload, matching `api_version` in the JSON body.                                                               |
+| `senly-trigger`     | Always sent | Delivery trigger: `SYSTEM`, `MANUAL`, or `RETRY`.                                                                                           |
+| `senly-attempt`     | Always sent | Attempt number as a numeric string (`1`, `2`, and so on).                                                                                   |
+| `senly-endpoint-id` | Always sent | Target webhook endpoint ID (`we_...`).                                                                                                      |
+
+## Event envelope and payload shapes
+
+Every webhook body uses an 11-field JSON event envelope. Complete payload schemas for every event type live in the [Webhook Events API](/docs/api/webhook-events).
+
+| Field         | Type                          | Description                                                                                                                                                                                  |
+| ------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | `string`                      | Prefixed event ID (`evt_...`), constant across all deliveries and retries of the event.                                                                                                      |
+| `object`      | `"event"`                     | Object discriminator.                                                                                                                                                                        |
+| `type`        | `string`                      | Event name such as `invoice.paid` or `customer.created`.                                                                                                                                     |
+| `api_version` | `string`                      | API version that produced the event, such as `"2026-11-26"`.                                                                                                                                 |
+| `created_at`  | `integer`                     | Unix timestamp in seconds when the event was created.                                                                                                                                        |
+| `timestamp`   | `string` (ISO-8601 date-time) | UTC timestamp string of the event.                                                                                                                                                           |
+| `sequence`    | `integer \| null`             | Monotonic per-object counter for ordering out-of-order deliveries (`null` when no object applies).                                                                                           |
+| `object_type` | `string \| null`              | Resource type such as `"customer"`, `"subscription"`, or `"invoice"`.                                                                                                                        |
+| `object_id`   | `string \| null`              | Prefixed resource ID such as `cus_...`, `sub_...`, or `in_...`.                                                                                                                              |
+| `request_id`  | `string \| null`              | Request ID that triggered the event, or `null` for background worker events.                                                                                                                 |
+| `data`        | `object`                      | Resource snapshot and event-specific fields. Delivered on `event_shape: "snapshot"` endpoints and omitted on `event_shape: "thin"` endpoints when `object_type` and `object_id` are present. |
+
+### Snapshot vs thin payloads
+
+Endpoints configured with `event_shape: "snapshot"` receive the full `data` object in every delivery. Endpoints configured with `event_shape: "thin"` omit `data` whenever `object_type` and `object_id` are present, so the receiver fetches the latest resource state directly from the HTTP API.
+
+<CodeBlockTabs groupId="webhook-shape" persist defaultValue="snapshot">
+<CodeBlockTabsList>
+<CodeBlockTabsTrigger value="snapshot">Snapshot payload</CodeBlockTabsTrigger>
+<CodeBlockTabsTrigger value="thin">Thin payload</CodeBlockTabsTrigger>
+</CodeBlockTabsList>
+<CodeBlockTab value="snapshot">
+
+```json
+{
+	"id": "evt_01923f3a-7c2e-7000-8000-000000000001",
+	"object": "event",
+	"type": "customer.created",
+	"api_version": "2026-11-26",
+	"created_at": 1795600000,
+	"timestamp": "2026-11-26T09:00:00Z",
+	"sequence": 1,
+	"object_type": "customer",
+	"object_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"request_id": "req_01923f3a-7c2e-7000-8000-000000000007",
+	"data": {
+		"customer": {
+			"id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+			"object": "customer",
+			"first_name": "Elena",
+			"last_name": "Brooks",
+			"email": "elena@acme.test",
+			"phone_number": "+14155550192",
+			"external_id": "usr_42",
+			"time_zone": "UTC",
+			"mode": "live"
+		}
+	}
+}
+```
+
+</CodeBlockTab>
+<CodeBlockTab value="thin">
+
+```json
+{
+	"id": "evt_01923f3a-7c2e-7000-8000-000000000001",
+	"object": "event",
+	"type": "customer.created",
+	"api_version": "2026-11-26",
+	"created_at": 1795600000,
+	"timestamp": "2026-11-26T09:00:00Z",
+	"sequence": 1,
+	"object_type": "customer",
+	"object_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"request_id": "req_01923f3a-7c2e-7000-8000-000000000007"
+}
+```
+
+</CodeBlockTab>
+</CodeBlockTabs>
 
 ## Signature verification
 

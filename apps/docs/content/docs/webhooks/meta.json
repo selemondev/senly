@@ -2,7 +2,8 @@
   "title": "Webhooks",
   "pages": [
     "index",
-    "[Event types](/docs/basics/events#event-types)",
+    "[Webhook endpoints API](/docs/api/webhook-endpoints)",
+    "[Webhook events catalog](/docs/api/webhook-events)",
     "[Test webhooks locally](/docs/cli/local-webhooks)"
   ]
 }
