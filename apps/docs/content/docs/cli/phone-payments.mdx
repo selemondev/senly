@@ -1,18 +1,18 @@
 ---
 title: "Test payments on a phone"
-description: "Send sandbox or live push-prompt payments to a test phone through the dev tunnel and stream callbacks in real time."
+description: "Send sandbox or live M-PESA push prompts to a test phone through the dev tunnel and stream callbacks in real time."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-When integrating a push-prompt payment provider that sends confirmation prompts to a customer's phone, pair `senly listen` and `senly trigger` with the dev tunnel to watch the prompt, provider callback, and settlement live.
+Pair `senly listen` and `senly trigger` with the dev tunnel to test M-PESA push prompts on a phone and watch the prompt, provider callback, and settlement live.
 
 ## Prerequisites
 
-- Your dev server started with **`NODE_ENV`** set to `development`
+- The dev server started with **`NODE_ENV`** set to `development`
 - The dev tunnel plugin configured (`npx @senly/cli init --tunnel`) with **`SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID`**, **`SENLY_TUNNEL_CLOUDFLARE_TOKEN`**, and **`SENLY_TUNNEL_CLOUDFLARE_HOSTNAME`** set in `.env`
-- A push-prompt payment provider configured in `.env`
+- Daraja (M-PESA) credentials configured in `.env`
 - Matching **`SENLY_SECRET`** set in `.env`
 
 <Steps>
@@ -51,9 +51,9 @@ Listening for payments. Press Ctrl+C to stop.
 </Step>
 <Step>
 
-### Trigger a push-prompt payment in Terminal 2
+### Trigger an M-PESA push prompt in Terminal 2
 
-Pass `--phone` (local or international format) and `--currency` for any 3-letter ISO currency supported by your configured payment provider:
+Pass `--phone` with a Kenyan M-PESA phone number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) and `--currency KES`. Any other phone format exits `2` with **`invalid_phone`**:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
@@ -71,14 +71,14 @@ yarn dlx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
 bunx @senly/cli trigger payment.succeeded --currency KES --phone 0712345678
 ```
 
-This creates a test payment of `100` minor units in the chosen currency for a reusable test customer (`senly-cli-trigger`) and sends the payment prompt to the phone. Pass `--network <NETWORK>` if multiple payment methods or networks are active for that currency.
+This command creates a test payment of `100` minor units (`KES 1.00`) for a reusable test customer (`senly-cli-trigger`) and sends the M-PESA push prompt to the phone. Pass `--network mpesa` when multiple payment methods or networks are active for `KES`.
 
 </Step>
 <Step>
 
 ### Test approval, failure, and cancellation
 
-- **`payment.succeeded`**: Approve the prompt on the phone (for example, by entering your PIN) to complete settlement.
+- **`payment.succeeded`**: Approve the prompt on the phone (by entering the PIN) to complete settlement.
 - **`payment.failed`**: Dismiss or cancel the prompt on the phone to test failure callbacks.
 - **`payment.cancelled`**: Creates and immediately cancels a payment intent without sending a phone prompt (`--phone` is not required):
 
@@ -103,14 +103,14 @@ bunx @senly/cli trigger payment.cancelled
 
 ## Flags
 
-| Flag                    | Value   | Description                                                                               |
-| ----------------------- | ------- | ----------------------------------------------------------------------------------------- |
-| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (such as `KES` or `USD`).                                      |
-| `--phone <PHONE>`       | phone   | Phone number that receives the payment prompt for push-prompt payments.                   |
-| `--network <NETWORK>`   | slug    | Target payment network instead of the first active or simulated option.                   |
-| `--url <URL>`           | URL     | Active application URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**). |
-| `--allow-remote`        | boolean | Allow sending test payment records to a non-local app host.                               |
-| `--json`                | boolean | Print the triggered payment intent summary as JSON on stdout.                             |
+| Flag                    | Value   | Description                                                                                             |
+| ----------------------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `--currency <CURRENCY>` | ISO     | 3-letter ISO currency code (`KES` for M-PESA push prompts).                                             |
+| `--phone <PHONE>`       | phone   | Kenyan M-PESA phone number (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`) that receives the prompt. |
+| `--network <NETWORK>`   | slug    | Target payment network (`mpesa`) instead of the first active or simulated option.                       |
+| `--url <URL>`           | URL     | Active application URL (defaults to `baseURL` in the billing file, then **`SENLY_URL`**).               |
+| `--allow-remote`        | boolean | Allow sending test payment records to a non-local application host.                                     |
+| `--json`                | boolean | Print the triggered payment intent summary as JSON on stdout.                                           |
 
 Sample `trigger payment.succeeded --json` output:
 
@@ -122,7 +122,7 @@ Sample `trigger payment.succeeded --json` output:
 		"customerId": "cus_0192a7c4-0000-7000-8000-000000000001",
 		"amount": 100,
 		"currency": "KES",
-		"network": "mobile_money",
+		"network": "mpesa",
 		"status": "requires_action"
 	},
 	"outcome": "accepted"
@@ -140,9 +140,10 @@ Sample `trigger payment.succeeded --json` output:
 | Code                     | Exit | Cause                                                                                                  |
 | ------------------------ | ---- | ------------------------------------------------------------------------------------------------------ |
 | **`missing_phone`**      | `2`  | `payment.succeeded` or `payment.failed` was invoked on a push-prompt payment method without `--phone`. |
+| **`invalid_phone`**      | `2`  | `--phone` is not a valid Kenyan M-PESA format (`07XXXXXXXX`, `2547XXXXXXXX`, or `+2547XXXXXXXX`).      |
 | **`app_secret_missing`** | `2`  | **`SENLY_SECRET`** is missing from `.env`.                                                             |
 | **`production_app`**     | `1`  | **`NODE_ENV`** is unset or not `development`, `dev`, or `test`.                                        |
-| **`app_not_local`**      | `1`  | Target app URL is not localhost and `--allow-remote` was omitted.                                      |
+| **`app_not_local`**      | `1`  | Target application URL is not localhost and `--allow-remote` was omitted.                              |
 | **`tunnel_disabled`**    | `1`  | Dev tunnel plugin is not active or tunnel keys are missing.                                            |
 | **`tunnel_connecting`**  | `1`  | Tunnel is still connecting; retry once `listen` shows it connected.                                    |
 | **`secret_rejected`**    | `1`  | **`SENLY_SECRET`** in `.env` does not match the active application.                                    |

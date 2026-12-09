@@ -1,13 +1,13 @@
 ---
 title: "Installation"
-description: Invoke the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, and configure shell completions.
+description: Invoke the Senly CLI on demand, install it locally or globally, select a JavaScript runtime, configure shell completions, and manage telemetry.
 ---
 
-The Senly CLI supports Node.js 24 or later and Bun. Invoke it on demand with your package manager runner, add it to a repository as a dev dependency, or install it globally.
+The Senly CLI supports Node.js 24 or later and Bun. Invoke `@senly/cli` on demand with a package manager runner, add it to a repository as a dev dependency, or install it globally.
 
 ## Use without installing
 
-Invoking the CLI through your package manager runner uses the latest release without changing `package.json`:
+Invoking the CLI through a package manager runner uses the latest release without changing `package.json`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli --version
@@ -25,11 +25,11 @@ yarn dlx @senly/cli --version
 bunx @senly/cli --version
 ```
 
-Generated fix commands and coding agent instructions match the package manager detected in your project or the runner used to start the CLI.
+Generated fix commands and coding agent instructions match the package manager detected in the repository or the runner that started the CLI.
 
 ## Install in a project
 
-Install **`@senly/cli`** as a dev dependency to pin the CLI version across your team and CI pipelines:
+Install **`@senly/cli`** as a dev dependency to pin the CLI version across a team and CI pipelines:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -D @senly/cli
@@ -60,7 +60,7 @@ Invoke local commands with `npx senly <command>` or `bunx senly <command>`, or a
 
 ## Install globally
 
-Install **`@senly/cli`** globally if you use `senly` across multiple repositories:
+Install **`@senly/cli`** globally to invoke `senly` across multiple repositories:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install -g @senly/cli
@@ -86,7 +86,7 @@ senly --version
 
 ## Runtime selection
 
-Commands that load your billing file execute in the same JavaScript runtime as your application (`node` or `bun`). The CLI resolves the target runtime in this order:
+Commands that load the billing file execute in the same JavaScript runtime as the application (`node` or `bun`). The CLI resolves the target runtime in this order:
 
 | Priority | Source                          | Behavior                                              |
 | -------- | ------------------------------- | ----------------------------------------------------- |
@@ -96,7 +96,7 @@ Commands that load your billing file execute in the same JavaScript runtime as y
 | `4`      | `bun.lock` or `bun.lockb`       | Selects `bun` when a Bun lockfile exists in `--cwd`.  |
 | `5`      | Default                         | Falls back to `node`.                                 |
 
-When the resolved runtime differs from the process that started the command, the CLI re-executes itself in the target runtime before importing your billing file.
+When the resolved runtime differs from the process that started the command, the CLI re-executes itself in the target runtime before importing the billing file.
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli doctor --runtime bun
@@ -136,22 +136,79 @@ Completions register for the `senly` binary when **`@senly/cli`** is installed l
 
 The CLI sends anonymous command usage events by default, recording the command name, flags, framework, database, Redis client, package manager, runtime, exit outcome, and duration. Customer and payment records are never collected.
 
-Check status or disable telemetry with the `telemetry` command, or set **`SENLY_TELEMETRY=0`** or **`DO_NOT_TRACK=1`**:
+Inspect status or toggle telemetry for the current machine with `telemetry status`, `telemetry enable`, or `telemetry disable`, or override it with **`SENLY_TELEMETRY=0`** or **`DO_NOT_TRACK=1`**:
 
 ```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli telemetry status
 npx @senly/cli telemetry disable
+npx @senly/cli telemetry enable
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senly/cli telemetry status
 pnpm dlx @senly/cli telemetry disable
+pnpm dlx @senly/cli telemetry enable
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senly/cli telemetry status
 yarn dlx @senly/cli telemetry disable
+yarn dlx @senly/cli telemetry enable
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
+bunx @senly/cli telemetry status
 bunx @senly/cli telemetry disable
+bunx @senly/cli telemetry enable
 ```
+
+### Telemetry JSON output
+
+With `--json`, `telemetry status` returns the active state, the decision reason, the stored anonymous ID (or `null` before first use), and the target endpoint:
+
+```json
+{
+	"telemetry": {
+		"enabled": true,
+		"reason": "default",
+		"anonymousId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+		"endpoint": "https://telemetry.senly.dev"
+	}
+}
+```
+
+Valid `reason` values are `do-not-track`, `env-disabled`, `option-disabled`, `user-disabled`, `env-enabled`, `test-environment`, and `default`.
+
+With `--json`, `telemetry enable` and `telemetry disable` return the resolved state alongside `outcome` (`"updated"` or `"unchanged"`):
+
+```json
+{
+	"telemetry": {
+		"enabled": false,
+		"reason": "user-disabled"
+	},
+	"outcome": "updated"
+}
+```
+
+When an environment variable such as **`DO_NOT_TRACK=1`** or **`SENLY_TELEMETRY=0`** overrides the saved machine preference (for example when invoking `telemetry enable` while **`DO_NOT_TRACK=1`** is set), the CLI still writes the config file and emits a **`telemetry_overridden`** warning:
+
+```json
+{
+	"telemetry": {
+		"enabled": false,
+		"reason": "do-not-track"
+	},
+	"outcome": "unchanged",
+	"warnings": [
+		{
+			"reason": "telemetry_overridden",
+			"message": "Telemetry is off: DO_NOT_TRACK is set."
+		}
+	]
+}
+```
+
+If the user settings file is not writable, `telemetry enable` and `telemetry disable` exit with code `1` and reason **`settings_not_saved`**.
 
 See [Telemetry](/docs/telemetry) for full details.

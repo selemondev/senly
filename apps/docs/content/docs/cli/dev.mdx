@@ -3,7 +3,7 @@ title: "dev"
 description: Start local EVM and Solana test chains in the foreground, mint test tokens, and settle local payment attempts.
 ---
 
-The `dev` command starts local blockchain nodes for offline testing without Docker, external faucets, or public testnets. It launches `anvil` (from Foundry) and `solana-test-validator` (from the Agave CLI) using binaries on your **`PATH`**, deploys 6-decimal test USDC contracts, and funds deterministic buyer accounts.
+The `dev` command starts local blockchain nodes for offline testing without Docker, external faucets, or public testnets. It launches `anvil` (from Foundry) and `solana-test-validator` (from the Agave CLI) using binaries on **`PATH`**, deploys 6-decimal test USDC contracts, and funds deterministic buyer accounts.
 
 ## Start local chains
 
@@ -39,7 +39,7 @@ Sample terminal output:
   Network        eip155:31337 (chain 31337)
   RPC            http://127.0.0.1:8545
   Test USDC      0x5FbDB2315678afecb367f032d93F642f64180aa3
-  State          .senly/dev
+  State          /path/to/project/.senly/dev
   Funded buyers  3 accounts (1000.000000 USDC each)
 
 Uncomment in .env:
@@ -52,7 +52,7 @@ Uncomment in .env:
 - EVM (`evm_local`, chain `31337`): **`SENLY_EVM_LOCAL_ADDRESS`** and **`SENLY_EVM_LOCAL_RPC_URLS`**
 - Solana (`solana_local`): **`SENLY_SOLANA_LOCAL_ADDRESS`** and **`SENLY_SOLANA_LOCAL_RPC_URLS`**
 
-Chain state persists in `.senly/dev` between restarts. If you wipe state with `--reset` while your database has a higher watch cursor, [`senly doctor`](/docs/cli/doctor) reports a `localChains` warning showing the database cursor and current chain head.
+Chain state persists in `.senly/dev` between restarts, and the `State` line prints the resolved absolute `.senly/dev` path. Wiping state with `--reset` while the database holds a higher watch cursor causes [`senly doctor`](/docs/cli/doctor) to report a `localChains` warning showing the database cursor and current chain head.
 
 ## Fund an address (`dev fund`)
 
@@ -84,7 +84,7 @@ With `--json`, `dev fund` outputs `address`, `token`, `amountBaseUnits`, `amount
 
 ## Settle a payment attempt (`dev pay`)
 
-Load an open `pat_…` payment attempt from your local application and submit the matching test USDC transfer on `evm_local` or `solana_local` (with its attempt reference attached on Solana):
+Load an open `pat_…` payment attempt from the local application and submit the matching test USDC transfer on `evm_local` or `solana_local` (with its attempt reference attached on Solana). `dev pay` accepts the global `--config` and `--runtime <node|bun>` flags, and works without a billing file when `--url` is passed explicitly:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
@@ -106,7 +106,7 @@ bunx @senly/cli dev pay pat_01923f3a-7c2e-7000-8000-000000000001
 | ----------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
 | `--amount-base-units <UNITS>` | integer | Send a custom base-unit integer (for testing underpayments or overpayments).                    |
 | `--from <ADDRESS>`            | address | Funded buyer address on `anvil` or `solana-test-validator`.                                     |
-| `--url <URL>`                 | URL     | Local app URL (overrides `baseURL` and **`SENLY_URL`**).                                        |
+| `--url <URL>`                 | URL     | Local application URL (overrides `baseURL` and **`SENLY_URL`**; works without a billing file).  |
 | `--rpc-url <URL>`             | URL     | Override **`SENLY_EVM_LOCAL_RPC_URLS`** (`8545`) or **`SENLY_SOLANA_LOCAL_RPC_URLS`** (`8899`). |
 
 Sample `--json` output:
@@ -134,7 +134,7 @@ Sample `--json` output:
 | ----------------------- | ---- | ------------------------------------------------------------------------------- |
 | **`command_not_found`** | `1`  | Neither `anvil` nor `solana-test-validator` was found on **`PATH`**.            |
 | **`network_error`**     | `1`  | Local chain RPC is unreachable or timed out while starting.                     |
-| **`app_not_local`**     | `1`  | `dev pay` targeted a non-local app host.                                        |
+| **`app_not_local`**     | `1`  | `dev pay` targeted a non-local application host.                                |
 | **`api_error`**         | `1`  | Attempt was missing, lacked a recipient or reserved amount, or the tx reverted. |
 | **`invalid_arguments`** | `2`  | Invalid port, `--only` value, wallet address, `pat_` ID, or `--from` address.   |
 | **`invalid_amount`**    | `2`  | `--amount` or `--amount-base-units` is not a positive valid value.              |

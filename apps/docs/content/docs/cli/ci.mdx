@@ -33,12 +33,18 @@ Sample `--dry-run --json` output:
 		"upToDate": false,
 		"dryRun": true,
 		"applied": 0,
-		"statements": ["ALTER TABLE invoices DROP COLUMN legacy_note"],
+		"statements": [
+			{
+				"kind": "drop",
+				"table": "invoices",
+				"sql": "ALTER TABLE invoices DROP COLUMN legacy_note"
+			}
+		],
 		"damage": [
 			{
 				"table": "invoices",
 				"column": "legacy_note",
-				"kind": "drop_column",
+				"reason": "Drops column legacy_note and its data.",
 				"rows": 42
 			}
 		],
@@ -49,7 +55,7 @@ Sample `--dry-run --json` output:
 }
 ```
 
-In your deployment job, choose the command that matches the change type:
+In a deployment job, choose the command that matches the change type:
 
 - **Additive changes**: Run `migrate --json` with no extra confirmation flags.
 - **Changes that drop or rewrite data**: Pass `--database <name>`, `--yes`, and `--effects-digest <digest>` so the migration aborts with **`effects_changed`** (exit `1`) if the live database diff changed after review:
@@ -96,7 +102,7 @@ bunx @senly/cli doctor --json
 
 ## Use encrypted `.env` files
 
-When your pipeline uses dotenvx-encrypted `.env` files, invoke the CLI through `dotenvx run --` with the matching **`DOTENV_PRIVATE_KEY*`** variable in the environment, or install `@dotenvx/dotenvx` so the CLI can decrypt values directly. If encrypted values remain unresolved, the CLI exits with `1` and **`env_not_decrypted`**. See [Encrypted env files](/docs/encrypted-env).
+When a pipeline uses dotenvx-encrypted `.env` files, invoke the CLI through `dotenvx run --` with the matching **`DOTENV_PRIVATE_KEY*`** variable in the environment, or install `@dotenvx/dotenvx` so the CLI can decrypt values directly. If encrypted values remain unresolved, the CLI exits with `1` and **`env_not_decrypted`**. See [Encrypted env files](/docs/encrypted-env).
 
 ## Bounded `listen` in integration tests
 
