@@ -1,28 +1,33 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 
-import { parseSync } from "oxc-parser";
+import type { Expression, Program, StringLiteral } from "oxc-parser";
+import { parseSync, Visitor } from "oxc-parser";
 
 type Alias = { prefix: string; targetDir: string };
 
-type StringLiteral = {
-	type: "Literal";
-	value: string;
-	start: number;
-	end: number;
-};
+type JsonValue =
+	| string
+	| number
+	| boolean
+	| null
+	| JsonValue[]
+	| { [key: string]: JsonValue };
+
+type JsonObject = { [key: string]: JsonValue };
 
 const packageDir = process.cwd();
 const distDir = join(packageDir, "dist");
 const srcDir = join(packageDir, "src");
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null;
+const isJsonObject = (value: unknown): value is JsonObject =>
+	Object.prototype.toString.call(value) === "[object Object]";
 
-const isStringLiteral = (value: unknown): value is StringLiteral =>
-	isRecord(value) &&
-	value.type === "Literal" &&
-	typeof value.value === "string";
+const isString = (value: unknown): value is string =>
+	Object.prototype.toString.call(value) === "[object String]";
+
+const isStringLiteral = (node: Expression): node is StringLiteral =>
+	node.type === "Literal" && isString(node.value);
 
 const readAliases = (): Alias[] => {
 	const config = Bun.JSONC.parse(
@@ -31,19 +36,19 @@ const readAliases = (): Alias[] => {
 	const base = Bun.JSONC.parse(
 		readFileSync(join(packageDir, "tsconfig.json"), "utf8"),
 	);
-	const paths: unknown =
-		(isRecord(config) && isRecord(config.compilerOptions)
+	const paths =
+		(isJsonObject(config) && isJsonObject(config.compilerOptions)
 			? config.compilerOptions.paths
 			: undefined) ??
-		(isRecord(base) && isRecord(base.compilerOptions)
+		(isJsonObject(base) && isJsonObject(base.compilerOptions)
 			? base.compilerOptions.paths
 			: undefined);
-	if (!isRecord(paths)) return [];
+	if (!isJsonObject(paths)) return [];
 	return Object.entries(paths).flatMap(([pattern, targets]) => {
 		const target = Array.isArray(targets) ? targets[0] : undefined;
 		if (
 			!pattern.endsWith("/*") ||
-			typeof target !== "string" ||
+			!isString(target) ||
 			!target.endsWith("/*")
 		) {
 			return [];
@@ -59,25 +64,30 @@ const readAliases = (): Alias[] => {
 
 const aliases = readAliases().sort((a, b) => b.prefix.length - a.prefix.length);
 
-const collectLiterals = (node: unknown, found: StringLiteral[]): void => {
-	if (Array.isArray(node)) {
-		for (const item of node) collectLiterals(item, found);
-		return;
-	}
-	if (!isRecord(node)) return;
-	switch (node.type) {
-		case "ImportDeclaration":
-		case "ExportAllDeclaration":
-		case "ExportNamedDeclaration":
-		case "ImportExpression":
-		case "TSImportType":
+const collectLiterals = (program: Program): StringLiteral[] => {
+	const found: StringLiteral[] = [];
+	const visitor = new Visitor({
+		ImportDeclaration(node) {
+			found.push(node.source);
+		},
+		ExportAllDeclaration(node) {
+			found.push(node.source);
+		},
+		ExportNamedDeclaration(node) {
+			if (node.source) found.push(node.source);
+		},
+		ImportExpression(node) {
 			if (isStringLiteral(node.source)) found.push(node.source);
-			break;
-		case "TSExternalModuleReference":
-			if (isStringLiteral(node.expression)) found.push(node.expression);
-			break;
-	}
-	for (const value of Object.values(node)) collectLiterals(value, found);
+		},
+		TSImportType(node) {
+			found.push(node.source);
+		},
+		TSExternalModuleReference(node) {
+			found.push(node.expression);
+		},
+	});
+	visitor.visit(program);
+	return found;
 };
 
 const toPosix = (path: string): string => path.split(sep).join(posix.sep);
@@ -142,8 +152,7 @@ for (const file of declarationFiles(distDir)) {
 			`${relative(packageDir, file)}: ${parsed.errors[0]?.message}`,
 		);
 	}
-	const literals: StringLiteral[] = [];
-	collectLiterals(parsed.program, literals);
+	const literals = collectLiterals(parsed.program);
 
 	let output = "";
 	let cursor = 0;
