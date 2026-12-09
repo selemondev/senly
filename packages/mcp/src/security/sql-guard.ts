@@ -1,5 +1,19 @@
 import type { SecretRedactor } from "./secret-redactor";
 
+export type SqlColumnValue =
+	| string
+	| number
+	| boolean
+	| bigint
+	| null
+	| undefined
+	| Date
+	| Uint8Array
+	| readonly SqlColumnValue[]
+	| { readonly [key: string]: SqlColumnValue };
+
+export type SqlRow = Readonly<Record<string, SqlColumnValue>>;
+
 export interface SqlExecutionOptions {
 	/** The executor must not return more rows than this. */
 	readonly maxRows: number;
@@ -16,7 +30,7 @@ export interface SqlExecutionOptions {
 export type SqlQueryExecutor = (
 	sqlQuery: string,
 	options: SqlExecutionOptions,
-) => Promise<ReadonlyArray<Readonly<Record<string, unknown>>>>;
+) => Promise<ReadonlyArray<SqlRow>>;
 
 export interface SqlValidationResult {
 	readonly allowed: boolean;
@@ -30,7 +44,7 @@ export interface ReadOnlySqlQueryResult {
 	readonly sql: string;
 	readonly rowCount: number;
 	readonly truncated: boolean;
-	readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>>;
+	readonly rows: ReadonlyArray<SqlRow>;
 }
 
 const ALLOWED_LEADING_KEYWORDS = new Set(["SELECT", "WITH", "EXPLAIN", "SHOW"]);

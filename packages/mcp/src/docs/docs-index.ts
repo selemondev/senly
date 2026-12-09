@@ -59,13 +59,13 @@ const BUILTIN_DOCS_FALLBACK: readonly IndexedDocEntry[] = [
 	},
 ];
 
-const parseFrontmatter = (
-	rawMarkdown: string,
-): {
+interface ParsedFrontmatter {
 	readonly title: string;
 	readonly description: string;
 	readonly body: string;
-} => {
+}
+
+const parseFrontmatter = (rawMarkdown: string): ParsedFrontmatter => {
 	if (!rawMarkdown.startsWith("---\n") && !rawMarkdown.startsWith("---\r\n")) {
 		return { title: "", description: "", body: rawMarkdown };
 	}

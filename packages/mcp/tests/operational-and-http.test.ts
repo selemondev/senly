@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { z } from "zod";
 
 import {
 	auditLedgerEntries,
@@ -287,12 +288,19 @@ describe("Operational MCP tools", () => {
 					],
 				},
 			});
-			const ledgerText = (
-				ledgerResult.content as Array<{ type: string; text: string }>
-			)[0]?.text;
-			const ledgerPayload = JSON.parse(ledgerText ?? "{}") as {
-				report?: { isBalancedAcrossAllCurrencies?: boolean };
-			};
+			const ledgerContent = z
+				.array(z.object({ type: z.string(), text: z.string() }))
+				.parse(ledgerResult.content);
+			const ledgerText = ledgerContent[0]?.text;
+			const ledgerPayload = z
+				.object({
+					report: z
+						.object({
+							isBalancedAcrossAllCurrencies: z.boolean().optional(),
+						})
+						.optional(),
+				})
+				.parse(JSON.parse(ledgerText ?? "{}"));
 			expect(ledgerPayload.report?.isBalancedAcrossAllCurrencies).toBe(true);
 
 			const liveLedger = await client.callTool({
