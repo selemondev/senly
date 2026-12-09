@@ -17,8 +17,14 @@ const CHECKOUT_REPLACED =
 const COMPLETED =
 	"M-PESA confirms the payment for the order's checkout session";
 
+interface AgentOrderSetupTypes {
+	events?: AgentOrderEvent;
+}
+
+const agentOrderSetupTypes: AgentOrderSetupTypes = {};
+
 export const agentOrderMachine = setup({
-	types: {} as { events: AgentOrderEvent },
+	types: agentOrderSetupTypes,
 	guards: {
 		quorumReached: ({ event }) =>
 			event.type === "APPROVE" && event.quorumReached === true,

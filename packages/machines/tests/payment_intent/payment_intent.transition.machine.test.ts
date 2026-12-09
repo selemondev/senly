@@ -8,12 +8,14 @@ import {
 	transitionPaymentIntent,
 } from "../../src/payment_intent/payment_intent.transition.machine.js";
 
-const errorOf = (run: () => unknown) => {
+const errorOf = (run: () => void): ApiError => {
 	try {
 		run();
 	} catch (error) {
 		expect(error).toBeInstanceOf(ApiError);
-		return error as ApiError;
+		if (error instanceof ApiError) {
+			return error;
+		}
 	}
 	throw new Error("expected to throw");
 };
@@ -94,6 +96,7 @@ describe("transitionPaymentIntent", () => {
 	it("throws INVALID_STATUS for an unknown status", () => {
 		expect(
 			errorOf(() =>
+				// SAFETY: intentionally passing an invalid status value to verify the runtime INVALID_STATUS guard.
 				transitionPaymentIntent("bogus" as PaymentIntentStatus, {
 					type: "CONFIRM",
 				}),

@@ -32,7 +32,8 @@ describe("transitionAgentIdentity", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS_TRANSITION");
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
 		}
 	});
 });

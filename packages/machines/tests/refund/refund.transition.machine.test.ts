@@ -38,7 +38,9 @@ describe("transitionRefund", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("REFUND_ALREADY_PROCESSING");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("REFUND_ALREADY_PROCESSING");
+			}
 		}
 	});
 
@@ -47,7 +49,10 @@ describe("transitionRefund", () => {
 			transitionRefund(RefundStatus.SUCCEEDED, { type: "PROCESS" });
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("REFUND_ALREADY_SUCCEEDED");
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("REFUND_ALREADY_SUCCEEDED");
+			}
 		}
 	});
 
@@ -56,7 +61,10 @@ describe("transitionRefund", () => {
 			transitionRefund(RefundStatus.CANCELED, { type: "PROCESS" });
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("REFUND_ALREADY_CANCELED");
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("REFUND_ALREADY_CANCELED");
+			}
 		}
 	});
 
@@ -65,13 +73,19 @@ describe("transitionRefund", () => {
 			transitionRefund(RefundStatus.PENDING, { type: "REFUND_SUCCEEDED" });
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("REFUND_NOT_PROCESSING");
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("REFUND_NOT_PROCESSING");
+			}
 		}
 		try {
 			transitionRefund(RefundStatus.PENDING, { type: "REFUND_FAILED" });
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("REFUND_NOT_PROCESSING");
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("REFUND_NOT_PROCESSING");
+			}
 		}
 	});
 
@@ -80,17 +94,23 @@ describe("transitionRefund", () => {
 			transitionRefund(RefundStatus.PENDING, { type: "RETRY" });
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("REFUND_NOT_FAILED");
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("REFUND_NOT_FAILED");
+			}
 		}
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
 		try {
+			// SAFETY: intentionally passing an invalid status value to verify the runtime INVALID_STATUS guard.
 			transitionRefund("bogus" as RefundStatus, { type: "PROCESS" });
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS");
+			}
 		}
 	});
 });

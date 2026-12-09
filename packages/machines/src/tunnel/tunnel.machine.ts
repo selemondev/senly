@@ -24,8 +24,15 @@ interface TunnelContext {
 	message: string;
 }
 
+interface TunnelMachineTypes {
+	context?: TunnelContext;
+	events?: TunnelEvent;
+}
+
+const tunnelMachineTypes: TunnelMachineTypes = {};
+
 export const tunnelMachine = setup({
-	types: {} as { context: TunnelContext; events: TunnelEvent },
+	types: tunnelMachineTypes,
 	actions: {
 		storeConnection: assign({
 			connection: ({ event }) =>

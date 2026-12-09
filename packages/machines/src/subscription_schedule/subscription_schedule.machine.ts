@@ -1,8 +1,14 @@
 import { SubscriptionScheduleStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+interface SubscriptionScheduleMachineTypes {
+	events?: SubscriptionScheduleEvent;
+}
+
+const subscriptionScheduleMachineTypes: SubscriptionScheduleMachineTypes = {};
+
 export const subscriptionScheduleMachine = setup({
-	types: {} as { events: SubscriptionScheduleEvent },
+	types: subscriptionScheduleMachineTypes,
 	guards: {
 		finalPhase: ({ event }) => event.type === "APPLY_PHASE" && event.finalPhase,
 	},

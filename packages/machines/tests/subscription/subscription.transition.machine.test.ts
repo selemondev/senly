@@ -72,8 +72,10 @@ describe("transitionSubscription", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS_TRANSITION");
-			expect(Number((error as ApiError).statusCode)).toBe(409);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+				expect(Number(error.statusCode)).toBe(409);
+			}
 		}
 	});
 
@@ -83,9 +85,9 @@ describe("transitionSubscription", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe(
-				"SUBSCRIPTION_ALREADY_CANCELED",
-			);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("SUBSCRIPTION_ALREADY_CANCELED");
+			}
 		}
 	});
 
@@ -97,17 +99,22 @@ describe("transitionSubscription", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS_TRANSITION");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+			}
 		}
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
 		try {
+			// SAFETY: intentionally passing an invalid status value to verify the runtime INVALID_STATUS guard.
 			transitionSubscription("bogus" as SubscriptionStatus, { type: "CANCEL" });
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS");
+			}
 		}
 	});
 });

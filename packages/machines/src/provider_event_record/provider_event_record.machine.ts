@@ -10,8 +10,14 @@ export const ProviderEventRecordStatus = {
 export type ProviderEventRecordStatus =
 	(typeof ProviderEventRecordStatus)[keyof typeof ProviderEventRecordStatus];
 
+interface ProviderEventRecordMachineTypes {
+	events?: ProviderEventRecordEvent;
+}
+
+const providerEventRecordMachineTypes: ProviderEventRecordMachineTypes = {};
+
 export const providerEventRecordMachine = setup({
-	types: {} as { events: ProviderEventRecordEvent },
+	types: providerEventRecordMachineTypes,
 }).createMachine({
 	id: "providerEventRecord",
 	initial: ProviderEventRecordStatus.PROCESSING,

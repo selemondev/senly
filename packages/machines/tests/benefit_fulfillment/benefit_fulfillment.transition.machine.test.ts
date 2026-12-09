@@ -71,9 +71,9 @@ describe("transitionBenefitFulfillment", () => {
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe(
-				"BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
-			);
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("BENEFIT_FULFILLMENT_ALREADY_DELIVERED");
 		}
 	});
 
@@ -85,9 +85,8 @@ describe("transitionBenefitFulfillment", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe(
-				"BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
-			);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("BENEFIT_FULFILLMENT_ALREADY_DELIVERED");
 		}
 	});
 
@@ -98,9 +97,9 @@ describe("transitionBenefitFulfillment", () => {
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe(
-				"BENEFIT_FULFILLMENT_NOT_FAILED",
-			);
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("BENEFIT_FULFILLMENT_NOT_FAILED");
 		}
 	});
 
@@ -111,20 +110,23 @@ describe("transitionBenefitFulfillment", () => {
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe(
-				"BENEFIT_FULFILLMENT_NOT_DELIVERED",
-			);
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("BENEFIT_FULFILLMENT_NOT_DELIVERED");
 		}
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
 		try {
+			// SAFETY: intentionally passes an invalid status string to test the runtime INVALID_STATUS guard.
 			transitionBenefitFulfillment("NONSENSE" as BenefitFulfillmentStatus, {
 				type: "DELIVER_SUCCEEDED",
 			});
 			throw new Error("expected to throw");
 		} catch (error) {
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
+			expect(error).toBeInstanceOf(ApiError);
+			if (!(error instanceof ApiError)) throw error;
+			expect(error.errorCode).toBe("INVALID_STATUS");
 		}
 	});
 });

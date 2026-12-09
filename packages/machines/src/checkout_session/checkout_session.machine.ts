@@ -1,8 +1,14 @@
 import { CheckoutSessionStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+interface CheckoutSessionMachineTypes {
+	events?: CheckoutSessionEvent;
+}
+
+const checkoutSessionMachineTypes: CheckoutSessionMachineTypes = {};
+
 export const checkoutSessionMachine = setup({
-	types: {} as { events: CheckoutSessionEvent },
+	types: checkoutSessionMachineTypes,
 }).createMachine({
 	id: "checkout_session",
 	initial: CheckoutSessionStatus.OPEN,

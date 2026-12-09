@@ -3,8 +3,14 @@ import { setup } from "xstate";
 
 const REVOKED = "the key is revoked through the API";
 
+interface LicenseKeyMachineTypes {
+	events?: LicenseKeyEvent;
+}
+
+const licenseKeyMachineTypes: LicenseKeyMachineTypes = {};
+
 export const licenseKeyMachine = setup({
-	types: {} as { events: LicenseKeyEvent },
+	types: licenseKeyMachineTypes,
 	guards: {
 		revokedByGrant: ({ event }) =>
 			event.type === "GRANT_REGRANTED" && event.revokedByGrant,

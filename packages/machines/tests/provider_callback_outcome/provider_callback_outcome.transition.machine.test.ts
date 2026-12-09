@@ -9,6 +9,7 @@ import {
 	transitionProviderCallbackOutcome,
 } from "../../src/provider_callback_outcome/provider_callback_outcome.transition.machine.js";
 
+// SAFETY: PROVIDER_CALLBACK_OUTCOME_EVENTS is Readonly<Record<SettledProviderCallbackOutcome, ProviderCallbackOutcomeEvent>>, so Object.entries returns exact outcome/event tuples.
 const settled = Object.entries(PROVIDER_CALLBACK_OUTCOME_EVENTS) as [
 	Exclude<ProviderCallbackOutcome, ProviderCallbackOutcome.RECEIVED>,
 	(typeof PROVIDER_CALLBACK_OUTCOME_EVENTS)[keyof typeof PROVIDER_CALLBACK_OUTCOME_EVENTS],

@@ -1,8 +1,14 @@
 import { SeatStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+interface SeatMachineTypes {
+	events?: SeatEvent;
+}
+
+const seatMachineTypes: SeatMachineTypes = {};
+
 export const seatMachine = setup({
-	types: {} as { events: SeatEvent },
+	types: seatMachineTypes,
 }).createMachine({
 	id: "subscription_seat",
 	initial: SeatStatus.ASSIGNED,

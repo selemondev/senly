@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import { CreditNoteStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
@@ -18,14 +19,16 @@ describe("creditNoteLifecycle", () => {
 		expect(
 			canTransitionCreditNote(CreditNoteStatus.VOID, { type: "VOID" }),
 		).toBe(false);
-		expect(() =>
-			transitionCreditNote(CreditNoteStatus.VOID, { type: "VOID" }),
-		).toThrow(
-			expect.objectContaining({
-				errorCode: "INVALID_STATUS_TRANSITION",
-				statusCode: 409,
-			}) as Error,
-		);
+		try {
+			transitionCreditNote(CreditNoteStatus.VOID, { type: "VOID" });
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+				expect(error.statusCode).toBe(409);
+			}
+		}
 	});
 
 	it("voids only from ISSUED", () => {

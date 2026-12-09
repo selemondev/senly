@@ -6,9 +6,15 @@ const REVOKE_FAILED = "removing the GitHub access fails";
 const GAVE_UP =
 	"delivery runs out of attempts or time, or its benefit grant is no longer granted";
 
+interface BenefitFulfillmentSetupTypes {
+	events?: BenefitFulfillmentEvent;
+}
+
+const benefitFulfillmentSetupTypes: BenefitFulfillmentSetupTypes = {};
+
 /** State machine for the external delivery of a benefit grant. */
 export const benefitFulfillmentMachine = setup({
-	types: {} as { events: BenefitFulfillmentEvent },
+	types: benefitFulfillmentSetupTypes,
 }).createMachine({
 	id: "benefit_fulfillment",
 	initial: BenefitFulfillmentStatus.PENDING,

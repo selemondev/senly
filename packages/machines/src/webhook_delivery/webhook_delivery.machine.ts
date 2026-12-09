@@ -12,8 +12,14 @@ const ENDPOINT_INACTIVE =
 	"the endpoint is disabled or deleted before the delivery is sent";
 const REPLAYED = "the caller replays the delivery";
 
+interface WebhookDeliveryMachineTypes {
+	events?: WebhookDeliveryEvent;
+}
+
+const webhookDeliveryMachineTypes: WebhookDeliveryMachineTypes = {};
+
 export const webhookDeliveryMachine = setup({
-	types: {} as { events: WebhookDeliveryEvent },
+	types: webhookDeliveryMachineTypes,
 	guards: {
 		willRetry: ({ event }) =>
 			event.type === "ATTEMPT_FAILED" &&

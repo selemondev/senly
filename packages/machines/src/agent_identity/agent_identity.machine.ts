@@ -4,8 +4,14 @@ import { setup } from "xstate";
 const REVOKED = "the agent identity is revoked through the API";
 const REACTIVATED = "the revoked agent identity is reactivated through the API";
 
+interface AgentIdentitySetupTypes {
+	events?: AgentIdentityEvent;
+}
+
+const agentIdentitySetupTypes: AgentIdentitySetupTypes = {};
+
 export const agentIdentityMachine = setup({
-	types: {} as { events: AgentIdentityEvent },
+	types: agentIdentitySetupTypes,
 }).createMachine({
 	id: "agent_identity",
 	initial: AgentIdentityStatus.ACTIVE,

@@ -84,8 +84,9 @@ describe("transitionAgentOrder", () => {
 				throw new Error("expected to throw");
 			} catch (error) {
 				expect(error).toBeInstanceOf(ApiError);
-				expect((error as ApiError).errorCode).toBe("INVALID_STATUS_TRANSITION");
-				expect((error as ApiError).statusCode).toBe(409);
+				if (!(error instanceof ApiError)) throw error;
+				expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
+				expect(error.statusCode).toBe(409);
 			}
 		}
 	});

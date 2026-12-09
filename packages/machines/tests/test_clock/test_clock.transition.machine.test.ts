@@ -64,8 +64,10 @@ describe("testClockLifecycle", () => {
 			throw new Error("expected to throw");
 		} catch (error) {
 			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("TEST_CLOCK_ADVANCING");
-			expect((error as ApiError).statusCode).toBe(409);
+			if (error instanceof ApiError) {
+				expect(error.errorCode).toBe("TEST_CLOCK_ADVANCING");
+				expect(error.statusCode).toBe(409);
+			}
 		}
 	});
 
