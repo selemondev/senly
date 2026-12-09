@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
+import * as z from "zod";
+
 import { createSandbox, SANDBOX_SHORTCODE } from "../src/index";
+
+const readJson = async <Schema extends z.ZodType>(
+	response: Response,
+	schema: Schema,
+): Promise<z.output<Schema>> => schema.parse(await response.json());
 
 const issueToken = async (
 	sandbox: ReturnType<typeof createSandbox>,
@@ -15,7 +22,10 @@ const issueToken = async (
 			},
 		),
 	);
-	const payload = (await response.json()) as { access_token: string };
+	const payload = await readJson(
+		response,
+		z.object({ access_token: z.string() }),
+	);
 	return payload.access_token;
 };
 
@@ -94,7 +104,10 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 				}),
 			}),
 		);
-		const rejectedJson = (await rejectedSim.json()) as { ResponseCode: string };
+		const rejectedJson = await readJson(
+			rejectedSim,
+			z.object({ ResponseCode: z.string() }),
+		);
 		expect(rejectedJson.ResponseCode).toBe("1");
 		expect(sandbox.daraja.listLedger()).toHaveLength(0);
 
@@ -116,10 +129,13 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 				}),
 			}),
 		);
-		const acceptedJson = (await acceptedSim.json()) as {
-			ResponseCode: string;
-			TransID: string;
-		};
+		const acceptedJson = await readJson(
+			acceptedSim,
+			z.object({
+				ResponseCode: z.string(),
+				TransID: z.string(),
+			}),
+		);
 		expect(acceptedJson.ResponseCode).toBe("0");
 		await sandbox.callbacksSettled();
 
@@ -181,7 +197,10 @@ describe("Daraja ecosystem (C2B, B2C, reversal, status, balance, and wallet ledg
 				}),
 			}),
 		);
-		const { TransID } = (await c2bRes.json()) as { TransID: string };
+		const { TransID } = await readJson(
+			c2bRes,
+			z.object({ TransID: z.string() }),
+		);
 
 		// 2. B2C payout disbursement
 		const b2cRes = await sandbox.fetch(

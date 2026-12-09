@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import * as z from "zod";
+
 import type { CallbackQueue } from "../callbacks";
 
 export type C2BResponseType = "Completed" | "Cancelled";
@@ -65,25 +67,14 @@ export interface DarajaEcosystemReply {
 	readonly reason: string | null;
 }
 
+// STRUCTURAL: Daraja HTTP route payloads are decoded via Zod inside each handler method.
 export interface DarajaEcosystem {
-	readonly registerC2BUrls: (
-		payload: Record<string, unknown>,
-	) => DarajaEcosystemReply;
-	readonly simulateC2B: (
-		payload: Record<string, unknown>,
-	) => Promise<DarajaEcosystemReply>;
-	readonly initiateB2C: (
-		payload: Record<string, unknown>,
-	) => DarajaEcosystemReply;
-	readonly requestReversal: (
-		payload: Record<string, unknown>,
-	) => DarajaEcosystemReply;
-	readonly queryTransactionStatus: (
-		payload: Record<string, unknown>,
-	) => DarajaEcosystemReply;
-	readonly queryAccountBalance: (
-		payload: Record<string, unknown>,
-	) => DarajaEcosystemReply;
+	readonly registerC2BUrls: (payload: unknown) => DarajaEcosystemReply;
+	readonly simulateC2B: (payload: unknown) => Promise<DarajaEcosystemReply>;
+	readonly initiateB2C: (payload: unknown) => DarajaEcosystemReply;
+	readonly requestReversal: (payload: unknown) => DarajaEcosystemReply;
+	readonly queryTransactionStatus: (payload: unknown) => DarajaEcosystemReply;
+	readonly queryAccountBalance: (payload: unknown) => DarajaEcosystemReply;
 	readonly fundWallet: (
 		accountId: string,
 		amountMinorUnits: number,
@@ -95,14 +86,82 @@ export interface DarajaEcosystem {
 	readonly reset: () => void;
 }
 
+interface MutableDarajaLedgerTransaction {
+	readonly receiptNumber: string;
+	readonly conversationId: string;
+	readonly originatorConversationId: string;
+	readonly kind: DarajaLedgerKind;
+	readonly fromAccount: string;
+	readonly toAccount: string;
+	readonly amountMinorUnits: number;
+	readonly currency: "KES";
+	billRefNumber?: string;
+	status: "completed" | "reversed" | "failed";
+	readonly createdAtIso: string;
+}
+
 const DEFAULT_CUSTOMER_BALANCE_MINOR_UNITS = 5_000_000; // KES 50,000.00
 const DEFAULT_SHORTCODE_BALANCE_MINOR_UNITS = 50_000_000; // KES 500,000.00
+
+const darajaTextSchema = z
+	.union([z.string(), z.number(), z.boolean()])
+	.transform((value) => String(value).trim())
+	.nullish()
+	.catch(undefined);
+
+const darajaAmountSchema = z
+	.union([z.number(), z.string()])
+	.nullish()
+	.catch(undefined);
+
+const registerC2BUrlsPayloadSchema = z.object({
+	ShortCode: darajaTextSchema,
+	ValidationURL: darajaTextSchema,
+	ConfirmationURL: darajaTextSchema,
+	ResponseType: z.enum(["Completed", "Cancelled"]).catch("Completed"),
+});
+
+const simulateC2BPayloadSchema = z.object({
+	ShortCode: darajaTextSchema,
+	Msisdn: darajaTextSchema,
+	CommandID: darajaTextSchema,
+	BillRefNumber: darajaTextSchema,
+	Amount: darajaAmountSchema,
+});
+
+const initiateB2CPayloadSchema = z.object({
+	PartyA: darajaTextSchema,
+	PartyB: darajaTextSchema,
+	ResultURL: darajaTextSchema,
+	Amount: darajaAmountSchema,
+});
+
+const requestReversalPayloadSchema = z.object({
+	TransactionID: darajaTextSchema,
+	ResultURL: darajaTextSchema,
+	Amount: darajaAmountSchema,
+});
+
+const queryTransactionStatusPayloadSchema = z.object({
+	TransactionID: darajaTextSchema,
+	ResultURL: darajaTextSchema,
+});
+
+const queryAccountBalancePayloadSchema = z.object({
+	PartyA: darajaTextSchema,
+	ResultURL: darajaTextSchema,
+});
 
 const formatShillingsFromMinor = (minorUnits: number): string =>
 	(minorUnits / 100).toFixed(2);
 
-const parseWholeShillingAmountToMinor = (raw: unknown): number | null => {
-	const numeric = typeof raw === "number" ? raw : Number(raw);
+const parseWholeShillingAmountToMinor = (
+	raw: string | number | null | undefined,
+): number | null => {
+	if (raw === null || raw === undefined) {
+		return null;
+	}
+	const numeric = Number(raw);
 	if (!Number.isFinite(numeric) || !Number.isInteger(numeric) || numeric < 1) {
 		return null;
 	}
@@ -141,8 +200,11 @@ export const createDarajaEcosystem = (
 
 	const c2bRegistrations = new Map<string, C2BRegistration>();
 	const wallets = new Map<string, WalletAccount>();
-	const transactionsByReceipt = new Map<string, DarajaLedgerTransaction>();
-	const ledger: DarajaLedgerTransaction[] = [];
+	const transactionsByReceipt = new Map<
+		string,
+		MutableDarajaLedgerTransaction
+	>();
+	const ledger: MutableDarajaLedgerTransaction[] = [];
 	let sequenceCounter = 0;
 
 	const ensureWallet = (
@@ -191,14 +253,14 @@ export const createDarajaEcosystem = (
 
 	seedDefaults();
 
-	const registerC2BUrls = (
-		payload: Record<string, unknown>,
-	): DarajaEcosystemReply => {
-		const shortCode = String(payload.ShortCode ?? "").trim();
-		const validationUrl = String(payload.ValidationURL ?? "").trim();
-		const confirmationUrl = String(payload.ConfirmationURL ?? "").trim();
-		const responseType =
-			payload.ResponseType === "Cancelled" ? "Cancelled" : "Completed";
+	const registerC2BUrls = (payload: unknown): DarajaEcosystemReply => {
+		const parsed = registerC2BUrlsPayloadSchema.safeParse(payload);
+		const data = parsed.success ? parsed.data : undefined;
+		const shortCode = data?.ShortCode ?? "";
+		const validationUrl = data?.ValidationURL ?? "";
+		const confirmationUrl = data?.ConfirmationURL ?? "";
+		const responseType: C2BResponseType =
+			data?.ResponseType === "Cancelled" ? "Cancelled" : "Completed";
 
 		if (shortCode === "" || validationUrl === "" || confirmationUrl === "") {
 			return {
@@ -234,15 +296,15 @@ export const createDarajaEcosystem = (
 	};
 
 	const simulateC2B = async (
-		payload: Record<string, unknown>,
+		payload: unknown,
 	): Promise<DarajaEcosystemReply> => {
-		const shortCode = String(payload.ShortCode ?? defaultShortCode).trim();
-		const msisdn = String(payload.Msisdn ?? "").trim();
-		const commandId = String(
-			payload.CommandID ?? "CustomerPayBillOnline",
-		).trim();
-		const billRefNumber = String(payload.BillRefNumber ?? "").trim();
-		const amountMinorUnits = parseWholeShillingAmountToMinor(payload.Amount);
+		const parsed = simulateC2BPayloadSchema.safeParse(payload);
+		const data = parsed.success ? parsed.data : undefined;
+		const shortCode = (data?.ShortCode ?? defaultShortCode).trim();
+		const msisdn = data?.Msisdn ?? "";
+		const commandId = data?.CommandID ?? "CustomerPayBillOnline";
+		const billRefNumber = data?.BillRefNumber ?? "";
+		const amountMinorUnits = parseWholeShillingAmountToMinor(data?.Amount);
 
 		if (msisdn === "" || amountMinorUnits === null) {
 			return {
@@ -318,7 +380,7 @@ export const createDarajaEcosystem = (
 		customerWallet.balanceMinorUnits -= amountMinorUnits;
 		merchantWallet.balanceMinorUnits += amountMinorUnits;
 
-		const record: DarajaLedgerTransaction = {
+		const record: MutableDarajaLedgerTransaction = {
 			receiptNumber: ids.receiptNumber,
 			conversationId: ids.conversationId,
 			originatorConversationId: ids.originatorConversationId,
@@ -327,10 +389,12 @@ export const createDarajaEcosystem = (
 			toAccount: shortCode,
 			amountMinorUnits,
 			currency: "KES",
-			...(billRefNumber !== "" ? { billRefNumber } : {}),
 			status: "completed",
 			createdAtIso: now().toISOString(),
 		};
+		if (billRefNumber !== "") {
+			record.billRefNumber = billRefNumber;
+		}
 		transactionsByReceipt.set(record.receiptNumber, record);
 		ledger.push(record);
 
@@ -355,13 +419,13 @@ export const createDarajaEcosystem = (
 		};
 	};
 
-	const initiateB2C = (
-		payload: Record<string, unknown>,
-	): DarajaEcosystemReply => {
-		const shortCode = String(payload.PartyA ?? defaultShortCode).trim();
-		const recipientPhone = String(payload.PartyB ?? "").trim();
-		const resultUrl = String(payload.ResultURL ?? "").trim();
-		const amountMinorUnits = parseWholeShillingAmountToMinor(payload.Amount);
+	const initiateB2C = (payload: unknown): DarajaEcosystemReply => {
+		const parsed = initiateB2CPayloadSchema.safeParse(payload);
+		const data = parsed.success ? parsed.data : undefined;
+		const shortCode = (data?.PartyA ?? defaultShortCode).trim();
+		const recipientPhone = data?.PartyB ?? "";
+		const resultUrl = data?.ResultURL ?? "";
+		const amountMinorUnits = parseWholeShillingAmountToMinor(data?.Amount);
 
 		if (
 			recipientPhone === "" ||
@@ -408,7 +472,7 @@ export const createDarajaEcosystem = (
 		merchantWallet.balanceMinorUnits -= amountMinorUnits;
 		recipientWallet.balanceMinorUnits += amountMinorUnits;
 
-		const record: DarajaLedgerTransaction = {
+		const record: MutableDarajaLedgerTransaction = {
 			receiptNumber: ids.receiptNumber,
 			conversationId: ids.conversationId,
 			originatorConversationId: ids.originatorConversationId,
@@ -466,12 +530,12 @@ export const createDarajaEcosystem = (
 		};
 	};
 
-	const requestReversal = (
-		payload: Record<string, unknown>,
-	): DarajaEcosystemReply => {
-		const transactionId = String(payload.TransactionID ?? "").trim();
-		const resultUrl = String(payload.ResultURL ?? "").trim();
-		const amountMinorUnits = parseWholeShillingAmountToMinor(payload.Amount);
+	const requestReversal = (payload: unknown): DarajaEcosystemReply => {
+		const parsed = requestReversalPayloadSchema.safeParse(payload);
+		const data = parsed.success ? parsed.data : undefined;
+		const transactionId = data?.TransactionID ?? "";
+		const resultUrl = data?.ResultURL ?? "";
+		const amountMinorUnits = parseWholeShillingAmountToMinor(data?.Amount);
 
 		if (transactionId === "" || resultUrl === "") {
 			return {
@@ -532,10 +596,9 @@ export const createDarajaEcosystem = (
 		} else {
 			senderWallet.balanceMinorUnits -= reversalAmount;
 			receiverWallet.balanceMinorUnits += reversalAmount;
-			(original as { status: "completed" | "reversed" | "failed" }).status =
-				"reversed";
+			original.status = "reversed";
 
-			const revRecord: DarajaLedgerTransaction = {
+			const revRecord: MutableDarajaLedgerTransaction = {
 				receiptNumber: ids.receiptNumber,
 				conversationId: ids.conversationId,
 				originatorConversationId: ids.originatorConversationId,
@@ -580,11 +643,11 @@ export const createDarajaEcosystem = (
 		};
 	};
 
-	const queryTransactionStatus = (
-		payload: Record<string, unknown>,
-	): DarajaEcosystemReply => {
-		const transactionId = String(payload.TransactionID ?? "").trim();
-		const resultUrl = String(payload.ResultURL ?? "").trim();
+	const queryTransactionStatus = (payload: unknown): DarajaEcosystemReply => {
+		const parsed = queryTransactionStatusPayloadSchema.safeParse(payload);
+		const data = parsed.success ? parsed.data : undefined;
+		const transactionId = data?.TransactionID ?? "";
+		const resultUrl = data?.ResultURL ?? "";
 
 		if (transactionId === "" || resultUrl === "") {
 			return {
@@ -647,11 +710,11 @@ export const createDarajaEcosystem = (
 		};
 	};
 
-	const queryAccountBalance = (
-		payload: Record<string, unknown>,
-	): DarajaEcosystemReply => {
-		const partyA = String(payload.PartyA ?? defaultShortCode).trim();
-		const resultUrl = String(payload.ResultURL ?? "").trim();
+	const queryAccountBalance = (payload: unknown): DarajaEcosystemReply => {
+		const parsed = queryAccountBalancePayloadSchema.safeParse(payload);
+		const data = parsed.success ? parsed.data : undefined;
+		const partyA = (data?.PartyA ?? defaultShortCode).trim();
+		const resultUrl = data?.ResultURL ?? "";
 
 		if (resultUrl === "") {
 			return {
