@@ -11,6 +11,7 @@ import {
 	renderVarlockEnvSchema,
 	scanContentForSecretLeaks,
 	SecretRedactor,
+	SENLY_ENV_SPECIFICATIONS,
 } from "../src/index";
 
 describe("SecretRedactor", () => {
@@ -44,30 +45,56 @@ describe("SecretRedactor", () => {
 });
 
 describe("Varlock env-schema & leak scanner", () => {
-	it("audits environment variables without ever exposing sensitive values", () => {
+	it("audits core, database, Daraja, stablecoin, and x402 environment variables without exposing sensitive values", () => {
 		const secretValue = "senly_prod_secret_0123456789abcdef";
+		const darajaKey = "daraja_consumer_key_0123456789abcd";
+		const baseRpc = "https://base-mainnet.rpc.internal/secret_token";
 		const report = auditEnvironment({
 			SENLY_SECRET: secretValue,
-			SENLY_BASE_URL: "https://billing.acme.test",
-			DATABASE_URL: "postgresql://senly:topsecret@localhost:5432/senly",
+			SENLY_URL: "https://billing.acme.test",
+			DATABASE_URL: "mysql://senly:topsecret@localhost:3306/senly",
 			SENLY_MCP_MODE: "read-only",
+			DARAJA_ENVIRONMENT: "sandbox",
+			DARAJA_CONSUMER_KEY: darajaKey,
+			SENLY_BASE_ADDRESS: "0x1111111111111111111111111111111111111111",
+			SENLY_BASE_RPC_URLS: baseRpc,
+			SENLY_X402_FACILITATOR_URL: "https://facilitator.acme.test",
 		});
 
 		expect(report.healthy).toBe(true);
 		const serialized = JSON.stringify(report);
 		expect(serialized).not.toContain(secretValue);
 		expect(serialized).not.toContain("topsecret");
+		expect(serialized).not.toContain(darajaKey);
+		expect(serialized).not.toContain(baseRpc);
+		expect(serialized).not.toContain("https://facilitator.acme.test");
 
-		const baseUrlEntry = report.entries.find(
-			(entry) => entry.name === "SENLY_BASE_URL",
+		const senlyUrlEntry = report.entries.find(
+			(entry) => entry.name === "SENLY_URL",
 		);
-		expect(baseUrlEntry?.publicPreview).toBe("https://billing.acme.test");
+		expect(senlyUrlEntry?.publicPreview).toBe("https://billing.acme.test");
+
+		const baseAddressEntry = report.entries.find(
+			(entry) => entry.name === "SENLY_BASE_ADDRESS",
+		);
+		expect(baseAddressEntry?.publicPreview).toBe(
+			"0x1111111111111111111111111111111111111111",
+		);
 
 		const secretEntry = report.entries.find(
 			(entry) => entry.name === "SENLY_SECRET",
 		);
 		expect(secretEntry?.status).toBe("configured");
 		expect(secretEntry?.publicPreview).toBeUndefined();
+
+		const specNames = SENLY_ENV_SPECIFICATIONS.map((spec) => spec.name);
+		expect(specNames).not.toContain("SENLY_BASE_URL");
+		expect(specNames).not.toContain("MPESA_CONSUMER_KEY");
+		expect(specNames).not.toContain("STRIPE_SECRET_KEY");
+		expect(specNames).toContain("SENLY_URL");
+		expect(specNames).toContain("DARAJA_CONSUMER_KEY");
+		expect(specNames).toContain("SENLY_SOLANA_ADDRESS");
+		expect(specNames).toContain("SENLY_TRON_API_KEY");
 	});
 
 	it("round-trips Varlock @env-spec schemas and detects hardcoded leaks with redacted previews", () => {
@@ -209,9 +236,9 @@ describe("PolicyGate & CredentialProxy", () => {
 		const report = auditEnvironment(
 			{
 				GITHUB_TOKEN: "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
-				SENLY_BASE_URL: "https://b.acme.test",
+				SENLY_URL: "https://b.acme.test",
 			},
-			parseVarlockEnvSchema("GITHUB_TOKEN=\nSENLY_BASE_URL=\n"),
+			parseVarlockEnvSchema("GITHUB_TOKEN=\nSENLY_URL=\n"),
 		);
 		expect(JSON.stringify(report)).not.toContain("ghp_");
 		expect(JSON.stringify(report)).toContain("https://b.acme.test");

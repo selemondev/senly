@@ -12,6 +12,7 @@ import {
 	parseVarlockEnvSchema,
 	renderVarlockEnvSchema,
 	SENLY_ENV_SPECIFICATIONS,
+	SENLY_PROVIDER_GROUPS,
 } from "../security/env-schema";
 import { scanDirectoryForSecretLeaks } from "../security/leak-scanner";
 import type { PolicyGate } from "../security/policy-gate";
@@ -28,15 +29,7 @@ import { createJsonToolResultFormatter } from "./tool-results";
 
 export type { CreateSenlyMcpServerOptions } from "./runtime";
 
-const PROVIDER_GROUP_ENUM = z.enum([
-	"core",
-	"database",
-	"redis",
-	"mpesa",
-	"stripe",
-	"email",
-	"mcp",
-]);
+const PROVIDER_GROUP_ENUM = z.enum(SENLY_PROVIDER_GROUPS);
 
 const HTTP_METHOD_ENUM = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
@@ -423,15 +416,7 @@ export const createSenlyMcpServer = (
 				{
 					uri: uri.href,
 					mimeType: "text/plain",
-					text: renderVarlockEnvSchema([
-						"core",
-						"database",
-						"redis",
-						"mcp",
-						"mpesa",
-						"stripe",
-						"email",
-					]),
+					text: renderVarlockEnvSchema(SENLY_PROVIDER_GROUPS),
 				},
 			],
 		}),

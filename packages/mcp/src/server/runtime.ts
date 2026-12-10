@@ -114,7 +114,8 @@ export const createSenlyMcpRuntime = (
 		filePath: options.auditLogPath ?? environment.SENLY_MCP_AUDIT_LOG,
 	});
 
-	const configuredBaseUrl = options.baseUrl ?? environment.SENLY_BASE_URL;
+	const configuredBaseUrl =
+		options.baseUrl ?? environment.SENLY_URL ?? environment.SENLY_BASE_URL;
 	const configuredBearerToken =
 		options.bearerToken ?? environment.SENLY_MCP_AGENT_TOKEN;
 	const credentialProxy =
@@ -146,7 +147,7 @@ export const createSenlyMcpRuntime = (
 		}
 		if (credentialProxy === null) {
 			throw new Error(
-				"No Senly base URL is configured. Set SENLY_BASE_URL or pass --base-url, or pass --openapi-file.",
+				"No Senly base URL is configured. Set SENLY_URL or pass --base-url, or pass --openapi-file.",
 			);
 		}
 		const response = await credentialProxy.execute({
