@@ -1,6 +1,5 @@
 "use client";
 
-import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
 import { createElement, type CSSProperties, type ReactNode } from "react";
 
 import type { HighlightedFile } from "./code-window-view";
@@ -53,39 +52,13 @@ function toReactProps(raw: CompactProps, key: number): ElementProps {
 	return props;
 }
 
-function renderCompactNode(
-	node: CompactNode,
-	dark: boolean,
-	key: number,
-): ReactNode {
+function renderCompactNode(node: CompactNode, key: number): ReactNode {
 	if (!Array.isArray(node)) return node;
 	const [tag, rawProps, children] = node;
 	const renderedChildren = children.map((child, idx) =>
-		renderCompactNode(child, dark, idx),
+		renderCompactNode(child, idx),
 	);
 	const props = toReactProps(rawProps, key);
-	if (tag === "Popup") {
-		return <Popup key={key}>{renderedChildren}</Popup>;
-	}
-	if (tag === "PopupTrigger") {
-		return (
-			<PopupTrigger key={key} className={props.className}>
-				{renderedChildren}
-			</PopupTrigger>
-		);
-	}
-	if (tag === "PopupContent") {
-		const className = dark
-			? props.className
-				? `${props.className} dark`
-				: "dark"
-			: props.className;
-		return (
-			<PopupContent key={key} className={className}>
-				{renderedChildren}
-			</PopupContent>
-		);
-	}
 	return createElement(tag, props, ...renderedChildren);
 }
 
@@ -104,10 +77,9 @@ export function loadFrameworkFiles(
 			if (!res.ok) throw new Error(`Failed to load ${id} snippets`);
 			// SAFETY: Static JSON written by scripts/generate-framework-snippets.ts with SnippetBundle shape.
 			const data = (await res.json()) as SnippetBundle;
-			const dark = theme === "dark";
 			return data.files.map((file) => ({
 				name: file.name,
-				node: renderCompactNode(file.tree, dark, 0),
+				node: renderCompactNode(file.tree, 0),
 			}));
 		})
 		.catch(() => {

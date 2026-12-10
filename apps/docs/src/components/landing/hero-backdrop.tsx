@@ -5,10 +5,8 @@ const H = 1150;
 const STEP = 20;
 const LEVELS = 52;
 const EMBER_LEVELS = [3, 7, 12];
-const INDEX_EVERY = 5;
 
 type Point = readonly [number, number];
-type Contour = { d: string; kind: "minor" | "index" | "ember" };
 
 function bump(
 	x: number,
@@ -87,7 +85,7 @@ function smoothPath(points: Point[], closed: boolean) {
 	return `${d}L${f(end[0])} ${f(end[1])}`;
 }
 
-function buildContours(): Contour[] {
+function buildContours(): string[] {
 	const nx = Math.ceil(W / STEP) + 1;
 	const ny = Math.ceil(H / STEP) + 1;
 	const v = new Float64Array(nx * ny);
@@ -103,8 +101,11 @@ function buildContours(): Contour[] {
 	}
 
 	const horizontalEdges = nx * ny;
-	const contours: Contour[] = [];
-	for (let l = 1; l <= LEVELS; l++) {
+	const contours: string[] = [];
+	const emberIndices = EMBER_LEVELS.map((down) => LEVELS - down).sort(
+		(a, b) => a - b,
+	);
+	for (const l of emberIndices) {
 		const level = min + ((max - min) * l) / (LEVELS + 1);
 		const edgePoint = (edge: number): Point => {
 			const vertical = edge >= horizontalEdges;
@@ -175,15 +176,9 @@ function buildContours(): Contour[] {
 			}
 			return chain;
 		};
-		const down = LEVELS - l;
-		const kind = EMBER_LEVELS.includes(down)
-			? "ember"
-			: down % INDEX_EVERY === 0
-				? "index"
-				: "minor";
 		const emit = (chain: number[], closed: boolean) => {
 			if (chain.length < 6) return;
-			contours.push({ d: smoothPath(chain.map(edgePoint), closed), kind });
+			contours.push(smoothPath(chain.map(edgePoint), closed));
 		};
 		for (const [edge, neighbours] of adjacency) {
 			if (neighbours.length === 1 && !visited.has(edge))
@@ -196,12 +191,7 @@ function buildContours(): Contour[] {
 	return contours;
 }
 
-const CONTOURS = buildContours();
-const pathsOf = (kind: Contour["kind"]) =>
-	CONTOURS.filter((c) => c.kind === kind).map((c) => c.d);
-const MINOR = pathsOf("minor").join("");
-const INDEX = pathsOf("index").join("");
-const EMBER = pathsOf("ember");
+const EMBER = buildContours();
 
 export function HeroBackdrop() {
 	return (
@@ -211,26 +201,13 @@ export function HeroBackdrop() {
 		>
 			<div className="hero-blueprint" />
 			<div className="hero-contours absolute inset-0">
+				<div className="hero-contours__map hero-contours__static" />
 				<svg
 					className="hero-contours__map"
 					viewBox={`0 0 ${W} ${H}`}
 					preserveAspectRatio="xMidYMin slice"
 					fill="none"
 				>
-					<path
-						d={MINOR}
-						stroke="#131316"
-						strokeOpacity="0.14"
-						strokeWidth="1"
-						vectorEffect="non-scaling-stroke"
-					/>
-					<path
-						d={INDEX}
-						stroke="#131316"
-						strokeOpacity="0.26"
-						strokeWidth="1"
-						vectorEffect="non-scaling-stroke"
-					/>
 					{EMBER.map((d, i) => (
 						<path
 							key={d}
