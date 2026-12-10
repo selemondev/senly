@@ -1,49 +1,77 @@
 <div align="center">
+  <a href="https://senly.dev">
+    <img src="apps/docs/public/logo-mark.svg" alt="Senly" width="72" />
+  </a>
   <h1>Senly</h1>
-  <p><strong>Billing infrastructure for mobile money.</strong></p>
+  <p>Open-source billing infrastructure for TypeScript applications.</p>
+  <p>
+    <a href="https://senly.dev/docs">Documentation</a> ·
+    <a href="https://senly.dev/ui">UI</a> ·
+    <a href="https://senly.dev/schema">Schema</a> ·
+    <a href="https://senly.dev/studio">Studio</a> ·
+    <a href="https://senly.dev/cli">CLI</a>
+  </p>
 </div>
 
-Senly is a billing framework for TypeScript applications that charge over mobile money. It provides a comprehensive set of features out of the box and includes a plugin ecosystem that simplifies adding advanced functionality with minimal code in a short amount of time. Whether you need one-time payments, subscriptions, usage-based pricing, seats, or entitlements that unlock the moment a payment is made, it lets you focus on building your product instead of reinventing billing.
+Senly is an open-source billing framework that lives inside TypeScript applications and stores every record in PostgreSQL or MySQL. It charges zero revenue fees and works with mobile money, stablecoins (`USDC` and `USDT`), and HTTP payments (`x402`).
 
-## Why Senly
+Each part of the stack works as a reusable building block for TypeScript infrastructure. Developers can test the full billing flow with a local payment simulator and activate live payment providers through environment variables.
 
-Billing on mobile money has no standard. Every integration drifts. Two teams solve the same problem in two different ways, and both ship security holes that were unaccounted for. Nothing arrives with batteries included.
+## Getting started
 
-I built Senly out of frustration. I kept seeing the same question, asked again and again: how do you integrate billing on mobile money? The answers are blog posts and articles. Some are wrong. Some are out of date. Almost none of them show the whole solution, so you find the missing pieces yourself.
+Senly requires Node.js 24 or later (or Bun), PostgreSQL or MySQL, and Redis. Initialize a project in the root directory with the CLI:
 
-Senly is my answer to that question.
+```bash
+# npm
+npx @senly/cli init
 
-## Comparison
+# pnpm
+pnpm dlx @senly/cli init
 
-Senly is not the only way to bill over mobile money. Here is how it compares to
-the alternatives you would otherwise reach for.
+# yarn
+yarn dlx @senly/cli init
 
-**vs Other Billing Libraries**
+# bun
+bunx @senly/cli init
+```
 
-- Complete billing built in - Subscriptions, invoices, refunds, seats and entitlements, not just a payment call
-- Works with your stack - Mount it in any TypeScript app, whatever framework you already use
-- Extend it with plugins - Add what you need without forking Senly or working around it
-- No lost or duplicate payments - Payments that arrive late, twice, or never are handled for you
-- Component library included - Prebuilt components for checkout screens and payment flows, ready to use and restyle
-- Test the whole flow locally - Test payments reach the app on your machine, so you see how checkout behaves before you launch
-- Fully typed - Your editor knows every field, so mistakes show up before you ship
+The command creates the billing file, mounts the HTTP route, and applies the database tables. Follow the [Quickstart guide](https://senly.dev/docs) to finish setup and test a local payment.
 
-**vs Managed Billing Services**
+## Building blocks
 
-- Your customers stay yours - Customers, invoices and payments live in your database
-- No cut of your revenue - Senly never touches the money, so it takes nothing per transaction
-- One place to look - Billing sits beside the rest of your product data, in the same queries
-- Runs where you host - Your servers, your region, your rules
-- Build your own screens - No dashboard you are stuck with
+The framework combines six parts inside one TypeScript codebase:
 
-**vs Rolling Your Own**
+- Billing core adds checkout, subscriptions, usage metering, invoices, refunds, seats, entitlements (access rules granted after payment), webhooks, plugins, and AI agent orders.
+- UI includes checkout, pricing table, customer portal, invoice, and usage components for React, Vue, and Svelte, plus reusable interface components.
+- Schema defines portable PostgreSQL and MySQL tables, inspects live databases, and applies safe migrations.
+- Studio opens the local dashboard for billing records, test clocks, webhooks, background jobs, and the API Reference.
+- The CLI initializes projects, applies database migrations, tests local payments, forwards webhooks, and inspects configuration.
+- MCP exposes read-only diagnostics and policy-gated billing actions with per-currency spend limits for coding agents.
 
-- The hard parts are solved - Late payments, repeated callbacks and refunds are already worked out
-- Billing stops being your problem - It is no longer a system your team owns and maintains
-- Custom rules without a fork - Write a plugin instead of rewriting the engine
-- Ready for real traffic - Retries, webhooks, background jobs and audit trails are included
+## Documentation
+
+Read the full documentation at [senly.dev/docs](https://senly.dev/docs).
+
+Guides cover each part of the platform:
+
+- [Introduction](https://senly.dev/docs/introduction) explains how billing sits inside the application and database.
+- [Quickstart](https://senly.dev/docs) walks through project setup and local payment simulation.
+- [Payment providers](https://senly.dev/docs/providers) covers environment configuration for mobile money, stablecoins, and `x402`.
+- [Billing components](https://senly.dev/docs/ui) documents prebuilt screens for React, Vue, and Svelte.
+- [Schema](https://senly.dev/docs/schema/quickstart) documents portable table definitions and migrations for PostgreSQL and MySQL.
+- [Studio](https://senly.dev/docs/studio) documents the local dashboard for billing records and test flows.
+- [CLI](https://senly.dev/docs/cli) documents commands for setup, migrations, local testing, and diagnostics.
+- [MCP](https://senly.dev/docs/mcp) documents policy-gated tools and read-only SQL access for coding agents.
+- [API Reference](https://senly.dev/docs/api) documents HTTP endpoints, resource objects, and webhook events.
+
+## Community
+
+Ask questions and share ideas in [GitHub Discussions](https://github.com/selemondev/senly/discussions). Report bugs and request features in [GitHub Issues](https://github.com/selemondev/senly/issues).
 
 ## Security
 
-If you find a security vulnerability in Senly, do not open a public issue. Report it through
-[GitHub Security Advisories](https://github.com/selemondev/senly/security/advisories/new).
+Do not open a public issue for a security vulnerability. Report security issues privately through [GitHub Security Advisories](https://github.com/selemondev/senly/security/advisories/new). Include steps to reproduce the issue and the affected packages.
+
+## License
+
+Senly is open-source software under the MIT license.
