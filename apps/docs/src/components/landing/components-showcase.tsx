@@ -1,4 +1,4 @@
-import { HeroStage } from "../ui-page/hero-stage";
+import { DeferredHeroStage } from "./deferred-hero-stage";
 import { Section } from "./kit/section";
 
 export function ComponentsShowcase() {
@@ -12,7 +12,7 @@ export function ComponentsShowcase() {
 			action={{ label: "Explore UI components", href: "/docs/ui" }}
 		>
 			<div className="ml-[calc(50%-50cqw)] w-[100cqw]">
-				<HeroStage />
+				<DeferredHeroStage />
 			</div>
 		</Section>
 	);
