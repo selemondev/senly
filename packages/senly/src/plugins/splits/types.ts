@@ -290,6 +290,7 @@ const validateMoneyEntries = (
 	options: {
 		allowZero: boolean;
 		defaultCurrencyFloor?: number;
+		requireDefaultCurrency?: boolean;
 	},
 ): readonly Money<SplitCurrency>[] => {
 	if (entries === undefined) return [];
@@ -319,6 +320,11 @@ const validateMoneyEntries = (
 				`${optionName}[${index}].currency must be a supported three-letter currency code; got ${JSON.stringify(entry.data.currency)}.`,
 			);
 		}
+		if (currency.data !== DEFAULT_CURRENCY) {
+			throw new SenlyError(
+				`${optionName}[${index}].currency must be ${DEFAULT_CURRENCY}; got ${JSON.stringify(entry.data.currency)}.`,
+			);
+		}
 		const amount = amountValidator.safeParse(entry.data.amount);
 		if (!amount.success) {
 			const expected = options.allowZero
@@ -344,6 +350,12 @@ const validateMoneyEntries = (
 		}
 		seenCurrencies.add(currency.data);
 		resolved.push({ amount: amount.data, currency: currency.data });
+	}
+
+	if (options.requireDefaultCurrency && !seenCurrencies.has(DEFAULT_CURRENCY)) {
+		throw new SenlyError(
+			`${optionName} must include a ${DEFAULT_CURRENCY} entry.`,
+		);
 	}
 
 	return resolved;
@@ -389,6 +401,7 @@ export const resolveSplitsOptions = (
 			: validateMoneyEntries("splits.minimumPayout", options.minimumPayout, {
 					allowZero: false,
 					defaultCurrencyFloor: DEFAULT_MINIMUM_PAYOUT_MINOR_UNITS,
+					requireDefaultCurrency: true,
 				});
 
 	const maxAmount = validateMoneyEntries(
