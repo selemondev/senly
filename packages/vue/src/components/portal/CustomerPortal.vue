@@ -56,6 +56,7 @@ import {
 	revealPortalNavItem,
 	showsPricePeriod,
 	type PricingInterval,
+	type StablecoinFamilyClient,
 	type UsageMeter,
 	validateMobileMoneyPhone,
 } from "@senly/billing-core";
@@ -176,6 +177,7 @@ export type CustomerPortalProps = {
 	account?: CustomerPortalAccount;
 	onSaveAccount?: (update: CustomerPortalAccountUpdate) => void | Promise<void>;
 	stablecoins?: CustomerPortalStablecoins;
+	wallets?: readonly StablecoinFamilyClient[];
 };
 
 // Callbacks are props rather than emits so controls such as Pay now and Remove render only when a handler is bound.
@@ -230,6 +232,7 @@ const props = withDefaults(defineProps<CustomerPortalProps>(), {
 	account: undefined,
 	onSaveAccount: undefined,
 	stablecoins: undefined,
+	wallets: undefined,
 	customer: undefined,
 	client: undefined,
 });
@@ -1579,6 +1582,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 					:default-last-name="customerNameParts.lastName"
 					:default-phone-number="billingDetails?.phone ?? ''"
 					:locales="locales"
+					:wallets="wallets"
 					@continue="closeDrawer"
 				/>
 			</div>
