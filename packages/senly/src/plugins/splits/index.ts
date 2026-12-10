@@ -14,7 +14,10 @@ import {
 	jsonValueSchema,
 	metadataSchema,
 } from "@/core/utils/metadata";
-import { getCallbackSourceIp } from "@/core/utils/request-ip";
+import {
+	getCallbackReceivedAt,
+	getCallbackSourceIp,
+} from "@/core/utils/request-ip";
 
 import {
 	allocatePaymentSplits,
@@ -267,9 +270,10 @@ export const splits = (options?: SplitsPluginOptions) => {
 
 		const parsedBody = await readCallbackJsonBody(request, kind);
 		const token = request ? new URL(request.url).searchParams.get("t") : null;
+		const receivedAt = getCallbackReceivedAt(request);
 		const result = await settleSplitPayoutCallback(
 			ctx,
-			{ kind, body: parsedBody, token },
+			{ kind, body: parsedBody, token, receivedAt },
 			resolvedOptions,
 			{ transport },
 		);
@@ -285,6 +289,17 @@ export const splits = (options?: SplitsPluginOptions) => {
 		},
 
 		events: splitsEvents,
+
+		callbackIntake: [
+			{
+				path: SPLIT_MOBILE_MONEY_RESULT_PATH.replace(/^\/+/, ""),
+				verifyVia: "payout",
+			},
+			{
+				path: SPLIT_MOBILE_MONEY_TIMEOUT_PATH.replace(/^\/+/, ""),
+				verifyVia: "payout",
+			},
+		],
 
 		endpoints: (ctx) => {
 			const initialTransport = tryResolveMobileMoneyTransport(ctx);
