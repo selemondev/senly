@@ -1,4 +1,4 @@
 {
   "title": "Built-in plugins",
-  "pages": ["better-auth", "cloudflare-tunnel"]
+  "pages": ["better-auth", "cloudflare-tunnel", "splits"]
 }

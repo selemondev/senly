@@ -3,7 +3,7 @@ title: "Payouts"
 description: "Send payouts to a customer's phone with per-currency limits, authorization checks, and balance queries."
 ---
 
-A payout (`po_...`) sends funds from the merchant's disbursement account to the `phone_number` on a customer record. For example, a marketplace can pay out KES 2,500 (`250_000` minor units) of seller earnings to a customer's mobile money phone number, either directly or from their [customer balance](/docs/customer-balance).
+A payout (`po_...`) sends funds from the merchant's disbursement account to the `phone_number` on a customer record. For example, a marketplace can pay out KES 2,500 (`250_000` minor units) of seller earnings to a customer's mobile money phone number, either directly or from their [customer balance](/docs/customer-balance). For automatic revenue splitting across sellers or partners with recipient ledgers, release holds, and refund offsets, see the built-in [Splits plugin](/docs/plugins/built-in/splits).
 
 Disbursements settle asynchronously through the payment provider and move money out of the merchant's disbursement float. Splitting each payout into create and process lets an application perform authorization checks, enforce single and rolling 24-hour limits, verify float balance, and cancel before money moves.
 
