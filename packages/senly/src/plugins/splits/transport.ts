@@ -4,6 +4,11 @@ import type { SenlyPluginContext } from "@/core/plugins/types";
 
 import type { SplitDestination } from "./types";
 
+export const SPLIT_MOBILE_MONEY_RESULT_PATH =
+	"/splits/callbacks/mobile-money/result";
+export const SPLIT_MOBILE_MONEY_TIMEOUT_PATH =
+	"/splits/callbacks/mobile-money/timeout";
+
 export interface SplitPayoutBalanceShortfall {
 	account: string;
 	available: number;
@@ -43,7 +48,8 @@ export interface ParsedSplitPayoutCallback {
 	workingAccountFunds?: number;
 	chargesPaidAccountFunds?: number;
 	interim?: boolean;
-	retryable?: boolean;
+	retryable: boolean;
+	isStatusQueryResult?: boolean;
 }
 
 export interface ParsedSplitPayoutTimeout {
@@ -60,14 +66,27 @@ export interface SplitPayoutAccountFunds {
 	chargesPaidAccountFunds?: number;
 }
 
+export interface QuerySplitPayoutStatusInput {
+	originatorConversationId: string;
+	conversationId?: string | null;
+	resultUrl: string;
+	timeoutUrl: string;
+	signal?: AbortSignal;
+}
+
 export interface SplitPayoutTransport {
 	readonly callTimeoutMs?: number;
 	readonly resultCallbackPath: string;
 	readonly timeoutCallbackPath: string;
+	resolveCallbackBaseUrl?(): string | undefined;
 	findBalanceShortfall(input: {
 		amount: number;
 	}): Promise<SplitPayoutBalanceShortfall | null>;
 	sendPayout(input: SendSplitPayoutInput): Promise<SendSplitPayoutAck>;
+	queryPayoutStatus?(input: QuerySplitPayoutStatusInput): Promise<void>;
+	resolveStatusQueryOriginatorId?(
+		queryOriginatorConversationId: string,
+	): Promise<string | null>;
 	classifySendFailure(cause: unknown): ClassifiedSendFailure;
 	// STRUCTURAL: parses an unvalidated provider callback body at the transport boundary.
 	parseResultCallback(body: unknown): ParsedSplitPayoutCallback;

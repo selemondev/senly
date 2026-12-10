@@ -1,14 +1,19 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, SenlyError } from "@senly/errors";
+import { TransactionStatus } from "@senly/shared";
 import * as z from "zod";
 
+import { isBreakerRefusal } from "@/core/circuit-breaker";
 import {
 	type ClassifiedSendFailure,
 	type ParsedSplitPayoutCallback,
 	type ParsedSplitPayoutTimeout,
 	registerSplitPayoutTransport,
+	SPLIT_MOBILE_MONEY_RESULT_PATH,
+	SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
 	type SplitPayoutTransport,
 } from "@/core/plugins/splits/transport";
 import type { SenlyPluginContext } from "@/core/plugins/types";
+import { providerEnvironment } from "@/core/providers/load";
 
 import {
 	getCallbackTokenSecret,
@@ -17,26 +22,33 @@ import {
 } from "./callback-token";
 import { createDarajaClient } from "./client";
 import { DARAJA_CALL_TIMEOUT_MS } from "./constant";
-import { parseB2CResult } from "./contracts";
+import { parseB2CResult, parseTransactionStatusResultBody } from "./contracts";
 import {
 	classifyProviderInitiationFailure,
+	DARAJA_TOKEN_FETCH_FAILURE_CODE,
 	isFinalProviderRefusal,
+	isRequestNotSent,
 } from "./initiation-outcome";
 import { issueB2CPayment } from "./issued-requests";
 import {
 	findPayoutBalanceShortfall,
 	recordB2CAccountFunds,
 } from "./last-account-balance";
+import { mapDarajaTransactionStatus } from "./process";
 import { darajaOptions } from "./settings";
 import type { DarajaClient } from "./types";
-import { isAllowedDarajaCallbackIp } from "./utils";
+import { isAllowedDarajaCallbackIp, resolvePublicBaseUrl } from "./utils";
 
-export const SPLIT_B2C_RESULT_PATH = "/splits/callbacks/daraja/b2c/result";
-export const SPLIT_B2C_TIMEOUT_PATH = "/splits/callbacks/daraja/b2c/timeout";
+export const SPLIT_B2C_RESULT_PATH = SPLIT_MOBILE_MONEY_RESULT_PATH;
+export const SPLIT_B2C_TIMEOUT_PATH = SPLIT_MOBILE_MONEY_TIMEOUT_PATH;
 
 const DEFAULT_TIMEOUT_CODE = "B2C_QUEUE_TIMEOUT";
 const DEFAULT_TIMEOUT_DESC = "Daraja B2C queue timeout";
 const B2C_ORIGINATOR_ALREADY_USED = "500.002.1001";
+const SPLIT_STATUS_QUERY_TTL_MS = 24 * 60 * 60_000;
+
+const splitStatusQueryKey = (queryOriginatorConversationId: string): string =>
+	`plugin:splits:daraja:status_query:${queryOriginatorConversationId}`;
 
 const NON_RETRYABLE_B2C_RESULT_CODES = new Set([
 	"2",
@@ -80,7 +92,9 @@ const timeoutBodySchema = z.object({
 export interface DarajaSplitPayoutTransportDeps {
 	createClient?: (config?: {
 		baseURL?: string;
-	}) => Pick<DarajaClient, "b2cPayment">;
+		getBaseURL?: () => string | undefined;
+		getTunnelURL?: () => string | undefined;
+	}) => Pick<DarajaClient, "b2cPayment" | "transactionStatusQuery">;
 }
 
 const classifyDarajaSendFailure = (cause: unknown): ClassifiedSendFailure => {
@@ -97,6 +111,23 @@ const classifyDarajaSendFailure = (cause: unknown): ClassifiedSendFailure => {
 
 	if (providerCode === B2C_ORIGINATOR_ALREADY_USED) {
 		return { outcome: "unknown", failureCode, retryable: false };
+	}
+
+	if (isBreakerRefusal(cause)) {
+		return { outcome: "rejected", failureCode, retryable: true };
+	}
+
+	if (
+		cause instanceof z.ZodError ||
+		cause instanceof SenlyError ||
+		(cause instanceof Error &&
+			isRequestNotSent(cause) &&
+			!(
+				cause instanceof ApiError &&
+				cause.errorCode === DARAJA_TOKEN_FETCH_FAILURE_CODE
+			))
+	) {
+		return { outcome: "rejected", failureCode, retryable: false };
 	}
 
 	const outcome = classifyProviderInitiationFailure(cause);
@@ -135,6 +166,17 @@ export const createDarajaSplitPayoutTransport = (
 		resultCallbackPath: SPLIT_B2C_RESULT_PATH,
 		timeoutCallbackPath: SPLIT_B2C_TIMEOUT_PATH,
 
+		resolveCallbackBaseUrl: () => {
+			const resolved = resolvePublicBaseUrl(
+				ctx.baseURL || undefined,
+				ctx.tunnelURL || undefined,
+			);
+			if (resolved && resolved.trim().length > 0) {
+				return resolved;
+			}
+			return providerEnvironment().SENLY_URL;
+		},
+
 		findBalanceShortfall: async ({ amount }) => {
 			const redis = ctx.options?.redis;
 			if (!redis) return null;
@@ -148,7 +190,11 @@ export const createDarajaSplitPayoutTransport = (
 		},
 
 		sendPayout: async (input) => {
-			const client = clientFactory({ baseURL: ctx.baseURL });
+			const client = clientFactory({
+				baseURL: ctx.baseURL,
+				getBaseURL: () => ctx.baseURL,
+				getTunnelURL: () => ctx.tunnelURL,
+			});
 			const request = {
 				originator_conversation_id: input.originatorConversationId,
 				phone_number: input.phoneNumber,
@@ -171,11 +217,112 @@ export const createDarajaSplitPayoutTransport = (
 			};
 		},
 
+		queryPayoutStatus: async (input) => {
+			const client = clientFactory({
+				baseURL: ctx.baseURL,
+				getBaseURL: () => ctx.baseURL,
+				getTunnelURL: () => ctx.tunnelURL,
+			});
+			const ack = await client.transactionStatusQuery(
+				{
+					original_conversation_id: input.originatorConversationId,
+					result_url: input.resultUrl,
+					timeout_url: input.timeoutUrl,
+				},
+				{
+					signal: input.signal ?? AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+				},
+			);
+			const redis = ctx.options?.redis;
+			if (redis && ack?.OriginatorConversationID) {
+				await redis.set<string>(
+					splitStatusQueryKey(ack.OriginatorConversationID),
+					input.originatorConversationId,
+					SPLIT_STATUS_QUERY_TTL_MS,
+				);
+			}
+		},
+
+		resolveStatusQueryOriginatorId: async (queryOriginatorConversationId) => {
+			const redis = ctx.options?.redis;
+			if (!redis || !queryOriginatorConversationId) return null;
+			return (
+				(await redis.get<string>(
+					splitStatusQueryKey(queryOriginatorConversationId),
+				)) ?? null
+			);
+		},
+
 		classifySendFailure: classifyDarajaSendFailure,
 
 		parseResultCallback: (body): ParsedSplitPayoutCallback => {
+			const status = parseTransactionStatusResultBody(body);
 			const parsed = parseB2CResult(body);
 			const providerCode = String(parsed.result_code);
+
+			if (status.transaction_status !== undefined) {
+				const mapped = mapDarajaTransactionStatus(status.transaction_status);
+				const normalizedStatus = status.transaction_status.toLowerCase();
+				if (status.result_type !== 0 || status.result_code !== 0) {
+					return {
+						originatorConversationId: status.originator_conversation_id,
+						conversationId: status.conversation_id,
+						success: false,
+						providerCode: status.transaction_status,
+						providerMessage: status.result_desc,
+						transactionId: status.receipt_no ?? status.transaction_id ?? null,
+						interim: true,
+						retryable: false,
+						isStatusQueryResult: true,
+					};
+				}
+				if (mapped === TransactionStatus.COMPLETED) {
+					return {
+						originatorConversationId: status.originator_conversation_id,
+						conversationId: status.conversation_id,
+						success: true,
+						providerCode: "0",
+						providerMessage: status.result_desc,
+						transactionId: status.receipt_no ?? status.transaction_id ?? null,
+						completedAt: parsed.completed_at,
+						interim: false,
+						retryable: false,
+						isStatusQueryResult: true,
+					};
+				}
+				if (
+					mapped === TransactionStatus.FAILED ||
+					mapped === TransactionStatus.REVERSED ||
+					normalizedStatus === "failed"
+				) {
+					const retryableFailure =
+						mapped !== TransactionStatus.REVERSED &&
+						!NON_RETRYABLE_B2C_RESULT_CODES.has(status.transaction_status);
+					return {
+						originatorConversationId: status.originator_conversation_id,
+						conversationId: status.conversation_id,
+						success: false,
+						providerCode: status.transaction_status,
+						providerMessage: status.result_desc,
+						transactionId: status.receipt_no ?? status.transaction_id ?? null,
+						interim: false,
+						retryable: retryableFailure,
+						isStatusQueryResult: true,
+					};
+				}
+				return {
+					originatorConversationId: status.originator_conversation_id,
+					conversationId: status.conversation_id,
+					success: false,
+					providerCode: status.transaction_status,
+					providerMessage: status.result_desc,
+					transactionId: status.receipt_no ?? status.transaction_id ?? null,
+					interim: true,
+					retryable: false,
+					isStatusQueryResult: true,
+				};
+			}
+
 			return {
 				originatorConversationId: parsed.originator_conversation_id,
 				conversationId: parsed.conversation_id,

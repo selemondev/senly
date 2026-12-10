@@ -13,6 +13,7 @@ import { fixedClock, runWithClock } from "@/core/context/clock";
 import {
 	allocatePaymentSplits,
 	applyRefundSplits,
+	releaseDuePendingSplits,
 	releasePendingSplit,
 	SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
 	SPLIT_JOB_RELEASE_PENDING,
@@ -23,6 +24,7 @@ import {
 	archiveRule,
 	createRecipient,
 	createRule,
+	createSplitPayoutRow,
 	findAllLedgerEntriesByRecipient,
 	findAllSplitPayoutsByRecipient,
 	findLedgerEntriesByPaymentIntent,
@@ -184,6 +186,15 @@ const createHarness = (initialNow = new Date("2026-12-10T10:00:00.000Z")) => {
 	const invoices = new Map<string, InvoiceResponse>();
 	const invoiceItemsByInvoice = new Map<string, InvoiceItemsResponse[]>();
 	const prices = new Map<string, PriceResponse>();
+	const checkoutInternalMetadata = new Map<string, Record<string, JsonValue>>();
+	const pricedCheckoutLinesBySession = new Map<
+		string,
+		Array<{
+			price_id: string;
+			amount: number;
+			tax_amount: number;
+		}>
+	>();
 
 	const emittedEvents: RecordedEvent[] = [];
 	const enqueuedJobs: RecordedJob[] = [];
@@ -293,7 +304,20 @@ const createHarness = (initialNow = new Date("2026-12-10T10:00:00.000Z")) => {
 		findCheckoutSessionByPaymentIntentId: async (paymentIntentId) =>
 			// SAFETY: test double returns a typed checkout session snapshot without test_clock_id wrapper.
 			(checkoutSessionsByPi.get(paymentIntentId) ?? null) as never,
-		findCheckoutSessionInternalMetadata: async () => ({}),
+		findCheckoutSessionInternalMetadata: async (checkoutSessionId) =>
+			checkoutInternalMetadata.get(checkoutSessionId) ?? {},
+		priceCheckoutSessionLineItems: async (sessionId, currency) => {
+			const priced = pricedCheckoutLinesBySession.get(sessionId);
+			return priced
+				? priced.map((row) => ({
+						price_id: row.price_id,
+						quantity: 1,
+						amount: row.amount,
+						tax_amount: row.tax_amount,
+						currency: currency ?? DEFAULT_CURRENCY,
+					}))
+				: [];
+		},
 		findInvoiceById: async (invoiceId) =>
 			// SAFETY: test double returns a typed invoice snapshot without test_clock_id wrapper.
 			(invoices.get(invoiceId) ?? null) as never,
@@ -344,6 +368,8 @@ const createHarness = (initialNow = new Date("2026-12-10T10:00:00.000Z")) => {
 		invoices,
 		invoiceItemsByInvoice,
 		prices,
+		checkoutInternalMetadata,
+		pricedCheckoutLinesBySession,
 		emittedEvents,
 		enqueuedJobs,
 		defaultOptions,
@@ -1543,5 +1569,552 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 		expect(h.tables.get("split_ledger_entries") ?? []).toHaveLength(0);
 		expect(h.emittedEvents).toHaveLength(0);
 		expect(h.enqueuedJobs).toHaveLength(0);
+	});
+
+	it("caps positive invoice line allocations when negative proration or credit lines reduce invoice.total below positive sum", async () => {
+		const h = createHarness();
+		const seller = await createRecipient(h.adapter, {
+			name: "Alpha Vendor",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+		});
+		await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_pos" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			shares: [{ recipientId: seller.id, basisPoints: 10_000 }],
+		});
+
+		h.invoices.set(
+			"inv_neg_credit",
+			makeInvoice({
+				id: "inv_neg_credit",
+				subtotal: 6_000,
+				tax: 0,
+				discount: 0,
+				total: 6_000,
+			}),
+		);
+		h.invoiceItemsByInvoice.set("inv_neg_credit", [
+			makeInvoiceItem({
+				id: "ii_pos",
+				invoice_id: "inv_neg_credit",
+				price_id: "price_pos",
+				amount: 10_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+			makeInvoiceItem({
+				id: "ii_credit",
+				invoice_id: "inv_neg_credit",
+				price_id: null,
+				amount: -4_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+		]);
+		h.paymentIntents.set(
+			"pi_neg_credit",
+			makePaymentIntent({
+				id: "pi_neg_credit",
+				invoice_id: "inv_neg_credit",
+				amount: 6_000,
+			}),
+		);
+
+		const singleResult = await h.withFixedNow(() =>
+			allocatePaymentSplits(h.ctx, "pi_neg_credit", h.defaultOptions),
+		);
+		expect(singleResult.allocations).toHaveLength(1);
+		expect(singleResult.allocations[0]?.amount).toBe(6_000);
+		expect(singleResult.allocations[0]?.lineItemId).toBe("ii_pos");
+
+		const sellerB = await createRecipient(h.adapter, {
+			name: "Beta Vendor",
+			destination: { type: "mobile_money", phoneNumber: "0712345679" },
+		});
+		await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_pos_b" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			shares: [{ recipientId: sellerB.id, basisPoints: 10_000 }],
+		});
+
+		h.invoices.set(
+			"inv_multi_neg",
+			makeInvoice({
+				id: "inv_multi_neg",
+				subtotal: 8_000,
+				tax: 0,
+				discount: 0,
+				total: 8_000,
+			}),
+		);
+		h.invoiceItemsByInvoice.set("inv_multi_neg", [
+			makeInvoiceItem({
+				id: "ii_a",
+				invoice_id: "inv_multi_neg",
+				price_id: "price_pos",
+				amount: 6_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+			makeInvoiceItem({
+				id: "ii_b",
+				invoice_id: "inv_multi_neg",
+				price_id: "price_pos_b",
+				amount: 4_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+			makeInvoiceItem({
+				id: "ii_proration",
+				invoice_id: "inv_multi_neg",
+				price_id: null,
+				amount: -2_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+		]);
+		h.paymentIntents.set(
+			"pi_multi_neg",
+			makePaymentIntent({
+				id: "pi_multi_neg",
+				invoice_id: "inv_multi_neg",
+				amount: 8_000,
+			}),
+		);
+
+		const multiResult = await h.withFixedNow(() =>
+			allocatePaymentSplits(h.ctx, "pi_multi_neg", h.defaultOptions),
+		);
+		expect(multiResult.allocations).toEqual([
+			{
+				recipientId: seller.id,
+				ruleId: expect.any(String),
+				lineItemId: "ii_a",
+				amount: 4_800,
+			},
+			{
+				recipientId: sellerB.id,
+				ruleId: expect.any(String),
+				lineItemId: "ii_b",
+				amount: 3_200,
+			},
+		]);
+	});
+
+	it("resolves per-line price and product rules for multi-item one-time CheckoutSession carts without an invoice", async () => {
+		const h = createHarness();
+		const sellerA = await createRecipient(h.adapter, {
+			name: "Cart Seller A",
+			destination: { type: "mobile_money", phoneNumber: "0712345680" },
+		});
+		const sellerB = await createRecipient(h.adapter, {
+			name: "Cart Seller B",
+			destination: { type: "mobile_money", phoneNumber: "0712345681" },
+		});
+
+		h.prices.set(
+			"price_cart_a",
+			partialFake<PriceResponse>({
+				id: "price_cart_a",
+				product_id: "prod_cart_a",
+				unit_amount: 2_500,
+				currency: DEFAULT_CURRENCY,
+			}),
+		);
+		h.prices.set(
+			"price_cart_b",
+			partialFake<PriceResponse>({
+				id: "price_cart_b",
+				product_id: "prod_cart_b",
+				unit_amount: 5_000,
+				currency: DEFAULT_CURRENCY,
+			}),
+		);
+
+		const ruleA = await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_cart_a" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			shares: [{ recipientId: sellerA.id, basisPoints: 8_000 }],
+		});
+		const ruleB = await createRule(h.adapter, {
+			scope: { type: "product", productId: "prod_cart_b" },
+			currency: DEFAULT_CURRENCY,
+			base: "gross",
+			shares: [{ recipientId: sellerB.id, basisPoints: 9_000 }],
+		});
+
+		h.paymentIntents.set(
+			"pi_cart_unit",
+			makePaymentIntent({
+				id: "pi_cart_unit",
+				invoice_id: null,
+				amount: 10_000,
+			}),
+		);
+		h.checkoutSessionsByPi.set(
+			"pi_cart_unit",
+			makeCheckoutSession({
+				id: "cs_cart_unit",
+				payment_intent_id: "pi_cart_unit",
+				line_items: [
+					{ id: 101, price_id: "price_cart_a", quantity: 2 },
+					{ id: 102, price_id: "price_cart_b", quantity: 1 },
+				],
+			}),
+		);
+
+		const unitRes = await h.withFixedNow(() =>
+			allocatePaymentSplits(h.ctx, "pi_cart_unit", h.defaultOptions),
+		);
+		expect(unitRes.allocations).toEqual([
+			{
+				recipientId: sellerA.id,
+				ruleId: ruleA.id,
+				lineItemId: "101",
+				amount: 4_000,
+			},
+			{
+				recipientId: sellerB.id,
+				ruleId: ruleB.id,
+				lineItemId: "102",
+				amount: 4_500,
+			},
+		]);
+
+		h.pricedCheckoutLinesBySession.set("cs_cart_snap", [
+			{ price_id: "price_cart_a", amount: 5_000, tax_amount: 1_000 },
+			{ price_id: "price_cart_b", amount: 5_000, tax_amount: 1_000 },
+		]);
+		h.checkoutInternalMetadata.set("cs_cart_snap", {
+			charge_snapshot: {
+				payment_intent_id: "pi_cart_snap",
+				subtotal: 10_000,
+				discount_amount: 2_000,
+				net_amount: 8_000,
+				tax_amount: 1_600,
+			},
+		});
+		h.paymentIntents.set(
+			"pi_cart_snap",
+			makePaymentIntent({
+				id: "pi_cart_snap",
+				invoice_id: null,
+				amount: 9_600,
+			}),
+		);
+		h.checkoutSessionsByPi.set(
+			"pi_cart_snap",
+			makeCheckoutSession({
+				id: "cs_cart_snap",
+				payment_intent_id: "pi_cart_snap",
+				line_items: [
+					{ id: 201, price_id: "price_cart_a", quantity: 1 },
+					{ id: 202, price_id: "price_cart_b", quantity: 1 },
+				],
+			}),
+		);
+
+		const snapRes = await h.withFixedNow(() =>
+			allocatePaymentSplits(h.ctx, "pi_cart_snap", h.defaultOptions),
+		);
+		expect(snapRes.allocations).toEqual([
+			{
+				recipientId: sellerA.id,
+				ruleId: ruleA.id,
+				lineItemId: "201",
+				amount: 3_200,
+			},
+			{
+				recipientId: sellerB.id,
+				ruleId: ruleB.id,
+				lineItemId: "202",
+				amount: 4_320,
+			},
+		]);
+	});
+
+	it("schedules distinct per-delay release jobs, enforces availableAt <= now for automated releases, and sweeps due pending splits", async () => {
+		const t0 = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness(t0);
+		const seller = await createRecipient(h.adapter, {
+			name: "Hold Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345682" },
+		});
+
+		await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_2h" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			releaseDelayHours: 2,
+			shares: [{ recipientId: seller.id, basisPoints: 10_000 }],
+		});
+		await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_24h" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			releaseDelayHours: 24,
+			shares: [{ recipientId: seller.id, basisPoints: 10_000 }],
+		});
+
+		h.invoices.set(
+			"inv_mixed_hold",
+			makeInvoice({
+				id: "inv_mixed_hold",
+				subtotal: 10_000,
+				tax: 0,
+				discount: 0,
+				total: 10_000,
+			}),
+		);
+		h.invoiceItemsByInvoice.set("inv_mixed_hold", [
+			makeInvoiceItem({
+				id: "ii_2h",
+				invoice_id: "inv_mixed_hold",
+				price_id: "price_2h",
+				amount: 4_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+			makeInvoiceItem({
+				id: "ii_24h",
+				invoice_id: "inv_mixed_hold",
+				price_id: "price_24h",
+				amount: 6_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+		]);
+		h.paymentIntents.set(
+			"pi_mixed_hold",
+			makePaymentIntent({
+				id: "pi_mixed_hold",
+				invoice_id: "inv_mixed_hold",
+				amount: 10_000,
+			}),
+		);
+
+		await h.withFixedNow(() =>
+			allocatePaymentSplits(h.ctx, "pi_mixed_hold", h.defaultOptions),
+		);
+
+		const releaseJobs = h.enqueuedJobs.filter(
+			(job) => job.name === SPLIT_JOB_RELEASE_PENDING,
+		);
+		expect(releaseJobs).toHaveLength(2);
+		expect(releaseJobs.map((job) => job.options)).toEqual([
+			{
+				delay: 2 * 60 * 60_000,
+				jobId: `split-release-pi_mixed_hold-${seller.id}-2h`,
+			},
+			{
+				delay: 24 * 60 * 60_000,
+				jobId: `split-release-pi_mixed_hold-${seller.id}-24h`,
+			},
+		]);
+
+		h.setNow(new Date("2026-12-10T12:00:00.000Z"));
+		const partialRelease = await h.withFixedNow(() =>
+			releasePendingSplit(
+				h.ctx,
+				{
+					recipientId: seller.id,
+					paymentIntentId: "pi_mixed_hold",
+					force: false,
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(partialRelease).toEqual({
+			releasedAmount: 4_000,
+			currency: DEFAULT_CURRENCY,
+		});
+
+		const after2hEntries = await findAllLedgerEntriesByRecipient(h.adapter, {
+			recipientId: seller.id,
+			currency: DEFAULT_CURRENCY,
+		});
+		expect(
+			computeSplitBalance({
+				recipientId: seller.id,
+				currency: DEFAULT_CURRENCY,
+				entries: after2hEntries,
+				payouts: [],
+				now: new Date("2026-12-10T12:00:00.000Z"),
+			}),
+		).toMatchObject({
+			pending: 6_000,
+			available: 4_000,
+		});
+
+		const sweepBefore24h = await h.withFixedNow(() =>
+			releaseDuePendingSplits(h.ctx, h.defaultOptions, {
+				now: new Date("2026-12-10T13:00:00.000Z"),
+			}),
+		);
+		expect(sweepBefore24h).toEqual({ releasedCount: 0, releasedAmount: 0 });
+
+		const sweepAfter24h = await h.withFixedNow(() =>
+			releaseDuePendingSplits(h.ctx, h.defaultOptions, {
+				now: new Date("2026-12-11T10:05:00.000Z"),
+			}),
+		);
+		expect(sweepAfter24h).toEqual({ releasedCount: 1, releasedAmount: 6_000 });
+
+		const missingForced = h.withFixedNow(() =>
+			releasePendingSplit(
+				h.ctx,
+				{
+					recipientId: "spr_missing",
+					paymentIntentId: "pi_mixed_hold",
+					force: true,
+				},
+				h.defaultOptions,
+			),
+		);
+		await expect(missingForced).rejects.toMatchObject({
+			code: "SPLIT_RECIPIENT_NOT_FOUND",
+		});
+
+		const missingAuto = await h.withFixedNow(() =>
+			releasePendingSplit(
+				h.ctx,
+				{
+					recipientId: "spr_missing",
+					paymentIntentId: "pi_mixed_hold",
+					force: false,
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(missingAuto).toEqual({
+			releasedAmount: 0,
+			currency: DEFAULT_CURRENCY,
+		});
+	});
+
+	it("buckets refund offsets per (recipientId, refundPolicy) without escalating unpaid_only lines to carry_negative", async () => {
+		const h = createHarness();
+		const seller = await createRecipient(h.adapter, {
+			name: "Mixed Policy Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345683" },
+		});
+
+		await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_unpaid_only" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			refundPolicy: "unpaid_only",
+			shares: [{ recipientId: seller.id, basisPoints: 10_000 }],
+		});
+		await createRule(h.adapter, {
+			scope: { type: "price", priceId: "price_carry_neg" },
+			currency: DEFAULT_CURRENCY,
+			base: "pre_tax",
+			refundPolicy: "carry_negative",
+			shares: [{ recipientId: seller.id, basisPoints: 10_000 }],
+		});
+
+		h.invoices.set(
+			"inv_mixed_policy",
+			makeInvoice({
+				id: "inv_mixed_policy",
+				subtotal: 10_000,
+				tax: 0,
+				discount: 0,
+				total: 10_000,
+			}),
+		);
+		h.invoiceItemsByInvoice.set("inv_mixed_policy", [
+			makeInvoiceItem({
+				id: "ii_unpaid",
+				invoice_id: "inv_mixed_policy",
+				price_id: "price_unpaid_only",
+				amount: 5_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+			makeInvoiceItem({
+				id: "ii_carry",
+				invoice_id: "inv_mixed_policy",
+				price_id: "price_carry_neg",
+				amount: 5_000,
+				discount_amount: 0,
+				tax_amount: 0,
+			}),
+		]);
+		h.paymentIntents.set(
+			"pi_mixed_policy",
+			makePaymentIntent({
+				id: "pi_mixed_policy",
+				invoice_id: "inv_mixed_policy",
+				amount: 10_000,
+			}),
+		);
+
+		await h.withFixedNow(() =>
+			allocatePaymentSplits(h.ctx, "pi_mixed_policy", h.defaultOptions),
+		);
+
+		const paid = await createSplitPayoutRow(h.adapter, {
+			recipientId: seller.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 10_000,
+			feeAmount: 0,
+			netAmount: 10_000,
+			status: "succeeded",
+			idempotencyKey: "payout:mixed:1",
+		});
+		await appendLedgerEntry(h.adapter, {
+			recipientId: seller.id,
+			currency: DEFAULT_CURRENCY,
+			kind: "payout_reserved",
+			amount: -10_000,
+			splitPayoutId: paid.id,
+			idempotencyKey: `reserve:${paid.id}`,
+		});
+
+		await h.withFixedNow(() =>
+			applyRefundSplits(
+				h.ctx,
+				makeRefundEvent({
+					id: "ref_mixed_policy",
+					payment_intent_id: "pi_mixed_policy",
+					amount: 10_000,
+				}),
+			),
+		);
+
+		const entries = await findAllLedgerEntriesByRecipient(h.adapter, {
+			recipientId: seller.id,
+			currency: DEFAULT_CURRENCY,
+		});
+		const payouts = await findAllSplitPayoutsByRecipient(h.adapter, {
+			recipientId: seller.id,
+			currency: DEFAULT_CURRENCY,
+		});
+		expect(
+			computeSplitBalance({
+				recipientId: seller.id,
+				currency: DEFAULT_CURRENCY,
+				entries,
+				payouts,
+				now: new Date("2026-12-10T10:00:00.000Z"),
+			}),
+		).toMatchObject({
+			pending: 0,
+			available: -5_000,
+		});
+
+		const negativeEvent = h.emittedEvents.find(
+			(evt) => evt.name === "split.balance_negative",
+		);
+		expect(negativeEvent?.data).toMatchObject({
+			recipientId: seller.id,
+			currency: DEFAULT_CURRENCY,
+			available: -5_000,
+		});
 	});
 });

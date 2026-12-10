@@ -1,4 +1,5 @@
-import { DEFAULT_CURRENCY } from "@senly/shared";
+import { ApiError } from "@senly/errors";
+import { Currency, DEFAULT_CURRENCY } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -818,6 +819,17 @@ describe("splits store", () => {
 			});
 
 			await createSplitPayoutRow(db.adapter, {
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				grossAmount: 44_000,
+				feeAmount: 0,
+				netAmount: 44_000,
+				status: "succeeded",
+				idempotencyKey: "po:future",
+				createdAt: new Date("2026-12-10T12:00:01.000Z"),
+			});
+
+			await createSplitPayoutRow(db.adapter, {
 				recipientId: otherRecipient.id,
 				currency: DEFAULT_CURRENCY,
 				grossAmount: 77_000,
@@ -886,6 +898,44 @@ describe("splits store", () => {
 			});
 			expect(listPage.data).toHaveLength(2);
 			expect(listPage.nextCursor).not.toBeNull();
+		});
+
+		it("rejects unsupported currencies and invalid rule shares with 400 VALIDATION_ERROR", async () => {
+			const db = createInMemoryAdapter();
+			const recipient = await createRecipient(db.adapter, {
+				name: "Validation Vendor",
+				destination: { type: "mobile_money", phoneNumber: "0712345689" },
+			});
+
+			await expect(
+				createRule(db.adapter, {
+					scope: { type: "account" },
+					currency: Currency.USD,
+					shares: [{ recipientId: recipient.id, basisPoints: 5000 }],
+				}),
+			).rejects.toMatchObject({
+				errorCode: "VALIDATION_ERROR",
+				statusCode: 400,
+			});
+
+			let dupError: unknown;
+			try {
+				await createRule(db.adapter, {
+					scope: { type: "account" },
+					currency: DEFAULT_CURRENCY,
+					shares: [
+						{ recipientId: recipient.id, basisPoints: 2000 },
+						{ recipientId: recipient.id, basisPoints: 3000 },
+					],
+				});
+			} catch (error) {
+				dupError = error;
+			}
+			expect(dupError).toBeInstanceOf(ApiError);
+			expect(dupError).toMatchObject({
+				errorCode: "VALIDATION_ERROR",
+				statusCode: 400,
+			});
 		});
 	});
 });
