@@ -20,6 +20,7 @@ import {
 	sourceRefusal,
 	toInboundRequest,
 } from "@/core/payments/inbound/pipeline";
+import { collectPluginCallbackIntake } from "@/core/plugins/callback-intake";
 import {
 	C2B_VALIDATION_PATH,
 	DARAJA_CALLBACK_PATHS,
@@ -129,12 +130,19 @@ export const answerIntakeRequest = async (
 ): Promise<Response | null> => {
 	const basePath = new URL(ctx.baseURL).pathname.replace(/\/+$/, "");
 	const url = new URL(request.url);
-	const path =
+	const corePath =
 		request.method === "POST"
 			? DARAJA_CALLBACK_PATHS.find(
 					(candidate) => url.pathname === `${basePath}/${candidate}`,
 				)
 			: undefined;
+	const pluginEntry =
+		corePath || request.method !== "POST"
+			? undefined
+			: collectPluginCallbackIntake(ctx.options.plugins).find(
+					(candidate) => url.pathname === `${basePath}/${candidate.path}`,
+				);
+	const path = corePath ?? pluginEntry?.path;
 	if (!path) return null;
 	const requestId = requestIdFor(request);
 	const respond = (
@@ -149,9 +157,20 @@ export const answerIntakeRequest = async (
 		);
 	try {
 		const receivedAt = realClock.now();
-		const owner = ctx.paymentRegistry
-			.router()
-			.byInboundPath("POST", `/${path}`, { testClock: true });
+		const owner = corePath
+			? ctx.paymentRegistry
+					.router()
+					.byInboundPath("POST", `/${corePath}`, { testClock: true })
+			: (() => {
+					const adapter = pluginEntry
+						? ctx.paymentRegistry.inboundAdapterForPort(pluginEntry.verifyVia, {
+								testClock: true,
+							})
+						: null;
+					return adapter && pluginEntry
+						? { adapter, route: pluginEntry.path }
+						: null;
+				})();
 		if (!owner) {
 			throw unavailable(
 				`No active payment provider serves ${path}; the callback was not stored.`,
@@ -177,7 +196,7 @@ export const answerIntakeRequest = async (
 		}
 		const body = new TextDecoder().decode(bytes);
 		const refusedShortCode =
-			path === C2B_VALIDATION_PATH ? foreignShortCode(body) : null;
+			corePath === C2B_VALIDATION_PATH ? foreignShortCode(body) : null;
 		if (refusedShortCode !== null) {
 			const loggedShortCode = /^\d{1,10}$/.test(refusedShortCode)
 				? refusedShortCode
@@ -272,7 +291,7 @@ export const answerIntakeRequest = async (
 			details: { path, job_id: job.id ?? null, source_ip: sourceIp },
 		});
 		return respond(
-			path === C2B_VALIDATION_PATH
+			corePath === C2B_VALIDATION_PATH
 				? buildC2BValidationResponse({ accepted: true })
 				: { ResultCode: 0, ResultDesc: "Accepted" },
 			200,

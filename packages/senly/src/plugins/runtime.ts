@@ -18,6 +18,7 @@ export const resolveSenlyPlugins = async <
 >(
 	ctx: PaymentContext<Options>,
 	coreEndpointSignatures: Map<string, string> = new Map(),
+	coreCallbackPaths: ReadonlySet<string> = new Set(),
 ): Promise<ResolvedSenlyPlugin[]> => {
 	const plugins = [...(ctx.options.plugins ?? [])];
 
@@ -34,7 +35,7 @@ export const resolveSenlyPlugins = async <
 	const coreTableNames = new Set(
 		Object.values(ctx.tables).map((table) => table.modelName),
 	);
-	validatePluginGraph(graph, coreTableNames);
+	validatePluginGraph(graph, coreTableNames, coreCallbackPaths);
 
 	const declaredPluginEvents: PaymentContext<Options>["pluginEvents"] = {};
 	for (const node of graph.nodes) {

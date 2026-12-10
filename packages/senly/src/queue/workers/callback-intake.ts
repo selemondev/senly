@@ -1,6 +1,7 @@
 import type { Job } from "bullmq";
 import * as z from "zod";
 
+import { collectPluginCallbackIntakePaths } from "@/core/plugins/callback-intake";
 import { C2B_VALIDATION_PATH } from "@/core/providers/daraja/callback-paths";
 import {
 	type CallbackIntakeEnvelope,
@@ -27,11 +28,18 @@ const errorCodeOf = async (response: Response): Promise<string> => {
 };
 
 export const replayCallbackIntake = (ctx: PaymentContext) => {
+	const allowedExtraPaths = collectPluginCallbackIntakePaths(
+		ctx.options.plugins,
+	);
 	let deliver: Promise<Deliver> | undefined;
 	return async (job: Job<CallbackIntakeJobData>): Promise<ReplayResult> => {
 		let envelope: CallbackIntakeEnvelope;
 		try {
-			envelope = openCallbackIntake(job.data.sealed, ctx.secret);
+			envelope = openCallbackIntake(
+				job.data.sealed,
+				ctx.secret,
+				allowedExtraPaths,
+			);
 		} catch {
 			throw unrecoverableError(
 				`callback-intake job ${job.id} could not be opened: it was stored under a different instance secret or changed in Redis. Set SENLY_SECRET to the value the intake process ran with, then retry the job.`,

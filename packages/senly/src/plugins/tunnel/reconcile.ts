@@ -2,6 +2,7 @@ import { createHash, hkdfSync } from "node:crypto";
 
 import { ENV, isDevelopment } from "@senly/std-env";
 
+import { normalizePluginCallbackIntakePath } from "@/core/plugins/callback-intake";
 import { DARAJA_CALLBACK_PATHS } from "@/core/providers/daraja/callback-paths";
 import { DARAJA_CALLBACK_IPS } from "@/core/providers/daraja/utils";
 
@@ -94,9 +95,23 @@ export const deriveRelayKey = (apiToken: string): string =>
 		),
 	).toString("base64url");
 
-export const relayCallbackPaths = (basePath: string): string[] => {
+export const relayCallbackPaths = (
+	basePath: string,
+	extraPaths?: readonly string[],
+): string[] => {
 	const prefix = basePath.replace(/\/+$/, "");
-	return DARAJA_CALLBACK_PATHS.map((path) => `${prefix}/${path}`);
+	const seen = new Set<string>(DARAJA_CALLBACK_PATHS);
+	const relativePaths: string[] = [...DARAJA_CALLBACK_PATHS];
+	for (const extraPath of extraPaths ?? []) {
+		const normalized = normalizePluginCallbackIntakePath(
+			extraPath.replace(/^\/+/, ""),
+		);
+		if (!seen.has(normalized)) {
+			seen.add(normalized);
+			relativePaths.push(normalized);
+		}
+	}
+	return relativePaths.map((path) => `${prefix}/${path}`);
 };
 
 export const relayHash = (input: {
@@ -121,6 +136,7 @@ export const provisionRelay = async (input: {
 	config: TunnelConfig;
 	basePath: string;
 	extraAllowedIps?: readonly string[];
+	extraCallbackPaths?: readonly string[];
 	client?: CloudflareClient;
 	source?: string;
 }): Promise<RelayProvisionResult> => {
@@ -133,7 +149,10 @@ export const provisionRelay = async (input: {
 		});
 	const source = input.source ?? RELAY_WORKER_SOURCE;
 	const key = deriveRelayKey(config.apiToken);
-	const callbackPaths = relayCallbackPaths(input.basePath);
+	const callbackPaths = relayCallbackPaths(
+		input.basePath,
+		input.extraCallbackPaths,
+	);
 	const allowedIps = [
 		...new Set([...DARAJA_CALLBACK_IPS, ...(input.extraAllowedIps ?? [])]),
 	];

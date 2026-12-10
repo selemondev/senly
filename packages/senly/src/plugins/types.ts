@@ -39,6 +39,15 @@ export interface SenlyPluginEndpointTree {
 
 export type SenlyPluginEndpointScope = "rpc" | "server" | "http";
 
+export type SenlyPluginCallbackIntakeVerifier = "payout" | "collect";
+
+export type SenlyPluginCallbackIntake = {
+	/** Relative POST path without leading slash (e.g. "splits/callbacks/mobile-money/result"). */
+	readonly path: string;
+	/** Active payment provider port whose inbound verifier validates callback source trust during intake. */
+	readonly verifyVia: SenlyPluginCallbackIntakeVerifier;
+};
+
 // STRUCTURAL: another plugin's erased endpoint; its input and output are that plugin's schema types, and StrictEndpoint's contravariance rules out a generic type.
 export type SenlyWrappedEndpoint = {
 	(data?: unknown): Promise<unknown>;
@@ -305,6 +314,7 @@ export type SenlyPlugin<
 	version?: SenlyPluginVersion | undefined;
 	schema?: SenlyPluginSchema | undefined;
 	events?: Events | undefined;
+	callbackIntake?: readonly SenlyPluginCallbackIntake[] | undefined;
 	endpoints?: ((ctx: SenlyPluginContext) => Endpoints) | undefined;
 	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it. */
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
