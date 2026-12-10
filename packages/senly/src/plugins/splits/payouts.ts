@@ -107,6 +107,7 @@ export interface SettleSplitPayoutCallbackInput {
 	kind: "result" | "timeout";
 	body: unknown;
 	token?: string | null;
+	receivedAt?: Date;
 }
 
 export interface SplitPayoutDeps {
@@ -911,7 +912,7 @@ export const settleSplitPayoutCallback = async (
 ): Promise<{ handled: boolean }> => {
 	const transport =
 		deps?.transport ?? resolveSplitPayoutTransport("mobile_money", ctx);
-	const receivedAt = now();
+	const receivedAt = input.receivedAt ?? now();
 
 	let attestedSplitPayoutId: string | null = null;
 	if (transport.hasCallbackTokenSecret()) {
