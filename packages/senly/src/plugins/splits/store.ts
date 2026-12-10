@@ -537,12 +537,26 @@ export const normalizeSplitDestination = (
 	};
 };
 
+const parseValidationInput = <T>(
+	schema: z.ZodType<T>,
+	value: unknown,
+	label: string,
+): T => {
+	const parsed = schema.safeParse(value);
+	if (!parsed.success) {
+		throw new ApiError(`Invalid ${label}.`, "VALIDATION_ERROR", 400);
+	}
+	return parsed.data;
+};
+
 const requireSupportedSplitCurrency = (
 	currency: SplitCurrency,
 ): SplitCurrency => {
 	if (!isCurrency(currency) || currency !== DEFAULT_CURRENCY) {
-		throw new SenlyError(
+		throw new ApiError(
 			`Split currency must be ${DEFAULT_CURRENCY}; got ${JSON.stringify(currency)}.`,
+			"VALIDATION_ERROR",
+			400,
 		);
 	}
 	return currency;
@@ -551,7 +565,11 @@ const requireSupportedSplitCurrency = (
 const requireNonEmptyString = (value: string, label: string): string => {
 	const trimmed = value.trim();
 	if (trimmed.length === 0) {
-		throw new SenlyError(`${label} must be a non-empty string.`);
+		throw new ApiError(
+			`${label} must be a non-empty string.`,
+			"VALIDATION_ERROR",
+			400,
+		);
 	}
 	return trimmed;
 };
@@ -567,8 +585,10 @@ const requireSafeInt = (
 		value < min ||
 		(max !== undefined && value > max)
 	) {
-		throw new SenlyError(
+		throw new ApiError(
 			`${label} must be an integer >= ${min}; got ${value}.`,
+			"VALIDATION_ERROR",
+			400,
 		);
 	}
 	return value;
@@ -577,7 +597,11 @@ const requireSafeInt = (
 const toDate = (value: Date | string, label: string): Date => {
 	const date = value instanceof Date ? value : new Date(value);
 	if (Number.isNaN(date.getTime())) {
-		throw new SenlyError(`${label} must be a valid timestamp.`);
+		throw new ApiError(
+			`${label} must be a valid timestamp.`,
+			"VALIDATION_ERROR",
+			400,
+		);
 	}
 	return date;
 };
@@ -602,8 +626,10 @@ const validateRecipientMoneyEntries = (
 		if (!entry) continue;
 		const currency = requireSupportedSplitCurrency(entry.currency);
 		if (seen.has(currency)) {
-			throw new SenlyError(
+			throw new ApiError(
 				`${fieldName} has more than one entry for ${currency}.`,
+				"VALIDATION_ERROR",
+				400,
 			);
 		}
 		const amount = requireSafeInt(
@@ -760,7 +786,9 @@ export const createRecipient = async (
 	const name = requireNonEmptyString(input.name, "name");
 	const destination = normalizeSplitDestination(input.destination);
 	const mode =
-		input.mode === undefined ? "instant" : modeSchema.parse(input.mode);
+		input.mode === undefined
+			? "instant"
+			: parseValidationInput(modeSchema, input.mode, "mode");
 	const minimumPayout = validateRecipientMoneyEntries(
 		"minimumPayout",
 		input.minimumPayout,
@@ -774,7 +802,9 @@ export const createRecipient = async (
 		},
 	);
 	const metadata =
-		input.metadata === undefined ? {} : metadataSchema.parse(input.metadata);
+		input.metadata === undefined
+			? {}
+			: parseValidationInput(metadataSchema, input.metadata, "metadata");
 	const externalId =
 		input.externalId === undefined || input.externalId === null
 			? null
@@ -825,7 +855,10 @@ export const listRecipients = async (
 	const limit = resolvePageLimit(input?.limit);
 	const where: Where[] = [];
 	if (input?.status !== undefined) {
-		where.push({ field: "status", value: statusSchema.parse(input.status) });
+		where.push({
+			field: "status",
+			value: parseValidationInput(statusSchema, input.status, "status"),
+		});
 	}
 	if (input?.externalId !== undefined) {
 		where.push({ field: "external_id", value: input.externalId });
@@ -861,7 +894,7 @@ export const updateRecipient = async (
 		fields.destination_phone = normalized.phoneNumber;
 	}
 	if (input.mode !== undefined) {
-		fields.mode = modeSchema.parse(input.mode);
+		fields.mode = parseValidationInput(modeSchema, input.mode, "mode");
 	}
 	if (input.minimumPayout !== undefined) {
 		fields.minimum_payout_json = validateRecipientMoneyEntries(
@@ -878,7 +911,11 @@ export const updateRecipient = async (
 		);
 	}
 	if (input.metadata !== undefined) {
-		fields.metadata_json = metadataSchema.parse(input.metadata);
+		fields.metadata_json = parseValidationInput(
+			metadataSchema,
+			input.metadata,
+			"metadata",
+		);
 	}
 
 	// SAFETY: `split_recipients` update fields match this plugin's schema; core `ModelMap` does not include plugin tables.
@@ -899,7 +936,7 @@ export const setRecipientStatus = async (
 	recipientId: string,
 	status: SplitRecipientStatus,
 ): Promise<SplitRecipient> => {
-	const validatedStatus = statusSchema.parse(status);
+	const validatedStatus = parseValidationInput(statusSchema, status, "status");
 	const currentAdapter = await getCurrentAdapter(adapter);
 	const now = await currentAdapter.now();
 	// SAFETY: `split_recipients` status update matches this plugin's schema; core `ModelMap` does not include plugin tables.
@@ -940,11 +977,17 @@ export const createRule = async (
 	const { scopeType, scopeId } = splitRuleScopeParts(input.scope);
 	validateRuleShares(input.shares);
 	const base =
-		input.base === undefined ? "pre_tax" : baseSchema.parse(input.base);
+		input.base === undefined
+			? "pre_tax"
+			: parseValidationInput(baseSchema, input.base, "base");
 	const refundPolicy =
 		input.refundPolicy === undefined
 			? "carry_negative"
-			: refundPolicySchema.parse(input.refundPolicy);
+			: parseValidationInput(
+					refundPolicySchema,
+					input.refundPolicy,
+					"refundPolicy",
+				);
 	const releaseDelayHours =
 		input.releaseDelayHours === undefined
 			? 0
@@ -1051,7 +1094,11 @@ export const listRules = async (
 	if (input?.scopeType !== undefined) {
 		where.push({
 			field: "scope_type",
-			value: scopeTypeSchema.parse(input.scopeType),
+			value: parseValidationInput(
+				scopeTypeSchema,
+				input.scopeType,
+				"scopeType",
+			),
 		});
 	}
 	if (input?.active !== undefined) {
@@ -1510,7 +1557,7 @@ export const listSplitPayouts = async (
 	if (input?.status !== undefined) {
 		where.push({
 			field: "status",
-			value: payoutStatusSchema.parse(input.status),
+			value: parseValidationInput(payoutStatusSchema, input.status, "status"),
 		});
 	}
 	if (input?.currency !== undefined) {
@@ -1598,8 +1645,8 @@ export const sumRecentPayoutGrossAmount = async (
 	input: SumRecentPayoutGrossAmountInput,
 ): Promise<number> => {
 	const currentAdapter = await getCurrentAdapter(adapter);
-	const now = input.now ?? (await currentAdapter.now());
-	const windowStart = new Date(now.getTime() - ROLLING_DAILY_WINDOW_MS);
+	const asOf = input.now ?? (await currentAdapter.now());
+	const windowStart = new Date(asOf.getTime() - ROLLING_DAILY_WINDOW_MS);
 	const where: Where[] = [
 		{ field: "recipient_id", value: input.recipientId },
 		{ field: "currency", value: input.currency },
@@ -1609,6 +1656,7 @@ export const sumRecentPayoutGrossAmount = async (
 			operator: "in",
 		},
 		{ field: "created_at", value: windowStart, operator: "gte" },
+		{ field: "created_at", value: asOf, operator: "lte" },
 	];
 
 	if (currentAdapter.sumEach instanceof Function) {
@@ -1638,5 +1686,55 @@ export const sumRecentPayoutGrossAmount = async (
 		}
 		if (!page.nextCursor) return sum;
 		cursor = page.nextCursor;
+	}
+};
+
+export const findRecentActivePayouts = async (
+	adapter: DBTransactionAdapter,
+	input: SumRecentPayoutGrossAmountInput,
+): Promise<StoredSplitPayout[]> => {
+	const currentAdapter = await getCurrentAdapter(adapter);
+	const asOf = input.now ?? (await currentAdapter.now());
+	const windowStart = new Date(asOf.getTime() - ROLLING_DAILY_WINDOW_MS);
+	const baseWhere: Where[] = [
+		{ field: "recipient_id", value: input.recipientId },
+		{ field: "currency", value: input.currency },
+		{
+			field: "status",
+			value: [...DAILY_LIMIT_PAYOUT_STATUSES],
+			operator: "in",
+		},
+		{ field: "created_at", value: windowStart, operator: "gte" },
+		{ field: "created_at", value: asOf, operator: "lte" },
+	];
+
+	const payouts: StoredSplitPayout[] = [];
+	let cursor: { createdAt: Date; id: string } | null = null;
+	for (;;) {
+		const where: Where[] = [...baseWhere];
+		if (cursor) {
+			where.push(
+				{ field: "created_at", value: cursor.createdAt, operator: "gte" },
+				{
+					field: "created_at",
+					value: cursor.createdAt,
+					operator: "gt",
+					connector: "OR",
+				},
+				{ field: "id", value: cursor.id, operator: "gt", connector: "OR" },
+			);
+		}
+		const rows = await currentAdapter.findMany({
+			model: PAYOUTS_MODEL,
+			where,
+			limit: FULL_DRAIN_BATCH,
+			sortBy: { field: "created_at", direction: "asc" },
+		});
+		const parsed = payoutRowListSchema.parse(rows);
+		payouts.push(...parsed);
+		if (parsed.length < FULL_DRAIN_BATCH) return payouts;
+		const last = parsed[parsed.length - 1];
+		if (!last) return payouts;
+		cursor = { createdAt: new Date(last.createdAt), id: last.id };
 	}
 };

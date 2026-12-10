@@ -1,4 +1,4 @@
-import { SenlyError } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 
 import { splitsErrors } from "./errors";
 import type {
@@ -14,15 +14,18 @@ const BASIS_POINTS_TOTAL = 10_000;
 const DEFAULT_PAYOUT_STEP = 100;
 const RELEASE_KEY_PREFIX = "release:";
 
+const validationError = (message: string): ApiError =>
+	new ApiError(message, "VALIDATION_ERROR", 400);
+
 const requireSafeInteger = (value: number, label: string): void => {
 	if (!Number.isSafeInteger(value)) {
-		throw new SenlyError(`${label} must be a safe integer; got ${value}.`);
+		throw validationError(`${label} must be a safe integer; got ${value}.`);
 	}
 };
 
 const requireNonNegativeInteger = (value: number, label: string): void => {
 	if (!Number.isSafeInteger(value) || value < 0) {
-		throw new SenlyError(
+		throw validationError(
 			`${label} must be a non-negative safe integer; got ${value}.`,
 		);
 	}
@@ -30,7 +33,7 @@ const requireNonNegativeInteger = (value: number, label: string): void => {
 
 const requirePositiveInteger = (value: number, label: string): void => {
 	if (!Number.isSafeInteger(value) || value <= 0) {
-		throw new SenlyError(
+		throw validationError(
 			`${label} must be a positive safe integer; got ${value}.`,
 		);
 	}
@@ -93,7 +96,7 @@ export const validateRuleShares = (
 	shares: readonly SplitShareInput[],
 ): void => {
 	if (shares.length === 0) {
-		throw new SenlyError("Split rule shares must contain at least one share.");
+		throw validationError("Split rule shares must contain at least one share.");
 	}
 
 	const seenRecipients = new Set<string>();
@@ -104,13 +107,13 @@ export const validateRuleShares = (
 		if (!share) continue;
 
 		if (share.recipientId.trim().length === 0) {
-			throw new SenlyError(
+			throw validationError(
 				`shares[${index}].recipientId must be a non-empty string.`,
 			);
 		}
 
 		if (seenRecipients.has(share.recipientId)) {
-			throw new SenlyError(
+			throw validationError(
 				`Duplicate recipientId in split rule shares: ${share.recipientId}.`,
 			);
 		}
@@ -122,14 +125,14 @@ export const validateRuleShares = (
 			"fixedAmount" in share && share.fixedAmount !== undefined;
 
 		if (hasBasisPoints === hasFixedAmount) {
-			throw new SenlyError(
+			throw validationError(
 				`shares[${index}] must specify exactly one of basisPoints or fixedAmount.`,
 			);
 		}
 
 		if ("basisPoints" in share && share.basisPoints !== undefined) {
 			if (!Number.isSafeInteger(share.basisPoints) || share.basisPoints < 1) {
-				throw new SenlyError(
+				throw validationError(
 					`shares[${index}].basisPoints must be an integer between 1 and ${BASIS_POINTS_TOTAL}.`,
 				);
 			}
@@ -251,6 +254,9 @@ export const computeSplitBalance = (input: {
 	now: Date;
 }): SplitBalance => {
 	const nowMs = input.now.getTime();
+	if (Number.isNaN(nowMs)) {
+		throw validationError("now must be a valid Date timestamp.");
+	}
 	const releasedAllocationIds = new Set<string>();
 	const releasedPaymentIntentsWithoutKey = new Set<string>();
 
@@ -277,10 +283,15 @@ export const computeSplitBalance = (input: {
 					releasedAllocationIds.has(entry.id) ||
 					(entry.paymentIntentId !== null &&
 						releasedPaymentIntentsWithoutKey.has(entry.paymentIntentId));
-				const availableMs =
-					entry.availableAt === null
-						? null
-						: new Date(entry.availableAt).getTime();
+				let availableMs: number | null = null;
+				if (entry.availableAt !== null) {
+					availableMs = new Date(entry.availableAt).getTime();
+					if (Number.isNaN(availableMs)) {
+						throw validationError(
+							`Ledger entry '${entry.id}' has an invalid availableAt timestamp.`,
+						);
+					}
+				}
 				const isPending =
 					availableMs !== null && availableMs > nowMs && !isReleasedByMarker;
 
@@ -403,7 +414,7 @@ export const planSplitPayoutAmount = (input: {
 	}
 
 	if (netAmount % step !== 0) {
-		throw new SenlyError(
+		throw validationError(
 			`Split payout net amount must be a multiple of ${step} minor units; got ${netAmount}.`,
 		);
 	}

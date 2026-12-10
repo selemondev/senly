@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { Currency } from "@senly/shared";
+import { DEFAULT_CURRENCY } from "@senly/shared";
 import * as z from "zod";
 
 import { now } from "@/core/context/clock";
@@ -7,10 +7,13 @@ import { createSenlyEndpoint } from "@/core/init";
 import {
 	defineSenlyJob,
 	defineSenlyPlugin,
-	isSenlyPluginError,
 	type SenlyPluginContext,
 } from "@/core/plugins";
-import { metadataSchema } from "@/core/utils/metadata";
+import {
+	type JsonValue,
+	jsonValueSchema,
+	metadataSchema,
+} from "@/core/utils/metadata";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import {
@@ -18,9 +21,12 @@ import {
 	applyRefundSplits,
 	type InitiateInstantPayoutJobPayload,
 	type ReleasePendingJobPayload,
+	releaseDuePendingSplits,
 	releasePendingSplit,
 	SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
 	SPLIT_JOB_RELEASE_PENDING,
+	SPLIT_JOB_SWEEP_DUE_RELEASES,
+	type SweepDueReleasesJobPayload,
 } from "./allocation";
 import { splitsErrors } from "./errors";
 import { splitsEvents } from "./events";
@@ -29,9 +35,13 @@ import {
 	type DispatchSplitPayoutJobPayload,
 	dispatchSplitPayoutJob,
 	initiateSplitPayout,
+	type ReconcilePayoutStatusJobPayload,
+	reconcileSplitPayoutStatusJob,
 	type RetryAutomaticPayoutJobPayload,
 	retrySplitPayout,
+	runAutomaticPayoutRetryJob,
 	SPLIT_JOB_DISPATCH_PAYOUT,
+	SPLIT_JOB_RECONCILE_PAYOUT,
 	SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
 	settleSplitPayoutCallback,
 } from "./payouts";
@@ -56,6 +66,8 @@ import {
 } from "./store";
 import {
 	resolveSplitPayoutTransport,
+	SPLIT_MOBILE_MONEY_RESULT_PATH,
+	SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
 	type SplitPayoutTransport,
 } from "./transport";
 import {
@@ -112,18 +124,11 @@ export {
 	type SplitWebhookEvents,
 };
 
-const DEFAULT_RESULT_CALLBACK_PATH = "/splits/callbacks/payout/result";
-const DEFAULT_TIMEOUT_CALLBACK_PATH = "/splits/callbacks/payout/timeout";
+const DEFAULT_MINIMUM_PAYOUT_MINOR_UNITS = 1000;
+const SWEEP_DUE_RELEASES_INTERVAL_MS = 5 * 60_000;
 const CALLBACK_RATE_LIMIT_KEY = "plugin:splits:payout-callback";
 
-const IGNORABLE_AUTOMATIC_RETRY_CODES = new Set<string>([
-	"SPLIT_BELOW_MINIMUM_PAYOUT",
-	"SPLIT_INSUFFICIENT_AVAILABLE_BALANCE",
-	"SPLIT_RECIPIENT_PAUSED",
-	"SPLIT_PAYOUT_NOT_RETRYABLE",
-]);
-
-const splitCurrencySchema = z.enum(Currency);
+const splitCurrencySchema = z.literal(DEFAULT_CURRENCY);
 const splitPayoutModeSchema = z.enum(["instant", "manual"]);
 const splitCalculationBaseSchema = z.enum(["pre_tax", "gross"]);
 const splitRefundPolicySchema = z.enum(["carry_negative", "unpaid_only"]);
@@ -144,11 +149,16 @@ const splitRuleScopeTypeSchema = z.enum([
 
 const splitDestinationSchema = z.object({
 	type: z.literal("mobile_money"),
-	phoneNumber: z.string(),
+	phoneNumber: z.string().trim().min(1),
 });
 
-const splitMoneySchema = z.object({
-	amount: z.number().int(),
+const splitMinimumPayoutMoneySchema = z.object({
+	amount: z.number().int().min(DEFAULT_MINIMUM_PAYOUT_MINOR_UNITS),
+	currency: splitCurrencySchema,
+});
+
+const splitPayoutFeeMoneySchema = z.object({
+	amount: z.number().int().min(0),
 	currency: splitCurrencySchema,
 });
 
@@ -175,11 +185,11 @@ const splitRuleScopeSchema = z.discriminatedUnion("type", [
 const splitShareInputSchema = z.union([
 	z.object({
 		recipientId: z.string().trim().min(1),
-		basisPoints: z.number().int(),
+		basisPoints: z.number().int().min(1),
 	}),
 	z.object({
 		recipientId: z.string().trim().min(1),
-		fixedAmount: z.number().int(),
+		fixedAmount: z.number().int().positive(),
 	}),
 ]);
 
@@ -200,10 +210,12 @@ const tryResolveMobileMoneyTransport = (
 	}
 };
 
+const callbackBodySchema = jsonValueSchema.optional();
+
 const readCallbackJsonBody = async (
 	request: Request | undefined,
 	kind: "result" | "timeout",
-): Promise<z.infer<typeof z.unknown>> => {
+): Promise<JsonValue | undefined> => {
 	if (!request) {
 		return kind === "timeout" ? {} : undefined;
 	}
@@ -219,7 +231,7 @@ const readCallbackJsonBody = async (
 		);
 	}
 	try {
-		return JSON.parse(rawText);
+		return callbackBodySchema.parse(JSON.parse(rawText));
 	} catch {
 		throw new ApiError(
 			"Callback body must be valid JSON.",
@@ -277,9 +289,10 @@ export const splits = (options?: SplitsPluginOptions) => {
 		endpoints: (ctx) => {
 			const initialTransport = tryResolveMobileMoneyTransport(ctx);
 			const resultCallbackPath =
-				initialTransport?.resultCallbackPath ?? DEFAULT_RESULT_CALLBACK_PATH;
+				initialTransport?.resultCallbackPath ?? SPLIT_MOBILE_MONEY_RESULT_PATH;
 			const timeoutCallbackPath =
-				initialTransport?.timeoutCallbackPath ?? DEFAULT_TIMEOUT_CALLBACK_PATH;
+				initialTransport?.timeoutCallbackPath ??
+				SPLIT_MOBILE_MONEY_TIMEOUT_PATH;
 			const callbackRateLimit = ctx.rateLimit({
 				max: 120,
 				window: 60,
@@ -297,8 +310,16 @@ export const splits = (options?: SplitsPluginOptions) => {
 								externalId: z.string().trim().min(1).optional(),
 								destination: splitDestinationSchema,
 								mode: splitPayoutModeSchema.optional(),
-								minimumPayout: z.array(splitMoneySchema).readonly().optional(),
-								payoutFee: z.array(splitMoneySchema).readonly().optional(),
+								minimumPayout: z
+									.array(splitMinimumPayoutMoneySchema)
+									.max(1)
+									.readonly()
+									.optional(),
+								payoutFee: z
+									.array(splitPayoutFeeMoneySchema)
+									.max(1)
+									.readonly()
+									.optional(),
 								metadata: metadataSchema.optional(),
 							}),
 						},
@@ -352,8 +373,16 @@ export const splits = (options?: SplitsPluginOptions) => {
 								name: z.string().trim().min(1).optional(),
 								destination: splitDestinationSchema.optional(),
 								mode: splitPayoutModeSchema.optional(),
-								minimumPayout: z.array(splitMoneySchema).readonly().optional(),
-								payoutFee: z.array(splitMoneySchema).readonly().optional(),
+								minimumPayout: z
+									.array(splitMinimumPayoutMoneySchema)
+									.max(1)
+									.readonly()
+									.optional(),
+								payoutFee: z
+									.array(splitPayoutFeeMoneySchema)
+									.max(1)
+									.readonly()
+									.optional(),
 								metadata: metadataSchema.optional(),
 							}),
 						},
@@ -539,16 +568,16 @@ export const splits = (options?: SplitsPluginOptions) => {
 								paymentIntentId: z.string().trim().min(1),
 							}),
 						},
-						async ({ body }) => {
-							const recipient = await findRecipientById(
-								ctx.adapter,
-								body.recipientId,
-							);
-							if (!recipient) {
-								throw splitsErrors.recipientNotFound();
-							}
-							return releasePendingSplit(ctx, body, resolvedOptions);
-						},
+						async ({ body }) =>
+							releasePendingSplit(
+								ctx,
+								{
+									recipientId: body.recipientId,
+									paymentIntentId: body.paymentIntentId,
+									force: true,
+								},
+								resolvedOptions,
+							),
 					),
 				},
 
@@ -689,12 +718,34 @@ export const splits = (options?: SplitsPluginOptions) => {
 						{
 							recipientId: payload.recipientId,
 							paymentIntentId: payload.paymentIntentId,
+							force: false,
 						},
 						resolvedOptions,
 					);
 				},
 				options: { attempts: 3 },
 			}),
+
+			[SPLIT_JOB_SWEEP_DUE_RELEASES]:
+				defineSenlyJob<SweepDueReleasesJobPayload>({
+					handler: async (payload) => {
+						await releaseDuePendingSplits(ctx, resolvedOptions);
+						if (payload?.reschedule) {
+							const nextSlot =
+								Math.floor(now().getTime() / SWEEP_DUE_RELEASES_INTERVAL_MS) +
+								1;
+							await ctx.jobs.enqueue<SweepDueReleasesJobPayload>(
+								SPLIT_JOB_SWEEP_DUE_RELEASES,
+								{ reschedule: true },
+								{
+									delay: SWEEP_DUE_RELEASES_INTERVAL_MS,
+									jobId: `split-sweep-due-releases-${nextSlot}`,
+								},
+							);
+						}
+					},
+					options: { attempts: 3 },
+				}),
 
 			[SPLIT_JOB_DISPATCH_PAYOUT]:
 				defineSenlyJob<DispatchSplitPayoutJobPayload>({
@@ -711,35 +762,42 @@ export const splits = (options?: SplitsPluginOptions) => {
 					options: { attempts: 3 },
 				}),
 
+			[SPLIT_JOB_RECONCILE_PAYOUT]:
+				defineSenlyJob<ReconcilePayoutStatusJobPayload>({
+					handler: async (payload) => {
+						await reconcileSplitPayoutStatusJob(
+							ctx,
+							{
+								splitPayoutId: payload.splitPayoutId,
+								attempt: payload.attempt,
+							},
+							resolvedOptions,
+						);
+					},
+					options: { attempts: 3 },
+				}),
+
 			[SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT]:
 				defineSenlyJob<RetryAutomaticPayoutJobPayload>({
 					handler: async (payload) => {
-						try {
-							await retrySplitPayout(
-								ctx,
-								{ splitPayoutId: payload.splitPayoutId, automatic: true },
-								resolvedOptions,
-							);
-						} catch (error) {
-							if (
-								isSenlyPluginError(error) &&
-								IGNORABLE_AUTOMATIC_RETRY_CODES.has(error.code)
-							) {
-								ctx.logger.warn(
-									"Skipped automatic split payout retry because payout or recipient state changed.",
-									{
-										splitPayoutId: payload.splitPayoutId,
-										code: error.code,
-									},
-								);
-								return;
-							}
-							throw error;
-						}
+						await runAutomaticPayoutRetryJob(ctx, payload, resolvedOptions);
 					},
 					options: { attempts: 3 },
 				}),
 		}),
+
+		init: async (ctx) => {
+			const nextSlot =
+				Math.floor(now().getTime() / SWEEP_DUE_RELEASES_INTERVAL_MS) + 1;
+			await ctx.jobs.enqueue<SweepDueReleasesJobPayload>(
+				SPLIT_JOB_SWEEP_DUE_RELEASES,
+				{ reschedule: true },
+				{
+					delay: SWEEP_DUE_RELEASES_INTERVAL_MS,
+					jobId: `split-sweep-due-releases-${nextSlot}`,
+				},
+			);
+		},
 
 		hooks: {
 			onPaymentSucceeded: async (event, ctx) => {

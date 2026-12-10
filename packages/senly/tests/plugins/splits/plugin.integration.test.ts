@@ -1,12 +1,13 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { buildSchema, generateSQL } from "@senly/schema/engine";
-import { DEFAULT_CURRENCY, Price } from "@senly/shared";
+import { Currency, DEFAULT_CURRENCY, Price } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import * as z from "zod";
 
 import { router } from "@/core/api";
-import { createSenly } from "@/core/init";
+import { createSenly, createSenlyEndpoint } from "@/core/init";
+import { defineSenlyPlugin } from "@/core/plugins";
 import {
 	SPLIT_ERROR_CODES,
 	type SplitsClient,
@@ -23,6 +24,10 @@ import {
 	createSplitPayoutRow,
 	findSplitPayoutById,
 } from "@/core/plugins/splits/store";
+import {
+	SPLIT_MOBILE_MONEY_RESULT_PATH,
+	SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
+} from "@/core/plugins/splits/transport";
 import type { PluginNamespacesFromPlugins } from "@/core/plugins/types";
 import { validatePluginGraph } from "@/core/plugins/validate";
 import "@/core/providers/daraja";
@@ -546,6 +551,282 @@ describe("splits plugin manifest and callback HTTP security", () => {
 			expect(settled?.status).toBe("succeeded");
 			expect(settled?.providerTransactionId).toBe("RKTSEC001");
 			expect(emittedEvents).toContain("split.payout.succeeded");
+		} finally {
+			uninstallSettings();
+		}
+	});
+
+	it("exposes lazy baseURL and tunnelURL getters on linked plugin contexts", async () => {
+		const adapter = createInMemoryAdapter();
+		let capturedPluginCtx: { baseURL: string; tunnelURL?: string } | undefined;
+		const probePlugin = defineSenlyPlugin({
+			id: "probe",
+			endpoints: (pluginCtx) => {
+				capturedPluginCtx = pluginCtx;
+				return {
+					inspectUrls: createSenlyEndpoint(
+						"/probe/urls",
+						{ method: "GET" },
+						async () => ({
+							baseURL: pluginCtx.baseURL,
+							tunnelURL: pluginCtx.tunnelURL ?? null,
+						}),
+					),
+				};
+			},
+		});
+
+		const ctx = partialFake<PaymentContext>({
+			appName: "lazy-url-test",
+			baseURL: "",
+			tunnelURL: undefined,
+			version: DEFAULT_VERSION,
+			secret: INSTANCE_SECRET,
+			options: partialFake<SenlyOptions>({
+				version: DEFAULT_VERSION,
+				rateLimit: { enabled: false },
+			}),
+			adapter,
+			internalAdapter: {
+				createEvent: async () => partialFake({ id: "evt_1", type: "probe" }),
+				findWebhookDeliveriesByEvent: async () => [],
+			},
+			paymentRegistry: {
+				router: () => ({
+					byInboundPath: () => null,
+				}),
+			},
+			runtimeEvents: {
+				emit: () => undefined,
+			},
+			logger: {
+				info: () => undefined,
+				warn: () => undefined,
+				error: () => undefined,
+				debug: () => undefined,
+				logWarning: () => undefined,
+			},
+		});
+
+		const [resolved] = linkPlugins(
+			ctx,
+			collectPluginGraph([probePlugin]),
+			new Map(),
+		);
+		expect(resolved).toBeDefined();
+		expect(capturedPluginCtx?.baseURL).toBe("");
+		expect(capturedPluginCtx?.tunnelURL).toBeUndefined();
+
+		ctx.baseURL = "https://lazy.example.com/api/billing";
+		ctx.tunnelURL = "https://tunnel-demo.trycloudflare.com";
+		expect(capturedPluginCtx?.baseURL).toBe(
+			"https://lazy.example.com/api/billing",
+		);
+		expect(capturedPluginCtx?.tunnelURL).toBe(
+			"https://tunnel-demo.trycloudflare.com",
+		);
+
+		ctx.plugins = resolved ? [resolved] : [];
+		ctx.pluginNamespaces = resolved
+			? { [resolved.namespace]: resolved.endpoints ?? {} }
+			: {};
+
+		const { handler } = router(ctx, { routeServerOnly: "all" });
+		const updatedRes = await handler(
+			new Request("https://lazy.example.com/api/billing/probe/urls", {
+				method: "GET",
+			}),
+		);
+		expect(updatedRes.status).toBe(200);
+		expect(await updatedRes.json()).toEqual({
+			baseURL: "https://lazy.example.com/api/billing",
+			tunnelURL: "https://tunnel-demo.trycloudflare.com",
+		});
+	});
+
+	it("returns HTTP 400 across splits RPC and callback routes on USD currency, off-step payout amounts, duplicate shares, and malformed callback payloads", async () => {
+		expect(SPLIT_B2C_RESULT_PATH).toBe(SPLIT_MOBILE_MONEY_RESULT_PATH);
+		expect(SPLIT_B2C_TIMEOUT_PATH).toBe(SPLIT_MOBILE_MONEY_TIMEOUT_PATH);
+
+		const env = {
+			NODE_ENV: "test",
+			DARAJA_CONSUMER_KEY: "test-consumer-key",
+			DARAJA_CONSUMER_SECRET: "test-consumer-secret",
+			DARAJA_BUSINESS_SHORT_CODE: "174379",
+			DARAJA_PASS_KEY: "test-pass-key",
+			DARAJA_CALLBACK_SOURCE_IPS: ALLOWED_CALLBACK_IP,
+			DARAJA_CALLBACK_TOKEN_SECRET: CALLBACK_TOKEN_SECRET,
+		};
+		const parsedSettings = parseDarajaSettings(env, { baseURL: BASE_URL });
+		const uninstallSettings = installDarajaSettings(env, parsedSettings);
+
+		try {
+			const adapter = createInMemoryAdapter();
+			const plugin = splits();
+			const ctx = partialFake<PaymentContext>({
+				appName: "splits-validation-test",
+				baseURL: `${BASE_URL}/api/billing`,
+				version: DEFAULT_VERSION,
+				secret: INSTANCE_SECRET,
+				options: partialFake<SenlyOptions>({
+					version: DEFAULT_VERSION,
+					rateLimit: { enabled: false },
+					trustedIpHeaders: ["x-forwarded-for"],
+				}),
+				adapter,
+				internalAdapter: {
+					createEvent: async (input) =>
+						partialFake({
+							id: "evt_val_1",
+							type: input.type,
+						}),
+					findWebhookDeliveriesByEvent: async () => [],
+				},
+				paymentRegistry: {
+					router: () => ({
+						byInboundPath: () => null,
+					}),
+				},
+				runtimeEvents: {
+					emit: () => undefined,
+				},
+				logger: {
+					info: () => undefined,
+					warn: () => undefined,
+					error: () => undefined,
+					debug: () => undefined,
+					logWarning: () => undefined,
+				},
+			});
+
+			const [resolved] = linkPlugins(
+				ctx,
+				collectPluginGraph([plugin]),
+				new Map(),
+			);
+			expect(resolved).toBeDefined();
+			ctx.plugins = resolved ? [resolved] : [];
+			ctx.pluginNamespaces = resolved
+				? { [resolved.namespace]: resolved.endpoints ?? {} }
+				: {};
+
+			const recipient = await createRecipient(adapter, {
+				name: "Partner Gamma",
+				destination: { type: "mobile_money", phoneNumber: "+254712345678" },
+				mode: "manual",
+			});
+			await appendLedgerEntry(adapter, {
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				kind: "allocation_credit",
+				amount: 10_000,
+				idempotencyKey: "alloc:pi_val_1:payment:partner",
+			});
+			const payout = await createSplitPayoutRow(adapter, {
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				grossAmount: 5_000,
+				feeAmount: 0,
+				netAmount: 5_000,
+				status: "processing",
+				providerOriginatorConversationId: "orig_val_1",
+				providerConversationId: "conv_val_1",
+				idempotencyKey: "manual:val:1",
+			});
+			await appendLedgerEntry(adapter, {
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				kind: "payout_reserved",
+				amount: -5_000,
+				splitPayoutId: payout.id,
+				idempotencyKey: `reserve:${payout.id}`,
+			});
+			const validToken = signCallbackToken(
+				payout.id,
+				CALLBACK_TOKEN_SECRET,
+				new Date(),
+			);
+
+			const { handler } = router(ctx, { routeServerOnly: "all" });
+
+			const usdBalanceRes = await handler(
+				new Request(
+					`${BASE_URL}/api/billing/splits/balances/retrieve?recipientId=${recipient.id}&currency=${Currency.USD}`,
+					{ method: "GET" },
+				),
+			);
+			expect(usdBalanceRes.status).toBe(400);
+
+			const usdPayoutRes = await handler(
+				new Request(`${BASE_URL}/api/billing/splits/payouts`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						recipientId: recipient.id,
+						currency: Currency.USD,
+					}),
+				}),
+			);
+			expect(usdPayoutRes.status).toBe(400);
+
+			const offStepPayoutRes = await handler(
+				new Request(`${BASE_URL}/api/billing/splits/payouts`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						recipientId: recipient.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 1050,
+					}),
+				}),
+			);
+			expect(offStepPayoutRes.status).toBe(400);
+
+			const dupRuleRes = await handler(
+				new Request(`${BASE_URL}/api/billing/splits/rules`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						scope: { type: "account" },
+						currency: DEFAULT_CURRENCY,
+						shares: [
+							{ recipientId: recipient.id, basisPoints: 2000 },
+							{ recipientId: recipient.id, basisPoints: 3000 },
+						],
+					}),
+				}),
+			);
+			expect(dupRuleRes.status).toBe(400);
+
+			const invalidJsonCallbackRes = await handler(
+				new Request(
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
+					{
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"x-forwarded-for": ALLOWED_CALLBACK_IP,
+						},
+						body: "not-valid-json{",
+					},
+				),
+			);
+			expect(invalidJsonCallbackRes.status).toBe(400);
+
+			const malformedBodyCallbackRes = await handler(
+				new Request(
+					`${BASE_URL}/api/billing${SPLIT_MOBILE_MONEY_RESULT_PATH}?t=${encodeURIComponent(validToken)}`,
+					{
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"x-forwarded-for": ALLOWED_CALLBACK_IP,
+						},
+						body: JSON.stringify({ invalid: true }),
+					},
+				),
+			);
+			expect(malformedBodyCallbackRes.status).toBe(400);
 		} finally {
 			uninstallSettings();
 		}

@@ -15,6 +15,7 @@ import type {
 	PriceResponse,
 } from "@/core/schemas";
 
+import { splitsErrors } from "./errors";
 import { splitsEvents } from "./events";
 import {
 	calculateRefundOffsets,
@@ -30,7 +31,9 @@ import {
 	findAllSplitPayoutsByRecipient,
 	findLedgerEntriesByPaymentIntent,
 	findRecipientById,
+	findUnreleasedCreditsDue,
 	lockRecipientRow,
+	type StoredSplitLedgerEntry,
 } from "./store";
 import type {
 	ResolvedSplitsOptions,
@@ -43,6 +46,7 @@ import type {
 
 export const SPLIT_JOB_INITIATE_INSTANT_PAYOUT = "initiateInstantPayout";
 export const SPLIT_JOB_RELEASE_PENDING = "releasePending";
+export const SPLIT_JOB_SWEEP_DUE_RELEASES = "sweepDueReleases";
 
 export interface InitiateInstantPayoutJobPayload {
 	recipientId: string;
@@ -52,6 +56,10 @@ export interface InitiateInstantPayoutJobPayload {
 export interface ReleasePendingJobPayload {
 	recipientId: string;
 	paymentIntentId: string;
+}
+
+export interface SweepDueReleasesJobPayload {
+	reschedule?: boolean;
 }
 
 export type SplitAllocationItem = {
@@ -68,11 +76,22 @@ export interface AllocatePaymentSplitsResult {
 export interface ReleasePendingSplitInput {
 	recipientId: string;
 	paymentIntentId: string;
+	force?: boolean;
 }
 
 export interface ReleasePendingSplitResult {
 	releasedAmount: number;
 	currency: SplitCurrency;
+}
+
+export interface ReleaseDuePendingSplitsOptions {
+	now?: Date;
+	limit?: number;
+}
+
+export interface ReleaseDuePendingSplitsResult {
+	releasedCount: number;
+	releasedAmount: number;
 }
 
 interface AllocateTransactionResult {
@@ -106,15 +125,18 @@ interface PlannedAllocation {
 	amount: number;
 }
 
-interface RecipientCreditSummary {
+interface RecipientPolicyBucket {
+	refundPolicy: SplitRefundPolicy;
 	originalCredit: number;
 	ruleId: string | null;
-	refundPolicy: SplitRefundPolicy;
+	credits: StoredSplitLedgerEntry[];
 }
 
 const HOUR_MS = 3_600_000;
 const DEFAULT_MINIMUM_PAYOUT_MINOR_UNITS = 1000;
 const RELEASE_KEY_PREFIX = "release:";
+const SWEEP_BATCH_LIMIT = 100;
+const MAX_SWEEP_BATCHES = 20;
 
 const resolveEffectiveMinimumPayout = (
 	recipient: SplitRecipient,
@@ -224,6 +246,18 @@ export const allocatePaymentSplits = async (
 	const invoiceItems = invoice
 		? await ctx.internalAdapter.findInvoiceItemsByInvoice(invoice.id)
 		: [];
+	const pricedCheckoutLines =
+		!invoice &&
+		checkoutSession &&
+		checkoutSession.line_items.length > 1 &&
+		ctx.internalAdapter.priceCheckoutSessionLineItems
+			? await ctx.internalAdapter
+					.priceCheckoutSessionLineItems(
+						checkoutSession.id,
+						paymentIntent.currency,
+					)
+					.catch(() => null)
+			: null;
 
 	const priceCache = new Map<string, PriceResponse | null>();
 	const findCachedPrice = async (
@@ -343,21 +377,138 @@ export const allocatePaymentSplits = async (
 				);
 				pushRuleAllocations(paymentLevelRule, baseAmount, null);
 			} else if (invoice && invoiceItems.length > 0) {
+				let positiveLineMaxSum = 0;
+				const preparedLines: Array<{
+					itemId: string;
+					rule: SplitRule;
+					rawLineBase: number;
+				}> = [];
 				for (const item of invoiceItems) {
-					const rule = await resolveItemRule(item.price_id);
-					if (!rule) continue;
 					const linePreTax = Math.max(0, item.amount - item.discount_amount);
 					const lineGross = Math.max(0, linePreTax + item.tax_amount);
+					positiveLineMaxSum += Math.max(linePreTax, lineGross);
+					const rule = await resolveItemRule(item.price_id);
+					if (!rule) continue;
 					const rawLineBase = rule.base === "gross" ? lineGross : linePreTax;
+					preparedLines.push({ itemId: item.id, rule, rawLineBase });
+				}
+				const effectiveDenominator =
+					invoice.total > 0 ? Math.max(invoice.total, positiveLineMaxSum) : 0;
+				for (const line of preparedLines) {
 					const effectiveBase =
-						invoice.total > 0
+						effectiveDenominator > 0
 							? prorateLineBase(
-									rawLineBase,
+									line.rawLineBase,
 									paymentIntent.amount,
-									invoice.total,
+									effectiveDenominator,
 								)
 							: 0;
-					pushRuleAllocations(rule, effectiveBase, item.id);
+					pushRuleAllocations(line.rule, effectiveBase, line.itemId);
+				}
+			} else if (checkoutSession && checkoutSession.line_items.length > 1) {
+				const resolvedLines: Array<{
+					lineItemId: string;
+					priceId: string;
+					linePreTax: number;
+					lineGross: number;
+				}> = [];
+				let allLinesPriced = true;
+				let sumLinePreTax = 0;
+				let sumLineGross = 0;
+
+				for (
+					let index = 0;
+					index < checkoutSession.line_items.length;
+					index += 1
+				) {
+					const lineItem = checkoutSession.line_items[index];
+					if (!lineItem) continue;
+					const pricedLine =
+						pricedCheckoutLines &&
+						pricedCheckoutLines.length === checkoutSession.line_items.length &&
+						pricedCheckoutLines[index]?.price_id === lineItem.price_id
+							? pricedCheckoutLines[index]
+							: undefined;
+
+					let linePreTax: number | null = null;
+					let lineGross: number | null = null;
+					if (pricedLine) {
+						linePreTax = Math.max(0, pricedLine.amount);
+						lineGross = Math.max(0, pricedLine.amount + pricedLine.tax_amount);
+					} else {
+						const price = await findCachedPrice(lineItem.price_id);
+						const currencyOptionUnitAmount =
+							price?.currency_options?.[paymentIntent.currency]?.unit_amount;
+						const unitAmount =
+							currencyOptionUnitAmount !== undefined &&
+							currencyOptionUnitAmount !== null
+								? currencyOptionUnitAmount
+								: (price?.unit_amount ?? null);
+						if (unitAmount !== null && lineItem.quantity > 0) {
+							linePreTax = Math.max(0, unitAmount * lineItem.quantity);
+							lineGross = linePreTax;
+						}
+					}
+
+					if (linePreTax === null || lineGross === null) {
+						allLinesPriced = false;
+						break;
+					}
+					sumLinePreTax += linePreTax;
+					sumLineGross += lineGross;
+					resolvedLines.push({
+						lineItemId: String(lineItem.id),
+						priceId: lineItem.price_id,
+						linePreTax,
+						lineGross,
+					});
+				}
+
+				if (allLinesPriced && sumLineGross > 0) {
+					const internalMetadata =
+						await ctx.internalAdapter.findCheckoutSessionInternalMetadata?.(
+							checkoutSession.id,
+						);
+					const snapshot = internalMetadata
+						? readCheckoutChargeSnapshot(internalMetadata, paymentIntent.id)
+						: null;
+					const targetGross = paymentIntent.amount;
+					const targetNet =
+						snapshot && snapshot.net_amount + snapshot.tax_amount > 0
+							? prorateLineBase(
+									snapshot.net_amount,
+									paymentIntent.amount,
+									snapshot.net_amount + snapshot.tax_amount,
+								)
+							: prorateLineBase(
+									sumLinePreTax,
+									paymentIntent.amount,
+									sumLineGross,
+								);
+
+					for (const line of resolvedLines) {
+						const rule = await resolveItemRule(line.priceId);
+						if (!rule) continue;
+						const effectiveBase =
+							rule.base === "gross"
+								? prorateLineBase(line.lineGross, targetGross, sumLineGross)
+								: sumLinePreTax > 0
+									? prorateLineBase(line.linePreTax, targetNet, sumLinePreTax)
+									: 0;
+						pushRuleAllocations(rule, effectiveBase, line.lineItemId);
+					}
+				} else {
+					const fallbackRule = await resolveItemRule(null);
+					if (fallbackRule) {
+						const baseAmount = await resolvePaymentLevelBaseAmount(
+							ctx,
+							fallbackRule,
+							paymentIntent,
+							invoice,
+							checkoutSession,
+						);
+						pushRuleAllocations(fallbackRule, baseAmount, null);
+					}
 				}
 			} else {
 				const singlePriceId =
@@ -389,7 +540,11 @@ export const allocatePaymentSplits = async (
 			const allocations: SplitAllocationItem[] = [];
 			const createdAllocations: SplitAllocationItem[] = [];
 			const immediateRecipients = new Set<string>();
-			const delayedHoursByRecipient = new Map<string, number>();
+			const delayedReleaseKeys = new Set<string>();
+			const delayedReleases: Array<{
+				recipientId: string;
+				delayHours: number;
+			}> = [];
 
 			for (const item of planned) {
 				const availableAt =
@@ -425,20 +580,17 @@ export const allocatePaymentSplits = async (
 					if (item.releaseDelayHours === 0) {
 						immediateRecipients.add(item.recipientId);
 					} else {
-						const existingDelay =
-							delayedHoursByRecipient.get(item.recipientId) ?? 0;
-						delayedHoursByRecipient.set(
-							item.recipientId,
-							Math.max(existingDelay, item.releaseDelayHours),
-						);
+						const releaseKey = `${item.recipientId}:${item.releaseDelayHours}`;
+						if (!delayedReleaseKeys.has(releaseKey)) {
+							delayedReleaseKeys.add(releaseKey);
+							delayedReleases.push({
+								recipientId: item.recipientId,
+								delayHours: item.releaseDelayHours,
+							});
+						}
 					}
 				}
 			}
-
-			const delayedReleases = Array.from(
-				delayedHoursByRecipient.entries(),
-				([recipientId, delayHours]) => ({ recipientId, delayHours }),
-			);
 
 			return {
 				allocations,
@@ -493,7 +645,7 @@ export const allocatePaymentSplits = async (
 			},
 			{
 				delay: release.delayHours * HOUR_MS,
-				jobId: `split-release-${canonicalPaymentIntentId}-${release.recipientId}`,
+				jobId: `split-release-${canonicalPaymentIntentId}-${release.recipientId}-${release.delayHours}h`,
 			},
 		);
 	}
@@ -501,82 +653,149 @@ export const allocatePaymentSplits = async (
 	return { allocations: txResult.allocations };
 };
 
-export const releasePendingSplit = async (
+interface ReleaseTxResult {
+	releasedAmount: number;
+	releasedCount: number;
+	firstReleasedCreditId: string | null;
+}
+
+const releasePendingSplitInternal = async (
 	ctx: SenlyPluginContext,
-	input: ReleasePendingSplitInput,
+	input: ReleasePendingSplitInput & { asOf?: Date },
 	options: ResolvedSplitsOptions,
-): Promise<ReleasePendingSplitResult> => {
+): Promise<ReleasePendingSplitResult & { releasedCount: number }> => {
 	const currency: SplitCurrency = DEFAULT_CURRENCY;
+	const force = input.force ?? true;
 
-	const txResult = await runWithTransaction(ctx.adapter, async () => {
-		const releasedAt = now();
-		await lockRecipientRow(ctx.adapter, input.recipientId);
-
-		const entries = await findLedgerEntriesByPaymentIntent(
-			ctx.adapter,
-			input.paymentIntentId,
-			{ recipientId: input.recipientId, currency },
-		);
-
-		const releasedCreditIds = new Set<string>();
-		let pendingRefundSum = 0;
-		for (const entry of entries) {
-			if (
-				entry.kind === "allocation_released" &&
-				entry.idempotencyKey.startsWith(RELEASE_KEY_PREFIX)
-			) {
-				releasedCreditIds.add(
-					entry.idempotencyKey.slice(RELEASE_KEY_PREFIX.length),
-				);
-			} else if (entry.kind === "pending_refund_debit") {
-				pendingRefundSum += entry.amount;
+	const txResult = await runWithTransaction(
+		ctx.adapter,
+		async (): Promise<ReleaseTxResult> => {
+			const releasedAt = input.asOf ?? now();
+			const recipient = await lockRecipientRow(ctx.adapter, input.recipientId);
+			if (!recipient) {
+				if (force) {
+					throw splitsErrors.recipientNotFound();
+				}
+				return {
+					releasedAmount: 0,
+					releasedCount: 0,
+					firstReleasedCreditId: null,
+				};
 			}
-		}
 
-		const unreleasedCredits = entries.filter(
-			(entry) =>
-				entry.kind === "allocation_credit" &&
-				entry.availableAt !== null &&
-				!releasedCreditIds.has(entry.id),
-		);
+			const entries = await findLedgerEntriesByPaymentIntent(
+				ctx.adapter,
+				input.paymentIntentId,
+				{ recipientId: input.recipientId, currency },
+			);
 
-		if (unreleasedCredits.length === 0) {
-			return { releasedAmount: 0, released: false };
-		}
+			const releasedCreditIds = new Set<string>();
+			let pendingRefundSum = 0;
+			for (const entry of entries) {
+				if (
+					entry.kind === "allocation_released" &&
+					entry.idempotencyKey.startsWith(RELEASE_KEY_PREFIX)
+				) {
+					releasedCreditIds.add(
+						entry.idempotencyKey.slice(RELEASE_KEY_PREFIX.length),
+					);
+				} else if (entry.kind === "pending_refund_debit") {
+					pendingRefundSum += entry.amount;
+				}
+			}
 
-		let newlyReleasedCreditSum = 0;
-		let createdCount = 0;
-		for (const credit of unreleasedCredits) {
-			const { created } = await appendLedgerEntry(ctx.adapter, {
-				recipientId: input.recipientId,
-				currency,
-				kind: "allocation_released",
-				amount: 0,
-				ruleId: credit.ruleId,
-				paymentIntentId: credit.paymentIntentId,
-				lineItemId: credit.lineItemId,
-				idempotencyKey: `${RELEASE_KEY_PREFIX}${credit.id}`,
-				createdAt: releasedAt,
+			let totalUnreleasedBefore = 0;
+			for (const entry of entries) {
+				if (
+					entry.kind === "allocation_credit" &&
+					entry.availableAt !== null &&
+					!releasedCreditIds.has(entry.id)
+				) {
+					totalUnreleasedBefore += entry.amount;
+				}
+			}
+
+			const releasedAtMs = releasedAt.getTime();
+			const unreleasedCredits = entries.filter((entry) => {
+				if (
+					entry.kind !== "allocation_credit" ||
+					entry.availableAt === null ||
+					releasedCreditIds.has(entry.id)
+				) {
+					return false;
+				}
+				if (force) {
+					return true;
+				}
+				return new Date(entry.availableAt).getTime() <= releasedAtMs;
 			});
-			if (created) {
-				createdCount += 1;
-				newlyReleasedCreditSum += credit.amount;
+
+			if (unreleasedCredits.length === 0) {
+				return {
+					releasedAmount: 0,
+					releasedCount: 0,
+					firstReleasedCreditId: null,
+				};
 			}
-		}
 
-		if (createdCount === 0) {
-			return { releasedAmount: 0, released: false };
-		}
+			let newlyReleasedCreditSum = 0;
+			let createdCount = 0;
+			let firstReleasedCreditId: string | null = null;
+			for (const credit of unreleasedCredits) {
+				const { created } = await appendLedgerEntry(ctx.adapter, {
+					recipientId: input.recipientId,
+					currency,
+					kind: "allocation_released",
+					amount: 0,
+					ruleId: credit.ruleId,
+					paymentIntentId: credit.paymentIntentId,
+					lineItemId: credit.lineItemId,
+					idempotencyKey: `${RELEASE_KEY_PREFIX}${credit.id}`,
+					createdAt: releasedAt,
+				});
+				if (created) {
+					createdCount += 1;
+					newlyReleasedCreditSum += credit.amount;
+					if (firstReleasedCreditId === null) {
+						firstReleasedCreditId = credit.id;
+					}
+				}
+			}
 
-		const releasedAmount = Math.max(
-			0,
-			newlyReleasedCreditSum + pendingRefundSum,
-		);
+			if (createdCount === 0) {
+				return {
+					releasedAmount: 0,
+					releasedCount: 0,
+					firstReleasedCreditId: null,
+				};
+			}
 
-		return { releasedAmount, released: true };
-	});
+			const totalUnreleasedAfter = Math.max(
+				0,
+				totalUnreleasedBefore - newlyReleasedCreditSum,
+			);
+			const excessRefundBefore = Math.max(
+				0,
+				-pendingRefundSum - totalUnreleasedBefore,
+			);
+			const excessRefundAfter = Math.max(
+				0,
+				-pendingRefundSum - totalUnreleasedAfter,
+			);
+			const releasedAmount = Math.max(
+				0,
+				newlyReleasedCreditSum - (excessRefundAfter - excessRefundBefore),
+			);
 
-	if (txResult.released) {
+			return {
+				releasedAmount,
+				releasedCount: createdCount,
+				firstReleasedCreditId,
+			};
+		},
+	);
+
+	if (txResult.releasedCount > 0) {
 		const eligible = await shouldEnqueueInstantPayout(
 			ctx,
 			input.recipientId,
@@ -589,7 +808,7 @@ export const releasePendingSplit = async (
 				SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
 				{ recipientId: input.recipientId, currency },
 				{
-					jobId: `split-instant-release-${input.paymentIntentId}-${input.recipientId}`,
+					jobId: `split-instant-release-${input.paymentIntentId}-${input.recipientId}-${txResult.firstReleasedCreditId ?? "batch"}`,
 				},
 			);
 		}
@@ -597,7 +816,139 @@ export const releasePendingSplit = async (
 
 	return {
 		releasedAmount: txResult.releasedAmount,
+		releasedCount: txResult.releasedCount,
 		currency,
+	};
+};
+
+export const releasePendingSplit = async (
+	ctx: SenlyPluginContext,
+	input: ReleasePendingSplitInput,
+	options: ResolvedSplitsOptions,
+): Promise<ReleasePendingSplitResult> => {
+	const result = await releasePendingSplitInternal(ctx, input, options);
+	return {
+		releasedAmount: result.releasedAmount,
+		currency: result.currency,
+	};
+};
+
+const releaseStandaloneDueCredit = async (
+	ctx: SenlyPluginContext,
+	credit: StoredSplitLedgerEntry,
+	options: ResolvedSplitsOptions,
+	asOf: Date,
+): Promise<boolean> => {
+	const released = await runWithTransaction(ctx.adapter, async () => {
+		const recipient = await lockRecipientRow(ctx.adapter, credit.recipientId);
+		if (!recipient) return false;
+		if (
+			credit.availableAt === null ||
+			new Date(credit.availableAt).getTime() > asOf.getTime()
+		) {
+			return false;
+		}
+		const { created } = await appendLedgerEntry(ctx.adapter, {
+			recipientId: credit.recipientId,
+			currency: credit.currency,
+			kind: "allocation_released",
+			amount: 0,
+			ruleId: credit.ruleId,
+			paymentIntentId: credit.paymentIntentId,
+			lineItemId: credit.lineItemId,
+			idempotencyKey: `${RELEASE_KEY_PREFIX}${credit.id}`,
+			createdAt: asOf,
+		});
+		return created;
+	});
+
+	if (released) {
+		const eligible = await shouldEnqueueInstantPayout(
+			ctx,
+			credit.recipientId,
+			credit.currency,
+			options,
+			now(),
+		);
+		if (eligible) {
+			await ctx.jobs.enqueue<InitiateInstantPayoutJobPayload>(
+				SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
+				{ recipientId: credit.recipientId, currency: credit.currency },
+				{
+					jobId: `split-instant-release-credit-${credit.id}`,
+				},
+			);
+		}
+	}
+
+	return released;
+};
+
+export const releaseDuePendingSplits = async (
+	ctx: SenlyPluginContext,
+	options: ResolvedSplitsOptions,
+	sweepOptions?: ReleaseDuePendingSplitsOptions,
+): Promise<ReleaseDuePendingSplitsResult> => {
+	const asOf = sweepOptions?.now ?? now();
+	const explicitLimit = sweepOptions?.limit;
+	let totalReleasedCount = 0;
+	let totalReleasedAmount = 0;
+
+	const maxBatches = explicitLimit !== undefined ? 1 : MAX_SWEEP_BATCHES;
+	for (let batchIndex = 0; batchIndex < maxBatches; batchIndex += 1) {
+		const dueCredits = await findUnreleasedCreditsDue(ctx.adapter, {
+			asOf,
+			limit: explicitLimit ?? SWEEP_BATCH_LIMIT,
+		});
+		if (dueCredits.length === 0) break;
+
+		let batchReleasedCount = 0;
+		const seenPaymentIntentPairs = new Set<string>();
+		for (const credit of dueCredits) {
+			if (credit.paymentIntentId !== null) {
+				const pairKey = `${credit.recipientId}:${credit.paymentIntentId}`;
+				if (seenPaymentIntentPairs.has(pairKey)) continue;
+				seenPaymentIntentPairs.add(pairKey);
+
+				const released = await releasePendingSplitInternal(
+					ctx,
+					{
+						recipientId: credit.recipientId,
+						paymentIntentId: credit.paymentIntentId,
+						force: false,
+						asOf,
+					},
+					options,
+				);
+				batchReleasedCount += released.releasedCount;
+				totalReleasedAmount += released.releasedAmount;
+			} else {
+				const released = await releaseStandaloneDueCredit(
+					ctx,
+					credit,
+					options,
+					asOf,
+				);
+				if (released) {
+					batchReleasedCount += 1;
+					totalReleasedAmount += Math.max(0, credit.amount);
+				}
+			}
+		}
+
+		totalReleasedCount += batchReleasedCount;
+		if (
+			explicitLimit !== undefined ||
+			dueCredits.length < SWEEP_BATCH_LIMIT ||
+			batchReleasedCount === 0
+		) {
+			break;
+		}
+	}
+
+	return {
+		releasedCount: totalReleasedCount,
+		releasedAmount: totalReleasedAmount,
 	};
 };
 
@@ -676,38 +1027,45 @@ export const applyRefundSplits = async (
 			}
 
 			const recipientOrder: string[] = [];
-			const summaryByRecipient = new Map<string, RecipientCreditSummary>();
+			const bucketsByRecipient = new Map<
+				string,
+				Map<SplitRefundPolicy, RecipientPolicyBucket>
+			>();
 			for (const credit of creditEntries) {
 				const policy: SplitRefundPolicy =
 					credit.refundPolicy ?? "carry_negative";
-				const existing = summaryByRecipient.get(credit.recipientId);
-				if (!existing) {
+				let policyBuckets = bucketsByRecipient.get(credit.recipientId);
+				if (!policyBuckets) {
 					recipientOrder.push(credit.recipientId);
-					summaryByRecipient.set(credit.recipientId, {
+					policyBuckets = new Map();
+					bucketsByRecipient.set(credit.recipientId, policyBuckets);
+				}
+				const existing = policyBuckets.get(policy);
+				if (!existing) {
+					policyBuckets.set(policy, {
+						refundPolicy: policy,
 						originalCredit: credit.amount,
 						ruleId: credit.ruleId,
-						refundPolicy: policy,
+						credits: [credit],
 					});
 				} else {
 					existing.originalCredit += credit.amount;
-					if (policy === "carry_negative") {
-						existing.refundPolicy = "carry_negative";
-					}
+					existing.credits.push(credit);
 				}
 			}
 
-			const recipientInputs: Array<{
+			const computedOffsets: Array<{
 				recipientId: string;
-				originalCredit: number;
-				alreadyRefunded: number;
-				pendingCredit: number;
-				availableBalance: number;
+				pendingOffset: number;
+				availableOffset: number;
+				resultingAvailable: number;
+				ruleId: string | null;
 				refundPolicy: SplitRefundPolicy;
 			}> = [];
 
 			for (const recipientId of recipientOrder) {
-				const summary = summaryByRecipient.get(recipientId);
-				if (!summary) continue;
+				const policyBuckets = bucketsByRecipient.get(recipientId);
+				if (!policyBuckets) continue;
 
 				const recipientPiEntries = piEntries.filter(
 					(entry) => entry.recipientId === recipientId,
@@ -746,21 +1104,106 @@ export const applyRefundSplits = async (
 					now: refundAt,
 				});
 
-				recipientInputs.push({
+				const unpaidBucket = policyBuckets.get("unpaid_only");
+				const carryBucket = policyBuckets.get("carry_negative");
+				const orderedBuckets = [
+					...(unpaidBucket ? [unpaidBucket] : []),
+					...(carryBucket ? [carryBucket] : []),
+				];
+				const totalOriginalCredit = orderedBuckets.reduce(
+					(sum, bucket) => sum + bucket.originalCredit,
+					0,
+				);
+				let remainingRefundable = Math.max(
+					0,
+					totalOriginalCredit - alreadyRefunded,
+				);
+				let remainingPending = piBalance.pending;
+				let remainingAvailable = fullBalance.available;
+				let totalPendingOffset = 0;
+				let totalAvailableOffset = 0;
+				let carryContributed = false;
+				let firstRuleId: string | null = null;
+
+				for (const bucket of orderedBuckets) {
+					if (firstRuleId === null) {
+						firstRuleId = bucket.ruleId;
+					}
+					const bucketPiEntries = recipientPiEntries.filter(
+						(entry) =>
+							(entry.kind === "allocation_credit" &&
+								(entry.refundPolicy ?? "carry_negative") ===
+									bucket.refundPolicy) ||
+							entry.kind === "allocation_released",
+					);
+					const rawBucketPending = computeSplitBalance({
+						recipientId,
+						currency,
+						entries: bucketPiEntries,
+						payouts: [],
+						now: refundAt,
+					}).pending;
+					const bucketPendingCredit = Math.min(
+						rawBucketPending,
+						remainingPending,
+					);
+
+					const [bucketOffset] = calculateRefundOffsets({
+						originalPaymentAmount: paymentIntent.amount,
+						refundAmount: refund.amount,
+						recipients: [
+							{
+								recipientId,
+								originalCredit: bucket.originalCredit,
+								alreadyRefunded:
+									orderedBuckets.length === 1 ? alreadyRefunded : 0,
+								pendingCredit: bucketPendingCredit,
+								availableBalance: remainingAvailable,
+								refundPolicy: bucket.refundPolicy,
+							},
+						],
+					});
+					if (!bucketOffset) continue;
+
+					const pendingOffset = Math.min(
+						bucketOffset.pendingOffset,
+						remainingRefundable,
+					);
+					remainingRefundable -= pendingOffset;
+					remainingPending -= pendingOffset;
+					const availableOffset = Math.min(
+						bucketOffset.availableOffset,
+						remainingRefundable,
+					);
+					remainingRefundable -= availableOffset;
+					remainingAvailable -= availableOffset;
+
+					totalPendingOffset += pendingOffset;
+					totalAvailableOffset += availableOffset;
+					if (
+						bucket.refundPolicy === "carry_negative" &&
+						(pendingOffset > 0 || availableOffset > 0)
+					) {
+						carryContributed = true;
+						firstRuleId = bucket.ruleId;
+					}
+				}
+
+				const effectivePolicy: SplitRefundPolicy = carryContributed
+					? "carry_negative"
+					: totalPendingOffset > 0 || totalAvailableOffset > 0
+						? "unpaid_only"
+						: (orderedBuckets[0]?.refundPolicy ?? "carry_negative");
+
+				computedOffsets.push({
 					recipientId,
-					originalCredit: summary.originalCredit,
-					alreadyRefunded,
-					pendingCredit: piBalance.pending,
-					availableBalance: fullBalance.available,
-					refundPolicy: summary.refundPolicy,
+					pendingOffset: totalPendingOffset,
+					availableOffset: totalAvailableOffset,
+					resultingAvailable: fullBalance.available - totalAvailableOffset,
+					ruleId: firstRuleId,
+					refundPolicy: effectivePolicy,
 				});
 			}
-
-			const computedOffsets = calculateRefundOffsets({
-				originalPaymentAmount: paymentIntent.amount,
-				refundAmount: refund.amount,
-				recipients: recipientInputs,
-			});
 
 			const appliedOffsets: Array<{
 				recipientId: string;
@@ -773,9 +1216,6 @@ export const applyRefundSplits = async (
 			}> = [];
 
 			for (const offset of computedOffsets) {
-				const summary = summaryByRecipient.get(offset.recipientId);
-				if (!summary) continue;
-
 				let createdPending = 0;
 				let createdAvailable = 0;
 
@@ -785,8 +1225,8 @@ export const applyRefundSplits = async (
 						currency,
 						kind: "pending_refund_debit",
 						amount: -offset.pendingOffset,
-						ruleId: summary.ruleId,
-						refundPolicy: summary.refundPolicy,
+						ruleId: offset.ruleId,
+						refundPolicy: offset.refundPolicy,
 						paymentIntentId,
 						refundId,
 						idempotencyKey: `prefund:${refundId}:${offset.recipientId}`,
@@ -803,8 +1243,8 @@ export const applyRefundSplits = async (
 						currency,
 						kind: "refund_debit",
 						amount: -offset.availableOffset,
-						ruleId: summary.ruleId,
-						refundPolicy: summary.refundPolicy,
+						ruleId: offset.ruleId,
+						refundPolicy: offset.refundPolicy,
 						paymentIntentId,
 						refundId,
 						idempotencyKey: `refund:${refundId}:${offset.recipientId}`,

@@ -1,30 +1,38 @@
-import { ApiError } from "@senly/errors";
-import { DEFAULT_CURRENCY } from "@senly/shared";
+import { ApiError, SenlyError } from "@senly/errors";
+import { Currency, DEFAULT_CURRENCY } from "@senly/shared";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { computeSplitBalance } from "@/core/plugins/splits/math";
 import {
+	buildSplitCallbackUrls,
 	dispatchSplitPayoutJob,
 	initiateSplitPayout,
+	reconcileSplitPayoutStatusJob,
 	retrySplitPayout,
+	runAutomaticPayoutRetryJob,
 	settleSplitPayoutCallback,
 	SPLIT_JOB_DISPATCH_PAYOUT,
+	SPLIT_JOB_RECONCILE_PAYOUT,
 	SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
 } from "@/core/plugins/splits/payouts";
 import {
 	appendLedgerEntry,
 	createRecipient,
+	createSplitPayoutRow,
 	findAllLedgerEntriesByRecipient,
 	findSplitPayoutById,
 	setRecipientStatus,
 } from "@/core/plugins/splits/store";
 import {
 	resolveSplitPayoutTransport,
+	SPLIT_MOBILE_MONEY_RESULT_PATH,
+	SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
 	type ClassifiedSendFailure,
 	type ParsedSplitPayoutCallback,
 	type ParsedSplitPayoutTimeout,
+	type QuerySplitPayoutStatusInput,
 	type SendSplitPayoutAck,
 	type SendSplitPayoutInput,
 	type SplitPayoutAccountFunds,
@@ -41,6 +49,10 @@ import type {
 	SenlyPluginEventEmitOptions,
 } from "@/core/plugins/types";
 import "@/core/providers/daraja";
+import {
+	DARAJA_TOKEN_FETCH_FAILURE_CODE,
+	markRequestNotSent,
+} from "@/core/providers/daraja/initiation-outcome";
 import {
 	installDarajaSettings,
 	parseDarajaSettings,
@@ -184,10 +196,14 @@ interface RecordedJob {
 interface MockTransportController {
 	transport: SplitPayoutTransport;
 	sentPayouts: SendSplitPayoutInput[];
+	queriedStatuses: QuerySplitPayoutStatusInput[];
 	recordedFunds: SplitPayoutAccountFunds[];
 	setShortfall: (shortfall: SplitPayoutBalanceShortfall | null) => void;
 	setSendImpl: (
 		impl: (input: SendSplitPayoutInput) => Promise<SendSplitPayoutAck>,
+	) => void;
+	setQueryImpl: (
+		impl: (input: QuerySplitPayoutStatusInput) => Promise<void>,
 	) => void;
 	setClassifyImpl: (impl: (cause: unknown) => ClassifiedSendFailure) => void;
 	setRecordFundsImpl: (
@@ -198,10 +214,12 @@ interface MockTransportController {
 
 const createMockTransport = (options?: {
 	tokenSecret?: string | null;
+	enableStatusQuery?: boolean;
 }): MockTransportController => {
 	let shortfall: SplitPayoutBalanceShortfall | null = null;
 	let tokenSecret: string | null = options?.tokenSecret ?? null;
 	const sentPayouts: SendSplitPayoutInput[] = [];
+	const queriedStatuses: QuerySplitPayoutStatusInput[] = [];
 	const recordedFunds: SplitPayoutAccountFunds[] = [];
 
 	let sendImpl = async (
@@ -225,6 +243,10 @@ const createMockTransport = (options?: {
 			retryable: false,
 		};
 	};
+
+	let queryImpl = async (
+		_input: QuerySplitPayoutStatusInput,
+	): Promise<void> => {};
 
 	let recordFundsImpl = async (
 		funds: SplitPayoutAccountFunds,
@@ -263,7 +285,8 @@ const createMockTransport = (options?: {
 		utilityAccountFunds: z.number().optional(),
 		workingAccountFunds: z.number().optional(),
 		chargesPaidAccountFunds: z.number().optional(),
-		retryable: z.boolean().optional(),
+		retryable: z.boolean().default(false),
+		isStatusQueryResult: z.boolean().optional(),
 	});
 
 	const timeoutBodySchema = z.object({
@@ -294,15 +317,28 @@ const createMockTransport = (options?: {
 		isAllowedCallbackIp: (ip) => ip === "196.201.214.200",
 	};
 
+	if (options?.enableStatusQuery) {
+		transport.queryPayoutStatus = async (
+			input: QuerySplitPayoutStatusInput,
+		) => {
+			queriedStatuses.push(input);
+			await queryImpl(input);
+		};
+	}
+
 	return {
 		transport,
 		sentPayouts,
+		queriedStatuses,
 		recordedFunds,
 		setShortfall: (next) => {
 			shortfall = next;
 		},
 		setSendImpl: (next) => {
 			sendImpl = next;
+		},
+		setQueryImpl: (next) => {
+			queryImpl = next;
 		},
 		setClassifyImpl: (next) => {
 			classifyImpl = next;
@@ -1359,6 +1395,7 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				h.defaultOptions,
 			),
 		);
+		h.enqueuedJobs.length = 0;
 		await h.withFixedNow(() =>
 			dispatchSplitPayoutJob(
 				h.ctx,
@@ -1629,10 +1666,8 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				phoneNumber: "+254712345678",
 				amount: 10_000,
 				remarks: "Split payout sppo_test_1",
-				resultUrl:
-					"https://api.example.com/api/senly/splits/callbacks/daraja/b2c/result",
-				timeoutUrl:
-					"https://api.example.com/api/senly/splits/callbacks/daraja/b2c/timeout",
+				resultUrl: `https://api.example.com/api/senly${SPLIT_B2C_RESULT_PATH}`,
+				timeoutUrl: `https://api.example.com/api/senly${SPLIT_B2C_TIMEOUT_PATH}`,
 			});
 			expect(ack).toEqual({
 				originatorConversationId: "sppo_test_1",
@@ -2011,6 +2046,7 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				h.defaultOptions,
 			),
 		);
+		h.enqueuedJobs.length = 0;
 		await h.withFixedNow(() =>
 			dispatchSplitPayoutJob(
 				h.ctx,
@@ -2204,5 +2240,811 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 			options: { delay: 45_000, jobId: `split-retry-${p2!.id}` },
 		});
 		expect(h.logger.warn).toHaveBeenCalledTimes(2);
+	});
+
+	it("17. resolves tunnelURL over localhost baseURL, passes live getters to Daraja client, and fails non-retryably when public baseURL is unavailable", async () => {
+		const h = createHarness();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Tunnel Vendor",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "instant",
+		});
+		await h.creditRecipient(recipient.id, 30_000);
+
+		const previousNodeEnv = process.env.NODE_ENV;
+		const previousLocalSandbox = process.env.DARAJA_LOCAL_SANDBOX_URL;
+		const previousSenlyUrl = process.env.SENLY_URL;
+		delete process.env.DARAJA_LOCAL_SANDBOX_URL;
+		delete process.env.SENLY_URL;
+		process.env.NODE_ENV = "development";
+
+		try {
+			expect(SPLIT_B2C_RESULT_PATH).toBe(SPLIT_MOBILE_MONEY_RESULT_PATH);
+			expect(SPLIT_B2C_TIMEOUT_PATH).toBe(SPLIT_MOBILE_MONEY_TIMEOUT_PATH);
+
+			let currentBaseURL = "http://localhost:3000/api/senly";
+			let currentTunnelURL: string | undefined =
+				"https://edge-demo.trycloudflare.com";
+			let capturedClientConfig:
+				| {
+						baseURL?: string;
+						getBaseURL?: () => string | undefined;
+						getTunnelURL?: () => string | undefined;
+				  }
+				| undefined;
+			const sentRequests: Array<{ result_url?: string; timeout_url?: string }> =
+				[];
+
+			const dynamicCtx = partialFake<SenlyPluginContext>({
+				pluginId: "splits",
+				namespace: "splits",
+				get baseURL() {
+					return currentBaseURL;
+				},
+				get tunnelURL() {
+					return currentTunnelURL;
+				},
+				options: partialFake<SenlyPluginContext["options"]>({
+					redis: h.ctx.options?.redis,
+				}),
+				adapter: h.adapter,
+				logger: h.logger,
+				events: h.ctx.events,
+				jobs: h.ctx.jobs,
+			});
+
+			const transport = createDarajaSplitPayoutTransport(dynamicCtx, {
+				createClient: (config) => {
+					capturedClientConfig = config;
+					return partialFake<DarajaClient>({
+						b2cPayment: async (req) => {
+							sentRequests.push({
+								result_url: req.result_url,
+								timeout_url: req.timeout_url,
+							});
+							return {
+								OriginatorConversationID:
+									req.originator_conversation_id ?? "o1",
+								ConversationID: "AG_TUNNEL_1",
+								ResponseCode: "0",
+								ResponseDescription: "Accept",
+							};
+						},
+					});
+				},
+			});
+
+			const urls = buildSplitCallbackUrls(
+				dynamicCtx,
+				transport,
+				"sppo_tunnel_1",
+				new Date("2026-12-10T10:00:00.000Z"),
+			);
+			expect(urls.resultUrl).toBe(
+				`https://edge-demo.trycloudflare.com/api/senly${SPLIT_MOBILE_MONEY_RESULT_PATH}`,
+			);
+			expect(urls.timeoutUrl).toBe(
+				`https://edge-demo.trycloudflare.com/api/senly${SPLIT_MOBILE_MONEY_TIMEOUT_PATH}`,
+			);
+
+			const p1 = await h.withFixedNow(() =>
+				initiateSplitPayout(
+					dynamicCtx,
+					{
+						recipientId: recipient.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 10_000,
+					},
+					h.defaultOptions,
+				),
+			);
+			await h.withFixedNow(() =>
+				dispatchSplitPayoutJob(
+					dynamicCtx,
+					{ splitPayoutId: p1!.id },
+					h.defaultOptions,
+					{ transport },
+				),
+			);
+
+			expect(capturedClientConfig?.getBaseURL?.()).toBe(
+				"http://localhost:3000/api/senly",
+			);
+			expect(capturedClientConfig?.getTunnelURL?.()).toBe(
+				"https://edge-demo.trycloudflare.com",
+			);
+			expect(sentRequests[0]?.result_url).toBe(
+				`https://edge-demo.trycloudflare.com/api/senly${SPLIT_MOBILE_MONEY_RESULT_PATH}`,
+			);
+
+			currentBaseURL = "";
+			currentTunnelURL = undefined;
+			expect(capturedClientConfig?.getBaseURL?.()).toBe("");
+			expect(capturedClientConfig?.getTunnelURL?.()).toBeUndefined();
+			expect(() =>
+				buildSplitCallbackUrls(
+					dynamicCtx,
+					transport,
+					"sppo_missing_url",
+					new Date("2026-12-10T10:00:00.000Z"),
+				),
+			).toThrowError(
+				expect.objectContaining({
+					errorCode: "SPLIT_CALLBACK_URL_UNAVAILABLE",
+					statusCode: 503,
+				}),
+			);
+
+			h.enqueuedJobs.length = 0;
+			const p2 = await h.withFixedNow(() =>
+				initiateSplitPayout(
+					dynamicCtx,
+					{
+						recipientId: recipient.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 10_000,
+					},
+					h.defaultOptions,
+				),
+			);
+			await h.withFixedNow(() =>
+				dispatchSplitPayoutJob(
+					dynamicCtx,
+					{ splitPayoutId: p2!.id },
+					h.defaultOptions,
+					{ transport },
+				),
+			);
+
+			const failed = await findSplitPayoutById(h.adapter, p2!.id);
+			expect(failed).toMatchObject({
+				status: "failed",
+				failureCode: "SPLIT_CALLBACK_URL_UNAVAILABLE",
+				retryable: false,
+			});
+			expect(
+				h.enqueuedJobs.filter(
+					(job) => job.name === SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+				),
+			).toHaveLength(0);
+		} finally {
+			if (previousNodeEnv === undefined) {
+				delete process.env.NODE_ENV;
+			} else {
+				process.env.NODE_ENV = previousNodeEnv;
+			}
+			if (previousLocalSandbox === undefined) {
+				delete process.env.DARAJA_LOCAL_SANDBOX_URL;
+			} else {
+				process.env.DARAJA_LOCAL_SANDBOX_URL = previousLocalSandbox;
+			}
+			if (previousSenlyUrl === undefined) {
+				delete process.env.SENLY_URL;
+			} else {
+				process.env.SENLY_URL = previousSenlyUrl;
+			}
+		}
+	});
+
+	it("18. schedules bounded reconciliation on unknown send outcomes and settles Daraja TransactionStatusQuery callbacks", async () => {
+		const h = createHarness();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Reconcile Vendor",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+		await h.creditRecipient(recipient.id, 30_000);
+
+		const b2cPayment = vi.fn(async () => {
+			throw new Error("Socket hang up");
+		});
+		const queriedCalls: Array<{
+			original_conversation_id?: string;
+			result_url?: string;
+			timeout_url?: string;
+		}> = [];
+		const transactionStatusQuery = vi.fn(
+			async (req: {
+				original_conversation_id?: string;
+				result_url?: string;
+				timeout_url?: string;
+			}) => {
+				queriedCalls.push(req);
+				return {
+					OriginatorConversationID: `tsq_orig_${queriedCalls.length}`,
+					ConversationID: `tsq_conv_${queriedCalls.length}`,
+					ResponseCode: "0",
+					ResponseDescription: "Accept",
+				};
+			},
+		);
+
+		const darajaTransport = createDarajaSplitPayoutTransport(h.ctx, {
+			createClient: () =>
+				partialFake<DarajaClient>({
+					b2cPayment,
+					transactionStatusQuery,
+				}),
+		});
+
+		const payout = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		h.enqueuedJobs.length = 0;
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: payout!.id },
+				h.defaultOptions,
+				{ transport: darajaTransport, reconcileDelayMs: 120_000 },
+			),
+		);
+
+		expect(await findSplitPayoutById(h.adapter, payout!.id)).toMatchObject({
+			status: "processing",
+			providerOriginatorConversationId: payout!.id,
+		});
+		expect(h.enqueuedJobs).toEqual([
+			{
+				name: SPLIT_JOB_RECONCILE_PAYOUT,
+				payload: { splitPayoutId: payout!.id, attempt: 1 },
+				options: { delay: 120_000, jobId: `split-reconcile-${payout!.id}-1` },
+			},
+		]);
+
+		h.enqueuedJobs.length = 0;
+		await h.withFixedNow(() =>
+			reconcileSplitPayoutStatusJob(
+				h.ctx,
+				{ splitPayoutId: payout!.id, attempt: 1 },
+				h.defaultOptions,
+				{ transport: darajaTransport, reconcileDelayMs: 120_000 },
+			),
+		);
+		expect(queriedCalls).toHaveLength(1);
+		expect(queriedCalls[0]).toMatchObject({
+			original_conversation_id: payout!.id,
+			result_url: `https://api.example.com/api/senly${SPLIT_MOBILE_MONEY_RESULT_PATH}`,
+			timeout_url: `https://api.example.com/api/senly${SPLIT_MOBILE_MONEY_TIMEOUT_PATH}`,
+		});
+		expect(h.enqueuedJobs).toEqual([
+			{
+				name: SPLIT_JOB_RECONCILE_PAYOUT,
+				payload: { splitPayoutId: payout!.id, attempt: 2 },
+				options: { delay: 120_000, jobId: `split-reconcile-${payout!.id}-2` },
+			},
+		]);
+
+		const queryTimeoutIgnored = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "timeout",
+					body: { OriginatorConversationID: "tsq_orig_1" },
+				},
+				h.defaultOptions,
+				{ transport: darajaTransport },
+			),
+		);
+		expect(queryTimeoutIgnored).toEqual({ handled: false });
+		expect((await findSplitPayoutById(h.adapter, payout!.id))?.status).toBe(
+			"processing",
+		);
+
+		const reconciledSettled = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					body: {
+						Result: {
+							ResultType: 0,
+							ResultCode: 0,
+							ResultDesc: "The service request is processed successfully.",
+							OriginatorConversationID: "tsq_orig_1",
+							ConversationID: "tsq_conv_1",
+							TransactionID: "TSQ_TXN_1",
+							ResultParameters: {
+								ResultParameter: [
+									{ Key: "TransactionStatus", Value: "Completed" },
+									{ Key: "ReceiptNo", Value: "RKT_RECONCILED_1" },
+								],
+							},
+						},
+					},
+				},
+				h.defaultOptions,
+				{ transport: darajaTransport },
+			),
+		);
+		expect(reconciledSettled).toEqual({ handled: true });
+		expect(await findSplitPayoutById(h.adapter, payout!.id)).toMatchObject({
+			status: "succeeded",
+			providerTransactionId: "RKT_RECONCILED_1",
+		});
+
+		h.enqueuedJobs.length = 0;
+		await h.withFixedNow(() =>
+			reconcileSplitPayoutStatusJob(
+				h.ctx,
+				{ splitPayoutId: payout!.id, attempt: 2 },
+				h.defaultOptions,
+				{ transport: darajaTransport },
+			),
+		);
+		expect(queriedCalls).toHaveLength(1);
+		expect(h.enqueuedJobs).toHaveLength(0);
+
+		const pStuck = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: pStuck!.id },
+				h.defaultOptions,
+				{ transport: darajaTransport },
+			),
+		);
+		h.enqueuedJobs.length = 0;
+		await h.withFixedNow(() =>
+			reconcileSplitPayoutStatusJob(
+				h.ctx,
+				{ splitPayoutId: pStuck!.id, attempt: 3 },
+				h.defaultOptions,
+				{ transport: darajaTransport },
+			),
+		);
+		expect(h.enqueuedJobs).toHaveLength(0);
+
+		const cancelledCallback = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					body: {
+						Result: {
+							ResultType: 0,
+							ResultCode: 0,
+							ResultDesc: "Processed",
+							OriginatorConversationID: "tsq_orig_2",
+							ConversationID: "tsq_conv_2",
+							TransactionID: "TSQ_TXN_2",
+							ResultParameters: {
+								ResultParameter: [
+									{ Key: "TransactionStatus", Value: "Cancelled" },
+								],
+							},
+						},
+					},
+				},
+				h.defaultOptions,
+				{ transport: darajaTransport },
+			),
+		);
+		expect(cancelledCallback).toEqual({ handled: true });
+		expect(await findSplitPayoutById(h.adapter, pStuck!.id)).toMatchObject({
+			status: "failed",
+			failureCode: "Cancelled",
+			retryable: true,
+		});
+	});
+
+	it("19. schedules daily-limit retries at window opening, reschedules in retryAutomaticPayout, and caps retry chain depth at 5", async () => {
+		const tStart = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness({ initialNow: tStart });
+		const mock = createMockTransport();
+		const dailyOptions = resolveSplitsOptions({
+			dailyLimit: [{ currency: DEFAULT_CURRENCY, amount: 20_000 }],
+		});
+		const recipient = await createRecipient(h.adapter, {
+			name: "Daily Limit Vendor",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "instant",
+		});
+		await h.creditRecipient(recipient.id, 100_000);
+
+		const prior = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 15_000,
+			feeAmount: 0,
+			netAmount: 15_000,
+			status: "succeeded",
+			idempotencyKey: "po:prior_daily",
+			createdAt: tStart,
+		});
+		expect(prior.id).toMatch(/^sppo_/);
+
+		const blockedAt = new Date("2026-12-10T12:00:00.000Z");
+		h.setNow(blockedAt);
+		const candidate = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		h.enqueuedJobs.length = 0;
+
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: candidate!.id },
+				dailyOptions,
+				{ transport: mock.transport },
+			),
+		);
+
+		const expectedDelayMs = 22 * 60 * 60_000 + 1_000;
+		expect(await findSplitPayoutById(h.adapter, candidate!.id)).toMatchObject({
+			status: "failed",
+			failureCode: "SPLIT_DAILY_LIMIT_EXCEEDED",
+			retryable: true,
+		});
+		expect(h.enqueuedJobs).toEqual([
+			{
+				name: SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+				payload: { splitPayoutId: candidate!.id },
+				options: {
+					delay: expectedDelayMs,
+					jobId: `split-retry-${candidate!.id}`,
+				},
+			},
+		]);
+
+		h.enqueuedJobs.length = 0;
+		await h.withFixedNow(() =>
+			runAutomaticPayoutRetryJob(
+				h.ctx,
+				{ splitPayoutId: candidate!.id },
+				dailyOptions,
+			),
+		);
+		expect(h.enqueuedJobs).toEqual([
+			{
+				name: SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+				payload: {
+					splitPayoutId: candidate!.id,
+					dailyLimitReschedules: 1,
+				},
+				options: {
+					delay: expectedDelayMs,
+					jobId: `split-retry-${candidate!.id}-dl-1`,
+				},
+			},
+		]);
+
+		const oversized = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 25_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		h.enqueuedJobs.length = 0;
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: oversized!.id },
+				dailyOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(await findSplitPayoutById(h.adapter, oversized!.id)).toMatchObject({
+			status: "failed",
+			failureCode: "SPLIT_DAILY_LIMIT_EXCEEDED",
+			retryable: false,
+		});
+		expect(h.enqueuedJobs).toHaveLength(0);
+
+		let parentId: string | null = null;
+		for (let i = 0; i < 5; i += 1) {
+			const row = await createSplitPayoutRow(h.adapter, {
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				grossAmount: 5_000,
+				feeAmount: 0,
+				netAmount: 5_000,
+				status: "failed",
+				failureCode: "FLOAT",
+				retryable: true,
+				retriedFromId: parentId,
+				idempotencyKey: `po:chain:${i}`,
+				createdAt: new Date("2026-12-08T10:00:00.000Z"),
+			});
+			parentId = row.id;
+		}
+		const leafPending = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 5_000,
+			feeAmount: 0,
+			netAmount: 5_000,
+			status: "pending",
+			retriedFromId: parentId,
+			idempotencyKey: "po:chain:5",
+			createdAt: blockedAt,
+		});
+		await appendLedgerEntry(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			kind: "payout_reserved",
+			amount: -5_000,
+			splitPayoutId: leafPending.id,
+			idempotencyKey: `reserve:${leafPending.id}`,
+			createdAt: blockedAt,
+		});
+
+		h.enqueuedJobs.length = 0;
+		mock.setShortfall({
+			account: "Utility",
+			available: 0,
+			recordedAt: blockedAt.getTime(),
+		});
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: leafPending.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(await findSplitPayoutById(h.adapter, leafPending.id)).toMatchObject({
+			status: "failed",
+			retryable: true,
+		});
+		expect(h.enqueuedJobs).toHaveLength(0);
+		await expect(
+			h.withFixedNow(() =>
+				retrySplitPayout(
+					h.ctx,
+					{ splitPayoutId: leafPending.id, automatic: true },
+					h.defaultOptions,
+				),
+			),
+		).rejects.toMatchObject({ code: "SPLIT_PAYOUT_NOT_RETRYABLE" });
+	});
+
+	it("20. marks Daraja pre-send configuration errors non-retryable while keeping circuit-breaker refusals and token fetches retryable", () => {
+		const h = createHarness();
+		const transport = createDarajaSplitPayoutTransport(h.ctx);
+
+		const schemaRes = z
+			.object({ shortCode: z.string().min(5) })
+			.safeParse({ shortCode: "" });
+		expect(schemaRes.success).toBe(false);
+		if (!schemaRes.success) {
+			expect(transport.classifySendFailure(schemaRes.error)).toEqual({
+				outcome: "rejected",
+				failureCode: "ZodError",
+				retryable: false,
+			});
+		}
+
+		expect(
+			transport.classifySendFailure(new SenlyError("Missing Daraja initiator")),
+		).toEqual({
+			outcome: "rejected",
+			failureCode: "SENLY_ERROR",
+			retryable: false,
+		});
+
+		const unsentConfigError = new Error("Bad security credential");
+		markRequestNotSent(unsentConfigError);
+		expect(transport.classifySendFailure(unsentConfigError)).toEqual({
+			outcome: "rejected",
+			failureCode: "Error",
+			retryable: false,
+		});
+
+		const breakerError = Object.assign(new Error("Breaker open"), {
+			code: "EOPENBREAKER",
+		});
+		expect(transport.classifySendFailure(breakerError)).toEqual({
+			outcome: "rejected",
+			failureCode: "Error",
+			retryable: true,
+		});
+
+		expect(
+			transport.classifySendFailure(
+				new ApiError("OAuth timeout", DARAJA_TOKEN_FETCH_FAILURE_CODE, 500),
+			),
+		).toEqual({
+			outcome: "rejected",
+			failureCode: DARAJA_TOKEN_FETCH_FAILURE_CODE,
+			retryable: true,
+		});
+	});
+
+	it("21. rejects idempotency key mismatches across recipients/amounts sequentially and under concurrent savepoint collision with 409, and maps callback ZodError/USD to 400", async () => {
+		const h = createHarness();
+		const mock = createMockTransport();
+		const rcptA = await createRecipient(h.adapter, {
+			name: "Idem Vendor A",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+		});
+		const rcptB = await createRecipient(h.adapter, {
+			name: "Idem Vendor B",
+			destination: { type: "mobile_money", phoneNumber: "0712345679" },
+		});
+		await h.creditRecipient(rcptA.id, 50_000);
+		await h.creditRecipient(rcptB.id, 50_000);
+
+		const created = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: rcptA.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+					idempotencyKey: "idem_seq_1",
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(created?.id).toMatch(/^sppo_/);
+
+		await expect(
+			h.withFixedNow(() =>
+				initiateSplitPayout(
+					h.ctx,
+					{
+						recipientId: rcptB.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 10_000,
+						idempotencyKey: "idem_seq_1",
+					},
+					h.defaultOptions,
+				),
+			),
+		).rejects.toMatchObject({
+			errorCode: "SPLIT_IDEMPOTENCY_KEY_CONFLICT",
+			statusCode: 409,
+		});
+
+		await expect(
+			h.withFixedNow(() =>
+				initiateSplitPayout(
+					h.ctx,
+					{
+						recipientId: rcptA.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 20_000,
+						idempotencyKey: "idem_seq_1",
+					},
+					h.defaultOptions,
+				),
+			),
+		).rejects.toMatchObject({
+			errorCode: "SPLIT_IDEMPOTENCY_KEY_CONFLICT",
+			statusCode: 409,
+		});
+
+		await expect(
+			h.withFixedNow(() =>
+				initiateSplitPayout(
+					h.ctx,
+					{
+						recipientId: rcptA.id,
+						currency: Currency.USD,
+						amount: 10_000,
+					},
+					h.defaultOptions,
+				),
+			),
+		).rejects.toMatchObject({
+			errorCode: "VALIDATION_ERROR",
+			statusCode: 400,
+		});
+
+		await expect(
+			h.withFixedNow(() =>
+				settleSplitPayoutCallback(
+					h.ctx,
+					{
+						kind: "result",
+						body: { invalid: true },
+					},
+					h.defaultOptions,
+					{ transport: mock.transport },
+				),
+			),
+		).rejects.toMatchObject({
+			errorCode: "VALIDATION_ERROR",
+			statusCode: 400,
+		});
+
+		let lookupChecks = 0;
+		const bothChecked = Promise.withResolvers<void>();
+		const baseTx = h.adapter.transaction.bind(h.adapter);
+		h.adapter.transaction = async (cb) =>
+			baseTx(async (txAdapter) => {
+				const originalFindOne = txAdapter.findOne.bind(txAdapter);
+				txAdapter.findOne = async (params) => {
+					if (
+						params.model === "split_payouts" &&
+						params.where?.some((w) => w.value === "idem_concurrent_cross")
+					) {
+						const found = await originalFindOne(params);
+						if (!found) {
+							lookupChecks += 1;
+							if (lookupChecks === 2) {
+								bothChecked.resolve();
+							}
+							await bothChecked.promise;
+						}
+						return found;
+					}
+					return originalFindOne(params);
+				};
+				return cb(txAdapter);
+			});
+
+		const [firstOutcome, secondOutcome] = await Promise.allSettled([
+			h.withFixedNow(() =>
+				initiateSplitPayout(
+					h.ctx,
+					{
+						recipientId: rcptA.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 10_000,
+						idempotencyKey: "idem_concurrent_cross",
+					},
+					h.defaultOptions,
+				),
+			),
+			h.withFixedNow(() =>
+				initiateSplitPayout(
+					h.ctx,
+					{
+						recipientId: rcptB.id,
+						currency: DEFAULT_CURRENCY,
+						amount: 10_000,
+						idempotencyKey: "idem_concurrent_cross",
+					},
+					h.defaultOptions,
+				),
+			),
+		]);
+
+		expect([firstOutcome.status, secondOutcome.status].sort()).toEqual([
+			"fulfilled",
+			"rejected",
+		]);
+		const rejected =
+			firstOutcome.status === "rejected" ? firstOutcome : secondOutcome;
+		if (rejected.status === "rejected") {
+			expect(rejected.reason).toBeInstanceOf(ApiError);
+			expect(rejected.reason).toMatchObject({
+				errorCode: "SPLIT_IDEMPOTENCY_KEY_CONFLICT",
+				statusCode: 409,
+			});
+		}
 	});
 });

@@ -1,9 +1,9 @@
-import { Currency } from "@senly/shared";
+import { DEFAULT_CURRENCY } from "@senly/shared";
 import * as z from "zod";
 
 import { defineSenlyEvents } from "@/core/plugins";
 
-const splitCurrencySchema = z.enum(Currency);
+const splitCurrencySchema = z.literal(DEFAULT_CURRENCY);
 
 const splitPayoutSchema = z.object({
 	id: z.string(),

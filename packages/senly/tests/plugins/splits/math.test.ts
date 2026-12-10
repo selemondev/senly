@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import { DEFAULT_CURRENCY } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
@@ -250,14 +251,22 @@ describe("splits math", () => {
 				});
 			}, "SPLIT_BELOW_MINIMUM_PAYOUT");
 
-			expect(() =>
+			let caught: unknown;
+			try {
 				planSplitPayoutAmount({
 					available: 5000,
 					feeAmount: 500,
 					minimumPayout: 1000,
 					explicitAmount: 2550,
-				}),
-			).toThrow();
+				});
+			} catch (error) {
+				caught = error;
+			}
+			expect(caught).toBeInstanceOf(ApiError);
+			expect(caught).toMatchObject({
+				errorCode: "VALIDATION_ERROR",
+				statusCode: 400,
+			});
 		});
 	});
 
@@ -460,6 +469,44 @@ describe("splits math", () => {
 				available: 500,
 				reserved: 0,
 				paidTotal: 0,
+			});
+		});
+
+		it("rejects invalid NaN timestamps on input.now and entry.availableAt with 400 VALIDATION_ERROR", () => {
+			expect(() =>
+				computeSplitBalance({
+					recipientId: "rcpt_1",
+					currency: DEFAULT_CURRENCY,
+					now: new Date("not-a-date"),
+					entries: [],
+					payouts: [],
+				}),
+			).toThrow(ApiError);
+
+			let caughtEntryError: unknown;
+			try {
+				computeSplitBalance({
+					recipientId: "rcpt_1",
+					currency: DEFAULT_CURRENCY,
+					now,
+					entries: [
+						{
+							id: "le_bad_ts",
+							kind: "allocation_credit",
+							amount: 1000,
+							paymentIntentId: "pi_bad",
+							availableAt: "not-a-timestamp",
+						},
+					],
+					payouts: [],
+				});
+			} catch (error) {
+				caughtEntryError = error;
+			}
+			expect(caughtEntryError).toBeInstanceOf(ApiError);
+			expect(caughtEntryError).toMatchObject({
+				errorCode: "VALIDATION_ERROR",
+				statusCode: 400,
 			});
 		});
 	});
