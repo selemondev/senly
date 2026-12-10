@@ -26,6 +26,7 @@ export interface SendSplitPayoutAck {
 }
 
 export interface ClassifiedSendFailure {
+	outcome: "unknown" | "rejected";
 	failureCode: string;
 	retryable: boolean;
 }

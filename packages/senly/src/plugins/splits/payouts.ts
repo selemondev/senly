@@ -420,6 +420,13 @@ export const retrySplitPayout = async (
 			recipientId: recipient.id,
 			currency: failed.currency,
 		});
+		const retryIdempotencyKey = `retry:${failed.id}`;
+		if (
+			payouts.some((candidate) => candidate.retriedFromId === failed.id) ||
+			(await findSplitPayoutByIdempotencyKey(ctx.adapter, retryIdempotencyKey))
+		) {
+			throw splitsErrors.payoutNotRetryable();
+		}
 		const balance = computeSplitBalance({
 			recipientId: recipient.id,
 			currency: failed.currency,
@@ -482,7 +489,7 @@ export const retrySplitPayout = async (
 			netAmount: planned.netAmount,
 			status: "pending",
 			retriedFromId: failed.id,
-			idempotencyKey: `retry:${failed.id}:${createSplitId("sppo")}`,
+			idempotencyKey: retryIdempotencyKey,
 			createdAt: asOf,
 		});
 
@@ -525,14 +532,18 @@ export const dispatchSplitPayoutJob = async (
 		deps?.transport ??
 		resolveSplitPayoutTransport(recipient.destination.type, ctx);
 
-	const failAndNotify = async (failureCode: string, retryable: boolean) => {
+	const failAndNotify = async (
+		failureCode: string,
+		retryable: boolean,
+		allowedStatuses: readonly SplitPayoutStatus[] = ["pending"],
+	) => {
 		const failed = await failPayoutAtomically(ctx, {
 			recipientId: payout.recipientId,
 			splitPayoutId: payout.id,
 			failureCode,
 			retryable,
 			completedAt: now(),
-			allowedStatuses: ["pending"],
+			allowedStatuses,
 		});
 		if (!failed) return;
 		await emitPayoutFailedEvent(ctx, failed.payout, retryable);
@@ -584,6 +595,25 @@ export const dispatchSplitPayoutJob = async (
 		return;
 	}
 
+	const originatorConversationId =
+		payout.providerOriginatorConversationId ?? payout.id;
+
+	const claimed = await runWithTransaction(ctx.adapter, async () => {
+		await lockRecipientRow(ctx.adapter, payout.recipientId);
+		const locked = await lockSplitPayoutRow(ctx.adapter, payout.id);
+		if (!locked || locked.status !== "pending") {
+			return null;
+		}
+		return updateSplitPayoutRow(ctx.adapter, {
+			splitPayoutId: locked.id,
+			status: "processing",
+			providerOriginatorConversationId: originatorConversationId,
+		});
+	});
+	if (!claimed) {
+		return;
+	}
+
 	const callbackToken = transport.signCallbackToken(payout.id, asOf);
 	const resultUrl = buildCallbackUrl(
 		ctx.baseURL,
@@ -595,8 +625,6 @@ export const dispatchSplitPayoutJob = async (
 		transport.timeoutCallbackPath,
 		callbackToken,
 	);
-	const originatorConversationId =
-		payout.providerOriginatorConversationId ?? payout.id;
 
 	let ack: { originatorConversationId: string; conversationId: string };
 	try {
@@ -612,19 +640,24 @@ export const dispatchSplitPayoutJob = async (
 		});
 	} catch (cause) {
 		const classified = transport.classifySendFailure(cause);
-		await failAndNotify(classified.failureCode, classified.retryable);
+		if (classified.outcome === "unknown") {
+			return;
+		}
+		await failAndNotify(classified.failureCode, classified.retryable, [
+			"pending",
+			"processing",
+		]);
 		return;
 	}
 
 	const updated = await runWithTransaction(ctx.adapter, async () => {
 		await lockRecipientRow(ctx.adapter, payout.recipientId);
 		const locked = await lockSplitPayoutRow(ctx.adapter, payout.id);
-		if (!locked || locked.status !== "pending") {
+		if (!locked || locked.status !== "processing") {
 			return null;
 		}
 		return updateSplitPayoutRow(ctx.adapter, {
 			splitPayoutId: locked.id,
-			status: "processing",
 			providerOriginatorConversationId: ack.originatorConversationId,
 			providerConversationId: ack.conversationId,
 		});
@@ -686,16 +719,18 @@ export const settleSplitPayoutCallback = async (
 	const conversationId =
 		parsedResult?.conversationId ?? parsedTimeout?.conversationId ?? null;
 
-	const candidate =
-		(originatorConversationId || conversationId
-			? await findSplitPayoutByConversation(ctx.adapter, {
-					originatorConversationId,
-					conversationId,
-				})
-			: null) ??
-		(attestedSplitPayoutId
+	const hasConversationIds = Boolean(
+		originatorConversationId || conversationId,
+	);
+
+	const candidate = hasConversationIds
+		? await findSplitPayoutByConversation(ctx.adapter, {
+				originatorConversationId,
+				conversationId,
+			})
+		: attestedSplitPayoutId
 			? await findSplitPayoutById(ctx.adapter, attestedSplitPayoutId)
-			: null);
+			: null;
 
 	if (!candidate) {
 		return { handled: false };
@@ -711,6 +746,31 @@ export const settleSplitPayoutCallback = async (
 			401,
 		);
 	}
+
+	if (
+		(originatorConversationId &&
+			candidate.providerOriginatorConversationId &&
+			candidate.providerOriginatorConversationId !==
+				originatorConversationId) ||
+		(conversationId &&
+			candidate.providerConversationId &&
+			candidate.providerConversationId !== conversationId)
+	) {
+		return { handled: false };
+	}
+
+	const recordFundsSafely = async (funds: {
+		completedAt?: number;
+		utilityAccountFunds?: number;
+		workingAccountFunds?: number;
+		chargesPaidAccountFunds?: number;
+	}): Promise<void> => {
+		try {
+			await transport.recordAccountFunds(funds);
+		} catch (error) {
+			ctx.logger?.warn("Failed to record split payout account funds", error);
+		}
+	};
 
 	if (parsedResult && parsedResult.success) {
 		const completedAt =
@@ -753,13 +813,6 @@ export const settleSplitPayoutCallback = async (
 			return { handled: false };
 		}
 
-		await transport.recordAccountFunds({
-			completedAt: parsedResult.completedAt,
-			utilityAccountFunds: parsedResult.utilityAccountFunds,
-			workingAccountFunds: parsedResult.workingAccountFunds,
-			chargesPaidAccountFunds: parsedResult.chargesPaidAccountFunds,
-		});
-
 		await ctx.events.emit(
 			splitsEvents.payoutSucceeded.name,
 			{ splitPayout: toEventPayout(settled) },
@@ -769,6 +822,13 @@ export const settleSplitPayoutCallback = async (
 				idempotencyKey: `split.payout.succeeded:${settled.id}`,
 			},
 		);
+
+		await recordFundsSafely({
+			completedAt: parsedResult.completedAt,
+			utilityAccountFunds: parsedResult.utilityAccountFunds,
+			workingAccountFunds: parsedResult.workingAccountFunds,
+			chargesPaidAccountFunds: parsedResult.chargesPaidAccountFunds,
+		});
 
 		return { handled: true };
 	}
@@ -798,15 +858,6 @@ export const settleSplitPayoutCallback = async (
 		return { handled: false };
 	}
 
-	if (parsedResult) {
-		await transport.recordAccountFunds({
-			completedAt: parsedResult.completedAt,
-			utilityAccountFunds: parsedResult.utilityAccountFunds,
-			workingAccountFunds: parsedResult.workingAccountFunds,
-			chargesPaidAccountFunds: parsedResult.chargesPaidAccountFunds,
-		});
-	}
-
 	await emitPayoutFailedEvent(ctx, failed.payout, retryable);
 
 	if (retryable && failed.recipient?.mode === "instant") {
@@ -815,6 +866,15 @@ export const settleSplitPayoutCallback = async (
 			failed.payout.id,
 			deps?.retryDelayMs ?? DEFAULT_AUTOMATIC_RETRY_DELAY_MS,
 		);
+	}
+
+	if (parsedResult) {
+		await recordFundsSafely({
+			completedAt: parsedResult.completedAt,
+			utilityAccountFunds: parsedResult.utilityAccountFunds,
+			workingAccountFunds: parsedResult.workingAccountFunds,
+			chargesPaidAccountFunds: parsedResult.chargesPaidAccountFunds,
+		});
 	}
 
 	return { handled: true };

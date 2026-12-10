@@ -190,6 +190,9 @@ interface MockTransportController {
 		impl: (input: SendSplitPayoutInput) => Promise<SendSplitPayoutAck>,
 	) => void;
 	setClassifyImpl: (impl: (cause: unknown) => ClassifiedSendFailure) => void;
+	setRecordFundsImpl: (
+		impl: (funds: SplitPayoutAccountFunds) => Promise<void>,
+	) => void;
 	setTokenSecret: (secret: string | null) => void;
 }
 
@@ -210,9 +213,23 @@ const createMockTransport = (options?: {
 
 	let classifyImpl = (cause: unknown): ClassifiedSendFailure => {
 		if (cause instanceof ApiError && cause.statusCode < 500) {
-			return { failureCode: cause.errorCode, retryable: false };
+			return {
+				outcome: "rejected",
+				failureCode: cause.errorCode,
+				retryable: false,
+			};
 		}
-		return { failureCode: "DARAJA_TEMP_FAILURE", retryable: true };
+		return {
+			outcome: "unknown",
+			failureCode: "DARAJA_TEMP_FAILURE",
+			retryable: false,
+		};
+	};
+
+	let recordFundsImpl = async (
+		funds: SplitPayoutAccountFunds,
+	): Promise<void> => {
+		recordedFunds.push(funds);
 	};
 
 	const signToken = (splitPayoutId: string, at: Date): string | null => {
@@ -270,9 +287,7 @@ const createMockTransport = (options?: {
 			resultBodySchema.parse(body),
 		parseTimeoutCallback: (body): ParsedSplitPayoutTimeout =>
 			timeoutBodySchema.parse(body),
-		recordAccountFunds: async (funds) => {
-			recordedFunds.push(funds);
-		},
+		recordAccountFunds: async (funds) => recordFundsImpl(funds),
 		signCallbackToken: (splitPayoutId, at) => signToken(splitPayoutId, at),
 		verifyCallbackToken: (token, at) => verifyToken(token, at),
 		hasCallbackTokenSecret: () => Boolean(tokenSecret),
@@ -291,6 +306,9 @@ const createMockTransport = (options?: {
 		},
 		setClassifyImpl: (next) => {
 			classifyImpl = next;
+		},
+		setRecordFundsImpl: (next) => {
+			recordFundsImpl = next;
 		},
 		setTokenSecret: (next) => {
 			tokenSecret = next;
@@ -489,6 +507,13 @@ const createHarness = (options?: {
 	};
 
 	const adapter = createScopedAdapter(null, new Set());
+	const logger = {
+		set: vi.fn(),
+		debug: vi.fn(),
+		info: vi.fn(),
+		warn: vi.fn(),
+		error: vi.fn(),
+	};
 
 	const ctx = partialFake<SenlyPluginContext>({
 		pluginId: "splits",
@@ -498,6 +523,7 @@ const createHarness = (options?: {
 			redis,
 		}),
 		adapter,
+		logger,
 		events: {
 			emit: async (name, data, emitOptions) => {
 				emittedEvents.push({ name, data, options: emitOptions });
@@ -545,6 +571,7 @@ const createHarness = (options?: {
 		ctx,
 		adapter,
 		redis,
+		logger,
 		tables,
 		emittedEvents,
 		enqueuedJobs,
@@ -1676,6 +1703,7 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				new ApiError("Bad phone", "invalid_phone_number", 400),
 			);
 			expect(permanent).toEqual({
+				outcome: "rejected",
 				failureCode: "invalid_phone_number",
 				retryable: false,
 			});
@@ -1684,8 +1712,29 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				new ApiError("Rate limited", "rate_limit_exceeded", 429),
 			);
 			expect(transient).toEqual({
+				outcome: "rejected",
 				failureCode: "rate_limit_exceeded",
 				retryable: true,
+			});
+
+			const ambiguous = transport.classifySendFailure(
+				new Error("socket hang up"),
+			);
+			expect(ambiguous).toEqual({
+				outcome: "unknown",
+				failureCode: "Error",
+				retryable: false,
+			});
+
+			const duplicateOriginator = transport.classifySendFailure(
+				new ApiError("Duplicate originator", "duplicate_transaction", 500, {
+					provider_code: "500.002.1001",
+				}),
+			);
+			expect(duplicateOriginator).toEqual({
+				outcome: "unknown",
+				failureCode: "500.002.1001",
+				retryable: false,
 			});
 		} finally {
 			restoreSettings();
@@ -1770,5 +1819,390 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 			failureCode: "SPLIT_PAYOUT_ABOVE_LIMIT",
 			retryable: false,
 		});
+	});
+
+	it("13. persists providerOriginatorConversationId pre-send, prevents duplicate sends, and keeps ambiguous transport failures processing for callback settlement", async () => {
+		const h = createHarness({ yieldOnFindMany: true });
+		const mock = createMockTransport();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Timeout Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "instant",
+		});
+		await h.creditRecipient(recipient.id, 25_000);
+
+		const payout = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					automatic: true,
+				},
+				h.defaultOptions,
+			),
+		);
+		h.enqueuedJobs.length = 0;
+
+		let persistedBeforeSend: string | null = null;
+		let statusBeforeSend: string | null = null;
+		mock.setSendImpl(async () => {
+			const inFlight = await findSplitPayoutById(h.adapter, payout!.id);
+			persistedBeforeSend = inFlight?.providerOriginatorConversationId ?? null;
+			statusBeforeSend = inFlight?.status ?? null;
+			throw new Error("ETIMEDOUT");
+		});
+
+		await h.withFixedNow(() =>
+			Promise.all([
+				dispatchSplitPayoutJob(
+					h.ctx,
+					{ splitPayoutId: payout!.id, automatic: true },
+					h.defaultOptions,
+					{ transport: mock.transport },
+				),
+				dispatchSplitPayoutJob(
+					h.ctx,
+					{ splitPayoutId: payout!.id, automatic: true },
+					h.defaultOptions,
+					{ transport: mock.transport },
+				),
+			]),
+		);
+
+		expect(mock.sentPayouts).toHaveLength(1);
+		expect(persistedBeforeSend).toBe(payout!.id);
+		expect(statusBeforeSend).toBe("processing");
+
+		const afterUnknown = await findSplitPayoutById(h.adapter, payout!.id);
+		expect(afterUnknown).toMatchObject({
+			status: "processing",
+			providerOriginatorConversationId: payout!.id,
+			providerConversationId: null,
+			failureCode: null,
+		});
+
+		const entriesAfterUnknown = await findAllLedgerEntriesByRecipient(
+			h.adapter,
+			{ recipientId: recipient.id, currency: DEFAULT_CURRENCY },
+		);
+		expect(
+			entriesAfterUnknown.filter((e) => e.kind === "payout_released"),
+		).toHaveLength(0);
+		expect(h.emittedEvents).toHaveLength(0);
+		expect(h.enqueuedJobs).toHaveLength(0);
+
+		const settled = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					body: {
+						originatorConversationId: payout!.id,
+						conversationId: "AG_LATE_CONV",
+						success: true,
+						providerCode: "0",
+						providerMessage: "Succeeded after timeout",
+						transactionId: "TXN_AFTER_TIMEOUT",
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(settled).toEqual({ handled: true });
+		expect(await findSplitPayoutById(h.adapter, payout!.id)).toMatchObject({
+			status: "succeeded",
+			providerTransactionId: "TXN_AFTER_TIMEOUT",
+		});
+		expect(h.emittedEvents.map((e) => e.name)).toEqual([
+			"split.payout.succeeded",
+		]);
+	});
+
+	it("14. rejects duplicate sequential and concurrent retries on the same failed payout", async () => {
+		const h = createHarness({ yieldOnFindMany: true });
+		const mock = createMockTransport();
+		mock.setShortfall({
+			account: "Utility Account",
+			available: 0,
+			recordedAt: Date.parse("2026-12-10T10:00:00.000Z"),
+		});
+		const recipient = await createRecipient(h.adapter, {
+			name: "Single Retry Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+		await h.creditRecipient(recipient.id, 100_000);
+
+		const original = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 20_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: original!.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+
+		const concurrentResults = await h.withFixedNow(() =>
+			Promise.allSettled([
+				retrySplitPayout(
+					h.ctx,
+					{ splitPayoutId: original!.id },
+					h.defaultOptions,
+				),
+				retrySplitPayout(
+					h.ctx,
+					{ splitPayoutId: original!.id },
+					h.defaultOptions,
+				),
+			]),
+		);
+
+		const fulfilled = concurrentResults.filter((r) => r.status === "fulfilled");
+		const rejected = concurrentResults.filter((r) => r.status === "rejected");
+		expect(fulfilled).toHaveLength(1);
+		expect(rejected).toHaveLength(1);
+		expect(
+			rejected[0]?.status === "rejected" ? rejected[0].reason : null,
+		).toMatchObject({ code: "SPLIT_PAYOUT_NOT_RETRYABLE" });
+
+		await expect(
+			h.withFixedNow(() =>
+				retrySplitPayout(
+					h.ctx,
+					{ splitPayoutId: original!.id },
+					h.defaultOptions,
+				),
+			),
+		).rejects.toMatchObject({ code: "SPLIT_PAYOUT_NOT_RETRYABLE" });
+	});
+
+	it("15. rejects conversationId mismatch and scopes attestedSplitPayoutId fallback to callbacks without conversation IDs", async () => {
+		const initialNow = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness({ initialNow });
+		const mock = createMockTransport({ tokenSecret: "conv-secret" });
+		const recipient = await createRecipient(h.adapter, {
+			name: "Conv Match Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+		await h.creditRecipient(recipient.id, 30_000);
+
+		const payout = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: payout!.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		const stored = await findSplitPayoutById(h.adapter, payout!.id);
+		const validToken = new URL(mock.sentPayouts[0]!.resultUrl).searchParams.get(
+			"t",
+		);
+		h.emittedEvents.length = 0;
+
+		const mismatchedConv = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					token: validToken,
+					body: {
+						originatorConversationId: stored!.providerOriginatorConversationId!,
+						conversationId: "AG_WRONG_CONVERSATION",
+						success: true,
+						providerCode: "0",
+						providerMessage: "Mismatched conv",
+						transactionId: "TXN_BAD_CONV",
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(mismatchedConv).toEqual({ handled: false });
+
+		const unknownConvWithToken = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					token: validToken,
+					body: {
+						originatorConversationId: "unknown_originator_id",
+						conversationId: "unknown_conv_id",
+						success: true,
+						providerCode: "0",
+						providerMessage: "Unknown conv",
+						transactionId: "TXN_UNKNOWN",
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(unknownConvWithToken).toEqual({ handled: false });
+		expect((await findSplitPayoutById(h.adapter, payout!.id))?.status).toBe(
+			"processing",
+		);
+
+		const minimalTimeout = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "timeout",
+					token: validToken,
+					body: {
+						originatorConversationId: null,
+						conversationId: null,
+						providerCode: "B2C_QUEUE_TIMEOUT",
+						providerMessage: "Minimal timeout",
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(minimalTimeout).toEqual({ handled: true });
+		expect((await findSplitPayoutById(h.adapter, payout!.id))?.status).toBe(
+			"failed",
+		);
+	});
+
+	it("16. isolates recordAccountFunds failures so webhook events and automatic retry jobs are never dropped", async () => {
+		const h = createHarness();
+		const mock = createMockTransport();
+		mock.setRecordFundsImpl(async () => {
+			throw new Error("Redis unavailable");
+		});
+		const recipient = await createRecipient(h.adapter, {
+			name: "Resilient Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "instant",
+		});
+		await h.creditRecipient(recipient.id, 40_000);
+
+		const p1 = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 15_000,
+				},
+				h.defaultOptions,
+			),
+		);
+		const p2 = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 15_000,
+				},
+				h.defaultOptions,
+			),
+		);
+
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: p1!.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: p2!.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		h.emittedEvents.length = 0;
+		h.enqueuedJobs.length = 0;
+
+		const s1 = await findSplitPayoutById(h.adapter, p1!.id);
+		const resSuccess = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					body: {
+						originatorConversationId: s1!.providerOriginatorConversationId!,
+						conversationId: s1!.providerConversationId!,
+						success: true,
+						providerCode: "0",
+						providerMessage: "OK",
+						transactionId: "TXN_OK_CACHE_FAIL",
+						utilityAccountFunds: 50_000,
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(resSuccess).toEqual({ handled: true });
+
+		const s2 = await findSplitPayoutById(h.adapter, p2!.id);
+		const resFail = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					body: {
+						originatorConversationId: s2!.providerOriginatorConversationId!,
+						conversationId: s2!.providerConversationId!,
+						success: false,
+						providerCode: "1",
+						providerMessage: "Insufficient funds",
+						transactionId: null,
+						utilityAccountFunds: 100,
+						retryable: true,
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport, retryDelayMs: 45_000 },
+			),
+		);
+		expect(resFail).toEqual({ handled: true });
+
+		expect(h.emittedEvents.map((e) => e.name)).toEqual([
+			"split.payout.succeeded",
+			"split.payout.failed",
+		]);
+		expect(h.enqueuedJobs).toHaveLength(1);
+		expect(h.enqueuedJobs[0]).toMatchObject({
+			name: SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+			payload: { splitPayoutId: p2!.id },
+			options: { delay: 45_000, jobId: `split-retry-${p2!.id}` },
+		});
+		expect(h.logger.warn).toHaveBeenCalledTimes(2);
 	});
 });
