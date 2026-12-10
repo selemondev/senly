@@ -3,6 +3,9 @@
 	--bs-shadow:
 		0 0 0 1px rgb(19 19 22 / 6%), 0 1px 2px -1px rgb(19 19 22 / 6%),
 		0 2px 4px rgb(19 19 22 / 4%);
+
+	font-family: var(--senly-font-sans);
+	font-feature-settings: var(--senly-font-features);
 }
 
 .billing-agent,
@@ -79,18 +82,64 @@
 	white-space: nowrap;
 }
 
-.billing-agent__tag,
-.billing-agent__mono-chip {
+.billing-agent__tag {
 	flex-shrink: 0;
 	padding: 0 0.5rem;
 	border-radius: 999px;
-	background-color: var(--senly-color-raised);
-	color: var(--senly-color-muted-foreground);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 10%,
+		transparent
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 18%, transparent);
+	color: var(--senly-color-brand-emphasis);
 	font-family: var(--senly-font-mono);
 	font-size: 0.6875rem;
+	font-weight: 500;
 	font-variant-numeric: tabular-nums;
 	line-height: 1.25rem;
 	white-space: nowrap;
+}
+
+.billing-agent__stat-chip {
+	flex-shrink: 0;
+	padding: 0 0.5rem;
+	border-radius: 999px;
+	background-color: var(--bs-inset);
+	box-shadow: inset 0 0 0 1px var(--bs-ring);
+	color: var(--senly-color-muted-foreground);
+	font-size: 0.75rem;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.375rem;
+	white-space: nowrap;
+}
+
+.billing-agent__stat-chip[data-kind="tokens"] {
+	background-color: var(--senly-color-info-subtle);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-info) 16%, transparent);
+	color: var(--senly-color-info-subtle-foreground);
+}
+
+.billing-agent__stat-chip[data-kind="searches"] {
+	background-color: var(--senly-color-warning-subtle);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-warning) 24%, transparent);
+	color: var(--senly-color-warning-subtle-foreground);
+}
+
+.billing-agent__stat-chip[data-cost] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 10%,
+		transparent
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 20%, transparent);
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 500;
 }
 
 .billing-agent__status {
@@ -153,7 +202,13 @@
 	width: calc(var(--fill) * 100%);
 	border-radius: inherit;
 	background-color: var(--senly-color-brand);
-	transition: width 600ms var(--bs-ease);
+	transition:
+		width 600ms var(--bs-ease),
+		background-color 300ms var(--bs-ease);
+}
+
+.billing-agent__progress[data-tone="warning"] > span {
+	background-color: var(--senly-color-warning);
 }
 
 .billing-agent__panel {
@@ -178,7 +233,6 @@
 	overflow-y: auto;
 	overflow-anchor: none;
 	overscroll-behavior: contain;
-	scrollbar-width: none;
 	mask-image: linear-gradient(
 		to bottom,
 		transparent,
@@ -186,10 +240,6 @@
 		#000 calc(100% - 0.75rem),
 		transparent
 	);
-}
-
-.billing-agent__scroll::-webkit-scrollbar {
-	display: none;
 }
 
 .billing-agent__scroll > * {
@@ -265,31 +315,54 @@
 .billing-agent__ideas {
 	display: flex;
 	flex-direction: column;
+	gap: 0.25rem;
 	margin-top: 0.75rem;
 }
 
-.billing-agent__ideas > li {
+.billing-agent__idea-item {
 	animation: billing-agent-enter 400ms var(--bs-ease) both;
 	animation-delay: calc(var(--i) * 100ms + 80ms);
-}
-
-.billing-agent__ideas > li + li {
-	border-top: 1px dashed var(--senly-color-input);
 }
 
 .billing-agent__idea {
 	display: flex;
 	align-items: center;
-	gap: 0.75rem;
+	gap: 0.625rem;
+	width: 100%;
 	min-height: 2.75rem;
-	padding: 0.5rem 0;
+	padding: 0.5rem 0.625rem;
+	border: 0;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
+	box-shadow: inset 0 0 0 1px var(--bs-ring);
 	color: var(--senly-color-foreground);
-	transition: color 300ms var(--bs-ease);
+	text-align: left;
+	cursor: pointer;
+	transition:
+		background-color 180ms var(--bs-ease),
+		box-shadow 180ms var(--bs-ease),
+		color 240ms var(--bs-ease),
+		border-radius 240ms var(--bs-ease),
+		transform 160ms var(--bs-ease);
+}
+
+.billing-agent__idea[data-selected] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 6%,
+		var(--bs-panel)
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 28%, transparent);
 }
 
 .billing-agent__ideas:has([data-selected])
 	.billing-agent__idea:not([data-selected]) {
 	color: var(--senly-color-muted-foreground);
+}
+
+.billing-agent__idea:active {
+	transform: scale(0.99);
 }
 
 .billing-agent__idea-icon {
@@ -298,6 +371,11 @@
 	height: 1rem;
 	color: var(--senly-color-muted-foreground);
 	stroke-width: 1.75;
+	transition: color 180ms var(--bs-ease);
+}
+
+.billing-agent__idea[data-selected] .billing-agent__idea-icon {
+	color: var(--senly-color-brand);
 }
 
 .billing-agent__idea-title {
@@ -305,9 +383,45 @@
 	min-width: 0;
 	overflow: hidden;
 	font-size: 0.875rem;
+	font-weight: 500;
 	line-height: 1.25rem;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.billing-agent__idea-arrow {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	color: var(--senly-color-muted-foreground);
+	opacity: 0.55;
+	transition:
+		transform 180ms var(--bs-ease),
+		opacity 180ms var(--bs-ease),
+		color 180ms var(--bs-ease);
+}
+
+.billing-agent__idea[data-selected] .billing-agent__idea-arrow {
+	color: var(--senly-color-brand);
+	opacity: 1;
+	transform: translateX(2px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.billing-agent__idea:hover {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 5%,
+			var(--bs-panel)
+		);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--senly-color-brand) 22%, transparent);
+	}
+
+	.billing-agent__idea:hover .billing-agent__idea-arrow {
+		opacity: 1;
+		transform: translateX(2px);
+	}
 }
 
 .billing-agent__bubble {
@@ -316,7 +430,13 @@
 	margin: 0;
 	padding: 0.5rem 0.75rem;
 	border-radius: 0.875rem 0.875rem 0.25rem 0.875rem;
-	background-color: var(--senly-color-muted);
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 8%,
+		var(--bs-panel)
+	);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 18%, transparent);
 	text-wrap: pretty;
 	transform-origin: bottom right;
 	animation: billing-agent-bubble 240ms var(--bs-ease) both;
@@ -404,10 +524,25 @@
 		0.5rem 0 0 var(--bs-inset);
 }
 
-.billing-agent__pill[data-cost] {
-	font-family: var(--senly-font-mono);
-	font-size: 0.6875rem;
-	font-variant-numeric: tabular-nums;
+.billing-agent__chevron {
+	flex-shrink: 0;
+	width: 0.875rem;
+	height: 0.875rem;
+	margin-left: -0.25rem;
+	color: var(--senly-color-muted-foreground);
+	opacity: 0.55;
+	transition:
+		transform 220ms var(--bs-ease),
+		opacity 150ms var(--bs-ease);
+}
+
+.billing-agent__chevron[data-open] {
+	opacity: 0.9;
+	transform: rotate(90deg);
+}
+
+.billing-agent__task[data-trace] .billing-agent__chevron {
+	opacity: 1;
 }
 
 .billing-agent__task-title {
@@ -519,9 +654,10 @@
 	flex-shrink: 0;
 	padding: 0.125rem 0.5rem;
 	border-radius: 999px;
-	background-color: var(--senly-color-muted);
-	color: var(--senly-color-muted-foreground);
+	background-color: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
 	font-size: var(--senly-text-sm);
+	font-weight: 500;
 	line-height: 1rem;
 	white-space: nowrap;
 	transition:
@@ -529,10 +665,25 @@
 		color 300ms var(--bs-ease);
 }
 
+.billing-agent__pill[data-tone="approval"] {
+	background-color: var(--senly-color-warning-subtle);
+	color: var(--senly-color-warning-subtle-foreground);
+}
+
+.billing-agent__pill[data-tone="quote"] {
+	background-color: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
+}
+
+.billing-agent__pill[data-state="input-streaming"] {
+	background-color: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
+}
+
 .billing-agent__pill[data-state="input-available"] {
 	background-color: color-mix(
 		in srgb,
-		var(--senly-color-brand) 10%,
+		var(--senly-color-brand) 12%,
 		transparent
 	);
 	color: var(--senly-color-brand-emphasis);
@@ -543,6 +694,7 @@
 	color: var(--senly-color-warning-subtle-foreground);
 }
 
+.billing-agent__pill[data-state="output-available"],
 .billing-agent__pill[data-state="approval-responded"] {
 	background-color: var(--senly-color-success-subtle);
 	color: var(--senly-color-success-subtle-foreground);
@@ -551,6 +703,18 @@
 .billing-agent__pill[data-state="output-denied"] {
 	background-color: var(--senly-color-destructive-subtle);
 	color: var(--senly-color-destructive-subtle-foreground);
+}
+
+.billing-agent__pill[data-cost] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 12%,
+		transparent
+	);
+	color: var(--senly-color-brand-emphasis);
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
 }
 
 .billing-agent__task-body {
@@ -574,8 +738,8 @@
 
 .billing-agent__chips-row {
 	display: flex;
-	flex-wrap: nowrap;
-	gap: 0.25rem;
+	flex-wrap: wrap;
+	gap: 0.375rem;
 	min-width: 0;
 }
 
@@ -592,7 +756,7 @@
 .billing-agent__fares {
 	gap: 0.125rem;
 	padding: 0.25rem;
-	border-radius: 0.625rem;
+	border-radius: var(--senly-radius-large);
 	background-color: var(--bs-inset);
 }
 
@@ -607,12 +771,12 @@
 }
 
 .billing-agent__fare {
-	border-radius: 0.375rem;
+	border-radius: var(--senly-radius-small);
 }
 
 .billing-agent__fare[data-best] {
 	background-color: var(--bs-panel);
-	box-shadow: 0 1px 2px rgb(19 19 22 / 6%);
+	box-shadow: var(--bs-shadow);
 }
 
 .billing-agent__fare[data-best]::before {
@@ -626,7 +790,7 @@
 }
 
 .billing-agent__stay {
-	border-radius: 0.625rem;
+	border-radius: var(--senly-radius-large);
 	background-color: var(--bs-inset);
 }
 
@@ -646,17 +810,38 @@
 	min-width: 0;
 }
 
+.billing-agent__fare-main {
+	overflow: hidden;
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+	text-overflow: ellipsis;
+}
+
 .billing-agent__fare-price {
 	display: flex;
+	flex-shrink: 0;
 	flex-direction: column;
 	align-items: flex-end;
 }
 
+.billing-agent__fare-amount {
+	color: var(--senly-color-foreground);
+	font-weight: 500;
+}
+
 .billing-agent__best {
+	margin-bottom: 0.125rem;
+	padding: 0 0.375rem;
+	border-radius: 999px;
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 10%,
+		transparent
+	);
 	color: var(--senly-color-brand-emphasis);
 	font-size: 0.6875rem;
 	font-weight: 500;
-	line-height: 1rem;
+	line-height: 1.125rem;
 }
 
 .billing-agent__rating {
@@ -674,29 +859,45 @@
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
+	padding: 0.5rem 0.75rem;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
 	color: var(--senly-color-muted-foreground);
 }
 
 .billing-agent__trend svg {
 	flex-shrink: 0;
 	width: 5rem;
-	height: 1.25rem;
+	height: 1.375rem;
+}
+
+.billing-agent__trend-dot {
+	fill: var(--senly-color-success);
+}
+
+.billing-agent__trend-note {
+	min-width: 0;
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-wrap: pretty;
 }
 
 .billing-agent__lines {
-	gap: 0.5rem;
+	gap: 0.125rem;
+	padding: 0.25rem;
+	border-radius: var(--senly-radius-large);
+	background-color: var(--bs-inset);
 }
 
-.billing-agent__lines > li {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto auto;
+.billing-agent__line {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
 	gap: 0.75rem;
+	padding: 0.4375rem 0.625rem;
+	border-radius: var(--senly-radius-small);
 	white-space: nowrap;
-}
-
-.billing-agent__lines > li > span:first-child {
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .billing-agent__days {
@@ -728,7 +929,7 @@
 
 .billing-agent__quote {
 	padding: 0.75rem;
-	border-radius: 0.625rem;
+	border-radius: var(--senly-radius-large);
 	background-color: var(--bs-inset);
 }
 
@@ -757,27 +958,53 @@
 
 .billing-agent__quote > [data-total],
 .billing-agent__facts > [data-total] {
-	margin-top: 0.25rem;
+	margin-top: 0.375rem;
+	padding-top: 0.5rem;
+	border-top: 1px dashed var(--senly-color-input);
 }
 
 .billing-agent__quote > [data-total] dt,
 .billing-agent__facts > [data-total] dt {
 	color: var(--senly-color-foreground);
+	font-weight: 500;
 }
 
 .billing-agent__quote > [data-total] dd,
 .billing-agent__facts > [data-total] dd {
+	color: var(--senly-color-brand-emphasis);
 	font-weight: 600;
+}
+
+.billing-agent__quote-val {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.375rem;
+}
+
+.billing-agent__quote-sub {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	font-weight: 400;
 }
 
 .billing-agent .billing-agent__approval {
 	gap: 0;
-	padding: 0;
+	padding: 0.75rem 0.875rem;
 	border: 0;
-	background: transparent;
+	border-radius: 0.75rem;
+	background-color: var(--bs-inset);
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 22%, transparent);
 	color: var(--senly-color-foreground);
 	font-size: var(--senly-text-base);
 	line-height: var(--senly-leading-base);
+}
+
+.billing-agent__budget-meta {
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	white-space: normal;
 }
 
 .billing-agent .billing-agent__sr-title {
@@ -845,39 +1072,39 @@
 
 .billing-agent .billing-agent__approve,
 .billing-agent .billing-agent__skip {
-	gap: 0.3125rem;
+	gap: 0.375rem;
 	height: 2rem;
-	padding: 0 0.875rem 0 0.75rem;
 	border: 0;
 	border-radius: 999px;
 	font-size: var(--senly-text-base);
 	font-weight: 500;
 	transition:
 		transform 160ms var(--bs-ease),
-		background-color 150ms var(--bs-ease);
+		background-color 150ms var(--bs-ease),
+		box-shadow 150ms var(--bs-ease);
 }
 
 .billing-agent .billing-agent__approve {
-	background-color: var(--senly-color-success);
-	color: var(--senly-color-success-foreground);
+	padding: 0 0.875rem 0 0.75rem;
+	background-color: var(--senly-color-primary);
+	box-shadow: 0 1px 2px rgb(19 19 22 / 12%);
+	color: var(--senly-color-primary-foreground);
 }
 
 .billing-agent .billing-agent__skip {
-	background-color: var(--senly-color-destructive);
-	color: var(--senly-color-destructive-foreground);
+	padding: 0 0.875rem;
+	background-color: var(--bs-panel);
+	box-shadow: var(--bs-shadow);
+	color: var(--senly-color-foreground);
 }
 
 @media (hover: hover) and (pointer: fine) {
 	.billing-agent .billing-agent__approve:hover {
-		background-color: color-mix(
-			in srgb,
-			var(--senly-color-success) 88%,
-			var(--senly-color-foreground)
-		);
+		background-color: var(--senly-color-primary-hover);
 	}
 
 	.billing-agent .billing-agent__skip:hover {
-		background-color: var(--senly-color-destructive-hover);
+		background-color: var(--senly-color-secondary);
 	}
 }
 
@@ -918,13 +1145,36 @@
 }
 
 .billing-agent .billing-agent__chip {
-	height: 1.75rem;
+	height: 1.875rem;
 	padding-inline: 0.75rem;
 	border: 0;
 	border-radius: 999px;
 	background-color: var(--bs-inset);
+	box-shadow: inset 0 0 0 1px var(--bs-ring);
+	color: var(--senly-color-foreground);
 	font-size: var(--senly-text-sm);
-	font-weight: 400;
+	font-weight: 450;
+	transition:
+		background-color 150ms var(--bs-ease),
+		box-shadow 150ms var(--bs-ease),
+		transform 160ms var(--bs-ease);
+}
+
+.billing-agent .billing-agent__chip:active {
+	transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.billing-agent .billing-agent__chip:hover {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 7%,
+			var(--bs-panel)
+		);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--senly-color-brand) 28%, transparent);
+		color: var(--senly-color-brand-emphasis);
+	}
 }
 
 .billing-agent__foot {
@@ -962,7 +1212,8 @@
 
 .billing-agent .billing-agent__composer .senly-input-group:has(textarea:focus) {
 	outline: none;
-	box-shadow: inset 0 0 0 1px rgb(19 19 22 / 14%);
+	box-shadow: inset 0 0 0 1.5px
+		color-mix(in srgb, var(--senly-color-brand) 55%, transparent);
 }
 
 .billing-agent .billing-agent__composer .senly-input-group__addon--block-end {
@@ -978,8 +1229,21 @@
 	min-width: 0;
 	min-height: 2.75rem;
 	padding: 0.75rem 0.5rem 0.75rem 1rem;
+	border: 0;
+	border-radius: 0;
+	background-color: transparent;
+	box-shadow: none;
+	outline: none;
 	font-size: var(--senly-text-base);
 	line-height: 1.25rem;
+	resize: none;
+}
+
+.billing-agent .billing-agent__textarea:focus,
+.billing-agent .billing-agent__textarea:focus-visible {
+	border: 0;
+	box-shadow: none;
+	outline: none;
 }
 
 .billing-agent__typed {
@@ -1042,17 +1306,22 @@
 .billing-agent .billing-agent__usage {
 	flex-shrink: 0;
 	gap: 0.375rem;
-	height: 1.75rem;
+	height: 1.875rem;
 	border: 0;
 	padding: 0 0.5rem;
 	border-radius: 999px;
 	color: var(--senly-color-foreground);
-	font-family: var(--senly-font-mono);
+	font-family: inherit;
 	font-size: 0.75rem;
-	font-weight: 400;
+	font-weight: 500;
 	font-variant-numeric: tabular-nums;
 	line-height: 1rem;
 	white-space: nowrap;
+	transition: background-color 150ms var(--bs-ease);
+}
+
+.billing-agent .billing-agent__usage[data-popup-open] {
+	background-color: var(--senly-color-raised);
 }
 
 .billing-agent__unit,
@@ -1099,18 +1368,19 @@
 
 .billing-agent__text-button {
 	padding: 0 0.625rem;
+	color: var(--senly-color-brand-emphasis);
 }
 
 .billing-agent__pill-button {
 	padding: 0 0.75rem 0 0.625rem;
 	background-color: var(--bs-panel);
-	box-shadow: 0 1px 2px rgb(19 19 22 / 6%);
+	box-shadow: var(--bs-shadow);
 }
 
 .billing-agent__round-button {
 	width: 2rem;
 	background-color: var(--bs-panel);
-	box-shadow: 0 1px 2px rgb(19 19 22 / 6%);
+	box-shadow: var(--bs-shadow);
 }
 
 .billing-agent__primary {
@@ -1128,6 +1398,7 @@
 
 .billing-agent
 	:where(
+		.billing-agent__idea,
 		.billing-agent__task-head,
 		.billing-agent__text-button,
 		.billing-agent__pill-button,
@@ -1145,7 +1416,15 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-	.billing-agent__text-button:hover,
+	.billing-agent__text-button:hover {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-color-brand) 9%,
+			transparent
+		);
+	}
+
+	.billing-agent__usage:hover,
 	.billing-agent__picker-trigger:hover {
 		background-color: var(--senly-color-raised);
 	}
@@ -1197,12 +1476,14 @@
 }
 
 .billing-agent-popover.senly-popover {
-	border-radius: 0.625rem;
+	padding: 0;
+	overflow: hidden;
+	border-radius: var(--senly-radius-large);
 }
 
 .billing-agent-picker.senly-popover {
 	display: flex;
-	width: min(32rem, calc(100vw - 2rem));
+	width: min(34rem, calc(100vw - 2rem));
 	max-width: none;
 	padding: 0;
 	overflow: hidden;
@@ -1212,21 +1493,35 @@
 	display: flex;
 	flex-direction: column;
 	flex-shrink: 0;
-	width: 15.5rem;
-	padding: 0.25rem;
+	width: 17.25rem;
+	padding: 0.375rem;
 }
 
 .billing-agent__search {
 	display: flex;
 	align-items: center;
-	gap: 0.375rem;
-	margin-bottom: 0.25rem;
+	gap: 0.5rem;
+	margin-bottom: 0.375rem;
 	padding: 0 0.5rem;
 	border-bottom: 1px solid var(--senly-color-border);
 	color: var(--senly-color-muted-foreground);
+	transition:
+		border-color 150ms var(--bs-ease),
+		color 150ms var(--bs-ease);
 }
 
-.billing-agent__search input {
+.billing-agent__search:focus-within {
+	border-bottom-color: var(--senly-color-border-strong);
+	color: var(--senly-color-foreground);
+}
+
+.billing-agent__search input,
+.billing-agent__search input:focus,
+.billing-agent__search input:focus-visible {
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+	outline: none;
 	color: var(--senly-color-foreground);
 	font-size: var(--senly-text-sm);
 }
@@ -1245,22 +1540,35 @@
 	line-height: 1rem;
 }
 
+.billing-agent__breakdown-total {
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
 .billing-agent-popover [role="option"] {
 	font-size: var(--senly-text-sm);
 	white-space: nowrap;
 }
 
-.billing-agent-popover
-	[role="option"][aria-selected="true"]
-	[class*="truncate"]::after {
-	display: inline-block;
-	width: 0.375rem;
-	height: 0.375rem;
-	margin-left: 0.375rem;
-	border-radius: 999px;
-	background-color: var(--senly-color-foreground);
-	vertical-align: middle;
-	content: "";
+.billing-agent-popover [role="option"][data-highlighted] {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-color-brand) 7%,
+		transparent
+	);
+}
+
+.billing-agent-popover [role="option"][aria-selected="true"] {
+	box-shadow: inset 0 0 0 1px
+		color-mix(in srgb, var(--senly-color-brand) 28%, transparent);
+}
+
+.billing-agent__option-check {
+	flex-shrink: 0;
+	width: 0.8125rem;
+	height: 0.8125rem;
+	color: var(--senly-color-brand);
 }
 
 .billing-agent__option-note {
@@ -1291,7 +1599,8 @@
 	flex-direction: column;
 	gap: 0.75rem;
 	min-width: 0;
-	padding: 0.75rem;
+	padding: 0.875rem;
+	border-left: 1px solid var(--senly-color-border);
 	background-color: color-mix(
 		in srgb,
 		var(--senly-color-muted) 55%,
@@ -1343,12 +1652,12 @@
 
 .billing-agent__meter dd > span {
 	height: 0.3125rem;
-	border-radius: 1px;
+	border-radius: 2px;
 	background-color: var(--senly-color-border);
 }
 
 .billing-agent__meter dd[data-tone="good"] > span[data-on] {
-	background-color: var(--senly-color-muted-foreground);
+	background-color: var(--senly-color-brand);
 }
 
 .billing-agent__meter dd[data-tone="trade"] > span[data-on] {
@@ -1381,6 +1690,16 @@
 	font-size: var(--senly-text-sm);
 	font-weight: 500;
 	cursor: pointer;
+	transition:
+		background-color 150ms var(--bs-ease),
+		color 150ms var(--bs-ease),
+		box-shadow 150ms var(--bs-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.billing-agent__segments > button[aria-checked="false"]:hover {
+		color: var(--senly-color-foreground);
+	}
 }
 
 .billing-agent__segments > button[aria-checked="true"] {
@@ -1397,6 +1716,7 @@
 @media (max-width: 639px) {
 	.billing-agent-picker.senly-popover {
 		flex-direction: column;
+		width: min(22rem, calc(100vw - 1.5rem));
 	}
 
 	.billing-agent__models {
@@ -1405,6 +1725,8 @@
 
 	.billing-agent__detail {
 		padding-top: 0.75rem;
+		border-top: 1px solid var(--senly-color-border);
+		border-left: 0;
 	}
 
 	.billing-agent__detail-text {
@@ -1451,8 +1773,8 @@
 		padding-left: 0;
 	}
 
-	.billing-agent__mono-chip {
-		padding-inline: 0.375rem;
+	.billing-agent__stat-chip {
+		padding-inline: 0.4375rem;
 	}
 
 	.billing-agent__idea .billing-agent__pill {

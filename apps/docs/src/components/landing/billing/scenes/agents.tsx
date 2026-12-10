@@ -2,9 +2,12 @@
 
 import { AnimatedNumber } from "@senly/react";
 import {
+	ArrowRightIcon,
 	ArrowUpIcon,
+	BedDoubleIcon,
 	CheckIcon,
 	ChevronDownIcon,
+	ChevronRightIcon,
 	FileTextIcon,
 	PauseIcon,
 	PlaneIcon,
@@ -405,9 +408,11 @@ const SCRIPTS: readonly Script[] = [
 				: "Booked " +
 					listOf(booked) +
 					" for Dec 12–16. Your margin is " +
-					money(markup) +
+					moneyWithUsdc(markup) +
 					(approved.has("send")
-						? ", and the client has a payment link for " + money(total) + "."
+						? ", and the client has a payment link for " +
+							moneyWithUsdc(total) +
+							"."
 						: ". The quote is saved as a draft."),
 	},
 	{
@@ -564,7 +569,7 @@ const SCRIPTS: readonly Script[] = [
 		],
 		answer: ({ total }) =>
 			"Quote Q-2052 is ready: " +
-			money(total) +
+			moneyWithUsdc(total) +
 			" for six, with a lakeside cabin, a kayak tour and cycling. Nothing is booked until the client accepts.",
 	},
 	{
@@ -685,6 +690,7 @@ const REASONING = [
 type Reasoning = (typeof REASONING)[number];
 
 const SEARCH_FEE = 15;
+const USDC_RATE = 129;
 const PER_BOOKING_LIMIT = 200_000;
 const MARKUP = 0.1075;
 const CONTEXT_WINDOW = 200_000;
@@ -812,6 +818,14 @@ function money(value: number) {
 	return "KES " + value.toLocaleString(LOCALE);
 }
 
+function usdc(value: number) {
+	return Math.round(value / USDC_RATE).toLocaleString(LOCALE) + " USDC";
+}
+
+function moneyWithUsdc(value: number) {
+	return money(value) + " (" + usdc(value) + ")";
+}
+
 function listOf(items: readonly string[]) {
 	if (items.length <= 1) return items.join("");
 	return items.slice(0, -1).join(", ") + " and " + items.at(-1);
@@ -846,9 +860,9 @@ function outcomeOf(script: Script, decisions: Run["decisions"]): Outcome {
 
 function fill(text: string, outcome: Outcome) {
 	return text
-		.replace("{total}", money(outcome.total))
-		.replace("{subtotal}", money(outcome.subtotal))
-		.replace("{markup}", money(outcome.markup));
+		.replace("{total}", moneyWithUsdc(outcome.total))
+		.replace("{subtotal}", moneyWithUsdc(outcome.subtotal))
+		.replace("{markup}", moneyWithUsdc(outcome.markup));
 }
 
 function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
@@ -866,10 +880,10 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 							data-best={fare.best ? "" : undefined}
 						>
 							<span className="billing-agent__carrier" aria-hidden="true">
-								<PlaneIcon className="size-3" />
+								<PlaneIcon className="size-3.5" />
 							</span>
 							<span className="billing-agent__fare-times">
-								<span className="billing-agent__num">
+								<span className="billing-agent__fare-main billing-agent__num">
 									{fare.depart} → {fare.arrive}
 								</span>
 								<span className="billing-agent__meta">
@@ -880,7 +894,9 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 								{fare.best ? (
 									<span className="billing-agent__best">Best value</span>
 								) : null}
-								<span className="billing-agent__num">{money(fare.price)}</span>
+								<span className="billing-agent__fare-amount billing-agent__num">
+									{money(fare.price)}
+								</span>
 								<span className="billing-agent__meta billing-agent__num">
 									{fare.usdc}
 								</span>
@@ -893,6 +909,11 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 			return (
 				<div className="billing-agent__trend">
 					<svg viewBox="0 0 120 28" aria-hidden="true">
+						<polygon
+							points="0,10 15,8 30,12 45,6 60,9 75,14 90,17 105,20 120,22 120,28 0,28"
+							fill="currentColor"
+							fillOpacity="0.08"
+						/>
 						<polyline
 							points="0,10 15,8 30,12 45,6 60,9 75,14 90,17 105,20 120,22"
 							fill="none"
@@ -901,23 +922,33 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 							strokeLinejoin="round"
 							strokeLinecap="round"
 						/>
-						<circle cx="120" cy="22" r="2.5" fill="currentColor" />
+						<circle
+							cx="120"
+							cy="22"
+							r="2.75"
+							className="billing-agent__trend-dot"
+						/>
 					</svg>
-					<span className="billing-agent__meta">{detail.note}</span>
+					<span className="billing-agent__trend-note">{detail.note}</span>
 				</div>
 			);
 		case "stay":
 			return (
 				<div className="billing-agent__stay">
+					<span className="billing-agent__carrier" aria-hidden="true">
+						<BedDoubleIcon className="size-3.5" />
+					</span>
 					<span className="billing-agent__fare-times">
-						<span>{detail.name}</span>
+						<span className="billing-agent__fare-main">{detail.name}</span>
 						<span className="billing-agent__meta billing-agent__rating">
 							<StarIcon className="size-3" aria-hidden="true" />
 							{detail.rating} · {detail.nights} nights
 						</span>
 					</span>
 					<span className="billing-agent__fare-price">
-						<span className="billing-agent__num">{money(detail.price)}</span>
+						<span className="billing-agent__fare-amount billing-agent__num">
+							{money(detail.price)}
+						</span>
 						<span className="billing-agent__meta billing-agent__num">
 							{detail.usdc}
 						</span>
@@ -928,11 +959,18 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 			return (
 				<ul className="billing-agent__lines">
 					{detail.items.map((item) => (
-						<li key={item.name}>
-							<span>{item.name}</span>
-							<span className="billing-agent__meta">{item.date}</span>
-							<span className="billing-agent__num">
-								{money(item.price)} / {item.usdc}
+						<li key={item.name} className="billing-agent__line">
+							<span className="billing-agent__fare-times">
+								<span className="billing-agent__fare-main">{item.name}</span>
+								<span className="billing-agent__meta">{item.date}</span>
+							</span>
+							<span className="billing-agent__fare-price">
+								<span className="billing-agent__fare-amount billing-agent__num">
+									{money(item.price)}
+								</span>
+								<span className="billing-agent__meta billing-agent__num">
+									{item.usdc}
+								</span>
 							</span>
 						</li>
 					))}
@@ -956,32 +994,41 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 				<dl className="billing-agent__quote">
 					<div>
 						<dt>Subtotal</dt>
-						<dd className="billing-agent__num">
+						<dd className="billing-agent__quote-val billing-agent__num">
 							<AnimatedNumber
 								value={outcome.subtotal}
 								format={KES}
 								locales={LOCALE}
 							/>
+							<span className="billing-agent__quote-sub">
+								{usdc(outcome.subtotal)}
+							</span>
 						</dd>
 					</div>
 					<div>
 						<dt>Agency markup</dt>
-						<dd className="billing-agent__num">
+						<dd className="billing-agent__quote-val billing-agent__num">
 							<AnimatedNumber
 								value={outcome.markup}
 								format={KES}
 								locales={LOCALE}
 							/>
+							<span className="billing-agent__quote-sub">
+								{usdc(outcome.markup)}
+							</span>
 						</dd>
 					</div>
 					<div data-total="">
 						<dt>Total for the client</dt>
-						<dd className="billing-agent__num">
+						<dd className="billing-agent__quote-val billing-agent__num">
 							<AnimatedNumber
 								value={outcome.total}
 								format={KES}
 								locales={LOCALE}
 							/>
+							<span className="billing-agent__quote-sub">
+								{usdc(outcome.total)}
+							</span>
 						</dd>
 					</div>
 				</dl>
@@ -1134,6 +1181,13 @@ function ModelPicker({
 									className="border-0"
 								/>
 								<ModelSelectorName>{item.name}</ModelSelectorName>
+								{item.id === model.id ? (
+									<CheckIcon
+										className="billing-agent__option-check"
+										strokeWidth={2.5}
+										aria-hidden="true"
+									/>
+								) : null}
 								<span className="billing-agent__meta billing-agent__num">
 									{item.input.toFixed(2)} / {item.output.toFixed(2)}
 								</span>
@@ -1144,7 +1198,7 @@ function ModelPicker({
 						) : null}
 					</ModelSelectorList>
 					<p className="billing-agent__option-note">
-						KES per 1K tokens, input / output
+						KES per 1K tokens · input / output
 					</p>
 				</div>
 				<div className="billing-agent__detail">
@@ -1626,7 +1680,11 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 					<span className="billing-agent__live" aria-hidden="true" />
 				</span>
 			</header>
-			<span className="billing-agent__progress" aria-hidden="true">
+			<span
+				className="billing-agent__progress"
+				data-tone={status.tone}
+				aria-hidden="true"
+			>
 				<span
 					style={cssVars({
 						"--fill":
@@ -1640,7 +1698,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 			</span>
 
 			<div className="billing-agent__panel">
-				<div className="billing-agent__scroll" ref={listRef}>
+				<div className="billing-agent__scroll scrollbar-subtle" ref={listRef}>
 					{run.phase === "idle" ? (
 						<div className="billing-agent__start billing-agent__enter">
 							<p className="billing-agent__start-title">Where to next?</p>
@@ -1653,20 +1711,42 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 									return (
 										<li
 											key={item.id}
-											className="billing-agent__idea"
-											data-selected={typing?.script === index ? "" : undefined}
+											className="billing-agent__idea-item"
 											style={cssVars({ "--i": index })}
 										>
-											<Icon
-												className="billing-agent__idea-icon"
-												aria-hidden="true"
-											/>
-											<span className="billing-agent__idea-title">
-												{item.chip}
-											</span>
-											<span className="billing-agent__pill">
-												{ideaNote(item)}
-											</span>
+											<button
+												type="button"
+												className="billing-agent__idea"
+												data-selected={
+													typing?.script === index ? "" : undefined
+												}
+												onClick={() => {
+													setTouched(true);
+													begin(item.prompt);
+												}}
+											>
+												<Icon
+													className="billing-agent__idea-icon"
+													aria-hidden="true"
+												/>
+												<span className="billing-agent__idea-title">
+													{item.chip}
+												</span>
+												<span
+													className="billing-agent__pill"
+													data-tone={
+														item.steps.some((step) => step.approval)
+															? "approval"
+															: "quote"
+													}
+												>
+													{ideaNote(item)}
+												</span>
+												<ArrowRightIcon
+													className="billing-agent__idea-arrow"
+													aria-hidden="true"
+												/>
+											</button>
 										</li>
 									);
 								})}
@@ -1765,6 +1845,13 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 												>
 													<Swap text={pill} />
 												</span>
+												{isDone ? (
+													<ChevronRightIcon
+														className="billing-agent__chevron"
+														data-open={open ? "" : undefined}
+														aria-hidden="true"
+													/>
+												) : null}
 											</button>
 											<Reveal open={open}>
 												<div className="billing-agent__task-body">
@@ -1780,20 +1867,29 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																: step.args}
 													</p>
 													<span className="billing-agent__chips-row">
-														<span className="billing-agent__mono-chip">
+														<span
+															className="billing-agent__stat-chip"
+															data-kind="tokens"
+														>
 															{(step.input + step.output).toLocaleString(
 																LOCALE,
 															)}{" "}
 															tokens
 														</span>
 														{step.searches ? (
-															<span className="billing-agent__mono-chip">
+															<span
+																className="billing-agent__stat-chip"
+																data-kind="searches"
+															>
 																{step.searches}{" "}
 																{step.searches === 1 ? "search" : "searches"}
 															</span>
 														) : null}
 														{isDone ? (
-															<span className="billing-agent__mono-chip">
+															<span
+																className="billing-agent__stat-chip"
+																data-cost=""
+															>
 																<AnimatedNumber
 																	value={costOf(step, model)}
 																	format={KES_CENTS}
@@ -1831,8 +1927,11 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																		{approval.amount ? (
 																			<div data-total="">
 																				<dt>Booking</dt>
-																				<dd className="billing-agent__num">
-																					{money(approval.amount)}
+																				<dd className="billing-agent__quote-val billing-agent__num">
+																					<span>{money(approval.amount)}</span>
+																					<span className="billing-agent__quote-sub">
+																						{usdc(approval.amount)}
+																					</span>
 																				</dd>
 																			</div>
 																		) : null}
@@ -1853,9 +1952,9 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																					})}
 																				/>
 																			</span>
-																			<span className="billing-agent__meta billing-agent__num">
+																			<span className="billing-agent__budget-meta billing-agent__num">
 																				{money(committed + approval.amount)} of{" "}
-																				{money(budget)}
+																				{money(budget)} ({usdc(budget)})
 																				{script.budget ? " budget" : ""}
 																			</span>
 																		</div>
@@ -1883,10 +1982,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																		variant="secondary"
 																		onClick={() => decide("declined")}
 																	>
-																		<XIcon
-																			className="size-3.5"
-																			strokeWidth={2.5}
-																		/>
 																		Skip
 																	</ConfirmationAction>
 																</ConfirmationActions>
@@ -2038,10 +2133,15 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 							</ContextContentBody>
 							<ContextContentFooter>
 								<span className="text-muted-foreground">Agent cost</span>
-								<span>{"KES " + costOf(totals, model).toFixed(2)}</span>
+								<span className="billing-agent__breakdown-total">
+									{"KES " + costOf(totals, model).toFixed(2)}
+								</span>
 							</ContextContentFooter>
 							<ContextContentBody className="billing-agent__breakdown">
-								<ContextUsage label="Bookings" value={money(booked)} />
+								<ContextUsage
+									label="Bookings"
+									value={booked > 0 ? moneyWithUsdc(booked) : money(0)}
+								/>
 								<p className="billing-agent__breakdown-note">
 									Paid to suppliers, not agent cost
 								</p>
