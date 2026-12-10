@@ -36,6 +36,7 @@ export const SPLIT_B2C_TIMEOUT_PATH = "/splits/callbacks/daraja/b2c/timeout";
 
 const DEFAULT_TIMEOUT_CODE = "B2C_QUEUE_TIMEOUT";
 const DEFAULT_TIMEOUT_DESC = "Daraja B2C queue timeout";
+const B2C_ORIGINATOR_ALREADY_USED = "500.002.1001";
 
 const NON_RETRYABLE_B2C_RESULT_CODES = new Set([
 	"2",
@@ -48,7 +49,6 @@ const NON_RETRYABLE_B2C_RESULT_CODES = new Set([
 	"2040",
 	"8006",
 	"SFC_IC0003",
-	"500.002.1001",
 ]);
 
 const NON_RETRYABLE_B2C_ERROR_CODES = new Set([
@@ -95,8 +95,17 @@ const classifyDarajaSendFailure = (cause: unknown): ClassifiedSendFailure => {
 				? cause.name || "DARAJA_SEND_ERROR"
 				: "DARAJA_SEND_ERROR";
 
+	if (providerCode === B2C_ORIGINATOR_ALREADY_USED) {
+		return { outcome: "unknown", failureCode, retryable: false };
+	}
+
+	const outcome = classifyProviderInitiationFailure(cause);
+	if (outcome.kind === "ambiguous_transport_failure") {
+		return { outcome: "unknown", failureCode, retryable: false };
+	}
+
 	if (isFinalProviderRefusal(cause)) {
-		return { failureCode, retryable: false };
+		return { outcome: "rejected", failureCode, retryable: false };
 	}
 
 	if (
@@ -105,15 +114,13 @@ const classifyDarajaSendFailure = (cause: unknown): ClassifiedSendFailure => {
 			NON_RETRYABLE_B2C_RESULT_CODES.has(providerCode)) ||
 			NON_RETRYABLE_B2C_ERROR_CODES.has(cause.errorCode))
 	) {
-		return { failureCode, retryable: false };
+		return { outcome: "rejected", failureCode, retryable: false };
 	}
 
-	const outcome = classifyProviderInitiationFailure(cause);
 	return {
+		outcome: "rejected",
 		failureCode,
-		retryable:
-			outcome.kind === "ambiguous_transport_failure" ||
-			outcome.kind === "definitive_rejection",
+		retryable: true,
 	};
 };
 
