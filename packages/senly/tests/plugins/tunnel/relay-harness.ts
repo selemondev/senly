@@ -55,10 +55,14 @@ type WorkerBindings = {
 };
 
 export const startWorker = async (
-	options: { retentionMs?: number; maxQueued?: number } = {},
+	options: {
+		retentionMs?: number;
+		maxQueued?: number;
+		callbackPaths?: readonly string[];
+	} = {},
 ): Promise<RelayWorker> => {
 	const bindings: WorkerBindings = {
-		CALLBACK_PATHS: JSON.stringify(CALLBACK_PATHS),
+		CALLBACK_PATHS: JSON.stringify(options.callbackPaths ?? CALLBACK_PATHS),
 		ALLOWED_IPS: JSON.stringify([SAFARICOM_IP]),
 		RELAY_KEY: KEY,
 	};

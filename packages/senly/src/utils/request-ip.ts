@@ -135,6 +135,9 @@ export const getTrustedSocketAddress = (
 export const getCallbackReceivedAt = (request: Request | undefined): Date =>
 	callbackReceivedAt(request);
 
+export const isReplayedCallbackRequest = (request: Request): boolean =>
+	replayedCallbackSourceIp(request) !== null;
+
 export const getCallbackSourceIp = (
 	request: Request | undefined,
 	options?: TrustedIpOptions,
