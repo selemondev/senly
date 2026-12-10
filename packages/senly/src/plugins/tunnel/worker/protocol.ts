@@ -16,7 +16,11 @@ export const BODY_CHUNK_BYTES = 64 * 1024;
 
 export type HeaderPairs = [string, string][];
 
-export type CallbackKind = "stk" | "c2b_confirmation" | "c2b_validation";
+export type CallbackKind =
+	| "stk"
+	| "c2b_confirmation"
+	| "c2b_validation"
+	| "plugin";
 
 export type NoticeEvent =
 	| "callback.queued"
@@ -184,5 +188,7 @@ export const callbackKind = (
 			? pathname.slice(0, -1)
 			: pathname;
 	if (!paths.includes(path)) return null;
-	return KIND_BY_SUFFIX.find(([suffix]) => path.endsWith(suffix))?.[1] ?? null;
+	return (
+		KIND_BY_SUFFIX.find(([suffix]) => path.endsWith(suffix))?.[1] ?? "plugin"
+	);
 };

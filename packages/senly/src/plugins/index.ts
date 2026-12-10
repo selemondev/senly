@@ -1,3 +1,9 @@
+export type { ResolvedPluginCallbackIntake } from "./callback-intake";
+export {
+	collectPluginCallbackIntake,
+	collectPluginCallbackIntakePaths,
+	normalizePluginCallbackIntakePath,
+} from "./callback-intake";
 export { pluginIdToNamespace } from "./collect";
 export type {
 	SenlyPluginErrorFactories,
@@ -24,6 +30,8 @@ export type {
 	SenlyParserSchema,
 	SenlyPayloadSchema,
 	SenlyPlugin,
+	SenlyPluginCallbackIntake,
+	SenlyPluginCallbackIntakeVerifier,
 	SenlyPluginContext,
 	SenlyPluginEndpointScope,
 	SenlyPluginEndpointTree,

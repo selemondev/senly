@@ -26,6 +26,7 @@ import type { EventType } from "../schemas";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { SenlyOptions } from "../types/init";
+import { inspectPluginCallbackIntake } from "./callback-intake";
 import type { SenlyPluginGraph, SenlyPluginNode } from "./collect";
 import { queuePluginLifecycleHook } from "./lifecycle";
 import { EndpointRegistry } from "./registries";
@@ -46,6 +47,11 @@ import type {
 
 const endpointScopeSchema = z.object({
 	scope: z.enum(["http", "server", "rpc"]),
+});
+
+const publicHttpCallbackSchema = z.object({
+	scope: z.literal("http"),
+	public: z.literal(true),
 });
 
 const isStrictEndpoint = (
@@ -123,6 +129,34 @@ const collectEndpointSignatures = (
 
 		if (value instanceof Object) {
 			collectEndpointSignatures(value, owner, seen, diagnostics);
+		}
+	}
+};
+
+const collectPublicHttpPostPaths = (
+	input: SenlyPluginEndpointTree | undefined,
+	paths: Set<string>,
+): void => {
+	if (!input) return;
+
+	for (const value of Object.values(input)) {
+		if (isStrictEndpoint(value)) {
+			const parsed = publicHttpCallbackSchema.safeParse(
+				value.options?.metadata,
+			);
+			if (
+				parsed.success &&
+				getRouteMethods(value.options?.method).some(
+					(method) => method.toUpperCase() === "POST",
+				)
+			) {
+				paths.add(value.path);
+			}
+			continue;
+		}
+
+		if (value instanceof Object) {
+			collectPublicHttpPostPaths(value, paths);
 		}
 	}
 };
@@ -351,7 +385,12 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		pluginId: plugin.id,
 		namespace,
 		appName: ctx.appName,
-		baseURL: ctx.baseURL,
+		get baseURL() {
+			return ctx.baseURL;
+		},
+		get tunnelURL() {
+			return ctx.tunnelURL;
+		},
 		version: ctx.version,
 		secret: ctx.secret,
 		options: ctx.options,
@@ -543,6 +582,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 
 	const signatures = new Map(coreEndpointSignatures);
 	const diagnostics: string[] = [];
+	const publicHttpPostPathsByPlugin = new Map<string, Set<string>>();
 
 	for (const entry of evaluated) {
 		if (!entry.endpointTree) continue;
@@ -554,6 +594,30 @@ export const linkPlugins = <Options extends SenlyOptions>(
 			signatures,
 			diagnostics,
 		);
+
+		if (entry.node.plugin.callbackIntake?.length) {
+			const publicHttpPostPaths = new Set<string>();
+			collectPublicHttpPostPaths(entry.endpointTree, publicHttpPostPaths);
+			publicHttpPostPathsByPlugin.set(
+				entry.node.plugin.id,
+				publicHttpPostPaths,
+			);
+		}
+	}
+
+	const callbackIntake = inspectPluginCallbackIntake(
+		evaluated.map((entry) => entry.node.plugin),
+	);
+	diagnostics.push(...callbackIntake.diagnostics);
+
+	for (const entry of callbackIntake.entries) {
+		if (
+			!publicHttpPostPathsByPlugin.get(entry.pluginId)?.has(`/${entry.path}`)
+		) {
+			diagnostics.push(
+				`[${entry.pluginId}] Callback intake path '${entry.path}' must match a POST endpoint mounted by this plugin with metadata { scope: 'http', public: true }.`,
+			);
+		}
 	}
 
 	if (diagnostics.length > 0) {
