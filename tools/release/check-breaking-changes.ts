@@ -84,7 +84,6 @@ const git = (cwd: string, ...args: string[]): string =>
 	}).trim();
 
 export const previousTag = (
-	name: string,
 	version: string,
 	cwd = process.cwd(),
 ): string | null => {
@@ -95,9 +94,9 @@ export const previousTag = (
 			"--tags",
 			"--abbrev=0",
 			"--match",
-			`${name}@*`,
+			"v*",
 			"--exclude",
-			`${name}@${version}`,
+			`v${version}`,
 		);
 	} catch {
 		return null;
@@ -106,20 +105,20 @@ export const previousTag = (
 
 const SEPARATOR = "\u001e";
 
-export const readCommits = (since: string): Commit[] =>
+export const readCommits = (since: string, cwd = process.cwd()): Commit[] =>
 	git(
-		process.cwd(),
+		cwd,
 		"log",
 		"--first-parent",
 		`${since}..HEAD`,
 		`--format=%H%x1f%s%x1f%b${SEPARATOR}`,
 	)
 		.split(SEPARATOR)
-		.map((entry) => entry.trim())
-		.filter((entry) => entry !== "")
-		.map((entry) => {
-			const [sha = "", subject = "", body = ""] = entry.split("\u001f");
-			return fromMerge({ sha, subject, body });
+		.flatMap((entry) => {
+			const trimmed = entry.trim();
+			if (trimmed === "") return [];
+			const [sha = "", subject = "", body = ""] = trimmed.split("\u001f");
+			return [fromMerge({ sha, subject, body })];
 		});
 
 const argument = (name: string): string | undefined => {
@@ -128,23 +127,18 @@ const argument = (name: string): string | undefined => {
 };
 
 const main = (): void => {
-	const name = argument("--package");
 	const version = argument("--version");
 	if (
-		name === undefined ||
-		!/^@senly\/[a-z0-9][a-z0-9-]*$/.test(name) ||
 		version === undefined ||
 		!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)
 	) {
-		console.error(
-			"Pass the package and version to release: --package @senly/<name> --version <major.minor.patch>",
-		);
+		console.error("Pass the version to release: --version <major.minor.patch>");
 		process.exit(2);
 	}
-	const since = argument("--since") ?? previousTag(name, version);
+	const since = argument("--since") ?? previousTag(version);
 	if (since === null) {
 		console.log(
-			`No earlier ${name} release tag; the first release has nothing to upgrade from.`,
+			"No earlier v* release tag; the first release has nothing to upgrade from.",
 		);
 		return;
 	}

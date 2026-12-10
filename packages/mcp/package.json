@@ -1,6 +1,6 @@
 {
   "name": "@senly/mcp",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "Zero-secret-exposure Model Context Protocol server for Senly billing, Varlock-compatible environment safety, dynamic OpenAPI execution, and ledger diagnostics.",
   "keywords": [
     "ai-agents",

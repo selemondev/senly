@@ -1,6 +1,6 @@
 {
   "name": "@senly/errors",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "Framework errors, error codes, typed error helpers, and the provider error registry for Senly.",
   "keywords": [
     "error-codes",

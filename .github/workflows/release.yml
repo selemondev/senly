@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - "@senly/*@*"
+      - "v*"
 
 permissions:
   contents: read
@@ -23,6 +23,7 @@ jobs:
       HUSKY: "0"
       TAG: ${{ github.ref_name }}
     outputs:
+      version: ${{ steps.target.outputs.version }}
       dist-tag: ${{ steps.target.outputs.dist-tag }}
     steps:
       - name: Check out repository
@@ -47,7 +48,7 @@ jobs:
           bun-version: 1.4.3
           no-cache: true
 
-      - name: Resolve the package from the tag
+      - name: Resolve the lockstep release from the tag
         id: target
         run: bun tools/release/release-target.ts "$TAG" >> "$GITHUB_OUTPUT"
 
@@ -56,9 +57,8 @@ jobs:
 
       - name: Require a migration guide for breaking changes
         env:
-          NAME: ${{ steps.target.outputs.name }}
           VERSION: ${{ steps.target.outputs.version }}
-        run: bun tools/release/check-breaking-changes.ts --package "$NAME" --version "$VERSION"
+        run: bun tools/release/check-breaking-changes.ts --version "$VERSION"
 
       - name: Install dependencies without lifecycle scripts
         run: bun install --frozen-lockfile --ignore-scripts
@@ -66,32 +66,19 @@ jobs:
       - name: Build packages
         run: bunx turbo build --filter='./packages/*'
 
-      - name: Pack the package
+      - name: Pack all packages in dependency order
         env:
-          DIR: ${{ steps.target.outputs.dir }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/pack"
-          (cd "$DIR" && bun pm pack --ignore-scripts --destination "$RUNNER_TEMP/pack")
+          VERSION: ${{ steps.target.outputs.version }}
+        run: bun tools/release/pack-all.ts --out "$RUNNER_TEMP/pack" --version "$VERSION"
 
-      - name: Check the tarball
+      - name: Check every tarball
         run: bun tools/release/check-pack.ts --tarballs "$RUNNER_TEMP/pack" --list
 
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Require every Senly dependency to be on npm
-        run: |
-          tar -xOzf "$RUNNER_TEMP"/pack/*.tgz package/package.json > "$RUNNER_TEMP/manifest.json"
-          bun tools/release/check-published-deps.ts "$RUNNER_TEMP/manifest.json"
-
-      - name: Upload the tarball
+      - name: Upload tarballs and publish order
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-tarball
-          path: ${{ runner.temp }}/pack/*.tgz
+          name: release-tarballs
+          path: ${{ runner.temp }}/pack
           if-no-files-found: error
           retention-days: 1
 
@@ -99,17 +86,29 @@ jobs:
     name: Publish ${{ github.ref_name }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment: npm
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Download the tarball
+      - name: Check out publish runner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download tarballs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-tarball
+          name: release-tarballs
           path: ${{ runner.temp }}/pack
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -125,8 +124,37 @@ jobs:
             exit 1
           fi
 
-      - name: Publish to npm with provenance
-        working-directory: ${{ runner.temp }}/pack
+      - name: Publish all packages in topological order with provenance
         env:
+          VERSION: ${{ needs.build.outputs.version }}
           DIST_TAG: ${{ needs.build.outputs.dist-tag }}
-        run: npm publish ./*.tgz --provenance --access public --tag "$DIST_TAG"
+        run: bun tools/release/publish-all.ts --manifest "$RUNNER_TEMP/pack/publish-order.json" --version "$VERSION" --tag "$DIST_TAG"
+
+  github-release:
+    name: GitHub Release ${{ github.ref_name }}
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+
+      - name: Install dependencies without lifecycle scripts
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Sync GitHub Release notes with changelogen
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bun tools/release/sync-github-release.ts --version "$VERSION"
