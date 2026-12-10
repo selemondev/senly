@@ -91,7 +91,6 @@ export default defineConfig({
 		exclude: ["lucide-react"],
 		include: [
 			"recharts",
-			"xstate",
 			"@base-ui/react",
 			"@codemirror/state",
 			"@codemirror/view",

@@ -159,7 +159,10 @@ export function ClosingField() {
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
+		let started = false;
 		const start = () => {
+			if (started && rendererRef.current) return;
+			started = true;
 			const renderer = createRenderer(canvas);
 			rendererRef.current = renderer;
 			if (!renderer) return;
@@ -167,12 +170,22 @@ export function ClosingField() {
 			renderer.draw(START_SECONDS);
 			setReady(true);
 		};
-		start();
 
 		const redraw = () => {
-			rendererRef.current?.resize();
-			rendererRef.current?.draw(START_SECONDS);
+			if (!rendererRef.current) return;
+			rendererRef.current.resize();
+			rendererRef.current.draw(START_SECONDS);
 		};
+		const visibilityObserver = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visibilityObserver.disconnect();
+					start();
+				}
+			},
+			{ rootMargin: "300px" },
+		);
+		visibilityObserver.observe(canvas);
 		const observer = new ResizeObserver(redraw);
 		observer.observe(canvas);
 		const themeObserver = new MutationObserver(redraw);
@@ -188,6 +201,7 @@ export function ClosingField() {
 		canvas.addEventListener("webglcontextlost", onLost);
 		canvas.addEventListener("webglcontextrestored", start);
 		return () => {
+			visibilityObserver.disconnect();
 			observer.disconnect();
 			themeObserver.disconnect();
 			canvas.removeEventListener("webglcontextlost", onLost);
