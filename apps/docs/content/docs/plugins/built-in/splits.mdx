@@ -15,7 +15,7 @@ Every split amount, fee, minimum payout, and limit is an integer in minor units 
 | Automatic allocation | Manual per payout                      | Automatic on `payment_intent.succeeded`                                  |
 | Balance tracking     | Customer balance                       | Dedicated split ledger (`pending`, `available`, `reserved`, `paidTotal`) |
 | Refund recovery      | Manual                                 | Automatic proportional offset on `refund.succeeded`                      |
-| Release holds        | None                                   | Per-rule `releaseDelayHours` with manual early release                   |
+| Release delays       | None                                   | Per-rule `releaseDelayHours` with manual early release                   |
 
 Core payout tables and routes stay separate from the plugin. Applications that need ad-hoc payouts to customers use Core payouts, while marketplaces and multi-party platforms add `splits()`.
 
@@ -23,7 +23,7 @@ Core payout tables and routes stay separate from the plugin. Applications that n
 
 - Active mobile money payout provider credentials in the environment (see [Payment providers](/docs/providers) and [Payouts](/docs/payments/payouts)).
 - A Redis connection for plugin background job queues (see [Redis](/docs/services/redis)).
-- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development, so payout callbacks reach the server.
+- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development, so the payment provider sends payout callbacks to the server.
 
 ## Register and migrate
 
@@ -75,7 +75,7 @@ bunx @senly/cli migrate
 
 ## Configuration options
 
-Every money option takes an array of `{ amount, currency }` objects, matching Core payout configuration. Startup throws `SenlyError` when an array repeats a currency, uses an unsupported currency, or sets a `KES` `minimumPayout` below `1000` minor units (KES 10).
+Every money option takes an array of `{ amount, currency }` objects in the same format as Core payout configuration. Startup throws `SenlyError` when an array repeats a currency, uses an unsupported currency, or sets a `KES` `minimumPayout` below `1000` minor units (KES 10).
 
 | Option                     | Type                                | Default                               | Description                                                                                                   |
 | -------------------------- | ----------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -197,7 +197,7 @@ Rules are immutable once created. Archiving a rule sets `active: false` and `arc
 When a payment succeeds (`onPaymentSucceeded`), the plugin resolves active rules from narrowest to broadest scope:
 
 1. Payment-level scopes: `{ type: "payment_intent", paymentIntentId }`, then `{ type: "checkout_session", checkoutSessionId }`. If either matches, that rule splits the whole payment.
-2. Line-level scopes: for an invoice or a multi-item one-time checkout session, each positive line item checks `{ type: "price", priceId }`, then `{ type: "product", productId }`. Each line can match a different seller rule.
+2. Line-level scopes: for an invoice or a multi-item one-time checkout session, each positive line item matches `{ type: "price", priceId }`, then `{ type: "product", productId }`. Each line can match a different seller rule.
 3. Account fallback: `{ type: "account" }`. Applies to the whole payment when no narrower payment or line rule matched, or to any unmatched line in a mixed cart.
 
 ### Calculation base and rounding
@@ -205,7 +205,7 @@ When a payment succeeds (`onPaymentSucceeded`), the plugin resolves active rules
 - `pre_tax`: splits the amount before VAT and after discounts. On invoices and checkout sessions with tax, each line or payment is prorated from the pre-tax subtotal.
 - `gross`: splits the total collected amount including tax.
 
-Percentage shares (`basisPoints`) cannot sum past `10000` (`400` `SPLIT_SHARES_EXCEED_TOTAL`), and every recipient can appear only once per rule. When a rule mixes fixed and percentage shares, the plugin evaluates percentage shares against the allocatable base first and adds fixed shares, capping all shares to the allocatable base if fixed amounts exceed the remaining total. Percentage rounding uses integer BigInt math and the largest-remainder method so no minor unit disappears.
+Percentage shares (`basisPoints`) cannot sum past `10000` (`400` `SPLIT_SHARES_EXCEED_TOTAL`), and every recipient can appear only once per rule. When a rule mixes fixed and percentage shares, the plugin evaluates percentage shares against the allocatable base first and adds fixed shares. If fixed shares exceed the remaining total, the plugin caps all shares to the allocatable base. Percentage rounding uses integer BigInt math and the largest-remainder method so no minor unit disappears.
 
 ## Balances, ledger entries, and release delays
 
@@ -243,7 +243,7 @@ const history = await billing.splits.balances.entries({
 
 | Field       | Meaning                                                                                                        |
 | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| `pending`   | Allocated credits whose `releaseDelayHours` window has not elapsed yet, net of pending refund offsets.         |
+| `pending`   | Allocated credits still inside the `releaseDelayHours` delay window, net of pending refund offsets.            |
 | `available` | Balance ready for payout. Can become negative when a refund offsets already paid funds under `carry_negative`. |
 | `reserved`  | Sum of `grossAmount` across `pending` and `processing` payouts waiting for provider settlement.                |
 | `paidTotal` | Cumulative `netAmount` across `succeeded` payouts.                                                             |
@@ -440,7 +440,7 @@ The plugin exports `SPLIT_ERROR_CODES` from `@senly/core/plugins` and throws str
 | `SPLIT_RULE_NOT_FOUND`                 | `404`       | No rule matched the requested `ruleId`.                                         |
 | `SPLIT_RULE_CONFLICT`                  | `409`       | An active rule already exists for the same scope and currency.                  |
 | `SPLIT_SHARES_EXCEED_TOTAL`            | `400`       | Percentage shares exceed `10000` basis points or fail share bounds.             |
-| `SPLIT_INVALID_DESTINATION`            | `400`       | The mobile money phone number could not be normalized to a valid E.164 number.  |
+| `SPLIT_INVALID_DESTINATION`            | `400`       | The mobile money phone number does not normalize to a valid E.164 number.       |
 | `SPLIT_BELOW_MINIMUM_PAYOUT`           | `400`       | Net payout amount is below the effective `minimumPayout` threshold.             |
 | `SPLIT_PAYOUT_ABOVE_LIMIT`             | `422`       | Gross payout amount exceeds `maxAmount` for the currency.                       |
 | `SPLIT_DAILY_LIMIT_EXCEEDED`           | `422`       | Payout exceeds the rolling 24-hour `dailyLimit` for the recipient and currency. |
