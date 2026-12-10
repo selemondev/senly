@@ -35,7 +35,7 @@ export async function StudioClosing() {
 						Try the live Studio
 					</a>
 					<a
-						href="/docs#open-studio"
+						href="/docs/studio"
 						className="inline-flex min-h-11 items-center rounded-lg border border-fd-border bg-fd-card/60 px-5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 					>
 						Read the setup guide

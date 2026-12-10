@@ -45,7 +45,7 @@ export default async function SchemaPage() {
 				media={media.migrations}
 				link={{
 					label: "Read the migrate reference",
-					href: "/docs/cli#migrate",
+					href: "/docs/cli/migrate",
 				}}
 				reverse
 			/>
@@ -58,7 +58,7 @@ export default async function SchemaPage() {
 					media={media.liveDiff}
 					link={{
 						label: "Read the generate reference",
-						href: "/docs/cli#generate",
+						href: "/docs/cli/generate",
 					}}
 				/>
 			</Band>

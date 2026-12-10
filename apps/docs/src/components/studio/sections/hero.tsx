@@ -9,7 +9,7 @@ export const STUDIO_PACKAGE = "@senly/studio";
 
 function SetupGuideLink() {
 	return (
-		<ArrowLink href="/docs#open-studio" className="px-2">
+		<ArrowLink href="/docs/studio" className="px-2">
 			Read the setup guide
 		</ArrowLink>
 	);

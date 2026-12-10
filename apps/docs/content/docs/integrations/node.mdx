@@ -47,7 +47,7 @@ bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis @hono/node-serv
 bun add -d @types/pg
 ```
 
-By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to use `mysql2` instead of `pg`, or `--redis upstash` to use `@upstash/redis` instead of `ioredis` (see [CLI](/docs/cli#init) for all flags).
+By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to use `mysql2` instead of `pg`, or `--redis upstash` to use `@upstash/redis` instead of `ioredis` (see [CLI](/docs/cli/init) for all flags).
 
 ## Create the billing instance
 
@@ -117,7 +117,7 @@ Unlike full-stack frameworks, Node.js does not set **`NODE_ENV`** automatically,
 | `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                  |
 | Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                          |
 
-Once environment variables are set, run [`senly migrate`](/docs/cli#migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
+Once environment variables are set, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
 
 ## Call Senly from server code
 

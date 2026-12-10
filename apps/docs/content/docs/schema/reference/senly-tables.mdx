@@ -11,7 +11,7 @@ Every Senly instance exposes its compiled schema through `billing.$schema`, and 
 
 `billing.$schema` is a compiled `SchemaIR` containing all of Senly's core billing tables plus the tables and extensions contributed by every plugin registered in `createSenly({ plugins })`.
 
-The CLI [`migrate`](/docs/cli#migrate) and [`generate`](/docs/cli#generate) commands inspect `billing.$schema` automatically. To emit SQL or plan a migration without the CLI, pass `billing.$schema` directly to **`@senly/schema/engine`**:
+The CLI [`migrate`](/docs/cli/migrate) and [`generate`](/docs/cli/generate) commands inspect `billing.$schema` automatically. To emit SQL or plan a migration without the CLI, pass `billing.$schema` directly to **`@senly/schema/engine`**:
 
 ```ts title="scripts/senly-sql.ts"
 import { generateSQL, generateTriggers } from "@senly/schema/engine";

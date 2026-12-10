@@ -147,7 +147,7 @@ export async function Frameworks() {
 			lede="Mount /api/billing in 15 frameworks and runtimes, from Next.js, Nuxt, and SvelteKit to Hono, Express, and Bun."
 			action={{
 				label: "Add Senly to your app",
-				href: "/docs/cli#init",
+				href: "/docs/cli/init",
 			}}
 			wide
 		>

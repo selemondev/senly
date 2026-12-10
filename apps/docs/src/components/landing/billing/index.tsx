@@ -58,7 +58,7 @@ export async function Billing() {
 			label="Billing"
 			title="Five billing models, one SDK"
 			lede="Charge once, bill recurring plans, meter usage, price per seat, or cap AI agent spend from the same TypeScript API."
-			action={{ label: "Start a checkout", href: "/docs#start-a-checkout" }}
+			action={{ label: "Start a checkout", href: "/docs/checkout" }}
 			wide
 		>
 			<BillingStage models={models} />
