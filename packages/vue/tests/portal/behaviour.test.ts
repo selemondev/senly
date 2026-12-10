@@ -10,6 +10,12 @@ import {
 } from "@senly/billing-core";
 import NumberFlowLite from "@senly/billing-core/number-flow";
 import {
+	SIMULATED_INJECTED_WALLET,
+	simulatedConnector,
+	simulatedFamilyClient,
+	simulatedTransport,
+} from "@senly/billing-core/test-support";
+import {
 	type DOMWrapper,
 	flushPromises,
 	mount,
@@ -677,6 +683,51 @@ describe("CustomerPortal", () => {
 		await wrapper.get("[aria-label='Close checkout']").trigger("click");
 		await flushPromises();
 		expect(destroySpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("forwards wallets to the embedded invoice Checkout for stablecoin payment", async () => {
+		vi.useFakeTimers();
+		try {
+			const connector = simulatedConnector({
+				wallets: [SIMULATED_INJECTED_WALLET],
+			});
+			const client = createCheckoutClient({
+				transport: simulatedTransport(),
+			});
+			const wrapper = mountPortal({
+				paymentMethod: undefined,
+				paymentMethods: [],
+				invoiceCheckout: async () => client,
+				wallets: [simulatedFamilyClient(connector)],
+			});
+
+			await wrapper
+				.get("[aria-label='Pay now, invoice INV-002']")
+				.trigger("click");
+			await flushPromises();
+			await vi.advanceTimersByTimeAsync(100);
+			await flushPromises();
+
+			const submit = wrapper
+				.findAll("button")
+				.find((button) => button.text().includes("Continue"));
+			expect(submit).toBeDefined();
+			await submit?.trigger("click");
+			await vi.advanceTimersByTimeAsync(350);
+			await flushPromises();
+
+			const connectButton = wrapper
+				.findAll("button")
+				.find((button) => button.text().includes("Connect wallet"));
+			expect(connectButton).toBeDefined();
+			await connectButton?.trigger("click");
+			await vi.advanceTimersByTimeAsync(500);
+			await flushPromises();
+
+			expect(wrapper.text()).toContain(SIMULATED_INJECTED_WALLET.name);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
