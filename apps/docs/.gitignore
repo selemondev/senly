@@ -12,5 +12,6 @@ src/pages.gen.ts
 /public/logos/sidebar/
 /public/snippets/frameworks/
 /src/components/schema/media/generated-runs.json
+/src/components/cli/media/generated-captures.json
 /content/docs/api/
 /content/docs/errors/
