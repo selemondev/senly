@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import type { Queue } from "bullmq";
+import type { Job, Queue } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
@@ -258,7 +258,6 @@ const createIntakeTestContext = (input: {
 			info: () => undefined,
 			warn: () => undefined,
 			error: () => undefined,
-			debug: () => undefined,
 			logWarning: (message, fields) => input.logWarning?.(message, fields),
 		},
 	});
@@ -295,7 +294,6 @@ const createLinkContext = (): PaymentContext =>
 			info: () => undefined,
 			warn: () => undefined,
 			error: () => undefined,
-			debug: () => undefined,
 			logWarning: () => undefined,
 		},
 	});
@@ -660,7 +658,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			let replayError: unknown;
 			try {
 				await replay(
-					partialFake({
+					partialFake<Job<CallbackIntakeJobData>>({
 						id: "job_removed_plugin",
 						data: { sealed, size: 2 },
 					}),
@@ -849,7 +847,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			nowSpy.mockReturnValue(tReplay);
 			const replay = replayCallbackIntake(ctx);
 			const replayResult = await replay(
-				partialFake({
+				partialFake<Job<CallbackIntakeJobData>>({
 					id: "job_valid_1",
 					data: queued[0]!,
 				}),
@@ -860,7 +858,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			expect(settled?.providerTransactionId).toBe("RKTINTAKE1");
 
 			const timeoutReplayResult = await replay(
-				partialFake({
+				partialFake<Job<CallbackIntakeJobData>>({
 					id: "job_timeout_1",
 					data: queued[1]!,
 				}),
@@ -909,7 +907,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 				let badErr: unknown;
 				try {
 					await replay(
-						partialFake({
+						partialFake<Job<CallbackIntakeJobData>>({
 							id: "job_bad_tok",
 							data: { sealed: sealedBad, size: Buffer.byteLength(body2) },
 						}),
@@ -1204,7 +1202,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			const replay = replayCallbackIntake(ctx);
 			for (let index = 0; index < 130; index += 1) {
 				const result = await replay(
-					partialFake({
+					partialFake<Job<CallbackIntakeJobData>>({
 						id: `job_burst_${index}`,
 						data: { sealed, size: Buffer.byteLength(body) },
 					}),
@@ -1259,7 +1257,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			let err429: unknown;
 			try {
 				await replayCallbackIntake(ctx429)(
-					partialFake({
+					partialFake<Job<CallbackIntakeJobData>>({
 						id: "job_429",
 						data: { sealed: sealed429, size: 2 },
 					}),

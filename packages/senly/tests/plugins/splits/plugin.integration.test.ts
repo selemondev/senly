@@ -1,6 +1,14 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { buildSchema, generateSQL } from "@senly/schema/engine";
-import { Currency, DEFAULT_CURRENCY, Price } from "@senly/shared";
+import {
+	CollectionMethod,
+	Currency,
+	DEFAULT_CURRENCY,
+	Model,
+	Price,
+	Product,
+	TaxBehavior,
+} from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import * as z from "zod";
@@ -270,7 +278,6 @@ describe("splits plugin manifest and callback HTTP security", () => {
 				info: () => undefined,
 				warn: () => undefined,
 				error: () => undefined,
-				debug: () => undefined,
 				logWarning: () => undefined,
 			},
 		});
@@ -319,7 +326,6 @@ describe("splits plugin manifest and callback HTTP security", () => {
 				info: () => undefined,
 				warn: () => undefined,
 				error: () => undefined,
-				debug: () => undefined,
 				logWarning: () => undefined,
 			},
 		});
@@ -391,13 +397,12 @@ describe("splits plugin manifest and callback HTTP security", () => {
 					}),
 				},
 				runtimeEvents: {
-					emit: () => undefined,
+					emit: (event) => event,
 				},
 				logger: {
 					info: () => undefined,
 					warn: () => undefined,
 					error: () => undefined,
-					debug: () => undefined,
 					logWarning: () => undefined,
 				},
 			});
@@ -597,13 +602,12 @@ describe("splits plugin manifest and callback HTTP security", () => {
 				}),
 			},
 			runtimeEvents: {
-				emit: () => undefined,
+				emit: (event) => event,
 			},
 			logger: {
 				info: () => undefined,
 				warn: () => undefined,
 				error: () => undefined,
-				debug: () => undefined,
 				logWarning: () => undefined,
 			},
 		});
@@ -688,13 +692,12 @@ describe("splits plugin manifest and callback HTTP security", () => {
 					}),
 				},
 				runtimeEvents: {
-					emit: () => undefined,
+					emit: (event) => event,
 				},
 				logger: {
 					info: () => undefined,
 					warn: () => undefined,
 					error: () => undefined,
-					debug: () => undefined,
 					logWarning: () => undefined,
 				},
 			});
@@ -988,6 +991,7 @@ describe.skipIf(testClockUnavailable() !== null)(
 
 			const product = await context.internalAdapter.createProduct({
 				name: "Design Template Pack",
+				type: Product.SERVICE,
 				active: true,
 			});
 			const price = await context.internalAdapter.createPrice({
@@ -995,6 +999,8 @@ describe.skipIf(testClockUnavailable() !== null)(
 				currency: DEFAULT_CURRENCY,
 				unit_amount: 10_000,
 				type: Price.ONE_TIME,
+				pricing_model: Model.FLAT,
+				tax_behavior: TaxBehavior.EXCLUSIVE,
 				active: true,
 			});
 
@@ -1014,20 +1020,14 @@ describe.skipIf(testClockUnavailable() !== null)(
 			const invoice = await context.internalAdapter.createInvoice({
 				customer_id: customer.id,
 				currency: DEFAULT_CURRENCY,
-				subtotal: 10_000,
-				tax: 0,
-				discount: 0,
-				total: 10_000,
-				amount_due: 10_000,
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
 			await context.internalAdapter.createInvoiceItem({
 				invoice_id: invoice.id,
-				customer_id: customer.id,
 				price_id: price.id,
 				description: "Design Template Pack",
 				quantity: 1,
 				unit_amount: 10_000,
-				amount: 10_000,
 				currency: DEFAULT_CURRENCY,
 			});
 			const paymentIntent = await context.internalAdapter.createPaymentIntent({

@@ -2988,7 +2988,7 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				const originalFindOne = txAdapter.findOne.bind(txAdapter);
 				txAdapter.findOne = async (params) => {
 					if (
-						params.model === "split_payouts" &&
+						String(params.model) === "split_payouts" &&
 						params.where?.some((w) => w.value === "idem_concurrent_cross")
 					) {
 						const found = await originalFindOne(params);
