@@ -12,7 +12,6 @@ import { BookTextIcon } from "../icons/book-text";
 import { BotIcon } from "../icons/bot";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
-import { ChartColumnIcon } from "../icons/chart-column";
 import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
@@ -62,18 +61,6 @@ export type NavGroup = {
 };
 
 export const NAV_GROUPS: NavGroup[] = [
-	{
-		id: "home",
-		items: [
-			{
-				id: "overview",
-				label: "Overview",
-				icon: ChartColumnIcon,
-				to: "/",
-				goKey: "H",
-			},
-		],
-	},
 	{
 		id: "billing",
 		label: "Billing",
@@ -210,7 +197,7 @@ export const NAV_GROUPS: NavGroup[] = [
 	},
 	{
 		id: "developers",
-		label: "Developers",
+		label: "Operations",
 		items: [
 			{
 				id: "events",

@@ -21,7 +21,7 @@ describe("jobs", { tags: ["jobs"] }, () => {
 	}) => {
 		await app.open(`/${pairingFragment()}`);
 		const sidebar = screen.getByRole("complementary");
-		const section = sidebar.getByRole("button", "Developers");
+		const section = sidebar.getByRole("button", "Operations");
 		await expect(section).toBeVisible({ timeout: 15_000 });
 		if ((await section.getAttribute("aria-expanded")) !== "true") {
 			await section.tap();

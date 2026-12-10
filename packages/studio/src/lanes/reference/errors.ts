@@ -1,7 +1,10 @@
 export type ReferenceErrorCode =
 	| "invalid_version"
+	| "invalid_target"
+	| "read_only"
 	| "method_not_allowed"
 	| "no_reference"
+	| "proxy_unavailable"
 	| "generation_failed";
 
 export class StudioReferenceError extends Error {
@@ -16,8 +19,11 @@ export class StudioReferenceError extends Error {
 
 export const REFERENCE_ERROR_STATUS: Record<ReferenceErrorCode, number> = {
 	invalid_version: 400,
+	invalid_target: 400,
+	read_only: 403,
 	method_not_allowed: 405,
 	no_reference: 501,
+	proxy_unavailable: 501,
 	generation_failed: 500,
 };
 

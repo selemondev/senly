@@ -42,8 +42,11 @@ body {
 }
 
 .studio-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
 	font-weight: 600;
-	letter-spacing: var(--senly-tracking-lg);
+	letter-spacing: -0.015em;
 }
 
 .studio-bare {
@@ -265,28 +268,33 @@ body {
 
 .studio-sidebar__header {
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	flex-direction: row;
+	align-items: center;
 	padding-bottom: 10px;
 	border-bottom: 1px solid var(--senly-color-border);
 }
 
-.studio-sidebar__app {
-	font-size: var(--senly-text-base);
-	font-weight: 600;
-	letter-spacing: var(--senly-tracking-lg);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.studio-sidebar__brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.studio-sidebar__logo {
+	width: 24px;
+	height: 15px;
+	flex: none;
+	display: block;
 }
 
 .studio-sidebar__product {
-	color: var(--senly-color-brand-emphasis);
-	font-size: var(--senly-text-sm);
+	color: var(--senly-color-foreground);
+	font-size: var(--senly-text-base);
 	font-weight: 600;
-	line-height: var(--senly-leading-sm);
-	letter-spacing: var(--senly-tracking-caps);
-	text-transform: uppercase;
+	line-height: 1.2;
+	letter-spacing: -0.015em;
+	white-space: nowrap;
 }
 
 .studio-sidebar__footer {

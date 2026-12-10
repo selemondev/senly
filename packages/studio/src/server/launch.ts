@@ -14,6 +14,7 @@ import type { StudioInstance } from "./lanes";
 import { studioCommand } from "./runner";
 import {
 	DEFAULT_STUDIO_HOST,
+	HOSTED_STUDIO_ORIGIN,
 	bareHost,
 	generatePairingToken,
 } from "./security";
@@ -101,7 +102,6 @@ export const parseStudioFlags = (
 
 export type StudioSession = {
 	url: string;
-	localPairingUrl: string;
 	pairingUrl: string;
 	devPairingUrl?: string;
 	handshake: HandshakeInfo;
@@ -159,15 +159,13 @@ export const launchStudio = async (input: {
 	});
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
-	const localPairingUrl = `${url}/${fragment}`;
-	const pairingUrl = `https://studio.senly.dev/${fragment}`;
+	const pairingUrl = `${HOSTED_STUDIO_ORIGIN}/${fragment}`;
 	const devPairingUrl =
 		input.flags.devUiPort === undefined
 			? undefined
 			: `http://localhost:${input.flags.devUiPort}/${fragment}`;
 
-	if (input.flags.open)
-		await input.openBrowser(devPairingUrl ?? localPairingUrl);
+	if (input.flags.open) await input.openBrowser(devPairingUrl ?? pairingUrl);
 
 	void (input.recordLaunch ?? recordStudioLaunch)({
 		properties: () =>
@@ -182,7 +180,6 @@ export const launchStudio = async (input: {
 
 	return {
 		url,
-		localPairingUrl,
 		pairingUrl,
 		devPairingUrl,
 		handshake,

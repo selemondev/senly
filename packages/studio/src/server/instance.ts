@@ -4,13 +4,14 @@ import { join, resolve } from "node:path";
 import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
 
+import type { ReferenceRequestHandler } from "../lanes/reference";
 import { StudioInstanceError } from "./instance-error";
 import { studioCommand } from "./runner";
 
 export type ResolvedInstance = {
 	instance: {
 		options: { appName?: string; version?: string; database?: unknown };
-		handler?: unknown;
+		handler?: ReferenceRequestHandler | undefined;
 	};
 	path: string;
 };

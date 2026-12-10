@@ -50,6 +50,7 @@
     "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
+    "build:hosted": "bun run build:ui && bun run --cwd reference build && rm -rf hosted-dist && cp -r ui/dist hosted-dist && cp -r reference/dist hosted-dist/reference",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
     "test": "bun --cwd=../.. test --parallel ./packages/studio/tests ./packages/studio/ui/tests",
     "test:e2e": "e2e run",

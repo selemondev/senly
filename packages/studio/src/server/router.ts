@@ -36,6 +36,7 @@ import type {
 import {
 	REFERENCE_APP_BASE,
 	REFERENCE_LANE_BASE,
+	REFERENCE_PROXY_URL_PARAM,
 	REFERENCE_VERSION_PARAM,
 } from "../lanes/reference/contract";
 import {
@@ -57,11 +58,43 @@ import type { ReferenceAssets, StaticAssets } from "./static";
 import type { StudioHeaders, StudioRequest, StudioResponse } from "./transport";
 
 const CORS_HEADERS = {
-	"access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
-	"access-control-allow-headers": "content-type, x-studio-token",
+	"access-control-allow-methods":
+		"GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+	"access-control-allow-headers":
+		"content-type, x-studio-token, authorization, accept, idempotency-key, senly-version",
 	"access-control-allow-private-network": "true",
 	"access-control-max-age": "86400",
 } as const;
+
+const SAFE_HEADER_LIST_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z,\s]+$/;
+
+const preflightAllowHeaders = (
+	request: StudioRequest,
+	corsOrigin: string | null,
+): string => {
+	const requested = headerGet(
+		request.headers,
+		"access-control-request-headers",
+	);
+	if (
+		corsOrigin === null ||
+		requested === null ||
+		!SAFE_HEADER_LIST_RE.test(requested)
+	) {
+		return CORS_HEADERS["access-control-allow-headers"];
+	}
+	const merged = new Set(
+		CORS_HEADERS["access-control-allow-headers"]
+			.split(",")
+			.map((name) => name.trim().toLowerCase())
+			.filter(Boolean),
+	);
+	for (const part of requested.split(",")) {
+		const normalized = part.trim().toLowerCase();
+		if (normalized.length > 0) merged.add(normalized);
+	}
+	return [...merged].join(", ");
+};
 
 export type StudioRouterContext = {
 	guard: StudioGuard;
@@ -169,10 +202,16 @@ export const handleStudioRequest = async (
 		origin !== null && ctx.allowedOrigins.includes(origin) ? origin : null;
 
 	if (request.method === "OPTIONS") {
+		const allowHeaders = preflightAllowHeaders(request, corsOrigin);
 		const headers =
 			corsOrigin === null
-				? { ...CORS_HEADERS }
-				: { ...CORS_HEADERS, "access-control-allow-origin": corsOrigin };
+				? { ...CORS_HEADERS, "access-control-allow-headers": allowHeaders }
+				: {
+						...CORS_HEADERS,
+						"access-control-allow-headers": allowHeaders,
+						"access-control-allow-origin": corsOrigin,
+						vary: "origin, access-control-request-headers",
+					};
 		respond(response, 204, "", headers);
 		return;
 	}
@@ -258,6 +297,10 @@ export const handleStudioRequest = async (
 		return serveDatabase(request, response, url, ctx, corsOrigin);
 	}
 
+	if (url.pathname === `${REFERENCE_LANE_BASE}/proxy`) {
+		return serveReferenceProxy(request, response, url, ctx, corsOrigin);
+	}
+
 	if (
 		url.pathname === `${REFERENCE_LANE_BASE}/versions` ||
 		url.pathname === `${REFERENCE_LANE_BASE}/schema` ||
@@ -307,6 +350,102 @@ export const handleStudioRequest = async (
 const DOMAIN_BODY_LIMIT_BYTES = 64 * 1024;
 
 const DATABASE_BODY_LIMIT_BYTES = 512 * 1024;
+
+const REFERENCE_PROXY_BODY_LIMIT_BYTES = 1024 * 1024;
+
+const REFERENCE_PROXY_METHODS: ReadonlySet<string> = new Set([
+	"GET",
+	"HEAD",
+	"POST",
+	"PUT",
+	"PATCH",
+	"DELETE",
+]);
+
+const REFERENCE_PROXY_BODY_METHODS: ReadonlySet<string> = new Set([
+	"POST",
+	"PUT",
+	"PATCH",
+	"DELETE",
+]);
+
+const STRIPPED_PROXY_REQUEST_HEADERS: ReadonlySet<string> = new Set([
+	"origin",
+	"referer",
+	"host",
+	"x-studio-token",
+	"connection",
+	"keep-alive",
+	"transfer-encoding",
+	"content-length",
+	"te",
+	"trailer",
+	"upgrade",
+	"proxy-authorization",
+	"proxy-connection",
+]);
+
+const STRIPPED_PROXY_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+	"connection",
+	"keep-alive",
+	"transfer-encoding",
+	"content-length",
+	"te",
+	"trailer",
+	"upgrade",
+]);
+
+type RawBodyRead =
+	| { ok: true; bytes: Uint8Array<ArrayBuffer> }
+	| { ok: false; message: string };
+
+const readRawBody = (
+	request: StudioRequest,
+	limit: number,
+	lane: string,
+): Promise<RawBodyRead> => {
+	const tooLarge = `the request body is larger than the ${limit} bytes the ${lane} lane accepts.`;
+	const declared = Number(headerGet(request.headers, "content-length") ?? "");
+	if (Number.isFinite(declared) && declared > limit) {
+		return Promise.resolve({ ok: false, message: tooLarge });
+	}
+
+	return new Promise<RawBodyRead>((resolve) => {
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		let settled = false;
+		const settle = (result: RawBodyRead): void => {
+			if (settled) return;
+			settled = true;
+			resolve(result);
+		};
+
+		request.on("data", (chunk: Uint8Array) => {
+			size += chunk.length;
+			if (size > limit) {
+				request.pause?.();
+				settle({ ok: false, message: tooLarge });
+				return;
+			}
+			chunks.push(chunk);
+		});
+		request.on("end", () => {
+			const bytes = new Uint8Array(size);
+			let offset = 0;
+			for (const chunk of chunks) {
+				bytes.set(chunk, offset);
+				offset += chunk.length;
+			}
+			settle({ ok: true, bytes });
+		});
+		request.on("error", () =>
+			settle({ ok: false, message: "the request body could not be read." }),
+		);
+		request.on("close", () =>
+			settle({ ok: false, message: "the request body could not be read." }),
+		);
+	});
+};
 
 const MUTATING_METHODS: ReadonlySet<string> = new Set([
 	"POST",
@@ -956,6 +1095,259 @@ const serveReference = async (
 			JSON.stringify({ code: mapped.code, message: mapped.message }),
 			headers,
 		);
+	}
+};
+
+const parseProxyTarget = (url: URL): URL | null => {
+	const raw = url.searchParams.get(REFERENCE_PROXY_URL_PARAM);
+	if (raw === null || raw.trim() === "") return null;
+	try {
+		const target = new URL(raw);
+		if (target.protocol !== "http:" && target.protocol !== "https:")
+			return null;
+		return target;
+	} catch {
+		return null;
+	}
+};
+
+const buildProxyRequestHeaders = (source: StudioHeaders): Headers => {
+	const forwarded = new Headers();
+	for (const [rawName, value] of Object.entries(source)) {
+		if (value === undefined) continue;
+		const name = rawName.toLowerCase();
+		if (
+			STRIPPED_PROXY_REQUEST_HEADERS.has(name) ||
+			name.startsWith("sec-fetch-") ||
+			name.startsWith("sec-ch-")
+		) {
+			continue;
+		}
+		if (Array.isArray(value)) {
+			for (const entry of value) forwarded.append(name, entry);
+		} else {
+			forwarded.set(name, value);
+		}
+	}
+	return forwarded;
+};
+
+const buildProxyResponseHeaders = (
+	upstream: Headers,
+	corsOrigin: string | null,
+): Record<string, string> => {
+	const entries: [string, string][] = [];
+	const exposed: string[] = [];
+	let existingVary: string | undefined;
+	upstream.forEach((value, rawName) => {
+		const name = rawName.toLowerCase();
+		if (
+			STRIPPED_PROXY_RESPONSE_HEADERS.has(name) ||
+			name.startsWith("access-control-")
+		) {
+			return;
+		}
+		if (name === "vary") {
+			existingVary = value;
+			return;
+		}
+		entries.push([name, value]);
+		exposed.push(name);
+	});
+	if (corsOrigin !== null) {
+		entries.push(["access-control-allow-origin", corsOrigin]);
+		if (exposed.length > 0) {
+			entries.push(["access-control-expose-headers", exposed.join(", ")]);
+		}
+		const vary =
+			existingVary === undefined
+				? "origin"
+				: existingVary.toLowerCase().includes("origin")
+					? existingVary
+					: `${existingVary}, origin`;
+		entries.push(["vary", vary]);
+	} else if (existingVary !== undefined) {
+		entries.push(["vary", existingVary]);
+	}
+	return Object.fromEntries(entries);
+};
+
+const serveReferenceProxy = async (
+	request: StudioRequest,
+	response: StudioResponse,
+	url: URL,
+	ctx: StudioRouterContext,
+	corsOrigin: string | null,
+): Promise<void> => {
+	const headers = jsonHeaders(corsOrigin);
+
+	const verdict = ctx.guard.authorize({
+		headers: { get: (name: string) => headerGet(request.headers, name) },
+		url: url.href,
+	});
+	if (!verdict.ok) {
+		respond(
+			response,
+			verdict.status,
+			JSON.stringify({ error: verdict.reason }),
+			headers,
+		);
+		return;
+	}
+
+	const method = (request.method ?? "GET").toUpperCase();
+	if (!REFERENCE_PROXY_METHODS.has(method)) {
+		const error = new StudioReferenceError(
+			"method_not_allowed",
+			`${method} is not allowed on the reference playground proxy.`,
+		);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[error.code],
+			JSON.stringify({ code: error.code, message: error.message }),
+			{ ...headers, allow: [...REFERENCE_PROXY_METHODS].join(", ") },
+		);
+		return;
+	}
+
+	const lane = ctx.reference;
+	if (lane === null || lane.proxy === undefined) {
+		const error = new StudioReferenceError(
+			lane === null ? "no_reference" : "proxy_unavailable",
+			lane === null
+				? "this connector was started without a reference lane, so playground requests cannot be executed."
+				: "this connector was started without an in-process instance handler, so playground requests cannot be executed.",
+		);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[error.code],
+			JSON.stringify({ code: error.code, message: error.message }),
+			headers,
+		);
+		return;
+	}
+
+	if (ctx.handshake.readOnly && REFERENCE_PROXY_BODY_METHODS.has(method)) {
+		const error = new StudioReferenceError(
+			"read_only",
+			`this connector is running read-only, so ${method} playground requests are refused.`,
+		);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[error.code],
+			JSON.stringify({ code: error.code, message: error.message }),
+			headers,
+		);
+		return;
+	}
+
+	const target = parseProxyTarget(url);
+	if (target === null) {
+		const error = new StudioReferenceError(
+			"invalid_target",
+			`missing or invalid "${REFERENCE_PROXY_URL_PARAM}" query parameter for the playground proxy.`,
+		);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[error.code],
+			JSON.stringify({ code: error.code, message: error.message }),
+			headers,
+		);
+		return;
+	}
+
+	let bodyBytes: Uint8Array<ArrayBuffer> | undefined;
+	if (REFERENCE_PROXY_BODY_METHODS.has(method)) {
+		const body = await readRawBody(
+			request,
+			REFERENCE_PROXY_BODY_LIMIT_BYTES,
+			"reference",
+		);
+		if (!body.ok) {
+			respond(
+				response,
+				413,
+				JSON.stringify({ code: "invalid_target", message: body.message }),
+				{ ...headers, connection: "close" },
+			);
+			response.on("finish", () => request.destroy?.());
+			return;
+		}
+		if (body.bytes.byteLength > 0) {
+			bodyBytes = body.bytes;
+		}
+	}
+
+	const controller = new AbortController();
+	let closed = false;
+	const onClose = (): void => {
+		closed = true;
+		controller.abort();
+	};
+	response.on("close", onClose);
+
+	try {
+		const webRequest = new Request(target.href, {
+			method,
+			headers: buildProxyRequestHeaders(request.headers),
+			body: bodyBytes,
+			signal: controller.signal,
+		});
+		const upstream = await lane.proxy(webRequest);
+		if (closed) {
+			await upstream.body?.cancel().catch(() => {});
+			return;
+		}
+
+		const outHeaders = buildProxyResponseHeaders(upstream.headers, corsOrigin);
+		response.writeHead(upstream.status, outHeaders);
+
+		if (method === "HEAD" || upstream.body === null) {
+			response.end();
+			return;
+		}
+
+		const isEventStream =
+			upstream.headers
+				.get("content-type")
+				?.split(";", 1)[0]
+				?.trim()
+				.toLowerCase() === "text/event-stream";
+		if (isEventStream) {
+			response.flushHeaders?.();
+		}
+
+		const reader = upstream.body.getReader();
+		const cancelReader = (): void => {
+			void reader.cancel().catch(() => {});
+		};
+		response.on("close", cancelReader);
+		try {
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done || closed) break;
+				if (value !== undefined && value.byteLength > 0) {
+					response.write(value);
+				}
+			}
+		} finally {
+			response.off("close", cancelReader);
+			reader.releaseLock();
+		}
+		if (!closed && !response.writableFinished) {
+			response.end();
+		}
+	} catch (error) {
+		if (closed || response.writableFinished) return;
+		const mapped = toReferenceError(error);
+		respond(
+			response,
+			REFERENCE_ERROR_STATUS[mapped.code],
+			JSON.stringify({ code: mapped.code, message: mapped.message }),
+			headers,
+		);
+	} finally {
+		response.off("close", onClose);
 	}
 };
 

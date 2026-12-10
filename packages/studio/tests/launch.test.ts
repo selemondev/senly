@@ -181,10 +181,10 @@ describe("launchStudio", () => {
 			// SAFETY: /api/studio/handshake responds with the HandshakeInfo JSON object.
 			const envelope = (await served.json()) as { appName?: string };
 			expect(envelope.appName).toBe("launch-test");
-			expect(session.localPairingUrl).toBe(
-				`${session.url}/#token=${token}&port=24983`,
+			expect(session.pairingUrl).toBe(
+				`https://studio.senly.dev/#token=${token}&port=24983`,
 			);
-			expect(openedUrls).toEqual([session.localPairingUrl]);
+			expect(openedUrls).toEqual([session.pairingUrl]);
 		} finally {
 			await session.stop();
 			if (priorStudioEnv === undefined) {
