@@ -16,12 +16,14 @@ import { startWorkerHeartbeats } from "../payments/observe/worker-heartbeat";
 import { ProviderRegistry } from "../payments/provider-registry";
 import { createX402Facilitator } from "../payments/x402/facilitator";
 import { readX402FacilitatorSettings } from "../payments/x402/facilitator-settings";
+import { inspectPluginCallbackIntake } from "../plugins/callback-intake";
 import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
 import { darajaCatalogEntry, loadCatalogPeer } from "../providers/catalog";
 import { type NetworkCheckRow, runNetworkChecks } from "../providers/check";
+import { DARAJA_CALLBACK_PATHS } from "../providers/daraja/callback-paths";
 import {
 	getToken,
 	invalidateToken,
@@ -174,6 +176,12 @@ const startSenly = async <Options extends SenlyOptions>(
 	const ctx = await createPaymentContext(adapter, options);
 	ctx.close = running.close;
 	ctx.serving = intake ? { status: "intake" } : { status: "ready" };
+	const coreCallbackPaths = new Set<string>(DARAJA_CALLBACK_PATHS);
+	const { diagnostics: callbackIntakeDiagnostics } =
+		inspectPluginCallbackIntake(ctx.options.plugins, { coreCallbackPaths });
+	if (callbackIntakeDiagnostics.length > 0) {
+		throw new SenlyError(callbackIntakeDiagnostics.join("\n"));
+	}
 	if (intake) logIntakeStart(ctx.logger);
 	if (!reader && !intake) {
 		logStartupWarning(
@@ -360,7 +368,7 @@ const startSenly = async <Options extends SenlyOptions>(
 	);
 	const resolvedPlugins = intake
 		? []
-		: await resolveSenlyPlugins(ctx, routeSignatures);
+		: await resolveSenlyPlugins(ctx, routeSignatures, coreCallbackPaths);
 	running.own(async () => {
 		for (const plugin of resolvedPlugins) {
 			await plugin.jobWorker?.close();

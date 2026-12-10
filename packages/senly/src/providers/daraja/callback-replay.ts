@@ -25,27 +25,37 @@ export const replayedCallbackSourceIp = (request: Request): string | null =>
 export const callbackReceivedAt = (request: Request | undefined): Date =>
 	(request && replayedCallbacks.get(request)?.receivedAt) ?? realClock.now();
 
-const callbackIntakeEnvelope = z.object({
-	method: z.literal("POST"),
-	path: z
-		.string()
-		.refine((path) =>
-			DARAJA_CALLBACK_PATHS.some(
-				(callbackPath) =>
-					path === callbackPath || path.startsWith(`${callbackPath}?`),
-			),
-		),
-	headers: z.object({
-		"content-type": z.string().nullable(),
-		"content-length": z.string().nullable(),
-		"user-agent": z.string().nullable(),
-	}),
-	body: z.string(),
-	source_ip: z.string().min(1),
-	received_at: z.number().int().positive(),
-});
+const isAllowedCallbackPath = (
+	path: string,
+	allowedExtraPaths: readonly string[] = [],
+): boolean =>
+	[...DARAJA_CALLBACK_PATHS, ...allowedExtraPaths].some(
+		(callbackPath) =>
+			callbackPath.length > 0 &&
+			(path === callbackPath || path.startsWith(`${callbackPath}?`)),
+	);
 
-export type CallbackIntakeEnvelope = z.infer<typeof callbackIntakeEnvelope>;
+const callbackIntakeEnvelopeSchema = (
+	allowedExtraPaths: readonly string[] = [],
+) =>
+	z.object({
+		method: z.literal("POST"),
+		path: z
+			.string()
+			.refine((path) => isAllowedCallbackPath(path, allowedExtraPaths)),
+		headers: z.object({
+			"content-type": z.string().nullable(),
+			"content-length": z.string().nullable(),
+			"user-agent": z.string().nullable(),
+		}),
+		body: z.string(),
+		source_ip: z.string().min(1),
+		received_at: z.number().int().positive(),
+	});
+
+const baseCallbackIntakeEnvelope = callbackIntakeEnvelopeSchema();
+
+export type CallbackIntakeEnvelope = z.infer<typeof baseCallbackIntakeEnvelope>;
 
 export const sealCallbackIntake = (
 	envelope: CallbackIntakeEnvelope,
@@ -56,7 +66,8 @@ export const sealCallbackIntake = (
 export const openCallbackIntake = (
 	sealed: string,
 	instanceSecret: string,
+	allowedExtraPaths: readonly string[] = [],
 ): CallbackIntakeEnvelope =>
-	callbackIntakeEnvelope.parse(
+	callbackIntakeEnvelopeSchema(allowedExtraPaths).parse(
 		JSON.parse(openSecret(sealed, instanceSecret, "callback-intake")),
 	);

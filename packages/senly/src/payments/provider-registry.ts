@@ -262,6 +262,22 @@ export class ProviderRegistry {
 		return [...this.adapters.keys()];
 	}
 
+	inboundAdapterForPort(
+		port: "payout" | "collect",
+		scope: { testClock: boolean } = { testClock: false },
+	): PaymentProviderAdapter | null {
+		const candidates = scope.testClock
+			? [...this.adapters.values(), ...this.twins.values()]
+			: [...this.adapters.values()];
+		for (const candidate of candidates) {
+			if (!candidate.inbound) continue;
+			if (port === "payout" && candidate.payout !== undefined) return candidate;
+			if (port === "collect" && candidate.collect !== undefined)
+				return candidate;
+		}
+		return null;
+	}
+
 	payoutPortProviders(): ReadonlySet<string> {
 		const providers = new Set<string>();
 		for (const adapter of this.adapters.values()) {

@@ -2,7 +2,10 @@ import { isIPv4, isIPv6 } from "node:net";
 
 import * as z from "zod";
 
-import { replayedCallbackSourceIp } from "@/core/providers/daraja/callback-replay";
+import {
+	callbackReceivedAt,
+	replayedCallbackSourceIp,
+} from "@/core/providers/daraja/callback-replay";
 import {
 	isSimulatorRequest,
 	SIMULATOR_SOURCE_IP,
@@ -128,6 +131,9 @@ export const getTrustedSocketAddress = (
 	options?.trustSocketAddress === true
 		? (socketAddresses.get(request) ?? null)
 		: null;
+
+export const getCallbackReceivedAt = (request: Request | undefined): Date =>
+	callbackReceivedAt(request);
 
 export const getCallbackSourceIp = (
 	request: Request | undefined,
