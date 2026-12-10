@@ -133,7 +133,7 @@ export const registerOperationalTools = (
 
 	const missingProxy = (toolName: string): ToolTextResult =>
 		textError(
-			`${toolName} requires a configured Senly API base URL (SENLY_BASE_URL or --base-url).`,
+			`${toolName} requires a configured Senly API base URL (SENLY_URL or --base-url).`,
 		);
 
 	const read = (

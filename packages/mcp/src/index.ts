@@ -56,6 +56,7 @@ export {
 	parseVarlockEnvSchema,
 	renderVarlockEnvSchema,
 	SENLY_ENV_SPECIFICATIONS,
+	SENLY_PROVIDER_GROUPS,
 	type EnvValueType,
 	type EnvVariableAuditEntry,
 	type EnvVariableSpecification,

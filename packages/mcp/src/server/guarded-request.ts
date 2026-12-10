@@ -79,7 +79,7 @@ export const createGuardedRequester = (
 		if (credentialProxy === null) {
 			return formatJsonToolResult(
 				{
-					error: `${input.toolName} requires a configured Senly API base URL (SENLY_BASE_URL or --base-url).`,
+					error: `${input.toolName} requires a configured Senly API base URL (SENLY_URL or --base-url).`,
 				},
 				true,
 			);

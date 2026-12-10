@@ -207,7 +207,7 @@ bunx @senly/mcp \
 | Flag               | Default                            | Description                                                                                                                     |
 | ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `--mode`           | `SENLY_MCP_MODE`, then `read-only` | Execution mode: `read-only`, `dev`, or `operate`.                                                                               |
-| `--base-url`       | `SENLY_BASE_URL`                   | Verified Senly API origin used by `CredentialProxy`.                                                                            |
+| `--base-url`       | `SENLY_URL`                        | Verified Senly API origin used by `CredentialProxy`.                                                                            |
 | `--openapi-path`   | `/openapi.json`                    | Relative HTTP route path fetched from `--base-url` to load the OpenAPI 3.x document.                                            |
 | `--openapi-file`   | `SENLY_MCP_OPENAPI_FILE` (or none) | Local file path to an OpenAPI 3.x JSON document, bypassing the HTTP fetch.                                                      |
 | `--docs-dir`       | Auto                               | Optional local directory of Senly Markdown or MDX docs for `senly_search_docs` and `senly_read_doc`.                            |
@@ -224,7 +224,7 @@ bunx @senly/mcp \
 
 ## Environment variables
 
-- `SENLY_BASE_URL`: Base URL of the Senly API server.
+- `SENLY_URL`: Base URL of the Senly API server.
 - `SENLY_MCP_AGENT_TOKEN`: Bearer token injected exclusively by `CredentialProxy` at egress. Never returned to the agent.
 - `SENLY_MCP_MODE`: Optional default mode (`read-only`, `dev`, or `operate`) used when `--mode` is omitted.
 - `SENLY_MCP_SERVER_TOKEN`: Optional Bearer token required on incoming Streamable HTTP requests.

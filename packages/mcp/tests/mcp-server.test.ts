@@ -41,7 +41,7 @@ describe("@senly/mcp protocol integration", () => {
 			openApiDocument: SAMPLE_OPENAPI,
 			environment: {
 				SENLY_SECRET: secretKey,
-				SENLY_BASE_URL: "https://billing.acme.test",
+				SENLY_URL: "https://billing.acme.test",
 				DATABASE_URL: "postgresql://senly:db_pw_secret@localhost:5432/senly",
 			},
 			fetchImplementation: async () =>

@@ -1,6 +1,7 @@
 export type EnvValueType =
 	| "string"
 	| "url"
+	| "databaseUrl"
 	| "postgresUrl"
 	| "redisUrl"
 	| "secret"
@@ -11,10 +12,26 @@ export type SenlyProviderGroup =
 	| "core"
 	| "database"
 	| "redis"
-	| "mpesa"
-	| "stripe"
+	| "daraja"
+	| "evm"
+	| "solana"
+	| "tron"
+	| "x402"
 	| "email"
 	| "mcp";
+
+export const SENLY_PROVIDER_GROUPS = [
+	"core",
+	"database",
+	"redis",
+	"daraja",
+	"evm",
+	"solana",
+	"tron",
+	"x402",
+	"email",
+	"mcp",
+] as const;
 
 export interface EnvVariableSpecification {
 	readonly name: string;
@@ -27,6 +44,28 @@ export interface EnvVariableSpecification {
 	readonly exampleValue?: string;
 }
 
+const evmNetworkSpecs = (
+	prefix: string,
+	label: string,
+): readonly EnvVariableSpecification[] => [
+	{
+		name: `${prefix}_ADDRESS`,
+		description: `Merchant receiving address on ${label}.`,
+		group: "evm",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: `${prefix}_RPC_URLS`,
+		description: `Comma-separated RPC endpoint URLs for ${label}.`,
+		group: "evm",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+];
+
 export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 	{
 		name: "SENLY_SECRET",
@@ -38,7 +77,7 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 		sensitive: true,
 	},
 	{
-		name: "SENLY_BASE_URL",
+		name: "SENLY_URL",
 		description: "Public base URL where the Senly API is mounted.",
 		group: "core",
 		valueType: "url",
@@ -48,9 +87,10 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 	},
 	{
 		name: "DATABASE_URL",
-		description: "PostgreSQL connection string for Senly billing tables.",
+		description:
+			"PostgreSQL or MySQL connection string for Senly billing tables.",
 		group: "database",
-		valueType: "postgresUrl",
+		valueType: "databaseUrl",
 		required: true,
 		sensitive: true,
 	},
@@ -60,6 +100,22 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 			"Redis connection string for BullMQ job queues and rate limits.",
 		group: "redis",
 		valueType: "redisUrl",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "UPSTASH_REDIS_REST_URL",
+		description: "Upstash Redis REST endpoint URL.",
+		group: "redis",
+		valueType: "url",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "UPSTASH_REDIS_REST_TOKEN",
+		description: "Upstash Redis REST bearer token.",
+		group: "redis",
+		valueType: "secret",
 		required: false,
 		sensitive: true,
 	},
@@ -83,50 +139,321 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 		sensitive: true,
 	},
 	{
-		name: "MPESA_CONSUMER_KEY",
-		description: "M-Pesa Daraja consumer key.",
-		group: "mpesa",
+		name: "SENLY_MCP_SERVER_TOKEN",
+		description:
+			"Bearer token required when binding the MCP HTTP server beyond loopback.",
+		group: "mcp",
 		valueType: "secret",
 		required: false,
 		sensitive: true,
 	},
 	{
-		name: "MPESA_CONSUMER_SECRET",
-		description: "M-Pesa Daraja consumer secret.",
-		group: "mpesa",
+		name: "DARAJA_ENVIRONMENT",
+		description: "Daraja environment for M-PESA requests.",
+		group: "daraja",
+		valueType: "enum",
+		required: false,
+		sensitive: false,
+		allowedValues: ["sandbox", "production"],
+		exampleValue: "sandbox",
+	},
+	{
+		name: "DARAJA_CONSUMER_KEY",
+		description: "Daraja application consumer key.",
+		group: "daraja",
 		valueType: "secret",
 		required: false,
 		sensitive: true,
 	},
 	{
-		name: "MPESA_PASSKEY",
-		description: "M-Pesa Lipa Na M-Pesa Online passkey.",
-		group: "mpesa",
+		name: "DARAJA_CONSUMER_SECRET",
+		description: "Daraja application consumer secret.",
+		group: "daraja",
 		valueType: "secret",
 		required: false,
 		sensitive: true,
 	},
 	{
-		name: "MPESA_SHORTCODE",
-		description: "M-Pesa business shortcode (non-sensitive identifier).",
-		group: "mpesa",
+		name: "DARAJA_PASS_KEY",
+		description: "Daraja STK Push online passkey.",
+		group: "daraja",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_BUSINESS_SHORT_CODE",
+		description: "Daraja business paybill or store shortcode.",
+		group: "daraja",
 		valueType: "string",
 		required: false,
 		sensitive: false,
-		exampleValue: "174379",
 	},
 	{
-		name: "STRIPE_SECRET_KEY",
-		description: "Stripe API secret key (sk_test_... or sk_live_...).",
-		group: "stripe",
+		name: "DARAJA_TRANSACTION_TYPE",
+		description: "Daraja STK Push transaction type.",
+		group: "daraja",
+		valueType: "enum",
+		required: false,
+		sensitive: false,
+		allowedValues: ["CustomerPayBillOnline", "CustomerBuyGoodsOnline"],
+	},
+	{
+		name: "DARAJA_TILL_NUMBER",
+		description: "Daraja buy-goods till number.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "DARAJA_API_URL",
+		description: "Override base URL for Daraja API requests.",
+		group: "daraja",
+		valueType: "url",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "DARAJA_CALLBACK_SOURCE_IPS",
+		description: "Comma-separated source IP allowlist for Daraja callbacks.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "DARAJA_CALLBACK_TOKEN_SECRET",
+		description: "Signing secret for Daraja callback route tokens.",
+		group: "daraja",
 		valueType: "secret",
 		required: false,
 		sensitive: true,
 	},
 	{
-		name: "STRIPE_WEBHOOK_SECRET",
-		description: "Stripe webhook signing secret (whsec_...).",
-		group: "stripe",
+		name: "DARAJA_INITIATOR_NAME",
+		description: "Daraja initiator username for reversals and queries.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_INITIATOR_PASSWORD",
+		description: "Daraja initiator password encrypted at runtime.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_SECURITY_CREDENTIAL",
+		description: "Pre-encrypted Daraja security credential.",
+		group: "daraja",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_B2C_SHORT_CODE",
+		description: "Separate Daraja shortcode used for B2C payouts.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "DARAJA_B2C_CONSUMER_KEY",
+		description: "Daraja B2C application consumer key.",
+		group: "daraja",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_B2C_CONSUMER_SECRET",
+		description: "Daraja B2C application consumer secret.",
+		group: "daraja",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_B2C_INITIATOR_NAME",
+		description: "Daraja B2C initiator username.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_B2C_INITIATOR_PASSWORD",
+		description: "Daraja B2C initiator password.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_B2C_SECURITY_CREDENTIAL",
+		description: "Pre-encrypted Daraja B2C security credential.",
+		group: "daraja",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_PULL_NOMINATED_NUMBER",
+		description: "Nominated phone number for Daraja Pull Transactions API.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "DARAJA_PULL_LOOKBACK_HOURS",
+		description: "Lookback window in hours for Daraja Pull Transactions.",
+		group: "daraja",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	...evmNetworkSpecs("SENLY_ETHEREUM", "Ethereum"),
+	...evmNetworkSpecs("SENLY_BASE", "Base"),
+	...evmNetworkSpecs("SENLY_ARBITRUM", "Arbitrum"),
+	...evmNetworkSpecs("SENLY_OPTIMISM", "Optimism"),
+	...evmNetworkSpecs("SENLY_POLYGON", "Polygon"),
+	...evmNetworkSpecs("SENLY_SEPOLIA", "Ethereum Sepolia"),
+	...evmNetworkSpecs("SENLY_BASE_SEPOLIA", "Base Sepolia"),
+	...evmNetworkSpecs("SENLY_ARBITRUM_SEPOLIA", "Arbitrum Sepolia"),
+	...evmNetworkSpecs("SENLY_OPTIMISM_SEPOLIA", "Optimism Sepolia"),
+	...evmNetworkSpecs("SENLY_POLYGON_AMOY", "Polygon Amoy"),
+	...evmNetworkSpecs("SENLY_EVM_LOCAL", "local Anvil EVM"),
+	{
+		name: "SENLY_SOLANA_ADDRESS",
+		description: "Merchant receiving address on Solana mainnet.",
+		group: "solana",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "SENLY_SOLANA_RPC_URLS",
+		description: "Comma-separated RPC endpoint URLs for Solana mainnet.",
+		group: "solana",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_SOLANA_DEVNET_ADDRESS",
+		description: "Merchant receiving address on Solana devnet.",
+		group: "solana",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "SENLY_SOLANA_DEVNET_RPC_URLS",
+		description: "Comma-separated RPC endpoint URLs for Solana devnet.",
+		group: "solana",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_SOLANA_LOCAL_ADDRESS",
+		description: "Merchant receiving address on local Solana validator.",
+		group: "solana",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "SENLY_SOLANA_LOCAL_RPC_URLS",
+		description:
+			"Comma-separated RPC endpoint URLs for local Solana validator.",
+		group: "solana",
+		valueType: "string",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_TRON_ADDRESS",
+		description: "Merchant receiving address on Tron mainnet.",
+		group: "tron",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "SENLY_TRON_API_KEY",
+		description: "TronGrid API key for Tron mainnet.",
+		group: "tron",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_TRON_API_URL",
+		description: "Primary HTTP API URL for Tron mainnet.",
+		group: "tron",
+		valueType: "url",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_TRON_VERIFY_URL",
+		description: "Independent verification API URL for Tron mainnet.",
+		group: "tron",
+		valueType: "url",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_TRON_NILE_ADDRESS",
+		description: "Merchant receiving address on Tron Nile testnet.",
+		group: "tron",
+		valueType: "string",
+		required: false,
+		sensitive: false,
+	},
+	{
+		name: "SENLY_TRON_NILE_API_KEY",
+		description: "TronGrid API key for Tron Nile testnet.",
+		group: "tron",
+		valueType: "secret",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_TRON_NILE_API_URL",
+		description: "Primary HTTP API URL for Tron Nile testnet.",
+		group: "tron",
+		valueType: "url",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_TRON_NILE_VERIFY_URL",
+		description: "Independent verification API URL for Tron Nile testnet.",
+		group: "tron",
+		valueType: "url",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_X402_FACILITATOR_URL",
+		description: "Facilitator endpoint URL for x402 HTTP payments.",
+		group: "x402",
+		valueType: "url",
+		required: false,
+		sensitive: true,
+	},
+	{
+		name: "SENLY_X402_FACILITATOR_TOKEN",
+		description: "Bearer token for the x402 facilitator.",
+		group: "x402",
 		valueType: "secret",
 		required: false,
 		sensitive: true,
@@ -141,7 +468,6 @@ export const SENLY_ENV_SPECIFICATIONS: readonly EnvVariableSpecification[] = [
 	},
 ];
 
-/** The built-in Senly variables whose values are safe to show. */
 export const PUBLIC_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
 	SENLY_ENV_SPECIFICATIONS.flatMap((specification) =>
 		specification.sensitive ? [] : [specification.name],
@@ -184,6 +510,12 @@ const validateEnvironmentValue = (
 			} catch {
 				return "Expected a valid URL.";
 			}
+		}
+		case "databaseUrl": {
+			if (!/^(?:postgres(?:ql)?|mysql):\/\/.+/i.test(rawValue)) {
+				return "Expected a postgres://, postgresql://, or mysql:// connection string.";
+			}
+			return undefined;
 		}
 		case "postgresUrl": {
 			if (!/^postgres(?:ql)?:\/\/.+/i.test(rawValue)) {
@@ -233,8 +565,6 @@ export const auditEnvironment = (
 	let invalidCount = 0;
 
 	for (const specification of specifications) {
-		// A caller-supplied schema cannot mark a variable public: only the
-		// built-in non-sensitive Senly variables ever show their value.
 		const sensitive =
 			specification.sensitive ||
 			!PUBLIC_ENVIRONMENT_NAMES.has(specification.name);
@@ -291,23 +621,14 @@ export const auditEnvironment = (
 	};
 };
 
-/**
- * Environment variable names whose values are secrets even when no schema
- * names them, such as `GITHUB_TOKEN` or `AWS_SECRET_ACCESS_KEY`.
- */
 const SENSITIVE_ENVIRONMENT_NAME_PATTERN =
-	/(?:SECRET|TOKEN|PASSWORD|PASSWD|PASSKEY|PASSPHRASE|PRIVATE|CREDENTIAL|API_?KEY|ACCESS_?KEY|AUTH|SESSION|COOKIE|SIGNING|ENCRYPTION|SALT|DSN|DATABASE_URL|REDIS_URL|_KEY$|^KEY$)/i;
+	/(?:SECRET|TOKEN|PASSWORD|PASSWD|PASS_?KEY|PASSPHRASE|PRIVATE|CREDENTIAL|API_?KEY|ACCESS_?KEY|AUTH|SESSION|COOKIE|SIGNING|ENCRYPTION|SALT|DSN|DATABASE_URL|REDIS_URL|_RPC_URLS$|_KEY$|^KEY$)/i;
 
 const CREDENTIAL_URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
 
 export const isSensitiveEnvironmentName = (name: string): boolean =>
 	SENSITIVE_ENVIRONMENT_NAME_PATTERN.test(name);
 
-/**
- * Collects every environment value the redactor must hide: the values of
- * sensitive schema variables, of variables whose names look secret, and of
- * any URL that carries a password.
- */
 export const collectSensitiveEnvironmentValues = (
 	environmentMap: Readonly<Record<string, string | undefined>>,
 	specifications: readonly EnvVariableSpecification[] = SENLY_ENV_SPECIFICATIONS,
@@ -380,6 +701,7 @@ export const parseVarlockEnvSchema = (
 				const matchedType = typeMatch[1];
 				if (
 					matchedType === "url" ||
+					matchedType === "databaseUrl" ||
 					matchedType === "postgresUrl" ||
 					matchedType === "redisUrl" ||
 					matchedType === "secret" ||

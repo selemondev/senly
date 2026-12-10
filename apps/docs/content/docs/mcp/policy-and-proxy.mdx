@@ -64,7 +64,7 @@ Every mutating request (including blocked, dry-run, and failed ones), approval d
 
 `CredentialProxy` prevents credential exfiltration to untrusted hosts:
 
-- Resolves every relative path strictly inside the configured `SENLY_BASE_URL` base path, and rejects `.` or `..` segments (including percent-encoded forms), empty segments, encoded slashes, backslashes, `?`, `#`, and control characters.
+- Resolves every relative path strictly inside the configured `SENLY_URL` base path, and rejects `.` or `..` segments (including percent-encoded forms), empty segments, encoded slashes, backslashes, `?`, `#`, and control characters.
 - Rejects caller-supplied `Authorization`, `Cookie`, `Host`, `X-Api-Key`, `X-Senly-Secret`, and `Proxy-Authorization` headers.
 - Injects `Authorization: Bearer <SENLY_MCP_AGENT_TOKEN>` and an `Idempotency-Key` (`mcp_<sha256>` of the request) on mutating HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`). An identical retry reuses the key so it cannot move money twice; the response returns the key, and a caller can pass a new `idempotencyKey` to repeat a request intentionally.
 - Enforces a 15-second default timeout (`requestTimeoutMilliseconds`, default `15000`).
