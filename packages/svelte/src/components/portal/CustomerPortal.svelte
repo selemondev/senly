@@ -2,7 +2,11 @@
 	import type {
 		AnimatedNumberFormat,
 		CheckoutClient,
+		CustomerPortalAccess,
+		CustomerPortalAccount,
+		CustomerPortalAccountUpdate,
 		CustomerPortalAction,
+		CustomerPortalAgentOrder as CoreCustomerPortalAgentOrder,
 		CustomerPortalClient,
 		CustomerPortalClientSnapshot,
 		CustomerPortalBalancesInput,
@@ -14,12 +18,17 @@
 		CustomerPortalLabels,
 		CustomerPortalNetwork as CoreCustomerPortalNetwork,
 		CustomerPortalPaymentMethod as CoreCustomerPortalPaymentMethod,
+		CustomerPortalSeats,
 		CustomerPortalSection,
+		CustomerPortalStablecoins,
 		CustomerPortalSubscription as CoreCustomerPortalSubscription,
 		CustomerPortalUpcomingInvoice as CoreCustomerPortalUpcomingInvoice,
+		CustomerPortalUsageAlert,
+		CustomerPortalUsageAlertInput,
 		CustomerPortalUsageHistory,
 		PricingInterval,
 		PricingPlan as CorePricingPlan,
+		StablecoinFamilyClient,
 		UsageMeter,
 	} from "@senly/billing-core";
 	import type { HTMLAttributes } from "svelte/elements";
@@ -27,6 +36,9 @@
 	import type { RenderableNode } from "../../internal/RenderNode.svelte";
 
 	export type {
+		CustomerPortalAccess,
+		CustomerPortalAccount,
+		CustomerPortalAccountUpdate,
 		CustomerPortalBalance,
 		CustomerPortalBalanceLine,
 		CustomerPortalBalancesInput,
@@ -35,8 +47,12 @@
 		CustomerPortalInvoiceCheckout,
 		CustomerPortalInvoiceStatus,
 		CustomerPortalLabels,
+		CustomerPortalSeats,
 		CustomerPortalSection,
+		CustomerPortalStablecoins,
 		CustomerPortalSubscriptionStatus,
+		CustomerPortalUsageAlert,
+		CustomerPortalUsageAlertInput,
 		CustomerPortalUsageHistory,
 	} from "@senly/billing-core";
 
@@ -46,6 +62,7 @@
 	export type CustomerPortalInvoice = CoreCustomerPortalInvoice<RenderableNode>;
 	export type CustomerPortalUpcomingInvoice = CoreCustomerPortalUpcomingInvoice<RenderableNode>;
 	export type CustomerPortalInvoiceSummary = CoreCustomerPortalInvoiceSummary<RenderableNode>;
+	export type CustomerPortalAgentOrder = CoreCustomerPortalAgentOrder<RenderableNode>;
 	type PricingPlan = CorePricingPlan<RenderableNode>;
 
 	export type CustomerPortalProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
@@ -90,6 +107,20 @@
 		onEditBillingDetails?: () => void;
 		onViewInvoice?: (id: string) => void;
 		onPayInvoice?: (id: string) => void;
+		access?: CustomerPortalAccess;
+		agentOrders?: CustomerPortalAgentOrder[];
+		onApproveAgentOrder?: (id: string) => void | Promise<void>;
+		onRejectAgentOrder?: (id: string, reason: string) => void | Promise<void>;
+		seats?: CustomerPortalSeats;
+		onRemoveSeat?: (id: string) => void | Promise<void>;
+		usageAlerts?: CustomerPortalUsageAlert[];
+		onAddUsageAlert?: (input: CustomerPortalUsageAlertInput) => void | Promise<void>;
+		onUpdateUsageAlert?: (id: string, percent: number) => void | Promise<void>;
+		onDeleteUsageAlert?: (id: string) => void | Promise<void>;
+		account?: CustomerPortalAccount;
+		onSaveAccount?: (update: CustomerPortalAccountUpdate) => void | Promise<void>;
+		stablecoins?: CustomerPortalStablecoins;
+		wallets?: readonly StablecoinFamilyClient[];
 		format?: AnimatedNumberFormat;
 		locales?: string;
 	};
@@ -110,6 +141,7 @@
 		defaultCustomerPortalLabels,
 		filterPortalInvoices,
 		formatNumber,
+		hasPortalAccess,
 		hasYearlyPricing,
 		isInvoicePayable,
 		meterView,
@@ -125,15 +157,20 @@
 		portalInterval,
 		portalInvoiceFilters,
 		portalInvoiceStatus,
+		portalMethodGroups,
 		portalMethodLabel,
 		portalNav,
 		portalOpenInvoiceCount,
 		portalPayInvoiceLabel,
 		portalPaymentMethods,
 		portalPeriodLine,
+		portalPlanAction,
+		portalPlanActionAriaLabel,
+		portalPlanActionLabel,
+		portalPlanChangeNote,
 		portalPlanPrice,
 		portalPrimaryPaymentMethod,
-		portalSubscribeLabel,
+		portalStablecoinLines,
 		portalSubscriptionStatus,
 		portalViewInvoiceLabel,
 		revealPortalNavItem,
@@ -153,7 +190,13 @@
 	import AnimatedNumber from "./AnimatedNumber.svelte";
 	import HoldToConfirm from "./HoldToConfirm.svelte";
 	import PlanMatrix from "./PlanMatrix.svelte";
+	import PortalAccessView from "./PortalAccessView.svelte";
+	import PortalAccountView from "./PortalAccountView.svelte";
+	import PortalAgentsView from "./PortalAgentsView.svelte";
+	import PortalAlertsSection from "./PortalAlertsSection.svelte";
 	import PortalIcon, { type PortalIconName } from "./PortalIcon.svelte";
+	import PortalSeatsSection from "./PortalSeatsSection.svelte";
+	import PortalStablecoinSection from "./PortalStablecoinSection.svelte";
 	import ScrollFadeList from "./ScrollFadeList.svelte";
 
 	let {
@@ -194,6 +237,20 @@
 		onEditBillingDetails,
 		onViewInvoice,
 		onPayInvoice,
+		access,
+		agentOrders,
+		onApproveAgentOrder,
+		onRejectAgentOrder,
+		seats,
+		onRemoveSeat,
+		usageAlerts,
+		onAddUsageAlert,
+		onUpdateUsageAlert,
+		onDeleteUsageAlert,
+		account,
+		onSaveAccount,
+		stablecoins,
+		wallets,
 		format,
 		locales,
 		class: className,
@@ -242,14 +299,14 @@
 		clientData ? clientData.invoices : invoicesProp,
 	);
 	const balances = $derived(clientData ? clientData.balances : balancesProp);
-	const usage = $derived(clientData ? clientData.usage : usageProp);
+	const usage = $derived(clientData?.usage ?? usageProp);
 	const subscriptionId = $derived(clientData?.subscription?.id);
 	const title = $derived<RenderableNode>(
 		titleProp ?? clientData?.merchantName ?? CUSTOMER_PORTAL_DEFAULTS.title,
 	);
 	const methodConfirmation = $derived(snapshot?.methodConfirmation ?? null);
 	const addsMethodInline = $derived(client !== undefined && onAddPaymentMethod === undefined);
-	let addFormOpen = $state(false);
+	let addFormGroup = $state<string | null>(null);
 	let phoneValue = $state("");
 	let phoneError = $state<string | null>(null);
 	let phoneInput = $state<HTMLInputElement | null>(null);
@@ -258,7 +315,7 @@
 	const addingMethod = $derived(pending?.action === "add_method");
 
 	$effect(() => {
-		if (addFormOpen && phoneInput) phoneInput.focus();
+		if (addFormGroup !== null && phoneInput) phoneInput.focus();
 	});
 	$effect(() => {
 		if (focusAddNumber && addNumberButton) {
@@ -271,25 +328,25 @@
 		const status = methodConfirmation?.status ?? null;
 		if (status !== lastConfirmationStatus) {
 			lastConfirmationStatus = status;
-			if (status !== null) addFormOpen = false;
+			if (status !== null) addFormGroup = null;
 		}
 	});
 
-	function openAddForm() {
+	function openAddForm(groupKey: string) {
 		phoneValue = "";
 		phoneError = null;
-		addFormOpen = true;
+		addFormGroup = groupKey;
 	}
 
 	function closeAddForm() {
-		addFormOpen = false;
+		addFormGroup = null;
 		phoneError = null;
 		focusAddNumber = true;
 	}
 
-	function sendAgain() {
+	function sendAgain(groupKey: string) {
 		client?.dismissMethodConfirmation();
-		openAddForm();
+		openAddForm(groupKey);
 	}
 
 	function submitAddMethod(event: SubmitEvent) {
@@ -377,8 +434,21 @@
 	const primaryMethod = $derived(portalPrimaryPaymentMethod(methods, paymentMethod));
 	const currentId = $derived(portalCurrentPlanId(plans, subscription, currentPlanId));
 
-	const nav = $derived(portalNav(labels, { plans: hasPlans, usage: Boolean(usage) }));
+	const nav = $derived(
+		portalNav(labels, {
+			plans: hasPlans,
+			usage: Boolean(usage),
+			access: hasPortalAccess(access),
+			agents: agentOrders !== undefined && agentOrders.length > 0,
+			account: account !== undefined,
+		}),
+	);
 	const active = $derived(portalActiveNavItem(nav, currentSection));
+	const stablecoinLines = $derived(
+		stablecoins ? portalStablecoinLines(stablecoins, labels, locales) : null,
+	);
+	const mobileMoney = $derived(methods.length > 0 || !stablecoinLines);
+	const methodGroups = $derived(portalMethodGroups(methods));
 
 	const checkoutPlan = $derived(plans?.find((plan) => plan.id === currentCheckoutId));
 	const drawerPlan = $derived(checkoutPlan ?? lastPlan);
@@ -440,6 +510,22 @@
 	const balanceLines = $derived(portalBalanceLines(balances, locales));
 	const drawerOpen = $derived(checkoutPlan !== undefined || activeInvoiceId !== null);
 	const drawerPrice = $derived(drawerPlan ? portalPlanPrice(drawerPlan, interval) : undefined);
+	const drawerAction = $derived(
+		drawerPlan && drawerPrice
+			? portalPlanAction(subscription, currentId, drawerPlan, drawerPrice.interval)
+			: null,
+	);
+	const drawerActionLabel = $derived(
+		drawerAction ? portalPlanActionLabel(labels, drawerAction.kind) : labels.checkout,
+	);
+	const drawerChangeNote = $derived(
+		drawerAction ? portalPlanChangeNote(labels, drawerAction.kind) : null,
+	);
+	const drawerTitle = $derived(
+		activeInvoiceId !== null || !drawerAction || drawerAction.kind === "subscribe"
+			? labels.checkout
+			: drawerActionLabel,
+	);
 
 	$effect.pre(() => {
 		if (checkoutPlan) lastPlan = checkoutPlan;
@@ -672,39 +758,51 @@
 	{@const onRemove = manageable ? onRemovePaymentMethod : undefined}
 	{@const manage = !method.isDefault && (onMakeDefault || onRemove)}
 	<li class="senly-customer-portal__method">
-		{@render methodSummary(method, method.isDefault ? defaultBadge : undefined)}
+		<span class="senly-customer-portal__method-text">
+			<span class="senly-customer-portal__method-label">
+				{method.detail ?? portalMethodLabel(method)}
+				{#if method.isDefault}
+					{@render defaultBadge()}
+				{/if}
+			</span>
+			{#if method.isDefault && method.currency}
+				<span class="senly-customer-portal__muted">
+					{fill(labels.defaultMethodNote, { currency: method.currency })}
+				</span>
+			{/if}
+		</span>
 		{#if manage || onUpdatePaymentMethod}
-		<div class="senly-customer-portal__method-actions">
-			{#if manage}
-				{#if onMakeDefault}
-					<Button
-						size="sm"
-						variant="secondary"
-						disabled={isPending("make_default", method.id)}
-						aria-busy={isPending("make_default", method.id) || undefined}
-						onclick={() => onMakeDefault(method.id)}
-					>
-						{labels.makeDefault}
+			<div class="senly-customer-portal__method-actions">
+				{#if manage}
+					{#if onMakeDefault}
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={isPending("make_default", method.id)}
+							aria-busy={isPending("make_default", method.id) || undefined}
+							onclick={() => onMakeDefault(method.id)}
+						>
+							{labels.makeDefault}
+						</Button>
+					{/if}
+					{#if onRemove}
+						<HoldToConfirm
+							class="senly-customer-portal__danger"
+							tone="destructive"
+							label={labels.removeMethod}
+							holdLabel={labels.holdToRemove}
+							hint={labels.holdHint}
+							undoLabel={labels.undo}
+							pendingAnnouncement={labels.removePending}
+							onConfirm={() => onRemove(method.id)}
+						/>
+					{/if}
+				{:else}
+					<Button size="sm" variant="secondary" onclick={() => onUpdatePaymentMethod?.(method.id)}>
+						{labels.updatePaymentMethod}
 					</Button>
 				{/if}
-				{#if onRemove}
-					<HoldToConfirm
-						class="senly-customer-portal__danger"
-						tone="destructive"
-						label={labels.removeMethod}
-						holdLabel={labels.holdToRemove}
-						hint={labels.holdHint}
-						undoLabel={labels.undo}
-						pendingAnnouncement={labels.removePending}
-						onConfirm={() => onRemove(method.id)}
-					/>
-				{/if}
-			{:else}
-				<Button size="sm" variant="secondary" onclick={() => onUpdatePaymentMethod?.(method.id)}>
-					{labels.updatePaymentMethod}
-				</Button>
-			{/if}
-		</div>
+			</div>
 		{/if}
 	</li>
 {/snippet}
@@ -728,27 +826,34 @@
 {/snippet}
 
 {#snippet overview()}
-	<section class="senly-customer-portal__section" aria-labelledby={`${id}-plan`}>
-		<h4 id={`${id}-plan`} class="senly-customer-portal__label">{labels.currentPlan}</h4>
+	<section class="senly-customer-portal__hero" aria-labelledby={`${id}-plan`}>
+		<h4 id={`${id}-plan`} class="senly-customer-portal__sr-only">{labels.currentPlan}</h4>
 		{#if subscription}
 			{@const status = portalSubscriptionStatus[subscription.status]}
-			<div class="senly-customer-portal__plan">
-				<div class="senly-customer-portal__plan-main">
-					<div class="senly-customer-portal__plan-name-row">
-						<span class="senly-customer-portal__plan-name">{subscription.planName}</span>
-						{@render statusPill(status.tone, status.label)}
-					</div>
-					<p class="senly-customer-portal__price">
-						<span class="senly-customer-portal__amount">{@render money(subscription.amount)}</span>
-						<span class="senly-customer-portal__muted">
-							{portalBillingPeriod(subscription, labels)}
-						</span>
-					</p>
-					{#if nextCharge ?? period}
-						<p class="senly-customer-portal__muted">{nextCharge ?? period}</p>
-					{/if}
+			<div class="senly-customer-portal__hero-main">
+				<div class="senly-customer-portal__plan-name-row">
+					<span class="senly-customer-portal__plan-name">{subscription.planName}</span>
+					{@render statusPill(status.tone, status.label)}
 				</div>
-			{#if canResume || canChangePlan || canCancel}
+				<p class="senly-customer-portal__hero-amount">
+					<span class="senly-customer-portal__hero-figure">
+						{@render money(subscription.amount)}
+					</span>
+					<span class="senly-customer-portal__muted">
+						{portalBillingPeriod(subscription, labels)}
+					</span>
+				</p>
+				{#if nextCharge || period}
+					<p class="senly-customer-portal__hero-note">{nextCharge ?? period}</p>
+				{/if}
+			</div>
+		{:else}
+			<div class="senly-customer-portal__hero-main">
+				<span class="senly-customer-portal__plan-name">{labels.noPlan}</span>
+				<p class="senly-customer-portal__hero-note">{labels.noPlanDescription}</p>
+			</div>
+		{/if}
+		{#if subscription && (canResume || canChangePlan || canCancel)}
 			<div class="senly-customer-portal__actions">
 				{#if canResume}
 					<Button
@@ -762,63 +867,78 @@
 						{labels.changePlan}
 					</Button>
 				{/if}
-					{#if canCancel}
-						<HoldToConfirm
-							class="senly-customer-portal__danger"
-							tone="destructive"
-							label={labels.cancelPlan}
-							holdLabel={labels.holdToCancel}
-							hint={labels.holdHint}
-							undoLabel={labels.undo}
-							pendingAnnouncement={labels.cancelPending}
-							disabled={isPending("cancel", subscriptionId)}
-							aria-busy={isPending("cancel", subscriptionId) || undefined}
-							onConfirm={() => cancelSubscription?.()}
-						/>
-					{/if}
-			</div>
-			{/if}
-			</div>
-		{:else}
-			<div class="senly-customer-portal__plan">
-				<div class="senly-customer-portal__plan-main">
-					<span class="senly-customer-portal__plan-name">{labels.noPlan}</span>
-					<p class="senly-customer-portal__muted">{labels.noPlanDescription}</p>
-				</div>
-				{#if canChangePlan}
-					<Button onclick={changePlan}>{labels.choosePlan}</Button>
+				{#if canCancel}
+					<Button
+						variant="outline"
+						class="senly-customer-portal__danger-text"
+						disabled={isPending("cancel", subscriptionId)}
+						aria-busy={isPending("cancel", subscriptionId) || undefined}
+						onclick={() => cancelSubscription?.()}
+					>
+						{labels.cancelPlan}
+					</Button>
 				{/if}
+			</div>
+		{:else if !subscription && canChangePlan}
+			<div class="senly-customer-portal__actions">
+				<Button onclick={changePlan}>{labels.choosePlan}</Button>
 			</div>
 		{/if}
 	</section>
 
-	{#if balanceLines.length > 0}
-		<section class="senly-customer-portal__section" aria-labelledby={`${id}-balances`}>
-			<h4 id={`${id}-balances`} class="senly-customer-portal__label">
-				{labels.balances}
-			</h4>
-			<ul class="senly-customer-portal__balances">
+	<dl class="senly-customer-portal__facts">
+		{#if !nextCharge && mobileMoney}
+			<div class="senly-customer-portal__fact">
+				<dt>{labels.paymentMethod}</dt>
+				{#if primaryMethod}
+					<dd>{portalMethodLabel(primaryMethod)}</dd>
+					{#if primaryMethod.detail}
+						<dd class="senly-customer-portal__muted">{primaryMethod.detail}</dd>
+					{/if}
+				{:else}
+					<dd>
+						{#if canAddMethod}
+							<Button size="sm" variant="secondary" onclick={addPaymentMethod}>
+								{labels.addPaymentMethod}
+							</Button>
+						{:else}
+							{labels.noPaymentMethod}
+						{/if}
+					</dd>
+				{/if}
+			</div>
+		{/if}
+		{#if stablecoinLines && subscription?.collection === "invoice"}
+			<div class="senly-customer-portal__fact">
+				<dt>{labels.paysWith}</dt>
+				<dd>{stablecoinLines.assets}</dd>
+				<dd class="senly-customer-portal__muted">{stablecoinLines.networks}</dd>
+			</div>
+		{/if}
+		{#if balanceLines.length > 0}
+			<div class="senly-customer-portal__fact">
+				<dt>{labels.balances}</dt>
 				{#each balanceLines as line (line.currency)}
-					<li class="senly-customer-portal__balance-row">
-						<span class="senly-customer-portal__balance-currency">{line.name}</span>
-						<span class="senly-customer-portal__balance-amount">{line.formatted}</span>
-					</li>
+					<dd>{line.formatted}</dd>
 				{/each}
-			</ul>
-		</section>
-	{/if}
+			</div>
+		{/if}
+		{#if upcomingInvoice}
+			<div class="senly-customer-portal__fact">
+				<dt>{labels.nextInvoice}</dt>
+				<dd>{@render money(upcomingInvoice.amount)}</dd>
+				<dd class="senly-customer-portal__muted">{upcomingInvoice.date}</dd>
+			</div>
+		{/if}
+	</dl>
 
-	{#if upcomingInvoice}
+	{#if upcomingInvoice?.lines?.length}
 		<section class="senly-customer-portal__section" aria-labelledby={`${id}-upcoming`}>
 			<h4 id={`${id}-upcoming`} class="senly-customer-portal__label">
 				{labels.upcomingInvoice}
 			</h4>
 			<dl class="senly-customer-portal__lines">
-				<div class="senly-customer-portal__line senly-customer-portal__line--total">
-					<dt>{labels.nextCharge} {upcomingInvoice.date}</dt>
-					<dd>{@render money(upcomingInvoice.amount)}</dd>
-				</div>
-				{#each upcomingInvoice.lines?.slice(0, CUSTOMER_PORTAL_LIMITS.upcomingLines) ?? [] as line (line.label)}
+				{#each upcomingInvoice.lines.slice(0, CUSTOMER_PORTAL_LIMITS.upcomingLines) as line (line.label)}
 					<div class="senly-customer-portal__line">
 						<dt>{line.label}</dt>
 						<dd>{@render money(line.amount)}</dd>
@@ -846,23 +966,9 @@
 		</section>
 	{/if}
 
-	<section class="senly-customer-portal__section" aria-labelledby={`${id}-method`}>
-		<h4 id={`${id}-method`} class="senly-customer-portal__label">{labels.paymentMethod}</h4>
-		{#if primaryMethod}
-			<ul class="senly-customer-portal__methods">
-				{@render methodRow({ ...primaryMethod, isDefault: false }, false)}
-			</ul>
-		{:else}
-			<div class="senly-customer-portal__plan">
-				<p class="senly-customer-portal__muted">{labels.noPaymentMethod}</p>
-				{#if canAddMethod}
-					<Button size="sm" variant="outline" onclick={addPaymentMethod}>
-						{labels.addPaymentMethod}
-					</Button>
-				{/if}
-			</div>
-		{/if}
-	</section>
+	{#if seats}
+		<PortalSeatsSection {seats} {labels} onRemove={onRemoveSeat} />
+	{/if}
 
 	<section class="senly-customer-portal__section" aria-labelledby={`${id}-invoices`}>
 		<div class="senly-customer-portal__section-head">
@@ -883,7 +989,9 @@
 	<ul class="senly-customer-portal__plans">
 		{#each planList as plan (plan.id)}
 			{@const price = portalPlanPrice(plan, interval)}
-			{@const current = plan.id === currentId}
+			{@const action = portalPlanAction(subscription, currentId, plan, price.interval)}
+			{@const current = action.isCurrent}
+			{@const actionLabel = portalPlanActionLabel(labels, action.kind)}
 			<li
 				class="senly-customer-portal__plan-row"
 				data-current={current ? "" : undefined}
@@ -914,12 +1022,15 @@
 					{#if !current}
 						<Button
 							size="sm"
-							variant={plan.highlighted ? "default" : "outline"}
+							variant={action.kind === "upgrade" ||
+							(action.kind === "subscribe" && plan.highlighted)
+								? "default"
+								: "outline"}
 							class="senly-customer-portal__plan-row-button"
-							aria-label={portalSubscribeLabel(labels, plan.name)}
+							aria-label={portalPlanActionAriaLabel(labels, action.kind, plan.name)}
 							onclick={(event) => openCheckout(plan.id, event.currentTarget)}
 						>
-							{labels.subscribe}
+							{actionLabel}
 						</Button>
 					{/if}
 				</div>
@@ -933,20 +1044,35 @@
 {/snippet}
 
 {#snippet methodsView()}
-	<div class="senly-customer-portal__stack">
-		{#if methods.length > 0}
+	{#each methodGroups as group (group.key)}
+		<section class="senly-customer-portal__section" aria-label={group.label}>
+			<h4 class="senly-customer-portal__group-title">
+				{group.label}
+				{#if group.currency}
+					<span class="senly-customer-portal__muted">{group.currency}</span>
+				{/if}
+			</h4>
 			<ul class="senly-customer-portal__methods">
-				{#each methods as method, index (method.id ?? index)}
+				{#each group.methods as method, index (method.id ?? index)}
 					{@render methodRow(method, true)}
 				{/each}
 			</ul>
-		{:else}
+			{#if addsMethodInline && group.currency === "KES"}
+				{@render addMethod(group.key)}
+			{/if}
+		</section>
+	{/each}
+	{#if mobileMoney && methodGroups.length === 0}
+		<div class="senly-customer-portal__stack">
 			<p class="senly-customer-portal__empty">{labels.noPaymentMethod}</p>
-		{/if}
-		{#if addsMethodInline}
-			{@render addMethod()}
-		{/if}
-	</div>
+			{#if addsMethodInline}
+				{@render addMethod("empty")}
+			{/if}
+		</div>
+	{/if}
+	{#if stablecoinLines}
+		<PortalStablecoinSection lines={stablecoinLines} {labels} />
+	{/if}
 	{#if billingDetails}
 		<section class="senly-customer-portal__section" aria-labelledby={`${id}-details`}>
 			<div class="senly-customer-portal__section-head">
@@ -973,7 +1099,7 @@
 	{/if}
 {/snippet}
 
-{#snippet addMethod()}
+{#snippet addMethod(groupKey: string)}
 	{#if methodConfirmation?.status === "awaiting_approval"}
 		<p
 			role="status"
@@ -986,13 +1112,13 @@
 						phone: methodConfirmation.phone,
 					})}
 		</p>
-	{:else if methodConfirmation?.status === "not_approved"}
+	{:else if methodConfirmation?.status === "not_approved" && addFormGroup !== groupKey}
 		<div class="senly-customer-portal__add-method">
 			<p role="status" class="senly-customer-portal__add-method-status">
 				{fill(labels.methodNotApproved, { phone: methodConfirmation.phone })}
 			</p>
 			<div class="senly-customer-portal__method-actions">
-				<Button size="sm" variant="secondary" onclick={sendAgain}>
+				<Button size="sm" variant="secondary" onclick={() => sendAgain(groupKey)}>
 					{labels.sendAgainLabel}
 				</Button>
 				<Button size="sm" variant="secondary" onclick={() => client?.dismissMethodConfirmation()}>
@@ -1000,7 +1126,7 @@
 				</Button>
 			</div>
 		</div>
-	{:else if addFormOpen}
+	{:else if addFormGroup === groupKey}
 		<form
 			class="senly-customer-portal__add-method senly-customer-portal__add-method-form"
 			novalidate
@@ -1041,7 +1167,12 @@
 		</form>
 	{:else}
 		<div class="senly-customer-portal__add-method">
-			<Button bind:ref={addNumberButton} size="sm" variant="secondary" onclick={openAddForm}>
+			<Button
+				bind:ref={addNumberButton}
+				size="sm"
+				variant="secondary"
+				onclick={() => openAddForm(groupKey)}
+			>
 				{labels.addNumber}
 			</Button>
 		</div>
@@ -1124,6 +1255,17 @@
 			<span>{@render money(usageCharges)}</span>
 		</div>
 	{/if}
+	{#if usageAlerts}
+		<PortalAlertsSection
+			alerts={usageAlerts}
+			{meters}
+			email={account?.email ?? customer?.email}
+			{labels}
+			onAdd={onAddUsageAlert}
+			onUpdate={onUpdateUsageAlert}
+			onDelete={onDeleteUsageAlert}
+		/>
+	{/if}
 {/snippet}
 
 <div
@@ -1193,7 +1335,7 @@
 						{labels.billedAnnually}
 					</label>
 				{/if}
-				{#if active.id === "payment-methods" && canAddMethod}
+				{#if active.id === "payment-methods" && canAddMethod && mobileMoney}
 					<Button
 						size="sm"
 						variant="secondary"
@@ -1242,8 +1384,21 @@
 							{@render methodsView()}
 						{:else if active.id === "invoices"}
 							{@render invoicesView()}
-						{:else if usage}
+						{:else if active.id === "usage" && usage}
 							{@render usageView(usage)}
+						{:else if active.id === "access" && access}
+							<PortalAccessView {access} {labels} />
+						{:else if active.id === "agents" && agentOrders}
+							<PortalAgentsView
+								orders={agentOrders}
+								{labels}
+								{format}
+								{locales}
+								onApprove={onApproveAgentOrder}
+								onReject={onRejectAgentOrder}
+							/>
+						{:else if active.id === "account" && account}
+							<PortalAccountView {account} {labels} onSave={onSaveAccount} />
 						{/if}
 					</div>
 				</ScrollFadeList>
@@ -1270,7 +1425,7 @@
 		inert={!drawerOpen}
 	>
 		<header class="senly-customer-portal__drawer-header">
-			<h3 id={`${id}-checkout`} class="senly-customer-portal__pane-title">{labels.checkout}</h3>
+			<h3 id={`${id}-checkout`} class="senly-customer-portal__pane-title">{drawerTitle}</h3>
 			<button
 				bind:this={closeButton}
 				type="button"
@@ -1300,6 +1455,7 @@
 						defaultLastName={customerNameParts.lastName}
 						defaultPhoneNumber={billingDetails?.phone ?? ""}
 						{locales}
+						{wallets}
 						onContinue={closeDrawer}
 					/>
 				{/if}
@@ -1333,6 +1489,9 @@
 						<dd>{@render money(drawerPrice.amount)}</dd>
 					</div>
 				</dl>
+				{#if drawerChangeNote}
+					<p class="senly-customer-portal__note">{drawerChangeNote}</p>
+				{/if}
 				{#if primaryMethod}
 					<div class="senly-customer-portal__pay-with-group">
 						<span class="senly-customer-portal__label">{labels.payWith}</span>
@@ -1345,7 +1504,7 @@
 					class="senly-customer-portal__subscribe"
 					onclick={() => onSubscribe?.(drawerPlan.id, drawerPrice.interval)}
 				>
-					{labels.subscribe}
+					{drawerActionLabel}
 				</Button>
 			</div>
 		{/if}

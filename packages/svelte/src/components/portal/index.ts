@@ -11,6 +11,10 @@ export {
 } from "./AnimatedNumber.svelte";
 export {
 	default as CustomerPortal,
+	type CustomerPortalAccess,
+	type CustomerPortalAccount,
+	type CustomerPortalAccountUpdate,
+	type CustomerPortalAgentOrder,
 	type CustomerPortalBalance,
 	type CustomerPortalBalanceLine,
 	type CustomerPortalBalancesInput,
@@ -24,10 +28,14 @@ export {
 	type CustomerPortalNetwork,
 	type CustomerPortalPaymentMethod,
 	type CustomerPortalProps,
+	type CustomerPortalSeats,
 	type CustomerPortalSection,
+	type CustomerPortalStablecoins,
 	type CustomerPortalSubscription,
 	type CustomerPortalSubscriptionStatus,
 	type CustomerPortalUpcomingInvoice,
+	type CustomerPortalUsageAlert,
+	type CustomerPortalUsageAlertInput,
 	type CustomerPortalUsageHistory,
 } from "./CustomerPortal.svelte";
 export {

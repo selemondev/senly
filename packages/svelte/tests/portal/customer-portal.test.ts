@@ -55,6 +55,9 @@ const callbacks = {
 };
 
 const ignoredMarkup = {
+	ignoreAttributesOn: {
+		input: ["value"],
+	},
 	ignoreSelectors: [
 		".senly-switch",
 		"input[type='checkbox']",
@@ -106,6 +109,107 @@ describe("CustomerPortal parity", () => {
 			section: "plans",
 			checkoutPlanId: "pro",
 		});
+	});
+
+	it("matches React on access, agents, account, seats, alerts, and stablecoins", async () => {
+		const extendedProps: CustomerPortalProps = {
+			...fullProps,
+			...callbacks,
+			access: {
+				licenseKeys: [
+					{
+						id: "lk_1",
+						name: "Northstar SDK",
+						key: "SENLY-••••-9876",
+						activations: 2,
+						activationLimit: 5,
+					},
+				],
+				downloads: [
+					{
+						id: "dl_1",
+						name: "SDK Bundle",
+						detail: "v2.4 · 14 MB",
+						href: "/downloads/sdk.zip",
+					},
+				],
+				communities: [
+					{
+						id: "cm_1",
+						provider: "github",
+						name: "GitHub Repo",
+						account: "@elena",
+					},
+					{
+						id: "cm_2",
+						provider: "discord",
+						name: "Discord",
+						detail: "Private support channels",
+						connectUrl: "/connect/discord",
+					},
+				],
+			},
+			agentOrders: [
+				{
+					id: "ao_1",
+					agentName: "InfraBot",
+					description: "Extra GPU nodes",
+					amount: "USD 120.00",
+					date: "Dec 9",
+					status: "requires_approval",
+					limit: "USD 100.00",
+					approveBy: "Dec 12",
+				},
+				{
+					id: "ao_2",
+					agentName: "OpsBot",
+					description: "Monthly storage",
+					amount: "USD 40.00",
+					date: "Dec 1",
+					status: "completed",
+				},
+			],
+			onApproveAgentOrder: () => {},
+			onRejectAgentOrder: () => {},
+			seats: {
+				total: 5,
+				holders: [
+					{
+						id: "sh_1",
+						name: "Elena Vance",
+						detail: "Owner",
+						removable: false,
+					},
+					{ id: "sh_2", name: "Liam Chen", detail: "Member" },
+				],
+			},
+			onRemoveSeat: () => {},
+			usageAlerts: [{ id: "al_1", meterId: "tokens", percent: 80 }],
+			onAddUsageAlert: () => {},
+			onUpdateUsageAlert: () => {},
+			onDeleteUsageAlert: () => {},
+			account: {
+				firstName: "Elena",
+				lastName: "Vance",
+				phone: "+254708000001",
+				email: "elena@northstar.dev",
+			},
+			onSaveAccount: () => {},
+			stablecoins: {
+				assets: ["USDC", "USDT"],
+				networks: ["Base", "Polygon"],
+			},
+		};
+		for (const section of [
+			"overview",
+			"payment-methods",
+			"usage",
+			"access",
+			"agents",
+			"account",
+		] as const) {
+			await expectParity({ ...extendedProps, section });
+		}
 	});
 
 	it("matches React for a cancelling trial and read-only invoices", async () => {
@@ -200,7 +304,10 @@ describe("CustomerPortal behaviour", () => {
 		await fireEvent.click(screen.getByRole("button", { name: "Change plan" }));
 		expect(onChangePlan).toHaveBeenCalledOnce();
 		expect(
-			screen.getByRole("heading", { level: 3, name: "Plans" }),
+			screen.getByRole("heading", {
+				level: 3,
+				name: defaultCustomerPortalLabels.plans,
+			}),
 		).toBeTruthy();
 	});
 
@@ -215,7 +322,7 @@ describe("CustomerPortal behaviour", () => {
 		});
 
 		await fireEvent.click(screen.getByRole("switch"));
-		const trigger = screen.getByRole("button", { name: "Subscribe to Pro" });
+		const trigger = screen.getByRole("button", { name: "Upgrade to Pro" });
 		await fireEvent.click(trigger);
 		await tick();
 		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
@@ -258,7 +365,7 @@ describe("CustomerPortal behaviour", () => {
 		);
 
 		await fireEvent.click(
-			screen.getByRole("button", { name: "Subscribe to Pro" }),
+			screen.getByRole("button", { name: "Upgrade to Pro" }),
 		);
 		expect(scrim.dataset.open).toBe("true");
 		await fireEvent.click(scrim);
@@ -279,12 +386,14 @@ describe("CustomerPortal behaviour", () => {
 			".senly-customer-portal__drawer",
 		);
 
-		await fireEvent.click(screen.getByRole("button", { name: "Plans" }));
+		await fireEvent.click(
+			screen.getByRole("button", { name: defaultCustomerPortalLabels.plans }),
+		);
 		expect(onSectionChange).toHaveBeenCalledWith("plans");
 		expect(bound.textContent).toBe("plans|none");
 
 		await fireEvent.click(
-			screen.getByRole("button", { name: "Subscribe to Pro" }),
+			screen.getByRole("button", { name: "Upgrade to Pro" }),
 		);
 		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
 		expect(bound.textContent).toBe("plans|pro");
@@ -449,18 +558,18 @@ describe("CustomerPortal behaviour", () => {
 			invoiceCheckout,
 		});
 
-		const balanceRows = [
-			...container.querySelectorAll(".senly-customer-portal__balance-row"),
-		].map((row) => ({
-			currency: row.querySelector(".senly-customer-portal__balance-currency")
-				?.textContent,
-			amount: row.querySelector(".senly-customer-portal__balance-amount")
-				?.textContent,
-		}));
-		expect(balanceRows).toEqual([
-			{ currency: "Kenyan Shilling", amount: "KES 1,500.00" },
-			{ currency: "US Dollar", amount: "USD 25.00" },
-		]);
+		const balanceFact = [
+			...container.querySelectorAll(".senly-customer-portal__fact"),
+		].find(
+			(fact) =>
+				fact.querySelector("dt")?.textContent ===
+				defaultCustomerPortalLabels.balances,
+		);
+		expect(
+			[...(balanceFact?.querySelectorAll("dd") ?? [])].map(
+				(line) => line.textContent,
+			),
+		).toEqual(["KES 1,500.00", "USD 25.00"]);
 
 		await fireEvent.click(
 			screen.getByRole("button", { name: "Pay now, invoice INV-002" }),
@@ -540,7 +649,7 @@ const portalData: NonNullable<CustomerPortalClientSnapshot["data"]> = {
 		paymentMethodId: null,
 	},
 	paymentMethods: [
-		{ id: "pm_1", label: "M-Pesa", isDefault: true },
+		{ id: "pm_1", label: "M-Pesa", currency: "KES", isDefault: true },
 		{ id: "pm_2", label: "Airtel Money" },
 	],
 	invoices: [],
@@ -671,11 +780,12 @@ describe("CustomerPortal with a client", () => {
 			client: fake.client,
 			defaultSection: "payment-methods",
 		});
-		await fireEvent.click(
-			screen.getByRole("button", {
-				name: defaultCustomerPortalLabels.addNumber,
-			}),
-		);
+		const addButtons = screen.getAllByRole("button", {
+			name: defaultCustomerPortalLabels.addNumber,
+		});
+		const addButton = addButtons[0];
+		expect(addButton).toBeTruthy();
+		if (addButton) await fireEvent.click(addButton);
 		await tick();
 		const input = screen.getByLabelText(
 			defaultCustomerPortalLabels.phoneNumberLabel,
