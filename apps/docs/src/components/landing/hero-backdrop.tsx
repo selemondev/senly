@@ -62,27 +62,65 @@ const SEGMENTS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
 	[],
 ];
 
+function simplify(points: Point[], eps: number): Point[] {
+	if (points.length <= 2) return points;
+	const [x1, y1] = points[0]!;
+	const [x2, y2] = points[points.length - 1]!;
+	const dx = x2 - x1;
+	const dy = y2 - y1;
+	const len2 = dx * dx + dy * dy;
+	let maxD = 0;
+	let index = 0;
+	for (let i = 1; i < points.length - 1; i++) {
+		const [px, py] = points[i]!;
+		const d =
+			len2 === 0
+				? Math.hypot(px - x1, py - y1)
+				: Math.abs(dy * px - dx * py + x2 * y1 - y2 * x1) / Math.sqrt(len2);
+		if (d > maxD) {
+			maxD = d;
+			index = i;
+		}
+	}
+	if (maxD > eps) {
+		return [
+			...simplify(points.slice(0, index + 1), eps).slice(0, -1),
+			...simplify(points.slice(index), eps),
+		];
+	}
+	return [points[0]!, points[points.length - 1]!];
+}
+
 function smoothPath(points: Point[], closed: boolean) {
-	const f = (n: number) => Math.round(n * 10) / 10;
-	if (points.length < 3)
-		return `M${points.map((p) => `${f(p[0])} ${f(p[1])}`).join("L")}`;
+	const simplified = simplify(points, 1.6);
+	const r = (n: number) => Math.round(n);
+	if (simplified.length < 3)
+		return `M${simplified.map((p) => `${r(p[0])} ${r(p[1])}`).join("L")}`;
 	const mid = (a: Point, b: Point): Point => [
 		(a[0] + b[0]) / 2,
 		(a[1] + b[1]) / 2,
 	];
 	const start = closed
-		? mid(points[points.length - 1]!, points[0]!)
-		: points[0]!;
-	let d = `M${f(start[0])} ${f(start[1])}`;
-	const last = closed ? points.length : points.length - 1;
+		? mid(simplified[simplified.length - 1]!, simplified[0]!)
+		: simplified[0]!;
+	let cx = r(start[0]);
+	let cy = r(start[1]);
+	let d = `M${cx} ${cy}`;
+	const last = closed ? simplified.length : simplified.length - 1;
 	for (let i = closed ? 0 : 1; i < last; i++) {
-		const p = points[i]!;
-		const m = mid(p, points[(i + 1) % points.length]!);
-		d += `Q${f(p[0])} ${f(p[1])} ${f(m[0])} ${f(m[1])}`;
+		const p = simplified[i]!;
+		const m = mid(p, simplified[(i + 1) % simplified.length]!);
+		const px = r(p[0]);
+		const py = r(p[1]);
+		const mx = r(m[0]);
+		const my = r(m[1]);
+		d += `q${px - cx} ${py - cy} ${mx - cx} ${my - cy}`;
+		cx = mx;
+		cy = my;
 	}
-	if (closed) return `${d}Z`;
-	const end = points[points.length - 1]!;
-	return `${d}L${f(end[0])} ${f(end[1])}`;
+	if (closed) return `${d}z`;
+	const end = simplified[simplified.length - 1]!;
+	return `${d}l${r(end[0]) - cx} ${r(end[1]) - cy}`;
 }
 
 function buildContours(): string[] {
@@ -201,7 +239,15 @@ export function HeroBackdrop() {
 		>
 			<div className="hero-blueprint" />
 			<div className="hero-contours absolute inset-0">
-				<div className="hero-contours__map hero-contours__static" />
+				<img
+					src="/home/hero-contours.svg"
+					alt=""
+					width={W}
+					height={H}
+					fetchPriority="high"
+					decoding="async"
+					className="hero-contours__map hero-contours__static"
+				/>
 				<svg
 					className="hero-contours__map"
 					viewBox={`0 0 ${W} ${H}`}

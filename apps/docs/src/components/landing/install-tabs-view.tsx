@@ -110,13 +110,18 @@ export function InstallTabsView({
 		const indicator = indicatorRef.current;
 		if (!tab || !indicator) return;
 		const place = () => {
-			indicator.style.transform = `translateX(${tab.offsetLeft + 8}px)`;
-			indicator.style.width = `${Math.max(0, tab.offsetWidth - 16)}px`;
+			const left = tab.offsetLeft;
+			const width = tab.offsetWidth;
+			indicator.style.transform = `translateX(${left + 8}px)`;
+			indicator.style.width = `${Math.max(0, width - 16)}px`;
 		};
-		place();
+		const frame = requestAnimationFrame(place);
 		const observer = new ResizeObserver(place);
 		observer.observe(tab);
-		return () => observer.disconnect();
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
 	}, [current]);
 
 	function select(index: number) {

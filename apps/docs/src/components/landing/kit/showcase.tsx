@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import {
 	useEffect,
 	useId,
@@ -286,8 +285,9 @@ export function Showcase(props: ShowcaseProps) {
 					? props.views.map((item, itemIndex) => {
 							const offset = (itemIndex - index + views.length) % views.length;
 							const open = offset === 0;
+							const slot = stageSlot(offset, views.length);
 							return (
-								<motion.div
+								<div
 									key={item.id}
 									inert={!pictured && !open}
 									aria-hidden={!pictured && !open ? true : undefined}
@@ -297,20 +297,16 @@ export function Showcase(props: ShowcaseProps) {
 										item.cardClassName,
 										open ? "z-20" : cn("z-10", props.neighbourClassName),
 									)}
-									initial={false}
-									animate={stageSlot(offset, views.length)}
-									transition={
-										reduced
-											? { duration: 0 }
-											: {
-													duration: 0.7,
-													ease: STAGE_EASE,
-													opacity: { duration: 0.45, ease: STAGE_EASE },
-												}
-									}
+									style={{
+										transform: `translate3d(${slot.x}, ${slot.y}, 0)`,
+										opacity: slot.opacity,
+										transition: reduced
+											? "none"
+											: "transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1)",
+									}}
 								>
 									{item.render(open, demoPlaying)}
-								</motion.div>
+								</div>
 							);
 						})
 					: props.stage(index, demoPlaying, replay)}

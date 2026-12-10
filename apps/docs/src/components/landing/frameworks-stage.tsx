@@ -172,6 +172,8 @@ export function FrameworksStage({
 														alt=""
 														width={20}
 														height={20}
+														loading="lazy"
+														decoding="async"
 													/>
 												) : (
 													<svg

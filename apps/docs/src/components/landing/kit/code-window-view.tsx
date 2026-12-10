@@ -96,16 +96,6 @@ export function CodeWindowView({
 		const list = tabListRef.current;
 		const indicator = indicatorRef.current;
 		if (!list || !indicator) return;
-		const place = () => {
-			const selected = tabRefs.current[tab];
-			if (!selected) return;
-			indicator.style.transform = `translateX(${selected.offsetLeft + 12}px)`;
-			indicator.style.width = `${Math.max(0, selected.offsetWidth - 24)}px`;
-			const start = selected.offsetLeft;
-			const end = start + selected.offsetWidth;
-			if (start < list.scrollLeft || end > list.scrollLeft + list.clientWidth)
-				list.scrollTo({ left: start, behavior: reduced ? "auto" : "smooth" });
-		};
 		const fade = () => {
 			const before = list.scrollLeft > 1;
 			const after = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
@@ -114,15 +104,32 @@ export function CodeWindowView({
 			else delete list.dataset.fade;
 		};
 		const update = () => {
-			place();
-			fade();
+			const selected = tabRefs.current[tab];
+			const scrollLeft = list.scrollLeft;
+			const clientWidth = list.clientWidth;
+			const scrollWidth = list.scrollWidth;
+			const start = selected?.offsetLeft ?? 0;
+			const width = selected?.offsetWidth ?? 0;
+			const before = scrollLeft > 1;
+			const after = scrollLeft + clientWidth < scrollWidth - 1;
+
+			if (selected) {
+				indicator.style.transform = `translateX(${start + 12}px)`;
+				indicator.style.width = `${Math.max(0, width - 24)}px`;
+				if (start < scrollLeft || start + width > scrollLeft + clientWidth)
+					list.scrollTo({ left: start, behavior: reduced ? "auto" : "smooth" });
+			}
+			if (before || after)
+				list.dataset.fade = before && after ? "both" : before ? "start" : "end";
+			else delete list.dataset.fade;
 		};
-		update();
+		const frame = requestAnimationFrame(update);
 		const observer = new ResizeObserver(update);
 		observer.observe(list);
 		for (const button of tabRefs.current) if (button) observer.observe(button);
 		list.addEventListener("scroll", fade, { passive: true });
 		return () => {
+			cancelAnimationFrame(frame);
 			observer.disconnect();
 			list.removeEventListener("scroll", fade);
 		};
@@ -138,11 +145,14 @@ export function CodeWindowView({
 			);
 			panel.style.overflowX = wide ? "scroll" : "";
 		};
-		update();
+		const frame = requestAnimationFrame(update);
 		const observer = new ResizeObserver(update);
 		observer.observe(panel);
 		for (const sizer of sizers.children) observer.observe(sizer);
-		return () => observer.disconnect();
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
 	}, [files]);
 
 	useLayoutEffect(() => {
@@ -153,12 +163,13 @@ export function CodeWindowView({
 			if (more) panel.dataset.fade = "end";
 			else delete panel.dataset.fade;
 		};
-		fade();
+		const frame = requestAnimationFrame(fade);
 		const observer = new ResizeObserver(fade);
 		observer.observe(panel);
 		if (panel.firstElementChild) observer.observe(panel.firstElementChild);
 		panel.addEventListener("scroll", fade, { passive: true });
 		return () => {
+			cancelAnimationFrame(frame);
 			observer.disconnect();
 			panel.removeEventListener("scroll", fade);
 		};

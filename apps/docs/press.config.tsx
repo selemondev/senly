@@ -45,11 +45,6 @@ import {
 	StepItem,
 	StepRail,
 } from "./src/components/docs";
-import {
-	ApiEndpoint,
-	ApiMethodBadge,
-	ApiStatusBadge,
-} from "./src/components/docs/api-reference-ui";
 import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
 import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
 import { SectionNav } from "./src/components/docs/section-nav";
@@ -477,16 +472,25 @@ export default defineConfig({
 								}),
 							)
 						: {};
+				const apiComponents =
+					page.url.startsWith("/docs/api") ||
+					page.url.startsWith("/docs/errors")
+						? await import("./src/components/docs/api-reference-ui").then(
+								(m) => ({
+									ApiEndpoint: m.ApiEndpoint,
+									ApiMethodBadge: m.ApiMethodBadge,
+									ApiStatusBadge: m.ApiStatusBadge,
+								}),
+							)
+						: {};
 				return {
 					...defaultMdxComponents,
 					...Twoslash,
+					...apiComponents,
 					...previewComponents,
 					...agentComponents,
 					...pickerComponents,
 					...secretComponents,
-					ApiEndpoint,
-					ApiMethodBadge,
-					ApiStatusBadge,
 					ArchitectureFlow,
 					DocsHero: (props: ComponentProps<typeof DocsHero>) => (
 						<DocsHero
