@@ -40,7 +40,12 @@ export const replayCallbackIntake = (ctx: PaymentContext) => {
 				ctx.secret,
 				allowedExtraPaths,
 			);
-		} catch {
+		} catch (error) {
+			if (error instanceof z.ZodError) {
+				throw unrecoverableError(
+					`callback-intake job ${job.id} could not be replayed: its callback path is not registered by any active plugin or core callback route.`,
+				);
+			}
 			throw unrecoverableError(
 				`callback-intake job ${job.id} could not be opened: it was stored under a different instance secret or changed in Redis. Set SENLY_SECRET to the value the intake process ran with, then retry the job.`,
 			);
@@ -83,7 +88,11 @@ export const replayCallbackIntake = (ctx: PaymentContext) => {
 		);
 		if (response.ok) return { status: response.status };
 		const message = `Replaying callback-intake job ${job.id} to ${url.pathname} answered ${response.status} ${await errorCodeOf(response)}.`;
-		if (response.status >= 500 || response.status === 404) {
+		if (
+			response.status >= 500 ||
+			response.status === 404 ||
+			response.status === 429
+		) {
 			throw new Error(message);
 		}
 		throw unrecoverableError(message);

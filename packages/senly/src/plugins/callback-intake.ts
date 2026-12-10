@@ -11,18 +11,24 @@ export type ResolvedPluginCallbackIntake = {
 	readonly verifyVia: SenlyPluginCallbackIntakeVerifier;
 };
 
+const hasUnsafePathChars = (value: string): boolean => {
+	if (/[\s?#\\:]/.test(value)) return true;
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 0x1f || code === 0x7f) return true;
+	}
+	return false;
+};
+
 export const normalizePluginCallbackIntakePath = (path: string): string => {
 	if (
 		path.length === 0 ||
-		/\s/.test(path) ||
 		path.startsWith("/") ||
 		path.endsWith("/") ||
-		path.includes("?") ||
-		path.includes("#") ||
-		path.includes("\\")
+		hasUnsafePathChars(path)
 	) {
 		throw new SenlyError(
-			`Invalid plugin callback intake path '${path}'. Expected a relative path without leading/trailing slashes, query strings, fragments, or whitespace.`,
+			`Invalid plugin callback intake path '${path}'. Expected a relative path without leading/trailing slashes, scheme colons, query strings, fragments, control characters, or whitespace.`,
 		);
 	}
 
@@ -42,10 +48,10 @@ export const normalizePluginCallbackIntakePath = (path: string): string => {
 			decoded === "." ||
 			decoded === ".." ||
 			decoded.includes("/") ||
-			decoded.includes("\\")
+			hasUnsafePathChars(decoded)
 		) {
 			throw new SenlyError(
-				`Invalid plugin callback intake path '${path}'. Relative or empty path segments are not allowed.`,
+				`Invalid plugin callback intake path '${path}'. Relative, empty, or unsafe path segments are not allowed.`,
 			);
 		}
 	}

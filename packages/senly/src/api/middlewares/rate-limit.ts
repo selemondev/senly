@@ -8,6 +8,7 @@ import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
 import {
 	getRateLimitClientId,
+	isReplayedCallbackRequest,
 	resolveTrustedIpHeaders,
 } from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
@@ -71,7 +72,10 @@ export const createSlidingWindowRateLimitMiddleware = (
 		if (!enabled || !ctx.request) {
 			return {};
 		}
-		if (isSimulatorRequest(ctx.request)) {
+		if (
+			isSimulatorRequest(ctx.request) ||
+			isReplayedCallbackRequest(ctx.request)
+		) {
 			return {};
 		}
 

@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import type { Queue } from "bullmq";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -49,6 +50,7 @@ import {
 } from "@/core/providers/daraja/settings";
 import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { replayCallbackIntake } from "@/core/queue/workers/callback-intake";
+import { initializeRedis, resetRedis } from "@/core/redis";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import { answerIntakeRequest } from "@/core/runtime/intake";
@@ -218,6 +220,8 @@ const createIntakeTestContext = (input: {
 	paymentRegistry: ProviderRegistry;
 	adapter?: DBAdapter;
 	queued?: CallbackIntakeJobData[];
+	rateLimit?: SenlyOptions["rateLimit"];
+	logWarning?: (message: string, fields?: { action?: string }) => void;
 }): PaymentContext => {
 	const queued = input.queued ?? [];
 	const adapter = input.adapter ?? createInMemoryAdapter();
@@ -236,7 +240,7 @@ const createIntakeTestContext = (input: {
 		options: partialFake<SenlyOptions>({
 			version: DEFAULT_VERSION,
 			plugins: input.plugins,
-			rateLimit: { enabled: false },
+			rateLimit: input.rateLimit ?? { enabled: false },
 			trustedIpHeaders: ["x-real-ip"],
 		}),
 		adapter,
@@ -255,7 +259,7 @@ const createIntakeTestContext = (input: {
 			warn: () => undefined,
 			error: () => undefined,
 			debug: () => undefined,
-			logWarning: () => undefined,
+			logWarning: (message, fields) => input.logWarning?.(message, fields),
 		},
 	});
 	if (input.plugins?.length) {
@@ -348,6 +352,17 @@ describe("plugin callback intake manifest & validation", () => {
 		"alpha//result",
 		"alpha/%2e%2e/result",
 		"alpha\\result",
+		"splits:callbacks",
+		"http:result",
+		"alpha/%3fquery",
+		"alpha/%23frag",
+		"alpha/%20space",
+		"alpha/%00null",
+		"alpha/%3acolon",
+		"alpha/%2fslash",
+		"alpha/%7fdel",
+		"alpha/\u0007bell",
+		"alpha/%E0%A4%A",
 	])("rejects invalid callbackIntake path %j", (badPath) => {
 		expect(() => normalizePluginCallbackIntakePath(badPath)).toThrow();
 		expect(() =>
@@ -655,6 +670,12 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			}
 			expect(replayError).toBeInstanceOf(Error);
 			expect(isUnrecoverableError(replayError)).toBe(true);
+			expect(
+				replayError instanceof Error ? replayError.message : "",
+			).not.toContain("SENLY_SECRET");
+			expect(replayError instanceof Error ? replayError.message : "").toMatch(
+				/not registered|active/i,
+			);
 		} finally {
 			uninstall();
 		}
@@ -720,6 +741,30 @@ describe("dynamic plugin callback intake mode & replay", () => {
 				CALLBACK_TOKEN_SECRET,
 				new Date(t0.getTime() - 60_000),
 			);
+			const timeoutPayout = await createSplitPayoutRow(adapter, {
+				recipientId: recipient.id,
+				currency: "KES",
+				grossAmount: 3000,
+				feeAmount: 0,
+				netAmount: 3000,
+				status: "processing",
+				providerOriginatorConversationId: "orig_timeout_1",
+				providerConversationId: "conv_timeout_1",
+				idempotencyKey: "manual:intake:timeout:1",
+			});
+			await appendLedgerEntry(adapter, {
+				recipientId: recipient.id,
+				currency: "KES",
+				kind: "payout_reserved",
+				amount: -3000,
+				splitPayoutId: timeoutPayout.id,
+				idempotencyKey: `reserve:${timeoutPayout.id}`,
+			});
+			const timeoutToken = signCallbackToken(
+				timeoutPayout.id,
+				CALLBACK_TOKEN_SECRET,
+				new Date(t0.getTime() - 60_000),
+			);
 			const body = JSON.stringify(
 				b2cResultPayload("orig_intake_1", "conv_intake_1", "RKTINTAKE1"),
 			);
@@ -766,7 +811,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			const timeoutResp = await answerIntakeRequest(
 				ctx,
 				new Request(
-					`${BASE_URL}${SPLIT_MOBILE_MONEY_TIMEOUT_PATH}?t=${encodeURIComponent(validToken)}`,
+					`${BASE_URL}${SPLIT_MOBILE_MONEY_TIMEOUT_PATH}?t=${encodeURIComponent(timeoutToken)}`,
 					{
 						method: "POST",
 						headers: {
@@ -774,8 +819,8 @@ describe("dynamic plugin callback intake mode & replay", () => {
 							"x-real-ip": TRUSTED_IP,
 						},
 						body: JSON.stringify({
-							OriginatorConversationID: "orig_intake_1",
-							ConversationID: "conv_intake_1",
+							OriginatorConversationID: "orig_timeout_1",
+							ConversationID: "conv_timeout_1",
 						}),
 					},
 				),
@@ -813,6 +858,18 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			const settled = await findSplitPayoutById(adapter, payout.id);
 			expect(settled?.status).toBe("succeeded");
 			expect(settled?.providerTransactionId).toBe("RKTINTAKE1");
+
+			const timeoutReplayResult = await replay(
+				partialFake({
+					id: "job_timeout_1",
+					data: queued[1]!,
+				}),
+			);
+			expect(timeoutReplayResult).toEqual({ status: 200 });
+			const timedOut = await findSplitPayoutById(adapter, timeoutPayout.id);
+			expect(timedOut?.status).toBe("failed");
+			expect(timedOut?.retryable).toBe(true);
+			expect(timedOut?.completedAt).toBe(t0.toISOString());
 
 			const payout2 = await createSplitPayoutRow(adapter, {
 				recipientId: recipient.id,
@@ -1035,8 +1092,189 @@ describe("dynamic plugin callback intake mode & replay", () => {
 			}
 		} finally {
 			await closeRunningSenly();
+			resetRedis();
 			Reflect.deleteProperty(globalThis, Symbol.for("senly.runtime"));
 			vi.unstubAllEnvs();
+		}
+	});
+
+	it("bypasses sliding-window callback rate limits during replay and treats HTTP 429 from routes as retryable", async () => {
+		const uninstall = installTestDarajaEnv();
+		const counts = new Map<string, number>();
+		let consumeCalls = 0;
+		const warnings: string[] = [];
+		try {
+			resetRedis();
+			initializeRedis(
+				partialFake<RedisClient>({
+					async consume(
+						key: string,
+						maxRequests: number,
+						windowSeconds: number,
+					) {
+						consumeCalls += 1;
+						const count = (counts.get(key) ?? 0) + 1;
+						counts.set(key, count);
+						return {
+							admitted: count <= maxRequests,
+							count: Math.min(count, maxRequests),
+							remaining: Math.max(0, maxRequests - count),
+							reset: Date.now() + windowSeconds * 1000,
+						};
+					},
+				}),
+			);
+			const nowSpy = vi
+				.spyOn(realClock, "now")
+				.mockReturnValue(new Date("2026-12-10T00:00:00.000Z"));
+			const adapter = createInMemoryAdapter();
+			const registry = new ProviderRegistry().register(
+				createTestDarajaAdapter(undefined, {
+					...TEST_DARAJA_SETTINGS,
+					callbackSourceIps: [TRUSTED_IP],
+					callbackTokenSecret: CALLBACK_TOKEN_SECRET,
+				}),
+			);
+			const ctx = createIntakeTestContext({
+				plugins: [splits()],
+				paymentRegistry: registry,
+				adapter,
+				rateLimit: { enabled: true },
+				logWarning: (_message, fields) => {
+					if (fields?.action) warnings.push(fields.action);
+				},
+			});
+
+			const recipient = await createRecipient(adapter, {
+				name: "Burst Recipient",
+				destination: { type: "mobile_money", phoneNumber: "+254712345679" },
+				mode: "manual",
+			});
+			await appendLedgerEntry(adapter, {
+				recipientId: recipient.id,
+				currency: "KES",
+				kind: "allocation_credit",
+				amount: 5000,
+				idempotencyKey: "alloc:pi_burst:recipient",
+			});
+			const payout = await createSplitPayoutRow(adapter, {
+				recipientId: recipient.id,
+				currency: "KES",
+				grossAmount: 5000,
+				feeAmount: 0,
+				netAmount: 5000,
+				status: "processing",
+				providerOriginatorConversationId: "orig_burst_1",
+				providerConversationId: "conv_burst_1",
+				idempotencyKey: "manual:burst:1",
+			});
+			await appendLedgerEntry(adapter, {
+				recipientId: recipient.id,
+				currency: "KES",
+				kind: "payout_reserved",
+				amount: -5000,
+				splitPayoutId: payout.id,
+				idempotencyKey: `reserve:${payout.id}`,
+			});
+
+			const token = signCallbackToken(
+				payout.id,
+				CALLBACK_TOKEN_SECRET,
+				nowSpy(),
+			);
+			const body = JSON.stringify(
+				b2cResultPayload("orig_burst_1", "conv_burst_1", "RKTBURST1"),
+			);
+			const sealed = sealCallbackIntake(
+				{
+					method: "POST",
+					path: `splits/callbacks/mobile-money/result?${new URLSearchParams({ t: token }).toString()}`,
+					headers: {
+						"content-type": "application/json",
+						"content-length": String(Buffer.byteLength(body)),
+						"user-agent": null,
+					},
+					body,
+					source_ip: TRUSTED_IP,
+					received_at: nowSpy().getTime(),
+				},
+				INSTANCE_SECRET,
+			);
+
+			const replay = replayCallbackIntake(ctx);
+			for (let index = 0; index < 130; index += 1) {
+				const result = await replay(
+					partialFake({
+						id: `job_burst_${index}`,
+						data: { sealed, size: Buffer.byteLength(body) },
+					}),
+				);
+				expect(result).toEqual({ status: 200 });
+			}
+			expect(consumeCalls).toBe(0);
+			expect(warnings).toEqual([]);
+			expect((await findSplitPayoutById(adapter, payout.id))?.status).toBe(
+				"succeeded",
+			);
+
+			const rateLimitedPlugin = defineSenlyPlugin({
+				id: "returns-429",
+				callbackIntake: [{ path: "returns-429/cb", verifyVia: "payout" }],
+				endpoints: () => ({
+					cb: createPaymentEndpoint(
+						"/returns-429/cb",
+						{
+							method: "POST",
+							metadata: { scope: "http", public: true },
+						},
+						async () => {
+							throw new ApiError(
+								"Too many requests",
+								"RATE_LIMIT_EXCEEDED",
+								429,
+							);
+						},
+					),
+				}),
+			});
+			const ctx429 = createIntakeTestContext({
+				plugins: [rateLimitedPlugin],
+				paymentRegistry: registry,
+			});
+			const sealed429 = sealCallbackIntake(
+				{
+					method: "POST",
+					path: "returns-429/cb",
+					headers: {
+						"content-type": "application/json",
+						"content-length": null,
+						"user-agent": null,
+					},
+					body: "{}",
+					source_ip: TRUSTED_IP,
+					received_at: nowSpy().getTime(),
+				},
+				INSTANCE_SECRET,
+			);
+			let err429: unknown;
+			try {
+				await replayCallbackIntake(ctx429)(
+					partialFake({
+						id: "job_429",
+						data: { sealed: sealed429, size: 2 },
+					}),
+				);
+			} catch (error) {
+				err429 = error;
+			}
+			expect(err429).toBeInstanceOf(Error);
+			expect(isUnrecoverableError(err429)).toBe(false);
+			expect(err429).toMatchObject({
+				message: expect.stringContaining("429"),
+			});
+		} finally {
+			resetRedis();
+			uninstall();
 		}
 	});
 });
@@ -1146,18 +1384,10 @@ describe("tunnel relay dynamic callback paths", () => {
 	});
 
 	it("passes splits callback intake paths from tunnel plugin init only when present", async () => {
-		const savedEnv = {
-			NODE_ENV: process.env.NODE_ENV,
-			SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID:
-				process.env.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID,
-			SENLY_TUNNEL_CLOUDFLARE_TOKEN: process.env.SENLY_TUNNEL_CLOUDFLARE_TOKEN,
-			SENLY_TUNNEL_CLOUDFLARE_HOSTNAME:
-				process.env.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME,
-		};
-		process.env.NODE_ENV = "development";
-		process.env.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID = "acct1";
-		process.env.SENLY_TUNNEL_CLOUDFLARE_TOKEN = "tok";
-		process.env.SENLY_TUNNEL_CLOUDFLARE_HOSTNAME = "pay.myapp.dev";
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID", "acct1");
+		vi.stubEnv("SENLY_TUNNEL_CLOUDFLARE_TOKEN", "tok");
+		vi.stubEnv("SENLY_TUNNEL_CLOUDFLARE_HOSTNAME", "pay.myapp.dev");
 
 		try {
 			const provision = vi.fn<typeof provisionRelay>(async () => {
@@ -1205,10 +1435,7 @@ describe("tunnel relay dynamic callback paths", () => {
 				}),
 			);
 		} finally {
-			for (const [key, value] of Object.entries(savedEnv)) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
+			vi.unstubAllEnvs();
 		}
 	});
 });
