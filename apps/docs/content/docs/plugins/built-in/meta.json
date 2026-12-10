@@ -1,4 +1,11 @@
 {
   "title": "Built-in plugins",
-  "pages": ["better-auth", "cloudflare-tunnel", "splits"]
+  "pages": [
+    "better-auth",
+    "cloudflare-tunnel",
+    "splits",
+    "[Discord](/docs/benefit-types/discord)",
+    "[GitHub](/docs/benefit-types/github)",
+    "[Slack](/docs/benefit-types/slack)"
+  ]
 }
