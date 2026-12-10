@@ -26,7 +26,7 @@ export function Hero() {
 							className="font-display text-[clamp(1.75rem,9vw,2.375rem)] leading-[1.05] font-semibold tracking-[-0.035em] text-balance text-fd-foreground sm:text-[3.5rem] lg:text-[4rem] xl:text-[4.5rem]"
 						>
 							<span className="block">Billing infrastructure</span>{" "}
-							<span className="block">for mobile money</span>
+							<span className="block">for the modern era</span>
 						</h1>
 						<p className="max-w-[36rem] text-base leading-relaxed text-pretty text-fd-muted-foreground sm:text-lg">
 							Embed checkout, subscriptions, usage metering, and invoices in
