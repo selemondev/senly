@@ -1,6 +1,7 @@
 import { SenlyError } from "@senly/errors";
 import { EventsEnum } from "@senly/shared";
 
+import { inspectPluginCallbackIntake } from "./callback-intake";
 import type { SenlyPluginGraph } from "./collect";
 import type { SenlyPluginTableDefinition } from "./types";
 
@@ -77,6 +78,7 @@ const getSchemaTableName = (
 export const validatePluginGraph = (
 	graph: SenlyPluginGraph,
 	coreTableNames: ReadonlySet<string>,
+	coreCallbackPaths: ReadonlySet<string> = new Set(),
 ): void => {
 	const diagnostics: string[] = [];
 	const seenIds = new Set<string>();
@@ -156,6 +158,12 @@ export const validatePluginGraph = (
 			eventOwners.set(eventName, plugin.id);
 		}
 	}
+
+	const { diagnostics: callbackDiagnostics } = inspectPluginCallbackIntake(
+		graph.nodes.map((node) => node.plugin),
+		{ coreCallbackPaths },
+	);
+	diagnostics.push(...callbackDiagnostics);
 
 	const lineTaxOwners = graph.nodes
 		.filter((node) => node.plugin.calculateLineTax)

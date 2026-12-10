@@ -2,6 +2,7 @@ import { betterAuth } from "./better-auth";
 import { discord } from "./discord";
 import { github } from "./github";
 import { slack } from "./slack";
+import { SPLIT_ERROR_CODES, splits } from "./splits";
 import { checkTunnelPermission, cloudflare } from "./tunnel";
 
 export type {
@@ -14,6 +15,26 @@ export type {
 export type { DiscordPluginOptions } from "./discord/types";
 export type { GithubPluginOptions } from "./github/types";
 export type { SlackPluginOptions } from "./slack/types";
+export type {
+	SplitBalance,
+	SplitCalculationBase,
+	SplitCurrency,
+	SplitDestination,
+	SplitLedgerEntry,
+	SplitLedgerEntryKind,
+	SplitPayout,
+	SplitPayoutMode,
+	SplitPayoutStatus,
+	SplitRecipient,
+	SplitRecipientStatus,
+	SplitRefundPolicy,
+	SplitRule,
+	SplitRuleScope,
+	SplitShareInput,
+	SplitsClient,
+	SplitsPluginOptions,
+	SplitWebhookEvents,
+} from "./splits/types";
 export type { CloudflarePluginOptions, TunnelPermissionCheck } from "./tunnel";
 export {
 	betterAuth,
@@ -22,4 +43,6 @@ export {
 	discord,
 	github,
 	slack,
+	SPLIT_ERROR_CODES,
+	splits,
 };

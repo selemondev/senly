@@ -7,8 +7,12 @@ import { WebSocket as WsClient } from "ws";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
+import { splits } from "@/core/plugins/builtin";
+import { collectPluginCallbackIntakePaths } from "@/core/plugins/callback-intake";
 import { startRelay } from "@/core/plugins/tunnel/client";
+import { relayCallbackPaths } from "@/core/plugins/tunnel/reconcile";
 import {
+	callbackKind,
 	type RelayToApp,
 	signFrame,
 } from "@/core/plugins/tunnel/worker/protocol";
@@ -16,6 +20,7 @@ import {
 import type { ConnectedRelay, Origin, RelayWorker } from "./relay-harness";
 import {
 	bodies,
+	CALLBACK_PATHS,
 	callback,
 	connectHeaders,
 	CONFIRMATION_PATH,
@@ -42,6 +47,7 @@ afterEach(async () => {
 const worker = async (options?: {
 	retentionMs?: number;
 	maxQueued?: number;
+	callbackPaths?: readonly string[];
 }) => {
 	const started = await startWorker(options);
 	cleanups.push(() => started.dispose());
@@ -1005,5 +1011,102 @@ describe("refused connection", () => {
 			warnings.some((message) => message.includes("reconnecting in")),
 		).toBe(true);
 		ahead.close();
+	});
+});
+
+describe("plugin callbacks", () => {
+	const SPLIT_RESULT_PATH = "/api/senly/splits/callbacks/mobile-money/result";
+	const SPLIT_TIMEOUT_PATH = "/api/senly/splits/callbacks/mobile-money/timeout";
+
+	it("classifies dynamic plugin callback paths only when declared in callbackPaths", () => {
+		const paths = relayCallbackPaths(
+			"/api/senly",
+			collectPluginCallbackIntakePaths([splits()]),
+		);
+
+		expect(callbackKind(paths, "POST", STK_PATH)).toBe("stk");
+		expect(callbackKind(paths, "POST", CONFIRMATION_PATH)).toBe(
+			"c2b_confirmation",
+		);
+		expect(callbackKind(paths, "POST", VALIDATION_PATH)).toBe("c2b_validation");
+		expect(callbackKind(paths, "POST", SPLIT_RESULT_PATH)).toBe("plugin");
+		expect(callbackKind(paths, "POST", `${SPLIT_TIMEOUT_PATH}/`)).toBe(
+			"plugin",
+		);
+		expect(callbackKind(paths, "GET", SPLIT_RESULT_PATH)).toBeNull();
+		expect(callbackKind(CALLBACK_PATHS, "POST", SPLIT_RESULT_PATH)).toBeNull();
+	});
+
+	it("skips buffering dynamic plugin callback paths when absent from callbackPaths", async () => {
+		const pathsWithoutPlugin = relayCallbackPaths("/api/senly");
+		const workerWithoutPlugin = await worker({
+			callbackPaths: pathsWithoutPlugin,
+		});
+		const offlineWithoutPlugin = await callback(
+			workerWithoutPlugin,
+			`${SPLIT_RESULT_PATH}?t=tok_absent`,
+			{ ok: true },
+		);
+		expect(offlineWithoutPlugin.status).toBe(503);
+		await offlineWithoutPlugin.text();
+	});
+
+	it("buffers authorized plugin callbacks while the app is down and refuses untrusted IPs", async () => {
+		const pathsWithPlugin = relayCallbackPaths(
+			"/api/senly",
+			collectPluginCallbackIntakePaths([splits()]),
+		);
+		const relayWorker = await worker({ callbackPaths: pathsWithPlugin });
+
+		const refused = await callback(
+			relayWorker,
+			`${SPLIT_RESULT_PATH}?t=tok_bad_ip`,
+			{ ok: false },
+			"203.0.113.77",
+		);
+		expect(refused.status).toBe(403);
+		await refused.text();
+
+		const accepted = await callback(
+			relayWorker,
+			`${SPLIT_RESULT_PATH}?t=tok_queued`,
+			{ ok: true, tx: "SPLIT1" },
+		);
+		expect(accepted.status).toBe(200);
+		expect(await accepted.json()).toEqual({
+			ResultCode: 0,
+			ResultDesc: "Accepted",
+		});
+
+		const app = await origin(respond(200, "{}"));
+		const { notices } = await connect(relayWorker, app);
+		await until(() => app.requests.length === 1);
+		await until(() =>
+			notices.some((notice) => notice.event === "callback.replayed"),
+		);
+
+		expect(app.requests[0]?.method).toBe("POST");
+		expect(app.requests[0]?.url).toBe(`${SPLIT_RESULT_PATH}?t=tok_queued`);
+		expect(app.requests[0]?.headers["cf-connecting-ip"]).toBe(SAFARICOM_IP);
+		expect(bodies(app)).toEqual([{ ok: true, tx: "SPLIT1" }]);
+		expect(notices).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					event: "callback.refused",
+					path: SPLIT_RESULT_PATH,
+					ip: "203.0.113.77",
+				}),
+				expect.objectContaining({
+					event: "callback.queued",
+					path: SPLIT_RESULT_PATH,
+					kind: "plugin",
+				}),
+				expect.objectContaining({
+					event: "callback.replayed",
+					path: SPLIT_RESULT_PATH,
+					kind: "plugin",
+				}),
+			]),
+		);
 	});
 });

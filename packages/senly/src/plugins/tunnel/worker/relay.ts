@@ -113,6 +113,7 @@ const ACCEPTED: Record<CallbackKind, string> = {
 	stk: '{"ResultCode":0,"ResultDesc":"Accepted"}',
 	c2b_confirmation: '{"ResultCode":0,"ResultDesc":"Accepted"}',
 	c2b_validation: '{"ResultCode":"0","ResultDesc":"Accepted"}',
+	plugin: '{"ResultCode":0,"ResultDesc":"Accepted"}',
 };
 
 const page = (status: number, title: string, text: string): Response =>

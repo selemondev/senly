@@ -79,6 +79,7 @@ import type {
 	STKQueryResponse,
 } from "./types";
 import { isAllowedDarajaCallbackIp, tryNormalizePhoneNumber } from "./utils";
+import "./split-transport";
 
 export { createDarajaClient } from "./client";
 export { DARAJA_PROVIDER_ID } from "./provider-id";

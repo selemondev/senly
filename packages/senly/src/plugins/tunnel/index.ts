@@ -2,6 +2,7 @@ import { createTunnelTracker } from "@senly/machines/tunnel/tunnel.machine";
 import { getEnvVar, isStudioRun } from "@senly/std-env";
 
 import { createPaymentEndpoint } from "@/core/api";
+import { collectPluginCallbackIntakePaths } from "@/core/plugins/callback-intake";
 import {
 	defineSenlyPlugin,
 	type SenlyPluginContext,
@@ -63,11 +64,18 @@ export const createTunnelPlugin = ({ provision }: TunnelPluginDependencies) => {
 		}
 		const { origin, pathname: basePath } = new URL(ctx.baseURL);
 		const config = resolveTunnelConfig(ctx.appName);
-		const provisioned = await provision({
+		const extraCallbackPaths = collectPluginCallbackIntakePaths(
+			ctx.options.plugins,
+		);
+		const provisionInput: Parameters<typeof provision>[0] = {
 			config,
 			basePath,
 			extraAllowedIps: darajaOptions().callbackSourceIps,
-		});
+		};
+		if (extraCallbackPaths.length > 0) {
+			provisionInput.extraCallbackPaths = extraCallbackPaths;
+		}
+		const provisioned = await provision(provisionInput);
 		if (provisioned.uploaded) {
 			ctx.logger.info(
 				`Uploaded the relay Worker ${provisioned.workerName} to Cloudflare.`,
