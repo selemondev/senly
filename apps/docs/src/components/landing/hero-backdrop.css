@@ -51,6 +51,13 @@
 	height: 1162px;
 }
 
+.hero-contours__static {
+	background-image: url("/home/hero-contours.svg");
+	background-position: center top;
+	background-repeat: no-repeat;
+	background-size: cover;
+}
+
 .hero-contours__ember {
 	stroke-dasharray: 900 120;
 }
