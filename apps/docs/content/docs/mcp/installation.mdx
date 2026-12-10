@@ -49,7 +49,7 @@ Zed registers MCP servers under `context_servers` in `.zed/settings.json` (proje
 				"--mode",
 				"read-only",
 				"--base-url",
-				"http://127.0.0.1:3000/api/senly"
+				"http://127.0.0.1:3000/api/billing"
 			]
 		}
 	}
@@ -84,7 +84,7 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 				"--mode",
 				"read-only",
 				"--base-url",
-				"http://127.0.0.1:3000/api/senly"
+				"http://127.0.0.1:3000/api/billing"
 			]
 		}
 	}
@@ -117,7 +117,7 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 				"--mode",
 				"read-only",
 				"--base-url",
-				"http://127.0.0.1:3000/api/senly"
+				"http://127.0.0.1:3000/api/billing"
 			]
 		}
 	}
@@ -143,7 +143,7 @@ Create `.cursor/mcp.json` at the root of the workspace (or `~/.cursor/mcp.json` 
 ```toml
 [mcp_servers.senly]
 command = "npx"
-args = ["-y", "@senly/mcp", "--mode", "read-only", "--base-url", "http://127.0.0.1:3000/api/senly"]
+args = ["-y", "@senly/mcp", "--mode", "read-only", "--base-url", "http://127.0.0.1:3000/api/billing"]
 ```
 
 ## Package installation
@@ -173,7 +173,7 @@ In `operate` mode, pass explicit integer minor-unit caps per 3-letter ISO-4217 c
 ```bash tab="npm" tab-group="senly-pm"
 npx @senly/mcp \
   --mode operate \
-  --base-url https://billing.example.com/api/senly \
+  --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
   --cap USD=4000
 ```
@@ -181,7 +181,7 @@ npx @senly/mcp \
 ```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senly/mcp \
   --mode operate \
-  --base-url https://billing.example.com/api/senly \
+  --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
   --cap USD=4000
 ```
@@ -189,7 +189,7 @@ pnpm dlx @senly/mcp \
 ```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @senly/mcp \
   --mode operate \
-  --base-url https://billing.example.com/api/senly \
+  --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
   --cap USD=4000
 ```
@@ -197,7 +197,7 @@ yarn dlx @senly/mcp \
 ```bash tab="bun" tab-group="senly-pm"
 bunx @senly/mcp \
   --mode operate \
-  --base-url https://billing.example.com/api/senly \
+  --base-url https://billing.example.com/api/billing \
   --cap KES=500000 \
   --cap USD=4000
 ```
