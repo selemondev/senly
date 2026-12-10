@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { ReactNode } from "react";
 
 import type { Transcript } from "@/components/landing/cli-transcripts";
@@ -14,7 +17,25 @@ import {
 	type SessionRun,
 } from "@/components/schema/media/session-terminal";
 
-import { captureCli, type JsonRun } from "./capture";
+import { captureCli, type CliCaptures, type JsonRun } from "./capture";
+
+const GENERATED_CAPTURES_PATH = join(
+	process.cwd(),
+	"src/components/cli/media/generated-captures.json",
+);
+
+function loadCaptures(): Promise<CliCaptures> {
+	if (existsSync(GENERATED_CAPTURES_PATH)) {
+		try {
+			// SAFETY: generated-captures.json is written by scripts/generate-cli-media.ts with { fingerprint, captures }.
+			const parsed = JSON.parse(
+				readFileSync(GENERATED_CAPTURES_PATH, "utf8"),
+			) as { captures?: CliCaptures };
+			if (parsed.captures) return Promise.resolve(parsed.captures);
+		} catch {}
+	}
+	return captureCli();
+}
 
 export type CliMediaNodes = {
 	hero: ReactNode;
@@ -113,7 +134,7 @@ async function ScriptsMedia({
 
 async function build(): Promise<CliMediaNodes> {
 	const [captures, colors] = await Promise.all([
-		captureCli(),
+		loadCaptures(),
 		terminalColors(),
 	]);
 	const [preview, dataLoss, nameClash, apply] = captures.migrate;
