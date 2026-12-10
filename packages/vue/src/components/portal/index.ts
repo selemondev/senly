@@ -1,6 +1,9 @@
 export { createCustomerPortalClient } from "@senly/billing-core";
 export type {
 	AnimatedNumberFormat,
+	CustomerPortalAccess,
+	CustomerPortalAccount,
+	CustomerPortalAccountUpdate,
 	CustomerPortalBalance,
 	CustomerPortalBalanceLine,
 	CustomerPortalBalancesInput,
@@ -12,8 +15,12 @@ export type {
 	CustomerPortalInvoiceCheckout,
 	CustomerPortalInvoiceStatus,
 	CustomerPortalLabels,
+	CustomerPortalSeats,
 	CustomerPortalSection,
+	CustomerPortalStablecoins,
 	CustomerPortalSubscriptionStatus,
+	CustomerPortalUsageAlert,
+	CustomerPortalUsageAlertInput,
 	CustomerPortalUsageHistory,
 } from "@senly/billing-core";
 
@@ -22,6 +29,7 @@ export type { AnimatedNumberProps } from "./AnimatedNumber.vue";
 export { default as CustomerPortal } from "./CustomerPortal.vue";
 export type { CustomerPortalProps } from "./CustomerPortal.vue";
 export type {
+	CustomerPortalAgentOrder,
 	CustomerPortalInvoice,
 	CustomerPortalInvoiceSummary,
 	CustomerPortalNetwork,

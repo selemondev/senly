@@ -1,4 +1,5 @@
 import type {
+	CustomerPortalAgentOrder as CoreCustomerPortalAgentOrder,
 	CustomerPortalInvoice as CoreCustomerPortalInvoice,
 	CustomerPortalInvoiceSummary as CoreCustomerPortalInvoiceSummary,
 	CustomerPortalNetwork as CoreCustomerPortalNetwork,
@@ -19,4 +20,5 @@ export type CustomerPortalUpcomingInvoice =
 	CoreCustomerPortalUpcomingInvoice<VNodeChild>;
 export type CustomerPortalInvoiceSummary =
 	CoreCustomerPortalInvoiceSummary<VNodeChild>;
+export type CustomerPortalAgentOrder = CoreCustomerPortalAgentOrder<VNodeChild>;
 export type CustomerPortalPlan = CorePricingPlan<VNodeChild>;
