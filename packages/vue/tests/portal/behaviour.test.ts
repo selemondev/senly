@@ -357,7 +357,9 @@ describe("CustomerPortal", () => {
 		const panel = () =>
 			wrapper.get(".senly-customer-portal__panel").attributes("data-section");
 		expect(panel()).toBe("invoices");
-		await navButton(wrapper, "Plans").trigger("click");
+		await navButton(wrapper, defaultCustomerPortalLabels.plans).trigger(
+			"click",
+		);
 		expect(panel()).toBe("plans");
 	});
 
@@ -392,7 +394,7 @@ describe("CustomerPortal", () => {
 			onCheckoutPlanIdChange,
 		});
 		const drawer = wrapper.get("[role='dialog']");
-		await wrapper.get("[aria-label='Subscribe to Pro']").trigger("click");
+		await wrapper.get("[aria-label='Upgrade to Pro']").trigger("click");
 		expect(drawer.attributes("data-open")).toBeUndefined();
 		expect(onCheckoutPlanIdChange).toHaveBeenCalledWith("pro");
 		expect(wrapper.emitted("update:checkoutPlanId")).toEqual([["pro"]]);
@@ -425,7 +427,7 @@ describe("CustomerPortal", () => {
 			.trigger("click");
 
 		const subscribe = wrapper.get<HTMLButtonElement>(
-			"[aria-label='Subscribe to Pro']",
+			"[aria-label='Upgrade to Pro']",
 		);
 		subscribe.element.focus();
 		await subscribe.trigger("click");
@@ -571,9 +573,15 @@ describe("CustomerPortal", () => {
 				lines: [{ label: "Overage", amount: h("em", "custom") }],
 			},
 		});
+		const nextInvoiceFact = wrapper
+			.findAll(".senly-customer-portal__fact")
+			.find(
+				(fact) =>
+					fact.get("dt").text() === defaultCustomerPortalLabels.nextInvoice,
+			);
+		expect(nextInvoiceFact?.find("number-flow-vue").exists()).toBe(true);
 		const lines = wrapper.findAll(".senly-customer-portal__line");
-		expect(lines[0]!.find("number-flow-vue").exists()).toBe(true);
-		expect(lines[1]!.get("dd").html()).toBe("<dd><em>custom</em></dd>");
+		expect(lines[0]!.get("dd").html()).toBe("<dd><em>custom</em></dd>");
 	});
 
 	it("drops the period after a text plan price, in the row and the checkout", () => {
@@ -637,16 +645,15 @@ describe("CustomerPortal", () => {
 			invoiceCheckout,
 		});
 
-		const balanceRows = wrapper
-			.findAll(".senly-customer-portal__balance-row")
-			.map((row) => ({
-				currency: row.get(".senly-customer-portal__balance-currency").text(),
-				amount: row.get(".senly-customer-portal__balance-amount").text(),
-			}));
-		expect(balanceRows).toEqual([
-			{ currency: "Kenyan Shilling", amount: "KES 1,500.00" },
-			{ currency: "US Dollar", amount: "USD 25.00" },
-		]);
+		const balanceFact = wrapper
+			.findAll(".senly-customer-portal__fact")
+			.find(
+				(fact) =>
+					fact.get("dt").text() === defaultCustomerPortalLabels.balances,
+			);
+		expect(
+			(balanceFact?.findAll("dd") ?? []).map((line) => line.text()),
+		).toEqual(["KES 1,500.00", "USD 25.00"]);
 
 		await wrapper
 			.get("[aria-label='Pay now, invoice INV-002']")
