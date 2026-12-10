@@ -34,7 +34,7 @@ bunx @senly/cli migrate
 | `--json`             | Prints the migration plan and SQL statements as JSON.           |
 | `--config <path>`    | Points to a billing file outside standard locations.            |
 
-`migrate` exits with code `3` on changes that risk data loss, require manual steps, conflict with existing tables, or rename tables (only data-loss checks accept `--accept-data-loss`). Starting a second `migrate` concurrently fails with `Can't migrate. Another migration is running.` See [CLI](/docs/cli#migrate) for every refusal rule.
+`migrate` exits with code `3` on changes that risk data loss, require manual steps, conflict with existing tables, or rename tables (only data-loss checks accept `--accept-data-loss`). Starting a second `migrate` concurrently fails with `Can't migrate. Another migration is running.` See [CLI](/docs/cli/migrate) for every refusal rule.
 
 ## Generate SQL files
 
@@ -87,7 +87,7 @@ When a release drops a column, ship in three steps so inbound payment provider c
 2. Run `migrate`.
 3. Start the new build without **`SENLY_INTAKE`**.
 
-With `SENLY_INTAKE=1`, the server queues incoming provider callbacks and answers all other routes with `503` **`SERVICE_UNAVAILABLE`**. See [CLI](/docs/cli#migrate-while-provider-callbacks-arrive) for the exact commands.
+With `SENLY_INTAKE=1`, the server queues incoming provider callbacks and answers all other routes with `503` **`SERVICE_UNAVAILABLE`**. See [CLI](/docs/cli/migrate#migrate-while-provider-callbacks-arrive) for the exact commands.
 
 ## Better Auth tables
 
@@ -96,5 +96,5 @@ When using the Better Auth plugin, Better Auth manages its own database tables. 
 ## Next steps
 
 - [PostgreSQL](/docs/database/postgresql) and [MySQL](/docs/database/mysql): Configure database connections and pool checks.
-- [CLI](/docs/cli#migrate): Review all migration flags and refusal codes.
+- [CLI](/docs/cli/migrate): Review all migration flags and refusal codes.
 - [Go-live checklist](/docs/go-live): Verify the full production deployment sequence.

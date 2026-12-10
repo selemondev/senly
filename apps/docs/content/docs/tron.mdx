@@ -35,7 +35,7 @@ Senly loads the USDT contracts from its registry, so contract addresses are not 
 2. Activate that address on-chain by sending it TRX or USDT from another account.
 3. Create an API key in the [TronGrid dashboard](https://www.trongrid.io).
 4. Set `SENLY_TRON_ADDRESS` to the address and `SENLY_TRON_API_KEY` to the key.
-5. Run [`doctor`](/docs/cli#doctor) and confirm every Tron check passes.
+5. Run [`doctor`](/docs/cli/doctor) and confirm every Tron check passes.
 
 An address that was never activated fails the check with **`STABLECOIN_RECEIVING_ACCOUNT_NOT_READY`**, and checkout hides Tron. Send one transfer of TRX or USDT to the address from another account to activate it. Keeping USDT on the address before the first payment is recommended, though Senly makes no fee assumption for it.
 
@@ -80,7 +80,7 @@ Each price paid on Tron needs a USD amount: either a USD price or a USD entry in
 
 ## Doctor checks
 
-[`doctor`](/docs/cli#doctor) lists each provider as active or names its missing variables, and performs each active network's check. On Tron the check verifies:
+[`doctor`](/docs/cli/doctor) lists each provider as active or names its missing variables, and performs each active network's check. On Tron the check verifies:
 
 | Code                                         | Meaning                                                                 |
 | -------------------------------------------- | ----------------------------------------------------------------------- |

@@ -83,7 +83,7 @@ Tunnel connected: https://dev.acme.com
 - `GET /api/billing/tunnel/status` returns `{ state }` (`disabled`, `connecting`, `connected`, or `error`). When `connected`, the response also includes `url`, `workerName`, and `hostname`.
 - While connected, generated payment provider callback URLs automatically use the tunnel hostname.
 - When **`NODE_ENV`** is `development`, `trustedIpHeaders` defaults to `["cf-connecting-ip"]`.
-- [`senly listen`](/docs/cli#listen) prints the active callback URL and streams tunnel events.
+- [`senly listen`](/docs/cli/listen) prints the active callback URL and streams tunnel events.
 
 ## Callbacks while the app is stopped
 
@@ -103,12 +103,12 @@ Callback payloads larger than 1 MB are rejected with `413`.
 ## Errors and limits
 
 - **Missing variables:** The app still starts and logs which required tunnel variables are missing.
-- **Missing permissions:** The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also verify token permissions with [`senly doctor`](/docs/cli#doctor).
+- **Missing permissions:** The log names the specific permission the API token lacks (such as `Workers Scripts Write (account)`). You can also verify token permissions with [`senly doctor`](/docs/cli/doctor).
 - **Production:** Outside development, the plugin logs that it is disabled and payment providers use your configured public URL.
 
 ## Next steps
 
 - [Payment providers](/docs/providers): configuring payment providers
-- [CLI listen](/docs/cli#listen): streaming tunnel and webhook events
+- [CLI listen](/docs/cli/listen): streaming tunnel and webhook events
 - [Test clocks](/docs/test-clocks): simulating time-based billing cycles
 - [Plugins](/docs/plugins): building and configuring Senly plugins

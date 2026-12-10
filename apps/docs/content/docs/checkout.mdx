@@ -54,7 +54,7 @@ const session = await billing.checkout.sessions.create(
 - `customer_id` links an existing customer (`cus_...`), applying their balance and saving their payment method. Guest checkouts supply `customer_email` instead.
 - `line_items` holds `1` to `100` `{ price_id, quantity }` entries.
 - `success_url` and `cancel_url` are application-relative paths starting with `/`.
-- `checkout.base_url` sets the application's origin. [`senly init`](/docs/cli#init) scaffolds `/checkout/<token>`, which reads `GET /checkout/sessions/public/{token}` and pays via `POST /checkout/sessions/public/{token}/pay`.
+- `checkout.base_url` sets the application's origin. [`senly init`](/docs/cli/init) scaffolds `/checkout/<token>`, which reads `GET /checkout/sessions/public/{token}` and pays via `POST /checkout/sessions/public/{token}/pay`.
 - `idempotencyKey` prevents retries or double clicks from creating duplicate sessions.
 
 Order fulfillment and feature grants trigger only from verified `checkout_session.completed` [webhooks](/docs/webhooks), never from visits to `success_url`:
