@@ -39,11 +39,10 @@ Then, from the **repo root**:
 NODE_ENV=development bunx @senly/studio ./apps/studio-fixture/src/senly.ts
 ```
 
-Studio opens and prints its local pairing URL, then a hosted-UI pairing URL:
+Studio opens and prints its hosted pairing URL:
 
 ```
-Senly Studio running at http://127.0.0.1:4984/#token=…&port=4984
-Hosted UI pairing: https://studio.senly.dev/#token=…&port=4984
+Senly Studio running at https://studio.senly.dev/#token=…&port=4984
 ```
 
 Add `--no-open` to skip launching a browser.
@@ -51,11 +50,11 @@ Add `--no-open` to skip launching a browser.
 ## Working on the Studio UI
 
 Run the UI from source (`bun run dev:ui` in `packages/studio`, port 4400) and
-start the connector with `--dev-ui`. It prints a third line with the run's
+start the connector with `--dev-ui`. It prints a second line with the run's
 token already spliced in, so pairing is one click:
 
 ```
-Dev UI pairing:    http://localhost:4400/#token=…&port=4983
+Dev UI pairing:         http://localhost:4400/#token=…&port=4983
 ```
 
 `--dev-ui <port>` targets a dev server on another port.

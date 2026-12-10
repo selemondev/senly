@@ -9,17 +9,15 @@ Every Studio launch generates a fresh pairing token so only your browser session
 
 ## How pairing works
 
-When the connector boots, it generates a random 32-byte URL-safe token (`base64url`) and prints pairing links containing the token and port in the URL fragment:
+When the connector boots, it generates a random 32-byte URL-safe token (`base64url`) and prints the hosted Studio pairing link containing the token and local connector port in the URL fragment:
 
 ```txt title="Terminal output"
-Senly Studio running at http://127.0.0.1:4983/#token=<token>&port=4983
-Hosted UI pairing: https://studio.senly.dev/#token=<token>&port=4983
+Senly Studio running at https://studio.senly.dev/#token=<token>&port=4983
 ```
 
 The `#token=...&port=...` pair sits in the URL hash fragment, so browsers never send the token in HTTP `Referer` headers or server access logs when loading the UI.
 
-- **Local UI (`http://127.0.0.1:<port>/...`):** Served straight from your local connector with zero external network requests.
-- **Hosted UI (`https://studio.senly.dev/...`):** Loads in your browser and sends requests directly to `127.0.0.1:<port>`.
+- **Hosted UI (`https://studio.senly.dev/...`):** Loads in your browser and talks directly to the local connector on `127.0.0.1:<port>` (including API Reference playground requests, which execute in-process through the connector).
 - **Dev UI (`http://localhost:4400/...`):** Printed when `--dev-ui` is passed during Studio UI development.
 
 ## Request authorization
@@ -52,7 +50,7 @@ NODE_ENV=development npx @senly/studio ./src/billing.ts --read-only
 
 In read-only mode:
 
-- Every mutating domain request (`POST`, `PUT`, `DELETE`) returns `403` (**`read_only`**).
+- Every mutating domain or API Reference playground request (`POST`, `PUT`, `PATCH`, `DELETE`) returns `403` (**`read_only`**).
 - Job queue mutations (enqueue, retry, promote, remove, or trigger scheduler) return `403` (**`read_only`**).
 - Write queries in the SQL console return `403` (**`read_only_connector`**).
 - Edit, create, refund, cancel, and advance controls in the UI show as disabled.
