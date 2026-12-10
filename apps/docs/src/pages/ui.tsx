@@ -1,3 +1,4 @@
+import "@senly/react/styles.css";
 import { createHomeLayout } from "fumapress/layouts/home";
 
 import { Band } from "@/components/landing/kit";

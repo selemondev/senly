@@ -12,7 +12,6 @@ import { codeToHast, type ShikiTransformer } from "shiki";
 
 import { SENLY_CODE_THEME } from "../src/components/docs/code-theme";
 import { FRAMEWORK_FILES } from "../src/components/landing/frameworks-snippets";
-import { getSharedTwoslashTransformer } from "../src/lib/twoslash";
 
 type ScalarProp = string | number | boolean;
 type CompactNode =
@@ -70,13 +69,12 @@ function compactRoot(root: ShikiRoot): CompactNode {
 
 const OUT_DIR = join(process.cwd(), "public/snippets/frameworks");
 const FINGERPRINT_FILE = join(OUT_DIR, ".fingerprint");
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 
 function computeFingerprint(): string {
 	const hash = createHash("sha256").update(CACHE_VERSION);
 	const files = [
 		join(process.cwd(), "src/components/landing/frameworks-snippets.ts"),
-		join(process.cwd(), "src/lib/twoslash.ts"),
 		join(process.cwd(), "src/components/docs/code-theme.ts"),
 	];
 	for (const file of files) {
@@ -101,7 +99,6 @@ if (
 mkdirSync(join(OUT_DIR, "dark"), { recursive: true });
 mkdirSync(join(OUT_DIR, "light"), { recursive: true });
 
-const twoslash = getSharedTwoslashTransformer();
 const stripPreProps: ShikiTransformer = {
 	pre(node) {
 		delete node.properties.tabindex;
@@ -120,14 +117,12 @@ for (const [id, files] of Object.entries(FRAMEWORK_FILES)) {
 		const darkHast = await codeToHast(file.code, {
 			lang: "ts",
 			theme: "github-dark",
-			meta: { __raw: "twoslash" },
-			transformers: [twoslash, stripPreProps],
+			transformers: [stripPreProps],
 		});
 		const lightHast = await codeToHast(file.code, {
 			lang: "ts",
 			theme: SENLY_CODE_THEME,
-			meta: { __raw: "twoslash" },
-			transformers: [twoslash, stripPreProps],
+			transformers: [stripPreProps],
 		});
 		darkFiles.push({ name: file.name, tree: compactRoot(darkHast) });
 		lightFiles.push({ name: file.name, tree: compactRoot(lightHast) });

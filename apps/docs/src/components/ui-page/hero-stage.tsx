@@ -1,5 +1,6 @@
 "use client";
 
+import "@senly/react/styles.css";
 import { motion } from "motion/react";
 import {
 	useEffect,
