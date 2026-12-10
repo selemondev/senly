@@ -14,7 +14,9 @@
 		| "minus"
 		| "key"
 		| "agent"
-		| "account";
+		| "account"
+		| "download"
+		| "link";
 </script>
 
 <script lang="ts">
@@ -69,6 +71,11 @@
 	{:else if name === "account"}
 		<circle cx="8" cy="5.5" r="2.75" />
 		<path d="M2.75 14c.6-2.6 2.75-4.25 5.25-4.25S12.65 11.4 13.25 14" />
+	{:else if name === "download"}
+		<path d="M8 2.5v8M4.75 7.5 8 10.75l3.25-3.25M3 13.5h10" />
+	{:else if name === "link"}
+		<path d="M6.75 9.25a2.5 2.5 0 0 0 3.5 0l2-2a2.5 2.5 0 0 0-3.5-3.5l-.5.5" />
+		<path d="M9.25 6.75a2.5 2.5 0 0 0-3.5 0l-2 2a2.5 2.5 0 0 0 3.5 3.5l.5-.5" />
 	{:else}
 		<path d="M5 8h6" />
 	{/if}
