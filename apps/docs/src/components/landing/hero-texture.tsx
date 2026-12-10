@@ -176,7 +176,9 @@ export function HeroTexture() {
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
+		let cancelled = false;
 		const start = () => {
+			if (cancelled) return;
 			const renderer = createRenderer(canvas);
 			rendererRef.current = renderer;
 			if (!renderer) return;
@@ -184,7 +186,13 @@ export function HeroTexture() {
 			renderer.draw(START_SECONDS);
 			setReady(true);
 		};
-		start();
+		let idleId: number | undefined;
+		let timeoutId: ReturnType<typeof setTimeout> | undefined;
+		if ("requestIdleCallback" in window) {
+			idleId = window.requestIdleCallback(start, { timeout: 600 });
+		} else {
+			timeoutId = setTimeout(start, 150);
+		}
 
 		const observer = new ResizeObserver(() => {
 			rendererRef.current?.resize();
@@ -199,6 +207,11 @@ export function HeroTexture() {
 		canvas.addEventListener("webglcontextlost", onLost);
 		canvas.addEventListener("webglcontextrestored", start);
 		return () => {
+			cancelled = true;
+			if (idleId !== undefined && "cancelIdleCallback" in window) {
+				window.cancelIdleCallback(idleId);
+			}
+			if (timeoutId !== undefined) clearTimeout(timeoutId);
 			observer.disconnect();
 			canvas.removeEventListener("webglcontextlost", onLost);
 			canvas.removeEventListener("webglcontextrestored", start);

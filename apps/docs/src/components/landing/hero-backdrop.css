@@ -52,10 +52,8 @@
 }
 
 .hero-contours__static {
-	background-image: url("/home/hero-contours.svg");
-	background-position: center top;
-	background-repeat: no-repeat;
-	background-size: cover;
+	object-fit: cover;
+	object-position: center top;
 }
 
 .hero-contours__ember {
