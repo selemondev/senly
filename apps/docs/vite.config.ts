@@ -87,6 +87,16 @@ export default defineConfig({
 			"@snippets/": fileURLToPath(new URL("./snippets/", import.meta.url)),
 		},
 	},
+	optimizeDeps: {
+		exclude: ["lucide-react"],
+		include: [
+			"recharts",
+			"xstate",
+			"@base-ui/react",
+			"@codemirror/state",
+			"@codemirror/view",
+		],
+	},
 	environments: {
 		rsc: {
 			resolve: { external: ["@electric-sql/pglite", "typescript"] },

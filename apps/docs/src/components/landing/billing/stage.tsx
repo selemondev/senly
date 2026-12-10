@@ -1,6 +1,8 @@
 "use client";
 
 import {
+	lazy,
+	Suspense,
 	useEffect,
 	useId,
 	useMemo,
@@ -17,13 +19,24 @@ import { FrameDots } from "@/components/landing/kit/frame";
 import { usePlayback } from "@/components/landing/kit/use-playback";
 import { useSwap } from "@/components/landing/kit/use-swap";
 
-import { AgentsScene } from "./scenes/agents";
 import { OneTimeScene } from "./scenes/one-time";
 import type { SceneProps } from "./scenes/scene-kit";
-import { SeatsScene } from "./scenes/seats";
-import { SubscriptionsScene } from "./scenes/subscriptions";
-import { UsageScene } from "./scenes/usage";
 import { Switcher, tabId } from "./switcher";
+
+const SubscriptionsScene = lazy(() =>
+	import("./scenes/subscriptions").then((m) => ({
+		default: m.SubscriptionsScene,
+	})),
+);
+const UsageScene = lazy(() =>
+	import("./scenes/usage").then((m) => ({ default: m.UsageScene })),
+);
+const SeatsScene = lazy(() =>
+	import("./scenes/seats").then((m) => ({ default: m.SeatsScene })),
+);
+const AgentsScene = lazy(() =>
+	import("./scenes/agents").then((m) => ({ default: m.AgentsScene })),
+);
 
 const SCENES = {
 	"one-time": OneTimeScene,
@@ -65,6 +78,9 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 	const elapsed = useRef(0);
 	const finished = useRef(0);
 	const [index, setIndex] = useState(0);
+	const [mountedScenes, setMountedScenes] = useState<Set<BillingModelId>>(
+		() => new Set<BillingModelId>(["one-time"]),
+	);
 	const [doneId, setDoneId] = useState<BillingModelId | null>(null);
 	const [stopped, setStopped] = useState(false);
 	const [hovered, setHovered] = useState(false);
@@ -78,6 +94,26 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 	const current = models[index] ?? models[0]!;
 	const done = autoplay && doneId === current.id;
 	const sceneActive = stopped ? panelInView : active;
+
+	useEffect(() => {
+		if (!panelInView) return;
+		const timer = setTimeout(() => {
+			void import("./scenes/subscriptions");
+			void import("./scenes/usage");
+			void import("./scenes/seats");
+			void import("./scenes/agents");
+		}, 150);
+		return () => clearTimeout(timer);
+	}, [panelInView]);
+
+	useEffect(() => {
+		setMountedScenes((prev) => {
+			if (prev.has(current.id)) return prev;
+			const next = new Set(prev);
+			next.add(current.id);
+			return next;
+		});
+	}, [current.id]);
 
 	useEffect(() => {
 		const panel = panelRef.current;
@@ -288,6 +324,7 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 						{models.map((model) => {
 							const Scene = SCENES[model.id];
 							const open = model.id === current.id;
+							const shouldRender = open || mountedScenes.has(model.id);
 							return (
 								<div
 									key={model.id}
@@ -297,10 +334,14 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 									data-active={open ? "" : undefined}
 									className="billing-stage__scene [grid-area:1/1] flex min-w-0 justify-center"
 								>
-									<Scene
-										active={open && sceneActive && !done}
-										onDone={open ? onDone.get(model.id) : undefined}
-									/>
+									{shouldRender ? (
+										<Suspense fallback={null}>
+											<Scene
+												active={open && sceneActive && !done}
+												onDone={open ? onDone.get(model.id) : undefined}
+											/>
+										</Suspense>
+									) : null}
 								</div>
 							);
 						})}
