@@ -3,7 +3,7 @@
     <img src="apps/docs/public/logo-mark.svg" alt="Senly" width="72" />
   </a>
   <h1>Senly</h1>
-  <p>Open-source billing infrastructure for TypeScript applications.</p>
+  <p>Open-source billing infrastructure for the modern era</p>
   <p>
     <a href="https://senly.dev/docs">Documentation</a> ·
     <a href="https://senly.dev/ui">UI</a> ·
