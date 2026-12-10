@@ -141,33 +141,38 @@ describe("fromMerge", () => {
 
 describe("previousTag", () => {
 	const repo = mkdtempSync(join(tmpdir(), "senly-release-tags-"));
-	const git = (...args: string[]) =>
+	const emptyRepo = mkdtempSync(join(tmpdir(), "senly-release-empty-"));
+	const git = (cwd: string, ...args: string[]) =>
 		execFileSync(
 			"git",
 			["-c", "user.name=Senly", "-c", "user.email=release@senly.test", ...args],
-			{ cwd: repo, stdio: "ignore" },
+			{ cwd, stdio: "ignore" },
 		);
 	const release = (tag: string) => {
-		git("commit", "--allow-empty", "-m", `chore: release ${tag}`);
-		git("tag", tag);
+		git(repo, "commit", "--allow-empty", "-m", `chore(release): ${tag}`);
+		git(repo, "tag", tag);
 	};
-	git("init", "-q");
-	release("@senly/core@1.0.0");
-	release("@senly/react@3.0.0");
-	release("@senly/core-extra@9.0.0");
-	release("@senly/core@1.1.0");
+	git(repo, "init", "-q");
+	release("v1.0.0");
+	release("misc-tag");
+	release("v1.1.0");
+	git(emptyRepo, "init", "-q");
+	git(emptyRepo, "commit", "--allow-empty", "-m", "chore: init");
 
-	afterAll(() => rmSync(repo, { recursive: true, force: true }));
-
-	it("skips the tag being released and other packages' tags", () => {
-		expect(previousTag("@senly/core", "1.1.0", repo)).toBe("@senly/core@1.0.0");
+	afterAll(() => {
+		rmSync(repo, { recursive: true, force: true });
+		rmSync(emptyRepo, { recursive: true, force: true });
 	});
 
-	it("returns the latest tag of the package when the release is not tagged yet", () => {
-		expect(previousTag("@senly/core", "1.2.0", repo)).toBe("@senly/core@1.1.0");
+	it("skips the tag being released and non-release tags", () => {
+		expect(previousTag("1.1.0", repo)).toBe("v1.0.0");
 	});
 
-	it("returns null on the first release of a package", () => {
-		expect(previousTag("@senly/vue", "0.1.0", repo)).toBeNull();
+	it("returns the latest release tag when the next release is not tagged yet", () => {
+		expect(previousTag("1.2.0", repo)).toBe("v1.1.0");
+	});
+
+	it("returns null before the first release tag", () => {
+		expect(previousTag("0.1.0", emptyRepo)).toBeNull();
 	});
 });

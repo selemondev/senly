@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { OFFICIAL_PACKAGES } from "../../packages/cli/src/core/official-packages.ts";
 import {
 	isSenlyPackage,
+	type Manifest,
 	publishablePackages,
 	REPO_ROOT,
 	type WorkspacePackage,
@@ -43,6 +47,18 @@ export const filesProblems = ({ manifest }: WorkspacePackage): string[] =>
 		? []
 		: [`needs a "files" list so the tarball holds only the files named there`];
 
+export const versionParityProblems = (
+	rootVersion: string,
+	packages: WorkspacePackage[],
+): string[] =>
+	packages.flatMap(({ dir, manifest }) =>
+		manifest.version === rootVersion
+			? []
+			: [
+					`${manifest.name ?? dir} (${dir}) has version "${manifest.version ?? "missing"}"; expected "${rootVersion}" to match root package.json`,
+				],
+	);
+
 const OFFICIAL_LIST = "packages/cli/src/core/official-packages.ts";
 
 export const officialListProblems = (
@@ -62,9 +78,13 @@ export const officialListProblems = (
 ];
 
 const main = (): void => {
-	const publishable = new Set(
-		publishablePackages(REPO_ROOT).map((pkg) => pkg.dir),
-	);
+	// SAFETY: root package.json is a valid workspace manifest object.
+	const rootManifest = JSON.parse(
+		readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
+	) as Manifest;
+	const rootVersion = rootManifest.version ?? "";
+	const publicPackages = publishablePackages(REPO_ROOT);
+	const publishable = new Set(publicPackages.map((pkg) => pkg.dir));
 	let failed = 0;
 	for (const pkg of workspacePackages(REPO_ROOT).filter(isSenlyPackage)) {
 		const problems = [
@@ -83,15 +103,16 @@ const main = (): void => {
 		for (const problem of problems) console.log(`      ${problem}`);
 	}
 	const listProblems = officialListProblems(
-		publishablePackages(REPO_ROOT).flatMap(
-			({ manifest }) => manifest.name ?? [],
-		),
+		publicPackages.flatMap(({ manifest }) => manifest.name ?? []),
 		OFFICIAL_PACKAGES,
 	);
-	for (const problem of listProblems) console.log(`FAIL  ${problem}`);
-	if (failed > 0 || listProblems.length > 0) {
+	const parityProblems = versionParityProblems(rootVersion, publicPackages);
+	for (const problem of [...listProblems, ...parityProblems]) {
+		console.log(`FAIL  ${problem}`);
+	}
+	if (failed > 0 || listProblems.length > 0 || parityProblems.length > 0) {
 		console.error(
-			`\n${failed} package manifests and ${listProblems.length} official list entries failed.`,
+			`\n${failed} package manifests, ${listProblems.length} official list entries, and ${parityProblems.length} version parity checks failed.`,
 		);
 		process.exit(1);
 	}

@@ -2,15 +2,24 @@ import { $ } from "bun";
 
 import type { Manifest } from "./packages.ts";
 
-export const senlyDependencies = (manifest: Manifest): string[] => {
+export const senlyDependencyEntries = (
+	manifest: Manifest,
+): Array<[string, string]> => {
 	const optional = manifest.peerDependenciesMeta ?? {};
 	const peers = Object.entries(manifest.peerDependencies ?? {}).filter(
 		([name]) => optional[name]?.optional !== true,
 	);
-	return [...Object.entries(manifest.dependencies ?? {}), ...peers].flatMap(
-		([name, range]) => (name.startsWith("@senly/") ? [`${name}@${range}`] : []),
+	return [...Object.entries(manifest.dependencies ?? {}), ...peers].filter(
+		([name]) => name.startsWith("@senly/"),
 	);
 };
+
+export const senlyDependencyNames = (manifest: Manifest): string[] => [
+	...new Set(senlyDependencyEntries(manifest).map(([name]) => name)),
+];
+
+export const senlyDependencies = (manifest: Manifest): string[] =>
+	senlyDependencyEntries(manifest).map(([name, range]) => `${name}@${range}`);
 
 const main = async (manifestPath: string): Promise<void> => {
 	// SAFETY: the file is the package.json that bun pm pack wrote into the tarball.

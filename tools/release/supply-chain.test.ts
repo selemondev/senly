@@ -12,10 +12,17 @@ import {
 	installScriptProblems,
 	officialListProblems,
 	repositoryProblems,
+	versionParityProblems,
 } from "./check-package-manifests.ts";
 import { senlyDependencies } from "./check-published-deps.ts";
 import type { WorkspacePackage } from "./packages.ts";
+import { topologicalPublishOrder } from "./publish-order.ts";
 import { releaseTarget } from "./release-target.ts";
+import {
+	incrementSemver,
+	prependChangelogSection,
+	replaceManifestVersion,
+} from "./release-version.ts";
 
 const REPOSITORY = {
 	type: "git",
@@ -171,12 +178,12 @@ describe("package manifests", () => {
 });
 
 describe("release tags", () => {
-	it("maps a package tag to its folder and the latest dist-tag", () => {
-		expect(releaseTarget("@senly/errors@1.2.0", [errors])).toEqual({
-			name: "@senly/errors",
+	it("maps a lockstep release tag to version and latest dist-tag", () => {
+		expect(releaseTarget("v1.2.0", "1.2.0", [errors])).toEqual({
+			tag: "v1.2.0",
 			version: "1.2.0",
-			dir: "packages/errors",
 			distTag: "latest",
+			packages: [errors],
 		});
 	});
 
@@ -185,21 +192,106 @@ describe("release tags", () => {
 			...errors,
 			manifest: { ...errors.manifest, version: "2.0.0-beta.1" },
 		};
-		expect(releaseTarget("@senly/errors@2.0.0-beta.1", [beta])).toMatchObject({
+		expect(
+			releaseTarget("v2.0.0-beta.1", "2.0.0-beta.1", [beta]),
+		).toMatchObject({
 			distTag: "next",
 		});
 	});
 
-	it("refuses tags that do not match a public package and its version", () => {
-		expect(() => releaseTarget("v1.2.0", [errors])).toThrow(
-			'"v1.2.0" is not a release tag; expected @senly/<package>@<version>',
+	it("refuses malformed tags and out-of-sync package versions", () => {
+		expect(() =>
+			releaseTarget("@senly/errors@1.2.0", "1.2.0", [errors]),
+		).toThrow(
+			'"@senly/errors@1.2.0" is not a release tag; expected v<major>.<minor>.<patch>',
 		);
-		expect(() => releaseTarget("@senly/errors@1.3.0", [errors])).toThrow(
+		expect(() => releaseTarget("v1.3.0", "1.3.0", [errors])).toThrow(
 			"packages/errors/package.json has version 1.2.0; the tag says 1.3.0",
 		);
-		expect(() => releaseTarget("@senly/studio-demo@1.2.0", [errors])).toThrow(
-			"@senly/studio-demo is not a public Senly package in this repository",
+		expect(() => releaseTarget("v1.2.0", "1.0.0", [errors])).toThrow(
+			"package.json has version 1.0.0; the tag says 1.2.0",
 		);
+	});
+});
+
+describe("lockstep versioning and publish order", () => {
+	it("flags any public package whose version differs from root package.json", () => {
+		const drifted: WorkspacePackage = {
+			dir: "packages/studio",
+			manifest: { name: "@senly/studio", version: "1.1.0" },
+		};
+		expect(versionParityProblems("1.2.0", [errors, drifted])).toEqual([
+			'@senly/studio (packages/studio) has version "1.1.0"; expected "1.2.0" to match root package.json',
+		]);
+	});
+
+	it("sorts internal dependencies before dependents and rejects cycles", () => {
+		const leaf: WorkspacePackage = {
+			dir: "packages/errors",
+			manifest: { name: "@senly/errors", version: "1.0.0" },
+		};
+		const mid: WorkspacePackage = {
+			dir: "packages/senly",
+			manifest: {
+				name: "@senly/core",
+				version: "1.0.0",
+				dependencies: { "@senly/errors": "workspace:*" },
+			},
+		};
+		const top: WorkspacePackage = {
+			dir: "packages/cli",
+			manifest: {
+				name: "@senly/cli",
+				version: "1.0.0",
+				dependencies: { "@senly/core": "workspace:*" },
+			},
+		};
+		expect(
+			topologicalPublishOrder([top, mid, leaf]).map(
+				({ manifest }) => manifest.name,
+			),
+		).toEqual(["@senly/errors", "@senly/core", "@senly/cli"]);
+
+		const cycleA: WorkspacePackage = {
+			dir: "packages/a",
+			manifest: {
+				name: "@senly/a",
+				dependencies: { "@senly/b": "workspace:*" },
+			},
+		};
+		const cycleB: WorkspacePackage = {
+			dir: "packages/b",
+			manifest: {
+				name: "@senly/b",
+				dependencies: { "@senly/a": "workspace:*" },
+			},
+		};
+		expect(() => topologicalPublishOrder([cycleA, cycleB])).toThrow(
+			"Circular dependency between publishable packages: @senly/a, @senly/b",
+		);
+	});
+
+	it("increments semver versions, rewrites manifest version, and prepends changelog sections", () => {
+		expect(incrementSemver("0.0.0", "minor")).toBe("0.1.0");
+		expect(incrementSemver("0.1.0", "patch")).toBe("0.1.1");
+		expect(incrementSemver("0.1.1", "major")).toBe("1.0.0");
+		expect(incrementSemver("0.1.0", "prerelease", "beta")).toBe("0.1.1-beta.0");
+		expect(incrementSemver("0.1.1-beta.0", "prerelease", "beta")).toBe(
+			"0.1.1-beta.1",
+		);
+		expect(incrementSemver("0.1.1-beta.1", "patch")).toBe("0.1.1");
+		expect(
+			replaceManifestVersion(
+				'{\n  "name": "@senly/ui",\n  "version": "0.0.0"\n}\n',
+				"0.1.0",
+			),
+		).toBe('{\n  "name": "@senly/ui",\n  "version": "0.1.0"\n}\n');
+		expect(
+			prependChangelogSection(
+				"# Changelog\n\n## v0.1.0\n\n- Old\n",
+				"## v0.1.1\n\n- New",
+			),
+		).toBe("# Changelog\n\n## v0.1.1\n\n- New\n\n## v0.1.0\n\n- Old\n");
 	});
 });
 
