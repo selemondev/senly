@@ -78,7 +78,7 @@ export interface ReleasePendingSplitResult {
 interface AllocateTransactionResult {
 	allocations: SplitAllocationItem[];
 	createdAllocations: SplitAllocationItem[];
-	instantPayoutRecipients: string[];
+	immediateRecipients: string[];
 	delayedReleases: Array<{
 		recipientId: string;
 		delayHours: number;
@@ -260,7 +260,7 @@ export const allocatePaymentSplits = async (
 						amount: entry.amount,
 					})),
 					createdAllocations: [],
-					instantPayoutRecipients: [],
+					immediateRecipients: [],
 					delayedReleases: [],
 				};
 			}
@@ -381,7 +381,7 @@ export const allocatePaymentSplits = async (
 				return {
 					allocations: [],
 					createdAllocations: [],
-					instantPayoutRecipients: [],
+					immediateRecipients: [],
 					delayedReleases: [],
 				};
 			}
@@ -435,20 +435,6 @@ export const allocatePaymentSplits = async (
 				}
 			}
 
-			const instantPayoutRecipients: string[] = [];
-			for (const recipientId of immediateRecipients) {
-				const eligible = await shouldEnqueueInstantPayout(
-					ctx,
-					recipientId,
-					currency,
-					options,
-					allocatedAt,
-				);
-				if (eligible) {
-					instantPayoutRecipients.push(recipientId);
-				}
-			}
-
 			const delayedReleases = Array.from(
 				delayedHoursByRecipient.entries(),
 				([recipientId, delayHours]) => ({ recipientId, delayHours }),
@@ -457,7 +443,7 @@ export const allocatePaymentSplits = async (
 			return {
 				allocations,
 				createdAllocations,
-				instantPayoutRecipients,
+				immediateRecipients: Array.from(immediateRecipients),
 				delayedReleases,
 			};
 		},
@@ -479,12 +465,23 @@ export const allocatePaymentSplits = async (
 		);
 	}
 
-	for (const recipientId of txResult.instantPayoutRecipients) {
-		await ctx.jobs.enqueue<InitiateInstantPayoutJobPayload>(
-			SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
-			{ recipientId, currency },
-			{ jobId: `split-instant-${canonicalPaymentIntentId}-${recipientId}` },
+	// Evaluate instant-payout thresholds post-commit so concurrent allocations see all committed credits under READ COMMITTED.
+	const postCommitAt = now();
+	for (const recipientId of txResult.immediateRecipients) {
+		const eligible = await shouldEnqueueInstantPayout(
+			ctx,
+			recipientId,
+			currency,
+			options,
+			postCommitAt,
 		);
+		if (eligible) {
+			await ctx.jobs.enqueue<InitiateInstantPayoutJobPayload>(
+				SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
+				{ recipientId, currency },
+				{ jobId: `split-instant-${canonicalPaymentIntentId}-${recipientId}` },
+			);
+		}
 	}
 
 	for (const release of txResult.delayedReleases) {
@@ -544,7 +541,7 @@ export const releasePendingSplit = async (
 		);
 
 		if (unreleasedCredits.length === 0) {
-			return { releasedAmount: 0, enqueueInstantPayout: false };
+			return { releasedAmount: 0, released: false };
 		}
 
 		let newlyReleasedCreditSum = 0;
@@ -568,32 +565,34 @@ export const releasePendingSplit = async (
 		}
 
 		if (createdCount === 0) {
-			return { releasedAmount: 0, enqueueInstantPayout: false };
+			return { releasedAmount: 0, released: false };
 		}
 
 		const releasedAmount = Math.max(
 			0,
 			newlyReleasedCreditSum + pendingRefundSum,
 		);
-		const enqueueInstantPayout = await shouldEnqueueInstantPayout(
+
+		return { releasedAmount, released: true };
+	});
+
+	if (txResult.released) {
+		const eligible = await shouldEnqueueInstantPayout(
 			ctx,
 			input.recipientId,
 			currency,
 			options,
-			releasedAt,
+			now(),
 		);
-
-		return { releasedAmount, enqueueInstantPayout };
-	});
-
-	if (txResult.enqueueInstantPayout) {
-		await ctx.jobs.enqueue<InitiateInstantPayoutJobPayload>(
-			SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
-			{ recipientId: input.recipientId, currency },
-			{
-				jobId: `split-instant-release-${input.paymentIntentId}-${input.recipientId}`,
-			},
-		);
+		if (eligible) {
+			await ctx.jobs.enqueue<InitiateInstantPayoutJobPayload>(
+				SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
+				{ recipientId: input.recipientId, currency },
+				{
+					jobId: `split-instant-release-${input.paymentIntentId}-${input.recipientId}`,
+				},
+			);
+		}
 	}
 
 	return {

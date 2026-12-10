@@ -1386,6 +1386,122 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 		});
 	});
 
+	it("evaluates instant-payout eligibility post-commit so concurrent cumulative credits trigger initiateInstantPayout under READ COMMITTED", async () => {
+		const h = createHarness();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Concurrent Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712000010" },
+			mode: "instant",
+		});
+		await createRule(h.adapter, {
+			scope: { type: "account" },
+			currency: DEFAULT_CURRENCY,
+			shares: [{ recipientId: recipient.id, basisPoints: 5000 }],
+		});
+
+		h.paymentIntents.set(
+			"pi_concurrent_1",
+			makePaymentIntent({ id: "pi_concurrent_1", amount: 1_200 }),
+		);
+		h.paymentIntents.set(
+			"pi_concurrent_2",
+			makePaymentIntent({ id: "pi_concurrent_2", amount: 1_200 }),
+		);
+
+		let insertedInTx = 0;
+		const bothInserted = Promise.withResolvers<void>();
+		let recipientReadsInsideTx = 0;
+		const baseAdapter = h.adapter;
+
+		baseAdapter.transaction = async (cb) => {
+			const stagedLedgerRows: TestRow[] = [];
+			const txAdapter = partialFake<DBAdapter>({
+				...baseAdapter,
+				create: async ({ model, data, forceAllowId }) => {
+					if (model !== "split_ledger_entries") {
+						return baseAdapter.create({ model, data, forceAllowId });
+					}
+					const row = { ...testRowSchema.parse(data) };
+					stagedLedgerRows.push(row);
+					insertedInTx += 1;
+					if (insertedInTx === 2) {
+						bothInserted.resolve();
+					}
+					await bothInserted.promise;
+					// SAFETY: transaction-isolated test double returns the staged ledger row.
+					return { ...row } as never;
+				},
+				findOne: async ({ model, where }) => {
+					if (model === "split_recipients") {
+						recipientReadsInsideTx += 1;
+					}
+					if (model === "split_ledger_entries") {
+						const staged = stagedLedgerRows.find((row) =>
+							matchesWhere(row, where),
+						);
+						if (staged) {
+							// SAFETY: transaction-isolated test double returns its own staged ledger row.
+							return { ...staged } as never;
+						}
+					}
+					return baseAdapter.findOne({ model, where });
+				},
+				findMany: async ({ model, where, limit, offset, sortBy, lock }) => {
+					if (model !== "split_ledger_entries") {
+						return baseAdapter.findMany({
+							model,
+							where,
+							limit,
+							offset,
+							sortBy,
+							lock,
+						});
+					}
+					const committed = await baseAdapter.findMany({
+						model,
+						where,
+						sortBy,
+						lock,
+					});
+					const visibleStaged = stagedLedgerRows.flatMap((row) =>
+						matchesWhere(row, where) ? [{ ...row }] : [],
+					);
+					const combined = [...committed, ...visibleStaged];
+					const sliced =
+						offset !== undefined ? combined.slice(offset) : combined;
+					// SAFETY: transaction-isolated test double returns committed plus own staged ledger rows.
+					return (
+						limit !== undefined ? sliced.slice(0, limit) : sliced
+					) as never;
+				},
+			});
+
+			const result = await cb(txAdapter);
+			const committedLedger = h.tables.get("split_ledger_entries") ?? [];
+			committedLedger.push(...stagedLedgerRows);
+			h.tables.set("split_ledger_entries", committedLedger);
+			return result;
+		};
+
+		await h.withFixedNow(() =>
+			Promise.all([
+				allocatePaymentSplits(h.ctx, "pi_concurrent_1", h.defaultOptions),
+				allocatePaymentSplits(h.ctx, "pi_concurrent_2", h.defaultOptions),
+			]),
+		);
+
+		expect(recipientReadsInsideTx).toBe(0);
+		expect(h.tables.get("split_ledger_entries")).toHaveLength(2);
+		const instantJobs = h.enqueuedJobs.filter(
+			(job) => job.name === SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
+		);
+		expect(instantJobs.length).toBeGreaterThanOrEqual(1);
+		expect(instantJobs[0]).toMatchObject({
+			name: SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
+			payload: { recipientId: recipient.id, currency: DEFAULT_CURRENCY },
+		});
+	});
+
 	it("returns cleanly as a no-op with zero ledger writes and zero events for non-KES payments and refunds", async () => {
 		const h = createHarness();
 		const recipient = await createRecipient(h.adapter, {
