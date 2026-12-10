@@ -9,8 +9,6 @@ import {
 } from "@senly/ui/react/popover";
 import type { ComponentProps, ReactNode } from "react";
 
-// A popover replaces the registry's cmdk dialog (@senly/ui has no command primitive), and logos are passed in rather than fetched from models.dev.
-
 export type ModelSelectorProps = ComponentProps<typeof Popover>;
 
 export const ModelSelector = (props: ModelSelectorProps) => (
@@ -65,7 +63,7 @@ export const ModelSelectorList = ({
 	...props
 }: ModelSelectorListProps) => (
 	<ul
-		className={cn("flex flex-col gap-0.5", className)}
+		className={cn("flex flex-col gap-1", className)}
 		role="listbox"
 		{...props}
 	/>
@@ -98,8 +96,7 @@ export const ModelSelectorItem = ({
 	<li
 		aria-selected={selected}
 		className={cn(
-			"flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm",
-			highlighted && "bg-accent",
+			"flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors",
 			className,
 		)}
 		data-highlighted={highlighted ? "" : undefined}

@@ -3,10 +3,10 @@
 import { cn } from "@senly/ui/react";
 import { Button } from "@senly/ui/react/button";
 import {
-	HoverCard,
-	HoverCardContent,
-	HoverCardTrigger,
-} from "@senly/ui/react/hover-card";
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@senly/ui/react/popover";
 import { Progress } from "@senly/ui/react/progress";
 import {
 	type ComponentProps,
@@ -14,8 +14,6 @@ import {
 	type ReactNode,
 	useContext,
 } from "react";
-
-// Cost comes from the host (children) instead of tokenlens' price lookup, so prices stay ours.
 
 const ICON_RADIUS = 10;
 
@@ -36,11 +34,11 @@ const percent = new Intl.NumberFormat("en-US", {
 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact" });
 
-export type ContextProps = ComponentProps<typeof HoverCard> & ContextSchema;
+export type ContextProps = ComponentProps<typeof Popover> & ContextSchema;
 
 export const Context = ({ usedTokens, maxTokens, ...props }: ContextProps) => (
 	<ContextContext.Provider value={{ usedTokens, maxTokens }}>
-		<HoverCard {...props} />
+		<Popover {...props} />
 	</ContextContext.Provider>
 );
 
@@ -83,7 +81,10 @@ export const ContextTrigger = ({
 }: ContextTriggerProps) => {
 	const { usedTokens, maxTokens } = useContextValue();
 	return (
-		<HoverCardTrigger
+		<PopoverTrigger
+			openOnHover
+			delay={180}
+			closeDelay={150}
 			render={
 				<Button
 					className={cn("gap-1.5", className)}
@@ -102,17 +103,17 @@ export const ContextTrigger = ({
 					<ContextIcon />
 				</>
 			)}
-		</HoverCardTrigger>
+		</PopoverTrigger>
 	);
 };
 
-export type ContextContentProps = ComponentProps<typeof HoverCardContent>;
+export type ContextContentProps = ComponentProps<typeof PopoverContent>;
 
 export const ContextContent = ({
 	className,
 	...props
 }: ContextContentProps) => (
-	<HoverCardContent
+	<PopoverContent
 		className={cn("min-w-60 divide-y overflow-hidden p-0", className)}
 		{...props}
 	/>
@@ -128,10 +129,12 @@ export const ContextContentHeader = ({
 		<div className={cn("w-full space-y-2 p-3", className)} {...props}>
 			{children ?? (
 				<>
-					<div className="flex items-center justify-between gap-3 text-xs">
-						<p>{percent.format(usedTokens / maxTokens)}</p>
-						<p className="font-mono text-muted-foreground">
-							{compact.format(usedTokens)} / {compact.format(maxTokens)}
+					<div className="flex items-center justify-between gap-3 text-xs tabular-nums">
+						<p className="font-medium">
+							{percent.format(usedTokens / maxTokens)}
+						</p>
+						<p className="text-muted-foreground">
+							{compact.format(usedTokens)} / {compact.format(maxTokens)} tokens
 						</p>
 					</div>
 					<Progress value={(usedTokens / maxTokens) * 100} />
