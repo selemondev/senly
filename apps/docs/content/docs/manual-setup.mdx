@@ -34,7 +34,7 @@ bun add -d @senly/schema @senly/studio
 
 No `@senly/*` package defines a `preinstall`, `install`, or `postinstall` script. The `npm` and `pnpm` commands work with `--ignore-scripts`, `yarn` works with `--mode=skip-build`, and Bun never executes dependency scripts without explicit trust.
 
-Senly publishes these 21 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli#doctor) command warns about installed packages that look like Senly but are not on this list.
+Senly publishes these 21 packages under the `@senly` scope on npm. Any similar name, such as `senly-core` or `@sennly/core`, is not official. The [`doctor`](/docs/cli/doctor) command warns about installed packages that look like Senly but are not on this list.
 
 | Package                   | Contents                                                                              |
 | ------------------------- | ------------------------------------------------------------------------------------- |
@@ -72,7 +72,7 @@ SENLY_SECRET=
 
 **`SENLY_SECRET`** is the instance secret. Senly derives internal keys from it, seals per-endpoint webhook secrets with it, and never sends it anywhere or signs webhooks with it. Provide 24 to 64 bytes in base64 or **base64url** (with or without `whsec_`); `openssl rand -hex 32` produces 48 bytes. Any other value stops startup with **`INVALID_INSTANCE_SECRET`**.
 
-Changing **`SENLY_SECRET`** requires rotating every webhook endpoint secret, and [`senly doctor`](/docs/cli#doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, run [`senly rehash`](/docs/cli#rehash) to rewrite payer hashes on stored payment methods.
+Changing **`SENLY_SECRET`** requires rotating every webhook endpoint secret, and [`senly doctor`](/docs/cli/doctor) reports secrets that no longer decrypt. It also invalidates existing benefit portal links, invalidates stored Discord and GitHub access tokens, and can flag in-flight reference payments as conflicting. After rotating the secret, run [`senly rehash`](/docs/cli/rehash) to rewrite payer hashes on stored payment methods.
 
 </Step>
 <Step>
@@ -275,7 +275,7 @@ With `NODE_ENV=production`, the callback base URL must use `https://` via `baseU
 
 ## Local EVM (`evm_local`)
 
-Local development can activate `evm_local` (`eip155:31337`, chain ID `31337`) alongside [`senly dev`](/docs/cli#dev) by setting its variables in `.env`:
+Local development can activate `evm_local` (`eip155:31337`, chain ID `31337`) alongside [`senly dev`](/docs/cli/dev) by setting its variables in `.env`:
 
 ```bash title=".env"
 SENLY_EVM_LOCAL_ADDRESS=0x70997970C51812dc3A010C7d01b50e0d17dc79C8

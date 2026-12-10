@@ -31,7 +31,7 @@ export default async function CliPage() {
 					title="Application setup"
 					lede="The init command adds a billing file, route, env values and packages to a new or existing application."
 					media={media.setup}
-					link={{ label: "Read the init reference", href: "/docs/cli#init" }}
+					link={{ label: "Read the init reference", href: "/docs/cli/init" }}
 				/>
 			</Band>
 			<FeatureSection
@@ -55,7 +55,7 @@ export default async function CliPage() {
 					media={media.checks}
 					link={{
 						label: "Read the doctor reference",
-						href: "/docs/cli#doctor",
+						href: "/docs/cli/doctor",
 					}}
 				/>
 			</Band>
@@ -67,7 +67,7 @@ export default async function CliPage() {
 				media={media.payments}
 				link={{
 					label: "Read the trigger reference",
-					href: "/docs/cli#trigger",
+					href: "/docs/cli/trigger",
 				}}
 				reverse
 			/>
@@ -78,7 +78,7 @@ export default async function CliPage() {
 					title="Coding agents"
 					lede="The agents command writes billing rules for coding agents, and ai hands them a billing task."
 					media={media.agents}
-					link={{ label: "Read the ai reference", href: "/docs/cli#ai" }}
+					link={{ label: "Read the ai reference", href: "/docs/cli/ai" }}
 				/>
 			</Band>
 			<FeatureSection
@@ -89,7 +89,7 @@ export default async function CliPage() {
 				media={media.scripts}
 				link={{
 					label: "Read about JSON output",
-					href: "/docs/cli#json-output",
+					href: "/docs/cli/json-output",
 				}}
 				reverse
 			/>

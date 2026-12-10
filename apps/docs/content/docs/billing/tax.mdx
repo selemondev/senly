@@ -140,7 +140,7 @@ export const billing = createSenly({
 
 Each invoice keeps the basis in effect when it was finalized, so changing `tax.vatBasis` affects only invoices finalized later.
 
-When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the cash basis, and `accrual` on a fresh database. Set the value explicitly to match your tax registration; [`doctor`](/docs/cli#doctor) reports the active basis and warns when open invoices mix both.
+When `tax.vatBasis` is unset, Senly uses `cash` if any invoice already uses the cash basis, and `accrual` on a fresh database. Set the value explicitly to match your tax registration; [`doctor`](/docs/cli/doctor) reports the active basis and warns when open invoices mix both.
 
 ## Seller details
 
