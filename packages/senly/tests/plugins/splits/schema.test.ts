@@ -76,5 +76,16 @@ describe("splits schema, options, errors, and events", () => {
 		expect(() =>
 			resolveSplitsOptions({ defaultReleaseDelayHours: -1 }),
 		).toThrow();
+		expect(() => resolveSplitsOptions({ minimumPayout: [] })).toThrow();
+		expect(() =>
+			resolveSplitsOptions({
+				minimumPayout: [{ amount: 500, currency: "USD" }],
+			}),
+		).toThrow();
+		expect(() =>
+			resolveSplitsOptions({
+				maxAmount: [{ amount: 1000, currency: "USD" }],
+			}),
+		).toThrow();
 	});
 });
