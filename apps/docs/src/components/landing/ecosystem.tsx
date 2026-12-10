@@ -5,24 +5,33 @@ import { ChapterHeader } from "./kit";
 interface Tile {
 	id: LogoId;
 	name: string;
+	href: string;
 }
 
 const PLUGINS: Tile[] = [
-	{ id: "betterAuth", name: "Better Auth" },
-	{ id: "github", name: "GitHub" },
-	{ id: "discord", name: "Discord" },
-	{ id: "slack", name: "Slack" },
-	{ id: "cloudflare", name: "Cloudflare Tunnel" },
-	{ id: "custom", name: "Your plugin" },
+	{
+		id: "betterAuth",
+		name: "Better Auth",
+		href: "/docs/plugins/built-in/better-auth",
+	},
+	{ id: "github", name: "GitHub", href: "/docs/benefit-types/github" },
+	{ id: "discord", name: "Discord", href: "/docs/benefit-types/discord" },
+	{ id: "slack", name: "Slack", href: "/docs/benefit-types/slack" },
+	{
+		id: "cloudflare",
+		name: "Cloudflare Tunnel",
+		href: "/docs/plugins/built-in/cloudflare-tunnel",
+	},
+	{ id: "custom", name: "Your plugin", href: "/docs/plugins/build-a-plugin" },
 ];
 
 const EMAIL_PROVIDERS: Tile[] = [
-	{ id: "resend", name: "Resend" },
-	{ id: "postmark", name: "Postmark" },
-	{ id: "sendgrid", name: "SendGrid" },
-	{ id: "ses", name: "Amazon SES" },
-	{ id: "mailersend", name: "MailerSend" },
-	{ id: "nodemailer", name: "Nodemailer" },
+	{ id: "resend", name: "Resend", href: "/docs/email/resend" },
+	{ id: "postmark", name: "Postmark", href: "/docs/email/postmark" },
+	{ id: "sendgrid", name: "SendGrid", href: "/docs/email/sendgrid" },
+	{ id: "ses", name: "Amazon SES", href: "/docs/email/aws-ses" },
+	{ id: "mailersend", name: "MailerSend", href: "/docs/email/mailersend" },
+	{ id: "nodemailer", name: "Nodemailer", href: "/docs/email/nodemailer" },
 ];
 
 function TileGrid({ label, tiles }: { label: string; tiles: Tile[] }) {
@@ -35,7 +44,7 @@ function TileGrid({ label, tiles }: { label: string; tiles: Tile[] }) {
 				{tiles.map((tile) => (
 					<li key={tile.id} className="flex border-r border-b border-fd-border">
 						<a
-							href="/docs"
+							href={tile.href}
 							data-tile
 							data-palette={LOGO_PALETTES[tile.id]}
 							className="group flex h-32 w-full flex-col items-center justify-center gap-3 px-3 text-center text-fd-foreground outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:h-38"
