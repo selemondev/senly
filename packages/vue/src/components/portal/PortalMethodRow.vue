@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { CustomerPortalLabels } from "@senly/billing-core";
+import {
+	type CustomerPortalLabels,
+	fill,
+	portalMethodLabel,
+} from "@senly/billing-core";
 import { Button } from "@senly/ui/vue/button";
 import { computed } from "vue";
 
 import type { CustomerPortalPaymentMethod } from "./customer-portal-types";
 import HoldToConfirm from "./HoldToConfirm.vue";
-import PortalMethodSummary from "./PortalMethodSummary.vue";
 import PortalStatusPill from "./PortalStatusPill.vue";
 
 const props = withDefaults(
@@ -34,13 +37,20 @@ const manage = computed(
 
 <template>
 	<li class="senly-customer-portal__method">
-		<PortalMethodSummary :method="method">
-			<template v-if="method.isDefault" #badge>
-				<PortalStatusPill tone="neutral">{{
+		<span class="senly-customer-portal__method-text">
+			<span class="senly-customer-portal__method-label"
+				>{{ method.detail ?? portalMethodLabel(method)
+				}}<PortalStatusPill v-if="method.isDefault" tone="neutral">{{
 					labels.defaultMethod
-				}}</PortalStatusPill>
-			</template>
-		</PortalMethodSummary>
+				}}</PortalStatusPill></span
+			>
+			<span
+				v-if="method.isDefault && method.currency"
+				class="senly-customer-portal__muted"
+			>
+				{{ fill(labels.defaultMethodNote, { currency: method.currency }) }}
+			</span>
+		</span>
 		<div
 			v-if="manage || onUpdate"
 			class="senly-customer-portal__method-actions"
