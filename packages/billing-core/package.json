@@ -123,11 +123,11 @@
     "@solana-program/token": "0.18.0",
     "@solana/kit": "8.6.0",
     "@solana/wallet-standard-features": "1.5.0",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "@wallet-standard/app": "1.1.1",
     "@walletconnect/universal-provider": "2.26.1",
     "jsqr": "1.4.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.0-dev.20261202.1",
     "viem": "2.58.8"
   },
   "peerDependencies": {
