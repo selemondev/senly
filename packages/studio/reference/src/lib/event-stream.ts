@@ -1,3 +1,5 @@
+import type { Pairing } from "./pairing.ts";
+
 export interface EventStreamFrame {
 	id: string | null;
 	event: string;
@@ -131,10 +133,12 @@ export class EventStreamFeed {
 }
 
 const REQUEST_TIMEOUT_SECONDS = 10;
+const PLAYGROUND_PROXY_PATH = "/api/studio/reference/proxy";
 
 const playgroundRequests = new WeakSet<RequestInit>();
 const feeds = new WeakMap<Headers, EventStreamFeed>();
 let playgroundAuthorization: string | null = null;
+let playgroundPairing: Pairing | null = null;
 
 export const eventStreamFeedFor = (
 	headers: Headers,
@@ -144,12 +148,35 @@ export const setPlaygroundAuthorization = (value: string | null): void => {
 	playgroundAuthorization = value;
 };
 
+export const setPlaygroundConnector = (pairing: Pairing | null): void => {
+	playgroundPairing = pairing;
+};
+
+export const playgroundProxyUrl = (
+	input: RequestInfo | URL,
+	pairing: Pairing | null,
+	isDev: boolean = import.meta.env.DEV,
+): RequestInfo | URL => {
+	if (pairing === null) return input;
+	const targetUrl =
+		input instanceof URL
+			? input.href
+			: input instanceof Request
+				? input.url
+				: input;
+	const base = isDev ? "" : `http://127.0.0.1:${pairing.port}`;
+	return `${base}${PLAYGROUND_PROXY_PATH}?url=${encodeURIComponent(targetUrl)}`;
+};
+
 export const playgroundFetchOptions = {
 	requestTimeout: false,
 	onRequestInit: (init: RequestInit): RequestInit => {
 		const headers = new Headers(init.headers);
 		if (playgroundAuthorization !== null && !headers.has("authorization")) {
 			headers.set("authorization", playgroundAuthorization);
+		}
+		if (playgroundPairing !== null && !headers.has("x-studio-token")) {
+			headers.set("x-studio-token", playgroundPairing.token);
 		}
 		const sent = { ...init, headers };
 		playgroundRequests.add(sent);
@@ -172,9 +199,13 @@ const fetchForPlayground = async (
 		);
 	}, REQUEST_TIMEOUT_SECONDS * 1_000);
 
+	const proxiedInput = playgroundProxyUrl(input, playgroundPairing);
 	let response: Response;
 	try {
-		response = await underlying(input, { ...init, signal: controller.signal });
+		response = await underlying(proxiedInput, {
+			...init,
+			signal: controller.signal,
+		});
 	} catch (error) {
 		window.clearTimeout(timer);
 		throw error;

@@ -19,6 +19,7 @@ import {
 	fetchDocument,
 	fetchVersions,
 } from "./lib/connector.ts";
+import { setPlaygroundConnector } from "./lib/event-stream.ts";
 import {
 	buildReferenceModel,
 	type ReferenceOperationKind,
@@ -75,6 +76,11 @@ export const App = () => {
 
 const Reference = (props: { pairing: Pairing; onForgetToken: () => void }) => {
 	const { route, navigate } = useRoute();
+
+	useEffect(() => {
+		setPlaygroundConnector(props.pairing);
+		return () => setPlaygroundConnector(null);
+	}, [props.pairing]);
 
 	const versions = useAsync(
 		`versions:${props.pairing.port}:${props.pairing.token}`,

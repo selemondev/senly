@@ -65,6 +65,7 @@ const stubLane: ReferenceLane = {
 const boot = async (options: {
 	reference?: ReferenceLane;
 	referenceAssets?: ReferenceAssets;
+	readOnly?: boolean;
 }): Promise<{ url: string; token: string }> => {
 	const token = generatePairingToken();
 	const server = await bootOnFreePort((port) =>
@@ -76,7 +77,7 @@ const boot = async (options: {
 				apiVersion: "2026-08-27",
 				appName: "reference-routes-test",
 				nodeEnv: "development",
-				readOnly: true,
+				readOnly: options.readOnly ?? true,
 				testClocks: false,
 				billingTimeZone: "Africa/Nairobi",
 			}),
@@ -302,5 +303,207 @@ describe("studio reference bundle hosting", () => {
 		const body = await response.text();
 		expect(body).toContain(REFERENCE_BUILD_COMMAND);
 		expect(body).toContain(unbuiltRoot);
+	});
+});
+
+describe("studio reference playground proxy", () => {
+	let writable: { url: string; token: string };
+	let readOnly: { url: string; token: string };
+	let received: Array<{
+		method: string;
+		url: string;
+		origin: string | null;
+		referer: string | null;
+		studioToken: string | null;
+		authorization: string | null;
+		body: string;
+	}>;
+
+	beforeAll(async () => {
+		received = [];
+		const handler = async (request: Request): Promise<Response> => {
+			const url = new URL(request.url);
+			const body =
+				request.method === "GET" || request.method === "HEAD"
+					? ""
+					: await request.text();
+			received.push({
+				method: request.method,
+				url: request.url,
+				origin: request.headers.get("origin"),
+				referer: request.headers.get("referer"),
+				studioToken: request.headers.get("x-studio-token"),
+				authorization: request.headers.get("authorization"),
+				body,
+			});
+			if (url.pathname.endsWith("/events/stream")) {
+				const encoder = new TextEncoder();
+				const stream = new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(
+							encoder.encode('event: connected\ndata: {"ok":true}\n\n'),
+						);
+						controller.close();
+					},
+				});
+				return new Response(stream, {
+					status: 200,
+					headers: { "content-type": "text/event-stream" },
+				});
+			}
+			return Response.json(
+				{ ok: true, method: request.method, path: url.pathname, body },
+				{
+					status: request.method === "POST" ? 201 : 200,
+					headers: { "x-request-id": "req_proxy_test" },
+				},
+			);
+		};
+
+		const writableLane = createReferenceLane({
+			ctxPromise: Promise.reject(new Error("unused")),
+			handler,
+			options: { pinnedVersion: "2026-08-27", readOnly: false },
+		});
+		const readOnlyLane = createReferenceLane({
+			ctxPromise: Promise.reject(new Error("unused")),
+			handler,
+			options: { pinnedVersion: "2026-08-27", readOnly: true },
+		});
+
+		writable = await boot({ reference: writableLane, readOnly: false });
+		readOnly = await boot({ reference: readOnlyLane, readOnly: true });
+	});
+
+	it("answers hosted-origin preflights for playground requests", async () => {
+		const preflight = await fetch(
+			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent("http://127.0.0.1:4020/api/billing/customers")}`,
+			{
+				method: "OPTIONS",
+				headers: {
+					origin: "https://studio.senly.dev",
+					"access-control-request-method": "PATCH",
+					"access-control-request-headers":
+						"authorization, x-studio-token, idempotency-key",
+				},
+			},
+		);
+
+		expect(preflight.status).toBe(204);
+		expect(preflight.headers.get("access-control-allow-origin")).toBe(
+			"https://studio.senly.dev",
+		);
+		expect(preflight.headers.get("access-control-allow-private-network")).toBe(
+			"true",
+		);
+		expect(preflight.headers.get("access-control-allow-methods")).toContain(
+			"PATCH",
+		);
+		expect(preflight.headers.get("access-control-allow-headers")).toContain(
+			"authorization",
+		);
+		expect(preflight.headers.get("access-control-allow-headers")).toContain(
+			"idempotency-key",
+		);
+	});
+
+	it("dispatches GET and POST requests in-process without browser origin headers", async () => {
+		const target = "http://127.0.0.1:4020/api/billing/customers?limit=5";
+		const getRes = await fetch(
+			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent(target)}`,
+			{
+				headers: {
+					origin: "https://studio.senly.dev",
+					referer: "https://studio.senly.dev/reference/",
+					"x-studio-token": writable.token,
+					authorization: "Bearer sp1.9999999999.sig",
+				},
+			},
+		);
+
+		expect(getRes.status).toBe(200);
+		expect(getRes.headers.get("access-control-allow-origin")).toBe(
+			"https://studio.senly.dev",
+		);
+		expect(getRes.headers.get("x-request-id")).toBe("req_proxy_test");
+		expect(getRes.headers.get("access-control-expose-headers")).toContain(
+			"x-request-id",
+		);
+		expect(await getRes.json()).toMatchObject({
+			ok: true,
+			method: "GET",
+			path: "/api/billing/customers",
+		});
+
+		const postRes = await fetch(
+			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent("http://127.0.0.1:4020/api/billing/customers")}`,
+			{
+				method: "POST",
+				headers: {
+					origin: "https://studio.senly.dev",
+					"x-studio-token": writable.token,
+					"content-type": "application/json",
+					authorization: "Bearer sp1.9999999999.sig",
+				},
+				body: JSON.stringify({ email: "alex@example.com" }),
+			},
+		);
+
+		expect(postRes.status).toBe(201);
+		expect(await postRes.json()).toMatchObject({
+			ok: true,
+			method: "POST",
+			body: '{"email":"alex@example.com"}',
+		});
+
+		expect(received[0]).toMatchObject({
+			method: "GET",
+			url: target,
+			origin: null,
+			referer: null,
+			studioToken: null,
+			authorization: "Bearer sp1.9999999999.sig",
+		});
+	});
+
+	it("streams event-stream responses through the proxy", async () => {
+		const res = await fetch(
+			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent("http://127.0.0.1:4020/api/billing/events/stream")}`,
+			{
+				headers: {
+					origin: "https://studio.senly.dev",
+					"x-studio-token": writable.token,
+				},
+			},
+		);
+
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toBe("text/event-stream");
+		expect(await res.text()).toBe('event: connected\ndata: {"ok":true}\n\n');
+	});
+
+	it("refuses mutations in read-only mode and invalid target urls", async () => {
+		const denied = await fetch(
+			`${readOnly.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent("http://127.0.0.1:4020/api/billing/customers")}`,
+			{
+				method: "POST",
+				headers: { "x-studio-token": readOnly.token },
+				body: "{}",
+			},
+		);
+		expect(denied.status).toBe(403);
+		expect(await laneBody(denied)).toMatchObject({ code: "read_only" });
+
+		const invalid = await fetch(
+			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=javascript:alert(1)`,
+			{ headers: { "x-studio-token": writable.token } },
+		);
+		expect(invalid.status).toBe(400);
+		expect(await laneBody(invalid)).toMatchObject({ code: "invalid_target" });
+
+		const unauthed = await fetch(
+			`${writable.url}${REFERENCE_LANE_BASE}/proxy?url=${encodeURIComponent("http://127.0.0.1:4020/api/billing/customers")}`,
+		);
+		expect(unauthed.status).toBe(401);
 	});
 });

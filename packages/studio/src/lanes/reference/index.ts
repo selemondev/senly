@@ -23,6 +23,11 @@ const CORE_GENERATOR: ReferenceGenerator = {
 	versions: listApiVersions,
 };
 
+export type ReferenceRequestHandler = (
+	request: Request,
+	connection?: { remoteAddress: string },
+) => Promise<Response> | Response;
+
 export type ReferenceLaneOptions = {
 	pinnedVersion?: string | undefined;
 	serverUrl?: string | undefined;
@@ -33,8 +38,18 @@ export type ReferenceLane = {
 	versions(): ApiVersionList;
 	schema(version?: string): Promise<OpenApiDocument>;
 	playground(): Promise<ReferencePlayground>;
+	proxy?(request: Request): Promise<Response>;
 	refresh(): void;
 };
+
+const PROXY_MUTATING_METHODS: ReadonlySet<string> = new Set([
+	"POST",
+	"PUT",
+	"PATCH",
+	"DELETE",
+]);
+
+const LOOPBACK_CONNECTION = { remoteAddress: "127.0.0.1" } as const;
 
 type ContextResult =
 	| { ok: true; ctx: ReferenceContext }
@@ -48,6 +63,7 @@ const firstLine = (cause: unknown): string => {
 
 export const createReferenceLane = (input: {
 	ctxPromise: Promise<ReferenceContext>;
+	handler?: ReferenceRequestHandler | undefined;
 	options?: ReferenceLaneOptions | undefined;
 	generator?: ReferenceGenerator | undefined;
 	now?: (() => Date) | undefined;
@@ -129,6 +145,25 @@ export const createReferenceLane = (input: {
 				authorization: `Bearer ${issued.token}`,
 				expiresAt: issued.expiresAt.getTime(),
 			};
+		},
+		proxy: async (request) => {
+			const method = request.method.toUpperCase();
+			if (
+				input.options?.readOnly === true &&
+				PROXY_MUTATING_METHODS.has(method)
+			) {
+				throw new StudioReferenceError(
+					"read_only",
+					`this connector is running read-only, so ${method} playground requests are refused.`,
+				);
+			}
+			if (input.handler === undefined) {
+				throw new StudioReferenceError(
+					"proxy_unavailable",
+					"this connector was started without an in-process instance handler, so playground requests cannot be executed.",
+				);
+			}
+			return await input.handler(request, LOOPBACK_CONNECTION);
 		},
 		refresh: () => {
 			documents = {};

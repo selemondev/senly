@@ -59,6 +59,7 @@ import {
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { flushSync } from "react-dom";
 
+import { SenlyLogoMark } from "../icons/senly-logo";
 import type { Handshake } from "../lib/connector";
 import { createDomainClient } from "../lib/domain-client";
 import { explainDomainError, toastDomainError } from "../lib/domain-errors";
@@ -271,7 +272,10 @@ const BareFrame = ({
 	<div className="studio-bare">
 		<SkipLink />
 		<header className="studio-bare__header">
-			<span className="studio-brand">Senly Studio</span>
+			<span className="studio-brand">
+				<SenlyLogoMark className="studio-sidebar__logo" />
+				<span>Senly Studio</span>
+			</span>
 			<ThemeButton theme={theme} onToggle={onToggleTheme} />
 		</header>
 		<main id="main" tabIndex={-1} className="studio-bare__main">
@@ -566,7 +570,9 @@ const ConnectedShell = ({
 
 	const referenceHref =
 		SAME_ORIGIN_REFERENCE_URL ??
-		`${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`;
+		(import.meta.env.DEV
+			? `${session.client.target}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`
+			: `${window.location.origin}/reference/#token=${session.pairing.token}&port=${session.pairing.port}`);
 
 	const requestUnpair = useCallback(() => {
 		const focused = document.activeElement;
@@ -704,10 +710,10 @@ const ConnectedShell = ({
 	const railParts = (
 		<>
 			<SidebarHeader className="studio-sidebar__header">
-				<span className="studio-sidebar__app" title={handshake.appName}>
-					{handshake.appName}
+				<span className="studio-sidebar__brand">
+					<SenlyLogoMark className="studio-sidebar__logo" />
+					<span className="studio-sidebar__product">Senly Studio</span>
 				</span>
-				<span className="studio-sidebar__product">Senly Studio</span>
 			</SidebarHeader>
 			<SidebarContent density="compact">
 				{NAV_GROUPS.map((group) => {

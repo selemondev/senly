@@ -5,7 +5,11 @@ import type { DomainRoute, DomainWriteCallables } from "../lanes/domain";
 import { createJobsLane, jobsRoutes, resolveJobsQueues } from "../lanes/jobs";
 import type { JobsRouteHandlers } from "../lanes/jobs";
 import { createReferenceLane } from "../lanes/reference";
-import type { ReferenceContext, ReferenceLane } from "../lanes/reference";
+import type {
+	ReferenceContext,
+	ReferenceLane,
+	ReferenceRequestHandler,
+} from "../lanes/reference";
 import { createSystemLane } from "../lanes/system";
 import type { SystemRoute } from "../lanes/system";
 import { StudioInstanceError } from "./instance-error";
@@ -19,6 +23,7 @@ export type StudioInstance = {
 		billingTimeZone?: string;
 		telemetry?: unknown;
 	};
+	handler?: ReferenceRequestHandler | undefined;
 	$schema?: {
 		schemaVersion?: string;
 		tables?: ReadonlyArray<{ name: string }>;
@@ -87,6 +92,7 @@ export const createStudioLanes = (input: {
 	const reference = createReferenceLane({
 		ctxPromise:
 			instance.$context ?? missingContext("its endpoint tree cannot be read"),
+		handler: instance.handler,
 		options: { pinnedVersion: input.apiVersion, readOnly: input.readOnly },
 	});
 

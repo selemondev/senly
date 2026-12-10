@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { EventStreamFeed, parseEventStream } from "../src/lib/event-stream.ts";
+import {
+	EventStreamFeed,
+	parseEventStream,
+	playgroundFetchOptions,
+	playgroundProxyUrl,
+	setPlaygroundAuthorization,
+	setPlaygroundConnector,
+} from "../src/lib/event-stream.ts";
 
 describe("parseEventStream", () => {
 	it("keeps an unterminated frame for the next chunk and skips keepalive comments", () => {
@@ -55,5 +62,61 @@ describe("EventStreamFeed", () => {
 		await cancelled.promise;
 		expect(feed.getSnapshot().status).toBe("stopped");
 		unsubscribe();
+	});
+});
+
+describe("playground connector proxy", () => {
+	const pairing = {
+		token: "A".repeat(43),
+		port: 4983,
+	};
+
+	afterEach(() => {
+		setPlaygroundConnector(null);
+		setPlaygroundAuthorization(null);
+	});
+
+	it("rewrites playground URLs to the local studio connector proxy", () => {
+		expect(
+			playgroundProxyUrl(
+				"http://127.0.0.1:4020/api/billing/customers?limit=10",
+				pairing,
+				false,
+			),
+		).toBe(
+			"http://127.0.0.1:4983/api/studio/reference/proxy?url=http%3A%2F%2F127.0.0.1%3A4020%2Fapi%2Fbilling%2Fcustomers%3Flimit%3D10",
+		);
+		expect(
+			playgroundProxyUrl(
+				new URL("http://127.0.0.1:4020/api/billing/customers"),
+				pairing,
+				true,
+			),
+		).toBe(
+			"/api/studio/reference/proxy?url=http%3A%2F%2F127.0.0.1%3A4020%2Fapi%2Fbilling%2Fcustomers",
+		);
+		expect(
+			playgroundProxyUrl("http://127.0.0.1:4020/api/billing/customers", null),
+		).toBe("http://127.0.0.1:4020/api/billing/customers");
+	});
+
+	it("attaches x-studio-token and playground authorization without overwriting manual headers", () => {
+		setPlaygroundConnector(pairing);
+		setPlaygroundAuthorization("Bearer sp1.9999999999.sig");
+
+		const injected = playgroundFetchOptions.onRequestInit({ method: "GET" });
+		const injectedHeaders = new Headers(injected.headers);
+		expect(injectedHeaders.get("x-studio-token")).toBe(pairing.token);
+		expect(injectedHeaders.get("authorization")).toBe(
+			"Bearer sp1.9999999999.sig",
+		);
+
+		const manual = playgroundFetchOptions.onRequestInit({
+			method: "GET",
+			headers: { authorization: "Bearer custom-token" },
+		});
+		const manualHeaders = new Headers(manual.headers);
+		expect(manualHeaders.get("authorization")).toBe("Bearer custom-token");
+		expect(manualHeaders.get("x-studio-token")).toBe(pairing.token);
 	});
 });

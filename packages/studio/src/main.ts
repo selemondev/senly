@@ -24,10 +24,9 @@ export const main = async (args: string[]): Promise<number> => {
 			openBrowser: (url) => createBrowserOpener().open(url),
 		});
 
-		console.log(`Senly Studio running at ${session.localPairingUrl}`);
-		console.log(`Hosted UI pairing: ${session.pairingUrl}`);
+		console.log(`Senly Studio running at ${session.pairingUrl}`);
 		if (session.devPairingUrl !== undefined) {
-			console.log(`Dev UI pairing:    ${session.devPairingUrl}`);
+			console.log(`Dev UI pairing:         ${session.devPairingUrl}`);
 		}
 
 		await new Promise<void>((resolve) => {

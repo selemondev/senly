@@ -26,6 +26,7 @@ coverage
 out/
 build
 dist
+hosted-dist
 
 # e2e runner output (reports, artifacts, replay cache, logs)
 .e2e
