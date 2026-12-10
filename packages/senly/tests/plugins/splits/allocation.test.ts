@@ -1444,7 +1444,8 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 			const txAdapter = partialFake<DBAdapter>({
 				...baseAdapter,
 				create: async ({ model, data, forceAllowId }) => {
-					if (model !== "split_ledger_entries") {
+					const tableName = String(model);
+					if (tableName !== "split_ledger_entries") {
 						return baseAdapter.create({ model, data, forceAllowId });
 					}
 					const row = { ...testRowSchema.parse(data) };
@@ -1458,10 +1459,11 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 					return { ...row } as never;
 				},
 				findOne: async ({ model, where }) => {
-					if (model === "split_recipients") {
+					const tableName = String(model);
+					if (tableName === "split_recipients") {
 						recipientReadsInsideTx += 1;
 					}
-					if (model === "split_ledger_entries") {
+					if (tableName === "split_ledger_entries") {
 						const staged = stagedLedgerRows.find((row) =>
 							matchesWhere(row, where),
 						);
@@ -1473,7 +1475,8 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 					return baseAdapter.findOne({ model, where });
 				},
 				findMany: async ({ model, where, limit, offset, sortBy, lock }) => {
-					if (model !== "split_ledger_entries") {
+					const tableName = String(model);
+					if (tableName !== "split_ledger_entries") {
 						return baseAdapter.findMany({
 							model,
 							where,
@@ -1760,8 +1763,22 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 				id: "cs_cart_unit",
 				payment_intent_id: "pi_cart_unit",
 				line_items: [
-					{ id: 101, price_id: "price_cart_a", quantity: 2 },
-					{ id: 102, price_id: "price_cart_b", quantity: 1 },
+					{
+						id: 101,
+						object: "checkout_session_line_item",
+						session_id: "cs_cart_unit",
+						price_id: "price_cart_a",
+						quantity: 2,
+						created_at: 1_700_000_000,
+					},
+					{
+						id: 102,
+						object: "checkout_session_line_item",
+						session_id: "cs_cart_unit",
+						price_id: "price_cart_b",
+						quantity: 1,
+						created_at: 1_700_000_000,
+					},
 				],
 			}),
 		);
@@ -1811,8 +1828,22 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 				id: "cs_cart_snap",
 				payment_intent_id: "pi_cart_snap",
 				line_items: [
-					{ id: 201, price_id: "price_cart_a", quantity: 1 },
-					{ id: 202, price_id: "price_cart_b", quantity: 1 },
+					{
+						id: 201,
+						object: "checkout_session_line_item",
+						session_id: "cs_cart_snap",
+						price_id: "price_cart_a",
+						quantity: 1,
+						created_at: 1_700_000_000,
+					},
+					{
+						id: 202,
+						object: "checkout_session_line_item",
+						session_id: "cs_cart_snap",
+						price_id: "price_cart_b",
+						quantity: 1,
+						created_at: 1_700_000_000,
+					},
 				],
 			}),
 		);
