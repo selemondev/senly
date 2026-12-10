@@ -1,0 +1,757 @@
+import { ApiError } from "@senly/errors";
+import { Currency } from "@senly/shared";
+import * as z from "zod";
+
+import { now } from "@/core/context/clock";
+import { createSenlyEndpoint } from "@/core/init";
+import {
+	defineSenlyJob,
+	defineSenlyPlugin,
+	isSenlyPluginError,
+	type SenlyPluginContext,
+} from "@/core/plugins";
+import { metadataSchema } from "@/core/utils/metadata";
+import { getCallbackSourceIp } from "@/core/utils/request-ip";
+
+import {
+	allocatePaymentSplits,
+	applyRefundSplits,
+	type InitiateInstantPayoutJobPayload,
+	type ReleasePendingJobPayload,
+	releasePendingSplit,
+	SPLIT_JOB_INITIATE_INSTANT_PAYOUT,
+	SPLIT_JOB_RELEASE_PENDING,
+} from "./allocation";
+import { splitsErrors } from "./errors";
+import { splitsEvents } from "./events";
+import { computeSplitBalance } from "./math";
+import {
+	type DispatchSplitPayoutJobPayload,
+	dispatchSplitPayoutJob,
+	initiateSplitPayout,
+	type RetryAutomaticPayoutJobPayload,
+	retrySplitPayout,
+	SPLIT_JOB_DISPATCH_PAYOUT,
+	SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+	settleSplitPayoutCallback,
+} from "./payouts";
+import { splitsTables } from "./schema";
+import {
+	archiveRule,
+	createRecipient,
+	createRule,
+	findAllLedgerEntriesByRecipient,
+	findAllSplitPayoutsByRecipient,
+	findLedgerEntriesByRecipient,
+	findRecipientById,
+	findRuleById,
+	findSplitPayoutById,
+	listRecipients,
+	listRules,
+	listSplitPayouts,
+	setRecipientStatus,
+	toPublicSplitLedgerEntry,
+	toPublicSplitPayout,
+	updateRecipient,
+} from "./store";
+import {
+	resolveSplitPayoutTransport,
+	type SplitPayoutTransport,
+} from "./transport";
+import {
+	resolveSplitsOptions,
+	SPLIT_ERROR_CODES,
+	type SplitBalance,
+	type SplitCalculationBase,
+	type SplitCurrency,
+	type SplitDestination,
+	type SplitLedgerEntry,
+	type SplitLedgerEntryKind,
+	type SplitPayout,
+	type SplitPayoutMode,
+	type SplitPayoutStatus,
+	type SplitRecipient,
+	type SplitRecipientStatus,
+	type SplitRefundPolicy,
+	type SplitRule,
+	type SplitRuleScope,
+	type SplitShareInput,
+	type SplitsClient,
+	type SplitsPluginOptions,
+	type SplitWebhookEvents,
+} from "./types";
+
+export { splitsErrors } from "./errors";
+export { splitsEvents } from "./events";
+export {
+	splitLedgerEntriesSchema,
+	splitPayoutsSchema,
+	splitRecipientsSchema,
+	splitRulesSchema,
+	splitsTables,
+} from "./schema";
+export {
+	SPLIT_ERROR_CODES,
+	type SplitBalance,
+	type SplitCalculationBase,
+	type SplitCurrency,
+	type SplitDestination,
+	type SplitLedgerEntry,
+	type SplitLedgerEntryKind,
+	type SplitPayout,
+	type SplitPayoutMode,
+	type SplitPayoutStatus,
+	type SplitRecipient,
+	type SplitRecipientStatus,
+	type SplitRefundPolicy,
+	type SplitRule,
+	type SplitRuleScope,
+	type SplitShareInput,
+	type SplitsClient,
+	type SplitsPluginOptions,
+	type SplitWebhookEvents,
+};
+
+const DEFAULT_RESULT_CALLBACK_PATH = "/splits/callbacks/payout/result";
+const DEFAULT_TIMEOUT_CALLBACK_PATH = "/splits/callbacks/payout/timeout";
+const CALLBACK_RATE_LIMIT_KEY = "plugin:splits:payout-callback";
+
+const IGNORABLE_AUTOMATIC_RETRY_CODES = new Set<string>([
+	"SPLIT_BELOW_MINIMUM_PAYOUT",
+	"SPLIT_INSUFFICIENT_AVAILABLE_BALANCE",
+	"SPLIT_RECIPIENT_PAUSED",
+	"SPLIT_PAYOUT_NOT_RETRYABLE",
+]);
+
+const splitCurrencySchema = z.enum(Currency);
+const splitPayoutModeSchema = z.enum(["instant", "manual"]);
+const splitCalculationBaseSchema = z.enum(["pre_tax", "gross"]);
+const splitRefundPolicySchema = z.enum(["carry_negative", "unpaid_only"]);
+const splitRecipientStatusSchema = z.enum(["active", "paused"]);
+const splitPayoutStatusSchema = z.enum([
+	"pending",
+	"processing",
+	"succeeded",
+	"failed",
+]);
+const splitRuleScopeTypeSchema = z.enum([
+	"account",
+	"product",
+	"price",
+	"checkout_session",
+	"payment_intent",
+]);
+
+const splitDestinationSchema = z.object({
+	type: z.literal("mobile_money"),
+	phoneNumber: z.string(),
+});
+
+const splitMoneySchema = z.object({
+	amount: z.number().int(),
+	currency: splitCurrencySchema,
+});
+
+const splitRuleScopeSchema = z.discriminatedUnion("type", [
+	z.object({ type: z.literal("account") }),
+	z.object({
+		type: z.literal("product"),
+		productId: z.string().trim().min(1),
+	}),
+	z.object({
+		type: z.literal("price"),
+		priceId: z.string().trim().min(1),
+	}),
+	z.object({
+		type: z.literal("checkout_session"),
+		checkoutSessionId: z.string().trim().min(1),
+	}),
+	z.object({
+		type: z.literal("payment_intent"),
+		paymentIntentId: z.string().trim().min(1),
+	}),
+]);
+
+const splitShareInputSchema = z.union([
+	z.object({
+		recipientId: z.string().trim().min(1),
+		basisPoints: z.number().int(),
+	}),
+	z.object({
+		recipientId: z.string().trim().min(1),
+		fixedAmount: z.number().int(),
+	}),
+]);
+
+const queryLimitSchema = z.coerce.number().int().min(1).max(100);
+const queryBooleanSchema = z.preprocess((value) => {
+	if (value === "true") return true;
+	if (value === "false") return false;
+	return value;
+}, z.boolean());
+
+const tryResolveMobileMoneyTransport = (
+	ctx: SenlyPluginContext,
+): SplitPayoutTransport | null => {
+	try {
+		return resolveSplitPayoutTransport("mobile_money", ctx);
+	} catch {
+		return null;
+	}
+};
+
+const readCallbackJsonBody = async (
+	request: Request | undefined,
+	kind: "result" | "timeout",
+): Promise<z.infer<typeof z.unknown>> => {
+	if (!request) {
+		return kind === "timeout" ? {} : undefined;
+	}
+	const rawText = await request.text();
+	if (rawText.trim().length === 0) {
+		if (kind === "timeout") {
+			return {};
+		}
+		throw new ApiError(
+			"Callback body must be valid JSON.",
+			"INVALID_JSON",
+			400,
+		);
+	}
+	try {
+		return JSON.parse(rawText);
+	} catch {
+		throw new ApiError(
+			"Callback body must be valid JSON.",
+			"INVALID_JSON",
+			400,
+		);
+	}
+};
+
+export const splits = (options?: SplitsPluginOptions) => {
+	const resolvedOptions = resolveSplitsOptions(options);
+
+	const handlePayoutCallback = async (
+		ctx: SenlyPluginContext,
+		request: Request | undefined,
+		kind: "result" | "timeout",
+	): Promise<{ ok: true; handled: boolean }> => {
+		const transport = resolveSplitPayoutTransport("mobile_money", ctx);
+		const sourceIp = getCallbackSourceIp(request, ctx.options);
+		if (!transport.isAllowedCallbackIp(sourceIp)) {
+			throw sourceIp === null
+				? new ApiError(
+						"Callback source IP could not be verified.",
+						"CALLBACK_SOURCE_IP_MISSING",
+						403,
+					)
+				: new ApiError(
+						`Forbidden callback source IP: ${sourceIp}`,
+						"CALLBACK_SOURCE_IP_FORBIDDEN",
+						403,
+					);
+		}
+
+		const parsedBody = await readCallbackJsonBody(request, kind);
+		const token = request ? new URL(request.url).searchParams.get("t") : null;
+		const result = await settleSplitPayoutCallback(
+			ctx,
+			{ kind, body: parsedBody, token },
+			resolvedOptions,
+			{ transport },
+		);
+		return { ok: true, handled: result.handled };
+	};
+
+	return defineSenlyPlugin({
+		id: "splits",
+		version: "1.0.0",
+
+		schema: {
+			tables: splitsTables,
+		},
+
+		events: splitsEvents,
+
+		endpoints: (ctx) => {
+			const initialTransport = tryResolveMobileMoneyTransport(ctx);
+			const resultCallbackPath =
+				initialTransport?.resultCallbackPath ?? DEFAULT_RESULT_CALLBACK_PATH;
+			const timeoutCallbackPath =
+				initialTransport?.timeoutCallbackPath ?? DEFAULT_TIMEOUT_CALLBACK_PATH;
+			const callbackRateLimit = ctx.rateLimit({
+				max: 120,
+				window: 60,
+				key: CALLBACK_RATE_LIMIT_KEY,
+			});
+
+			return {
+				recipients: {
+					create: createSenlyEndpoint(
+						"/splits/recipients",
+						{
+							method: "POST",
+							body: z.object({
+								name: z.string().trim().min(1),
+								externalId: z.string().trim().min(1).optional(),
+								destination: splitDestinationSchema,
+								mode: splitPayoutModeSchema.optional(),
+								minimumPayout: z.array(splitMoneySchema).readonly().optional(),
+								payoutFee: z.array(splitMoneySchema).readonly().optional(),
+								metadata: metadataSchema.optional(),
+							}),
+						},
+						async ({ body }) =>
+							createRecipient(ctx.adapter, {
+								...body,
+								mode: body.mode ?? resolvedOptions.defaultMode,
+							}),
+					),
+
+					retrieve: createSenlyEndpoint(
+						"/splits/recipients/retrieve",
+						{
+							method: "GET",
+							query: z.object({
+								recipientId: z.string().trim().min(1),
+							}),
+						},
+						async ({ query }) => {
+							const recipient = await findRecipientById(
+								ctx.adapter,
+								query.recipientId,
+							);
+							if (!recipient) {
+								throw splitsErrors.recipientNotFound();
+							}
+							return recipient;
+						},
+					),
+
+					list: createSenlyEndpoint(
+						"/splits/recipients",
+						{
+							method: "GET",
+							query: z.object({
+								status: splitRecipientStatusSchema.optional(),
+								externalId: z.string().optional(),
+								limit: queryLimitSchema.optional(),
+								cursor: z.string().optional(),
+							}),
+						},
+						async ({ query }) => listRecipients(ctx.adapter, query),
+					),
+
+					update: createSenlyEndpoint(
+						"/splits/recipients/update",
+						{
+							method: "PATCH",
+							body: z.object({
+								recipientId: z.string().trim().min(1),
+								name: z.string().trim().min(1).optional(),
+								destination: splitDestinationSchema.optional(),
+								mode: splitPayoutModeSchema.optional(),
+								minimumPayout: z.array(splitMoneySchema).readonly().optional(),
+								payoutFee: z.array(splitMoneySchema).readonly().optional(),
+								metadata: metadataSchema.optional(),
+							}),
+						},
+						async ({ body }) => updateRecipient(ctx.adapter, body),
+					),
+
+					pause: createSenlyEndpoint(
+						"/splits/recipients/pause",
+						{
+							method: "POST",
+							body: z.object({
+								recipientId: z.string().trim().min(1),
+							}),
+						},
+						async ({ body }) =>
+							setRecipientStatus(ctx.adapter, body.recipientId, "paused"),
+					),
+
+					resume: createSenlyEndpoint(
+						"/splits/recipients/resume",
+						{
+							method: "POST",
+							body: z.object({
+								recipientId: z.string().trim().min(1),
+							}),
+						},
+						async ({ body }) =>
+							setRecipientStatus(ctx.adapter, body.recipientId, "active"),
+					),
+				},
+
+				rules: {
+					create: createSenlyEndpoint(
+						"/splits/rules",
+						{
+							method: "POST",
+							body: z.object({
+								scope: splitRuleScopeSchema,
+								currency: splitCurrencySchema,
+								shares: z.array(splitShareInputSchema).min(1).readonly(),
+								base: splitCalculationBaseSchema.optional(),
+								refundPolicy: splitRefundPolicySchema.optional(),
+								releaseDelayHours: z.number().int().min(0).optional(),
+							}),
+						},
+						async ({ body }) =>
+							createRule(ctx.adapter, {
+								scope: body.scope,
+								currency: body.currency,
+								shares: body.shares,
+								base: body.base ?? resolvedOptions.defaultBase,
+								refundPolicy:
+									body.refundPolicy ?? resolvedOptions.defaultRefundPolicy,
+								releaseDelayHours:
+									body.releaseDelayHours ??
+									resolvedOptions.defaultReleaseDelayHours,
+							}),
+					),
+
+					retrieve: createSenlyEndpoint(
+						"/splits/rules/retrieve",
+						{
+							method: "GET",
+							query: z.object({
+								ruleId: z.string().trim().min(1),
+							}),
+						},
+						async ({ query }) => {
+							const rule = await findRuleById(ctx.adapter, query.ruleId);
+							if (!rule) {
+								throw splitsErrors.ruleNotFound();
+							}
+							return rule;
+						},
+					),
+
+					list: createSenlyEndpoint(
+						"/splits/rules",
+						{
+							method: "GET",
+							query: z.object({
+								scopeType: splitRuleScopeTypeSchema.optional(),
+								active: queryBooleanSchema.optional(),
+								limit: queryLimitSchema.optional(),
+								cursor: z.string().optional(),
+							}),
+						},
+						async ({ query }) => listRules(ctx.adapter, query),
+					),
+
+					archive: createSenlyEndpoint(
+						"/splits/rules/archive",
+						{
+							method: "POST",
+							body: z.object({
+								ruleId: z.string().trim().min(1),
+							}),
+						},
+						async ({ body }) => archiveRule(ctx.adapter, body.ruleId),
+					),
+				},
+
+				balances: {
+					retrieve: createSenlyEndpoint(
+						"/splits/balances/retrieve",
+						{
+							method: "GET",
+							query: z.object({
+								recipientId: z.string().trim().min(1),
+								currency: splitCurrencySchema,
+							}),
+						},
+						async ({ query }) => {
+							const recipient = await findRecipientById(
+								ctx.adapter,
+								query.recipientId,
+							);
+							if (!recipient) {
+								throw splitsErrors.recipientNotFound();
+							}
+							const entries = await findAllLedgerEntriesByRecipient(
+								ctx.adapter,
+								{
+									recipientId: recipient.id,
+									currency: query.currency,
+								},
+							);
+							const payouts = await findAllSplitPayoutsByRecipient(
+								ctx.adapter,
+								{
+									recipientId: recipient.id,
+									currency: query.currency,
+								},
+							);
+							return computeSplitBalance({
+								recipientId: recipient.id,
+								currency: query.currency,
+								entries,
+								payouts,
+								now: now(),
+							});
+						},
+					),
+
+					entries: createSenlyEndpoint(
+						"/splits/balances/entries",
+						{
+							method: "GET",
+							query: z.object({
+								recipientId: z.string().trim().min(1),
+								currency: splitCurrencySchema.optional(),
+								limit: queryLimitSchema.optional(),
+								cursor: z.string().optional(),
+							}),
+						},
+						async ({ query }) => {
+							const recipient = await findRecipientById(
+								ctx.adapter,
+								query.recipientId,
+							);
+							if (!recipient) {
+								throw splitsErrors.recipientNotFound();
+							}
+							const page = await findLedgerEntriesByRecipient(ctx.adapter, {
+								recipientId: recipient.id,
+								currency: query.currency,
+								limit: query.limit,
+								cursor: query.cursor,
+							});
+							return {
+								data: page.data.map(toPublicSplitLedgerEntry),
+								nextCursor: page.nextCursor,
+							};
+						},
+					),
+
+					releasePending: createSenlyEndpoint(
+						"/splits/balances/release-pending",
+						{
+							method: "POST",
+							body: z.object({
+								recipientId: z.string().trim().min(1),
+								paymentIntentId: z.string().trim().min(1),
+							}),
+						},
+						async ({ body }) => {
+							const recipient = await findRecipientById(
+								ctx.adapter,
+								body.recipientId,
+							);
+							if (!recipient) {
+								throw splitsErrors.recipientNotFound();
+							}
+							return releasePendingSplit(ctx, body, resolvedOptions);
+						},
+					),
+				},
+
+				payouts: {
+					create: createSenlyEndpoint(
+						"/splits/payouts",
+						{
+							method: "POST",
+							body: z.object({
+								recipientId: z.string().trim().min(1),
+								currency: splitCurrencySchema,
+								amount: z.number().int().positive().optional(),
+								idempotencyKey: z.string().trim().min(1).optional(),
+							}),
+						},
+						async ({ body }) => {
+							const payout = await initiateSplitPayout(
+								ctx,
+								{ ...body, automatic: false },
+								resolvedOptions,
+							);
+							if (!payout) {
+								throw splitsErrors.belowMinimumPayout();
+							}
+							return payout;
+						},
+					),
+
+					retrieve: createSenlyEndpoint(
+						"/splits/payouts/retrieve",
+						{
+							method: "GET",
+							query: z.object({
+								splitPayoutId: z.string().trim().min(1),
+							}),
+						},
+						async ({ query }) => {
+							const payout = await findSplitPayoutById(
+								ctx.adapter,
+								query.splitPayoutId,
+							);
+							if (!payout) {
+								throw new ApiError(
+									`Split payout '${query.splitPayoutId}' was not found.`,
+									"SPLIT_PAYOUT_NOT_FOUND",
+									404,
+								);
+							}
+							return toPublicSplitPayout(payout);
+						},
+					),
+
+					list: createSenlyEndpoint(
+						"/splits/payouts",
+						{
+							method: "GET",
+							query: z.object({
+								recipientId: z.string().optional(),
+								status: splitPayoutStatusSchema.optional(),
+								limit: queryLimitSchema.optional(),
+								cursor: z.string().optional(),
+							}),
+						},
+						async ({ query }) => {
+							const page = await listSplitPayouts(ctx.adapter, query);
+							return {
+								data: page.data.map(toPublicSplitPayout),
+								nextCursor: page.nextCursor,
+							};
+						},
+					),
+
+					retry: createSenlyEndpoint(
+						"/splits/payouts/retry",
+						{
+							method: "POST",
+							body: z.object({
+								splitPayoutId: z.string().trim().min(1),
+							}),
+						},
+						async ({ body }) =>
+							retrySplitPayout(
+								ctx,
+								{ splitPayoutId: body.splitPayoutId, automatic: false },
+								resolvedOptions,
+							),
+					),
+				},
+
+				callbacks: {
+					payoutResult: createSenlyEndpoint(
+						resultCallbackPath,
+						{
+							method: "POST",
+							metadata: { scope: "http", public: true },
+							disableBody: true,
+							use: [callbackRateLimit],
+						},
+						async ({ request }) => handlePayoutCallback(ctx, request, "result"),
+					),
+
+					payoutTimeout: createSenlyEndpoint(
+						timeoutCallbackPath,
+						{
+							method: "POST",
+							metadata: { scope: "http", public: true },
+							disableBody: true,
+							use: [callbackRateLimit],
+						},
+						async ({ request }) =>
+							handlePayoutCallback(ctx, request, "timeout"),
+					),
+				},
+			};
+		},
+
+		jobs: (ctx) => ({
+			[SPLIT_JOB_INITIATE_INSTANT_PAYOUT]:
+				defineSenlyJob<InitiateInstantPayoutJobPayload>({
+					handler: async (payload) => {
+						await initiateSplitPayout(
+							ctx,
+							{
+								recipientId: payload.recipientId,
+								currency: payload.currency,
+								automatic: true,
+							},
+							resolvedOptions,
+						);
+					},
+					options: { attempts: 3 },
+				}),
+
+			[SPLIT_JOB_RELEASE_PENDING]: defineSenlyJob<ReleasePendingJobPayload>({
+				handler: async (payload) => {
+					await releasePendingSplit(
+						ctx,
+						{
+							recipientId: payload.recipientId,
+							paymentIntentId: payload.paymentIntentId,
+						},
+						resolvedOptions,
+					);
+				},
+				options: { attempts: 3 },
+			}),
+
+			[SPLIT_JOB_DISPATCH_PAYOUT]:
+				defineSenlyJob<DispatchSplitPayoutJobPayload>({
+					handler: async (payload) => {
+						await dispatchSplitPayoutJob(
+							ctx,
+							{
+								splitPayoutId: payload.splitPayoutId,
+								automatic: payload.automatic,
+							},
+							resolvedOptions,
+						);
+					},
+					options: { attempts: 3 },
+				}),
+
+			[SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT]:
+				defineSenlyJob<RetryAutomaticPayoutJobPayload>({
+					handler: async (payload) => {
+						try {
+							await retrySplitPayout(
+								ctx,
+								{ splitPayoutId: payload.splitPayoutId, automatic: true },
+								resolvedOptions,
+							);
+						} catch (error) {
+							if (
+								isSenlyPluginError(error) &&
+								IGNORABLE_AUTOMATIC_RETRY_CODES.has(error.code)
+							) {
+								ctx.logger.warn(
+									"Skipped automatic split payout retry because payout or recipient state changed.",
+									{
+										splitPayoutId: payload.splitPayoutId,
+										code: error.code,
+									},
+								);
+								return;
+							}
+							throw error;
+						}
+					},
+					options: { attempts: 3 },
+				}),
+		}),
+
+		hooks: {
+			onPaymentSucceeded: async (event, ctx) => {
+				await allocatePaymentSplits(
+					ctx,
+					event.paymentIntentId,
+					resolvedOptions,
+				);
+			},
+			onRefundSucceeded: async (event, ctx) => {
+				await applyRefundSplits(ctx, event);
+			},
+		},
+	});
+};
