@@ -222,6 +222,7 @@ export type SenlyPluginContext = {
 	namespace: string;
 	appName: string;
 	baseURL: string;
+	readonly tunnelURL?: string | undefined;
 	version: string;
 	secret: string;
 	options: SenlyOptions;

@@ -351,7 +351,12 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		pluginId: plugin.id,
 		namespace,
 		appName: ctx.appName,
-		baseURL: ctx.baseURL,
+		get baseURL() {
+			return ctx.baseURL;
+		},
+		get tunnelURL() {
+			return ctx.tunnelURL;
+		},
 		version: ctx.version,
 		secret: ctx.secret,
 		options: ctx.options,
