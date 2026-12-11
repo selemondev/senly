@@ -99,6 +99,20 @@ const BRAND_SIDEBAR_MARKS = new Map<string, ReactNode>([
 		/>,
 	],
 	[
+		"/docs/plugins/built-in/whatsapp",
+		<FrameworkMark
+			key="whatsapp"
+			mark={{ src: "/logos/sidebar/whatsapp-icon.svg" }}
+		/>,
+	],
+	[
+		"/docs/plugins/built-in/telegram",
+		<FrameworkMark
+			key="telegram"
+			mark={{ src: "/logos/sidebar/telegram.svg" }}
+		/>,
+	],
+	[
 		"/docs/benefit-types/discord",
 		<FrameworkMark
 			key="discord"
