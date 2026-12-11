@@ -429,6 +429,7 @@ export const planSplitPayoutAmount = (input: {
 export const calculateRefundOffsets = (input: {
 	originalPaymentAmount: number;
 	refundAmount: number;
+	previousRefundAmount?: number;
 	recipients: readonly {
 		recipientId: string;
 		originalCredit: number;
@@ -456,11 +457,25 @@ export const calculateRefundOffsets = (input: {
 			0,
 			recipient.originalCredit - recipient.alreadyRefunded,
 		);
-		const proportional = integerFloorRatio(
-			recipient.originalCredit,
-			input.refundAmount,
-			input.originalPaymentAmount,
-		);
+		// Round the cumulative entitlement once. A previous unpaid_only shortfall
+		// belongs to the platform and must not be collected from later sales.
+		const previous = input.previousRefundAmount ?? 0;
+		requireNonNegativeInteger(previous, "previousRefundAmount");
+		const before = Math.min(previous, input.originalPaymentAmount);
+		const after =
+			before +
+			Math.min(input.refundAmount, input.originalPaymentAmount - before);
+		const proportional =
+			integerFloorRatio(
+				recipient.originalCredit,
+				after,
+				input.originalPaymentAmount,
+			) -
+			integerFloorRatio(
+				recipient.originalCredit,
+				before,
+				input.originalPaymentAmount,
+			);
 		const targetOffset = Math.min(proportional, remainingRefundable);
 		const pendingOffset = Math.min(targetOffset, recipient.pendingCredit);
 		const remainder = targetOffset - pendingOffset;

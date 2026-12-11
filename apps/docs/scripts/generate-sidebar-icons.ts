@@ -35,6 +35,8 @@ const COLOR_ICONIFY_SIDEBAR_ICONS = [
 	"aws-ses",
 	"aws-s3",
 	"cloudflare-icon",
+	"whatsapp-icon",
+	"telegram",
 	"discord-icon",
 	"slack-icon",
 	"react",

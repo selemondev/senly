@@ -293,6 +293,11 @@ const createHarness = (initialNow = new Date("2026-12-10T10:00:00.000Z")) => {
 			// SAFETY: in-memory test adapter returns the updated row for the caller's plugin model.
 			return { ...existing } as never;
 		},
+		delete: async ({ model, where }) => {
+			const rows = tableOf(model);
+			const index = rows.findIndex((row) => matchesWhere(row, where));
+			if (index >= 0) rows.splice(index, 1);
+		},
 		savepoint: async (fn) => fn(),
 	});
 	adapter.transaction = async (cb) => cb(adapter);
@@ -349,7 +354,11 @@ const createHarness = (initialNow = new Date("2026-12-10T10:00:00.000Z")) => {
 						? { delay: options.delay, jobId: options.jobId }
 						: undefined,
 				});
-				return null;
+				return partialFake<
+					NonNullable<
+						Awaited<ReturnType<SenlyPluginContext["jobs"]["enqueue"]>>
+					>
+				>({});
 			},
 		},
 	});
@@ -1935,7 +1944,11 @@ describe("splits allocation, pending release, and refund offset engine", () => {
 			(job) => job.name === SPLIT_JOB_RELEASE_PENDING,
 		);
 		expect(releaseJobs).toHaveLength(2);
-		expect(releaseJobs.map((job) => job.options)).toEqual([
+		expect(
+			releaseJobs
+				.map((job) => job.options)
+				.sort((a, b) => (a?.delay ?? 0) - (b?.delay ?? 0)),
+		).toEqual([
 			{
 				delay: 2 * 60 * 60_000,
 				jobId: `split-release-pi_mixed_hold-${seller.id}-2h`,
