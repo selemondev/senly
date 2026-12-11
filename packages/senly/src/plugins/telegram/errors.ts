@@ -6,6 +6,11 @@ export const telegramErrors = defineSenlyErrors("telegram", {
 		message: "Telegram webhook secret token verification failed.",
 		statusCode: 403,
 	},
+	grantInactive: {
+		code: "TELEGRAM_GRANT_INACTIVE",
+		message: "No eligible Telegram grant for this customer and channel.",
+		statusCode: 409,
+	},
 	linkNotFound: {
 		code: "TELEGRAM_LINK_NOT_FOUND",
 		message: "Telegram customer link was not found.",

@@ -65,7 +65,8 @@ describe("builtin plugins barrel", () => {
 
 		expect(tg.id).toBe("telegram");
 		expect(tg.namespace).toBe("telegram");
-		expect(TELEGRAM_ERROR_CODES.length).toBe(10);
+		expect(TELEGRAM_ERROR_CODES).toHaveLength(11);
+		expect(TELEGRAM_ERROR_CODES).toContain("TELEGRAM_GRANT_INACTIVE");
 		expect(tg.hooks?.onBenefitGranted).toBeInstanceOf(Function);
 		expect(tg.hooks?.onBenefitRevoked).toBeInstanceOf(Function);
 
