@@ -134,9 +134,13 @@ const current = await billing.whatsapp.links.retrieve({
 
 When a customer sends an opt-out keyword such as `STOP`, the plugin marks `optedIn: false`, blocks subsequent outbound messages with `409 WHATSAPP_CUSTOMER_OPTED_OUT`, and emits `whatsapp.customer.opted_out`.
 
+Changing a customer's linked number clears the previous number's session window. Confirm consent for the new number before calling `links.optIn`. The worker checks the recipient, opt-out status, and applicable session window again before each send.
+
 ## Chat checkout and catalog orders
 
 Applications trigger mobile money checkouts from conversational flows or pay an existing open invoice directly through `billing.whatsapp.checkout`.
+
+Use an `idempotencyKey` of up to 255 characters. Retrying `promptPayment` with the same key and inputs returns the original invoice. Senly creates a `SEND_INVOICE` invoice and explicitly prompts the selected phone, so the automatic collection worker cannot start a competing payment with the customer's default method.
 
 ```ts title="src/whatsapp-checkout.ts"
 // @filename: billing-whatsapp-checkout.ts
@@ -182,13 +186,13 @@ If every SKU resolves to an active price, the plugin queues `processCatalogOrder
 
 ## Outbound messages and the 24-hour window
 
-Meta permits free-form text and interactive button messages only inside a rolling 24-hour window after the customer's last inbound message. Outside that window, only approved templates can be sent.
+Meta permits free-form text and interactive button messages only inside a rolling 24-hour window after the customer's last inbound message. Outside that window, only approved templates can be sent. Senly uses the most recent valid message timestamp in Unix seconds. A delayed webhook cannot move the window backwards. Invalid or future timestamps do not extend it. When the timestamp is absent, Senly uses the receipt time.
 
 - `billing.whatsapp.messages.sendTemplate` queues an approved template at any time for an opted-in recipient.
 - `billing.whatsapp.messages.sendText` and `billing.whatsapp.messages.sendButtons` verify `sessionWindowOpen` before queueing and fail with `409 WHATSAPP_SESSION_WINDOW_CLOSED` when the window is closed.
 - `billing.whatsapp.messages.listDeliveries` returns cursor-paginated delivery rows (`wad_...`) filtered by `customerId` and `status`.
 
-Every outbound send executes on a BullMQ worker with exponential backoff (`5_000ms`, 5 attempts). Network errors, HTTP 429/5xx responses, and Meta throughput codes (`4`, `17`, `80007`, `130429`, `131048`, `131056`) retry automatically; permanent 4xx errors mark the delivery `failed` and emit `whatsapp.message.failed`.
+Every outbound send executes on a BullMQ worker with exponential backoff (`5_000ms`, 5 attempts). Network errors, HTTP 429/5xx responses, and Meta throughput codes (`4`, `17`, `80007`, `130429`, `131048`, `131056`) retry automatically. Permanent errors and exhausted retries mark the delivery `failed` and emit `whatsapp.message.failed`. If publishing the failure event fails, the worker queues a separate event retry so it can recover without sending the message again.
 
 ## Webhooks and signed Quick Reply pay buttons
 

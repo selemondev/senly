@@ -3,6 +3,7 @@ import { type Currency, isCurrency } from "@senly/shared";
 import { UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
+import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import {
@@ -11,6 +12,7 @@ import {
 	type SenlyPluginContext,
 } from "@/core/plugins";
 import {
+	emitChatCheckoutPrompted,
 	createAndPayInvoiceForPhone,
 	normalizeChatPhoneNumber,
 	payExistingInvoiceForPhone,
@@ -19,6 +21,8 @@ import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 import { metadataSchema } from "@/core/utils/metadata";
 
+import { publishChatEvent, retryChatEvent } from "../chat-events";
+import { pluginPaymentContext } from "../link";
 import { createWhatsAppCloudClient, WhatsAppProviderApiError } from "./client";
 import {
 	constantTimeEquals,
@@ -165,6 +169,8 @@ const metaOrderItemSchema = z.object({
 const metaMessageItemSchema = z.object({
 	id: z.string().min(1),
 	from: z.string().min(1),
+	// A malformed timestamp must not discard other messages in this batch.
+	timestamp: z.union([z.string(), z.number()]).catch("").optional(),
 	type: z.string().optional(),
 	text: z.object({ body: z.string() }).optional(),
 	button: z
@@ -354,7 +360,6 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 
 	let cachedCredentials: ReturnType<typeof loadWhatsAppEnvCredentials> | null =
 		null;
-	let capturedPaymentContext: PaymentContext | null = null;
 
 	const getCredentials = () => {
 		if (!cachedCredentials) {
@@ -400,6 +405,36 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 		return toPublicDelivery(delivery);
 	};
 
+	const failDelivery = async (
+		jobCtx: SenlyPluginContext,
+		delivery: WhatsAppDelivery,
+		failureCode: string,
+		message: string,
+	) => {
+		const failed = await markDeliveryFailed(
+			jobCtx.adapter,
+			delivery.id,
+			failureCode,
+			message,
+			now(),
+		);
+		if (!failed) return;
+		await publishChatEvent(
+			jobCtx,
+			whatsappEvents.messageFailed.name,
+			{
+				deliveryId: delivery.id,
+				providerMessageId: delivery.providerMessageId,
+				toPhone: delivery.toPhone,
+				failureCode,
+			},
+			{
+				objectType: "whatsapp_delivery",
+				objectId: delivery.id,
+				idempotencyKey: `wa:failed:${delivery.id}`,
+			},
+		);
+	};
 	const resolveHookTarget = async (
 		ctx: SenlyPluginContext,
 		customer: { id: string; phone_number?: string | null } | null,
@@ -468,7 +503,8 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 			);
 		}
 
-		await ctx.events.emit(
+		await emitChatCheckoutPrompted(
+			ctx,
 			whatsappEvents.checkoutPrompted.name,
 			{
 				customerId: result.customerId,
@@ -476,11 +512,7 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 				paymentIntentId: result.paymentIntentId,
 				phoneNumber: normalizedPhone,
 			},
-			{
-				objectType: "invoice",
-				objectId: result.invoiceId,
-				idempotencyKey: `wa:prompt:${input.idempotencyKey}`,
-			},
+			`wa:prompt:${input.idempotencyKey}`,
 		);
 
 		return result;
@@ -556,7 +588,8 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 			idempotencyKey: input.idempotencyKey,
 		});
 
-		await ctx.events.emit(
+		await emitChatCheckoutPrompted(
+			ctx,
 			whatsappEvents.checkoutPrompted.name,
 			{
 				customerId: paid.customerId,
@@ -564,11 +597,7 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 				paymentIntentId: paid.paymentIntentId,
 				phoneNumber: normalizedPhone,
 			},
-			{
-				objectType: "invoice",
-				objectId: paid.invoiceId,
-				idempotencyKey: `wa:payinv:${input.idempotencyKey}`,
-			},
+			`wa:payinv:${input.idempotencyKey}`,
 		);
 
 		return {
@@ -701,11 +730,55 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 		},
 
 		jobs: () => ({
+			retryChatEvent,
 			[WHATSAPP_JOB_SEND_OUTBOUND]: defineSenlyJob<SendOutboundJobPayload>({
+				onFailed: async ({ deliveryId }, error, jobCtx) => {
+					const delivery = await findDeliveryById(jobCtx.adapter, deliveryId);
+					if (delivery?.status === "queued") {
+						await failDelivery(
+							jobCtx,
+							delivery,
+							error instanceof WhatsAppProviderApiError
+								? error.failureCode
+								: "RETRIES_EXHAUSTED",
+							error.message,
+						);
+					}
+				},
 				handler: async ({ deliveryId }, jobCtx) => {
 					const delivery = await findDeliveryById(jobCtx.adapter, deliveryId);
 					if (!delivery || delivery.status !== "queued") return;
 
+					const at = now();
+					const link = await findLinkByPhone(
+						jobCtx.adapter,
+						delivery.toPhone,
+						at,
+					);
+					if (delivery.customerId && link?.customerId !== delivery.customerId) {
+						return failDelivery(
+							jobCtx,
+							delivery,
+							"WHATSAPP_LINK_NOT_FOUND",
+							"Recipient link changed before delivery",
+						);
+					}
+					if (link && !link.optedIn) {
+						return failDelivery(
+							jobCtx,
+							delivery,
+							"WHATSAPP_CUSTOMER_OPTED_OUT",
+							"Recipient opted out before delivery",
+						);
+					}
+					if (delivery.messageKind !== "template" && !link?.sessionWindowOpen) {
+						return failDelivery(
+							jobCtx,
+							delivery,
+							"WHATSAPP_SESSION_WINDOW_CLOSED",
+							"Messaging window closed before delivery",
+						);
+					}
 					const creds = getCredentials();
 					try {
 						const sent = await cloudClient.sendMessage({
@@ -722,26 +795,11 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 						);
 					} catch (error) {
 						if (error instanceof WhatsAppProviderApiError && !error.retryable) {
-							await markDeliveryFailed(
-								jobCtx.adapter,
-								delivery.id,
+							await failDelivery(
+								jobCtx,
+								delivery,
 								error.failureCode,
 								error.message,
-								now(),
-							);
-							await jobCtx.events.emit(
-								whatsappEvents.messageFailed.name,
-								{
-									deliveryId: delivery.id,
-									providerMessageId: delivery.providerMessageId,
-									toPhone: delivery.toPhone,
-									failureCode: error.failureCode,
-								},
-								{
-									objectType: "whatsapp_delivery",
-									objectId: delivery.id,
-									idempotencyKey: `wa:failed:${delivery.id}`,
-								},
 							);
 							throw new UnrecoverableError(error.message);
 						}
@@ -753,10 +811,7 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 			[WHATSAPP_JOB_EXECUTE_SIGNED_PAY]:
 				defineSenlyJob<ExecuteSignedPayJobPayload>({
 					handler: async (payload, jobCtx) => {
-						if (!capturedPaymentContext) {
-							throw whatsappErrors.providerError();
-						}
-						await runPayInvoice(capturedPaymentContext, jobCtx, {
+						await runPayInvoice(pluginPaymentContext(jobCtx), jobCtx, {
 							invoiceId: payload.invoiceId,
 							phoneNumber: payload.phoneNumber,
 							expectedCustomerId: payload.customerId,
@@ -768,10 +823,7 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 			[WHATSAPP_JOB_PROCESS_CATALOG_ORDER]:
 				defineSenlyJob<ProcessCatalogOrderJobPayload>({
 					handler: async (payload, jobCtx) => {
-						if (!capturedPaymentContext) {
-							throw whatsappErrors.providerError();
-						}
-						await runPromptPayment(capturedPaymentContext, jobCtx, {
+						await runPromptPayment(pluginPaymentContext(jobCtx), jobCtx, {
 							phoneNumber: payload.phoneNumber,
 							items: payload.items,
 							customerId: payload.customerId ?? undefined,
@@ -906,7 +958,6 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 							}),
 						},
 						async (reqCtx) => {
-							capturedPaymentContext = reqCtx.context;
 							return runPromptPayment(reqCtx.context, ctx, reqCtx.body);
 						},
 					),
@@ -922,7 +973,6 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 							}),
 						},
 						async (reqCtx) => {
-							capturedPaymentContext = reqCtx.context;
 							return runPayInvoice(reqCtx.context, ctx, reqCtx.body);
 						},
 					),
@@ -1116,7 +1166,6 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 						use: [webhookRateLimit],
 					},
 					async (reqCtx) => {
-						capturedPaymentContext = reqCtx.context;
 						const creds = getCredentials();
 						const request = reqCtx.request;
 						if (!request) {
@@ -1147,232 +1196,255 @@ export const whatsapp = (options: WhatsAppPluginOptions = {}) => {
 								if (!value) continue;
 
 								for (const st of value.statuses ?? []) {
-									const firstError = st.errors?.[0];
-									const applied = await applyDeliveryStatusWebhook(
+									await runWithTransaction(
 										ctx.adapter,
-										{
-											providerMessageId: st.id,
-											status: st.status,
-											failureCode:
-												firstError?.code !== undefined
-													? String(firstError.code)
-													: null,
-											failureMessage:
-												firstError?.message ?? firstError?.title ?? null,
-										},
-										at,
-									);
-									if (applied?.transitioned && st.status === "failed") {
-										await ctx.events.emit(
-											whatsappEvents.messageFailed.name,
-											{
-												deliveryId: applied.delivery.id,
-												providerMessageId: applied.delivery.providerMessageId,
-												toPhone: applied.delivery.toPhone,
-												failureCode:
-													applied.delivery.failureCode ?? "PROVIDER_FAILED",
-											},
-											{
-												objectType: "whatsapp_delivery",
-												objectId: applied.delivery.id,
-												idempotencyKey: `wa:wh_failed:${applied.delivery.id}:${st.id}`,
-											},
-										);
-									}
-								}
-
-								for (const msg of value.messages ?? []) {
-									const { kind, text, buttonId } = classifyInboundKind(msg);
-									const isNew = await recordInboundEventOnce(
-										ctx.adapter,
-										{
-											providerMessageId: msg.id,
-											waId: msg.from,
-											eventKind: kind,
-										},
-										at,
-									);
-									if (!isNew) continue;
-
-									const normalizedPhone =
-										normalizeChatPhoneNumber(msg.from) ?? msg.from;
-									let link = await touchLinkInbound(ctx.adapter, msg.from, at);
-									if (!link) {
-										const existingByPhone = await findLinkByPhone(
-											ctx.adapter,
-											normalizedPhone,
-											at,
-										);
-										if (existingByPhone) {
-											link = await touchLinkInbound(
+										async () => {
+											const firstError = st.errors?.[0];
+											const applied = await applyDeliveryStatusWebhook(
 												ctx.adapter,
-												existingByPhone.waId,
+												{
+													providerMessageId: st.id,
+													status: st.status,
+													failureCode:
+														firstError?.code !== undefined
+															? String(firstError.code)
+															: null,
+													failureMessage:
+														firstError?.message ?? firstError?.title ?? null,
+												},
 												at,
 											);
-										}
-									}
-
-									const upperText = text?.trim().toUpperCase();
-									if (
-										kind === "text" &&
-										upperText &&
-										resolvedOptions.optOutKeywords.includes(upperText)
-									) {
-										if (link) {
-											link = await setLinkOptInStatus(
-												ctx.adapter,
-												link.phoneNumber,
-												false,
-												at,
-											);
-										}
-										await ctx.events.emit(
-											whatsappEvents.customerOptedOut.name,
-											{
-												customerId: link?.customerId ?? null,
-												waId: msg.from,
-												phoneNumber: normalizedPhone,
-											},
-											{
-												objectType: "whatsapp_link",
-												objectId: link?.id ?? msg.from,
-												idempotencyKey: `wa:optout:${msg.id}`,
-											},
-										);
-									} else if (
-										kind === "text" &&
-										upperText &&
-										resolvedOptions.optInKeywords.includes(upperText) &&
-										link &&
-										!link.optedIn
-									) {
-										link = await setLinkOptInStatus(
-											ctx.adapter,
-											link.phoneNumber,
-											true,
-											at,
-										);
-									}
-
-									if (
-										buttonId &&
-										isSignedPayButtonPayload(buttonId) &&
-										resolvedOptions.checkout.enabled
-									) {
-										const verified = verifyPayButtonPayload(
-											buttonId,
-											ctx.secret,
-											at,
-										);
-										if (verified && link) {
-											const invoice = await ctx.internalAdapter.findInvoiceById(
-												verified.invoiceId,
-											);
-											if (invoice && invoice.customer_id === link.customerId) {
-												await ctx.jobs.enqueue<ExecuteSignedPayJobPayload>(
-													WHATSAPP_JOB_EXECUTE_SIGNED_PAY,
+											if (applied?.transitioned && st.status === "failed") {
+												await ctx.events.emit(
+													whatsappEvents.messageFailed.name,
 													{
-														invoiceId: verified.invoiceId,
-														waId: msg.from,
-														phoneNumber: link.phoneNumber,
-														customerId: link.customerId,
-														providerMessageId: msg.id,
+														deliveryId: applied.delivery.id,
+														providerMessageId:
+															applied.delivery.providerMessageId,
+														toPhone: applied.delivery.toPhone,
+														failureCode:
+															applied.delivery.failureCode ?? "PROVIDER_FAILED",
 													},
 													{
-														jobId: `wa-btn-${msg.id}`,
-														attempts: 3,
-														backoff: { type: "exponential", delay: 3_000 },
+														objectType: "whatsapp_delivery",
+														objectId: applied.delivery.id,
+														idempotencyKey: `wa:wh_failed:${applied.delivery.id}:${st.id}`,
 													},
 												);
 											}
-										}
-									}
+										},
+										{ requireTransaction: true },
+									);
+								}
 
-									if (
-										kind === "order" &&
-										msg.order &&
-										resolvedOptions.checkout.enabled &&
-										resolvedOptions.checkout.catalogOrders
-									) {
-										const resolvedItems: {
-											priceId: string;
-											quantity: number;
-										}[] = [];
-										const unmappedRetailerIds: string[] = [];
-
-										for (const item of msg.order.product_items) {
-											const priceId = await resolveCatalogPriceId(
-												ctx,
-												resolvedOptions,
-												{
-													retailerId: item.product_retailer_id,
-													catalogId: msg.order.catalog_id,
-													waId: msg.from,
-													customerId: link?.customerId ?? null,
-												},
-											);
-											if (!priceId) {
-												unmappedRetailerIds.push(item.product_retailer_id);
-											} else {
-												resolvedItems.push({
-													priceId,
-													quantity: item.quantity,
-												});
-											}
-										}
-
-										if (unmappedRetailerIds.length > 0) {
-											await ctx.events.emit(
-												whatsappEvents.orderUnmapped.name,
+								for (const msg of value.messages ?? []) {
+									await runWithTransaction(
+										ctx.adapter,
+										async () => {
+											const { kind, text, buttonId } = classifyInboundKind(msg);
+											const isNew = await recordInboundEventOnce(
+												ctx.adapter,
 												{
 													providerMessageId: msg.id,
-													catalogId: msg.order.catalog_id,
 													waId: msg.from,
-													customerId: link?.customerId ?? null,
-													unmappedRetailerIds,
+													eventKind: kind,
 												},
-												{
-													objectType: "whatsapp_order",
-													objectId: msg.id,
-													idempotencyKey: `wa:unmapped:${msg.id}`,
-												},
+												at,
 											);
-										} else if (resolvedItems.length > 0) {
-											await ctx.jobs.enqueue<ProcessCatalogOrderJobPayload>(
-												WHATSAPP_JOB_PROCESS_CATALOG_ORDER,
+											if (!isNew) return;
+
+											const normalizedPhone =
+												normalizeChatPhoneNumber(msg.from) ?? msg.from;
+											let link = await touchLinkInbound(
+												ctx.adapter,
+												msg.from,
+												at,
+												msg.timestamp,
+											);
+											if (!link) {
+												const existingByPhone = await findLinkByPhone(
+													ctx.adapter,
+													normalizedPhone,
+													at,
+												);
+												if (existingByPhone) {
+													link = await touchLinkInbound(
+														ctx.adapter,
+														existingByPhone.waId,
+														at,
+														msg.timestamp,
+													);
+												}
+											}
+
+											const upperText = text?.trim().toUpperCase();
+											if (
+												kind === "text" &&
+												upperText &&
+												resolvedOptions.optOutKeywords.includes(upperText)
+											) {
+												if (link) {
+													link = await setLinkOptInStatus(
+														ctx.adapter,
+														link.phoneNumber,
+														false,
+														at,
+													);
+												}
+												await ctx.events.emit(
+													whatsappEvents.customerOptedOut.name,
+													{
+														customerId: link?.customerId ?? null,
+														waId: msg.from,
+														phoneNumber: normalizedPhone,
+													},
+													{
+														objectType: "whatsapp_link",
+														objectId: link?.id ?? msg.from,
+														idempotencyKey: `wa:optout:${msg.id}`,
+													},
+												);
+											} else if (
+												kind === "text" &&
+												upperText &&
+												resolvedOptions.optInKeywords.includes(upperText) &&
+												link &&
+												!link.optedIn
+											) {
+												link = await setLinkOptInStatus(
+													ctx.adapter,
+													link.phoneNumber,
+													true,
+													at,
+												);
+											}
+
+											if (
+												buttonId &&
+												isSignedPayButtonPayload(buttonId) &&
+												resolvedOptions.checkout.enabled
+											) {
+												const verified = verifyPayButtonPayload(
+													buttonId,
+													ctx.secret,
+													at,
+												);
+												if (verified && link) {
+													const invoice =
+														await ctx.internalAdapter.findInvoiceById(
+															verified.invoiceId,
+														);
+													if (
+														invoice &&
+														invoice.customer_id === link.customerId
+													) {
+														await ctx.jobs.enqueue<ExecuteSignedPayJobPayload>(
+															WHATSAPP_JOB_EXECUTE_SIGNED_PAY,
+															{
+																invoiceId: verified.invoiceId,
+																waId: msg.from,
+																phoneNumber: link.phoneNumber,
+																customerId: link.customerId,
+																providerMessageId: msg.id,
+															},
+															{
+																jobId: `wa-btn-${msg.id}`,
+																attempts: 3,
+																backoff: { type: "exponential", delay: 3_000 },
+															},
+														);
+													}
+												}
+											}
+
+											if (
+												kind === "order" &&
+												msg.order &&
+												resolvedOptions.checkout.enabled &&
+												resolvedOptions.checkout.catalogOrders
+											) {
+												const resolvedItems: {
+													priceId: string;
+													quantity: number;
+												}[] = [];
+												const unmappedRetailerIds: string[] = [];
+
+												for (const item of msg.order.product_items) {
+													const priceId = await resolveCatalogPriceId(
+														ctx,
+														resolvedOptions,
+														{
+															retailerId: item.product_retailer_id,
+															catalogId: msg.order.catalog_id,
+															waId: msg.from,
+															customerId: link?.customerId ?? null,
+														},
+													);
+													if (!priceId) {
+														unmappedRetailerIds.push(item.product_retailer_id);
+													} else {
+														resolvedItems.push({
+															priceId,
+															quantity: item.quantity,
+														});
+													}
+												}
+
+												if (unmappedRetailerIds.length > 0) {
+													await ctx.events.emit(
+														whatsappEvents.orderUnmapped.name,
+														{
+															providerMessageId: msg.id,
+															catalogId: msg.order.catalog_id,
+															waId: msg.from,
+															customerId: link?.customerId ?? null,
+															unmappedRetailerIds,
+														},
+														{
+															objectType: "whatsapp_order",
+															objectId: msg.id,
+															idempotencyKey: `wa:unmapped:${msg.id}`,
+														},
+													);
+												} else if (resolvedItems.length > 0) {
+													await ctx.jobs.enqueue<ProcessCatalogOrderJobPayload>(
+														WHATSAPP_JOB_PROCESS_CATALOG_ORDER,
+														{
+															waId: msg.from,
+															phoneNumber: normalizedPhone,
+															customerId: link?.customerId ?? null,
+															catalogId: msg.order.catalog_id,
+															providerMessageId: msg.id,
+															items: resolvedItems,
+														},
+														{
+															jobId: `wa-order-${msg.id}`,
+															attempts: 3,
+															backoff: { type: "exponential", delay: 3_000 },
+														},
+													);
+												}
+											}
+
+											await ctx.events.emit(
+												whatsappEvents.messageReceived.name,
 												{
+													providerMessageId: msg.id,
 													waId: msg.from,
 													phoneNumber: normalizedPhone,
 													customerId: link?.customerId ?? null,
-													catalogId: msg.order.catalog_id,
-													providerMessageId: msg.id,
-													items: resolvedItems,
+													kind,
+													text,
+													buttonId,
 												},
 												{
-													jobId: `wa-order-${msg.id}`,
-													attempts: 3,
-													backoff: { type: "exponential", delay: 3_000 },
+													objectType: "whatsapp_message",
+													objectId: msg.id,
+													idempotencyKey: `wa:in:${msg.id}`,
 												},
 											);
-										}
-									}
-
-									await ctx.events.emit(
-										whatsappEvents.messageReceived.name,
-										{
-											providerMessageId: msg.id,
-											waId: msg.from,
-											phoneNumber: normalizedPhone,
-											customerId: link?.customerId ?? null,
-											kind,
-											text,
-											buttonId,
 										},
-										{
-											objectType: "whatsapp_message",
-											objectId: msg.id,
-											idempotencyKey: `wa:in:${msg.id}`,
-										},
+										{ requireTransaction: true },
 									);
 								}
 							}
