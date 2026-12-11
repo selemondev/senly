@@ -746,7 +746,10 @@ export class WebhookVerificationError extends Error {
 			| "TIMESTAMP_TOO_OLD"
 			| "TIMESTAMP_TOO_NEW"
 			| "SIGNATURE_MISMATCH"
-			| "INVALID_SECRET",
+			| "INVALID_SECRET"
+			| "BODY_UNREADABLE"
+			| "INVALID_JSON"
+			| "VERIFICATION_FAILED",
 	) {
 		super(message);
 		initializeError(this, "WebhookVerificationError");

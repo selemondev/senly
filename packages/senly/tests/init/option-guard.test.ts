@@ -51,6 +51,17 @@ describe("createSenly option guard", () => {
 		vi.unstubAllEnvs();
 	});
 
+	test("validates the webhook timeout and alert destination before starting workers", () => {
+		for (const timeoutMs of [0, -1, 1.5, 30001, Number.NaN])
+			expect(() => start({ webhooks: { timeoutMs } })).toThrow(
+				"webhooks.timeoutMs",
+			);
+		expect(() =>
+			start({ webhooks: { alertEmail: "ops@example.com" } }),
+		).toThrow("email adapter");
+		expect(() => start({ webhooks: { timeoutMs: 30000 } })).not.toThrow();
+	});
+
 	test("an apiKey option is refused without printing its value", () => {
 		const error = refusalOf({ apiKey: "x" });
 

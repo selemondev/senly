@@ -16,12 +16,13 @@ In the **Endpoints** tab, each row shows the endpoint host, status, last deliver
 
 ## Debug and replay deliveries
 
-Switch to **Deliveries** (or click any delivery ID `whd_...`) to inspect a single delivery attempt (`/webhook-deliveries/$id`):
+Open **Deliveries** or select a delivery ID (`whd_...`) to inspect the delivery at `/webhook-deliveries/$id`.
 
-- **Request & response:** View the HTTP status code, response duration, failure details, and all sent headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
-- **Payload & raw data:** Inspect the exact JSON body delivered to the receiver.
-- **Copy as cURL:** Copy an equivalent `curl` command to reproduce the request locally from your terminal.
-- **Retry delivery:** Resend the delivery immediately when debugging a fixed webhook handler (disabled when Studio is launched with `--read-only`).
+- **Request headers** shows the latest recorded headers, including after a failed HTTP request. The `webhook-id` identifies the delivery and `senly-attempt` identifies the attempt. Each new request replaces the previous headers.
+- **Response** shows the HTTP status, duration, and failure details when available.
+- **Payload** shows the JSON body sent to the receiver.
+- **Copy as cURL** copies a command to reproduce the request locally.
+- **Retry delivery** queues a manual replay immediately and restarts the attempt count. This action is disabled in read-only mode.
 
 ## Related
 
