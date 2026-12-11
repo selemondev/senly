@@ -2,6 +2,7 @@ import { buildSchema, generateSQL } from "@senly/schema/engine";
 import { UnrecoverableError } from "bullmq";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import type {
 	SenlyInvoiceHookEvent,
@@ -30,7 +31,11 @@ import {
 	resolveWhatsAppOptions,
 } from "@/core/plugins/whatsapp/types";
 import type { PaymentContext } from "@/core/types/context";
-import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import type {
+	DBAdapter,
+	DBTransactionAdapter,
+	Where,
+} from "@/core/types/db/adapter";
 import { partialFake } from "@/test-support/partial-fake";
 
 type RowCell =
@@ -128,7 +133,9 @@ const createInMemoryAdapter = (
 		transaction: async (callback) =>
 			callback(
 				// SAFETY: in-memory test double runs transactions inline on the same adapter.
-				impl as Parameters<Parameters<DBAdapter["transaction"]>[0]>[0],
+				partialFake<DBTransactionAdapter>(
+					impl as Partial<DBTransactionAdapter>,
+				),
 			),
 	});
 };
@@ -210,11 +217,7 @@ const createMockPluginContext = (
 			warn: () => {},
 			error: () => {},
 		},
-		rateLimit: () =>
-			// SAFETY: better-call middleware expects a function returning { response }.
-			(async () => ({ response: {} })) as ReturnType<
-				SenlyPluginContext["rateLimit"]
-			>,
+		rateLimit: () => createPaymentMiddleware(async () => ({})),
 		events: {
 			emit: async (name, data) => {
 				// SAFETY: plugin events emit flat JSON-compatible event records in tests.
@@ -433,9 +436,9 @@ describe("whatsapp plugin", () => {
 			},
 			client: { sendMessage },
 		});
-		plugin.init?.(ctx);
+		plugin.init?.();
 		const endpoints = plugin.endpoints!(ctx);
-		const jobs = plugin.jobs!(ctx);
+		const jobs = plugin.jobs!();
 
 		const linked = await endpoints.links.link({
 			body: { customerId: "cus_1", phoneNumber: "0712345678" },
@@ -842,7 +845,7 @@ describe("whatsapp plugin", () => {
 			},
 			client: { sendMessage },
 		});
-		plugin.init?.(ctx);
+		plugin.init?.();
 		const endpoints = plugin.endpoints!(ctx);
 
 		await endpoints.links.link({
@@ -956,7 +959,7 @@ describe("whatsapp plugin", () => {
 			checkout: { enabled: false },
 			client: { sendMessage },
 		});
-		disabledPlugin.init?.(ctx);
+		disabledPlugin.init?.();
 		const disabledEndpoints = disabledPlugin.endpoints!(ctx);
 		await expect(
 			disabledEndpoints.checkout.promptPayment({

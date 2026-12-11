@@ -54,7 +54,10 @@ export interface WhatsAppCatalogResolutionInput {
 	customerId: string | null;
 }
 
-export type WhatsAppFetch = typeof fetch;
+export type WhatsAppFetch = (
+	input: string | URL | Request,
+	init?: RequestInit,
+) => Promise<Response>;
 
 export interface CreateWhatsAppCloudClientConfig {
 	apiBase?: string | undefined;
