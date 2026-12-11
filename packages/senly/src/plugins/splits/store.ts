@@ -48,6 +48,7 @@ export interface StoredSplitLedgerEntry extends SplitLedgerEntry {
 }
 
 export interface StoredSplitPayout extends SplitPayout {
+	explicitAmount?: boolean | null;
 	providerOriginatorConversationId: string | null;
 	providerConversationId: string | null;
 	idempotencyKey: string;
@@ -164,6 +165,7 @@ export interface FindUnreleasedCreditsDueInput {
 }
 
 export interface CreateSplitPayoutInput {
+	explicitAmount?: boolean;
 	recipientId: string;
 	currency: SplitCurrency;
 	grossAmount: number;
@@ -431,6 +433,7 @@ const payoutRowSchema = z
 		id: z.string(),
 		recipient_id: z.string(),
 		currency: currencySchema,
+		explicit_amount: booleanColumnSchema.nullable().optional(),
 		gross_amount: z.number().int(),
 		fee_amount: z.number().int(),
 		net_amount: z.number().int(),
@@ -449,6 +452,7 @@ const payoutRowSchema = z
 		id: parsed.id,
 		recipientId: parsed.recipient_id,
 		currency: parsed.currency,
+		explicitAmount: parsed.explicit_amount ?? null,
 		grossAmount: parsed.gross_amount,
 		feeAmount: parsed.fee_amount,
 		netAmount: parsed.net_amount,
@@ -1451,6 +1455,7 @@ export const createSplitPayoutRow = async (
 		id: createSplitId("sppo"),
 		recipient_id: recipientId,
 		currency,
+		explicit_amount: input.explicitAmount ?? null,
 		gross_amount: grossAmount,
 		fee_amount: feeAmount,
 		net_amount: netAmount,

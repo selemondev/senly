@@ -135,6 +135,7 @@ export const splitPayoutsSchema = defineTable(
 		id: column.string("id", { length: 48 }).primaryKey(),
 		recipientId: column.string("recipient_id", { length: 48 }).notNull(),
 		currency: column.string("currency", { length: 3 }).notNull(),
+		explicitAmount: column.boolean("explicit_amount"),
 		grossAmount: column.integer("gross_amount").notNull(),
 		feeAmount: column.integer("fee_amount").default(0).notNull(),
 		netAmount: column.integer("net_amount").notNull(),
