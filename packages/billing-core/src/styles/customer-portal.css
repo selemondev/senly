@@ -713,7 +713,10 @@
 	}
 }
 
-:where(.senly-customer-portal__invoice:has(:focus-visible) > td) {
+:where(
+	.senly-customer-portal__invoice:has(:focus-visible)
+		> .senly-customer-portal__invoice-cell
+) {
 	background-color: var(--senly-portal-quiet);
 }
 

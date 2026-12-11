@@ -71,7 +71,7 @@ function rowClick(event: MouseEvent, id: string) {
 						:data-selected="invoice.id === selectedId ? '' : undefined"
 						@click="onSelect ? rowClick($event, invoice.id) : undefined"
 					>
-						<td class="senly-invoices__invoice">
+						<td class="senly-invoices__cell senly-invoices__invoice">
 							<button
 								v-if="onSelect"
 								type="button"
@@ -95,14 +95,14 @@ function rowClick(event: MouseEvent, id: string) {
 								</template>
 							</span>
 						</td>
-						<td>
+						<td class="senly-invoices__cell">
 							<span
 								class="senly-invoices__status"
 								:data-status="invoice.status"
 								>{{ invoiceStatusLabel(invoice.status, statusLabels) }}</span
 							>
 						</td>
-						<td class="senly-invoices__amount">
+						<td class="senly-invoices__cell senly-invoices__amount">
 							<RenderNode :node="invoice.amount" />
 						</td>
 					</tr>

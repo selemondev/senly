@@ -79,11 +79,11 @@
 	flex-shrink: 0;
 }
 
-:where(.senly-pagination__link:has(> svg:first-child:not(:last-child))) {
+:where(.senly-pagination__link:has(> svg:first-child:nth-last-child(n + 2))) {
 	padding-inline-start: calc(var(--senly-pagination-padding-inline) - 2px);
 }
 
-:where(.senly-pagination__link:has(> svg:last-child:not(:first-child))) {
+:where(.senly-pagination__link:has(> svg:last-child:nth-child(n + 2))) {
 	padding-inline-end: calc(var(--senly-pagination-padding-inline) - 2px);
 }
 

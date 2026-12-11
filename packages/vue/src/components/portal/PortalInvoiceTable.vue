@@ -89,7 +89,9 @@ const openFromRow = (event: MouseEvent, id: string) => {
 						class="senly-customer-portal__invoice"
 						@click="onViewInvoice ? openFromRow($event, invoice.id) : undefined"
 					>
-						<td class="senly-customer-portal__invoice-main">
+						<td
+							class="senly-customer-portal__invoice-cell senly-customer-portal__invoice-main"
+						>
 							<button
 								v-if="onViewInvoice"
 								type="button"
@@ -110,17 +112,21 @@ const openFromRow = (event: MouseEvent, id: string) => {
 								</template>
 							</span>
 						</td>
-						<td>
+						<td class="senly-customer-portal__invoice-cell">
 							<PortalStatusPill
 								:tone="portalInvoiceStatus[invoice.status].tone"
 							>
 								{{ portalInvoiceStatus[invoice.status].label }}
 							</PortalStatusPill>
 						</td>
-						<td class="senly-customer-portal__invoice-amount">
+						<td
+							class="senly-customer-portal__invoice-cell senly-customer-portal__invoice-amount"
+						>
 							<RenderNode :node="invoice.amount" />
 						</td>
-						<td class="senly-customer-portal__invoice-action">
+						<td
+							class="senly-customer-portal__invoice-cell senly-customer-portal__invoice-action"
+						>
 							<Button
 								v-if="isInvoicePayable(invoice.status) && onPayInvoice"
 								size="sm"

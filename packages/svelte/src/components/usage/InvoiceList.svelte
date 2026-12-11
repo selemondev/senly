@@ -73,7 +73,7 @@
 							class="senly-invoices__row"
 							data-selected={selected ? "" : undefined}
 							onclick={onSelect ? (event) => rowClick(invoice.id, event) : undefined}
-							><td class="senly-invoices__invoice"
+							><td class="senly-invoices__cell senly-invoices__invoice"
 								>{#if onSelect}<button
 										type="button"
 										class="senly-invoices__number senly-invoices__open"
@@ -87,8 +87,10 @@
 											aria-hidden="true">{" · "}</span
 										><span>{copy.dueDate} {invoice.dueDate}</span>{/if}</span
 								></td
-							><td><InvoiceStatusBadge status={invoice.status} labels={statusLabels} /></td
-							><td class="senly-invoices__amount"><RenderNode node={invoice.amount} /></td
+							><td class="senly-invoices__cell"
+								><InvoiceStatusBadge status={invoice.status} labels={statusLabels} /></td
+							><td class="senly-invoices__cell senly-invoices__amount"
+								><RenderNode node={invoice.amount} /></td
 							></tr
 						>{/each}</tbody
 				></table

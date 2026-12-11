@@ -110,7 +110,7 @@ export function InvoiceList({
 												: undefined
 										}
 									>
-										<td className="senly-invoices__invoice">
+										<td className="senly-invoices__cell senly-invoices__invoice">
 											{select ? (
 												<button
 													type="button"
@@ -143,13 +143,15 @@ export function InvoiceList({
 												) : null}
 											</span>
 										</td>
-										<td>
+										<td className="senly-invoices__cell">
 											<InvoiceStatusBadge
 												status={invoice.status}
 												labels={statusLabels}
 											/>
 										</td>
-										<td className="senly-invoices__amount">{invoice.amount}</td>
+										<td className="senly-invoices__cell senly-invoices__amount">
+											{invoice.amount}
+										</td>
 									</tr>
 								);
 							})}

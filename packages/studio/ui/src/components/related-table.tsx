@@ -522,6 +522,15 @@ export const RelatedTableView = <T extends object>({
 	const filterCopy = emptyFilterCopy(noun, activeFilters(state, filters));
 	const stranded = !pending && rows.length === 0 && (total ?? 0) > 0;
 	const sortable = columns.some((column) => column.sortKey !== undefined);
+	let lastVisibleBelow56Id: string | undefined;
+	let lastVisibleBelow40Id: string | undefined;
+	for (const leaf of table.getVisibleLeafColumns()) {
+		const priority = byId.get(leaf.id)?.priority;
+		if (priority !== 3 && priority !== 4) {
+			lastVisibleBelow56Id = leaf.id;
+			if (priority !== 2) lastVisibleBelow40Id = leaf.id;
+		}
+	}
 
 	return (
 		<Card
@@ -616,6 +625,16 @@ export const RelatedTableView = <T extends object>({
 												key={header.id}
 												className={headerClassName(column.kind)}
 												data-priority={column.priority}
+												data-last-below-56={
+													header.column.id === lastVisibleBelow56Id
+														? ""
+														: undefined
+												}
+												data-last-below-40={
+													header.column.id === lastVisibleBelow40Id
+														? ""
+														: undefined
+												}
 												aria-sort={
 													!sortable || !header.column.getCanSort()
 														? undefined
@@ -662,6 +681,16 @@ export const RelatedTableView = <T extends object>({
 												key={cell.id}
 												className={cellClassName(column)}
 												data-priority={column.priority}
+												data-last-below-56={
+													cell.column.id === lastVisibleBelow56Id
+														? ""
+														: undefined
+												}
+												data-last-below-40={
+													cell.column.id === lastVisibleBelow40Id
+														? ""
+														: undefined
+												}
 												title={column.title?.(row.original)}
 											>
 												{flexRender(

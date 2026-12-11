@@ -47,6 +47,7 @@ import {
 } from "./src/components/docs";
 import { COLORED_CODE_ICONS } from "./src/components/docs/code-icons";
 import { SENLY_CODE_THEME } from "./src/components/docs/code-theme";
+import { NotebookLayoutMarker } from "./src/components/docs/notebook-layout-marker";
 import { SectionNav } from "./src/components/docs/section-nav";
 import {
 	docsSections,
@@ -69,6 +70,9 @@ import { FullSearchTrigger } from "./src/components/site/search-trigger";
 import { siGithubPath } from "./src/lib/brand-paths";
 import { GITHUB_URL } from "./src/lib/site";
 import { getSharedTwoslashTransformer } from "./src/lib/twoslash";
+
+const NOTEBOOK_LAYOUT_SCRIPT =
+	';if(location.pathname==="/docs"||location.pathname.startsWith("/docs/")){document.documentElement.setAttribute("data-notebook-layout","");document.addEventListener("DOMContentLoaded",function(){if(!document.getElementById("nd-notebook-layout"))document.documentElement.removeAttribute("data-notebook-layout");},{once:true});}';
 
 const SITE_NAME = "Senly";
 const DOCS_FOLDER = "docs";
@@ -411,6 +415,12 @@ export default defineConfig({
 			const tree = withDocsTabs(props.tree);
 			return next({
 				...props,
+				children: (
+					<>
+						<NotebookLayoutMarker />
+						{props.children}
+					</>
+				),
 				tree,
 				tabs: false,
 				links: DOCS_LINKS,
@@ -604,7 +614,8 @@ export default defineConfig({
 								__html:
 									PACKAGE_MANAGER_CHOICE.script +
 									FRAMEWORK_CHOICE.script +
-									MOD_KEY.script,
+									MOD_KEY.script +
+									NOTEBOOK_LAYOUT_SCRIPT,
 							}}
 						/>
 					</>

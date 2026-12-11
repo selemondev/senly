@@ -458,7 +458,7 @@ export function SenlySearchDialogPanel(props: SharedProps) {
 		>
 			<SearchDialogOverlay data-senly-search-overlay="" />
 			<SearchDialogContent data-senly-search="">
-				<SearchDialogHeader>
+				<SearchDialogHeader data-search-header="">
 					<SearchDialogIcon />
 					<SearchDialogInput placeholder={activeScope.placeholder} />
 					<SearchDialogClose aria-label="Close search">

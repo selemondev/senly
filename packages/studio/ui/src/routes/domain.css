@@ -101,7 +101,9 @@
 		grid-column: 2;
 	}
 
-	.domain-list__head:has(> .domain-list__primary) > * {
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__heading,
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__primary,
+	.domain-list__head:has(> .domain-list__primary) > .domain-list__tools {
 		margin-inline: 0;
 		padding-left: 0;
 	}
@@ -2030,12 +2032,7 @@
 		display: none;
 	}
 
-	.domain-related-table
-		:is(th, td):not(
-			[data-priority="3"],
-			[data-priority="4"],
-			:has(~ :not([data-priority="3"], [data-priority="4"]))
-		) {
+	.domain-related-table :is(th, td)[data-last-below-56] {
 		padding-right: 0;
 	}
 }
@@ -2045,15 +2042,7 @@
 		display: none;
 	}
 
-	.domain-related-table
-		:is(th, td):not(
-			[data-priority="2"],
-			[data-priority="3"],
-			[data-priority="4"],
-			:has(
-				~ :not([data-priority="2"], [data-priority="3"], [data-priority="4"])
-			)
-		) {
+	.domain-related-table :is(th, td)[data-last-below-40] {
 		padding-right: 0;
 	}
 }
