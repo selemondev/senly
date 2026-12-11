@@ -11,7 +11,7 @@ export const WEBHOOK_BREAKER_LIMIT = 1_000;
 export const WEBHOOK_BREAKER_IDLE_MS = 15 * 60_000;
 
 export interface WebhookCircuitBreakers {
-	get(endpointId: string): WebhookCircuitBreakerHandle;
+	get(endpointId: string, timeoutMs?: number): WebhookCircuitBreakerHandle;
 	evict(endpointId: string): void;
 	readonly size: number;
 	shutdown(): void;
@@ -25,10 +25,11 @@ const STATE_MESSAGES = {
 
 const createWebhookBreaker = (
 	endpointId: string,
+	timeoutMs: number,
 ): WebhookCircuitBreakerHandle => {
 	const breaker = new CircuitBreaker(async (fn: () => Promise<void>) => fn(), {
 		name: `webhook:${endpointId}`,
-		timeout: 10_000,
+		timeout: timeoutMs,
 		errorThresholdPercentage: 50,
 		resetTimeout: 60_000,
 		rollingCountTimeout: 5 * 60_000,
@@ -131,10 +132,13 @@ export const createWebhookCircuitBreakers = (
 		entry.breaker.shutdown();
 	};
 
-	const get = (endpointId: string): WebhookCircuitBreakerHandle => {
+	const get = (
+		endpointId: string,
+		timeoutMs = 10000,
+	): WebhookCircuitBreakerHandle => {
 		const at = realClock.now().getTime();
 		const entry = entries.get(endpointId) ?? {
-			breaker: createWebhookBreaker(endpointId),
+			breaker: createWebhookBreaker(endpointId, timeoutMs),
 			usedAt: at,
 		};
 		entry.usedAt = at;

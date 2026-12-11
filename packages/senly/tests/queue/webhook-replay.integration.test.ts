@@ -79,6 +79,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		beforeEach(async () => {
+			await queues.webhook.obliterate({ force: true });
 			await database.reset();
 		});
 

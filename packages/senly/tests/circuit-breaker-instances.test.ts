@@ -137,3 +137,22 @@ test("evicting an endpoint's webhook breaker shuts it down and the next lookup c
 	expect(breakers.size).toBe(1);
 	breakers.shutdown();
 });
+
+test("webhook circuit breakers honor shorter and longer delivery deadlines", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const breakers = createWebhookCircuitBreakers();
+	try {
+		const short = breakers.get("we_short", 250);
+		const long = breakers.get("we_long", 20000);
+		const slow = () =>
+			new Promise<string>((resolve) => setTimeout(() => resolve("ok"), 15000));
+		const outcomes = Promise.allSettled([short.fire(slow), long.fire(slow)]);
+		await vi.advanceTimersByTimeAsync(15001);
+		expect(await outcomes).toMatchObject([
+			{ status: "rejected", reason: { code: "ETIMEDOUT" } },
+			{ status: "fulfilled", value: "ok" },
+		]);
+	} finally {
+		breakers.shutdown();
+	}
+});
