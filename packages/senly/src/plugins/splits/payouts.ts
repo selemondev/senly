@@ -259,6 +259,8 @@ const assertIdempotencyMatch = (
 	if (
 		existing.recipientId !== input.recipientId ||
 		existing.currency !== input.currency ||
+		(existing.explicitAmount != null &&
+			existing.explicitAmount !== (input.amount !== undefined)) ||
 		(input.amount !== undefined && existing.grossAmount !== input.amount)
 	) {
 		throw new ApiError(
@@ -603,6 +605,7 @@ export const initiateSplitPayout = async (
 				createSplitPayoutRow(ctx.adapter, {
 					recipientId: recipient.id,
 					currency: input.currency,
+					explicitAmount: input.amount !== undefined,
 					grossAmount: planned.grossAmount,
 					feeAmount: planned.feeAmount,
 					netAmount: planned.netAmount,
