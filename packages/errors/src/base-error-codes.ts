@@ -133,6 +133,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	USAGE_AGGREGATION_NEEDS_METER:
 		"UNIQUE_COUNT needs a meter; a price billed from usage records cannot count unique values",
 	INVOICE_NOT_FOUND: "Invoice not found",
+	INVOICE_OWNERSHIP_MISMATCH: "The invoice does not belong to this customer",
 	INVOICE_PAYMENT_IN_PROGRESS:
 		"Invoice has a payment in progress; apply the balance after it ends",
 	PAYMENT_INTENT_NOT_FOUND: "Payment intent not found",
@@ -208,6 +209,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	WEBHOOK_ENDPOINT_NOT_FOUND: "Webhook endpoint not found",
 	WEBHOOK_DELIVERY_IN_PROGRESS:
 		"Webhook delivery is being sent; replay it after the attempt finishes",
+	DUPLICATE_WEBHOOK_SECRET:
+		"Another webhook endpoint already uses this signing key",
 	DUPLICATE_WEBHOOK_URL: "A webhook endpoint with this URL already exists",
 	INVALID_WEBHOOK_SECRET:
 		"Webhook secret must be whsec_ plus base64 of 24 to 64 random bytes",
@@ -431,6 +434,13 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_RECEIPT_ALREADY_USED:
 		"The transfer is already attached to another refund",
 	PAYOUT_NOT_FOUND: "Payout not found",
+	SPLIT_PAYOUT_NOT_FOUND: "Split payout not found",
+	SPLIT_CALLBACK_URL_UNAVAILABLE:
+		"The split payout callback base URL is missing or invalid",
+	SPLIT_IDEMPOTENCY_KEY_CONFLICT:
+		"The idempotency key was used for a different split payout request",
+	SPLIT_INVALID_CALLBACK_TOKEN:
+		"The callback token is invalid, expired or belongs to another split payout",
 	PAYOUT_ALREADY_PROCESSING: "Payout can no longer be processed or canceled",
 	PAYOUT_ALREADY_SUCCEEDED: "Payout has already succeeded",
 	PAYOUT_ALREADY_FAILED: "Payout has already failed",
