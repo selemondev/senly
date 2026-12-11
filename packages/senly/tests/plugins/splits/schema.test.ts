@@ -32,7 +32,7 @@ describe("splits schema, options, errors, and events", () => {
 		expect(codes.sort()).toEqual([...SPLIT_ERROR_CODES].sort());
 	});
 
-	it("declares all six split webhook events with webhook: true", () => {
+	it("declares all seven split webhook events with webhook: true", () => {
 		const names = Object.values(splitsEvents).map((event) => ({
 			name: event.name,
 			webhook: event.webhook,
@@ -42,6 +42,7 @@ describe("splits schema, options, errors, and events", () => {
 			{ name: "split.payout.created", webhook: true },
 			{ name: "split.payout.succeeded", webhook: true },
 			{ name: "split.payout.failed", webhook: true },
+			{ name: "split.payout.review_required", webhook: true },
 			{ name: "split.refund_offset", webhook: true },
 			{ name: "split.balance_negative", webhook: true },
 		]);

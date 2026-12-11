@@ -1156,6 +1156,49 @@ describe.skipIf(testClockUnavailable() !== null)(
 			expect(listedPayouts.data).toHaveLength(1);
 			expect(listedPayouts.data[0]?.id).toBe(createdPayout.id);
 
+			const reconciledSettled = await sdk.splits.payouts.reconcile({
+				splitPayoutId: createdPayout.id,
+			});
+			expect(reconciledSettled.action).toBe("already_settled");
+
+			await appendLedgerEntry(context.adapter, {
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				kind: "allocation_credit",
+				amount: 5000,
+				idempotencyKey: "alloc:pg:resolve-check",
+			});
+			const stuckPayout = await sdk.splits.payouts.create({
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				amount: 5000,
+				idempotencyKey: "e2e-resolve-1",
+			});
+			const resolvedFailed = await sdk.splits.payouts.resolve({
+				splitPayoutId: stuckPayout.id,
+				outcome: "failed",
+				failureCode: "OPERATOR_RELEASED",
+				retryable: false,
+			});
+			expect(resolvedFailed).toMatchObject({
+				id: stuckPayout.id,
+				status: "failed",
+				failureCode: "OPERATOR_RELEASED",
+				retryable: false,
+			});
+			const balanceAfterResolve = await sdk.splits.balances.retrieve({
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+			});
+			expect(balanceAfterResolve).toEqual({
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+				pending: 0,
+				available: 5000,
+				reserved: 0,
+				paidTotal: 7000,
+			});
+
 			const updatedRecipient = await sdk.splits.recipients.update({
 				recipientId: recipient.id,
 				name: "Northwind Creative Studio",

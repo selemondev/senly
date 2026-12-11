@@ -57,4 +57,9 @@ export const splitsErrors = defineSenlyErrors("splits", {
 		message: "Split payout is not in a retryable failed state.",
 		statusCode: 409,
 	},
+	payoutAlreadySettled: {
+		code: "SPLIT_PAYOUT_ALREADY_SETTLED",
+		message: "Split payout is already in a terminal settled state.",
+		statusCode: 409,
+	},
 });

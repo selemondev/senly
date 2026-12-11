@@ -25,6 +25,7 @@ import {
 	findSplitPayoutByConversation,
 	findSplitPayoutById,
 	findSplitPayoutByIdempotencyKey,
+	findStaleSplitPayouts,
 	lockRecipientRow,
 	lockSplitPayoutRow,
 	type StoredSplitPayout,
@@ -42,6 +43,8 @@ import type {
 	ResolvedSplitsOptions,
 	SplitCurrency,
 	SplitPayout,
+	SplitPayoutReconcileResult,
+	SplitPayoutReviewReason,
 	SplitPayoutStatus,
 	SplitRecipient,
 } from "./types";
@@ -49,7 +52,12 @@ import type {
 export const SPLIT_JOB_DISPATCH_PAYOUT = "dispatchPayout";
 export const SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT = "retryAutomaticPayout";
 export const SPLIT_JOB_RECONCILE_PAYOUT = "reconcilePayoutStatus";
+export const SPLIT_JOB_SWEEP_STUCK_PAYOUTS = "sweepStuckPayouts";
 export const MAX_AUTOMATIC_RETRY_DEPTH = 5;
+export const STALE_PENDING_PAYOUT_MS = 2 * 60_000;
+export const STALE_PROCESSING_PAYOUT_MS = 5 * 60_000;
+export const STALE_PROCESSING_REVIEW_MS = 15 * 60_000;
+export const SWEEP_STUCK_PAYOUTS_INTERVAL_MS = 5 * 60_000;
 
 const PAYOUT_IDEMPOTENCY_CONSTRAINT = "split_payouts_idempotency_key_unique";
 const DEFAULT_MINIMUM_PAYOUT_MINOR_UNITS = 1000;
@@ -57,11 +65,13 @@ const DEFAULT_DISPATCH_TIMEOUT_MS = 30_000;
 const DEFAULT_AUTOMATIC_RETRY_DELAY_MS = 15 * 60_000;
 const DEFAULT_RECONCILE_DELAY_MS = 2 * 60_000;
 const MAX_RECONCILE_ATTEMPTS = 3;
+const STALE_PAYOUT_SWEEP_LIMIT = 100;
 const ROLLING_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MIN_DAILY_LIMIT_RETRY_DELAY_MS = 1_000;
 const DAILY_LIMIT_WINDOW_BUFFER_MS = 1_000;
 const FLOAT_SHORTFALL_FAILURE_CODE = "payout_insufficient_balance";
 const DEFAULT_QUEUE_TIMEOUT_CODE = "PAYOUT_QUEUE_TIMEOUT";
+const OPERATOR_FAILED_DEFAULT_CODE = "OPERATOR_MARKED_FAILED";
 
 const IGNORABLE_AUTOMATIC_RETRY_CODES = new Set<string>([
 	"SPLIT_BELOW_MINIMUM_PAYOUT",
@@ -83,6 +93,37 @@ export interface RetryAutomaticPayoutJobPayload {
 export interface ReconcilePayoutStatusJobPayload {
 	splitPayoutId: string;
 	attempt: number;
+	batchId?: string;
+}
+
+export interface SweepStuckPayoutsJobPayload {
+	reschedule?: boolean;
+}
+
+export interface ReconcileSplitPayoutInput {
+	splitPayoutId: string;
+}
+
+export interface ResolveSplitPayoutInput {
+	splitPayoutId: string;
+	outcome: "succeeded" | "failed";
+	providerTransactionId?: string;
+	failureCode?: string;
+	retryable?: boolean;
+}
+
+export interface SweepStuckPayoutsOptions {
+	now?: Date;
+	stalePendingMs?: number;
+	staleProcessingMs?: number;
+	staleProcessingReviewMs?: number;
+	limit?: number;
+}
+
+export interface SweepStuckPayoutsResult {
+	dispatchedPendingCount: number;
+	reconciledProcessingCount: number;
+	reviewAlertedCount: number;
 }
 
 export interface InitiateSplitPayoutInput {
@@ -292,11 +333,44 @@ const enqueueDispatchJob = async (
 	ctx: SenlyPluginContext,
 	splitPayoutId: string,
 	automatic: boolean,
+	jobIdOverride?: string,
 ): Promise<void> => {
 	await ctx.jobs.enqueue<DispatchSplitPayoutJobPayload>(
 		SPLIT_JOB_DISPATCH_PAYOUT,
 		{ splitPayoutId, automatic },
-		{ jobId: `split-payout-${splitPayoutId}` },
+		{ jobId: jobIdOverride ?? `split-payout-${splitPayoutId}` },
+	);
+};
+
+const reconcileJobIdFor = (
+	splitPayoutId: string,
+	attempt: number,
+	batchId?: string,
+): string =>
+	batchId
+		? `split-reconcile-${splitPayoutId}-${batchId}-${attempt}`
+		: `split-reconcile-${splitPayoutId}-${attempt}`;
+
+const emitPayoutReviewRequiredEvent = async (
+	ctx: SenlyPluginContext,
+	payout: StoredSplitPayout,
+	reason: SplitPayoutReviewReason,
+): Promise<void> => {
+	const idempotencyKey =
+		reason === "late_success_after_failure"
+			? `split.payout.review_required:${payout.id}:late_success_after_failure`
+			: `split.payout.review_required:${payout.id}`;
+	await ctx.events.emit(
+		splitsEvents.payoutReviewRequired.name,
+		{
+			splitPayout: toEventPayout(payout),
+			reason,
+		},
+		{
+			objectType: "split_payout",
+			objectId: payout.id,
+			idempotencyKey,
+		},
 	);
 };
 
@@ -402,6 +476,9 @@ export const initiateSplitPayout = async (
 		);
 		if (existing) {
 			assertIdempotencyMatch(existing, input);
+			if (existing.status === "pending") {
+				await enqueueDispatchJob(ctx, existing.id, automatic);
+			}
 			return toPublicSplitPayout(existing);
 		}
 	}
@@ -569,7 +646,7 @@ export const initiateSplitPayout = async (
 		return null;
 	}
 
-	if (txResult.created) {
+	if (txResult.created || txResult.payout.status === "pending") {
 		await enqueueDispatchJob(ctx, txResult.payout.id, automatic);
 	}
 
@@ -1048,40 +1125,53 @@ export const settleSplitPayoutCallback = async (
 				? new Date(parsedResult.completedAt)
 				: receivedAt;
 
-		const settled = await runWithTransaction(ctx.adapter, async () => {
-			await lockRecipientRow(ctx.adapter, candidate.recipientId);
-			const locked = await lockSplitPayoutRow(ctx.adapter, candidate.id);
-			if (
-				!locked ||
-				locked.status === "succeeded" ||
-				locked.status === "failed"
-			) {
-				return null;
-			}
-			const updated = await updateSplitPayoutRow(ctx.adapter, {
-				splitPayoutId: locked.id,
-				status: "succeeded",
-				providerTransactionId: parsedResult.transactionId,
-				failureCode: null,
-				retryable: false,
-				completedAt,
-			});
-			if (!updated) return null;
-			await appendLedgerEntry(ctx.adapter, {
-				recipientId: updated.recipientId,
-				currency: updated.currency,
-				kind: "payout_settled",
-				amount: 0,
-				splitPayoutId: updated.id,
-				idempotencyKey: `settle:${updated.id}`,
-				createdAt: completedAt,
-			});
-			return updated;
-		});
+		const settlementOutcome = await runWithTransaction(
+			ctx.adapter,
+			async () => {
+				await lockRecipientRow(ctx.adapter, candidate.recipientId);
+				const locked = await lockSplitPayoutRow(ctx.adapter, candidate.id);
+				if (!locked || locked.status === "succeeded") {
+					return { kind: "ignored" as const };
+				}
+				if (locked.status === "failed") {
+					return { kind: "late_after_failure" as const, payout: locked };
+				}
+				const updated = await updateSplitPayoutRow(ctx.adapter, {
+					splitPayoutId: locked.id,
+					status: "succeeded",
+					providerTransactionId: parsedResult.transactionId,
+					failureCode: null,
+					retryable: false,
+					completedAt,
+				});
+				if (!updated) return { kind: "ignored" as const };
+				await appendLedgerEntry(ctx.adapter, {
+					recipientId: updated.recipientId,
+					currency: updated.currency,
+					kind: "payout_settled",
+					amount: 0,
+					splitPayoutId: updated.id,
+					idempotencyKey: `settle:${updated.id}`,
+					createdAt: completedAt,
+				});
+				return { kind: "settled" as const, payout: updated };
+			},
+		);
 
-		if (!settled) {
+		if (settlementOutcome.kind === "late_after_failure") {
+			await emitPayoutReviewRequiredEvent(
+				ctx,
+				settlementOutcome.payout,
+				"late_success_after_failure",
+			);
 			return { handled: false };
 		}
+
+		if (settlementOutcome.kind !== "settled") {
+			return { handled: false };
+		}
+
+		const settled = settlementOutcome.payout;
 
 		await ctx.events.emit(
 			splitsEvents.payoutSucceeded.name,
@@ -1176,6 +1266,11 @@ export const reconcileSplitPayoutStatusJob = async (
 		deps?.transport ??
 		resolveSplitPayoutTransport(recipient.destination.type, ctx);
 	if (!transport.queryPayoutStatus) {
+		await emitPayoutReviewRequiredEvent(
+			ctx,
+			payout,
+			"reconciliation_exhausted",
+		);
 		return;
 	}
 
@@ -1187,6 +1282,11 @@ export const reconcileSplitPayoutStatusJob = async (
 		ctx.logger?.warn(
 			"Skipped split payout status reconciliation because callback URL is unavailable.",
 			{ splitPayoutId: payout.id, error },
+		);
+		await emitPayoutReviewRequiredEvent(
+			ctx,
+			payout,
+			"callback_url_unavailable",
 		);
 		return;
 	}
@@ -1208,24 +1308,254 @@ export const reconcileSplitPayoutStatusJob = async (
 		});
 	}
 
-	if (attempt >= MAX_RECONCILE_ATTEMPTS) {
-		return;
-	}
-
 	const latest = await findSplitPayoutById(ctx.adapter, payout.id);
 	if (!latest || latest.status !== "processing") {
 		return;
 	}
 
+	if (attempt >= MAX_RECONCILE_ATTEMPTS) {
+		ctx.logger?.warn(
+			"Split payout status reconciliation exhausted attempts while payout remained processing.",
+			{ splitPayoutId: latest.id, attempts: attempt },
+		);
+		await emitPayoutReviewRequiredEvent(
+			ctx,
+			latest,
+			"reconciliation_exhausted",
+		);
+		return;
+	}
+
 	const nextAttempt = attempt + 1;
+	const nextPayload: ReconcilePayoutStatusJobPayload = {
+		splitPayoutId: payout.id,
+		attempt: nextAttempt,
+	};
+	if (input.batchId) {
+		nextPayload.batchId = input.batchId;
+	}
 	await ctx.jobs.enqueue<ReconcilePayoutStatusJobPayload>(
 		SPLIT_JOB_RECONCILE_PAYOUT,
-		{ splitPayoutId: payout.id, attempt: nextAttempt },
+		nextPayload,
 		{
 			delay: deps?.reconcileDelayMs ?? DEFAULT_RECONCILE_DELAY_MS,
-			jobId: `split-reconcile-${payout.id}-${nextAttempt}`,
+			jobId: reconcileJobIdFor(payout.id, nextAttempt, input.batchId),
 		},
 	);
+};
+
+export const reconcileSplitPayout = async (
+	ctx: SenlyPluginContext,
+	input: ReconcileSplitPayoutInput,
+	_options: ResolvedSplitsOptions,
+): Promise<SplitPayoutReconcileResult> => {
+	const payout = await findSplitPayoutById(ctx.adapter, input.splitPayoutId);
+	if (!payout) {
+		throw new ApiError(
+			`Split payout '${input.splitPayoutId}' was not found.`,
+			"SPLIT_PAYOUT_NOT_FOUND",
+			404,
+		);
+	}
+
+	if (payout.status === "succeeded" || payout.status === "failed") {
+		return {
+			splitPayout: toPublicSplitPayout(payout),
+			action: "already_settled",
+		};
+	}
+
+	const timestamp = now().getTime();
+	if (payout.status === "pending") {
+		const recipient = await findRecipientById(ctx.adapter, payout.recipientId);
+		const automatic = recipient?.mode === "instant";
+		await enqueueDispatchJob(
+			ctx,
+			payout.id,
+			automatic,
+			`split-payout-reconcile-${payout.id}-${timestamp}`,
+		);
+		return {
+			splitPayout: toPublicSplitPayout(payout),
+			action: "dispatched",
+		};
+	}
+
+	const batchId = `op-${timestamp}`;
+	await ctx.jobs.enqueue<ReconcilePayoutStatusJobPayload>(
+		SPLIT_JOB_RECONCILE_PAYOUT,
+		{ splitPayoutId: payout.id, attempt: 1, batchId },
+		{ jobId: reconcileJobIdFor(payout.id, 1, batchId) },
+	);
+	return {
+		splitPayout: toPublicSplitPayout(payout),
+		action: "reconcile_enqueued",
+	};
+};
+
+export const resolveSplitPayout = async (
+	ctx: SenlyPluginContext,
+	input: ResolveSplitPayoutInput,
+	_options: ResolvedSplitsOptions,
+): Promise<SplitPayout> => {
+	const existing = await findSplitPayoutById(ctx.adapter, input.splitPayoutId);
+	if (!existing) {
+		throw new ApiError(
+			`Split payout '${input.splitPayoutId}' was not found.`,
+			"SPLIT_PAYOUT_NOT_FOUND",
+			404,
+		);
+	}
+	if (existing.status === "succeeded" || existing.status === "failed") {
+		throw splitsErrors.payoutAlreadySettled();
+	}
+
+	const completedAt = now();
+	if (input.outcome === "succeeded") {
+		const settled = await runWithTransaction(ctx.adapter, async () => {
+			await lockRecipientRow(ctx.adapter, existing.recipientId);
+			const locked = await lockSplitPayoutRow(ctx.adapter, existing.id);
+			if (!locked) {
+				throw new ApiError(
+					`Split payout '${input.splitPayoutId}' was not found.`,
+					"SPLIT_PAYOUT_NOT_FOUND",
+					404,
+				);
+			}
+			if (locked.status === "succeeded" || locked.status === "failed") {
+				throw splitsErrors.payoutAlreadySettled();
+			}
+			const updated = await updateSplitPayoutRow(ctx.adapter, {
+				splitPayoutId: locked.id,
+				status: "succeeded",
+				providerTransactionId:
+					input.providerTransactionId?.trim() || locked.providerTransactionId,
+				failureCode: null,
+				retryable: false,
+				completedAt,
+			});
+			if (!updated) {
+				throw new ApiError(
+					`Split payout '${input.splitPayoutId}' was not found.`,
+					"SPLIT_PAYOUT_NOT_FOUND",
+					404,
+				);
+			}
+			await appendLedgerEntry(ctx.adapter, {
+				recipientId: updated.recipientId,
+				currency: updated.currency,
+				kind: "payout_settled",
+				amount: 0,
+				splitPayoutId: updated.id,
+				idempotencyKey: `settle:${updated.id}`,
+				createdAt: completedAt,
+			});
+			return updated;
+		});
+
+		await ctx.events.emit(
+			splitsEvents.payoutSucceeded.name,
+			{ splitPayout: toEventPayout(settled) },
+			{
+				objectType: "split_payout",
+				objectId: settled.id,
+				idempotencyKey: `split.payout.succeeded:${settled.id}`,
+			},
+		);
+
+		return toPublicSplitPayout(settled);
+	}
+
+	const failureCode = input.failureCode?.trim() || OPERATOR_FAILED_DEFAULT_CODE;
+	const retryable = input.retryable ?? false;
+	const failed = await failPayoutAtomically(ctx, {
+		recipientId: existing.recipientId,
+		splitPayoutId: existing.id,
+		failureCode,
+		retryable,
+		completedAt,
+		providerTransactionId:
+			input.providerTransactionId?.trim() || existing.providerTransactionId,
+		allowedStatuses: ["pending", "processing"],
+	});
+	if (!failed) {
+		throw splitsErrors.payoutAlreadySettled();
+	}
+
+	await emitPayoutFailedEvent(ctx, failed.payout, retryable);
+	return toPublicSplitPayout(failed.payout);
+};
+
+export const sweepStuckSplitPayouts = async (
+	ctx: SenlyPluginContext,
+	_options: ResolvedSplitsOptions,
+	sweepOptions?: SweepStuckPayoutsOptions,
+): Promise<SweepStuckPayoutsResult> => {
+	const asOf = sweepOptions?.now ?? now();
+	const stalePendingMs =
+		sweepOptions?.stalePendingMs ?? STALE_PENDING_PAYOUT_MS;
+	const staleProcessingMs =
+		sweepOptions?.staleProcessingMs ?? STALE_PROCESSING_PAYOUT_MS;
+	const staleProcessingReviewMs =
+		sweepOptions?.staleProcessingReviewMs ?? STALE_PROCESSING_REVIEW_MS;
+	const limit = sweepOptions?.limit ?? STALE_PAYOUT_SWEEP_LIMIT;
+	const slot = Math.floor(asOf.getTime() / SWEEP_STUCK_PAYOUTS_INTERVAL_MS);
+
+	const stalePendingCutoff = new Date(asOf.getTime() - stalePendingMs);
+	const stalePending = await findStaleSplitPayouts(ctx.adapter, {
+		status: "pending",
+		createdBefore: stalePendingCutoff,
+		limit,
+	});
+
+	let dispatchedPendingCount = 0;
+	for (const payout of stalePending) {
+		const recipient = await findRecipientById(ctx.adapter, payout.recipientId);
+		const automatic = recipient?.mode === "instant";
+		await enqueueDispatchJob(
+			ctx,
+			payout.id,
+			automatic,
+			`split-payout-sweep-${payout.id}-${slot}`,
+		);
+		dispatchedPendingCount += 1;
+	}
+
+	const staleProcessingCutoff = new Date(asOf.getTime() - staleProcessingMs);
+	const staleProcessingReviewCutoff = new Date(
+		asOf.getTime() - staleProcessingReviewMs,
+	);
+	const staleProcessing = await findStaleSplitPayouts(ctx.adapter, {
+		status: "processing",
+		createdBefore: staleProcessingCutoff,
+		limit,
+	});
+
+	let reconciledProcessingCount = 0;
+	let reviewAlertedCount = 0;
+	for (const payout of staleProcessing) {
+		if (payout.providerOriginatorConversationId) {
+			await ctx.jobs.enqueue<ReconcilePayoutStatusJobPayload>(
+				SPLIT_JOB_RECONCILE_PAYOUT,
+				{ splitPayoutId: payout.id, attempt: 1 },
+				{ jobId: reconcileJobIdFor(payout.id, 1) },
+			);
+			reconciledProcessingCount += 1;
+		}
+		if (
+			new Date(payout.createdAt).getTime() <=
+			staleProcessingReviewCutoff.getTime()
+		) {
+			await emitPayoutReviewRequiredEvent(ctx, payout, "stale_processing");
+			reviewAlertedCount += 1;
+		}
+	}
+
+	return {
+		dispatchedPendingCount,
+		reconciledProcessingCount,
+		reviewAlertedCount,
+	};
 };
 
 export const runAutomaticPayoutRetryJob = async (
