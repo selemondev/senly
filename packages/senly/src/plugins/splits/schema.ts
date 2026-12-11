@@ -254,9 +254,45 @@ export const splitLedgerEntriesSchema = defineTable(
 	}),
 );
 
+export const splitRefundReceiptsSchema = defineTable(
+	"split_refund_receipts",
+	{
+		id: column.string("id", { length: 64 }).primaryKey(),
+		paymentIntentId: column
+			.string("payment_intent_id", { length: 64 })
+			.notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		amount: column.integer("amount").notNull(),
+		applied: column.boolean("applied").default(false).notNull(),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+	},
+	(table) => ({
+		payment: index("split_refund_receipts_payment_idx").on(
+			table.paymentIntentId,
+			table.createdAt,
+		),
+	}),
+);
+
+export const splitOutboxSchema = defineTable(
+	"split_outbox",
+	{
+		id: column.string("id", { length: 255 }).primaryKey(),
+		sourceId: column.string("source_id", { length: 64 }).notNull(),
+		payload: column.json("payload").notNull(),
+		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+	},
+	(table) => ({
+		source: index("split_outbox_source_idx").on(table.sourceId),
+		created: index("split_outbox_created_idx").on(table.createdAt),
+	}),
+);
+
 export const splitsTables = {
 	splitRecipients: splitRecipientsSchema,
 	splitRules: splitRulesSchema,
 	splitLedgerEntries: splitLedgerEntriesSchema,
 	splitPayouts: splitPayoutsSchema,
+	splitRefundReceipts: splitRefundReceiptsSchema,
+	splitOutbox: splitOutboxSchema,
 };

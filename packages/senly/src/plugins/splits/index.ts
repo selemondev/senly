@@ -109,6 +109,8 @@ export { splitsEvents } from "./events";
 export {
 	splitLedgerEntriesSchema,
 	splitPayoutsSchema,
+	splitRefundReceiptsSchema,
+	splitOutboxSchema,
 	splitRecipientsSchema,
 	splitRulesSchema,
 	splitsTables,
@@ -897,7 +899,7 @@ export const splits = (options?: SplitsPluginOptions) => {
 				);
 			},
 			onRefundSucceeded: async (event, ctx) => {
-				await applyRefundSplits(ctx, event);
+				await applyRefundSplits(ctx, event, resolvedOptions);
 			},
 		},
 	});
