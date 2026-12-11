@@ -11,7 +11,7 @@ import {
 } from "@/core/plugins/splits/types";
 
 describe("splits schema, options, errors, and events", () => {
-	it("generates portable PostgreSQL and MySQL DDL for all four split tables", () => {
+	it("generates portable PostgreSQL and MySQL DDL for all split tables", () => {
 		const plugins = pluginSchemasToSchemaPlugins([
 			{ id: "splits", schema: { tables: splitsTables } },
 		]);
@@ -24,6 +24,9 @@ describe("splits schema, options, errors, and events", () => {
 			expect(joined).toContain("split_rules");
 			expect(joined).toContain("split_ledger_entries");
 			expect(joined).toContain("split_payouts");
+			expect(joined).toContain("explicit_amount");
+			expect(joined).toContain("split_refund_receipts");
+			expect(joined).toContain("split_outbox");
 		}
 	});
 
