@@ -153,6 +153,11 @@ import { omit } from "@/core/utils/omit";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 import type { ApiVersion } from "@/core/utils/version";
 import {
+	queueWebhookAlert,
+	webhookAlertEmail,
+	type WebhookAlert,
+} from "@/core/webhooks/alerts";
+import {
 	disableWebhookEndpoint,
 	isWebhookEndpointDueForDisable,
 	resolveWebhookAutoDisable,
@@ -354,12 +359,18 @@ const webhookRetryDelay = (
 		? err.retryDelayMs
 		: getWebhookRetryDelay(attemptsMade);
 
+// Recreated jobs restart BullMQ's counter. Save the deadline with the actual
+// delivery attempt and reserve the failed listener for unexpected worker errors.
+const recordedWebhookFailures = new WeakSet<Error>();
+const webhookRetryAt = (delayMs: number) =>
+	Math.floor((realClock.now().getTime() + delayMs) / 1000);
+
 export const settleFailedWebhookDeliveryJob = async (
 	job: Job<WebhookJobData>,
 	internalAdapter: InternalAdapter,
 	err: Error,
 ) => {
-	if (job.data.type !== "delivery") return;
+	if (job.data.type !== "delivery" || recordedWebhookFailures.has(err)) return;
 
 	const { delivery_id } = job.data.data;
 	const attempt = job.attemptsMade;
@@ -376,8 +387,7 @@ export const settleFailedWebhookDeliveryJob = async (
 			JOB_FAILED_SOURCES,
 			{
 				status,
-				headers: {},
-				next_retry_at: Math.floor((realClock.now().getTime() + delay) / 1000),
+				next_retry_at: webhookRetryAt(delay),
 			},
 			attempt,
 		);
@@ -387,7 +397,6 @@ export const settleFailedWebhookDeliveryJob = async (
 			JOB_FAILED_SOURCES,
 			{
 				status,
-				headers: {},
 				next_retry_at: null,
 			},
 			attempt,
@@ -567,6 +576,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	const darajaClientFor = async (testClockId: string | null) =>
 		(await darajaAdapterFor(testClockId)).directClient;
 	const darajaClient = darajaAdapter.directClient;
+	const webhookTimeout = deps.context.options.webhooks?.timeoutMs ?? 10000;
 	const webhookAutoDisable = resolveWebhookAutoDisable(
 		deps.context.options.webhooks?.autoDisable,
 	);
@@ -682,26 +692,26 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				retryable: true,
 				attemptsExhausted,
 			});
-			const secretFailurePatch: Parameters<
-				InternalAdapter["updateWebhookDeliveryStatusIfCurrent"]
-			>[2] = {
-				status,
-				error: WEBHOOK_SECRET_UNREADABLE_ERROR,
-				attempts: attempt,
-			};
-			if (status === WebHookStatus.FAILED) {
-				secretFailurePatch.next_retry_at = null;
-			}
+			const retryDelayMs = getWebhookRetryDelay(attempt);
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				ATTEMPT_FAILED_SOURCES,
-				secretFailurePatch,
+				{
+					status,
+					error: WEBHOOK_SECRET_UNREADABLE_ERROR,
+					attempts: attempt,
+					next_retry_at:
+						status === WebHookStatus.FAILED
+							? null
+							: webhookRetryAt(retryDelayMs),
+				},
+				attempt,
 			);
 			const failure = new WebhookDeliveryError(
 				WEBHOOK_SECRET_UNREADABLE_ERROR,
 				true,
 				{
-					retryDelayMs: getWebhookRetryDelay(attempt),
+					retryDelayMs,
 					countsAsEndpointFailure: false,
 				},
 			);
@@ -711,6 +721,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				attempt,
 				error: failure,
 			});
+			recordedWebhookFailures.add(failure);
 			throw failure;
 		}
 		if (signing.previousUnreadable) {
@@ -736,28 +747,36 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				: undefined) ??
 			(await internalAdapter.findEventById(eventId))?.api_version ??
 			apiVersion;
-		const headers = await webhookDeliveryHeaders({
-			secrets: signing.secrets,
-			deliveryId,
-			body,
-			eventType,
-			apiVersion: storedApiVersion,
-			trigger: delivery.trigger,
-			attempt,
-			endpointId,
-		});
-		const breaker = breakers.webhook.get(endpoint.id);
+		let headers: Record<string, string> = {};
+		const breaker = breakers.webhook.get(endpoint.id, webhookTimeout);
 
 		const start = realClock.now().getTime();
 		let statusCode: number | null = null;
 		let responseBody: string | null = null;
 
 		try {
+			try {
+				headers = await webhookDeliveryHeaders({
+					ed25519: deps.context.options.webhooks?.ed25519,
+					secrets: signing.secrets,
+					deliveryId,
+					body,
+					eventType,
+					apiVersion: storedApiVersion,
+					trigger: delivery.trigger,
+					attempt,
+					endpointId,
+				});
+			} catch {
+				throw new WebhookDeliveryError("Webhook signing failed", true, {
+					countsAsEndpointFailure: false,
+				});
+			}
 			await validateWebhookDestination(endpoint.url);
 
 			// SAFETY: breaker.fire forwards the Response returned by postWebhook.
 			const response = (await breaker.fire(() =>
-				postWebhook(endpoint.url, { headers, body }),
+				postWebhook(endpoint.url, { headers, body, timeoutMs: webhookTimeout }),
 			)) as Response;
 			statusCode = response.status;
 
@@ -879,13 +898,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				error: failure.message.slice(0, 1024),
 				attempts: attempt,
 			};
-			if (status === WebHookStatus.FAILED) {
-				attemptFailurePatch.next_retry_at = null;
-			}
+			attemptFailurePatch.next_retry_at =
+				status === WebHookStatus.FAILED
+					? null
+					: webhookRetryAt(webhookRetryDelay(failure, attempt));
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				ATTEMPT_FAILED_SOURCES,
 				attemptFailurePatch,
+				attempt,
 			);
 
 			await internalAdapter.incrementEventDeliveryCounters(eventId, {
@@ -895,7 +916,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 			const requestId = `job:${job.id}`;
 			if (failure.disableEndpoint === "gone") {
-				await disableWebhookEndpoint(
+				const disabled = await disableWebhookEndpoint(
 					deps.context,
 					endpoint.id,
 					WebhookEndpointDisabledReason.GONE,
@@ -905,6 +926,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						requestId,
 					},
 				);
+				if (disabled)
+					await queueWebhookAlert(
+						deps.context,
+						queues,
+						{ endpointId, state: "disabled", status: statusCode },
+						deliveryId,
+					);
 				breakers.webhook.evict(endpoint.id);
 			} else if (
 				failure.countsAsEndpointFailure &&
@@ -916,6 +944,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					failedAt,
 				);
 				if (failing?.became_failing) {
+					await queueWebhookAlert(
+						deps.context,
+						queues,
+						{ endpointId, state: "failing", status: statusCode },
+						deliveryId,
+					);
 					const failingEvent = await internalAdapter.createEvent({
 						type: EventsEnum.WEBHOOK_ENDPOINT_DELIVERY_FAILING,
 						data: {
@@ -941,7 +975,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					failing &&
 					isWebhookEndpointDueForDisable(webhookAutoDisable, failing, failedAt)
 				) {
-					await disableWebhookEndpoint(
+					const disabled = await disableWebhookEndpoint(
 						deps.context,
 						endpoint.id,
 						WebhookEndpointDisabledReason.FAILING,
@@ -951,12 +985,20 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							requestId,
 						},
 					);
+					if (disabled)
+						await queueWebhookAlert(
+							deps.context,
+							queues,
+							{ endpointId, state: "disabled", status: statusCode },
+							deliveryId,
+						);
 					breakers.webhook.evict(endpoint.id);
 				}
 			}
 
 			if (!failure.retryable) return;
 
+			recordedWebhookFailures.add(failure);
 			throw failure;
 		}
 	};
@@ -2337,12 +2379,23 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	};
 
 	const emailWorker = emailAdapter
-		? new BullWorker<EmailJobData>(
+		? new BullWorker<EmailJobData | WebhookAlert>(
 				getQueueName("QUEUE_EMAIL", prefix),
 				traceJob(
 					tracing,
 					"email",
-					async (job: Job<EmailJobData>, token?: string) => {
+					async (job: Job<EmailJobData | WebhookAlert>, token?: string) => {
+						if (job.data.type === "webhook.alert") {
+							const message = webhookAlertEmail(job.data);
+							return sendEmailOnce(
+								{
+									redis: deps.context.options.redis,
+									logger: deps.context.logger,
+									jobId: job.id,
+								},
+								() => emailAdapter.send(message),
+							);
+						}
 						switch (job.data.type) {
 							case "invoice.finalized":
 							case "invoice.reminder":

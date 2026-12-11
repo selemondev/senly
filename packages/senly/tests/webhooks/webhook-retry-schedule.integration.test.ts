@@ -15,7 +15,9 @@ import {
 	setDefaultTimeout,
 } from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { reconcileWebhookDeliveries } from "@/core/queue/workers/worker.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -107,6 +109,39 @@ describe.skipIf(skip !== null)(
 			vi.restoreAllMocks();
 		});
 
+		it.each([1, 7])(
+			"preserves the retry deadline across repeated queue loss after %i prior attempts",
+			async (previous) => {
+				await seedEndpoint(database);
+				const { deliveries } = await emitInvoicePaid(database);
+				const delivery = deliveries[0];
+				if (!delivery) throw new Error("the event created no delivery");
+				await database.pool.query(
+					`update webhook_deliveries set status = 'RETRYING', attempts = $1,
+				 next_retry_at = now() - interval '1 minute' where id = $2`,
+					[previous, stripPrefix(delivery.id)],
+				);
+				await reconcileWebhookDeliveries(database.internalAdapter, queues);
+				const jobId = `wh-${delivery.id}`;
+				const score = await waitFor(
+					() => inspector.zscore(queues.webhook.toKey("delayed"), jobId),
+					(value) => value !== null,
+					{ timeoutMs: 10_000, label: "recovered job delayed" },
+				);
+				const due = Math.floor(Number(score) / DELAYED_SCORE_UNITS);
+				const row = await deliveryRow(database, delivery.id);
+				expect(row.attempts).toBe(previous + 1);
+				expect(due).toBeGreaterThan(Date.now());
+				expect(
+					Math.abs((row.next_retry_at?.getTime() ?? 0) - due),
+				).toBeLessThan(3000);
+				await queues.webhook.remove(jobId);
+				await reconcileWebhookDeliveries(database.internalAdapter, queues);
+				expect(await queues.webhook.getJobState(jobId)).toBe("unknown");
+				expect(receiver.requests).toHaveLength(1);
+			},
+		);
+
 		it("an endpoint that always answers 500 gets 9 attempts with gaps of 5 min, 30 min, 2 h, 5 h, 10 h and 18 h three times, each within 25%, then the delivery ends FAILED", async () => {
 			await seedEndpoint(database);
 			const { deliveries } = await emitInvoicePaid(database, queues);
@@ -148,6 +183,14 @@ describe.skipIf(skip !== null)(
 						label: `next_retry_at recorded after attempt ${attempt}`,
 					},
 				);
+				const saved = await database.internalAdapter.findWebhookDeliveryById(
+					stripPrefix(delivery.id),
+				);
+				expect(saved?.headers).toMatchObject({
+					"webhook-id": delivery.id,
+					"senly-attempt": String(attempt),
+					"webhook-signature": request?.headers["webhook-signature"],
+				});
 				recordedGapsMs.push(
 					(recorded.next_retry_at?.getTime() ?? 0) - answeredAt,
 				);
