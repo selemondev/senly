@@ -60,6 +60,19 @@ export const splitsEvents = defineSenlyEvents({
 			retryable: z.boolean(),
 		}),
 	},
+	payoutReviewRequired: {
+		name: "split.payout.review_required",
+		webhook: true,
+		schema: z.object({
+			splitPayout: splitPayoutSchema,
+			reason: z.enum([
+				"reconciliation_exhausted",
+				"stale_processing",
+				"callback_url_unavailable",
+				"late_success_after_failure",
+			]),
+		}),
+	},
 	refundOffset: {
 		name: "split.refund_offset",
 		webhook: true,

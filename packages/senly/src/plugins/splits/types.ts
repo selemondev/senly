@@ -50,6 +50,17 @@ export type SplitPayoutStatus =
 	| "succeeded"
 	| "failed";
 
+export type SplitPayoutReviewReason =
+	| "reconciliation_exhausted"
+	| "stale_processing"
+	| "callback_url_unavailable"
+	| "late_success_after_failure";
+
+export interface SplitPayoutReconcileResult {
+	splitPayout: SplitPayout;
+	action: "dispatched" | "reconcile_enqueued" | "already_settled";
+}
+
 export interface SplitsPluginOptions {
 	defaultMode?: SplitPayoutMode;
 	defaultBase?: SplitCalculationBase;
@@ -218,6 +229,16 @@ export interface SplitsClient {
 			cursor?: string;
 		}): Promise<{ data: SplitPayout[]; nextCursor: string | null }>;
 		retry(input: { splitPayoutId: string }): Promise<SplitPayout>;
+		reconcile(input: {
+			splitPayoutId: string;
+		}): Promise<SplitPayoutReconcileResult>;
+		resolve(input: {
+			splitPayoutId: string;
+			outcome: "succeeded" | "failed";
+			providerTransactionId?: string;
+			failureCode?: string;
+			retryable?: boolean;
+		}): Promise<SplitPayout>;
 	};
 }
 
@@ -235,6 +256,10 @@ export type SplitWebhookEvents = {
 	"split.payout.created": { splitPayout: SplitPayout };
 	"split.payout.succeeded": { splitPayout: SplitPayout };
 	"split.payout.failed": { splitPayout: SplitPayout; retryable: boolean };
+	"split.payout.review_required": {
+		splitPayout: SplitPayout;
+		reason: SplitPayoutReviewReason;
+	};
 	"split.refund_offset": {
 		refundId: string;
 		paymentIntentId: string;
@@ -264,6 +289,7 @@ export const SPLIT_ERROR_CODES = [
 	"SPLIT_DAILY_LIMIT_EXCEEDED",
 	"SPLIT_INSUFFICIENT_AVAILABLE_BALANCE",
 	"SPLIT_PAYOUT_NOT_RETRYABLE",
+	"SPLIT_PAYOUT_ALREADY_SETTLED",
 ] as const;
 
 const DEFAULT_MINIMUM_PAYOUT_MINOR_UNITS = 1000;

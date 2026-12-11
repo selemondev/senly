@@ -39,14 +39,20 @@ import {
 	dispatchSplitPayoutJob,
 	initiateSplitPayout,
 	type ReconcilePayoutStatusJobPayload,
+	reconcileSplitPayout,
 	reconcileSplitPayoutStatusJob,
+	resolveSplitPayout,
 	type RetryAutomaticPayoutJobPayload,
 	retrySplitPayout,
 	runAutomaticPayoutRetryJob,
 	SPLIT_JOB_DISPATCH_PAYOUT,
 	SPLIT_JOB_RECONCILE_PAYOUT,
 	SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+	SPLIT_JOB_SWEEP_STUCK_PAYOUTS,
+	SWEEP_STUCK_PAYOUTS_INTERVAL_MS,
+	type SweepStuckPayoutsJobPayload,
 	settleSplitPayoutCallback,
+	sweepStuckSplitPayouts,
 } from "./payouts";
 import { splitsTables } from "./schema";
 import {
@@ -84,6 +90,8 @@ import {
 	type SplitLedgerEntryKind,
 	type SplitPayout,
 	type SplitPayoutMode,
+	type SplitPayoutReconcileResult,
+	type SplitPayoutReviewReason,
 	type SplitPayoutStatus,
 	type SplitRecipient,
 	type SplitRecipientStatus,
@@ -115,6 +123,8 @@ export {
 	type SplitLedgerEntryKind,
 	type SplitPayout,
 	type SplitPayoutMode,
+	type SplitPayoutReconcileResult,
+	type SplitPayoutReviewReason,
 	type SplitPayoutStatus,
 	type SplitRecipient,
 	type SplitRecipientStatus,
@@ -680,6 +690,37 @@ export const splits = (options?: SplitsPluginOptions) => {
 								resolvedOptions,
 							),
 					),
+
+					reconcile: createSenlyEndpoint(
+						"/splits/payouts/reconcile",
+						{
+							method: "POST",
+							body: z.object({
+								splitPayoutId: z.string().trim().min(1),
+							}),
+						},
+						async ({ body }) =>
+							reconcileSplitPayout(
+								ctx,
+								{ splitPayoutId: body.splitPayoutId },
+								resolvedOptions,
+							),
+					),
+
+					resolve: createSenlyEndpoint(
+						"/splits/payouts/resolve",
+						{
+							method: "POST",
+							body: z.object({
+								splitPayoutId: z.string().trim().min(1),
+								outcome: z.enum(["succeeded", "failed"]),
+								providerTransactionId: z.string().trim().min(1).optional(),
+								failureCode: z.string().trim().min(1).optional(),
+								retryable: z.boolean().optional(),
+							}),
+						},
+						async ({ body }) => resolveSplitPayout(ctx, body, resolvedOptions),
+					),
 				},
 
 				callbacks: {
@@ -785,9 +826,31 @@ export const splits = (options?: SplitsPluginOptions) => {
 							{
 								splitPayoutId: payload.splitPayoutId,
 								attempt: payload.attempt,
+								batchId: payload.batchId,
 							},
 							resolvedOptions,
 						);
+					},
+					options: { attempts: 3 },
+				}),
+
+			[SPLIT_JOB_SWEEP_STUCK_PAYOUTS]:
+				defineSenlyJob<SweepStuckPayoutsJobPayload>({
+					handler: async (payload) => {
+						await sweepStuckSplitPayouts(ctx, resolvedOptions);
+						if (payload?.reschedule) {
+							const nextSlot =
+								Math.floor(now().getTime() / SWEEP_STUCK_PAYOUTS_INTERVAL_MS) +
+								1;
+							await ctx.jobs.enqueue<SweepStuckPayoutsJobPayload>(
+								SPLIT_JOB_SWEEP_STUCK_PAYOUTS,
+								{ reschedule: true },
+								{
+									delay: SWEEP_STUCK_PAYOUTS_INTERVAL_MS,
+									jobId: `split-sweep-stuck-payouts-${nextSlot}`,
+								},
+							);
+						}
 					},
 					options: { attempts: 3 },
 				}),
@@ -802,14 +865,25 @@ export const splits = (options?: SplitsPluginOptions) => {
 		}),
 
 		init: async (ctx) => {
-			const nextSlot =
-				Math.floor(now().getTime() / SWEEP_DUE_RELEASES_INTERVAL_MS) + 1;
+			const nowMs = now().getTime();
+			const nextReleaseSlot =
+				Math.floor(nowMs / SWEEP_DUE_RELEASES_INTERVAL_MS) + 1;
 			await ctx.jobs.enqueue<SweepDueReleasesJobPayload>(
 				SPLIT_JOB_SWEEP_DUE_RELEASES,
 				{ reschedule: true },
 				{
 					delay: SWEEP_DUE_RELEASES_INTERVAL_MS,
-					jobId: `split-sweep-due-releases-${nextSlot}`,
+					jobId: `split-sweep-due-releases-${nextReleaseSlot}`,
+				},
+			);
+			const nextStuckPayoutSlot =
+				Math.floor(nowMs / SWEEP_STUCK_PAYOUTS_INTERVAL_MS) + 1;
+			await ctx.jobs.enqueue<SweepStuckPayoutsJobPayload>(
+				SPLIT_JOB_SWEEP_STUCK_PAYOUTS,
+				{ reschedule: true },
+				{
+					delay: SWEEP_STUCK_PAYOUTS_INTERVAL_MS,
+					jobId: `split-sweep-stuck-payouts-${nextStuckPayoutSlot}`,
 				},
 			);
 		},

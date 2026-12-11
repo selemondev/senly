@@ -9,13 +9,16 @@ import {
 	buildSplitCallbackUrls,
 	dispatchSplitPayoutJob,
 	initiateSplitPayout,
+	reconcileSplitPayout,
 	reconcileSplitPayoutStatusJob,
+	resolveSplitPayout,
 	retrySplitPayout,
 	runAutomaticPayoutRetryJob,
 	settleSplitPayoutCallback,
 	SPLIT_JOB_DISPATCH_PAYOUT,
 	SPLIT_JOB_RECONCILE_PAYOUT,
 	SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT,
+	sweepStuckSplitPayouts,
 } from "@/core/plugins/splits/payouts";
 import {
 	appendLedgerEntry,
@@ -1364,7 +1367,14 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 			currency: DEFAULT_CURRENCY,
 		});
 		expect(entriesAfter).toHaveLength(entriesBefore.length);
-		expect(h.emittedEvents).toHaveLength(eventsCountBefore);
+		expect(h.emittedEvents).toHaveLength(eventsCountBefore + 1);
+		expect(h.emittedEvents.at(-1)).toMatchObject({
+			name: "split.payout.review_required",
+			data: {
+				reason: "late_success_after_failure",
+				splitPayout: { id: p2!.id },
+			},
+		});
 		expect((await findSplitPayoutById(h.adapter, p1!.id))?.status).toBe(
 			"succeeded",
 		);
@@ -1816,7 +1826,10 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 			),
 		);
 		expect(replay?.id).toBe(first?.id);
-		expect(h.enqueuedJobs).toHaveLength(1);
+		expect(h.enqueuedJobs).toHaveLength(2);
+		expect(new Set(h.enqueuedJobs.map((job) => job.options?.jobId))).toEqual(
+			new Set([`split-payout-${first!.id}`]),
+		);
 
 		await h.withFixedNow(() =>
 			dispatchSplitPayoutJob(
@@ -3046,5 +3059,480 @@ describe("splits payout initiation, B2C dispatch, callback settlement, and retri
 				statusCode: 409,
 			});
 		}
+	});
+
+	it("22. re-enqueues dispatchPayout on idempotent replay while pending and skips once processing", async () => {
+		const initialNow = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness({ initialNow });
+		const mock = createMockTransport();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Replay Requeue Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+		await appendLedgerEntry(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			kind: "allocation_credit",
+			amount: 20_000,
+			idempotencyKey: "alloc:requeue:1",
+		});
+
+		const first = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+					idempotencyKey: "idem_lost_job_1",
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(first?.status).toBe("pending");
+		expect(h.enqueuedJobs).toHaveLength(1);
+
+		h.enqueuedJobs.length = 0;
+		const replayedPending = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+					idempotencyKey: "idem_lost_job_1",
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(replayedPending?.id).toBe(first?.id);
+		expect(h.enqueuedJobs).toEqual([
+			{
+				name: SPLIT_JOB_DISPATCH_PAYOUT,
+				payload: { splitPayoutId: first!.id, automatic: false },
+				options: { jobId: `split-payout-${first!.id}` },
+			},
+		]);
+
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: first!.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		h.enqueuedJobs.length = 0;
+
+		const replayedProcessing = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+					idempotencyKey: "idem_lost_job_1",
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(replayedProcessing?.status).toBe("processing");
+		expect(h.enqueuedJobs).toHaveLength(0);
+	});
+
+	it("23. sweeps stale pending and processing payouts, schedules recovery, and emits review_required past review age", async () => {
+		const t0 = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness({ initialNow: t0 });
+		const recipient = await createRecipient(h.adapter, {
+			name: "Sweep Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "instant",
+		});
+
+		const stalePending = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 5_000,
+			feeAmount: 0,
+			netAmount: 5_000,
+			status: "pending",
+			idempotencyKey: "sweep:stale_pending",
+			createdAt: new Date(t0.getTime() - 5 * 60_000),
+		});
+		const freshPending = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 5_000,
+			feeAmount: 0,
+			netAmount: 5_000,
+			status: "pending",
+			idempotencyKey: "sweep:fresh_pending",
+			createdAt: new Date(t0.getTime() - 30_000),
+		});
+		const staleProcessing = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 6_000,
+			feeAmount: 0,
+			netAmount: 6_000,
+			status: "processing",
+			providerOriginatorConversationId: "orig_crash_mid_claim",
+			idempotencyKey: "sweep:stale_processing",
+			createdAt: new Date(t0.getTime() - 7 * 60_000),
+		});
+		const veryStaleProcessing = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 7_000,
+			feeAmount: 0,
+			netAmount: 7_000,
+			status: "processing",
+			providerOriginatorConversationId: "orig_very_stale",
+			idempotencyKey: "sweep:very_stale_processing",
+			createdAt: new Date(t0.getTime() - 20 * 60_000),
+		});
+
+		const result = await h.withFixedNow(() =>
+			sweepStuckSplitPayouts(h.ctx, h.defaultOptions),
+		);
+
+		expect(result).toEqual({
+			dispatchedPendingCount: 1,
+			reconciledProcessingCount: 2,
+			reviewAlertedCount: 1,
+		});
+		expect(h.enqueuedJobs).toContainEqual(
+			expect.objectContaining({
+				name: SPLIT_JOB_DISPATCH_PAYOUT,
+				payload: expect.objectContaining({ splitPayoutId: stalePending.id }),
+			}),
+		);
+		expect(h.enqueuedJobs).not.toContainEqual(
+			expect.objectContaining({
+				payload: expect.objectContaining({ splitPayoutId: freshPending.id }),
+			}),
+		);
+		expect(h.enqueuedJobs).toContainEqual(
+			expect.objectContaining({
+				name: SPLIT_JOB_RECONCILE_PAYOUT,
+				payload: { splitPayoutId: staleProcessing.id, attempt: 1 },
+			}),
+		);
+		expect(h.enqueuedJobs).toContainEqual(
+			expect.objectContaining({
+				name: SPLIT_JOB_RECONCILE_PAYOUT,
+				payload: { splitPayoutId: veryStaleProcessing.id, attempt: 1 },
+			}),
+		);
+		expect(h.emittedEvents).toContainEqual(
+			expect.objectContaining({
+				name: "split.payout.review_required",
+				data: expect.objectContaining({
+					reason: "stale_processing",
+					splitPayout: expect.objectContaining({ id: veryStaleProcessing.id }),
+				}),
+			}),
+		);
+	});
+
+	it("24. emits split.payout.review_required when reconciliation exhausts 3 attempts or callback URL is missing", async () => {
+		const initialNow = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness({ initialNow });
+		const mock = createMockTransport();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Exhaust Reconcile Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+
+		const stuck = await createSplitPayoutRow(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 8_000,
+			feeAmount: 0,
+			netAmount: 8_000,
+			status: "processing",
+			providerOriginatorConversationId: "orig_exhaust_1",
+			idempotencyKey: "exhaust:1",
+			createdAt: initialNow,
+		});
+
+		let queryCalls = 0;
+		const queryTransport: SplitPayoutTransport = {
+			...mock.transport,
+			queryPayoutStatus: async () => {
+				queryCalls += 1;
+			},
+		};
+
+		await h.withFixedNow(() =>
+			reconcileSplitPayoutStatusJob(
+				h.ctx,
+				{ splitPayoutId: stuck.id, attempt: 3 },
+				h.defaultOptions,
+				{ transport: queryTransport },
+			),
+		);
+		expect(queryCalls).toBe(1);
+		expect(h.enqueuedJobs).toHaveLength(0);
+		expect(h.emittedEvents).toContainEqual(
+			expect.objectContaining({
+				name: "split.payout.review_required",
+				data: expect.objectContaining({
+					reason: "reconciliation_exhausted",
+					splitPayout: expect.objectContaining({ id: stuck.id }),
+				}),
+			}),
+		);
+
+		const hNoUrl = createHarness({ initialNow });
+		hNoUrl.ctx.baseURL = "";
+		const noUrlTransport: SplitPayoutTransport = {
+			...queryTransport,
+			resolveCallbackBaseUrl: () => undefined,
+		};
+		const recipientNoUrl = await createRecipient(hNoUrl.adapter, {
+			name: "No URL Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+		const stuckNoUrl = await createSplitPayoutRow(hNoUrl.adapter, {
+			recipientId: recipientNoUrl.id,
+			currency: DEFAULT_CURRENCY,
+			grossAmount: 8_000,
+			feeAmount: 0,
+			netAmount: 8_000,
+			status: "processing",
+			providerOriginatorConversationId: "orig_no_url_1",
+			idempotencyKey: "no_url:1",
+			createdAt: initialNow,
+		});
+		await hNoUrl.withFixedNow(() =>
+			reconcileSplitPayoutStatusJob(
+				hNoUrl.ctx,
+				{ splitPayoutId: stuckNoUrl.id, attempt: 1 },
+				hNoUrl.defaultOptions,
+				{ transport: noUrlTransport },
+			),
+		);
+		expect(hNoUrl.emittedEvents).toContainEqual(
+			expect.objectContaining({
+				name: "split.payout.review_required",
+				data: expect.objectContaining({
+					reason: "callback_url_unavailable",
+					splitPayout: expect.objectContaining({ id: stuckNoUrl.id }),
+				}),
+			}),
+		);
+	});
+
+	it("25. supports operator reconcile and resolve endpoints, releases reserved funds on manual failure, and flags late provider success", async () => {
+		const initialNow = new Date("2026-12-10T10:00:00.000Z");
+		const h = createHarness({ initialNow });
+		const mock = createMockTransport();
+		const recipient = await createRecipient(h.adapter, {
+			name: "Operator Resolve Seller",
+			destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			mode: "manual",
+		});
+		await appendLedgerEntry(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			kind: "allocation_credit",
+			amount: 25_000,
+			idempotencyKey: "alloc:resolve:1",
+		});
+
+		const pendingPayout = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 10_000,
+					idempotencyKey: "resolve:pending:1",
+				},
+				h.defaultOptions,
+			),
+		);
+		h.enqueuedJobs.length = 0;
+
+		const reconciledPending = await h.withFixedNow(() =>
+			reconcileSplitPayout(
+				h.ctx,
+				{ splitPayoutId: pendingPayout!.id },
+				h.defaultOptions,
+			),
+		);
+		expect(reconciledPending.action).toBe("dispatched");
+		expect(h.enqueuedJobs).toHaveLength(1);
+		expect(h.enqueuedJobs[0]?.name).toBe(SPLIT_JOB_DISPATCH_PAYOUT);
+
+		await h.withFixedNow(() =>
+			dispatchSplitPayoutJob(
+				h.ctx,
+				{ splitPayoutId: pendingPayout!.id },
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		h.enqueuedJobs.length = 0;
+
+		const reconciledProcessing = await h.withFixedNow(() =>
+			reconcileSplitPayout(
+				h.ctx,
+				{ splitPayoutId: pendingPayout!.id },
+				h.defaultOptions,
+			),
+		);
+		expect(reconciledProcessing.action).toBe("reconcile_enqueued");
+		expect(h.enqueuedJobs).toHaveLength(1);
+		expect(h.enqueuedJobs[0]).toMatchObject({
+			name: SPLIT_JOB_RECONCILE_PAYOUT,
+			payload: {
+				splitPayoutId: pendingPayout!.id,
+				attempt: 1,
+				batchId: expect.stringMatching(/^op-/),
+			},
+		});
+
+		const failedResolved = await h.withFixedNow(() =>
+			resolveSplitPayout(
+				h.ctx,
+				{
+					splitPayoutId: pendingPayout!.id,
+					outcome: "failed",
+					failureCode: "CONFIRMED_UNSENT",
+					retryable: true,
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(failedResolved).toMatchObject({
+			id: pendingPayout!.id,
+			status: "failed",
+			failureCode: "CONFIRMED_UNSENT",
+			retryable: true,
+		});
+
+		const entriesAfterFail = await findAllLedgerEntriesByRecipient(h.adapter, {
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+		});
+		const balanceAfterFail = computeSplitBalance({
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			entries: entriesAfterFail,
+			payouts: [failedResolved],
+			now: initialNow,
+		});
+		expect(balanceAfterFail.available).toBe(25_000);
+		expect(balanceAfterFail.reserved).toBe(0);
+
+		const settledReconcile = await h.withFixedNow(() =>
+			reconcileSplitPayout(
+				h.ctx,
+				{ splitPayoutId: pendingPayout!.id },
+				h.defaultOptions,
+			),
+		);
+		expect(settledReconcile.action).toBe("already_settled");
+
+		await expect(
+			h.withFixedNow(() =>
+				resolveSplitPayout(
+					h.ctx,
+					{ splitPayoutId: pendingPayout!.id, outcome: "succeeded" },
+					h.defaultOptions,
+				),
+			),
+		).rejects.toMatchObject({
+			code: "SPLIT_PAYOUT_ALREADY_SETTLED",
+			statusCode: 409,
+		});
+
+		const storedAfterFail = await findSplitPayoutById(
+			h.adapter,
+			pendingPayout!.id,
+		);
+		h.emittedEvents.length = 0;
+		const lateCallback = await h.withFixedNow(() =>
+			settleSplitPayoutCallback(
+				h.ctx,
+				{
+					kind: "result",
+					body: {
+						originatorConversationId:
+							storedAfterFail!.providerOriginatorConversationId!,
+						conversationId: storedAfterFail!.providerConversationId!,
+						success: true,
+						providerCode: "0",
+						providerMessage: "Success",
+						transactionId: "RKT_LATE_CONFLICT",
+						retryable: false,
+					},
+				},
+				h.defaultOptions,
+				{ transport: mock.transport },
+			),
+		);
+		expect(lateCallback).toEqual({ handled: false });
+		expect(h.emittedEvents).toContainEqual(
+			expect.objectContaining({
+				name: "split.payout.review_required",
+				data: expect.objectContaining({
+					reason: "late_success_after_failure",
+					splitPayout: expect.objectContaining({ id: pendingPayout!.id }),
+				}),
+			}),
+		);
+
+		const secondPayout = await h.withFixedNow(() =>
+			initiateSplitPayout(
+				h.ctx,
+				{
+					recipientId: recipient.id,
+					currency: DEFAULT_CURRENCY,
+					amount: 12_000,
+					idempotencyKey: "resolve:succeed:1",
+				},
+				h.defaultOptions,
+			),
+		);
+		const succeededResolved = await h.withFixedNow(() =>
+			resolveSplitPayout(
+				h.ctx,
+				{
+					splitPayoutId: secondPayout!.id,
+					outcome: "succeeded",
+					providerTransactionId: "RKT_MANUAL_OK",
+				},
+				h.defaultOptions,
+			),
+		);
+		expect(succeededResolved).toMatchObject({
+			id: secondPayout!.id,
+			status: "succeeded",
+			providerTransactionId: "RKT_MANUAL_OK",
+		});
+
+		const entriesAfterSuccess = await findAllLedgerEntriesByRecipient(
+			h.adapter,
+			{
+				recipientId: recipient.id,
+				currency: DEFAULT_CURRENCY,
+			},
+		);
+		const balanceAfterSuccess = computeSplitBalance({
+			recipientId: recipient.id,
+			currency: DEFAULT_CURRENCY,
+			entries: entriesAfterSuccess,
+			payouts: [failedResolved, succeededResolved],
+			now: initialNow,
+		});
+		expect(balanceAfterSuccess.available).toBe(13_000);
+		expect(balanceAfterSuccess.reserved).toBe(0);
+		expect(balanceAfterSuccess.paidTotal).toBe(12_000);
 	});
 });

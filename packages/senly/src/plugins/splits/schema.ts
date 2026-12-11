@@ -178,6 +178,10 @@ export const splitPayoutsSchema = defineTable(
 		splitPayoutsRecipientStatusCreatedIdx: index(
 			"split_payouts_recipient_status_created_idx",
 		).on(table.recipientId, table.status, table.createdAt),
+		splitPayoutsStatusCreatedIdx: index("split_payouts_status_created_idx").on(
+			table.status,
+			table.createdAt,
+		),
 		splitPayoutsRecipientIdFk: foreignKey("split_payouts_recipient_id_fk")
 			.columns(table.recipientId)
 			.references((schema) => schema.splitRecipients!.id!)

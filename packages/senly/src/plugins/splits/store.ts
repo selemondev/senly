@@ -1738,3 +1738,27 @@ export const findRecentActivePayouts = async (
 		cursor = { createdAt: new Date(last.createdAt), id: last.id };
 	}
 };
+
+export interface FindStaleSplitPayoutsInput {
+	status: "pending" | "processing";
+	createdBefore: Date;
+	limit?: number;
+}
+
+export const findStaleSplitPayouts = async (
+	adapter: DBTransactionAdapter,
+	input: FindStaleSplitPayoutsInput,
+): Promise<StoredSplitPayout[]> => {
+	const currentAdapter = await getCurrentAdapter(adapter);
+	const limit = resolvePageLimit(input.limit);
+	const rows = await currentAdapter.findMany({
+		model: PAYOUTS_MODEL,
+		where: [
+			{ field: "status", value: input.status },
+			{ field: "created_at", value: input.createdBefore, operator: "lte" },
+		],
+		limit,
+		sortBy: { field: "created_at", direction: "asc" },
+	});
+	return payoutRowListSchema.parse(rows);
+};

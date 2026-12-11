@@ -24,6 +24,8 @@ export type {
 	SplitLedgerEntryKind,
 	SplitPayout,
 	SplitPayoutMode,
+	SplitPayoutReconcileResult,
+	SplitPayoutReviewReason,
 	SplitPayoutStatus,
 	SplitRecipient,
 	SplitRecipientStatus,
