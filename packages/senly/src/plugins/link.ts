@@ -361,6 +361,17 @@ const widenContext = <Options extends SenlyOptions>(
 	return ctx as RuntimePaymentContext<Options>;
 };
 
+// Keep the owning runtime available to built-in workers without retaining a request
+// or exposing the full payment context on the public plugin API.
+const pluginRuntimes = new WeakMap<SenlyPluginContext, PaymentContext>();
+export const pluginPaymentContext = (
+	plugin: SenlyPluginContext,
+): PaymentContext => {
+	const context = pluginRuntimes.get(plugin);
+	if (!context) throw new SenlyError("Plugin runtime is not initialized.");
+	return context;
+};
+
 type BuiltPluginContext = {
 	pluginContext: SenlyPluginContext;
 	setJobDefinitions: (definitions: SenlyPluginJobMap) => void;
@@ -537,6 +548,7 @@ const buildPluginContext = <Options extends SenlyOptions>(
 		},
 	};
 
+	pluginRuntimes.set(pluginContext, runtimeCtx);
 	return {
 		pluginContext,
 		setJobDefinitions: (definitions) => {
