@@ -2,6 +2,8 @@ import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { buildSchema, generateSQL } from "@senly/schema/engine";
 import {
 	CollectionMethod,
+	PaymentIntentStatus,
+	RefundStatus,
 	Currency,
 	DEFAULT_CURRENCY,
 	Model,
@@ -25,6 +27,7 @@ import { collectPluginGraph } from "@/core/plugins/collect";
 import { linkPlugins } from "@/core/plugins/link";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/run";
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
+import { releaseDuePendingSplits } from "@/core/plugins/splits/allocation";
 import { SPLIT_JOB_RETRY_AUTOMATIC_PAYOUT } from "@/core/plugins/splits/payouts";
 import {
 	appendLedgerEntry,
@@ -36,6 +39,7 @@ import {
 	SPLIT_MOBILE_MONEY_RESULT_PATH,
 	SPLIT_MOBILE_MONEY_TIMEOUT_PATH,
 } from "@/core/plugins/splits/transport";
+import { resolveSplitsOptions } from "@/core/plugins/splits/types";
 import type { PluginNamespacesFromPlugins } from "@/core/plugins/types";
 import { validatePluginGraph } from "@/core/plugins/validate";
 import "@/core/providers/daraja";
@@ -238,6 +242,8 @@ describe("splits plugin manifest and callback HTTP security", () => {
 			"splitRules",
 			"splitLedgerEntries",
 			"splitPayouts",
+			"splitRefundReceipts",
+			"splitOutbox",
 		]);
 		expect(SPLIT_ERROR_CODES).toContain("SPLIT_RECIPIENT_NOT_FOUND");
 		expect(SPLIT_ERROR_CODES).toContain("SPLIT_PAYOUT_NOT_RETRYABLE");
@@ -1089,6 +1095,13 @@ describe.skipIf(testClockUnavailable() !== null)(
 			);
 
 			expect(dispatched.amount).toBe(70);
+			await vi.waitFor(async () => {
+				expect(
+					await context.internalAdapter.findEventByIdempotencyKey(
+						"split.payout.created:" + createdPayout.id,
+					),
+				).toBeTruthy();
+			});
 			expect(dispatched.resultUrl).toContain(SPLIT_B2C_RESULT_PATH);
 
 			const callbackBody = createB2cResultPayload({
@@ -1233,5 +1246,302 @@ describe.skipIf(testClockUnavailable() !== null)(
 			const activeRules = await sdk.splits.rules.list({ active: true });
 			expect(activeRules.data).toHaveLength(0);
 		}, 60_000);
+		const fixture = async (
+			name: string,
+			settings: {
+				instant?: boolean;
+				delay?: number;
+				unpaidOnly?: boolean;
+			} = {},
+		) => {
+			// SAFETY: the integration harness registers the splits plugin.
+			const sdk = (billing as typeof billing & { splits: SplitsClient }).splits;
+			const plugin = context.plugins.find((p) => p.id === "splits")!;
+			const ctx = plugin.pluginContext;
+			const queue = plugin.jobQueue!;
+			const adapter = context.internalAdapter;
+			const currency = DEFAULT_CURRENCY;
+			const recipient = await sdk.recipients.create({
+				name,
+				mode: settings.instant ? "instant" : "manual",
+				destination: { type: "mobile_money", phoneNumber: "0712345678" },
+			});
+			const recipientId = recipient.id;
+			const customer = await adapter.createCustomer({
+				email: name + "@example.com",
+				first_name: "Split",
+				last_name: "Test",
+			});
+			const payment = async (invoiceId?: string) => {
+				const input: Parameters<typeof adapter.createPaymentIntent>[0] = {
+					amount: 10000,
+					currency,
+					customer_id: customer.id,
+					phone_number: "+254700000001",
+				};
+				if (invoiceId) input.invoice_id = invoiceId;
+				const intent = await adapter.createPaymentIntent(input);
+				const paid = await adapter.updatePaymentIntentStatusIfCurrent(
+					intent.id,
+					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+					{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+				);
+				if (!paid) throw Error("Could not settle fixture payment");
+				return intent.id;
+			};
+			const sale = async () => {
+				const paymentIntentId = await payment();
+				await sdk.rules.create({
+					scope: { type: "payment_intent", paymentIntentId },
+					currency,
+					base: "gross",
+					refundPolicy: settings.unpaidOnly ? "unpaid_only" : "carry_negative",
+					releaseDelayHours: settings.delay ?? 0,
+					shares: [{ recipientId, basisPoints: 7000 }],
+				});
+				return paymentIntentId;
+			};
+			const paymentIntentId = await sale();
+			const pay = async (id = paymentIntentId) =>
+				plugin.plugin.hooks!.onPaymentSucceeded!({ paymentIntentId: id }, ctx);
+			const refund = async (amount: number) => {
+				const row = await adapter.createRefund({
+					payment_intent_id: paymentIntentId,
+					customer_id: customer.id,
+					amount,
+					currency,
+					provider: "DARAJA",
+				});
+				await adapter.updateRefundStatusIfCurrent(
+					row.id,
+					[RefundStatus.PENDING],
+					{ status: RefundStatus.PROCESSING },
+				);
+				await adapter.updateRefundStatusIfCurrent(
+					row.id,
+					[RefundStatus.PROCESSING],
+					{ status: RefundStatus.SUCCEEDED, succeeded_at: new Date() },
+				);
+				const refund = await adapter.findRefundById(row.id);
+				if (refund?.status !== RefundStatus.SUCCEEDED)
+					throw Error("Could not settle fixture refund");
+				return {
+					id: row.id,
+					apply: async () =>
+						plugin.plugin.hooks!.onRefundSucceeded!(
+							{ refundId: row.id, refund, invoice: null, customer },
+							ctx,
+						),
+				};
+			};
+			const balance = () => sdk.balances.retrieve({ recipientId, currency });
+			const sweep = () => releaseDuePendingSplits(ctx, resolveSplitsOptions());
+			return {
+				sdk,
+				recipientId,
+				currency,
+				customer,
+				adapter,
+				ctx,
+				queue,
+				paymentIntentId,
+				sale,
+				payment,
+				pay,
+				refund,
+				balance,
+				sweep,
+			};
+		};
+
+		test("partial refunds clear the full credit exactly once even when delivered concurrently", async () => {
+			const f = await fixture("fractional");
+			await Promise.all(Array.from({ length: 5 }, () => f.pay()));
+			expect((await f.balance()).available).toBe(7000);
+			const parts = [
+				await f.refund(3333),
+				await f.refund(3333),
+				await f.refund(3334),
+			];
+			await Promise.all([...parts, ...parts].map((p) => p.apply()));
+			expect((await f.balance()).available).toBe(0);
+		});
+
+		test("a refund received before the allocation prevents an instant payout", async () => {
+			const f = await fixture("early", { instant: true });
+			const refund = await f.refund(10000);
+			await refund.apply();
+			await f.pay();
+			await refund.apply();
+			expect(await f.balance()).toMatchObject({
+				available: 0,
+				reserved: 0,
+				paidTotal: 0,
+			});
+			expect(
+				await f.queue.getJob(
+					`split-instant-${f.paymentIntentId}-${f.recipientId}`,
+				),
+			).toBeFalsy();
+		});
+
+		test("unpaid_only remembers zero offsets when a later sale adds funds", async () => {
+			const f = await fixture("unpaid", { unpaidOnly: true });
+			await f.pay();
+			const { recipientId, currency } = f;
+			await f.queue.pause();
+			try {
+				const payout = await f.sdk.payouts.create({ recipientId, currency });
+				await f.sdk.payouts.resolve({
+					splitPayoutId: payout.id,
+					outcome: "succeeded",
+					providerTransactionId: "CONFIRMED",
+				});
+				const refund = await f.refund(10000);
+				await refund.apply();
+				expect((await f.balance()).available).toBe(0);
+				await f.pay(await f.sale());
+				await refund.apply();
+				expect(await f.balance()).toMatchObject({
+					available: 7000,
+					paidTotal: 7000,
+				});
+			} finally {
+				await f.queue.resume();
+			}
+		});
+
+		test("a repeated payout key distinguishes an explicit amount from a balance withdrawal", async () => {
+			const f = await fixture("amount");
+			await f.pay();
+			const args = {
+				recipientId: f.recipientId,
+				currency: f.currency,
+				idempotencyKey: "payout-amount",
+			};
+			await f.queue.pause();
+			try {
+				const first = await f.sdk.payouts.create({ ...args, amount: 2000 });
+				expect((await f.sdk.payouts.create({ ...args, amount: 2000 })).id).toBe(
+					first.id,
+				);
+				await expect(f.sdk.payouts.create(args)).rejects.toThrow(
+					/different split payout request/,
+				);
+				expect((await f.balance()).reserved).toBe(2000);
+				const balanceArgs = { ...args, idempotencyKey: "balance-amount" };
+				const all = await f.sdk.payouts.create(balanceArgs);
+				expect(all.grossAmount).toBe(5000);
+				await expect(
+					f.sdk.payouts.create({ ...balanceArgs, amount: 5000 }),
+				).rejects.toThrow(/different split payout request/);
+				expect(
+					await f.adapter.findEventByIdempotencyKey(
+						"split.payout.created:" + first.id,
+					),
+				).toBeNull();
+			} finally {
+				await f.queue.resume();
+			}
+		});
+
+		test("a fixed account rule applies once to an invoice with two unmatched lines", async () => {
+			const f = await fixture("account");
+			const { recipientId, currency, customer, adapter } = f;
+			const invoice = await adapter.createInvoice({
+				customer_id: customer.id,
+				currency,
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			});
+			for (const description of ["First", "Second"])
+				await adapter.createInvoiceItem({
+					invoice_id: invoice.id,
+					description,
+					quantity: 1,
+					unit_amount: 5000,
+					currency,
+				});
+			const rule = await f.sdk.rules.create({
+				scope: { type: "account" },
+				currency,
+				base: "gross",
+				shares: [{ recipientId, fixedAmount: 1000 }],
+			});
+			try {
+				await f.pay(await f.payment(invoice.id));
+				expect((await f.balance()).available).toBe(1000);
+			} finally {
+				await f.sdk.rules.archive({ ruleId: rule.id });
+			}
+		});
+
+		for (const delay of [0, 2]) {
+			test(`missed instant payout after a ${delay}h hold recovers through the sweep`, async () => {
+				const f = await fixture("missed" + delay, { instant: true, delay });
+				const { queue, paymentIntentId, recipientId } = f;
+				await queue.pause();
+				const add = queue.add;
+				try {
+					if (delay) await f.pay();
+					const run = () =>
+						delay
+							? f.sdk.balances.releasePending({ paymentIntentId, recipientId })
+							: f.pay();
+					queue.add = async () => {
+						throw Error("queue offline");
+					};
+					await expect(run()).rejects.toThrow("queue offline");
+					queue.add = add;
+					expect((await f.balance()).available).toBe(7000);
+					await f.sweep();
+					await run();
+					await f.sweep();
+					const jobs = await queue.getJobs(["waiting", "delayed"]);
+					expect(
+						jobs.filter(
+							(j) =>
+								j.name === "initiateInstantPayout" &&
+								j.data.recipientId === recipientId,
+						),
+					).toHaveLength(1);
+				} finally {
+					queue.add = add;
+					await queue.resume();
+				}
+			});
+		}
+
+		test("event outages recover by replay and sweep without duplicate ledger entries", async () => {
+			const f = await fixture("publish");
+			const { events } = f.ctx;
+			const emit = events.emit;
+			const outage = async (fn: () => Promise<void>) => {
+				events.emit = async () => {
+					throw Error("event offline");
+				};
+				try {
+					await expect(fn()).rejects.toThrow("event offline");
+				} finally {
+					events.emit = emit;
+				}
+			};
+			await outage(f.pay);
+			await f.pay();
+			expect(
+				await f.adapter.findEventByIdempotencyKey(
+					"split.allocated:" + f.paymentIntentId,
+				),
+			).toBeTruthy();
+			const refund = await f.refund(5000);
+			await outage(refund.apply);
+			await f.sweep();
+			await refund.apply();
+			expect(
+				await f.adapter.findEventByIdempotencyKey(
+					"split.refund_offset:" + refund.id,
+				),
+			).toBeTruthy();
+			expect((await f.balance()).available).toBe(3500);
+		});
 	},
 );
