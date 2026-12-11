@@ -21,6 +21,7 @@ Core payout tables and routes stay separate from the plugin. Applications that n
 
 ## Requirements
 
+- A database adapter with transaction support. Splits saves balance changes and pending work in the same transaction.
 - Active mobile money payout provider credentials in the environment (see [Payment providers](/docs/providers) and [Payouts](/docs/payments/payouts)).
 - A Redis connection for plugin background job queues (see [Redis](/docs/services/redis)).
 - A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development, so the payment provider sends payout callbacks to the server.
@@ -303,7 +304,7 @@ Senly records each successful refund once, including refunds that debit zero. A 
 Each refund offset debits `pending` credits for that payment intent first (`pending_refund_debit`). Any remaining offset applies according to the `refundPolicy` stored on the allocation:
 
 - `carry_negative`: debits the remaining offset from `available` (`refund_debit`), even if `available` drops below zero. When `available` becomes negative, the plugin emits `split.balance_negative`. Future allocations pay down the negative balance automatically before any new payout can start.
-- `unpaid_only`: debits at most the recipient current positive `available` balance and leaves any already paid portion on the platform.
+- `unpaid_only`: debits at most the recipient’s current positive `available` balance. The platform covers the shortfall. Replaying the refund after a new sale cannot collect that shortfall from later earnings.
 
 ## Payouts, fees, retries, and callbacks
 
@@ -424,7 +425,9 @@ export const onEvent = (event: BillingEvent) => {
 
 ## Database tables
 
-The plugin owns six tables.
+Senly creates these six tables only when `splits()` is registered during migration. They share the application's database. The core payout tables stay unchanged.
+
+The ledger determines recipient balances. Refund receipts remain available for replay checks and partial refund calculations, even when a refund produces no ledger entry. The worker removes each outbox entry once the event is recorded, the job is queued, or the payout check finds no eligible balance.
 
 | Table                   | ID prefix        | Purpose                                                                                                          |
 | ----------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
