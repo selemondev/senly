@@ -8,6 +8,23 @@ import {
 	STANDARD_HEADERS,
 	TOLERANCE_SECONDS,
 } from "./constants";
+import {
+	signAsymmetric,
+	verifyAsymmetric,
+	type PublicKeyVerification,
+} from "./ed25519";
+
+export {
+	generateSigningKeyPair,
+	importSigningKey,
+	signAsymmetric,
+	type PublicKeyVerification,
+} from "./ed25519";
+export {
+	processWebhookOnce,
+	type WebhookReceiptStore,
+	type WebhookProcessingOptions,
+} from "./deduplication";
 
 export type {
 	HostnameResolver,
@@ -20,10 +37,10 @@ export {
 	validateWebhookDestinationUrl,
 } from "./validate-destination";
 
-export interface VerifyWebhookOptions {
-	secret: string;
-	tolerance?: number;
-}
+export type VerifyWebhookOptions = (
+	| { secret: string; publicKeys?: never; endpointId?: never }
+	| (PublicKeyVerification & { secret?: never })
+) & { tolerance?: number };
 
 export interface WebhookSignatureHeaders {
 	[header: string]: string;
@@ -39,12 +56,12 @@ export interface WebhookDeliveryHeaders extends WebhookSignatureHeaders {
 	[SENLY_HEADERS.API_VERSION]: string;
 	[SENLY_HEADERS.TRIGGER]: WebHookTrigger;
 	[SENLY_HEADERS.ATTEMPT]: string;
-	[SENLY_HEADERS.ENDPOINT_ID]: string;
 }
 
 export interface HeaderOptions {
 	/** Signing secrets; each one adds a space-separated v1 signature to webhook-signature. */
 	secrets: string[];
+	ed25519?: CryptoKey | undefined;
 	/** Delivery id (whd_…), sent as the webhook-id header. */
 	deliveryId: string;
 	body: string;
@@ -67,7 +84,7 @@ export interface VerifiedWebhook<T = unknown> {
 
 export interface FailedWebhookVerification {
 	ok: false;
-	error: Error;
+	error: WebhookVerificationError;
 }
 
 export type VerifyWebhookResult<T = unknown> =
@@ -104,6 +121,8 @@ const encodeBase64 = (value: ArrayBuffer): string => {
 };
 
 export const extractKey = (secret: string): Uint8Array<ArrayBuffer> => {
+	if (secret.startsWith("whpk_") || secret.startsWith("whsk_"))
+		throw new Error("Expected a symmetric webhook secret");
 	const encoded = secret.startsWith(SECRET_PREFIX)
 		? secret.slice(SECRET_PREFIX.length)
 		: secret;
@@ -170,7 +189,7 @@ export const signPayload = async (
 export const webhookDeliveryHeaders = async (
 	options: HeaderOptions,
 ): Promise<WebhookDeliveryHeaders> => {
-	if (options.secrets.length === 0) {
+	if (options.secrets.length === 0 && !options.ed25519) {
 		throw new Error("webhooks: at least one signing secret is required");
 	}
 	const timestamp = Math.floor(Date.now() / 1000);
@@ -180,7 +199,18 @@ export const webhookDeliveryHeaders = async (
 		),
 	);
 
-	return {
+	if (options.ed25519)
+		signatures.push(
+			await signAsymmetric(
+				options.endpointId,
+				options.deliveryId,
+				timestamp,
+				options.body,
+				options.ed25519,
+			),
+		);
+
+	const headers: WebhookDeliveryHeaders = {
 		"Content-Type": "application/json",
 		"User-Agent": `Senly-Webhook/${options.deliveryId}`,
 		[STANDARD_HEADERS.ID]: options.deliveryId,
@@ -190,8 +220,10 @@ export const webhookDeliveryHeaders = async (
 		[SENLY_HEADERS.API_VERSION]: options.apiVersion,
 		[SENLY_HEADERS.TRIGGER]: options.trigger,
 		[SENLY_HEADERS.ATTEMPT]: String(options.attempt),
-		[SENLY_HEADERS.ENDPOINT_ID]: options.endpointId,
 	};
+	// v2a receivers must use the endpoint identity provisioned out of band.
+	if (!options.ed25519) headers[SENLY_HEADERS.ENDPOINT_ID] = options.endpointId;
+	return headers;
 };
 
 const normalizeHeaders = (
@@ -235,20 +267,38 @@ export const verifyWebhookFromRequest = async <T = unknown>(
 	request: Request,
 	options: VerifyWebhookOptions,
 ): Promise<VerifyWebhookResult<T>> => {
+	let body: string;
 	try {
-		const body = await request.clone().text();
+		body = await request.clone().text();
+	} catch {
+		return {
+			ok: false,
+			error: new WebhookVerificationError(
+				"The webhook request body could not be read",
+				"BODY_UNREADABLE",
+			),
+		};
+	}
+
+	try {
 		const normalizedHeaders = normalizeHeaders(request.headers);
 
-		await verify(
-			body,
-			normalizedHeaders,
-			options.secret,
-			options.tolerance ?? TOLERANCE_SECONDS,
-		);
+		await verifyWithOptions(body, normalizedHeaders, options);
 
 		const headers = extractVerifiedHeaders(normalizedHeaders);
-		// SAFETY: Signature verification succeeded on `body`; callers supply the expected payload type T (defaulting to unknown).
-		const event = JSON.parse(body) as T;
+		let event: T;
+		try {
+			// SAFETY: The signature covers this body. The caller supplies the expected event type.
+			event = JSON.parse(body) as T;
+		} catch {
+			return {
+				ok: false,
+				error: new WebhookVerificationError(
+					"The signed webhook body is not valid JSON",
+					"INVALID_JSON",
+				),
+			};
+		}
 
 		return {
 			ok: true,
@@ -262,7 +312,13 @@ export const verifyWebhookFromRequest = async <T = unknown>(
 	} catch (error) {
 		return {
 			ok: false,
-			error: error instanceof Error ? error : new Error(String(error)),
+			error:
+				error instanceof WebhookVerificationError
+					? error
+					: new WebhookVerificationError(
+							"Webhook verification could not be completed",
+							"VERIFICATION_FAILED",
+						),
 		};
 	}
 };
@@ -270,11 +326,17 @@ export const verifyWebhookFromRequest = async <T = unknown>(
 export { WebhookVerificationError } from "@senly/errors";
 export { SECRET_PREFIX, SENLY_HEADERS, STANDARD_HEADERS, TOLERANCE_SECONDS };
 
-export const verify = async (
+export const verify = (
 	body: string,
 	headers: Record<string, string | undefined>,
 	secret: string,
-	tolerance?: number,
+	tolerance = TOLERANCE_SECONDS,
+): Promise<void> => verifyWithOptions(body, headers, { secret, tolerance });
+
+export const verifyWithOptions = async (
+	body: string,
+	headers: Record<string, string | undefined>,
+	options: VerifyWebhookOptions,
 ): Promise<void> => {
 	const msgId = headers[STANDARD_HEADERS.ID];
 	const msgTimestamp = headers[STANDARD_HEADERS.TIMESTAMP];
@@ -287,11 +349,16 @@ export const verify = async (
 		);
 	}
 
-	const ts = Number.parseInt(msgTimestamp, 10);
+	const ts = Number(msgTimestamp);
 	const now = Math.floor(Date.now() / 1000);
-	const tol = tolerance ?? TOLERANCE_SECONDS;
+	const tol = options.tolerance ?? TOLERANCE_SECONDS;
 
-	if (Number.isNaN(ts)) {
+	if (
+		!Number.isSafeInteger(ts) ||
+		String(ts) !== msgTimestamp ||
+		!Number.isFinite(tol) ||
+		tol < 0
+	) {
 		throw new WebhookVerificationError(
 			"Invalid webhook-timestamp header",
 			"INVALID_TIMESTAMP",
@@ -312,9 +379,11 @@ export const verify = async (
 		);
 	}
 
+	if (options.publicKeys !== undefined)
+		return verifyAsymmetric(options, msgId, ts, body, msgSignature);
 	let key: CryptoKey;
 	try {
-		key = await importHmacKey(secret, ["verify"]);
+		key = await importHmacKey(options.secret, ["verify"]);
 	} catch {
 		throw new WebhookVerificationError(
 			"The webhook signing secret is empty or is not base64 or base64url",

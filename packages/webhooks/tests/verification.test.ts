@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { WebhookVerificationError } from "../src/index.js";
 import {
+	WebhookVerificationError,
 	STANDARD_HEADERS,
 	sign,
 	verify,
@@ -215,6 +215,36 @@ describe("verifyWebhookFromRequest", () => {
 		);
 
 		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toBeInstanceOf(SyntaxError);
+		if (!result.ok) {
+			expect(result.error).toBeInstanceOf(WebhookVerificationError);
+			expect(result.error.code).toBe("INVALID_JSON");
+		}
+	});
+
+	it("returns a typed error when the request body was already consumed", async () => {
+		const request = new Request("https://receiver.example/webhooks", {
+			method: "POST",
+			headers: await signedHeaders(),
+			body,
+		});
+		await request.text();
+		const result = await verifyWebhookFromRequest(request, { secret });
+		expect(result.ok).toBe(false);
+		if (!result.ok) {
+			expect(result.error).toBeInstanceOf(WebhookVerificationError);
+			expect(result.error.code).toBe("BODY_UNREADABLE");
+		}
+	});
+
+	it("verifies the signature before reporting invalid JSON", async () => {
+		const request = new Request("https://receiver.example/webhooks", {
+			method: "POST",
+			headers: await signedHeaders(),
+			body: "not-json",
+		});
+		expect(await verifyWebhookFromRequest(request, { secret })).toMatchObject({
+			ok: false,
+			error: { code: "SIGNATURE_MISMATCH" },
+		});
 	});
 });
