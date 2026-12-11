@@ -105,7 +105,11 @@ const createInMemoryAdapter = (): DBAdapter => {
 	};
 
 	// SAFETY: in-memory DBAdapter test double implements the CRUD subset used by telegram/store.
-	return partialFake<DBAdapter>(impl as Partial<DBAdapter>);
+	const adapter: DBAdapter = partialFake<DBAdapter>({
+		...(impl as Partial<DBAdapter>),
+		transaction: async (callback) => callback(adapter),
+	});
+	return adapter;
 };
 
 const TEST_ENV = {

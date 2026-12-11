@@ -2,6 +2,7 @@ import { isCurrency } from "@senly/shared";
 import { UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
+import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import { createSenlyEndpoint } from "@/core/init";
 import {
@@ -11,10 +12,12 @@ import {
 } from "@/core/plugins";
 
 import {
+	emitChatCheckoutPrompted,
 	createAndPayInvoiceForPhone,
 	createCorePaymentLink,
 	normalizeChatPhoneNumber,
 } from "../chat-checkout";
+import { publishChatEvent, retryChatEvent } from "../chat-events";
 import { createTelegramBotClient, TelegramBotApiError } from "./client";
 import {
 	generateLinkToken,
@@ -51,6 +54,7 @@ import {
 	loadTelegramEnvCredentials,
 	resolveTelegramOptions,
 	type TelegramBotClient,
+	type TelegramChannelGrant,
 	type TelegramBotUser,
 	type TelegramInlineKeyboardButton,
 	type TelegramPluginOptions,
@@ -237,12 +241,22 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 			customerId,
 		);
 		for (const grant of pending) {
-			await updateChannelGrant(ctx.adapter, grant.id, { telegramUserId }, at);
+			if (
+				!(await updateChannelGrant(
+					ctx.adapter,
+					grant.id,
+					{ telegramUserId },
+					at,
+					grant,
+				))
+			)
+				continue;
 			await ctx.jobs.enqueue<GrantChannelJobPayload>(
 				TELEGRAM_JOB_GRANT_CHANNEL,
 				{ grantId: grant.id },
 				{
 					jobId: `tg-grant-${grant.benefitGrantId}`,
+					removeOnComplete: true,
 					attempts: 5,
 					backoff: { type: "exponential", delay: 5_000 },
 				},
@@ -280,6 +294,31 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 			}
 			throw error;
 		}
+	};
+
+	// A concurrent invitation can change both status and URL. Claim the exact
+	// version being revoked, and let the caller clean up that version's invite.
+	const revokeGrant = async (
+		ctx: SenlyPluginContext,
+		initial: TelegramChannelGrant,
+		beforeRevoke?: (grant: TelegramChannelGrant) => Promise<void>,
+	) => {
+		let current: TelegramChannelGrant | null = initial;
+		while (current && current.status !== "revoked") {
+			await beforeRevoke?.(current);
+			if (
+				await updateChannelGrant(
+					ctx.adapter,
+					current.id,
+					{ status: "revoked", failureReason: null },
+					now(),
+					current,
+				)
+			)
+				return current;
+			current = await findChannelGrantById(ctx.adapter, initial.id);
+		}
+		return null;
 	};
 
 	const kickMemberIfAllowed = async (
@@ -355,7 +394,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 					at,
 				);
 
-				if (link) {
+				if (link && grant.status === "pending_link") {
 					await ctx.jobs.enqueue<GrantChannelJobPayload>(
 						TELEGRAM_JOB_GRANT_CHANNEL,
 						{ grantId: grant.id },
@@ -395,16 +434,11 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 		},
 
 		jobs: () => ({
+			retryChatEvent,
 			[TELEGRAM_JOB_GRANT_CHANNEL]: defineSenlyJob<GrantChannelJobPayload>({
 				handler: async ({ grantId }, jobCtx) => {
 					const grant = await findChannelGrantById(jobCtx.adapter, grantId);
-					if (
-						!grant ||
-						grant.status === "revoked" ||
-						grant.status === "joined"
-					) {
-						return;
-					}
+					if (!grant || grant.status !== "pending_link") return;
 
 					const link = await findTelegramLinkByCustomer(
 						jobCtx.adapter,
@@ -423,6 +457,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 					const expiresAt = new Date(expireDate * 1000);
 
 					let createdInviteUrl: string | null = null;
+					let sending = false;
 					try {
 						if (grant.inviteUrl) {
 							await revokeInviteBestEffort(
@@ -441,7 +476,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 						});
 						createdInviteUrl = inviteUrl;
 
-						await updateChannelGrant(
+						const invited = await updateChannelGrant(
 							jobCtx.adapter,
 							grant.id,
 							{
@@ -452,15 +487,26 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								expiresAt,
 							},
 							at,
+							grant,
 						);
-
+						if (!invited) {
+							await revokeInviteBestEffort(
+								creds.botToken,
+								grant.chatId,
+								inviteUrl,
+							);
+							return;
+						}
+						sending = true;
 						await botClient.sendMessage({
 							botToken: creds.botToken,
 							chatId: telegramUserId,
 							text: `Your private access is ready. Join here (single-use link): ${inviteUrl}`,
 						});
 
-						await jobCtx.events.emit(
+						sending = false;
+						await publishChatEvent(
+							jobCtx,
 							telegramEvents.memberInvited.name,
 							{
 								grantId: grant.id,
@@ -493,8 +539,36 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 									failureReason: error.message,
 								},
 								now(),
+								createdInviteUrl
+									? { status: "invited", inviteUrl: createdInviteUrl }
+									: grant,
 							);
 							throw new UnrecoverableError(error.message);
+						}
+						if (sending && createdInviteUrl) {
+							// A final failed attempt may have no successor to clean up the link.
+							let remaining: string | null = createdInviteUrl;
+							try {
+								await botClient.revokeChatInviteLink({
+									botToken: creds.botToken,
+									chatId: grant.chatId,
+									inviteUrl: createdInviteUrl,
+								});
+								remaining = null;
+							} catch {
+								// Retain the URL for cleanup on the next attempt.
+							}
+							await updateChannelGrant(
+								jobCtx.adapter,
+								grant.id,
+								{
+									status: "pending_link",
+									inviteUrl: remaining,
+									expiresAt: remaining ? expiresAt : null,
+								},
+								now(),
+								{ status: "invited", inviteUrl: createdInviteUrl },
+							);
 						}
 						throw error;
 					}
@@ -503,22 +577,15 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 
 			[TELEGRAM_JOB_REVOKE_CHANNEL]: defineSenlyJob<RevokeChannelJobPayload>({
 				handler: async ({ grantId, removeMember }, jobCtx) => {
-					const grant = await findChannelGrantById(jobCtx.adapter, grantId);
-					if (!grant || grant.status === "revoked") return;
-
+					const initial = await findChannelGrantById(jobCtx.adapter, grantId);
+					if (!initial) return;
 					const creds = getCredentials();
-					const at = now();
+					// Mark revoked before checking overlapping grants so two simultaneous
+					// revocations of the final grants cannot both skip the kick.
+					const grant = await revokeGrant(jobCtx, initial);
+					if (!grant) return;
 					const previousStatus = grant.status;
 					let kicked = false;
-
-					// Transition to revoked before checking overlapping grants so concurrent revocations of the last two grants cannot both skip kicking.
-					await updateChannelGrant(
-						jobCtx.adapter,
-						grant.id,
-						{ status: "revoked", failureReason: null },
-						at,
-					);
-
 					try {
 						if (grant.inviteUrl && previousStatus !== "joined") {
 							await revokeInviteBestEffort(
@@ -816,25 +883,20 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								resolvedOptions.inviteExpireSeconds;
 							const expiresAt = new Date(expireDate * 1000);
 
-							const existingGrant = body.benefitGrantId
-								? await findChannelGrantByBenefitGrantId(
-										ctx.adapter,
-										body.benefitGrantId,
-									)
-								: (
-										await listChannelGrants(ctx.adapter, {
-											customerId: body.customerId,
-											chatId: body.chatId,
-										})
-									).find(
-										(g) =>
-											g.status === "invited" || g.status === "pending_link",
-									);
+							const grants = await listChannelGrants(ctx.adapter, {
+								customerId: body.customerId,
+								chatId: body.chatId,
+							});
+							const existingGrant = grants.find(
+								(g) =>
+									(!body.benefitGrantId ||
+										g.benefitGrantId === body.benefitGrantId) &&
+									(g.status === "invited" || g.status === "pending_link"),
+							);
+							if (!existingGrant && (body.benefitGrantId || grants.length > 0))
+								throw telegramErrors.grantInactive();
 
-							if (
-								existingGrant?.inviteUrl &&
-								existingGrant.status !== "joined"
-							) {
+							if (existingGrant?.inviteUrl) {
 								await revokeInviteBestEffort(
 									creds.botToken,
 									body.chatId,
@@ -860,7 +922,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 							}
 
 							if (existingGrant) {
-								await updateChannelGrant(
+								const issued = await updateChannelGrant(
 									ctx.adapter,
 									existingGrant.id,
 									{
@@ -871,9 +933,17 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 										expiresAt,
 									},
 									at,
+									existingGrant,
 								);
+								if (!issued) {
+									await revokeInviteBestEffort(
+										creds.botToken,
+										body.chatId,
+										inviteUrl,
+									);
+									throw telegramErrors.grantInactive();
+								}
 							}
-
 							return {
 								inviteUrl,
 								expiresAt: expiresAt.toISOString(),
@@ -892,7 +962,6 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 						},
 						async ({ body }) => {
 							const creds = getCredentials();
-							const at = now();
 							const link = await findTelegramLinkByCustomer(
 								ctx.adapter,
 								body.customerId,
@@ -902,22 +971,6 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								chatId: body.chatId,
 							});
 							const activeGrants = grants.filter((g) => g.status !== "revoked");
-
-							for (const grant of activeGrants) {
-								if (grant.inviteUrl && grant.status === "invited") {
-									await revokeInviteBestEffort(
-										creds.botToken,
-										body.chatId,
-										grant.inviteUrl,
-									);
-								}
-								await updateChannelGrant(
-									ctx.adapter,
-									grant.id,
-									{ status: "revoked", failureReason: null },
-									at,
-								);
-							}
 
 							const targetUserId =
 								link?.telegramUserId ??
@@ -951,6 +1004,20 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 							}
 
 							for (const grant of activeGrants) {
+								const removed = await revokeGrant(
+									ctx,
+									grant,
+									async (current) => {
+										if (current.inviteUrl && current.status === "invited") {
+											await revokeInviteBestEffort(
+												creds.botToken,
+												body.chatId,
+												current.inviteUrl,
+											);
+										}
+									},
+								);
+								if (!removed) continue;
 								await ctx.events.emit(
 									telegramEvents.memberRevoked.name,
 									{
@@ -1004,7 +1071,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								items: z.array(checkoutItemSchema).min(1),
 								phoneNumber: z.string().trim().min(1).optional(),
 								currency: currencySchema.optional(),
-								idempotencyKey: z.string().trim().min(1),
+								idempotencyKey: z.string().trim().min(1).max(255),
 							}),
 						},
 						async ({ body, context }) => {
@@ -1046,7 +1113,8 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								now(),
 							);
 
-							await ctx.events.emit(
+							await emitChatCheckoutPrompted(
+								ctx,
 								telegramEvents.checkoutPrompted.name,
 								{
 									customerId: result.customerId,
@@ -1054,11 +1122,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 									paymentIntentId: result.paymentIntentId,
 									telegramUserId: body.telegramUserId,
 								},
-								{
-									objectType: "invoice",
-									objectId: result.invoiceId,
-									idempotencyKey: `tg:checkout:${body.idempotencyKey}`,
-								},
+								`tg:checkout:${body.idempotencyKey}`,
 							);
 
 							return result;
@@ -1075,7 +1139,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								currency: currencySchema.optional(),
 								messageText: z.string().trim().min(1).max(4096).optional(),
 								buttonLabel: z.string().trim().min(1).max(64).optional(),
-								idempotencyKey: z.string().trim().min(1),
+								idempotencyKey: z.string().trim().min(1).max(255),
 							}),
 						},
 						async ({ body, context }) => {
@@ -1203,233 +1267,242 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 							return { ok: true };
 						}
 
-						const update = parsed.data;
-						const at = now();
-						const isNew = await recordInboundUpdateOnce(
+						return runWithTransaction(
 							ctx.adapter,
-							update.update_id,
-							at,
-						);
-						if (!isNew) {
-							return { ok: true };
-						}
-
-						let eventKind: "message" | "chat_member" | "other" = "other";
-						let telegramUserId: string | null = null;
-						let customerId: string | null = null;
-						let chatId: string | null = null;
-						let text: string | null = null;
-
-						if (update.message) {
-							eventKind = "message";
-							const msg = update.message;
-							const fromUser = msg.from;
-							telegramUserId = fromUser ? String(fromUser.id) : null;
-							chatId = msg.chat ? String(msg.chat.id) : null;
-							text = msg.text ?? null;
-
-							if (fromUser && msg.text) {
-								const startToken = parseStartToken(msg.text);
-								if (startToken) {
-									const consumed = await consumeTelegramLinkToken(
-										ctx.adapter,
-										hashLinkToken(startToken),
-										at,
-									);
-									if (consumed.status === "ok") {
-										const linked = await upsertTelegramCustomerLink(
-											ctx.adapter,
-											{
-												customerId: consumed.customerId,
-												telegramUserId: String(fromUser.id),
-												username: fromUser.username ?? null,
-											},
-											at,
-										);
-										customerId = linked.customerId;
-
-										await ctx.events.emit(
-											telegramEvents.accountLinked.name,
-											{
-												customerId: linked.customerId,
-												telegramUserId: linked.telegramUserId,
-												username: linked.username,
-											},
-											{
-												objectType: "telegram_customer_link",
-												objectId: linked.id,
-												idempotencyKey: `tg:linked:${update.update_id}`,
-											},
-										);
-
-										await enqueuePendingGrantsForCustomer(
-											ctx,
-											linked.customerId,
-											linked.telegramUserId,
-											at,
-										);
-
-										if (chatId) {
-											await enqueueBotMessage(
-												ctx,
-												chatId,
-												"Your account is now linked. Any active channel invites will arrive shortly.",
-												`tg-msg-linked-${update.update_id}`,
-											);
-										}
-									} else if (chatId) {
-										const reply =
-											consumed.status === "expired"
-												? "This linking link has expired. Please request a fresh link."
-												: "This linking link is invalid or has already been used.";
-										await enqueueBotMessage(
-											ctx,
-											chatId,
-											reply,
-											`tg-msg-invalid-${update.update_id}`,
-										);
-									}
-								}
-							}
-
-							if (
-								fromUser &&
-								msg.contact &&
-								msg.contact.user_id !== undefined &&
-								msg.contact.user_id === fromUser.id
-							) {
-								const normalized = normalizeChatPhoneNumber(
-									msg.contact.phone_number,
+							async () => {
+								const update = parsed.data;
+								const at = now();
+								const isNew = await recordInboundUpdateOnce(
+									ctx.adapter,
+									update.update_id,
+									at,
 								);
-								if (normalized) {
-									const existingLink = await updateTelegramLinkPhone(
-										ctx.adapter,
-										String(fromUser.id),
-										normalized,
-										fromUser.username ?? null,
-										at,
-									);
-									if (existingLink) {
-										customerId = existingLink.customerId;
-									} else {
-										const coreCustomer =
-											await ctx.internalAdapter.findCustomerByPhone(normalized);
-										if (coreCustomer) {
-											const linked = await upsertTelegramCustomerLink(
+								if (!isNew) {
+									return { ok: true };
+								}
+
+								let eventKind: "message" | "chat_member" | "other" = "other";
+								let telegramUserId: string | null = null;
+								let customerId: string | null = null;
+								let chatId: string | null = null;
+								let text: string | null = null;
+
+								if (update.message) {
+									eventKind = "message";
+									const msg = update.message;
+									const fromUser = msg.from;
+									telegramUserId = fromUser ? String(fromUser.id) : null;
+									chatId = msg.chat ? String(msg.chat.id) : null;
+									text = msg.text ?? null;
+
+									if (fromUser && msg.text) {
+										const startToken = parseStartToken(msg.text);
+										if (startToken) {
+											const consumed = await consumeTelegramLinkToken(
 												ctx.adapter,
-												{
-													customerId: coreCustomer.id,
-													telegramUserId: String(fromUser.id),
-													username: fromUser.username ?? null,
-													phoneNumber: normalized,
-												},
+												hashLinkToken(startToken),
 												at,
 											);
-											customerId = linked.customerId;
+											if (consumed.status === "ok") {
+												const linked = await upsertTelegramCustomerLink(
+													ctx.adapter,
+													{
+														customerId: consumed.customerId,
+														telegramUserId: String(fromUser.id),
+														username: fromUser.username ?? null,
+													},
+													at,
+												);
+												customerId = linked.customerId;
+
+												await ctx.events.emit(
+													telegramEvents.accountLinked.name,
+													{
+														customerId: linked.customerId,
+														telegramUserId: linked.telegramUserId,
+														username: linked.username,
+													},
+													{
+														objectType: "telegram_customer_link",
+														objectId: linked.id,
+														idempotencyKey: `tg:linked:${update.update_id}`,
+													},
+												);
+
+												await enqueuePendingGrantsForCustomer(
+													ctx,
+													linked.customerId,
+													linked.telegramUserId,
+													at,
+												);
+
+												if (chatId) {
+													await enqueueBotMessage(
+														ctx,
+														chatId,
+														"Your account is now linked. Any active channel invites will arrive shortly.",
+														`tg-msg-linked-${update.update_id}`,
+													);
+												}
+											} else if (chatId) {
+												const reply =
+													consumed.status === "expired"
+														? "This linking link has expired. Please request a fresh link."
+														: "This linking link is invalid or has already been used.";
+												await enqueueBotMessage(
+													ctx,
+													chatId,
+													reply,
+													`tg-msg-invalid-${update.update_id}`,
+												);
+											}
+										}
+									}
+
+									if (
+										fromUser &&
+										msg.contact &&
+										msg.contact.user_id !== undefined &&
+										msg.contact.user_id === fromUser.id
+									) {
+										const normalized = normalizeChatPhoneNumber(
+											msg.contact.phone_number,
+										);
+										if (normalized) {
+											const existingLink = await updateTelegramLinkPhone(
+												ctx.adapter,
+												String(fromUser.id),
+												normalized,
+												fromUser.username ?? null,
+												at,
+											);
+											if (existingLink) {
+												customerId = existingLink.customerId;
+											} else {
+												const coreCustomer =
+													await ctx.internalAdapter.findCustomerByPhone(
+														normalized,
+													);
+												if (coreCustomer) {
+													const linked = await upsertTelegramCustomerLink(
+														ctx.adapter,
+														{
+															customerId: coreCustomer.id,
+															telegramUserId: String(fromUser.id),
+															username: fromUser.username ?? null,
+															phoneNumber: normalized,
+														},
+														at,
+													);
+													customerId = linked.customerId;
+
+													await ctx.events.emit(
+														telegramEvents.accountLinked.name,
+														{
+															customerId: linked.customerId,
+															telegramUserId: linked.telegramUserId,
+															username: linked.username,
+														},
+														{
+															objectType: "telegram_customer_link",
+															objectId: linked.id,
+															idempotencyKey: `tg:contact_linked:${update.update_id}`,
+														},
+													);
+
+													await enqueuePendingGrantsForCustomer(
+														ctx,
+														linked.customerId,
+														linked.telegramUserId,
+														at,
+													);
+												}
+											}
+										}
+									}
+
+									if (!customerId && telegramUserId) {
+										const link = await findTelegramLinkByUser(
+											ctx.adapter,
+											telegramUserId,
+										);
+										customerId = link?.customerId ?? null;
+									}
+								} else if (update.chat_member) {
+									eventKind = "chat_member";
+									const cm = update.chat_member;
+									chatId = String(cm.chat.id);
+									telegramUserId = String(cm.new_chat_member.user.id);
+
+									if (
+										cm.invite_link?.invite_link &&
+										JOINED_MEMBER_STATUSES.has(cm.new_chat_member.status)
+									) {
+										const grant = await findChannelGrantByInviteUrl(
+											ctx.adapter,
+											cm.invite_link.invite_link,
+										);
+										if (
+											grant &&
+											grant.status === "invited" &&
+											(await updateChannelGrant(
+												ctx.adapter,
+												grant.id,
+												{ status: "joined", telegramUserId },
+												at,
+												grant,
+											))
+										) {
+											customerId = grant.customerId;
 
 											await ctx.events.emit(
-												telegramEvents.accountLinked.name,
+												telegramEvents.memberJoined.name,
 												{
-													customerId: linked.customerId,
-													telegramUserId: linked.telegramUserId,
-													username: linked.username,
+													grantId: grant.id,
+													benefitGrantId: grant.benefitGrantId,
+													customerId: grant.customerId,
+													chatId: grant.chatId,
+													telegramUserId,
 												},
 												{
-													objectType: "telegram_customer_link",
-													objectId: linked.id,
-													idempotencyKey: `tg:contact_linked:${update.update_id}`,
+													objectType: "telegram_channel_grant",
+													objectId: grant.id,
+													idempotencyKey: `tg:joined:${grant.id}`,
 												},
-											);
-
-											await enqueuePendingGrantsForCustomer(
-												ctx,
-												linked.customerId,
-												linked.telegramUserId,
-												at,
 											);
 										}
 									}
-								}
-							}
 
-							if (!customerId && telegramUserId) {
-								const link = await findTelegramLinkByUser(
-									ctx.adapter,
-									telegramUserId,
-								);
-								customerId = link?.customerId ?? null;
-							}
-						} else if (update.chat_member) {
-							eventKind = "chat_member";
-							const cm = update.chat_member;
-							chatId = String(cm.chat.id);
-							telegramUserId = String(cm.new_chat_member.user.id);
-
-							if (
-								cm.invite_link?.invite_link &&
-								JOINED_MEMBER_STATUSES.has(cm.new_chat_member.status)
-							) {
-								const grant = await findChannelGrantByInviteUrl(
-									ctx.adapter,
-									cm.invite_link.invite_link,
-								);
-								if (grant && grant.status === "invited") {
-									await updateChannelGrant(
-										ctx.adapter,
-										grant.id,
-										{
-											status: "joined",
+									if (!customerId) {
+										const link = await findTelegramLinkByUser(
+											ctx.adapter,
 											telegramUserId,
-										},
-										at,
-									);
-									customerId = grant.customerId;
-
-									await ctx.events.emit(
-										telegramEvents.memberJoined.name,
-										{
-											grantId: grant.id,
-											benefitGrantId: grant.benefitGrantId,
-											customerId: grant.customerId,
-											chatId: grant.chatId,
-											telegramUserId,
-										},
-										{
-											objectType: "telegram_channel_grant",
-											objectId: grant.id,
-											idempotencyKey: `tg:joined:${grant.id}`,
-										},
-									);
+										);
+										customerId = link?.customerId ?? null;
+									}
 								}
-							}
 
-							if (!customerId) {
-								const link = await findTelegramLinkByUser(
-									ctx.adapter,
-									telegramUserId,
+								await ctx.events.emit(
+									telegramEvents.updateReceived.name,
+									{
+										updateId: update.update_id,
+										kind: eventKind,
+										telegramUserId,
+										customerId,
+										chatId,
+										text,
+									},
+									{
+										objectType: "telegram_update",
+										objectId: String(update.update_id),
+										idempotencyKey: `tg:upd:${update.update_id}`,
+									},
 								);
-								customerId = link?.customerId ?? null;
-							}
-						}
 
-						await ctx.events.emit(
-							telegramEvents.updateReceived.name,
-							{
-								updateId: update.update_id,
-								kind: eventKind,
-								telegramUserId,
-								customerId,
-								chatId,
-								text,
+								return { ok: true };
 							},
-							{
-								objectType: "telegram_update",
-								objectId: String(update.update_id),
-								idempotencyKey: `tg:upd:${update.update_id}`,
-							},
+							{ requireTransaction: true },
 						);
-
-						return { ok: true };
 					},
 				),
 			};

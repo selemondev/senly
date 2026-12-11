@@ -124,7 +124,7 @@ const { deepLink } = await billing.telegram.links.createLinkToken({
 
 1. **Deep-link token creation:** `billing.telegram.links.createLinkToken({ customerId })` generates a random single-use token, stores only its SHA-256 hash in `telegram_link_tokens`, and returns `https://t.me/<bot>?start=<token>`.
 2. **Linking before or after payment:** When `onBenefitGranted` fires for a bound benefit, the plugin records a `telegram_channel_grants` row (`tgg_...`). If the customer has already linked Telegram, the plugin queues `grantChannelAccess` immediately. If the customer pays first and taps `/start <token>` afterward, the webhook consumes the token atomically, links the account, and queues every `pending_link` grant immediately.
-3. **Single-use invite delivery:** The `grantChannelAccess` job calls `createChatInviteLink({ member_limit: 1, expire_date })`, stores the URL, and messages the member. If Telegram rejects `sendMessage` with a permanent 403 (bot blocked), the worker revokes the undelivered invite link before marking the grant `failed`.
+3. **Single-use invite delivery:** The `grantChannelAccess` job calls `createChatInviteLink({ member_limit: 1, expire_date })`, stores the URL, and messages the member. Only pending grants can start this job. On a temporary send failure, the worker tries to revoke the unused invite and returns the grant to pending. If cleanup fails, the next attempt retries it before creating a replacement. If publishing `telegram.member.invited` fails after a successful send, Senly retries the event separately. If Telegram rejects `sendMessage` with a permanent 403 (bot blocked), the worker revokes the undelivered invite link before marking the grant `failed`.
 4. **Join tracking:** When Telegram sends a `chat_member` update matching the stored `invite_link`, the grant transitions from `invited` to `joined` and emits `telegram.member.joined`.
 5. **Safe revocation with overlapping grants:** When `onBenefitRevoked` fires, `revokeChannelAccess` marks the grant `revoked`, revokes any unredeemed invite link, and checks whether another active (`invited` or `joined`) grant exists for the same customer and chat before calling `banChatMember` and `unbanChatMember(only_if_banned: true)`. If Telegram returns a retryable `429` or `5xx` error during removal, the worker restores the prior grant status so BullMQ retries the kick.
 
@@ -141,6 +141,8 @@ const { deepLink } = await billing.telegram.links.createLinkToken({
 ## Native contact sharing and bot checkouts
 
 When a buyer shares their own Telegram contact (`contact.user_id === message.from.id`), the webhook normalizes the phone number and stores it on `telegram_customer_links`. Contacts forwarded from another Telegram user are ignored. If the Telegram user is unlinked and a Core customer already exists with that phone number, the plugin links the account automatically and flushes any waiting channel grants.
+
+Linking a different Telegram user to the customer clears the previous user's phone. The new user can share their own contact, or the application can supply a phone number at checkout.
 
 ```ts title="src/telegram-checkout.ts"
 // @filename: billing-telegram-checkout.ts
@@ -183,6 +185,8 @@ await billing.telegram.checkout.sendPayLink({
 | `billing.telegram.checkout.sendPayLink`   | `{ telegramUserId, items, currency?, messageText?, buttonLabel?, idempotencyKey }` | `{ paymentLinkId, paymentLinkUrl, messageId }` |
 
 `checkout.promptPayment` creates and finalizes a Core invoice and initiates a mobile money prompt using either the explicit `phoneNumber` or the contact-shared number stored on `telegram_customer_links`. `checkout.sendPayLink` creates a Core Payment Link (supporting mobile money and stablecoins) and sends an inline keyboard button (`web_app` when `miniAppOrigin` is configured, `url` otherwise).
+
+Use an `idempotencyKey` of up to 255 characters. Retrying `promptPayment` with the same key and inputs returns the original invoice. Senly creates a `SEND_INVOICE` invoice and explicitly prompts the selected phone, so the automatic collection worker cannot start a competing payment with the customer's default method.
 
 ## Mini App session verification
 
@@ -228,12 +232,13 @@ The plugin mounts one public HTTP route under `billing.handler`:
 
 ## Error codes
 
-`TELEGRAM_ERROR_CODES` exports all ten typed error codes from `@senly/core/plugins`:
+`TELEGRAM_ERROR_CODES` exports the typed error codes from `@senly/core/plugins`.
 
 | Code                            | HTTP | Meaning                                                                         |
 | ------------------------------- | ---- | ------------------------------------------------------------------------------- |
 | `TELEGRAM_WEBHOOK_UNAUTHORIZED` | 403  | `X-Telegram-Bot-Api-Secret-Token` verification failed.                          |
 | `TELEGRAM_LINK_NOT_FOUND`       | 404  | No Telegram customer link exists for the requested customer.                    |
+| `TELEGRAM_GRANT_INACTIVE`       | 409  | The requested grant must be pending or invited and match the customer and chat. |
 | `TELEGRAM_LINK_TOKEN_INVALID`   | 400  | Deep-link token does not exist or has already been consumed.                    |
 | `TELEGRAM_LINK_TOKEN_EXPIRED`   | 410  | Deep-link token has passed its expiration time.                                 |
 | `TELEGRAM_BOT_NOT_ADMIN`        | 403  | Bot lacks administrator invite or restrict permissions in the target chat.      |

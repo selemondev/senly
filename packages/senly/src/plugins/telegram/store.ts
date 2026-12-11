@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import * as z from "zod";
 
-import { getCurrentAdapter } from "@/core/context";
+import { getCurrentAdapter, runInSavepoint } from "@/core/context";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -213,8 +213,11 @@ export const upsertTelegramCustomerLink = async (
 		if (input.username !== undefined) {
 			update.username = input.username;
 		}
-		if (input.phoneNumber !== undefined) {
-			update.phone_number = input.phoneNumber;
+		if (
+			input.phoneNumber !== undefined ||
+			target.telegram_user_id !== input.telegramUserId
+		) {
+			update.phone_number = input.phoneNumber ?? null;
 		}
 		const updated = await db.update({
 			model: LINKS_MODEL,
@@ -225,18 +228,21 @@ export const upsertTelegramCustomerLink = async (
 	}
 
 	try {
-		const created = await db.create({
-			model: LINKS_MODEL,
-			data: {
-				id: newPrefixedId("tgl"),
-				customer_id: input.customerId,
-				telegram_user_id: input.telegramUserId,
-				username: input.username ?? null,
-				phone_number: input.phoneNumber ?? null,
-				created_at: now,
-				updated_at: now,
-			},
-		});
+		const created = await runInSavepoint(() =>
+			db.create({
+				model: LINKS_MODEL,
+				forceAllowId: true,
+				data: {
+					id: newPrefixedId("tgl"),
+					customer_id: input.customerId,
+					telegram_user_id: input.telegramUserId,
+					username: input.username ?? null,
+					phone_number: input.phoneNumber ?? null,
+					created_at: now,
+					updated_at: now,
+				},
+			}),
+		);
 		return mapLinkRow(created);
 	} catch (error) {
 		if (isUniqueConstraintViolation(error)) {
@@ -257,8 +263,11 @@ export const upsertTelegramCustomerLink = async (
 					updated_at: now,
 				};
 				if (input.username !== undefined) update.username = input.username;
-				if (input.phoneNumber !== undefined) {
-					update.phone_number = input.phoneNumber;
+				if (
+					input.phoneNumber !== undefined ||
+					raced.telegram_user_id !== input.telegramUserId
+				) {
+					update.phone_number = input.phoneNumber ?? null;
 				}
 				const updated = await db.update({
 					model: LINKS_MODEL,
@@ -333,6 +342,7 @@ export const createTelegramLinkToken = async (
 	const created = tokenRowSchema.parse(
 		await db.create({
 			model: TOKENS_MODEL,
+			forceAllowId: true,
 			data: {
 				id: newPrefixedId("tgt"),
 				token_hash: input.tokenHash,
@@ -422,6 +432,7 @@ export const upsertBenefitChannel = async (
 	try {
 		const created = await db.create({
 			model: CHANNELS_MODEL,
+			forceAllowId: true,
 			data: {
 				id: newPrefixedId("tgc"),
 				benefit_id: input.benefitId,
@@ -517,24 +528,13 @@ export const upsertChannelGrant = async (
 			{ field: "chat_id", value: input.chatId },
 		],
 	});
-	if (raw) {
-		const existing = grantRowSchema.parse(raw);
-		const updated = await db.update({
-			model: GRANTS_MODEL,
-			where: [{ field: "id", value: existing.id }],
-			update: {
-				telegram_user_id: input.telegramUserId ?? existing.telegram_user_id,
-				status: input.status,
-				failure_reason: null,
-				updated_at: now,
-			},
-		});
-		return mapGrantRow(updated ?? existing);
-	}
+	// A replay of onBenefitGranted must never reset a joined or revoked grant.
+	if (raw) return mapGrantRow(raw);
 
 	try {
 		const created = await db.create({
 			model: GRANTS_MODEL,
+			forceAllowId: true,
 			data: {
 				id: newPrefixedId("tgg"),
 				benefit_grant_id: input.benefitGrantId,
@@ -560,20 +560,7 @@ export const upsertChannelGrant = async (
 					{ field: "chat_id", value: input.chatId },
 				],
 			});
-			if (racedRaw) {
-				const raced = grantRowSchema.parse(racedRaw);
-				const updated = await db.update({
-					model: GRANTS_MODEL,
-					where: [{ field: "id", value: raced.id }],
-					update: {
-						telegram_user_id: input.telegramUserId ?? raced.telegram_user_id,
-						status: input.status,
-						failure_reason: null,
-						updated_at: now,
-					},
-				});
-				return mapGrantRow(updated ?? raced);
-			}
+			if (racedRaw) return mapGrantRow(racedRaw);
 		}
 		throw error;
 	}
@@ -584,7 +571,11 @@ export const findChannelGrantById = async (
 	id: string,
 ): Promise<TelegramChannelGrant | null> => {
 	const db = await getCurrentAdapter(adapter);
-	const row = await db.findOne({
+	// A link webhook can enqueue its job just before commit. Wait for the
+	// pending grant's new recipient to become visible before processing it.
+	const [row] = await db.findMany({
+		lock: "share",
+		limit: 1,
 		model: GRANTS_MODEL,
 		where: [{ field: "id", value: id }],
 	});
@@ -669,6 +660,7 @@ export const updateChannelGrant = async (
 		expiresAt?: Date | null | undefined;
 	},
 	now: Date,
+	expected?: Pick<TelegramChannelGrant, "status" | "inviteUrl">,
 ): Promise<TelegramChannelGrant | null> => {
 	const db = await getCurrentAdapter(adapter);
 	const update: TelegramGrantUpdate = { updated_at: now };
@@ -689,7 +681,15 @@ export const updateChannelGrant = async (
 	}
 	const updated = await db.update({
 		model: GRANTS_MODEL,
-		where: [{ field: "id", value: grantId }],
+		where: [
+			{ field: "id", value: grantId },
+			...(expected
+				? [
+						{ field: "status", value: expected.status },
+						{ field: "invite_url", value: expected.inviteUrl },
+					]
+				: []),
+		],
 		update,
 	});
 	return updated ? mapGrantRow(updated) : null;
@@ -730,13 +730,15 @@ export const recordInboundUpdateOnce = async (
 	if (existing) return false;
 
 	try {
-		await db.create({
-			model: UPDATES_MODEL,
-			data: {
-				update_id: updateId,
-				received_at: now,
-			},
-		});
+		await runInSavepoint(() =>
+			db.create({
+				model: UPDATES_MODEL,
+				data: {
+					update_id: updateId,
+					received_at: now,
+				},
+			}),
+		);
 		return true;
 	} catch {
 		const raceCheck = await db.findOne({
