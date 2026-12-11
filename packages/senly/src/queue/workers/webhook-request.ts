@@ -95,7 +95,7 @@ export const readWebhookResponse = async (
 
 export const postWebhook = async (
 	url: string,
-	init: { headers: HeadersInit; body: string },
+	init: { headers: HeadersInit; body: string; timeoutMs?: number },
 	resolveHostname: HostnameResolver = resolveWebhookHostname,
 ): Promise<Response> => {
 	const { promise, resolve, reject } = Promise.withResolvers<Response>();
@@ -113,7 +113,7 @@ export const postWebhook = async (
 			},
 			agent: plainHttp ? httpAgent : httpsAgent,
 			lookup: pinnedLookup(resolveHostname),
-			signal: AbortSignal.timeout(10_000),
+			signal: AbortSignal.timeout(init.timeoutMs ?? 10_000),
 		},
 		(message) => {
 			readWebhookResponse(message).then(resolve, reject);

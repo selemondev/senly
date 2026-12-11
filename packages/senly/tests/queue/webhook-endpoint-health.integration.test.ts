@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { EventsEnum, WebHookStatus, WebHookTrigger } from "@senly/shared";
+import {
+	generateSigningKeyPair,
+	importSigningKey,
+	verifyWithOptions,
+	verifyWebhookFromRequest,
+	processWebhookOnce,
+	signPayload,
+} from "@senly/webhooks";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -51,6 +60,14 @@ describe.skipIf(skip !== null)(
 		let queues: InternalQueues;
 		let workers: WorkerInstances;
 		let prefix: string;
+		let client: Redis;
+		let publicKey: string;
+		const inbox: { subject: string; text: string }[] = [];
+		const messages: {
+			headers: HeadersInit;
+			body: string;
+			timeoutMs?: number;
+		}[] = [];
 		const posts: string[] = [];
 		let respond: () => Response = () => new Response("ok", { status: 200 });
 
@@ -58,10 +75,26 @@ describe.skipIf(skip !== null)(
 			database = await createTestDatabase();
 			redis = await createTestRedis();
 			prefix = `test-webhook-health-${randomUUID().slice(0, 8)}`;
-			queues = createQueues({ connection: redis.connection, prefix });
+			queues = createQueues({
+				connection: redis.connection,
+				prefix,
+				email: true,
+			});
+			client = new Redis({ host: redis.host, port: redis.port });
+			const keys = await generateSigningKeyPair();
+			publicKey = keys.publicKey;
+			const ed25519 = await importSigningKey(keys.privateKey);
 			workers = createWorkers({
 				context: partialFake<PaymentContext>({
-					options: { version: DEFAULT_VERSION },
+					options: {
+						version: DEFAULT_VERSION,
+						redis: ioRedisAdapter({ client }),
+						webhooks: {
+							timeoutMs: 20000,
+							alertEmail: "ops@example.com",
+							ed25519,
+						},
+					},
 					version: DEFAULT_VERSION,
 					adapter: database.adapter,
 					internalAdapter: database.internalAdapter,
@@ -86,6 +119,13 @@ describe.skipIf(skip !== null)(
 				queues,
 				apiVersion: DEFAULT_VERSION,
 				webhookSecret: "test_webhook_secret",
+				emailAdapter: {
+					async send(params) {
+						expect(params.to).toBe("ops@example.com");
+						inbox.push(params);
+						return { provider: "local", accepted: ["ops@example.com"] };
+					},
+				},
 			});
 			await workers.webhook.waitUntilReady();
 		}, 120_000);
@@ -97,6 +137,7 @@ describe.skipIf(skip !== null)(
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
+			client?.disconnect();
 			await redis?.teardown();
 			await database?.teardown();
 		});
@@ -104,12 +145,14 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await database.reset();
 			posts.length = 0;
+			messages.length = 0;
 			respond = () => new Response("ok", { status: 200 });
 			vi.spyOn(webhookRequest, "validateWebhookDestination").mockResolvedValue(
 				undefined,
 			);
 			vi.spyOn(webhookRequest, "postWebhook").mockImplementation(
-				async (url) => {
+				async (url, init) => {
+					messages.push(init);
 					posts.push(url);
 					return respond();
 				},
@@ -207,6 +250,80 @@ describe.skipIf(skip !== null)(
 					[EventsEnum.WEBHOOK_ENDPOINT_DISABLED],
 				)
 			).rows;
+
+		test("uses the configured timeout, signs v2a and emails the first failure once", async () => {
+			const endpoint = await seedEndpoint();
+			respond = () => new Response("down", { status: 500 });
+			const alerts = () =>
+				inbox.filter((item) => item.text.includes(endpoint.id));
+			for (let n = 1; n <= 2; n++) {
+				const { jobData } = await seedDelivery(endpoint);
+				await enqueueWebhookDelivery(queues, jobData);
+				await settled(
+					() => endpointRow(endpoint.id),
+					(row) => row.consecutive_failures === n,
+				);
+			}
+			await settled(
+				async () => alerts(),
+				(items) => items.length > 0,
+			);
+			expect(alerts()).toHaveLength(1);
+			expect(alerts()[0]?.text).toContain("HTTP 500");
+			const sent = messages[0]!;
+			expect(sent.timeoutMs).toBe(20000);
+			const headers = Object.fromEntries(new Headers(sent.headers));
+			expect(headers["webhook-signature"]).toMatch(/^v1,.* v2a,/);
+			await expect(
+				verifyWithOptions(sent.body, headers, {
+					endpointId: endpoint.id,
+					publicKeys: [publicKey],
+				}),
+			).resolves.toBeUndefined();
+		});
+
+		test("deduplicates verified deliveries across receivers and releases failed handlers", async () => {
+			const secret = "whsec_" + btoa("a".repeat(32));
+			const headers = await signPayload("whd_" + randomUUID(), "{}", secret);
+			const result = await verifyWebhookFromRequest(
+				new Request("https://example.com", {
+					method: "POST",
+					headers,
+					body: "{}",
+				}),
+				{ secret },
+			);
+			if (!result.ok) throw result.error;
+			const options = { scope: "billing", store: ioRedisAdapter({ client }) };
+			await expect(
+				processWebhookOnce(result, options, async () => {
+					throw new Error("retry");
+				}),
+			).rejects.toThrow("retry");
+			const start = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			const first = processWebhookOnce(result, options, async () => {
+				start.resolve();
+				await finish.promise;
+			});
+			await start.promise;
+			const other = vi.fn(async () => {});
+			const concurrent = await processWebhookOnce(
+				result,
+				{ ...options, store: ioRedisAdapter({ client }) },
+				other,
+			);
+			finish.resolve();
+			expect(await first).toBe("processed");
+			expect(concurrent).toBe("busy");
+			expect(await processWebhookOnce(result, options, other)).toBe(
+				"duplicate",
+			);
+			expect(other).not.toHaveBeenCalled();
+			expect(
+				await processWebhookOnce(result, { ...options, scope: "other" }, other),
+			).toBe("processed");
+		});
 
 		test("a failed test delivery stays out of the endpoint failure count and keeps trigger MANUAL", async () => {
 			respond = () => new Response("nope", { status: 500 });
@@ -366,6 +483,12 @@ describe.skipIf(skip !== null)(
 			});
 			expect(events).toHaveLength(1);
 			expect(events[0]!.data.reason).toBe("gone");
+			const alerts = await settled(
+				async () => inbox.filter((item) => item.text.includes(endpoint.id)),
+				(items) => items.length > 0,
+			);
+			expect(alerts).toHaveLength(1);
+			expect(alerts[0]?.text).toContain("disabled");
 		});
 
 		test("a delivery queued before the endpoint was disabled fails without being sent", async () => {

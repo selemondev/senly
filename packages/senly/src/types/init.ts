@@ -77,8 +77,18 @@ export type SenlyOptions = {
 	/** How long each queue keeps completed and failed job data in Redis. */
 	queues?: SenlyQueueOptions;
 
-	/** Webhook endpoint auto-disable; defaults to disabling after 120 hours and 10 failed attempts, `false` turns it off. */
-	webhooks?: { autoDisable?: WebhookAutoDisableOptions } | undefined;
+	webhooks?:
+		| {
+				/** Disable after 120 hours and 10 failed attempts by default. Set false to turn off. */
+				autoDisable?: WebhookAutoDisableOptions;
+				/** Maximum time to wait for the HTTP response, in milliseconds (default 10000). */
+				timeoutMs?: number;
+				/** Operations inbox for first failure and automatic disable alerts. Requires email. */
+				alertEmail?: string;
+				/** An imported Ed25519 private CryptoKey for dual v1 and v2a signing. */
+				ed25519?: CryptoKey;
+		  }
+		| undefined;
 
 	/** Days kept before webhook payloads and event data are redacted (default 30), webhook delivery rows are deleted (default 90), M-PESA callback log rows are deleted (default 90) and wallet address payers are removed after final status (default 180, or false to disable). */
 	retention?: RetentionOptions | undefined;

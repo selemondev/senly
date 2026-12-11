@@ -334,6 +334,28 @@ export const initSenly = <Options extends SenlyOptions>(
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
 	guardSenlyOptions(options);
+	const { timeoutMs, alertEmail, ed25519 } = options.webhooks ?? {};
+	if (
+		timeoutMs !== undefined &&
+		(!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000)
+	)
+		throw new SenlyError(
+			"webhooks.timeoutMs must be an integer from 1 to 30000",
+		);
+	if (
+		alertEmail !== undefined &&
+		(!options.email || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(alertEmail))
+	)
+		throw new SenlyError(
+			"webhooks.alertEmail requires one email address and an email adapter",
+		);
+	if (
+		ed25519 !== undefined &&
+		(ed25519.type !== "private" ||
+			ed25519.algorithm.name !== "Ed25519" ||
+			!ed25519.usages.includes("sign"))
+	)
+		throw new SenlyError("webhooks.ed25519 requires an Ed25519 signing key");
 	assertSupportedApiVersion(options.version);
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(
