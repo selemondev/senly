@@ -3,7 +3,9 @@ import { discord } from "./discord";
 import { github } from "./github";
 import { slack } from "./slack";
 import { SPLIT_ERROR_CODES, splits } from "./splits";
+import { TELEGRAM_ERROR_CODES, telegram } from "./telegram";
 import { checkTunnelPermission, cloudflare } from "./tunnel";
+import { WHATSAPP_ERROR_CODES, whatsapp } from "./whatsapp";
 
 export type {
 	BetterAuthLike,
@@ -37,7 +39,39 @@ export type {
 	SplitsPluginOptions,
 	SplitWebhookEvents,
 } from "./splits/types";
+export type {
+	TelegramBotClient,
+	TelegramBotUser,
+	TelegramChannelBinding,
+	TelegramChannelGrant,
+	TelegramChatInfo,
+	TelegramChatMemberInfo,
+	TelegramCheckoutItem,
+	TelegramClient,
+	TelegramCustomerLink,
+	TelegramErrorCode,
+	TelegramGrantStatus,
+	TelegramInlineKeyboardButton,
+	TelegramInlineKeyboardMarkup,
+	TelegramPluginOptions,
+	TelegramWebhookEvents,
+} from "./telegram/types";
 export type { CloudflarePluginOptions, TunnelPermissionCheck } from "./tunnel";
+export type {
+	WhatsAppCatalogResolutionInput,
+	WhatsAppCheckoutItem,
+	WhatsAppClient,
+	WhatsAppCloudClient,
+	WhatsAppCustomerLink,
+	WhatsAppDelivery,
+	WhatsAppDeliveryStatus,
+	WhatsAppErrorCode,
+	WhatsAppInboundKind,
+	WhatsAppMessageKind,
+	WhatsAppPluginOptions,
+	WhatsAppTemplateConfig,
+	WhatsAppWebhookEvents,
+} from "./whatsapp/types";
 export {
 	betterAuth,
 	checkTunnelPermission,
@@ -47,4 +81,8 @@ export {
 	slack,
 	SPLIT_ERROR_CODES,
 	splits,
+	TELEGRAM_ERROR_CODES,
+	telegram,
+	WHATSAPP_ERROR_CODES,
+	whatsapp,
 };
