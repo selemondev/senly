@@ -4,6 +4,8 @@
     "better-auth",
     "cloudflare-tunnel",
     "splits",
+    "whatsapp",
+    "telegram",
     "[Discord](/docs/benefit-types/discord)",
     "[GitHub](/docs/benefit-types/github)",
     "[Slack](/docs/benefit-types/slack)"
