@@ -86,6 +86,15 @@ export const RelatedTable = <T extends { id: string }>({
 }): ReactElement => {
 	const tableRef = useRef<HTMLTableElement>(null);
 	useScrollRegion(tableRef, label, rows, columns);
+	let lastVisibleBelow56 = -1;
+	let lastVisibleBelow40 = -1;
+	for (let index = 0; index < columns.length; index += 1) {
+		const priority = columns[index]?.priority;
+		if (priority !== 3 && priority !== 4) {
+			lastVisibleBelow56 = index;
+			if (priority !== 2) lastVisibleBelow40 = index;
+		}
+	}
 	return (
 		<Table
 			ref={tableRef}
@@ -96,11 +105,13 @@ export const RelatedTable = <T extends { id: string }>({
 		>
 			<TableHeader>
 				<TableRow>
-					{columns.map((column) => (
+					{columns.map((column, index) => (
 						<TableHead
 							key={column.id}
 							className={headerClassName(column.kind)}
 							data-priority={column.priority}
+							data-last-below-56={index === lastVisibleBelow56 ? "" : undefined}
+							data-last-below-40={index === lastVisibleBelow40 ? "" : undefined}
 						>
 							{column.hideHeader === true ? (
 								<span className="studio-visually-hidden">{column.header}</span>
@@ -114,11 +125,17 @@ export const RelatedTable = <T extends { id: string }>({
 			<TableBody>
 				{rows.map((row) => (
 					<TableRow key={row.id}>
-						{columns.map((column) => (
+						{columns.map((column, index) => (
 							<TableCell
 								key={column.id}
 								className={cellClassName(column)}
 								data-priority={column.priority}
+								data-last-below-56={
+									index === lastVisibleBelow56 ? "" : undefined
+								}
+								data-last-below-40={
+									index === lastVisibleBelow40 ? "" : undefined
+								}
 								title={column.title?.(row)}
 							>
 								{column.cell(row)}

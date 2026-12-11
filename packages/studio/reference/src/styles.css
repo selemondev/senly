@@ -79,7 +79,7 @@ figure.shiki {
 	border-color: var(--color-fd-border);
 }
 
-figure.shiki:has(> .absolute:not(:empty)) > .fd-scroll-container {
+figure.shiki > .absolute:not(:empty) + .fd-scroll-container {
 	margin-inline-end: 2.5rem;
 }
 

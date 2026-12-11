@@ -11,6 +11,17 @@
 @source "../content";
 @source "../snippets";
 
+/* Trade-off: drop Fumadocs's unused spacious-layout `> * >` branches so `layout:` utilities do not emit `*` inside `:has()`. */
+@custom-variant layout {
+	#nd-docs-layout:has(> &),
+	#nd-notebook-layout:has(> &),
+	#nd-home-layout:has(> &),
+	#nd-flux-layout:has(> &),
+	#fd-glass-layout:has(> &) {
+		@slot;
+	}
+}
+
 @theme {
 	--font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif;
 	--font-display:
@@ -286,11 +297,14 @@ html:has(#nd-nav) {
 	backdrop-filter: none;
 }
 
-[role="dialog"] :has(> input[aria-controls="fd-search-list"]) {
+[role="dialog"] div[data-search-header] {
 	border-top-left-radius: calc(0.75rem - 1px);
 	border-top-right-radius: calc(0.75rem - 1px);
 }
-[role="dialog"] :has(> input[aria-controls="fd-search-list"]:focus-visible) {
+[role="dialog"]
+	div[data-search-header]:has(
+		> :where(input[aria-controls="fd-search-list"]):focus-visible
+	) {
 	outline: 2px solid var(--color-brand);
 	outline-offset: -2px;
 }
@@ -736,11 +750,11 @@ html:has(#nd-nav) {
 	outline-offset: 2px;
 }
 
-:root:has(#nd-notebook-layout) {
+:root[data-notebook-layout] {
 	--color-fd-background: var(--senly-color-card);
 }
 
-:root:has(#nd-notebook-layout) .bg-fd-overlay {
+:root[data-notebook-layout] .bg-fd-overlay {
 	backdrop-filter: none;
 }
 
@@ -1418,12 +1432,12 @@ html:has(#nd-nav) {
 	background-color: var(--docs-code-header);
 }
 
-#nd-page figure.shiki > div:has(> figcaption) > div:first-child {
+#nd-page figure.shiki > div.border-b > div:first-child {
 	display: flex;
 	align-self: center;
 }
 
-#nd-page figure.shiki > div:has(> figcaption) > div:first-child svg {
+#nd-page figure.shiki > div.border-b > div:first-child svg {
 	width: 1rem;
 	height: 1rem;
 }
@@ -1678,9 +1692,9 @@ html:has(#nd-nav) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	:root:has(#nd-notebook-layout) *,
-	:root:has(#nd-notebook-layout) *::before,
-	:root:has(#nd-notebook-layout) *::after {
+	:root[data-notebook-layout] *,
+	:root[data-notebook-layout] *::before,
+	:root[data-notebook-layout] *::after {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
@@ -2032,7 +2046,7 @@ html:has(#nd-nav) {
 	text-decoration: none;
 }
 
-:root:has(#nd-notebook-layout) {
+:root[data-notebook-layout] {
 	--ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;

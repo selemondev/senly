@@ -677,7 +677,7 @@
 								class="senly-customer-portal__invoice"
 								onclick={view ? (event) => onInvoiceRowClick(event, view) : undefined}
 							>
-								<td class="senly-customer-portal__invoice-main">
+								<td class="senly-customer-portal__invoice-cell senly-customer-portal__invoice-main">
 									{#if view}
 										<button
 											type="button"
@@ -699,13 +699,13 @@
 											>{/if}</span
 									>
 								</td>
-								<td>
+								<td class="senly-customer-portal__invoice-cell">
 									{@render statusPill(status.tone, status.label)}
 								</td>
-								<td class="senly-customer-portal__invoice-amount">
+								<td class="senly-customer-portal__invoice-cell senly-customer-portal__invoice-amount">
 									<RenderNode node={invoice.amount} />
 								</td>
-								<td class="senly-customer-portal__invoice-action">
+								<td class="senly-customer-portal__invoice-cell senly-customer-portal__invoice-action">
 									{#if isInvoicePayable(invoice.status) && payInvoiceAction}
 										<Button
 											size="sm"

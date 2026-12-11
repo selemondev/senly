@@ -249,7 +249,7 @@
 	}
 }
 
-:where(.senly-invoices__row:has(:focus-visible)) > td {
+:where(.senly-invoices__row:has(:focus-visible) > .senly-invoices__cell) {
 	background-color: var(--senly-invoice-quiet);
 }
 

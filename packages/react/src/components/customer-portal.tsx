@@ -481,7 +481,7 @@ function InvoiceTable({
 											: undefined
 									}
 								>
-									<td className="senly-customer-portal__invoice-main">
+									<td className="senly-customer-portal__invoice-cell senly-customer-portal__invoice-main">
 										{view ? (
 											<button
 												type="button"
@@ -511,15 +511,15 @@ function InvoiceTable({
 											) : null}
 										</span>
 									</td>
-									<td>
+									<td className="senly-customer-portal__invoice-cell">
 										<StatusPill tone={portalInvoiceStatus[invoice.status].tone}>
 											{portalInvoiceStatus[invoice.status].label}
 										</StatusPill>
 									</td>
-									<td className="senly-customer-portal__invoice-amount">
+									<td className="senly-customer-portal__invoice-cell senly-customer-portal__invoice-amount">
 										{invoice.amount}
 									</td>
-									<td className="senly-customer-portal__invoice-action">
+									<td className="senly-customer-portal__invoice-cell senly-customer-portal__invoice-action">
 										{isInvoicePayable(invoice.status) && onPayInvoice ? (
 											<Button
 												size="sm"
