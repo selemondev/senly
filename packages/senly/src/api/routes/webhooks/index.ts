@@ -53,6 +53,7 @@ import {
 	isValidWebhookSecret,
 	webhookEndpointSecretResponse,
 } from "@/core/webhooks/endpoint-secrets";
+import { assertUniqueWebhookSecret } from "@/core/webhooks/secret-import";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -304,8 +305,13 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						]),
 						"409": errorResponseOpenApi(
 							409,
-							"A webhook endpoint with this URL already exists",
-							["DUPLICATE_WEBHOOK_URL", "WEBHOOK_ENDPOINT_ALREADY_EXISTS"],
+							"The URL or signing key is already in use, or an existing signing key is unreadable",
+							[
+								"DUPLICATE_WEBHOOK_URL",
+								"WEBHOOK_ENDPOINT_ALREADY_EXISTS",
+								"DUPLICATE_WEBHOOK_SECRET",
+								"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
+							],
 						),
 					},
 				}),
@@ -345,8 +351,15 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
-						execute: () =>
-							ctx.context.internalAdapter.createWebhookEndpoint({
+						requireTransaction: secret !== undefined && secret !== "generate",
+						execute: async () => {
+							if (secret !== undefined && secret !== "generate")
+								await assertUniqueWebhookSecret(
+									ctx.context.adapter,
+									ownSecret,
+									ctx.context.secret,
+								);
+							return ctx.context.internalAdapter.createWebhookEndpoint({
 								url,
 								description,
 								enabled_events,
@@ -354,7 +367,8 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								api_version,
 								metadata,
 								secret_sealed: sealWebhookSecret(ownSecret, ctx.context.secret),
-							}),
+							});
+						},
 						event: (webhookEndpoint) => ({
 							type: EventsEnum.WEBHOOK_ENDPOINT_CREATED,
 							data: { webhook_endpoint: webhookEndpoint },
@@ -558,11 +572,12 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 						]),
 						"409": errorResponseOpenApi(
 							409,
-							"The stored secret does not open with the current SENLY_SECRET, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							"The signing key is in use, a stored secret is unreadable, or the idempotency request conflicts",
 							[
 								"IDEMPOTENCY_IN_PROGRESS",
 								"IDEMPOTENCY_OWNERSHIP_LOST",
 								"IDEMPOTENCY_RECORD_EXPIRED",
+								"DUPLICATE_WEBHOOK_SECRET",
 								"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
 							],
 						),
@@ -631,7 +646,15 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
+						requireTransaction: secret !== undefined,
 						execute: async () => {
+							if (secret !== undefined)
+								await assertUniqueWebhookSecret(
+									ctx.context.adapter,
+									secret,
+									instanceSecret,
+									id,
+								);
 							const rotated =
 								await ctx.context.internalAdapter.rotateWebhookEndpointSecret(
 									id,
