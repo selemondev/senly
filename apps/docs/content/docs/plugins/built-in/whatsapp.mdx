@@ -1,0 +1,227 @@
+---
+title: "WhatsApp"
+description: "Send invoice templates, accept Quick Reply pay buttons, process WhatsApp Catalog orders, and trigger mobile money prompts over the Meta Cloud API."
+---
+
+The `whatsapp` plugin connects Senly billing to the official Meta WhatsApp Cloud API. Applications send approved invoice and receipt templates, accept signed Quick Reply pay buttons, convert native WhatsApp Catalog orders into taxed Core invoices, and initiate mobile money prompts inside chat threads.
+
+Every chat checkout creates and finalizes a Core invoice before initiating payment. Taxes, invoice numbering, receipts, ledger entries, refunds, and [Splits](/docs/plugins/built-in/splits) apply identically to web checkouts.
+
+## Requirements
+
+- A Meta WhatsApp Business Platform account with a Cloud API phone number ID and webhook endpoint.
+- Active mobile money provider credentials in the environment (see [Payment providers](/docs/providers)).
+- A Redis connection for plugin background job queues (see [Redis](/docs/services/redis)).
+- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development, so Meta delivers inbound messages and delivery status updates to `/whatsapp/webhook`.
+
+## Environment variables
+
+All Meta credentials load from the environment through `@senly/std-env`. Startup throws an error if a required variable is missing.
+
+| Variable                        | Required | Default | Purpose                                                                 |
+| ------------------------------- | -------- | ------- | ----------------------------------------------------------------------- |
+| `WHATSAPP_ACCESS_TOKEN`         | Yes      | —       | Meta System User bearer token for sending Cloud API messages.           |
+| `WHATSAPP_PHONE_NUMBER_ID`      | Yes      | —       | WhatsApp Business phone number ID that sends messages.                  |
+| `WHATSAPP_APP_SECRET`           | Yes      | —       | Meta secret used to verify `X-Hub-Signature-256` on webhook deliveries. |
+| `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | Yes      | —       | Shared token verified on `GET /whatsapp/webhook` challenge requests.    |
+| `WHATSAPP_API_VERSION`          | No       | `v21.0` | Meta Graph API version segment.                                         |
+
+## Register and migrate
+
+Import `whatsapp` from `@senly/core/plugins` and pass it in the `plugins` array of `createSenly()`.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+import { whatsapp } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+
+import { pool, redis } from "./db";
+
+export const billing = createSenly({
+	appName: "Acme Store",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [
+		whatsapp({
+			autoLinkByPhone: true,
+			notifications: {
+				invoiceFinalized: { name: "senly_invoice_due", language: "en" },
+				invoicePaid: { name: "senly_receipt", language: "en" },
+				invoiceVoided: { name: "senly_invoice_voided", language: "en" },
+				refundSucceeded: { name: "senly_refund", language: "en" },
+			},
+			checkout: {
+				enabled: true,
+				defaultCurrency: "KES",
+				catalogOrders: true,
+			},
+		}),
+	],
+});
+```
+
+Run `senly migrate` after adding `whatsapp()` so the database creates all three plugin tables (`whatsapp_customer_links`, `whatsapp_deliveries`, and `whatsapp_inbound_events`).
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
+```
+
+## Configuration options
+
+| Option                           | Type                                 | Default                             | Description                                                                                                      |
+| -------------------------------- | ------------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `autoLinkByPhone`                | `boolean`                            | `true`                              | Automatically creates a WhatsApp link when a lifecycle hook fires for a customer with a valid phone number.      |
+| `optOutKeywords`                 | `readonly string[]`                  | `["STOP", "UNSUBSCRIBE", "CANCEL"]` | Case-insensitive inbound text messages that opt the sender out of outbound messages.                             |
+| `optInKeywords`                  | `readonly string[]`                  | `["START", "SUBSCRIBE"]`            | Case-insensitive inbound text messages that restore opt-in status.                                               |
+| `notifications.invoiceFinalized` | `{ name: string; language: string }` | —                                   | Approved template sent on `onInvoiceFinalized` when `amount_due > 0`. Includes a signed Quick Reply pay payload. |
+| `notifications.invoicePaid`      | `{ name: string; language: string }` | —                                   | Approved template sent on `onInvoicePaid` with invoice number and paid amount.                                   |
+| `notifications.invoiceVoided`    | `{ name: string; language: string }` | —                                   | Approved template sent on `onInvoiceVoided` with the invoice number.                                             |
+| `notifications.refundSucceeded`  | `{ name: string; language: string }` | —                                   | Approved template sent on `onRefundSucceeded` with refund ID and refunded amount.                                |
+| `checkout.enabled`               | `boolean`                            | `true`                              | Turns chat checkout methods and interactive pay buttons on or off.                                               |
+| `checkout.defaultCurrency`       | `Currency`                           | `"KES"`                             | Default currency for `checkout.promptPayment` and catalog orders when no currency is passed.                     |
+| `checkout.catalogOrders`         | `boolean`                            | `true`                              | Converts inbound Meta Catalog `order` messages into Core invoices and mobile money prompts.                      |
+| `checkout.resolveCatalogPrice`   | `(input) => Promise<string \| null>` | —                                   | Custom resolver mapping a Meta `retailerId` and `catalogId` to an active `price_...` ID.                         |
+
+## Customer links and opt-in state
+
+A WhatsApp customer link (`wal_...`) pairs a Senly customer ID with a normalized mobile money phone number, Meta `wa_id`, opt-in state, and the timestamp of the last inbound message from that customer.
+
+```ts title="src/whatsapp-links.ts"
+// @filename: billing-whatsapp.ts
+import { createSenly } from "@senly/core";
+import { whatsapp } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+export const billing = createSenly({
+	appName: "Acme Store",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [whatsapp()],
+});
+// @filename: whatsapp-links.ts
+// ---cut---
+import { billing } from "./billing-whatsapp";
+
+const link = await billing.whatsapp.links.link({
+	customerId: "cus_01923f3a-7c2e-7000-8000-000000000009",
+	phoneNumber: "+254712345678",
+});
+
+const current = await billing.whatsapp.links.retrieve({
+	customerId: link.customerId,
+});
+```
+
+| Method                            | Input                             | Returns                 |
+| --------------------------------- | --------------------------------- | ----------------------- |
+| `billing.whatsapp.links.link`     | `{ customerId, phoneNumber }`     | `WhatsAppCustomerLink`  |
+| `billing.whatsapp.links.retrieve` | `{ customerId? \| phoneNumber? }` | `WhatsAppCustomerLink`  |
+| `billing.whatsapp.links.optOut`   | `{ phoneNumber }`                 | `WhatsAppCustomerLink`  |
+| `billing.whatsapp.links.optIn`    | `{ phoneNumber }`                 | `WhatsAppCustomerLink`  |
+| `billing.whatsapp.links.unlink`   | `{ customerId }`                  | `{ unlinked: boolean }` |
+
+When a customer sends an opt-out keyword such as `STOP`, the plugin marks `optedIn: false`, blocks subsequent outbound messages with `409 WHATSAPP_CUSTOMER_OPTED_OUT`, and emits `whatsapp.customer.opted_out`.
+
+## Chat checkout and catalog orders
+
+Applications trigger mobile money checkouts from conversational flows or pay an existing open invoice directly through `billing.whatsapp.checkout`.
+
+```ts title="src/whatsapp-checkout.ts"
+// @filename: billing-whatsapp-checkout.ts
+import { createSenly } from "@senly/core";
+import { whatsapp } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+export const billing = createSenly({
+	appName: "Acme Store",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [whatsapp()],
+});
+// @filename: whatsapp-checkout.ts
+// ---cut---
+import { billing } from "./billing-whatsapp-checkout";
+
+const prompt = await billing.whatsapp.checkout.promptPayment({
+	phoneNumber: "+254712345678",
+	items: [
+		{ priceId: "price_01923f3a-7c2e-7000-8000-000000000001", quantity: 2 },
+	],
+	idempotencyKey: "wa-order-1042",
+});
+
+await billing.whatsapp.checkout.payInvoice({
+	invoiceId: prompt.invoiceId,
+	phoneNumber: "+254712345678",
+	idempotencyKey: "wa-retry-1042",
+});
+```
+
+| Method                                    | Input                                                          | Returns                                      |
+| ----------------------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| `billing.whatsapp.checkout.promptPayment` | `{ phoneNumber, items, currency?, metadata?, idempotencyKey }` | `{ customerId, invoiceId, paymentIntentId }` |
+| `billing.whatsapp.checkout.payInvoice`    | `{ invoiceId, phoneNumber?, idempotencyKey }`                  | `{ invoiceId, paymentIntentId }`             |
+
+### Native WhatsApp Catalog orders
+
+When a buyer submits a Meta Catalog cart, the webhook receives `message.order.product_items[]`. The plugin ignores Meta's `item_price` and `currency` fields and resolves each `product_retailer_id` to an active Senly price through `checkout.resolveCatalogPrice` or `price.metadata.whatsapp_retailer_id`.
+
+If every SKU resolves to an active price, the plugin queues `processCatalogOrder` with idempotency key `wa:order:<wamid>` to create one multi-item invoice and trigger one mobile money prompt. If any SKU is unmapped or inactive, the plugin emits `whatsapp.order.unmapped` without initiating a charge.
+
+## Outbound messages and the 24-hour window
+
+Meta permits free-form text and interactive button messages only inside a rolling 24-hour window after the customer's last inbound message. Outside that window, only approved templates can be sent.
+
+- `billing.whatsapp.messages.sendTemplate` queues an approved template at any time for an opted-in recipient.
+- `billing.whatsapp.messages.sendText` and `billing.whatsapp.messages.sendButtons` verify `sessionWindowOpen` before queueing and fail with `409 WHATSAPP_SESSION_WINDOW_CLOSED` when the window is closed.
+- `billing.whatsapp.messages.listDeliveries` returns cursor-paginated delivery rows (`wad_...`) filtered by `customerId` and `status`.
+
+Every outbound send executes on a BullMQ worker with exponential backoff (`5_000ms`, 5 attempts). Network errors, HTTP 429/5xx responses, and Meta throughput codes (`4`, `17`, `80007`, `130429`, `131048`, `131056`) retry automatically; permanent 4xx errors mark the delivery `failed` and emit `whatsapp.message.failed`.
+
+## Webhooks and signed Quick Reply pay buttons
+
+The plugin mounts two public HTTP routes under `billing.handler`:
+
+- `GET /whatsapp/webhook`: verifies `hub.mode === "subscribe"` and compares `hub.verify_token` against `WHATSAPP_WEBHOOK_VERIFY_TOKEN` in constant time, returning `hub.challenge` as `text/plain`.
+- `POST /whatsapp/webhook`: verifies `X-Hub-Signature-256` against raw request bytes using `WHATSAPP_APP_SECRET`, deduplicates inbound `wamid` values in `whatsapp_inbound_events`, updates `lastInboundAt`, applies delivery status updates monotonically (`queued` -> `sent` -> `delivered` -> `read`), and emits `whatsapp.message.received`.
+
+Invoice finalized templates attach a signed Quick Reply payload (`senly:pay:<invoiceId>:<expUnix>:<hmac16>`) signed with the instance secret. When the buyer taps the button, the webhook verifies the HMAC, expiry (7 days), and invoice ownership against the sender's linked customer before queueing `executeSignedPayAction` with idempotency key `wa:btn:<wamid>`.
+
+## Webhook events
+
+| Event                         | Trigger                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `whatsapp.message.received`   | An inbound text, button, interactive, or catalog message passed dedup.    |
+| `whatsapp.message.failed`     | A permanent Meta 4xx error or terminal delivery failure status occurred.  |
+| `whatsapp.checkout.prompted`  | A chat checkout finalized an invoice and initiated a mobile money prompt. |
+| `whatsapp.order.unmapped`     | A WhatsApp Catalog order included an unmapped or inactive SKU.            |
+| `whatsapp.customer.opted_out` | A customer sent a configured opt-out keyword.                             |
+
+## Error codes
+
+`WHATSAPP_ERROR_CODES` exports all ten typed error codes from `@senly/core/plugins`:
+
+| Code                                  | HTTP | Meaning                                                                |
+| ------------------------------------- | ---- | ---------------------------------------------------------------------- |
+| `WHATSAPP_WEBHOOK_UNAUTHORIZED`       | 403  | Webhook verify token or `X-Hub-Signature-256` verification failed.     |
+| `WHATSAPP_LINK_NOT_FOUND`             | 404  | No WhatsApp link exists for the requested customer or phone number.    |
+| `WHATSAPP_INVALID_PHONE`              | 400  | Phone number failed mobile money phone normalization.                  |
+| `WHATSAPP_CUSTOMER_OPTED_OUT`         | 409  | Recipient has opted out of WhatsApp messages.                          |
+| `WHATSAPP_SESSION_WINDOW_CLOSED`      | 409  | Meta 24-hour customer service window is closed for non-template sends. |
+| `WHATSAPP_CHECKOUT_DISABLED`          | 403  | Checkout method called while `checkout.enabled` is `false`.            |
+| `WHATSAPP_INVOICE_OWNERSHIP_MISMATCH` | 403  | Invoice does not belong to the linked WhatsApp customer.               |
+| `WHATSAPP_INVALID_BUTTON_SIGNATURE`   | 403  | Quick Reply pay button payload failed HMAC or expiry verification.     |
+| `WHATSAPP_CATALOG_SKU_UNMAPPED`       | 400  | Catalog SKU could not be mapped to an active Senly price.              |
+| `WHATSAPP_PROVIDER_ERROR`             | 502  | Meta WhatsApp Cloud API request failed.                                |

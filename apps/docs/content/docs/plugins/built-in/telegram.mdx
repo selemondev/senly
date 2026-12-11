@@ -1,0 +1,244 @@
+---
+title: "Telegram"
+description: "Gate paid Telegram channels and supergroups on Senly benefits, link accounts via single-use deep links, trigger bot checkouts, and verify Mini App sessions."
+---
+
+The `telegram` plugin automates paid Telegram channel and supergroup memberships from Senly benefit grants and adds bot-native checkouts through mobile money or Payment Links.
+
+Paid channel bindings live in the plugin's own `telegram_benefit_channels` table, keeping Core benefit types and tables unchanged. Any `CUSTOM` Senly benefit can be bound to a Telegram channel or supergroup.
+
+## Requirements
+
+- A Telegram bot created through `@BotFather` with a configured webhook pointing to `POST /telegram/webhook`.
+- The bot added as an administrator in every target private channel or supergroup with permission to invite users (`can_invite_users`) and restrict members (`can_restrict_members` when `removeOnRevoke` is enabled).
+- A Redis connection for plugin background job queues (see [Redis](/docs/services/redis)).
+- A public HTTPS `baseURL` (or `SENLY_URL`) in production, or the [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) plugin in development.
+
+## Environment variables
+
+All Telegram bot credentials load from the environment through `@senly/std-env`. Startup throws an error if a required variable is missing.
+
+| Variable                  | Required | Default               | Purpose                                                                          |
+| ------------------------- | -------- | --------------------- | -------------------------------------------------------------------------------- |
+| `TELEGRAM_BOT_TOKEN`      | Yes      | —                     | Bot token issued by `@BotFather`.                                                |
+| `TELEGRAM_WEBHOOK_SECRET` | Yes      | —                     | Secret compared against `X-Telegram-Bot-Api-Secret-Token` on webhook deliveries. |
+| `TELEGRAM_BOT_USERNAME`   | No       | Fetched via `getMe()` | Bot username used to build `https://t.me/<username>?start=<token>` deep links.   |
+
+## Register and migrate
+
+Import `telegram` from `@senly/core/plugins` and pass it in the `plugins` array of `createSenly()`.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+import { telegram } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+
+import { pool, redis } from "./db";
+
+export const billing = createSenly({
+	appName: "Acme Signals",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [
+		telegram({
+			inviteExpireSeconds: 86_400,
+			linkTokenTtlSeconds: 900,
+			removeOnRevoke: true,
+			miniAppOrigin: "https://shop.example.com",
+			checkout: {
+				enabled: true,
+				defaultCurrency: "KES",
+			},
+		}),
+	],
+});
+```
+
+Run `senly migrate` after adding `telegram()` so the database creates all five plugin tables (`telegram_customer_links`, `telegram_link_tokens`, `telegram_benefit_channels`, `telegram_channel_grants`, and `telegram_inbound_updates`).
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
+```
+
+## Configuration options
+
+| Option                     | Type       | Default | Description                                                                                                               |
+| -------------------------- | ---------- | ------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `inviteExpireSeconds`      | `number`   | `86400` | Lifetime in seconds (minimum `60`) for single-use channel invite links.                                                   |
+| `linkTokenTtlSeconds`      | `number`   | `900`   | Lifetime in seconds (minimum `60`) for single-use `/start` account-linking tokens.                                        |
+| `removeOnRevoke`           | `boolean`  | `true`  | Calls `banChatMember` followed by `unbanChatMember(only_if_banned: true)` on revocation so the user leaves and can renew. |
+| `miniAppOrigin`            | `string`   | —       | Optional `https://` origin that switches `checkout.sendPayLink` buttons from `url` to Telegram `web_app` inline buttons.  |
+| `checkout.enabled`         | `boolean`  | `true`  | Turns bot checkout endpoints (`promptPayment` and `sendPayLink`) on or off.                                               |
+| `checkout.defaultCurrency` | `Currency` | `"KES"` | Default currency for bot checkouts when no currency is passed.                                                            |
+
+## Bind benefits to channels
+
+Binding a Senly benefit verifies that the benefit exists and checks that the bot holds administrator invite and restrict permissions in `chatId` before saving.
+
+```ts title="src/telegram-channels.ts"
+// @filename: billing-telegram.ts
+import { createSenly } from "@senly/core";
+import { telegram } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+export const billing = createSenly({
+	appName: "Acme Signals",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [telegram()],
+});
+// @filename: telegram-channels.ts
+// ---cut---
+import { billing } from "./billing-telegram";
+
+await billing.telegram.channels.bind({
+	benefitId: "ben_01923f3a-7c2e-7000-8000-000000000005",
+	chatId: "-1001987654321",
+	removeOnRevoke: true,
+});
+
+const { deepLink } = await billing.telegram.links.createLinkToken({
+	customerId: "cus_01923f3a-7c2e-7000-8000-000000000009",
+});
+```
+
+| Method                             | Input                                    | Returns                              |
+| ---------------------------------- | ---------------------------------------- | ------------------------------------ |
+| `billing.telegram.channels.bind`   | `{ benefitId, chatId, removeOnRevoke? }` | `TelegramChannelBinding`             |
+| `billing.telegram.channels.unbind` | `{ benefitId }`                          | `{ unbound: boolean }`               |
+| `billing.telegram.channels.list`   | —                                        | `{ data: TelegramChannelBinding[] }` |
+
+## Account linking and paid access lifecycle
+
+1. **Deep-link token creation:** `billing.telegram.links.createLinkToken({ customerId })` generates a random single-use token, stores only its SHA-256 hash in `telegram_link_tokens`, and returns `https://t.me/<bot>?start=<token>`.
+2. **Linking before or after payment:** When `onBenefitGranted` fires for a bound benefit, the plugin records a `telegram_channel_grants` row (`tgg_...`). If the customer has already linked Telegram, the plugin queues `grantChannelAccess` immediately. If the customer pays first and taps `/start <token>` afterward, the webhook consumes the token atomically, links the account, and queues every `pending_link` grant immediately.
+3. **Single-use invite delivery:** The `grantChannelAccess` job calls `createChatInviteLink({ member_limit: 1, expire_date })`, stores the URL, and messages the member. If Telegram rejects `sendMessage` with a permanent 403 (bot blocked), the worker revokes the undelivered invite link before marking the grant `failed`.
+4. **Join tracking:** When Telegram sends a `chat_member` update matching the stored `invite_link`, the grant transitions from `invited` to `joined` and emits `telegram.member.joined`.
+5. **Safe revocation with overlapping grants:** When `onBenefitRevoked` fires, `revokeChannelAccess` marks the grant `revoked`, revokes any unredeemed invite link, and checks whether another active (`invited` or `joined`) grant exists for the same customer and chat before calling `banChatMember` and `unbanChatMember(only_if_banned: true)`. If Telegram returns a retryable `429` or `5xx` error during removal, the worker restores the prior grant status so BullMQ retries the kick.
+
+| Method                                      | Input                                     | Returns                            |
+| ------------------------------------------- | ----------------------------------------- | ---------------------------------- |
+| `billing.telegram.links.createLinkToken`    | `{ customerId }`                          | `{ deepLink, expiresAt }`          |
+| `billing.telegram.links.findByCustomer`     | `{ customerId }`                          | `TelegramCustomerLink \| null`     |
+| `billing.telegram.links.findByTelegramUser` | `{ telegramUserId }`                      | `TelegramCustomerLink \| null`     |
+| `billing.telegram.links.unlink`             | `{ customerId }`                          | `{ unlinked: boolean }`            |
+| `billing.telegram.access.issueInvite`       | `{ customerId, chatId, benefitGrantId? }` | `{ inviteUrl, expiresAt }`         |
+| `billing.telegram.access.revokeMember`      | `{ customerId, chatId }`                  | `{ revoked: boolean }`             |
+| `billing.telegram.access.listGrants`        | `{ customerId?, chatId?, status? }`       | `{ data: TelegramChannelGrant[] }` |
+
+## Native contact sharing and bot checkouts
+
+When a buyer shares their own Telegram contact (`contact.user_id === message.from.id`), the webhook normalizes the phone number and stores it on `telegram_customer_links`. Contacts forwarded from another Telegram user are ignored. If the Telegram user is unlinked and a Core customer already exists with that phone number, the plugin links the account automatically and flushes any waiting channel grants.
+
+```ts title="src/telegram-checkout.ts"
+// @filename: billing-telegram-checkout.ts
+import { createSenly } from "@senly/core";
+import { telegram } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+export const billing = createSenly({
+	appName: "Acme Signals",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [telegram({ miniAppOrigin: "https://shop.example.com" })],
+});
+// @filename: telegram-checkout.ts
+// ---cut---
+import { billing } from "./billing-telegram-checkout";
+
+await billing.telegram.checkout.promptPayment({
+	telegramUserId: "55112233",
+	items: [
+		{ priceId: "price_01923f3a-7c2e-7000-8000-000000000001", quantity: 1 },
+	],
+	idempotencyKey: "tg-stk-2041",
+});
+
+await billing.telegram.checkout.sendPayLink({
+	telegramUserId: "55112233",
+	items: [
+		{ priceId: "price_01923f3a-7c2e-7000-8000-000000000001", quantity: 1 },
+	],
+	messageText: "Tap below to complete checkout:",
+	buttonLabel: "Pay now",
+	idempotencyKey: "tg-link-2041",
+});
+```
+
+| Method                                    | Input                                                                              | Returns                                        |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `billing.telegram.checkout.promptPayment` | `{ telegramUserId, items, phoneNumber?, currency?, idempotencyKey }`               | `{ customerId, invoiceId, paymentIntentId }`   |
+| `billing.telegram.checkout.sendPayLink`   | `{ telegramUserId, items, currency?, messageText?, buttonLabel?, idempotencyKey }` | `{ paymentLinkId, paymentLinkUrl, messageId }` |
+
+`checkout.promptPayment` creates and finalizes a Core invoice and initiates a mobile money prompt using either the explicit `phoneNumber` or the contact-shared number stored on `telegram_customer_links`. `checkout.sendPayLink` creates a Core Payment Link (supporting mobile money and stablecoins) and sends an inline keyboard button (`web_app` when `miniAppOrigin` is configured, `url` otherwise).
+
+## Mini App session verification
+
+`billing.telegram.miniApp.verifyInitData` verifies Telegram WebApp `initData` strings using the official `WebAppData` HMAC-SHA256 key derivation and enforces `auth_date` freshness (default 300 seconds).
+
+```ts title="src/telegram-mini-app.ts"
+// @filename: billing-telegram-mini.ts
+import { createSenly } from "@senly/core";
+import { telegram } from "@senly/core/plugins";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { pool, redis } from "./db";
+export const billing = createSenly({
+	appName: "Acme Signals",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [telegram()],
+});
+// @filename: telegram-mini-app.ts
+// ---cut---
+import { billing } from "./billing-telegram-mini";
+
+const session = await billing.telegram.miniApp.verifyInitData({
+	initData:
+		"query_id=AAE123&user=%7B%22id%22%3A55112233%7D&auth_date=1765454400&hash=...",
+	maxAgeSeconds: 300,
+});
+```
+
+## Webhook route and events
+
+The plugin mounts one public HTTP route under `billing.handler`:
+
+- `POST /telegram/webhook`: verifies `X-Telegram-Bot-Api-Secret-Token` in constant time against `TELEGRAM_WEBHOOK_SECRET`, deduplicates `update_id` in `telegram_inbound_updates`, processes `/start <token>`, verified `message.contact`, and `chat_member` updates, and emits `telegram.update.received`.
+
+| Event                        | Trigger                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| `telegram.account.linked`    | A customer linked a Telegram user via `/start <token>` or phone contact. |
+| `telegram.member.invited`    | A single-use channel invite link was created and sent to the member.     |
+| `telegram.member.joined`     | A `chat_member` update confirmed redemption of a tracked invite link.    |
+| `telegram.member.revoked`    | A channel grant was revoked (includes `kicked: boolean`).                |
+| `telegram.checkout.prompted` | A bot checkout finalized an invoice and initiated a mobile money prompt. |
+| `telegram.update.received`   | A deduplicated Telegram webhook update arrived.                          |
+
+## Error codes
+
+`TELEGRAM_ERROR_CODES` exports all ten typed error codes from `@senly/core/plugins`:
+
+| Code                            | HTTP | Meaning                                                                         |
+| ------------------------------- | ---- | ------------------------------------------------------------------------------- |
+| `TELEGRAM_WEBHOOK_UNAUTHORIZED` | 403  | `X-Telegram-Bot-Api-Secret-Token` verification failed.                          |
+| `TELEGRAM_LINK_NOT_FOUND`       | 404  | No Telegram customer link exists for the requested customer.                    |
+| `TELEGRAM_LINK_TOKEN_INVALID`   | 400  | Deep-link token does not exist or has already been consumed.                    |
+| `TELEGRAM_LINK_TOKEN_EXPIRED`   | 410  | Deep-link token has passed its expiration time.                                 |
+| `TELEGRAM_BOT_NOT_ADMIN`        | 403  | Bot lacks administrator invite or restrict permissions in the target chat.      |
+| `TELEGRAM_BENEFIT_NOT_FOUND`    | 404  | Specified Senly benefit ID was not found.                                       |
+| `TELEGRAM_PHONE_REQUIRED`       | 400  | No valid mobile money phone number was provided or stored on the Telegram link. |
+| `TELEGRAM_INIT_DATA_INVALID`    | 403  | Mini App `initData` HMAC-SHA256 signature is invalid or `auth_date` is stale.   |
+| `TELEGRAM_CHECKOUT_DISABLED`    | 403  | Checkout method called while `checkout.enabled` is `false`.                     |
+| `TELEGRAM_BOT_API_ERROR`        | 502  | Telegram Bot API request failed.                                                |

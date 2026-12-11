@@ -74,14 +74,16 @@ export const billing = createSenly({
 
 Official plugins ship under **`@senly/core/plugins`**:
 
-| Factory                | Plugin ID     | Purpose                                                                                                     | Documentation                                                 |
-| ---------------------- | ------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `betterAuth({ auth })` | `better-auth` | Links Better Auth users to Senly customers and syncs verified email updates.                                | [Better Auth](/docs/plugins/built-in/better-auth)             |
-| `cloudflare()`         | `tunnel`      | Exposes a local development server over HTTPS on Cloudflare for provider callbacks.                         | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) |
-| `splits(options?)`     | `splits`      | Splits collected payments across recipients with ledger balances, refund offsets, and mobile money payouts. | [Splits](/docs/plugins/built-in/splits)                       |
-| `github(options)`      | `github`      | Connects customer GitHub accounts and invites or removes repository collaborators.                          | [GitHub](/docs/benefit-types/github)                          |
-| `discord(options)`     | `discord`     | Connects customer Discord accounts and assigns or revokes server roles on benefit grants.                   | [Discord](/docs/benefit-types/discord)                        |
-| `slack(options)`       | `slack`       | Invites customers to Slack Connect channels when a benefit is granted.                                      | [Slack](/docs/benefit-types/slack)                            |
+| Factory                | Plugin ID     | Purpose                                                                                                                  | Documentation                                                 |
+| ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `betterAuth({ auth })` | `better-auth` | Links Better Auth users to Senly customers and syncs verified email updates.                                             | [Better Auth](/docs/plugins/built-in/better-auth)             |
+| `cloudflare()`         | `tunnel`      | Exposes a local development server over HTTPS on Cloudflare for provider callbacks.                                      | [Cloudflare Tunnel](/docs/plugins/built-in/cloudflare-tunnel) |
+| `splits(options?)`     | `splits`      | Splits collected payments across recipients with ledger balances, refund offsets, and mobile money payouts.              | [Splits](/docs/plugins/built-in/splits)                       |
+| `whatsapp(options?)`   | `whatsapp`    | Sends Meta Cloud API invoice templates, verifies Quick Reply pay buttons, and invoices WhatsApp Catalog orders.          | [WhatsApp](/docs/plugins/built-in/whatsapp)                   |
+| `telegram(options?)`   | `telegram`    | Gates paid Telegram channels on benefits, links accounts via deep links, triggers bot checkouts, and verifies Mini Apps. | [Telegram](/docs/plugins/built-in/telegram)                   |
+| `github(options)`      | `github`      | Connects customer GitHub accounts and invites or removes repository collaborators.                                       | [GitHub](/docs/benefit-types/github)                          |
+| `discord(options)`     | `discord`     | Connects customer Discord accounts and assigns or revokes server roles on benefit grants.                                | [Discord](/docs/benefit-types/discord)                        |
+| `slack(options)`       | `slack`       | Invites customers to Slack Connect channels when a benefit is granted.                                                   | [Slack](/docs/benefit-types/slack)                            |
 
 ## Next steps
 
