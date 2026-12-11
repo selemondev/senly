@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { ApiError } from "@senly/errors";
 import { type Currency, DEFAULT_CURRENCY } from "@senly/shared";
 import * as z from "zod";
@@ -5,12 +7,50 @@ import * as z from "zod";
 import { toPaymentEndpoints } from "@/core/api/payment-endpoints";
 import { createInvoice, payInvoice } from "@/core/api/routes/invoices";
 import { createPaymentLink } from "@/core/api/routes/payment-links";
+import { DEFAULT_DUE_DAYS } from "@/core/db/adapters/internal/adapter-constants";
+import { stripPrefix } from "@/core/db/utils";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { tryNormalizePhoneNumber } from "@/core/payments/receipt-payer-phone";
-import type { SenlyPluginContext } from "@/core/plugins/types";
+import type {
+	SenlyPluginContext,
+	SenlyPluginEventData,
+} from "@/core/plugins/types";
 import { createRateLimiters } from "@/core/redis/rate-limit";
 import { PUBLISHED_PROVIDER } from "@/core/schemas/versions/2026-11-26/api/published-provider";
+import { assertCollectionMethodAvailable } from "@/core/subscriptions/collection-method";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
+
+// Preserve existing replay keys and bound derived headers and event keys to the storage limit.
+const chatKey = (key: string): string =>
+	key.length <= 255 && /^[\x20-\x7e]+$/.test(key)
+		? key
+		: "chat:" + createHash("sha256").update(key).digest("hex");
+
+export const emitChatCheckoutPrompted = async (
+	ctx: SenlyPluginContext,
+	name: string,
+	data: SenlyPluginEventData & { invoiceId: string },
+	key: string,
+): Promise<void> => {
+	const idempotencyKey = chatKey(key);
+	try {
+		await ctx.events.emit(name, data, {
+			objectType: "invoice",
+			objectId: data.invoiceId,
+			idempotencyKey,
+		});
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) throw error;
+		const previous =
+			await ctx.internalAdapter.findEventByIdempotencyKey(idempotencyKey);
+		if (
+			previous?.type !== name ||
+			previous.object_id !== stripPrefix(data.invoiceId)
+		)
+			throw error;
+	}
+};
 
 export interface ChatCheckoutItem {
 	priceId: string;
@@ -94,6 +134,8 @@ export const createAndPayInvoiceForPhone = async (
 	invoiceId: string;
 	paymentIntentId: string | null;
 }> => {
+	const currency = input.currency ?? DEFAULT_CURRENCY;
+	assertCollectionMethodAvailable("CHARGE_AUTOMATICALLY", currency);
 	const customerId =
 		input.customerId ??
 		(
@@ -122,7 +164,10 @@ export const createAndPayInvoiceForPhone = async (
 	const rawCreated = await endpoints.createInvoice({
 		body: {
 			customer_id: customerId,
-			currency: input.currency ?? DEFAULT_CURRENCY,
+			currency,
+			// The explicit pay call owns collection. Automatic collection can use the customer's default payer first.
+			collection_method: "SEND_INVOICE",
+			days_until_due: DEFAULT_DUE_DAYS,
 			lines: input.items.map((item) => ({
 				price_id: item.priceId,
 				quantity: item.quantity ?? 1,
@@ -131,7 +176,7 @@ export const createAndPayInvoiceForPhone = async (
 			metadata: input.metadata ?? {},
 		},
 		headers: new Headers({
-			"idempotency-key": `${input.idempotencyKey}:create`,
+			"idempotency-key": chatKey(`${input.idempotencyKey}:create`),
 		}),
 	});
 	const createdInvoice = invoiceIdResponseSchema.parse(rawCreated);
@@ -155,7 +200,7 @@ export const createAndPayInvoiceForPhone = async (
 		params: { id: createdInvoice.id },
 		body: { payment_method_id: paymentMethod.id },
 		headers: new Headers({
-			"idempotency-key": `${input.idempotencyKey}:pay`,
+			"idempotency-key": chatKey(`${input.idempotencyKey}:pay`),
 		}),
 	});
 	const paidInvoice = invoiceIdResponseSchema.parse(rawPaid);
@@ -221,7 +266,7 @@ export const payExistingInvoiceForPhone = async (
 		params: { id: invoice.id },
 		body: { payment_method_id: paymentMethod.id },
 		headers: new Headers({
-			"idempotency-key": input.idempotencyKey,
+			"idempotency-key": chatKey(input.idempotencyKey),
 		}),
 	});
 	const paidInvoice = invoiceIdResponseSchema.parse(rawPaid);
@@ -271,7 +316,7 @@ export const createCorePaymentLink = async (
 			metadata: input.metadata ?? {},
 		},
 		headers: new Headers({
-			"idempotency-key": input.idempotencyKey,
+			"idempotency-key": chatKey(input.idempotencyKey),
 		}),
 	});
 	const parsed = paymentLinkResponseSchema.parse(rawLink);
