@@ -91,8 +91,13 @@ const isRetryableTelegramError = (
 	errorCode === 429 ||
 	(errorCode !== null && errorCode >= 500);
 
+export type TelegramFetch = (
+	input: string | URL | Request,
+	init?: RequestInit,
+) => Promise<Response>;
+
 export const createTelegramBotClient = (
-	fetchImpl: typeof fetch = fetch,
+	fetchImpl: TelegramFetch = fetch,
 ): TelegramBotClient => {
 	const callApi = async <T>(
 		botToken: string,

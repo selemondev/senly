@@ -2,6 +2,7 @@ import { buildSchema, generateSQL } from "@senly/schema/engine";
 import { UnrecoverableError } from "bullmq";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { pluginSchemasToSchemaPlugins } from "@/core/plugins/schema-bridge";
 import {
 	createTelegramBotClient,
@@ -183,11 +184,7 @@ const createMockPluginContext = (
 			warn: () => {},
 			error: () => {},
 		},
-		rateLimit: () =>
-			// SAFETY: better-call middleware expects a function returning { response }.
-			(async () => ({ response: {} })) as ReturnType<
-				SenlyPluginContext["rateLimit"]
-			>,
+		rateLimit: () => createPaymentMiddleware(async () => ({})),
 		events: {
 			emit: async (name, data) => {
 				// SAFETY: telegram plugin emits flat JSON-compatible event records.
@@ -469,9 +466,9 @@ describe("telegram plugin", () => {
 		);
 		const { client, mocks } = createMockBotClient();
 		const plugin = telegram({ client });
-		plugin.init?.(ctx);
+		plugin.init?.();
 		const endpoints = plugin.endpoints!(ctx);
-		const jobs = plugin.jobs!(ctx);
+		const jobs = plugin.jobs!();
 
 		await expect(
 			endpoints.channels.bind({
@@ -825,7 +822,7 @@ describe("telegram plugin", () => {
 		).rejects.toMatchObject({ cause: { code: "TELEGRAM_PHONE_REQUIRED" } });
 
 		const disabledPlugin = telegram({ checkout: { enabled: false }, client });
-		disabledPlugin.init?.(ctx);
+		disabledPlugin.init?.();
 		const disabledEndpoints = disabledPlugin.endpoints!(ctx);
 		await expect(
 			disabledEndpoints.checkout.sendPayLink({
@@ -849,9 +846,9 @@ describe("telegram plugin", () => {
 		});
 		const { client, mocks } = createMockBotClient();
 		const plugin = telegram({ client });
-		plugin.init?.(ctx);
+		plugin.init?.();
 		const endpoints = plugin.endpoints!(ctx);
-		const jobs = plugin.jobs!(ctx);
+		const jobs = plugin.jobs!();
 
 		await endpoints.channels.bind({
 			body: { benefitId: "ben_1", chatId: "-1001" },
