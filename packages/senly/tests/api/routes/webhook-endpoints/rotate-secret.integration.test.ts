@@ -298,6 +298,49 @@ describe.skipIf(skip !== null)(
 			expect(await updatedEvents(endpoint.id)).toHaveLength(0);
 		});
 
+		const importEndpoint = (secret: string) =>
+			call<{ id: string; error: { code: string } }>(
+				"POST",
+				"/webhook-endpoints",
+				{
+					url: "https://example.com/" + crypto.randomUUID(),
+					enabled_events: ["invoice.paid"],
+					api_version: "2026-11-26",
+					secret,
+				},
+			);
+
+		test("serializes simultaneous imports and rejects the same effective HMAC key", async () => {
+			const key = Buffer.from(crypto.randomUUID());
+			const sameKey = Buffer.concat([key, Buffer.alloc(1)]);
+			const results = await Promise.all(
+				[key, sameKey].map((bytes) =>
+					importEndpoint("whsec_" + bytes.toString("base64")),
+				),
+			);
+			expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+			expect(results.find((r) => r.status === 409)?.json.error.code).toBe(
+				"DUPLICATE_WEBHOOK_SECRET",
+			);
+		});
+
+		test("reserves a signing key across rotation until its overlap ends", async () => {
+			const a = await createEndpoint();
+			const b = await createEndpoint();
+			const rotate = (endpointId: string, secret?: string) =>
+				call<{ error: { code: string } }>(
+					"POST",
+					"/webhook-endpoints/" + endpointId + "/rotate_secret",
+					{ secret, expires_in_hours: 1 },
+				);
+			expect((await rotate(b.id, a.secret)).status).toBe(409);
+			expect((await rotate(a.id)).status).toBe(200);
+			expect((await importEndpoint(a.secret)).status).toBe(409);
+			expect((await rotate(b.id, a.secret)).status).toBe(409);
+			expect((await rotate(a.id)).status).toBe(200);
+			expect((await rotate(b.id, a.secret)).status).toBe(200);
+		});
+
 		test("an unknown endpoint answers 404", async () => {
 			const rotated = await call<{ error: { code: string } }>(
 				"POST",
