@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatedNumber } from "@senly/react";
+import { Button } from "@senly/ui/react/button";
 import {
 	ArrowRightIcon,
 	ArrowUpIcon,
@@ -78,7 +79,6 @@ type Fare = {
 	duration: string;
 	stops: string;
 	price: number;
-	usdc: string;
 	best?: boolean;
 };
 
@@ -91,7 +91,6 @@ type Detail =
 			rating: string;
 			nights: number;
 			price: number;
-			usdc: string;
 	  }
 	| {
 			kind: "activities";
@@ -99,7 +98,6 @@ type Detail =
 				name: string;
 				date: string;
 				price: number;
-				usdc: string;
 			}[];
 	  }
 	| { kind: "itinerary"; days: readonly { date: string; plan: string }[] }
@@ -156,8 +154,7 @@ const SCRIPTS: readonly Script[] = [
 		id: "lisbon",
 		trip: "#2041",
 		chip: "Plan a Lisbon trip",
-		prompt:
-			"Plan a 4-day Lisbon trip for 2, Dec 12–16, under KES 180,000 (1,400 USDC)",
+		prompt: "Plan a Lisbon trip for two, Dec 12–16. Keep it under KES 180,000.",
 		budget: 180_000,
 		planned: [
 			{ id: "flights", amount: 54_800 },
@@ -169,7 +166,7 @@ const SCRIPTS: readonly Script[] = [
 				running: "Searching flights",
 				done: "Flights found",
 				args: "LHR → LIS · 2 adults · Dec 12–16",
-				summary: "18 fares · best KES 54,800 (425 USDC)",
+				summary: "18 fares · best KES 54,800",
 				input: 1240,
 				output: 180,
 				searches: 3,
@@ -183,7 +180,6 @@ const SCRIPTS: readonly Script[] = [
 							duration: "2h 45m",
 							stops: "Direct",
 							price: 61_400,
-							usdc: "475 USDC",
 						},
 						{
 							depart: "09:30",
@@ -191,7 +187,6 @@ const SCRIPTS: readonly Script[] = [
 							duration: "2h 45m",
 							stops: "Direct",
 							price: 54_800,
-							usdc: "425 USDC",
 							best: true,
 						},
 						{
@@ -200,7 +195,6 @@ const SCRIPTS: readonly Script[] = [
 							duration: "4h 20m",
 							stops: "1 stop",
 							price: 58_200,
-							usdc: "450 USDC",
 						},
 					],
 				},
@@ -215,13 +209,13 @@ const SCRIPTS: readonly Script[] = [
 				searches: 1,
 				detail: {
 					kind: "trend",
-					note: "Average KES 62,300 · today KES 54,800 (425 USDC)",
+					note: "Average KES 62,300 · today KES 54,800",
 				},
 			},
 			{
 				running: "Holding the fare",
 				done: "Fare held",
-				args: "KES 54,800 (425 USDC) · refundable",
+				args: "KES 54,800 · refundable",
 				summary: "",
 				input: 220,
 				output: 60,
@@ -230,11 +224,11 @@ const SCRIPTS: readonly Script[] = [
 					question: "Hold this fare for 24 hours?",
 					facts: [
 						["Flights", "LHR → LIS · 09:30"],
-						["Fare", "KES 54,800 (425 USDC) · refundable"],
+						["Fare", "KES 54,800 · refundable"],
 					],
 					action: "Hold fare",
 					approvedTitle: "Fare held for 24h",
-					approvedSummary: "KES 54,800 (425 USDC) · ref FH-7731",
+					approvedSummary: "KES 54,800 · ref FH-7731",
 					declinedTitle: "Fare not held",
 					declinedSummary: "Watching the price instead",
 				},
@@ -253,7 +247,6 @@ const SCRIPTS: readonly Script[] = [
 					rating: "4.7",
 					nights: 4,
 					price: 72_000,
-					usdc: "560 USDC",
 				},
 			},
 			{
@@ -271,13 +264,11 @@ const SCRIPTS: readonly Script[] = [
 							name: "Tram 28 food walk",
 							date: "Dec 13",
 							price: 6_400,
-							usdc: "50 USDC",
 						},
 						{
 							name: "Tagus sunset sail",
 							date: "Dec 14",
 							price: 10_000,
-							usdc: "78 USDC",
 						},
 					],
 				},
@@ -408,11 +399,9 @@ const SCRIPTS: readonly Script[] = [
 				: "Booked " +
 					listOf(booked) +
 					" for Dec 12–16. Your margin is " +
-					moneyWithUsdc(markup) +
+					money(markup) +
 					(approved.has("send")
-						? ", and the client has a payment link for " +
-							moneyWithUsdc(total) +
-							"."
+						? ", and the client has a payment link for " + money(total) + "."
 						: ". The quote is saved as a draft."),
 	},
 	{
@@ -426,7 +415,7 @@ const SCRIPTS: readonly Script[] = [
 				running: "Searching flights",
 				done: "Flights found",
 				args: "Trip #2033 · 2 adults",
-				summary: "22 fares · best KES 48,200 (375 USDC)",
+				summary: "22 fares · best KES 48,200",
 				input: 1180,
 				output: 170,
 				searches: 3,
@@ -440,7 +429,6 @@ const SCRIPTS: readonly Script[] = [
 							duration: "1h 15m",
 							stops: "Direct",
 							price: 48_200,
-							usdc: "375 USDC",
 							best: true,
 						},
 						{
@@ -449,7 +437,6 @@ const SCRIPTS: readonly Script[] = [
 							duration: "1h 15m",
 							stops: "Direct",
 							price: 51_900,
-							usdc: "405 USDC",
 						},
 						{
 							depart: "17:30",
@@ -457,22 +444,21 @@ const SCRIPTS: readonly Script[] = [
 							duration: "2h 40m",
 							stops: "1 stop",
 							price: 49_800,
-							usdc: "385 USDC",
 						},
 					],
 				},
 			},
 			{
-				running: "Comparing with the booked fare",
+				running: "Comparing fares",
 				done: "Cheaper fare found",
-				args: "Booked fare KES 57,800 (450 USDC)",
-				summary: "Saves KES 9,600 (75 USDC)",
+				args: "Booked fare KES 57,800",
+				summary: "Saves KES 9,600",
 				input: 600,
 				output: 90,
 				searches: 1,
 				detail: {
 					kind: "trend",
-					note: "Today's fare is KES 9,600 (75 USDC) below the booked one",
+					note: "Today's fare is KES 9,600 below the booked one",
 				},
 			},
 			{
@@ -487,7 +473,7 @@ const SCRIPTS: readonly Script[] = [
 					question: "Rebook trip #2033 on the cheaper fare?",
 					facts: [
 						["New fare", "07:05 · direct"],
-						["Saving", "KES 9,600 (75 USDC)"],
+						["Saving", "KES 9,600"],
 					],
 					amount: 48_200,
 					label: "the cheaper fare",
@@ -501,7 +487,7 @@ const SCRIPTS: readonly Script[] = [
 		],
 		answer: ({ approved }) =>
 			approved.has("rebook")
-				? "Rebooked trip #2033 and saved KES 9,600 (75 USDC). The client's itinerary is updated."
+				? "Rebooked trip #2033 and saved KES 9,600. The client's itinerary is updated."
 				: "Kept the original tickets on trip #2033. Nothing was charged.",
 	},
 	{
@@ -528,7 +514,6 @@ const SCRIPTS: readonly Script[] = [
 					rating: "4.6",
 					nights: 2,
 					price: 96_000,
-					usdc: "745 USDC",
 				},
 			},
 			{
@@ -546,13 +531,11 @@ const SCRIPTS: readonly Script[] = [
 							name: "Kayak tour",
 							date: "Sat",
 							price: 15_000,
-							usdc: "116 USDC",
 						},
 						{
 							name: "Guided cycling",
 							date: "Sun",
 							price: 12_000,
-							usdc: "93 USDC",
 						},
 					],
 				},
@@ -569,7 +552,7 @@ const SCRIPTS: readonly Script[] = [
 		],
 		answer: ({ total }) =>
 			"Quote Q-2052 is ready: " +
-			moneyWithUsdc(total) +
+			money(total) +
 			" for six, with a lakeside cabin, a kayak tour and cycling. Nothing is booked until the client accepts.",
 	},
 	{
@@ -690,7 +673,6 @@ const REASONING = [
 type Reasoning = (typeof REASONING)[number];
 
 const SEARCH_FEE = 15;
-const USDC_RATE = 129;
 const PER_BOOKING_LIMIT = 200_000;
 const MARKUP = 0.1075;
 const CONTEXT_WINDOW = 200_000;
@@ -818,14 +800,6 @@ function money(value: number) {
 	return "KES " + value.toLocaleString(LOCALE);
 }
 
-function usdc(value: number) {
-	return Math.round(value / USDC_RATE).toLocaleString(LOCALE) + " USDC";
-}
-
-function moneyWithUsdc(value: number) {
-	return money(value) + " (" + usdc(value) + ")";
-}
-
 function listOf(items: readonly string[]) {
 	if (items.length <= 1) return items.join("");
 	return items.slice(0, -1).join(", ") + " and " + items.at(-1);
@@ -860,9 +834,9 @@ function outcomeOf(script: Script, decisions: Run["decisions"]): Outcome {
 
 function fill(text: string, outcome: Outcome) {
 	return text
-		.replace("{total}", moneyWithUsdc(outcome.total))
-		.replace("{subtotal}", moneyWithUsdc(outcome.subtotal))
-		.replace("{markup}", moneyWithUsdc(outcome.markup));
+		.replace("{total}", money(outcome.total))
+		.replace("{subtotal}", money(outcome.subtotal))
+		.replace("{markup}", money(outcome.markup));
 }
 
 function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
@@ -896,9 +870,6 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 								) : null}
 								<span className="billing-agent__fare-amount billing-agent__num">
 									{money(fare.price)}
-								</span>
-								<span className="billing-agent__meta billing-agent__num">
-									{fare.usdc}
 								</span>
 							</span>
 						</li>
@@ -949,9 +920,6 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 						<span className="billing-agent__fare-amount billing-agent__num">
 							{money(detail.price)}
 						</span>
-						<span className="billing-agent__meta billing-agent__num">
-							{detail.usdc}
-						</span>
 					</span>
 				</div>
 			);
@@ -967,9 +935,6 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 							<span className="billing-agent__fare-price">
 								<span className="billing-agent__fare-amount billing-agent__num">
 									{money(item.price)}
-								</span>
-								<span className="billing-agent__meta billing-agent__num">
-									{item.usdc}
 								</span>
 							</span>
 						</li>
@@ -1000,9 +965,6 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 								format={KES}
 								locales={LOCALE}
 							/>
-							<span className="billing-agent__quote-sub">
-								{usdc(outcome.subtotal)}
-							</span>
 						</dd>
 					</div>
 					<div>
@@ -1013,9 +975,6 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 								format={KES}
 								locales={LOCALE}
 							/>
-							<span className="billing-agent__quote-sub">
-								{usdc(outcome.markup)}
-							</span>
 						</dd>
 					</div>
 					<div data-total="">
@@ -1026,9 +985,6 @@ function StepDetail({ detail, outcome }: { detail: Detail; outcome: Outcome }) {
 								format={KES}
 								locales={LOCALE}
 							/>
-							<span className="billing-agent__quote-sub">
-								{usdc(outcome.total)}
-							</span>
 						</dd>
 					</div>
 				</dl>
@@ -1339,16 +1295,6 @@ type Typing = {
 	pressed: boolean;
 };
 
-const PILLS: Record<ToolState, string> = {
-	"input-streaming": "Planned",
-	"input-available": "Running",
-	"approval-requested": "Needs you",
-	"approval-responded": "Approved",
-	"output-available": "Done",
-	"output-error": "Error",
-	"output-denied": "Skipped",
-};
-
 function ideaIcon(id: string): LucideIcon {
 	if (id === "rebook") return TrendingDownIcon;
 	if (id === "tahoe") return FileTextIcon;
@@ -1371,7 +1317,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 	const [typing, setTyping] = useState<Typing | null>(null);
 	const [model, setModel] = useState<Model>(MODELS[0]);
 	const [reasoning, setReasoning] = useState<Reasoning>(REASONING[1]);
-	const [trace, setTrace] = useState<number | null>(null);
 	const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(
 		new Map(),
 	);
@@ -1540,8 +1485,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 				: sum,
 		0,
 	);
-	const approvalCount = steps.filter((step) => step.approval).length;
-	const decidedCount = run.decisions.filter(Boolean).length;
 	const busy = typing !== null || working;
 	const lastDetail = done.reduce(
 		(last, step, index) => (step.detail ? index : last),
@@ -1577,7 +1520,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 	const status =
 		run.phase === "approval"
 			? {
-					label: decidedCount + " of " + approvalCount + " decided",
+					label: "Review",
 					tone: "warning",
 				}
 			: run.phase === "running"
@@ -1586,7 +1529,9 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 							? "Paused"
 							: run.shown === 0 && run.resting
 								? "Planning"
-								: (steps[run.shown]?.running ?? "Wrapping up"),
+								: steps.length
+									? `Step ${Math.min(run.shown + (run.resting ? 0 : 1), steps.length)} of ${steps.length}`
+									: "Replying",
 						tone: paused ? "neutral" : "running",
 					}
 				: run.phase === "answer"
@@ -1595,57 +1540,32 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 						? { label: "Done", tone: "success" }
 						: run.phase === "stopped"
 							? { label: "Stopped", tone: "neutral" }
-							: { label: "Listening", tone: "neutral" };
+							: { label: "Ready", tone: "neutral" };
 
 	useEffect(() => {
 		const list = listRef.current;
 		if (!list) return;
-		const settledShift = (reveals: Iterable<HTMLElement>) => {
-			let shift = 0;
-			for (const reveal of reveals) {
-				const settled = reveal.hasAttribute("data-open")
-					? (reveal.firstElementChild?.scrollHeight ?? 0)
-					: 0;
-				shift += reveal.getBoundingClientRect().height - settled;
+		const scrollToStep = () => {
+			const row = list.querySelector<HTMLElement>("[data-active]");
+			let target = list.scrollHeight - list.clientHeight;
+			if (!finishedRun) {
+				if (!row) return;
+				const top =
+					row.getBoundingClientRect().top -
+					list.getBoundingClientRect().top +
+					list.scrollTop -
+					12;
+				const bottom = top + row.offsetHeight + 24 - list.clientHeight;
+				if (list.scrollTop <= top && list.scrollTop >= bottom) return;
+				target = Math.max(bottom, Math.min(top, list.scrollTop));
 			}
-			return shift;
+			list.scrollTo({
+				top: Math.max(0, target),
+				behavior: reduced ? "auto" : "smooth",
+			});
 		};
-		const timer = window.setTimeout(
-			() => {
-				const reveals = [
-					...list.querySelectorAll<HTMLElement>(".billing-agent__reveal"),
-				];
-				const row = list.querySelector<HTMLElement>("[data-active]");
-				let target: number;
-				if (finishedRun) {
-					target = list.scrollHeight - list.clientHeight;
-				} else if (row) {
-					const above = reveals.filter(
-						(reveal) =>
-							!row.contains(reveal) &&
-							row.compareDocumentPosition(reveal) &
-								Node.DOCUMENT_POSITION_PRECEDING,
-					);
-					const own = reveals.filter((reveal) => row.contains(reveal));
-					const top = row.offsetTop - settledShift(above) - 12;
-					const bottom =
-						top + row.offsetHeight - settledShift(own) + 24 - list.clientHeight;
-					target =
-						list.scrollTop > top
-							? top
-							: list.scrollTop < bottom
-								? bottom
-								: list.scrollTop;
-				} else {
-					return;
-				}
-				list.scrollTo({
-					top: Math.max(0, target),
-					behavior: reduced ? "auto" : "smooth",
-				});
-			},
-			finishedRun ? 480 : 120,
-		);
+		// Measure once the detail panels have expanded or collapsed.
+		const timer = window.setTimeout(scrollToStep, reduced ? 0 : 440);
 		return () => window.clearTimeout(timer);
 	}, [finishedRun, reduced, run.phase, run.resting, run.shown]);
 
@@ -1676,8 +1596,8 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 					data-tone={status.tone}
 					role="status"
 				>
-					<Swap text={status.label} />
 					<span className="billing-agent__live" aria-hidden="true" />
+					<Swap text={status.label} />
 				</span>
 			</header>
 			<span
@@ -1703,7 +1623,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 						<div className="billing-agent__start billing-agent__enter">
 							<p className="billing-agent__start-title">Where to next?</p>
 							<p className="billing-agent__start-text">
-								The desk plans, prices and books. You approve every booking.
+								Choose a trip to see how approvals and spending limits work.
 							</p>
 							<ul className="billing-agent__ideas">
 								{SCRIPTS.slice(0, OTHER_SCRIPT).map((item, index) => {
@@ -1717,6 +1637,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 											<button
 												type="button"
 												className="billing-agent__idea"
+												aria-label={item.chip}
 												data-selected={
 													typing?.script === index ? "" : undefined
 												}
@@ -1732,14 +1653,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 												<span className="billing-agent__idea-title">
 													{item.chip}
 												</span>
-												<span
-													className="billing-agent__pill"
-													data-tone={
-														item.steps.some((step) => step.approval)
-															? "approval"
-															: "quote"
-													}
-												>
+												<span className="billing-agent__idea-note">
 													{ideaNote(item)}
 												</span>
 												<ArrowRightIcon
@@ -1770,7 +1684,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 										isActive ||
 										(isDone &&
 											(toggled.get(index) ??
-												(index === lastDetail && !finishedRun)));
+												(index === lastDetail && run.phase === "running")));
 									const declined = state === "output-denied";
 									const title = approval
 										? isDone
@@ -1781,24 +1695,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 										: isDone
 											? step.done
 											: step.running;
-									const pill =
-										trace === index && isDone
-											? "KES " +
-												costOf(step, model).toLocaleString(LOCALE, {
-													minimumFractionDigits: 2,
-													maximumFractionDigits: 2,
-												})
-											: run.phase === "stopped" && state === "input-streaming"
-												? "Stopped"
-												: paused && state === "input-available"
-													? "Paused"
-													: state === "approval-responded" && approval
-														? approval.amount
-															? "Booked"
-															: approval.id === "send"
-																? "Sent"
-																: "Held"
-														: PILLS[state];
 									const committed = steps
 										.slice(0, index)
 										.reduce(
@@ -1815,18 +1711,13 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 											className="billing-agent__task"
 											data-state={state}
 											data-active={isActive ? "" : undefined}
-											data-trace={trace === index ? "" : undefined}
 											style={cssVars({ "--i": index })}
-											onMouseEnter={() => isDone && setTrace(index)}
-											onMouseLeave={() => setTrace(null)}
 										>
 											<button
 												type="button"
 												className="billing-agent__task-head"
 												aria-expanded={open}
 												disabled={!isDone}
-												onFocus={() => isDone && setTrace(index)}
-												onBlur={() => setTrace(null)}
 												onClick={() => {
 													setTouched(true);
 													setToggled((current) =>
@@ -1838,13 +1729,11 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 												<span className="billing-agent__task-title">
 													<Swap text={title} />
 												</span>
-												<span
-													className="billing-agent__pill"
-													data-state={state}
-													data-cost={trace === index && isDone ? "" : undefined}
-												>
-													<Swap text={pill} />
-												</span>
+												{isDone ? (
+													<span className="billing-agent__step-cost">
+														KES {costOf(step, model).toFixed(2)}
+													</span>
+												) : null}
 												{isDone ? (
 													<ChevronRightIcon
 														className="billing-agent__chevron"
@@ -1866,35 +1755,17 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																	: fill(step.summary, outcome)
 																: step.args}
 													</p>
-													<span className="billing-agent__chips-row">
-														<span
-															className="billing-agent__stat-chip"
-															data-kind="tokens"
-														>
+													<span className="billing-agent__metrics">
+														<span>
 															{(step.input + step.output).toLocaleString(
 																LOCALE,
 															)}{" "}
 															tokens
 														</span>
 														{step.searches ? (
-															<span
-																className="billing-agent__stat-chip"
-																data-kind="searches"
-															>
+															<span>
 																{step.searches}{" "}
 																{step.searches === 1 ? "search" : "searches"}
-															</span>
-														) : null}
-														{isDone ? (
-															<span
-																className="billing-agent__stat-chip"
-																data-cost=""
-															>
-																<AnimatedNumber
-																	value={costOf(step, model)}
-																	format={KES_CENTS}
-																	locales={LOCALE}
-																/>
 															</span>
 														) : null}
 													</span>
@@ -1929,9 +1800,6 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																				<dt>Booking</dt>
 																				<dd className="billing-agent__quote-val billing-agent__num">
 																					<span>{money(approval.amount)}</span>
-																					<span className="billing-agent__quote-sub">
-																						{usdc(approval.amount)}
-																					</span>
 																				</dd>
 																			</div>
 																		) : null}
@@ -1954,19 +1822,20 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																			</span>
 																			<span className="billing-agent__budget-meta billing-agent__num">
 																				{money(committed + approval.amount)} of{" "}
-																				{money(budget)} ({usdc(budget)})
-																				{script.budget ? " budget" : ""}
+																				{money(budget)}
+																				{script.budget ? " budget" : " limit"}
 																			</span>
 																		</div>
 																	) : null}
-																	<p className="billing-agent__note">
-																		{approval.amount
-																			? "Under the KES 200,000 (1,550 USDC) per-booking limit. Every booking needs your approval."
-																			: "Nothing is charged. The agent waits for your go-ahead."}
-																	</p>
+																	{!approval.amount && (
+																		<p className="billing-agent__note">
+																			No charge for this step.
+																		</p>
+																	)}
 																</ConfirmationRequest>
 																<ConfirmationActions className="billing-agent__actions">
 																	<ConfirmationAction
+																		size="default"
 																		className="billing-agent__approve"
 																		data-pressed={pressing ? "" : undefined}
 																		onClick={() => decide("approved")}
@@ -1978,8 +1847,8 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 																		{approval.action}
 																	</ConfirmationAction>
 																	<ConfirmationAction
-																		className="billing-agent__skip"
-																		variant="secondary"
+																		size="default"
+																		variant="outline"
 																		onClick={() => decide("declined")}
 																	>
 																		Skip
@@ -2013,8 +1882,8 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								<Suggestion
 									key={item.id}
 									suggestion={item.prompt}
-									variant="secondary"
-									className="billing-agent__chip"
+									variant="outline"
+									size="default"
 									onClick={(text) => {
 										setTouched(true);
 										begin(text);
@@ -2084,10 +1953,14 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 							className="billing-agent__usage"
 							aria-label="Usage and cost breakdown"
 						>
-							<span
-								className="billing-agent__live"
-								data-tone={working && !paused ? "running" : "neutral"}
+							<span className="billing-agent__usage-label">Agent cost</span>
+							<AnimatedNumber
+								key={usageKey}
+								value={costOf(totals, model)}
+								format={KES_CENTS}
+								locales={LOCALE}
 							/>
+							<span className="billing-agent__usage-sep">·</span>
 							<span>
 								<AnimatedNumber
 									key={usageKey}
@@ -2096,15 +1969,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								/>
 								<span className="billing-agent__unit"> tokens</span>
 							</span>
-							<span className="billing-agent__usage-sep">·</span>
-							<AnimatedNumber
-								key={usageKey}
-								value={costOf(totals, model)}
-								format={KES_CENTS}
-								locales={LOCALE}
-							/>
-							<span className="billing-agent__usage-sep">·</span>
-							<span className="billing-agent__clock">{clock(elapsed)}</span>
+							<span className="billing-agent__clock">· {clock(elapsed)}</span>
 						</ContextTrigger>
 						<ContextContent
 							className="billing-agent-popover"
@@ -2138,10 +2003,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								</span>
 							</ContextContentFooter>
 							<ContextContentBody className="billing-agent__breakdown">
-								<ContextUsage
-									label="Bookings"
-									value={booked > 0 ? moneyWithUsdc(booked) : money(0)}
-								/>
+								<ContextUsage label="Bookings" value={money(booked)} />
 								<p className="billing-agent__breakdown-note">
 									Paid to suppliers, not agent cost
 								</p>
@@ -2162,20 +2024,20 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 							}}
 						/>
 						{run.phase === "approval" ? (
-							<button
-								type="button"
-								className="billing-agent__text-button"
-								onClick={() => {
-									setTouched(true);
-									setApproveAll(true);
-								}}
-							>
-								Approve all
-							</button>
+							steps.slice(run.shown).some((step) => step.approval) && (
+								<Button
+									variant="ghost"
+									onClick={() => {
+										setTouched(true);
+										setApproveAll(true);
+									}}
+								>
+									Approve all
+								</Button>
+							)
 						) : working ? (
-							<button
-								type="button"
-								className="billing-agent__pill-button"
+							<Button
+								className="billing-agent__playback"
 								onClick={() => {
 									setTouched(true);
 									setPaused((value) => !value);
@@ -2187,12 +2049,12 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 									<PauseIcon className="size-3" />
 								)}
 								{paused ? "Resume" : "Pause"}
-							</button>
+							</Button>
 						) : null}
 						{working ? (
-							<button
-								type="button"
-								className="billing-agent__round-button"
+							<Button
+								size="icon"
+								variant="outline"
 								aria-label="Stop"
 								onClick={() => {
 									setTouched(true);
@@ -2201,12 +2063,10 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 								}}
 							>
 								<XIcon className="size-3.5" />
-							</button>
+							</Button>
 						) : null}
 						{finishedRun && !busy ? (
-							<button
-								type="button"
-								className="billing-agent__primary"
+							<Button
 								onClick={() => {
 									setTouched(true);
 									begin(prompt);
@@ -2214,7 +2074,7 @@ export function AgentsScene({ active, onDone }: SceneProps) {
 							>
 								<RotateCcwIcon className="size-3.5" />
 								Re-run
-							</button>
+							</Button>
 						) : null}
 					</span>
 				</div>
