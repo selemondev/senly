@@ -50,7 +50,7 @@ Studio includes a built-in **Tables** browser and **SQL** console under the **Da
 - **Open in database:** Almost every detail page has an **Open in database** action in its menu that jumps straight to the physical row in the table browser, filtered by `id`.
 - **Filter and sort:** Filter any table column using `eq`, `ne`, `contains`, `starts_with`, range comparisons (`gt`, `gte`, `lt`, `lte`), or null checks (`is_null`, `is_not_null`).
 - **Safe SQL console:** Execute `SELECT` or `EXPLAIN` statements with dialect-aware syntax highlighting (PostgreSQL or MySQL) and shareable query URLs.
-- **Billing changes** go through Studio actions or the Senly API. The [SQL console is read-only](/docs/studio/access#sql-access) on every connector, including when domain edits are enabled.
+- **Billing changes** must go through Studio actions or the Senly API. The [SQL console is read-only](/docs/studio/access#sql-access) on every connector, even when domain edits are enabled.
 
 ## Logs and background jobs
 

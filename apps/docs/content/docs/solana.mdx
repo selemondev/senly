@@ -69,11 +69,11 @@ Each price paid on Solana needs a USD amount: either a USD price or a USD entry 
 
 - **Per transaction:** USD 1.00 minimum and USD 10,000 maximum.
 - **RPC URLs:** Public hosts are refused with **`STABLECOIN_RPC_URL_PUBLIC`** on Solana, including `api.mainnet.solana.com`, `api.mainnet-beta.solana.com`, `solana-rpc.publicnode.com`, `rpc.ankr.com`, and `solana.drpc.org`. Devnet accepts public hosts.
-- **Second RPC URL:** For production, set two independently operated URLs separated by a comma. Different URLs can share a backend.
+- **Second RPC URL.** For production, configure two independently operated URLs separated by a comma. Different URLs can still share a backend.
 
-One URL is allowed on all clusters. It is useful for local development. On mainnet it means trusting a single operator for the transfer and its finality. `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
+One URL is allowed on all clusters and works well for local development. On mainnet, it means trusting a single operator for both the transfer and its finality. `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
 
-With multiple URLs, settlement requires two matching finalized observations. A confirmed signature can appear as pending. If a source lags or goes offline, check the finalized slot, transaction history and rate limits at both endpoints. Restore the second source and rerun `senly doctor`. Senly keeps the two-source requirement during outages.
+With multiple URLs, settlement requires two matching finalized observations, so a confirmed signature can still appear as pending. If a source lags or goes offline, check the finalized slot, transaction history, and rate limits at both endpoints, then restore the second source and rerun `senly doctor`. Senly enforces the two-source requirement during outages.
 
 - **Address:** A base58 wallet address of 32 bytes. Any other value fails with **`STABLECOIN_RECEIVING_ADDRESS_INVALID`**.
 - **Address change:** A changed address puts the network in **`account_pending`** with **`receiving_account_changed`** until the change is confirmed.

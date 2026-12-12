@@ -18,15 +18,15 @@ Every invoice amount is an integer in minor units paired with an **ISO 4217** cu
 
 ## Automatic charge recovery
 
-When Senly finalizes a live invoice with automatic collection enabled, it records a pending first charge alongside the event. This applies to open, positive balances with zero attempts and `auto_advance` enabled. Test clocks use their own execution path.
+When Senly finalizes a live invoice with automatic collection enabled, it records a pending first charge alongside the event. This applies to open invoices with a positive balance, zero attempts, and `auto_advance` enabled. Test clocks follow their own execution path.
 
-The invoice worker checks every five minutes. After a two-minute grace period it can recover a missed enqueue. It rechecks the invoice, amount, currency, customer, payment method and existing attempts before queueing and again at execution. A single matching unsent intent can continue. An attempted payment belongs to the payment status or dunning workflow.
+The invoice worker scans every five minutes, and it can recover a missed enqueue after a two-minute grace period has elapsed. Before queueing the recovered job and again at execution, it rechecks the invoice, amount, currency, customer, payment method, and existing attempts. A single matching unsent intent can continue through this recovery path. Once a payment has been attempted, it belongs to the payment status or dunning workflow.
 
-When a subscription resumes, Senly records each held automatic charge in the resume transaction. Look for `hook = 'subscription.held_charge'` in `plugin_hook_deliveries`. A retry uses the same job ID for that invoice and resume event. A changed amount, currency, payment method or attempt invalidates the old job. Due drafts follow the normal finalization scan.
+When a subscription resumes, Senly records each held automatic charge in the resume transaction. Look for `hook = 'subscription.held_charge'` in `plugin_hook_deliveries`. Retries reuse the same job ID for that invoice and resume event. A change to the amount, currency, payment method, or attempt invalidates the old job. Due drafts follow the normal finalization scan.
 
-For diagnosis of a first charge, inspect `plugin_hook_deliveries` with `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. A row marks a pending check, including when the immediate job may already have run. If the queue rejects the job, the check remains pending until the claim expires. Look for `invoice_collection_recovery` in the worker logs. The row is removed when the queue accepts the job or when the original terms no longer qualify. Inspect the invoice and provider receipts before intervening.
+To diagnose a first charge, query `plugin_hook_deliveries` where `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. A row indicates a pending check, even when the immediate job may already have run. If the queue rejects the job, the check stays pending until its claim expires. Check the worker logs for `invoice_collection_recovery`. The row is removed when the queue accepts the job or when the original terms no longer qualify. Inspect the invoice and provider receipts before intervening.
 
-This mechanism applies to new finalization and resume events. Upgrade the API and workers together so all instances recognize the reserved delivery rows. Keep Redis durable for jobs that the queue has acknowledged.
+This mechanism applies to new finalization and resume events. Upgrade the API and workers together so every instance recognizes the reserved delivery rows. Keep Redis durable to preserve jobs that the queue has acknowledged.
 
 ## Manual invoice creation
 

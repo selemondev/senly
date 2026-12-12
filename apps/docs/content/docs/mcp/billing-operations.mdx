@@ -35,7 +35,7 @@ Lists, inspects, creates, or advances Senly [test clocks](/docs/test-clocks) thr
 
 ## `senly_query_sql`
 
-This optional tool reports daily counts from two PostgreSQL views. Each row contains the UTC creation `day`, `currency`, current `status` and number of `records`. The payment view counts payment intents, including unsuccessful attempts. Neither view contains amounts, individual IDs, customer details, credentials or metadata.
+This optional tool returns daily counts from two PostgreSQL views. Each row includes the UTC creation `day`, `currency`, current `status`, and count of `records`. The payment view counts payment intents, including unsuccessful attempts. Neither view contains amounts, individual IDs, customer details, credentials, or metadata.
 
 ```sql
 SELECT day, status, records
@@ -45,17 +45,17 @@ ORDER BY day DESC
 LIMIT 30
 ```
 
-Use `senly_mcp.invoice_counts` for invoices. The tool accepts named columns or `*`, up to four filters joined by `AND`, one sort column and a limit. Filters support equality on currency, status and day, plus `>=` and `<=` on day. Arbitrary SQL, aliases, functions, joins, CTEs, `SHOW` and `EXPLAIN` are disabled. Use a separately authorized administrative connection for record-level investigations.
+Query `senly_mcp.invoice_counts` for invoice data. The tool accepts named columns or `*`, up to four filters joined by `AND`, one sort column, and a limit. Filters support equality on currency, status, and day, plus `>=` and `<=` on day. Arbitrary SQL, aliases, functions, joins, CTEs, `SHOW`, and `EXPLAIN` are disabled. Use a separately authorized administrative connection for record-level investigations.
 
 ### Set up the reader
 
-1. Use a database dedicated to one merchant. As a trusted administrator, review and run [reporting.sql](https://github.com/selemondev/senly/blob/dev/packages/mcp/src/security/reporting.sql) from the installed package at `node_modules/@senly/mcp/src/security/reporting.sql`. The script assumes Senly tables in `public` and creates the two views and a fresh `senly_mcp_reader` login. Keep view ownership with the trusted administrator. See [PostgreSQL view permissions](https://www.postgresql.org/docs/16/sql-createview.html).
-2. Set the reader password separately using a secret manager or `psql`'s `\password senly_mcp_reader`. Install `pg` alongside the MCP server and set `SENLY_MCP_DATABASE_URL` to that login over a verified TLS connection. Leave the variable unset to disable reports. Embedded servers can pass `createPostgresReadOnlyExecutor(pool)` as `sqlExecutor`.
-3. Run the example query. The PostgreSQL executor checks privileges on every transaction. Elevated role attributes, memberships, schema creation rights, or unexpected grants on application tables and columns cause refusal. Inspect inherited `PUBLIC` privileges and default grants if the check fails. Review function execution rights, extensions and view definitions separately. A custom executor must enforce equivalent isolation, timeouts and row limits.
+1. Use a database dedicated to one merchant. As a trusted administrator, review and run [reporting.sql](https://github.com/selemondev/senly/blob/dev/packages/mcp/src/security/reporting.sql) from the installed package at `node_modules/@senly/mcp/src/security/reporting.sql`. The script expects Senly tables in `public`, creates the two views, and creates a fresh `senly_mcp_reader` login. Keep view ownership with the trusted administrator. See [PostgreSQL view permissions](https://www.postgresql.org/docs/16/sql-createview.html).
+2. Set the reader password separately through a secret manager or with `psql` using `\password senly_mcp_reader`. Install `pg` alongside the MCP server and set `SENLY_MCP_DATABASE_URL` to that login over a verified TLS connection. Leave the variable unset to disable reports. Embedded servers can pass `createPostgresReadOnlyExecutor(pool)` as `sqlExecutor`.
+3. Run the example query. The PostgreSQL executor verifies privileges on every transaction and refuses execution if it finds elevated role attributes, memberships, schema creation rights, or unexpected grants on application tables and columns. If the check fails, inspect inherited `PUBLIC` privileges and default grants. Review function execution rights, extensions, and view definitions separately. Any custom executor must enforce equivalent isolation, timeouts, and row limits.
 
-Each server shares one database identity across all of its MCP callers, including read-only sessions. Counts can reveal activity in small groups. Keep SQL disabled on shared tenant databases and for callers who should not see merchant-wide totals. The tool cannot infer a tenant from a prompt or a filter.
+Each server shares one database identity across all of its MCP callers, including read-only sessions. Counts can reveal activity in small groups, so keep SQL disabled on shared tenant databases and for callers who should not see merchant-wide totals. The tool cannot infer a tenant from a prompt or filter.
 
-Reports run in read-only transactions with a five-second statement timeout and rollback. `maxRows` defaults to 100 and is capped at 500. The executor requests one extra row to detect truncation. The audit chain records blocked, failed and successful tool executions, including the report name and returned row count on success. It omits SQL text and row contents. Protect database logs separately and use `--audit-log` for persistent MCP records.
+Reports run in read-only transactions with a five-second statement timeout and always roll back. `maxRows` defaults to 100 and is capped at 500, and the executor fetches one extra row beyond the requested limit to detect whether the result set was truncated. The audit chain records blocked, failed, and successful tool executions. For successful executions, it records the report name and returned row count. Audit entries omit SQL text and row contents. Protect database logs separately, and pass `--audit-log` to keep persistent MCP audit records.
 
 ## `senly_audit_log`
 
@@ -63,9 +63,9 @@ Returns recent hash-chained MCP tool invocations (filterable by `toolName`, `pol
 
 ## `senly_trigger_event`
 
-A server with a daily budget permits only a dry run of this tool because its monetary impact is unknown.
+When a server has a daily budget configured, it permits only a dry run of this tool because its monetary impact is unknown.
 
-Produces a real Senly event against the local development application by invoking `senly trigger <event> --json`, which creates the records that emit it. Supported events: `customer.created`, `customer.updated`, `customer.deleted`, `product.created`, `price.created`, `payment_method.created`, `payment_intent.created`, `payment_intent.canceled`, `payment_intent.succeeded`, `payment_intent.failed`, `subscription.created`, `subscription.updated`, `subscription.canceled`, `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed`, `refund.created`, and `refund.succeeded`. Optional `currency` (3-letter ISO-4217 code), `network` (stablecoin network), and `phone` (M-Pesa phone number) parameters customize payment events. Requires **`@senly/cli`** installed in the workspace, requires human approval in `dev` or `operate` mode, supports `dryRun: true`, and is recorded in the audit log.
+Emits a real Senly event against the local development application by running `senly trigger <event> --json`, which creates the records that produce the event. Supported events are `customer.created`, `customer.updated`, `customer.deleted`, `product.created`, `price.created`, `payment_method.created`, `payment_intent.created`, `payment_intent.canceled`, `payment_intent.succeeded`, `payment_intent.failed`, `subscription.created`, `subscription.updated`, `subscription.canceled`, `invoice.created`, `invoice.finalized`, `invoice.paid`, `invoice.payment_failed`, `refund.created`, and `refund.succeeded`. Optional `currency` (3-letter ISO-4217 code), `network` (stablecoin network), and `phone` (M-Pesa phone number) parameters customize payment events. This tool requires **`@senly/cli`** installed in the workspace, requires human approval in `dev` or `operate` mode, supports `dryRun: true`, and writes an entry to the audit log.
 
 ## `senly_schema_diff`
 

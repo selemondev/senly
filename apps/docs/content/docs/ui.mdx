@@ -189,9 +189,9 @@ See [Pay from an EVM wallet](/docs/ui/evm-wallet) and [Wallet buttons](/docs/ui/
 
 ### Payment retries and framework behavior
 
-React, Vue and Svelte use the same contact and phone validation, payment state machine and checkout client. Each mounted Checkout owns its submission. If the transport fails before returning a result, a retry uses the same idempotency key. Editing the customer, phone, network, method or currency clears that retry. A completed or declined prompt ends the attempt.
+React, Vue, and Svelte share the same contact and phone validation, payment state machine, and checkout client. Each mounted Checkout manages its own submission and reuses the same idempotency key if the transport fails before returning a result. Editing the customer, phone, network, method, or currency clears that retry, and a completed or declined prompt ends the attempt.
 
-The shared client polls while at least one view needs an update. Closing the last view cancels its pending poll. Keep the client alive while another view still uses it, then call `destroy()` when its owner closes.
+The shared client keeps polling while at least one view needs an update, and closing the last view cancels its pending poll. Keep the client alive while another view still uses it, then call `destroy()` when its owner closes.
 
 ## Pricing table
 
@@ -219,9 +219,9 @@ See [Customer portal](/docs/ui/customer-portal) and [Portal sessions](/docs/ui/p
 
 ### Plan changes across frameworks
 
-The portal derives the drawer title, action label and credit explanation from the current subscription, selected plan and billing interval. The invoice drawer keeps its own checkout title.
+The portal computes the drawer title, action label, and credit explanation from the current subscription, selected plan, and billing interval. The invoice drawer retains its own checkout title.
 
-The framework components own rendering, focus, events and cleanup. Vue keeps its hold gesture for plan cancellation. React and Svelte invoke the cancellation callback on click. If your application needs an extra confirmation, put it in that callback before submitting the cancellation.
+Each framework component owns rendering, focus, events, and cleanup. Vue keeps its hold gesture for plan cancellation, while React and Svelte call the cancellation callback on click. If your application needs an extra confirmation step, place it inside that callback before submitting the cancellation.
 
 ## Components
 

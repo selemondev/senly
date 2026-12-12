@@ -56,13 +56,13 @@ TronGrid meters each API key in Credits. Senly sends at most 1 request per secon
 `SENLY_TRON_VERIFY_URL` sets a second source that confirms each payment.
 
 - **One source:** Without it, a single TronGrid source both finds and confirms each payment, and `doctor` warns with **`STABLECOIN_VERIFY_SOURCE_UNSET`**.
-- **Distinct endpoint:** Use a different operator for production. Repeating the API URL fails with **`STABLECOIN_RPC_URL_INVALID`**.
+- **Distinct endpoint.** Configure a different operator for production. Repeating the API URL fails with **`STABLECOIN_RPC_URL_INVALID`**.
 - **TronGrid routes:** The verify URL must serve TronGrid's `/v1` routes, such as `/v1/contracts/{address}/events`. Hosts like publicnode return 404 on those routes.
 - **No key:** Senly sends no API key to the verify URL.
 
-A single source is allowed on Nile and mainnet. It must be trusted for both the transfer and the solidified block. Two URLs can share an upstream service. Check that the operators are independent before relying on corroboration.
+Both Nile and mainnet allow a single source, provided you trust it for both the transfer and the solidified block. Because two URLs can still point to the same upstream service, verify that the operators are independent before relying on corroboration.
 
-With a verify URL, both sources must agree on the final transfer. A stale, unavailable or conflicting second source cannot confirm settlement. Check solidified block heights, route support and rate limits. Restore the endpoint and rerun `senly doctor`.
+When a verify URL is configured, both sources must agree on the final transfer, so a stale, unavailable, or conflicting second source cannot confirm settlement. Check solidified block heights, route support, and rate limits, then restore the endpoint and rerun `senly doctor`.
 
 ## Prices in USD
 
