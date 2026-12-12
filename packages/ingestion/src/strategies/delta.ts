@@ -53,34 +53,30 @@ export class DeltaStrategy implements IngestionStrategy<ReadingClient> {
 				const at = timeOf(options);
 				if (!assertReading(context, value, at)) return;
 				const id = options?.id;
-				let whole: number;
-				if (id === undefined) {
-					const amount = value * scale + (this.#carry.get(carryKey) ?? 0);
-					if (!(amount <= MAX_EMISSION_UNITS)) {
-						reportTooLarge(context, value, at);
-						return;
-					}
-					whole = Math.floor(amount + ROUNDING_SLACK);
-					this.#carry.set(carryKey, amount - whole);
-				} else {
-					if (!(value * scale <= MAX_EMISSION_UNITS)) {
-						reportTooLarge(context, value, at);
-						return;
-					}
-					whole = Math.floor(value * scale + ROUNDING_SLACK);
+				const amount =
+					value * scale +
+					(id === undefined ? (this.#carry.get(carryKey) ?? 0) : 0);
+				if (!(amount <= MAX_EMISSION_UNITS)) {
+					reportTooLarge(context, value, at);
+					return;
 				}
+				const whole = Math.floor(amount + ROUNDING_SLACK);
+				const parts = splitValue(whole);
+				if (!context.runtime.reserveEvents(parts.length)) return;
+				if (id === undefined) this.#carry.set(carryKey, amount - whole);
+				const timestamp = Math.min(at, Date.now());
 				const key =
 					id === undefined
 						? randomUUID()
 						: idempotencyKey([context.device, id]);
-				for (const [index, part] of splitValue(whole).entries()) {
-					void context.runtime.send(
+				for (const [index, part] of parts.entries()) {
+					void context.runtime.sendReserved(
 						meterEvent(
 							context,
 							this.name,
 							{ [property]: part },
 							index === 0 ? key : idempotencyKey([key, String(index)]),
-							at,
+							timestamp,
 						),
 					);
 				}

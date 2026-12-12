@@ -85,12 +85,13 @@ export class SenlyTraceExporter {
 			Math.round(millisecondsOf(span.endTime) - millisecondsOf(span.startTime)),
 		);
 		properties.strategy = "opentelemetry";
-		this.#ingestion.send({
+		const accepted = this.#ingestion.send({
 			external_customer_id: String(customer),
 			event_name: span.name,
 			properties,
 			idempotency_key: `${traceId}:${spanId}`,
 			timestamp: new Date(Math.min(millisecondsOf(span.endTime), Date.now())),
 		});
+		if (!accepted) throw new Error("Ingestion queue full");
 	}
 }

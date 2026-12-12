@@ -24,7 +24,28 @@ const isRetryable = (failure: SendFailure) => {
 	);
 };
 
+export const queueLimit = (value = 10_000) => {
+	if (!Number.isSafeInteger(value) || value < 1)
+		throw new RangeError("maxPending must be a positive safe integer");
+	return value;
+};
+
+export interface QueueStats {
+	limit: number;
+	pendingEvents: number;
+	pendingReadings: number;
+	saturated: boolean;
+	retryAttempt: number;
+	rejected: number;
+	dropped: number;
+}
+
 export class Outbox {
+	readonly #limit: number;
+	#pending = 0;
+	#readings = 0;
+	#rejected = 0;
+	#dropped = 0;
 	readonly #sink: MeterEventSink;
 	readonly #report: (error: IngestionError) => void;
 	#queue: Entry[] = [];
@@ -32,18 +53,72 @@ export class Outbox {
 	#attempt = 0;
 	#retryAt = 0;
 
-	constructor(sink: MeterEventSink, report: (error: IngestionError) => void) {
+	constructor(
+		sink: MeterEventSink,
+		report: (error: IngestionError) => void,
+		limit?: number,
+	) {
+		this.#limit = queueLimit(limit);
 		this.#sink = sink;
 		this.#report = report;
 	}
 
-	get size() {
-		return this.#queue.length;
+	stats(): QueueStats {
+		return {
+			limit: this.#limit,
+			pendingEvents: this.#pending,
+			pendingReadings: this.#readings,
+			saturated: this.#pending >= this.#limit || this.#readings >= this.#limit,
+			retryAttempt: this.#attempt,
+			rejected: this.#rejected,
+			dropped: this.#dropped,
+		};
+	}
+
+	#refuse(count: number) {
+		this.#rejected += count;
+		this.#report(
+			new IngestionError(
+				"QUEUE_FULL",
+				"Ingestion capacity exhausted. Pause producers and retry the refused input.",
+			),
+		);
+		return false;
+	}
+
+	reserveReading() {
+		if (this.#readings >= this.#limit) return this.#refuse(1);
+		this.#readings++;
+		return true;
+	}
+
+	releaseReading() {
+		this.#readings--;
+	}
+
+	reserveEvents(count: number) {
+		if (count > this.#limit - this.#pending) return this.#refuse(count);
+		this.#pending += count;
+		return true;
 	}
 
 	send(event: MeterEvent): Promise<SendOutcome> {
+		return this.reserveEvents(1)
+			? this.sendReserved(event)
+			: Promise.resolve("rejected");
+	}
+
+	sendReserved(event: MeterEvent): Promise<SendOutcome> {
 		const { promise, resolve } = Promise.withResolvers<SendOutcome>();
-		this.#queue.push({ event, settle: resolve, isolated: false });
+		this.#queue.push({
+			event,
+			settle: (outcome) => {
+				this.#pending--;
+				if (outcome !== "recorded") this.#dropped++;
+				resolve(outcome);
+			},
+			isolated: false,
+		});
 		if (this.#queue.length >= METER_EVENT_BATCH_LIMIT && !this.#draining) {
 			void this.flush("due");
 		}

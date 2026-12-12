@@ -40,6 +40,10 @@ export type SendOutcome = "recorded" | "rejected" | "unsent";
 
 export interface IngestionRuntime {
 	readonly store: IngestionStore;
+	reserveEvents(count: number): boolean;
+	sendReserved(event: MeterEvent): Promise<SendOutcome>;
+	reserveReading(): boolean;
+	releaseReading(): void;
 	send(event: MeterEvent): Promise<SendOutcome>;
 	report(error: IngestionError): void;
 	series<T extends DueSeries>(key: string, create: () => T): T;

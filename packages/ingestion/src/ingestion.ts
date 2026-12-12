@@ -1,5 +1,5 @@
 import { IngestionError } from "./errors";
-import { Outbox } from "./outbox";
+import { Outbox, type QueueStats } from "./outbox";
 import type {
 	DueSeries,
 	IngestionCustomer,
@@ -15,6 +15,8 @@ export interface IngestionOptions {
 	billing: MeterEventSink;
 	/** Keeps counter and gauge checkpoints across restarts. Defaults to process memory. */
 	store?: IngestionStore;
+	/** Maximum pending events and, separately, concurrent hardware readings. Defaults to 10,000. */
+	maxPending?: number;
 	/** Milliseconds between batch sends and due-reading checks. Defaults to 1000. */
 	flushInterval?: number;
 	/** Receives every `IngestionError`. Defaults to `console.error`; sending never throws into the caller. */
@@ -33,7 +35,8 @@ export interface Ingestion {
 		ingest(eventName: string): IngestionPipeline<Client>;
 	};
 	/** Queues one meter event, for events no strategy builds. */
-	send(event: MeterEvent): void;
+	send(event: MeterEvent): boolean;
+	stats(): QueueStats;
 	/** Sends every gathered reading and queued event now, without waiting for retry backoff. */
 	flush(): Promise<void>;
 	/** Sends every pending reading and queued event once, then stops the timer. */
@@ -64,11 +67,15 @@ export function Ingestion(options: IngestionOptions): Ingestion {
 			report(new IngestionError("SEND_FAILED", message, { cause: error }));
 		}
 	};
-	const outbox = new Outbox(options.billing, report);
+	const outbox = new Outbox(options.billing, report, options.maxPending);
 	const series = new Map<string, DueSeries>();
 	const runtime: IngestionRuntime = {
 		store: options.store ?? memoryStore(),
 		send: (event) => outbox.send(event),
+		reserveEvents: (count) => outbox.reserveEvents(count),
+		sendReserved: (event) => outbox.sendReserved(event),
+		reserveReading: () => outbox.reserveReading(),
+		releaseReading: () => outbox.releaseReading(),
 		report,
 		series: <T extends DueSeries>(key: string, create: () => T): T => {
 			const existing = series.get(key);
@@ -127,8 +134,11 @@ export function Ingestion(options: IngestionOptions): Ingestion {
 					}),
 			}),
 		}),
+		stats: () => outbox.stats(),
 		send: (event) => {
-			void outbox.send(event);
+			if (!outbox.reserveEvents(1)) return false;
+			void outbox.sendReserved(event);
+			return true;
 		},
 		flush: async () => {
 			await emitSeries(true);
