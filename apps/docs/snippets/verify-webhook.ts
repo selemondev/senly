@@ -1,33 +1,15 @@
-import { webhooks } from "@senly/core";
-import type { SenlyWebhookEvent } from "@senly/core/schemas";
+import { verifyWebhookFromRequest } from "@senly/webhooks";
 
-type ReceivedEvent = SenlyWebhookEvent<
-	"customer.created" | "invoice.paid" | "payment_intent.succeeded"
->;
+export async function POST(request: Request) {
+	const result = await verifyWebhookFromRequest(request, {
+		secret: process.env.SENLY_WEBHOOK_SECRET!,
+	});
 
-export async function receiveWebhook(request: Request, secret: string) {
-	const result = await webhooks.verifyWebhookFromRequest<ReceivedEvent>(
-		request,
-		{ secret },
-	);
 	if (!result.ok) {
-		return new Response(result.error.message, { status: 400 });
+		return new Response("Invalid webhook", { status: 400 });
 	}
 
-	const event = result.event;
-	switch (event.type) {
-		case "customer.created":
-			console.log(event.data.customer.email);
-			break;
-		case "invoice.paid":
-			console.log(event.data.invoice.total, event.data.invoice.has_more_lines);
-			break;
-		case "payment_intent.succeeded":
-			console.log(
-				event.data.payment_intent.amount,
-				event.data.payment_intent.currency,
-			);
-			break;
-	}
+	console.log(result.event);
+
 	return new Response(null, { status: 204 });
 }
