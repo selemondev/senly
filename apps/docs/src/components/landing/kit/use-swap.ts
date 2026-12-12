@@ -34,7 +34,11 @@ export function useSwap<T>(
 	const pending = !isSame(shown, target);
 
 	useEffect(() => {
-		if (!pending) return;
+		if (!pending) {
+			// Returning to the starting tab can cancel a scheduled fade-out.
+			setPhase((value) => (value === "out" ? "idle" : value));
+			return;
+		}
 		const { options: opts } = latest.current;
 		const swap = (overlap: boolean) => {
 			opts.onSwap?.();

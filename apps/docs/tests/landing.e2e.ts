@@ -4,13 +4,14 @@ import { expect } from "e2e";
 test("every landing chapter renders", async ({ app, screen }) => {
 	await app.open("/");
 	for (const title of [
-		"Charge five ways with one SDK",
-		"No payment lost. None counted twice.",
-		"Keep your revenue, your data and your code",
-		"Customers, webhooks and SQL",
-		"Works with the stack you already chose",
-		"Extend Senly in one line",
-		"Keep your email provider",
+		"Five billing models, one SDK",
+		"Prebuilt billing components for React, Vue, and Svelte",
+		"Complete billing, not just a checkout button",
+		"Keep your revenue, your data, and your code",
+		"Inspect customers, webhooks, and SQL in one workspace",
+		"Built for the TypeScript stack you already use",
+		"Extend billing with plugins",
+		"Send through your own email provider",
 		"Set up billing in one command",
 	]) {
 		await expect(screen.getByRole("heading", title)).toBeAttached();
@@ -28,4 +29,79 @@ test("the Studio list opens the row a visitor picks", async ({
 		"aria-expanded",
 		"true",
 	);
+});
+
+const examples = [
+	["Nuxt", "defineEventHandler"],
+	["SvelteKit", "getClientAddress"],
+	["Astro", "APIRoute"],
+	["React Router", "./+types/api.billing.$"],
+	["Remix", "@remix-run/node"],
+	["SolidStart", "@solidjs/start/server"],
+	["TanStack Start", "createFileRoute"],
+	["Waku", "../../../../lib/billing"],
+	["Express", "import express"],
+	["Hono", "new Hono"],
+	["Elysia", "new Elysia"],
+	["Nitro", "defineHandler"],
+	["Node.js", "node:http"],
+	["Bun", "Bun.serve"],
+	["Next.js", "@/lib/billing"],
+] as const;
+
+for (const path of ["/", "/docs"]) {
+	test(`framework snippets switch without reloading on ${path}`, async ({
+		app,
+		screen,
+		browser,
+	}) => {
+		await app.open(path);
+		const landing = path === "/";
+		const picker = landing
+			? screen.getByRole("radiogroup", "Frameworks")
+			: screen.getByRole("list", "Supported frameworks and runtimes");
+		const card = landing ? ".frameworks-card" : ".docs-code-window";
+		const code = browser.locator(card + " .code-window__code");
+		await expect(
+			browser.locator(card + " .code-window__indicator"),
+		).toBeVisible({ timeout: 20000 });
+		await expect(code).toContainText("@/lib/billing");
+		for (const [name, fragment] of examples) {
+			await picker
+				.getByRole(landing ? "radio" : "button", name, { exact: true })
+				.tap();
+			await expect(code).toContainText(fragment);
+			const label = landing ? `Senly with ${name}` : `${name} integration`;
+			const tabs = screen.getByRole("tablist", label);
+			await tabs.getByRole("tab").nth(1).tap();
+			await expect(code).toContainText("createSenly");
+			if ((await tabs.getByRole("tab").count()) === 3) {
+				await tabs.getByRole("tab").nth(2).tap();
+				await expect(code).toContainText("billing.checkout.sessions.create");
+			}
+			await tabs.getByRole("tab").first().tap();
+			await expect(code).toContainText(fragment);
+		}
+	});
+}
+
+test("framework snippets stay readable when highlighting fails", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await browser.route(
+		"**/snippets/frameworks/dark/astro.json",
+		async (route) => {
+			await route.fulfill({ status: 503, body: "Unavailable" });
+		},
+	);
+	await app.open("/");
+	await expect(
+		browser.locator(".frameworks-card .code-window__indicator"),
+	).toBeVisible({ timeout: 20000 });
+	await screen.getByRole("radio", "Astro", { exact: true }).tap();
+	await expect(
+		browser.locator(".frameworks-card .code-window__code pre:not(.shiki)"),
+	).toContainText("APIRoute");
 });

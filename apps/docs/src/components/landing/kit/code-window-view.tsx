@@ -83,8 +83,11 @@ export function CodeWindowView({
 	const leavingFile = leaving ? leaving.files[leaving.tab] : undefined;
 
 	const tabbed = files.length > 1;
-	const shownFile = shown.files[shown.tab] ?? shown.files[0];
 	const keyChanging = shown.contentKey !== contentKey;
+	// A framework's labels arrive before its highlighted source. Only freeze
+	// the old files while the previous framework is fading out.
+	const shownFiles = keyChanging ? shown.files : files;
+	const shownFile = shownFiles[shown.tab] ?? shownFiles[0];
 	const labelPhase =
 		phase === "out" && keyChanging
 			? "out"
@@ -224,7 +227,7 @@ export function CodeWindowView({
 									className="inline-flex min-h-11 shrink-0 items-center px-3 font-mono text-xs text-white/55 transition-colors hover:text-white/85 aria-selected:text-white"
 								>
 									<span className="code-window__label">
-										{shown.files[at]?.name ?? file.name}
+										{shownFiles[at]?.name ?? file.name}
 									</span>
 								</button>
 							);
@@ -264,9 +267,19 @@ export function CodeWindowView({
 					<div
 						data-phase={phase}
 						className="code-window__code [grid-area:1/1] min-w-0"
-						{...(shownFile?.node !== undefined
-							? { children: shownFile.node }
-							: { dangerouslySetInnerHTML: { __html: shownFile?.html ?? "" } })}
+						{...(shownFile?.node === undefined && shownFile?.html === undefined
+							? {
+									children: (
+										<p role="status" className="p-4 text-sm opacity-70">
+											Loading code…
+										</p>
+									),
+								}
+							: shownFile?.node !== undefined
+								? { children: shownFile.node }
+								: {
+										dangerouslySetInnerHTML: { __html: shownFile?.html ?? "" },
+									})}
 					/>
 					{steady ? (
 						<div
