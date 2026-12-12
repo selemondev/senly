@@ -311,6 +311,38 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		test("a resume records held charges beyond the first 100 invoices", async () => {
+			const { subscription, invoiceId } = await seedSubscription();
+			await kit.pool.query(
+				"update invoices set collection_method='CHARGE_AUTOMATICALLY' where id=$1",
+				[invoiceId],
+			);
+			await kit.internalAdapter.finalizeInvoice(invoiceId);
+			await kit.pool.query(
+				`insert into invoices
+                 select (jsonb_populate_record(null::invoices, to_jsonb(i) || jsonb_build_object(
+                     'id', gen_random_uuid(), 'number', 'INV-HELD-' || n,
+                     'period_start', i.period_start - n * interval '1 month',
+                     'period_end', i.period_end - n * interval '1 month',
+                     'payment_token', 'pay_' || gen_random_uuid()))).*
+                 from invoices i, generate_series(1, 100) n where i.id = $1`,
+				[invoiceId],
+			);
+			await setStatus(subscription.id, SubscriptionStatus.PAUSED);
+			const failed = Object.create(queues.invoice);
+			failed.add = async () => {
+				throw new Error("queue offline");
+			};
+			await callResumeSubscription(subscription.id, {
+				...queues,
+				invoice: failed,
+			});
+			const pending = await kit.internalAdapter.listPendingPluginHookDeliveries(
+				{ limit: 110, collectionBefore: new Date(Date.now() + DAY_MS) },
+			);
+			expect(new Set(pending.map((row) => row.plugin_id)).size).toBe(101);
+		}, 30000);
+
 		test("a lost resume enqueue survives restart and cannot charge changed terms", async () => {
 			const { subscription, invoiceId } = await seedSubscription();
 			const store = kit.internalAdapter;

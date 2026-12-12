@@ -640,7 +640,7 @@ export const createSubscriptionBillingMethods = (
 		},
 
 		findHeldSubscriptionCollection: async (subscriptionId, before) => {
-			const invoices = await findMany("invoices", [
+			const invoices = await findAll("invoices", [
 				{ field: "subscription_id", value: subscriptionId },
 				{
 					field: "status",

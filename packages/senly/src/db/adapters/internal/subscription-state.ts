@@ -85,6 +85,7 @@ export const createSubscriptionStateMethods = (
 		creditPendingInvoice,
 		finalizationGraceMs,
 		findCurrentPeriodInvoices,
+		findAll,
 		findMany,
 		findOne,
 		internalAdapter,
@@ -587,7 +588,7 @@ export const createSubscriptionStateMethods = (
 				const pausedMs = now.getTime() - current.paused_at.getTime();
 				const shift = (at: Date | null) =>
 					at ? new Date(at.getTime() + pausedMs) : null;
-				for (const invoice of await findMany("invoices", [
+				for (const invoice of await findAll("invoices", [
 					{ field: "subscription_id", value: subscriptionId },
 					{ field: "status", value: InvoiceStatus.OPEN },
 					{ field: "collection_method", value: CollectionMethod.SEND_INVOICE },
