@@ -7,11 +7,11 @@ Senly accepts USDC on Ethereum, Base, Arbitrum, Optimism, and Polygon, and USDT 
 
 ## RPC verification
 
-Senly uses finalized EVM blocks. A single RPC URL is allowed in development and production. A retry against that URL still relies on one provider for both the transfer and its finality. `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
+Senly uses finalized EVM blocks. A single RPC URL is allowed in development and production, though retrying against that URL still relies on one provider for both the transfer and its finality. `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
 
-For production, set two URLs run by different operators in the network's `_RPC_URLS` variable. With two or more configured sources, Senly requires two matching final observations. Extra URLs provide failover. Two URLs can share infrastructure, so check who operates each endpoint.
+For production, set two URLs operated by different providers in the network's `_RPC_URLS` variable. With two or more configured sources, Senly requires two matching final observations. Extra URLs provide failover. Check who operates each endpoint, because two URLs can still share infrastructure.
 
-If one source lags, scanning stops at the lower finalized height. If sources disagree on the block or transfers, or a second source cannot confirm a lookup, Senly withholds final confirmation. Check each endpoint's chain, finalized head, history and rate limits. Restore service and rerun `senly doctor`. Removing the second URL changes the trust policy.
+If one source lags, scanning stops at the lower finalized height. If sources disagree on the block or transfers, or if a second source cannot confirm a lookup, Senly withholds final confirmation. Check each endpoint's chain, finalized head, history, and rate limits, then restore service and rerun `senly doctor`. Removing the second URL changes the trust policy.
 
 ## Networks
 

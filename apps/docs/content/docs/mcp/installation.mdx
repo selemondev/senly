@@ -204,7 +204,7 @@ bunx @senly/mcp \
 
 ## Optional daily budget
 
-Each `--cap` applies to a single request. To limit total daily authorizations, configure all three budget flags. Use one persistent SQLite file on a single host. Provision the file once in a private directory owned by the MCP service account.
+Each `--cap` flag limits a single request. To limit total daily authorizations, configure all three budget flags and use one persistent SQLite file on a single host. Provision the file once in a private directory owned by the MCP service account.
 
 ```bash
 umask 077
@@ -217,30 +217,30 @@ npx @senly/mcp --mode operate \
   --budget-file "$HOME/.senly/agent-budget.sqlite"
 ```
 
-For embedded servers pass `dailyBudget: { principal: "merchant-support", file: "/srv/senly/agent-budget.sqlite", limits: { KES: 150000 } }` alongside `currencyCapsMinorUnits`. See [daily authorization budgets](/docs/mcp/policy-and-proxy#daily-authorization-budgets) for retry and failure handling.
+For embedded servers, pass `dailyBudget: { principal: "merchant-support", file: "/srv/senly/agent-budget.sqlite", limits: { KES: 150000 } }` alongside `currencyCapsMinorUnits`. See [daily authorization budgets](/docs/mcp/policy-and-proxy#daily-authorization-budgets) for retry and failure handling.
 
 ## CLI flags
 
-| Flag                 | Default                            | Description                                                                                                                     |
-| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `--mode`             | `SENLY_MCP_MODE`, then `read-only` | Execution mode: `read-only`, `dev`, or `operate`.                                                                               |
-| `--base-url`         | `SENLY_URL`                        | Verified Senly API origin used by `CredentialProxy`.                                                                            |
-| `--openapi-path`     | `/openapi.json`                    | Relative HTTP route path fetched from `--base-url` to load the OpenAPI 3.x document.                                            |
-| `--openapi-file`     | `SENLY_MCP_OPENAPI_FILE` (or none) | Local file path to an OpenAPI 3.x JSON document, bypassing the HTTP fetch.                                                      |
-| `--docs-dir`         | Auto                               | Optional local directory of Senly Markdown or MDX docs for `senly_search_docs` and `senly_read_doc`.                            |
-| `--audit-log`        | `SENLY_MCP_AUDIT_LOG`              | Optional file path for append-only SHA-256 hash-chained JSONL audit entries.                                                    |
-| `--workspace`        | `process.cwd()`                    | Root directory for `senly_scan_leaks`, docs discovery, and working directory for `senly_trigger_event` and `senly_schema_diff`. |
-| `--cap`              | None                               | Repeatable per-request cap in minor units, such as `--cap KES=500000`.                                                          |
-| `--daily-cap`        | None                               | Repeatable daily ceiling in minor units, such as `--daily-cap KES=1500000`.                                                     |
-| `--budget-principal` | None                               | Stable operator-assigned identifier shared by all sessions spending from the same budget.                                       |
-| `--budget-file`      | None                               | Absolute path to the pre-created SQLite file shared by all local workers for this principal.                                    |
-| `--transport`        | `stdio`                            | Transport layer: `stdio` or `http`.                                                                                             |
-| `--host`             | `127.0.0.1`                        | Bind host when `--transport http` is active.                                                                                    |
-| `--port`             | `3845`                             | Bind port when `--transport http` is active.                                                                                    |
-| `--path`             | `/mcp`                             | Endpoint path when `--transport http` is active.                                                                                |
-| `--stateful`         | `false`                            | Tracks HTTP sessions in memory with the `mcp-session-id` header.                                                                |
-| `--allowed-origin`   | None                               | Repeatable browser `Origin` allow-list for HTTP mode.                                                                           |
-| `--allowed-host`     | Auto on loopback                   | Repeatable HTTP `Host` allow-list for HTTP mode (appended to auto-populated loopback hosts when bound to loopback).             |
+| Flag                 | Default                            | Description                                                                                                                            |
+| -------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `--mode`             | `SENLY_MCP_MODE`, then `read-only` | Sets the execution mode to `read-only`, `dev`, or `operate`.                                                                           |
+| `--base-url`         | `SENLY_URL`                        | Verified Senly API origin used by `CredentialProxy`.                                                                                   |
+| `--openapi-path`     | `/openapi.json`                    | Relative HTTP route path fetched from `--base-url` to load the OpenAPI 3.x document.                                                   |
+| `--openapi-file`     | `SENLY_MCP_OPENAPI_FILE` (or none) | Local file path to an OpenAPI 3.x JSON document that bypasses the HTTP fetch.                                                          |
+| `--docs-dir`         | Auto                               | Optional local directory of Senly Markdown or MDX docs for `senly_search_docs` and `senly_read_doc`.                                   |
+| `--audit-log`        | `SENLY_MCP_AUDIT_LOG`              | Optional file path for writing append-only SHA-256 hash-chained JSONL audit entries.                                                   |
+| `--workspace`        | `process.cwd()`                    | Root directory for `senly_scan_leaks` and docs discovery, and the working directory for `senly_trigger_event` and `senly_schema_diff`. |
+| `--cap`              | None                               | Repeatable per-request spend cap in minor units, such as `--cap KES=500000`.                                                           |
+| `--daily-cap`        | None                               | Repeatable daily authorization ceiling in minor units, such as `--daily-cap KES=1500000`.                                              |
+| `--budget-principal` | None                               | Stable operator-assigned identifier shared across all sessions spending from the same budget.                                          |
+| `--budget-file`      | None                               | Absolute path to the pre-created SQLite file shared by all local workers for this principal.                                           |
+| `--transport`        | `stdio`                            | Sets the transport layer to `stdio` or `http`.                                                                                         |
+| `--host`             | `127.0.0.1`                        | Host address to bind when `--transport http` is active.                                                                                |
+| `--port`             | `3845`                             | Port to bind when `--transport http` is active.                                                                                        |
+| `--path`             | `/mcp`                             | Endpoint path used when `--transport http` is active.                                                                                  |
+| `--stateful`         | `false`                            | Tracks HTTP sessions in memory using the `mcp-session-id` header.                                                                      |
+| `--allowed-origin`   | None                               | Repeatable browser `Origin` allow-list for HTTP mode.                                                                                  |
+| `--allowed-host`     | Auto on loopback                   | Repeatable HTTP `Host` allow-list for HTTP mode, appended to auto-populated loopback hosts when bound to loopback.                     |
 
 ## Environment variables
 
@@ -250,4 +250,4 @@ For embedded servers pass `dailyBudget: { principal: "merchant-support", file: "
 - `SENLY_MCP_SERVER_TOKEN`: Optional Bearer token required on incoming Streamable HTTP requests.
 - `SENLY_MCP_AUDIT_LOG`: Optional file path for append-only JSONL audit log entries when `--audit-log` is omitted.
 - `SENLY_MCP_OPENAPI_FILE`: Optional local file path to an OpenAPI 3.x JSON document when `--openapi-file` is omitted.
-- `SENLY_MCP_DATABASE_URL`: Optional PostgreSQL URL for the [dedicated reporting reader](/docs/mcp/billing-operations#senly_query_sql). Requires `pg`. Keep it unset on shared tenant databases.
+- `SENLY_MCP_DATABASE_URL` sets an optional PostgreSQL URL for the [dedicated reporting reader](/docs/mcp/billing-operations#senly_query_sql). It requires `pg`. Keep it unset on shared tenant databases.
