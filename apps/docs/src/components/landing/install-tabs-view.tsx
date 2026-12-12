@@ -115,13 +115,9 @@ export function InstallTabsView({
 			indicator.style.transform = `translateX(${left + 8}px)`;
 			indicator.style.width = `${Math.max(0, width - 16)}px`;
 		};
-		const frame = requestAnimationFrame(place);
 		const observer = new ResizeObserver(place);
 		observer.observe(tab);
-		return () => {
-			cancelAnimationFrame(frame);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, [current]);
 
 	function select(index: number) {

@@ -47,9 +47,11 @@ export function Switcher({
 		const place = () => {
 			const tab = tabRefs.current[index];
 			if (!tab) return;
-			thumb.style.width = `${tab.offsetWidth}px`;
-			thumb.style.transform = `translateX(${tab.offsetLeft}px)`;
-			const left = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+			const width = tab.offsetWidth;
+			const start = tab.offsetLeft;
+			const left = start - (list.clientWidth - width) / 2;
+			thumb.style.width = `${width}px`;
+			thumb.style.transform = `translateX(${start}px)`;
 			list.scrollTo({ left, behavior: "smooth" });
 		};
 		const fade = () => {
@@ -60,12 +62,12 @@ export function Switcher({
 			else delete list.dataset.fade;
 		};
 		const update = () => {
-			place();
 			fade();
+			place();
 		};
-		update();
 		const observer = new ResizeObserver(update);
 		observer.observe(list);
+		for (const tab of tabRefs.current) if (tab) observer.observe(tab);
 		list.addEventListener("scroll", fade, { passive: true });
 		return () => {
 			observer.disconnect();

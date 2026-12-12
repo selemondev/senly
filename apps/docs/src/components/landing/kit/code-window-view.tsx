@@ -30,7 +30,8 @@ export function CodeWindowView({
 	files,
 	defaultFile,
 	contentKey,
-	steady = true,
+	rows,
+	steady = rows === undefined,
 	id,
 	label,
 	className,
@@ -38,6 +39,7 @@ export function CodeWindowView({
 	files: HighlightedFile[];
 	defaultFile?: string;
 	contentKey?: string;
+	rows?: number;
 	steady?: boolean;
 	id?: string;
 	label: string;
@@ -126,13 +128,11 @@ export function CodeWindowView({
 				list.dataset.fade = before && after ? "both" : before ? "start" : "end";
 			else delete list.dataset.fade;
 		};
-		const frame = requestAnimationFrame(update);
 		const observer = new ResizeObserver(update);
 		observer.observe(list);
 		for (const button of tabRefs.current) if (button) observer.observe(button);
 		list.addEventListener("scroll", fade, { passive: true });
 		return () => {
-			cancelAnimationFrame(frame);
 			observer.disconnect();
 			list.removeEventListener("scroll", fade);
 		};
@@ -148,14 +148,10 @@ export function CodeWindowView({
 			);
 			panel.style.overflowX = wide ? "scroll" : "";
 		};
-		const frame = requestAnimationFrame(update);
 		const observer = new ResizeObserver(update);
 		observer.observe(panel);
 		for (const sizer of sizers.children) observer.observe(sizer);
-		return () => {
-			cancelAnimationFrame(frame);
-			observer.disconnect();
-		};
+		return () => observer.disconnect();
 	}, [files]);
 
 	useLayoutEffect(() => {
@@ -166,13 +162,11 @@ export function CodeWindowView({
 			if (more) panel.dataset.fade = "end";
 			else delete panel.dataset.fade;
 		};
-		const frame = requestAnimationFrame(fade);
 		const observer = new ResizeObserver(fade);
 		observer.observe(panel);
 		if (panel.firstElementChild) observer.observe(panel.firstElementChild);
 		panel.addEventListener("scroll", fade, { passive: true });
 		return () => {
-			cancelAnimationFrame(frame);
 			observer.disconnect();
 			panel.removeEventListener("scroll", fade);
 		};
@@ -281,6 +275,11 @@ export function CodeWindowView({
 										dangerouslySetInnerHTML: { __html: shownFile?.html ?? "" },
 									})}
 					/>
+					{rows !== undefined && (
+						<pre aria-hidden="true" className="invisible [grid-area:1/1]">
+							<code style={{ height: `${rows}lh` }} />
+						</pre>
+					)}
 					{steady ? (
 						<div
 							ref={sizersRef}

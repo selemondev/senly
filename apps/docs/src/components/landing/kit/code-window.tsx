@@ -1,6 +1,5 @@
 import { CodeWindowView } from "./code-window-view";
-import { langFromName, type CodeLang } from "./highlight";
-import { highlightCodeNode } from "./highlight-twoslash";
+import { highlightCode, langFromName, type CodeLang } from "./highlight";
 
 export interface CodeWindowProps {
 	files: { name: string; code: string; lang?: CodeLang }[];
@@ -19,14 +18,21 @@ export async function CodeWindow({
 	const rendered = await Promise.all(
 		files.map(async (file) => ({
 			name: file.name,
-			node: await highlightCodeNode(
+			html: await highlightCode(
 				file.code,
 				file.lang ?? langFromName(file.name),
 				file.name === initial ? highlightLines : undefined,
 			),
 		})),
 	);
+	// Reserve the tallest file without mounting every highlighted token twice.
+	const rows = Math.max(1, ...files.map(({ code }) => code.split("\n").length));
 	return (
-		<CodeWindowView files={rendered} defaultFile={initial} label={label} />
+		<CodeWindowView
+			rows={rows}
+			files={rendered}
+			defaultFile={initial}
+			label={label}
+		/>
 	);
 }
