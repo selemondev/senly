@@ -1238,39 +1238,137 @@ describe("discord deliver job transactions", () => {
 });
 
 describe("discord revoke job", () => {
-	it("removes the role (best-effort) for a linked customer", async () => {
-		const { client, calls } = makeFakeClient();
-		const { ctx } = buildCtx({
-			findBenefitOauthLink: async () => ({ external_id: DISCORD_USER_ID }),
-			findBenefitById: async () =>
-				discordBenefit({ guild_id: "guild-1", role_id: "role-1" }),
+	const revoke = (
+		overrides: Partial<DiscordClient> = {},
+		adapter: AdapterOverrides = {},
+	) => {
+		const { client, calls } = makeFakeClient(overrides);
+		const parts = buildCtx({
+			findBenefitGrantById: async () => ({
+				id: GRANT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
+			findBenefitFulfillmentByGrantAndProvider: async () => ({
+				id: FULFILLMENT_ID,
+				status: "PENDING",
+				attempts: 0,
+				delivered_at: 123,
+				external_ref: DISCORD_USER_ID,
+				metadata: { guild_id: "guild-1", role_id: "role-1" },
+			}),
+			findBenefitOauthLink: async () => ({ external_id: "different" }),
+			...adapter,
 		});
-
 		const plugin = discord({
 			clientId: "c",
 			clientSecret: "s",
 			botToken: "bot-token",
 			client,
 		});
-		await plugin.jobs?.().revoke.handler(
+		return {
+			...parts,
+			calls,
+			run: () =>
+				plugin.jobs?.().revoke.handler(
+					{
+						benefitGrantId: GRANT_ID,
+						benefitId: BENEFIT_ID,
+						customerId: CUSTOMER_ID,
+					},
+					parts.ctx,
+				),
+		};
+	};
+	it("removes the delivered role for the original member after relinking", async () => {
+		const { run, calls, updates } = revoke();
+		await run();
+		expect(calls.removeGuildMemberRole).toEqual([
 			{
-				benefitGrantId: GRANT_ID,
-				benefitId: BENEFIT_ID,
-				customerId: CUSTOMER_ID,
+				guildId: "guild-1",
+				userId: DISCORD_USER_ID,
+				roleId: "role-1",
+				botToken: "bot-token",
 			},
-			ctx,
+		]);
+		expect(updates[0]?.patch.metadata?.revocation_result).toBe("removed");
+	});
+	it("schedules repair if access was granted again during removal", async () => {
+		let active = false;
+		const { run, updates } = revoke(
+			{
+				removeGuildMemberRole: async () => {
+					active = true;
+				},
+			},
+			{
+				findBenefitGrantById: async () => ({
+					id: GRANT_ID,
+					customer_id: CUSTOMER_ID,
+					status: active ? "GRANTED" : "REVOKED",
+				}),
+			},
 		);
-
-		expect(calls.removeGuildMemberRole).toHaveLength(1);
-		expect(calls.removeGuildMemberRole[0]).toMatchObject({
-			guildId: "guild-1",
-			userId: DISCORD_USER_ID,
-			roleId: "role-1",
-			botToken: "bot-token",
+		await run();
+		expect(updates.map((update) => update.patch.status)).toEqual(["PENDING"]);
+	});
+	it("records transient errors and rethrows for retry", async () => {
+		const { run, updates } = revoke({
+			removeGuildMemberRole: async () => {
+				throw new Error("unavailable");
+			},
+		});
+		await expect(run()).rejects.toThrow("unavailable");
+		expect(updates[0]?.patch).toMatchObject({
+			status: "FAILED",
+			attempts: 1,
+			last_error: "Revoke failed: unavailable",
 		});
 	});
+	it("requires manual removal when the original target is unavailable", async () => {
+		const { run, calls, updates, events } = revoke(
+			{},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () => ({
+					id: FULFILLMENT_ID,
+					status: "PENDING",
+					attempts: 0,
+					delivered_at: 123,
+				}),
+			},
+		);
+		await run();
+		expect(updates[0]?.patch.status).toBe("REVOCATION_REQUIRED");
+		expect(calls.removeGuildMemberRole).toHaveLength(0);
+		expect(
+			events.some(
+				(event) => event.type === "benefit_grant.manual_revocation_required",
+			),
+		).toBe(true);
+	});
+	it("skips a stale removal after regrant", async () => {
+		const { run, calls } = revoke(
+			{},
+			{ findBenefitGrantById: async () => ({ status: "GRANTED" }) },
+		);
+		await run();
+		expect(calls.removeGuildMemberRole).toHaveLength(0);
+	});
+	it("skips replay after confirmed removal", async () => {
+		const { run, calls } = revoke(
+			{},
+			{
+				findBenefitFulfillmentByGrantAndProvider: async () => ({
+					id: FULFILLMENT_ID,
+					status: "DELIVERED",
+					metadata: { revocation_result: "removed" },
+				}),
+			},
+		);
+		await run();
+		expect(calls.removeGuildMemberRole).toHaveLength(0);
+	});
 });
-
 describe("discord onBenefitGranted hook", () => {
 	it("creates a PENDING fulfillment and enqueues deliver for DISCORD benefits", async () => {
 		const { client } = makeFakeClient();

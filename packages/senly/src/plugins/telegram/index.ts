@@ -298,7 +298,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 
 	// A concurrent invitation can change both status and URL. Claim the exact
 	// version being revoked, and let the caller clean up that version's invite.
-	const revokeGrant = async (
+	const claimRemoval = async (
 		ctx: SenlyPluginContext,
 		initial: TelegramChannelGrant,
 		beforeRevoke?: (grant: TelegramChannelGrant) => Promise<void>,
@@ -310,7 +310,14 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 				await updateChannelGrant(
 					ctx.adapter,
 					current.id,
-					{ status: "revoked", failureReason: null },
+					beforeRevoke
+						? { status: "revoked", failureReason: null }
+						: {
+								status: "failed",
+								failureReason: "Channel access removal is unconfirmed.",
+								inviteUrl:
+									current.status === "joined" ? null : current.inviteUrl,
+							},
 					now(),
 					current,
 				)
@@ -580,21 +587,25 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 					const initial = await findChannelGrantById(jobCtx.adapter, grantId);
 					if (!initial) return;
 					const creds = getCredentials();
-					// Mark revoked before checking overlapping grants so two simultaneous
-					// revocations of the final grants cannot both skip the kick.
-					const grant = await revokeGrant(jobCtx, initial);
+					// Exclude the grant from overlap checks while removal is in
+					// progress. A restarted job must still be able to finish it.
+					const grant = await claimRemoval(jobCtx, initial);
 					if (!grant) return;
-					const previousStatus = grant.status;
 					let kicked = false;
 					try {
-						if (grant.inviteUrl && previousStatus !== "joined") {
-							await revokeInviteBestEffort(
-								creds.botToken,
-								grant.chatId,
-								grant.inviteUrl,
+						if (grant.inviteUrl && grant.status !== "joined") {
+							await botClient.revokeChatInviteLink({
+								botToken: creds.botToken,
+								chatId: grant.chatId,
+								inviteUrl: grant.inviteUrl,
+							});
+							await updateChannelGrant(
+								jobCtx.adapter,
+								grant.id,
+								{ inviteUrl: null },
+								now(),
 							);
 						}
-
 						if (removeMember) {
 							const link = grant.telegramUserId
 								? null
@@ -629,22 +640,28 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 								idempotencyKey: `tg:revoked:${grant.id}`,
 							},
 						);
-					} catch (error) {
-						if (error instanceof TelegramBotApiError && !error.retryable) {
-							await updateChannelGrant(
-								jobCtx.adapter,
-								grant.id,
-								{ status: "failed", failureReason: error.message },
-								now(),
-							);
-							throw new UnrecoverableError(error.message);
-						}
 						await updateChannelGrant(
 							jobCtx.adapter,
 							grant.id,
-							{ status: previousStatus },
+							{ status: "revoked", failureReason: null },
 							now(),
 						);
+					} catch (error) {
+						const reason =
+							error instanceof Error ? error.message : String(error);
+						await updateChannelGrant(
+							jobCtx.adapter,
+							grant.id,
+							{
+								status: "failed",
+								failureReason: (
+									"Channel access removal failed: " + reason
+								).slice(0, 500),
+							},
+							now(),
+						);
+						if (error instanceof TelegramBotApiError && !error.retryable)
+							throw new UnrecoverableError(error.message);
 						throw error;
 					}
 				},
@@ -1004,16 +1021,16 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 							}
 
 							for (const grant of activeGrants) {
-								const removed = await revokeGrant(
+								const removed = await claimRemoval(
 									ctx,
 									grant,
 									async (current) => {
-										if (current.inviteUrl && current.status === "invited") {
-											await revokeInviteBestEffort(
-												creds.botToken,
-												body.chatId,
-												current.inviteUrl,
-											);
+										if (current.inviteUrl && current.status !== "joined") {
+											await botClient.revokeChatInviteLink({
+												botToken: creds.botToken,
+												chatId: body.chatId,
+												inviteUrl: current.inviteUrl,
+											});
 										}
 									},
 								);
