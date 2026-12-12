@@ -26,10 +26,14 @@ import {
 } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { Where } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 import {
 	type BillingInterval,
-	monthlyAmount,
+	addShares,
+	monthlyShare,
+	roundMonthly,
+	type MonthlyShare,
 	type MrrMovements,
 	mrrMovements,
 	type ReportInterval,
@@ -124,7 +128,7 @@ type SubscriptionTimeline = {
 	currency: string;
 	createdAt: number;
 	endedAt: number | null;
-	invoices: Array<{ id: string; periodStart: number; monthly: number }>;
+	invoices: Array<{ id: string; periodStart: number; monthly: MonthlyShare }>;
 	inactive: Array<{ from: number; to: number | null }>;
 };
 
@@ -292,7 +296,7 @@ const addMonthly = async (
 	ops: AdapterOperations,
 	lines: ReportLine[],
 	prices: Map<string, RecurringPrice | null>,
-	monthly: Map<string, number>,
+	monthly: Map<string, MonthlyShare>,
 ): Promise<void> => {
 	const unknownPriceIds = [
 		...new Set(
@@ -322,12 +326,14 @@ const addMonthly = async (
 		if (!price) continue;
 		monthly.set(
 			line.invoice_id,
-			(monthly.get(line.invoice_id) ?? 0) +
-				monthlyAmount(
-					line.amount - line.discount_amount,
+			addShares(
+				monthly.get(line.invoice_id),
+				monthlyShare(
+					exactInteger(line.amount) - exactInteger(line.discount_amount),
 					price.interval,
 					price.count,
 				),
+			),
 		);
 	}
 };
@@ -336,8 +342,8 @@ const monthlyByInvoice = async (
 	ops: AdapterOperations,
 	invoiceIds: readonly string[],
 	prices: Map<string, RecurringPrice | null>,
-): Promise<Map<string, number>> => {
-	const monthly = new Map<string, number>();
+): Promise<Map<string, MonthlyShare>> => {
+	const monthly = new Map<string, MonthlyShare>();
 	for (const ids of chunks(invoiceIds)) {
 		const lines = await findBulk(
 			ops,
@@ -354,8 +360,8 @@ const monthlyByLineScan = async (
 	ops: AdapterOperations,
 	invoiceIds: ReadonlySet<string>,
 	prices: Map<string, RecurringPrice | null>,
-): Promise<Map<string, number>> => {
-	const monthly = new Map<string, number>();
+): Promise<Map<string, MonthlyShare>> => {
+	const monthly = new Map<string, MonthlyShare>();
 	for (let after: string | number | undefined; ;) {
 		const page = await ops.findMany(
 			"invoice_line_items",
@@ -386,7 +392,7 @@ const monthlyForInvoices = async (
 	ops: AdapterOperations,
 	invoiceIds: readonly string[],
 	prices: Map<string, RecurringPrice | null>,
-): Promise<Map<string, number>> => {
+): Promise<Map<string, MonthlyShare>> => {
 	const scanLimit = LINE_SCAN_FACTOR * invoiceIds.length;
 	const probe = await ops.findMany("invoice_line_items", [], {
 		limit: scanLimit + 1,
@@ -402,7 +408,7 @@ type CountedInvoice = {
 	subscriptionId: string;
 	currency: string;
 	periodStart: number;
-	monthly: number;
+	monthly: MonthlyShare;
 };
 
 const latestInvoicesBefore = async (
@@ -683,7 +689,7 @@ const mrrByCustomerAt = (
 	timelines: readonly SubscriptionTimeline[],
 	at: number,
 ): Map<string, Map<string, number>> => {
-	const totalsByCurrency = new Map<string, Map<string, number>>();
+	const totalsByCurrency = new Map<string, Map<string, MonthlyShare>>();
 	for (const timeline of timelines) {
 		if (
 			timeline.createdAt > at ||
@@ -700,19 +706,22 @@ const mrrByCustomerAt = (
 		);
 		if (!current) continue;
 		const totals =
-			totalsByCurrency.get(timeline.currency) ?? new Map<string, number>();
+			totalsByCurrency.get(timeline.currency) ??
+			new Map<string, MonthlyShare>();
 		totals.set(
 			timeline.customerId,
-			(totals.get(timeline.customerId) ?? 0) + current.monthly,
+			addShares(totals.get(timeline.customerId), current.monthly),
 		);
 		totalsByCurrency.set(timeline.currency, totals);
 	}
-	for (const totals of totalsByCurrency.values()) {
-		for (const [customerId, total] of totals) {
-			totals.set(customerId, Math.round(total));
-		}
+	const rounded = new Map<string, Map<string, number>>();
+	for (const [currency, totals] of totalsByCurrency) {
+		const customers = new Map<string, number>();
+		for (const [customerId, total] of totals)
+			customers.set(customerId, roundMonthly(total));
+		rounded.set(currency, customers);
 	}
-	return totalsByCurrency;
+	return rounded;
 };
 
 const movementsByPeriod = async (
@@ -772,7 +781,7 @@ export const buildMrrReport = async (
 			period_end: end,
 			currency,
 			mrr: movements.mrr,
-			arr: movements.mrr * 12,
+			arr: exactInteger(movements.mrr * 12),
 			starting_mrr: movements.starting_mrr,
 			new_mrr: movements.new_mrr,
 			expansion_mrr: movements.expansion_mrr,
@@ -851,7 +860,7 @@ const sumsByPeriod = async (
 				input.field,
 				within(period.start, period.end),
 			)) {
-				sums[index]!.set(String(key), Number(sum));
+				sums[index]!.set(String(key), exactInteger(sum));
 			}
 		}
 		return sums;
@@ -864,7 +873,7 @@ const sumsByPeriod = async (
 		within(range.start, range.end),
 	);
 	for (const { key, bucket, sum } of rows) {
-		sums[bucket]?.set(String(key), Number(sum));
+		sums[bucket]?.set(String(key), exactInteger(sum));
 	}
 	return sums;
 };
@@ -1039,12 +1048,12 @@ const vatDueByPeriodAndBasis = async (
 				: "cash");
 		const signed =
 			entry.direction === LedgerDirection.CREDIT
-				? Number(entry.amount)
-				: -Number(entry.amount);
+				? exactInteger(entry.amount)
+				: -exactInteger(entry.amount);
 		const entryCurrency = String(entry.currency);
 		const periodMap = totals[index]!;
 		const bucket = periodMap.get(entryCurrency) ?? { cash: 0, accrual: 0 };
-		bucket[basis] += signed;
+		bucket[basis] = exactInteger(bucket[basis] + signed);
 		periodMap.set(entryCurrency, bucket);
 	}
 	return totals;
@@ -1178,14 +1187,14 @@ export const buildRevenueReport = async (
 				refunded: credit(LedgerAccount.PROVIDER_CLEARING),
 				net_revenue: net(LedgerAccount.REVENUE),
 				vat_collected: vatCollected,
-				vat_due: periodVat.cash + periodVat.accrual,
+				vat_due: exactInteger(periodVat.cash + periodVat.accrual),
 				vat_due_cash: periodVat.cash,
 				vat_due_accrual: periodVat.accrual,
 				rounding_differences: net(LedgerAccount.ROUNDING_DIFFERENCES),
 				invoiced: periodInvoiced,
 				voided: periodVoided,
 				credit_notes: creditNotes,
-				net_invoiced: periodInvoiced - periodVoided - creditNotes,
+				net_invoiced: exactInteger(periodInvoiced - periodVoided - creditNotes),
 				uncollectible: uncollectible[index]?.get(currency) ?? 0,
 			});
 		}
@@ -1294,8 +1303,8 @@ export const buildUsageRevenueReport = async (
 				units: 0,
 				amount: 0,
 			};
-			total.units += Number(line.quantity);
-			total.amount += Number(line.amount);
+			total.units = exactInteger(total.units + exactInteger(line.quantity));
+			total.amount = exactInteger(total.amount + exactInteger(line.amount));
 			totals.set(key, total);
 		}
 	}

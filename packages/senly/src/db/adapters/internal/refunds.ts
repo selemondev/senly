@@ -19,6 +19,7 @@ import { minorUnitsToStepUnits } from "@/core/payments/money-scale";
 import { payerHash } from "@/core/security/instance-key";
 import type { InternalAdapter, ProviderMetadata } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata } from "@/core/utils/metadata";
 
 type RefundsMethodKeys =
@@ -227,7 +228,7 @@ export const createRefundsMethods = (
 						: []),
 				],
 			);
-			return group?.sum ?? 0;
+			return exactInteger(group?.sum ?? 0);
 		},
 
 		sumReversedShillingsByPaymentIntent: async (
@@ -242,7 +243,11 @@ export const createRefundsMethods = (
 			]);
 			return groups.reduce(
 				(sum, group) =>
-					sum + group.count * minorUnitsToStepUnits(Number(group.key), step),
+					exactInteger(
+						sum +
+							group.count *
+								minorUnitsToStepUnits(exactInteger(group.key), step),
+					),
 				0,
 			);
 		},

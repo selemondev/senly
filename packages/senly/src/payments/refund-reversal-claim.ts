@@ -39,6 +39,7 @@ import type {
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export const REVERSAL_FAILURE_CONFIRMED_AT = "reversal_failure_confirmed_at_ms";
 
@@ -149,7 +150,10 @@ export const sumRefundAmountHeld = async (
 					stripPrefix(refund.id) !== stripPrefix(excludeRefundId)) &&
 				holdsRefundableAmount(refund),
 		)
-		.reduce((sum, refund) => sum + refund.amount, 0);
+		.reduce(
+			(sum, refund) => exactInteger(sum + exactInteger(refund.amount)),
+			0,
+		);
 
 const reversalRecheckEventId = (
 	flagged: RefundResponse,

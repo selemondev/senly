@@ -19,6 +19,18 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/providers/daraja/money-scale";
 
+it("refuses an amount step that would round beyond the safe range", () => {
+	expect(() => quantizeToAmountStep(Number.MAX_SAFE_INTEGER, 100)).toThrow(
+		"cannot be represented exactly",
+	);
+	expect(floorToAmountStep(Number.MAX_SAFE_INTEGER, 100)).toBe(
+		9007199254740900,
+	);
+	expect(() => floorToAmountStep(Number.MIN_SAFE_INTEGER, 100)).toThrow(
+		"cannot be represented exactly",
+	);
+});
+
 describe("daraja money-scale (M-PESA minor-unit boundary)", () => {
 	it("converts whole-shilling minor amounts down to shillings exactly", () => {
 		expect(minorUnitsToShillings(150000)).toBe(1500);

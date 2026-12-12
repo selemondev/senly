@@ -15,6 +15,7 @@ import {
 	publishedLedgerAccount,
 } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export interface LedgerBalance {
 	account: LedgerAccount;
@@ -53,7 +54,7 @@ export const readLedgerBalances = async (
 	for (const row of rows) {
 		totals.set(
 			`${String(row.currency)}:${String(row.account)}:${String(row.direction)}`,
-			Number(row.total),
+			exactInteger(row.total),
 		);
 	}
 	const currencies = [...new Set(rows.map((row) => String(row.currency)))].sort(

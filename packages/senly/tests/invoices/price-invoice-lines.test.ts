@@ -20,6 +20,24 @@ const taxes = (lines: InvoicePricingLine[], discount = 0) =>
 const discounts = (lines: InvoicePricingLine[], discount: number) =>
 	priceInvoiceLines(lines, discount).lines.map((l) => l.discount_amount);
 
+describe("invoice integer boundaries", () => {
+	test("rejects unsafe totals even when each item fits", () => {
+		const max = Number.MAX_SAFE_INTEGER;
+		expect(() => priceInvoiceLines([line(max), line(1)], 0)).toThrow(
+			/at most 9007199254740991/,
+		);
+		expect(() => priceInvoiceLines([line(max, 1)], 0)).toThrow(
+			/at most 9007199254740991/,
+		);
+		expect(() => priceInvoiceLines([line(max + 1), line(-1)], 0)).toThrow(
+			/at most 9007199254740991/,
+		);
+		expect(priceInvoiceLines([line(max), line(2), line(-2)], 0).total).toBe(
+			max,
+		);
+	});
+});
+
 describe("calculateDiscountAmount", () => {
 	const percent = (value: number, maximum: number | null = null) => ({
 		type: "PERCENTAGE",

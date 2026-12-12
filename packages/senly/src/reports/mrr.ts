@@ -1,18 +1,54 @@
+import { exactInteger } from "@/core/utils/exact-integer";
+
 export type BillingInterval = "DAY" | "WEEK" | "MONTH" | "YEAR";
 export type ReportInterval = "day" | "week" | "month";
 
-const MONTHS_PER_INTERVAL: Record<BillingInterval, number> = {
-	DAY: 12 / 365,
-	WEEK: 12 / 52,
-	MONTH: 1,
-	YEAR: 12,
-};
+const PERIODS_PER_YEAR = { DAY: 365n, WEEK: 52n, MONTH: 12n, YEAR: 1n };
 
-export const monthlyAmount = (
+export type MonthlyShare = { numerator: bigint; denominator: bigint };
+
+export const monthlyShare = (
 	amount: number,
 	interval: BillingInterval,
 	intervalCount: number | null,
-) => amount / (MONTHS_PER_INTERVAL[interval] * (intervalCount || 1));
+): MonthlyShare => {
+	const count = exactInteger(intervalCount ?? 1);
+	if (count < 1)
+		throw new RangeError("Billing interval count must be positive");
+	return {
+		numerator: BigInt(exactInteger(amount)) * PERIODS_PER_YEAR[interval],
+		denominator: 12n * BigInt(count),
+	};
+};
+
+export const addShares = (
+	left: MonthlyShare | undefined,
+	right: MonthlyShare,
+): MonthlyShare => {
+	if (!left) return right;
+	let a = left.denominator;
+	let b = right.denominator;
+	while (b !== 0n) [a, b] = [b, a % b];
+	const common = (left.denominator / a) * right.denominator;
+	return {
+		numerator:
+			left.numerator * (right.denominator / a) +
+			right.numerator * (left.denominator / a),
+		denominator: common,
+	};
+};
+
+// Match Math.round, including negative halves, after combining one customer's subscriptions.
+export const roundMonthly = ({ numerator, denominator }: MonthlyShare) => {
+	const remainder = numerator % denominator;
+	const adjustment =
+		2n * remainder >= denominator
+			? 1n
+			: 2n * remainder < -denominator
+				? -1n
+				: 0n;
+	return exactInteger(numerator / denominator + adjustment);
+};
 
 export type MrrMovements = {
 	starting_mrr: number;
@@ -48,8 +84,8 @@ export const mrrMovements = (
 	for (const customerId of new Set([...start.keys(), ...end.keys()])) {
 		const before = start.get(customerId) ?? 0;
 		const after = end.get(customerId) ?? 0;
-		movements.starting_mrr += before;
-		movements.mrr += after;
+		movements.starting_mrr = exactInteger(movements.starting_mrr + before);
+		movements.mrr = exactInteger(movements.mrr + after);
 		if (before > 0) movements.customers_at_start += 1;
 		if (after > 0) movements.active_customers += 1;
 		if (before === 0 && after > 0) {
@@ -64,7 +100,7 @@ export const mrrMovements = (
 			movements.contraction_mrr += before - after;
 		}
 	}
-	movements.net_new_mrr = movements.mrr - movements.starting_mrr;
+	movements.net_new_mrr = exactInteger(movements.mrr - movements.starting_mrr);
 	return movements;
 };
 

@@ -1,4 +1,5 @@
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
+import { Currency } from "@senly/shared";
 import { Kysely, PostgresDialect } from "kysely";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -123,6 +124,80 @@ describeIntegration("adapter increment", () => {
 	};
 
 	describe.each(adapters)("%s", (_name, adapterOf) => {
+		it("prevents concurrent increments and direct writes from exceeding safe balance limits", async () => {
+			const adapter = adapterOf();
+			const id = uuidv7();
+			const model = "customer_balances";
+			const where = [
+				{ field: "customer_id", value: id },
+				{ field: "currency", value: Currency.KES },
+			];
+			const max = Number.MAX_SAFE_INTEGER;
+			await adapter.create({
+				model: "customers",
+				data: {
+					id,
+					first_name: "Ada",
+					email: `${id}@example.com`,
+					updated_at: STALE,
+				},
+				forceAllowId: true,
+			});
+			const data = {
+				customer_id: id,
+				currency: Currency.KES,
+				balance: max - 1,
+				updated_at: STALE,
+			};
+			await adapter.create({ model, data });
+			const increment = () =>
+				adapter.increment({ model, where, field: "balance", by: 1 });
+			const results = await Promise.all([increment(), increment()]);
+			expect(results).toContain(max);
+			expect(results).toContain(null);
+			const update = { balance: max + 1 };
+			await expect(adapter.update({ model, where, update })).rejects.toThrow();
+			await expect(
+				adapter.updateMany({ model, where, update }),
+			).rejects.toThrow();
+			await expect(
+				adapter.updateEach({
+					model,
+					key: "customer_id",
+					where,
+					rows: [{ key: id, update }],
+				}),
+			).rejects.toThrow();
+			await expect(
+				adapter.create({
+					model,
+					data: { ...data, currency: Currency.USD, ...update },
+				}),
+			).rejects.toThrow();
+			expect((await adapter.findOne({ model, where }))?.balance).toBe(max);
+			expect(
+				await adapter.findOne({
+					model,
+					where: [
+						{ field: "customer_id", value: id },
+						{ field: "currency", value: Currency.USD },
+					],
+				}),
+			).toBeNull();
+
+			// Simulate a legacy value that the SQL column can store but JavaScript cannot.
+			const seed =
+				"UPDATE customer_balances SET balance = 9007199254740993 WHERE customer_id = ";
+			if (adapter === mysqlAdapter) await mysql.pool.query(seed + "?", [id]);
+			else await pg.pool.query(seed + "$1", [id]);
+			await expect(adapter.findOne({ model, where })).rejects.toThrow(
+				/cannot be represented exactly/,
+			);
+			await expect(
+				adapter.findMany({ model, where, select: ["balance"] }),
+			).rejects.toThrow(/cannot be represented exactly/);
+		}, 30_000);
+
 		it("increments and returns the new value", async () => {
 			const adapter = adapterOf();
 			const id = await seedLicenseKey(adapter);

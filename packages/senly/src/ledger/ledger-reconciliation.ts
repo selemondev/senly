@@ -1,4 +1,3 @@
-import { SenlyError } from "@senly/errors";
 import type { Dialect, QueryFn } from "@senly/schema/engine";
 import {
 	InvoiceStatus,
@@ -48,19 +47,13 @@ import {
 	vatConservationCash,
 } from "@/core/invariants";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 import { PAYOUT_FEE_SOURCE, PAYOUT_SOURCE } from "./postings";
 import type { VatBasis } from "./tax-allocation";
 
-const toInteger = (value: SqlCell | undefined): number => {
-	const number = Number(value ?? 0);
-	if (!Number.isSafeInteger(number)) {
-		throw new SenlyError(
-			`Ledger total ${String(value)} cannot be represented exactly`,
-		);
-	}
-	return number;
-};
+const toInteger = (value: InflowQueryResult["rows"][number][string]) =>
+	exactInteger(value ?? 0);
 
 const nullableText = (value: SqlCell | undefined): string | null =>
 	value === null || value === undefined ? null : String(value);
@@ -131,7 +124,7 @@ ORDER BY entry_group_id, id`,
 		entryGroupId: String(row.entry_group_id),
 		account: String(row.account),
 		direction: legDirection(row.direction),
-		amount: Number(row.amount),
+		amount: toInteger(row.amount),
 		currency: String(row.currency),
 		sourceType: String(row.source_type),
 		sourceId: String(row.source_id),
@@ -261,7 +254,7 @@ const foldClearedVatLegs = (
 	const loadedTotals = new Map<string, number>();
 	for (const leg of loaded) {
 		const key = keyOf(leg.currency, leg.vatBasis, leg.direction);
-		loadedTotals.set(key, (loadedTotals.get(key) ?? 0) + leg.amount);
+		loadedTotals.set(key, toInteger((loadedTotals.get(key) ?? 0) + leg.amount));
 	}
 	return totals.flatMap((row) => {
 		const currency = String(row.currency);
@@ -1219,7 +1212,9 @@ export const computeInflowReconciliation = (
 				currency,
 				utcDayKey(receipt.settledAt),
 			);
-			bucket.settled += receipt.settledAmount ?? receipt.amount;
+			bucket.settled = toInteger(
+				bucket.settled + toInteger(receipt.settledAmount ?? receipt.amount),
+			);
 			bucket.receiptIds.add(receipt.id);
 		}
 	}
@@ -1269,7 +1264,9 @@ export const computeInflowReconciliation = (
 				entry.currency,
 				day,
 			);
-			bucket.clearingDebits += entry.amount;
+			bucket.clearingDebits = toInteger(
+				bucket.clearingDebits + toInteger(entry.amount),
+			);
 			bucket.entryIds.add(entry.id);
 			for (const receipt of resolvedReceipts) {
 				bucket.receiptIds.add(receipt.id);
@@ -1292,7 +1289,9 @@ export const computeInflowReconciliation = (
 			entry.currency,
 			day,
 		);
-		bucket.clearingDebits -= entry.amount;
+		bucket.clearingDebits = toInteger(
+			bucket.clearingDebits - toInteger(entry.amount),
+		);
 		bucket.entryIds.add(entry.id);
 		for (const receipt of resolvedReceipts) {
 			bucket.receiptIds.add(receipt.id);
@@ -1322,7 +1321,7 @@ export const computeInflowReconciliation = (
 			},
 			settled: bucket.settled,
 			clearingDebits: bucket.clearingDebits,
-			difference: bucket.settled - bucket.clearingDebits,
+			difference: toInteger(bucket.settled - bucket.clearingDebits),
 			receiptIds: [...bucket.receiptIds].sort(),
 			entryIds: [...bucket.entryIds].sort(),
 		}));
@@ -1441,7 +1440,7 @@ export const reconcileInflows = async (
 				network: String(row.network),
 				assetId: String(row.asset_id),
 				assetAmount: String(row.asset_amount),
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				currency: String(row.currency),
 				status: String(row.status),
 				occurredAt: readDateCell(row.occurred_at) ?? new Date(0),
@@ -1449,7 +1448,7 @@ export const reconcileInflows = async (
 				settledAmount:
 					row.settled_amount === null || row.settled_amount === undefined
 						? null
-						: Number(row.settled_amount),
+						: toInteger(row.settled_amount),
 				settledCurrency: row.settled_currency
 					? String(row.settled_currency)
 					: null,
@@ -1457,13 +1456,13 @@ export const reconcileInflows = async (
 			allocations: allocations.map((row) => ({
 				receiptId: String(row.receipt_id),
 				paymentIntentId: String(row.payment_intent_id),
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				currency: String(row.currency),
 			})),
 			clearingEntries: clearingEntries.map((row) => ({
 				id: String(row.id),
 				direction: row.direction === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				currency: String(row.currency),
 				sourceType: String(row.source_type),
 				sourceId: String(row.source_id),
@@ -1615,7 +1614,7 @@ export const reconcileInflowsWithQuery = async (
 				network: String(row.network),
 				assetId: String(row.asset_id),
 				assetAmount: String(row.asset_amount),
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				currency: String(row.currency),
 				status: String(row.status),
 				occurredAt:
@@ -1633,7 +1632,7 @@ export const reconcileInflowsWithQuery = async (
 				settledAmount:
 					row.settled_amount === null || row.settled_amount === undefined
 						? null
-						: Number(row.settled_amount),
+						: toInteger(row.settled_amount),
 				settledCurrency: row.settled_currency
 					? String(row.settled_currency)
 					: null,
@@ -1641,14 +1640,14 @@ export const reconcileInflowsWithQuery = async (
 			allocations: allocationRows.map((row) => ({
 				receiptId: String(row.receipt_id),
 				paymentIntentId: String(row.payment_intent_id),
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				currency: String(row.currency),
 			})),
 			clearingEntries: clearingRows.map((row) => ({
 				id: String(row.id),
 				direction:
 					String(row.direction) === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				currency: String(row.currency),
 				sourceType: String(row.source_type),
 				sourceId: String(row.source_id),
@@ -1703,7 +1702,7 @@ export const checkReceiptAllocationInvariants = async (
 		entryGroupId: String(entry.entry_group_id),
 		account: LedgerAccount.PROVIDER_CLEARING,
 		direction: entry.direction === LedgerDirection.DEBIT ? "DEBIT" : "CREDIT",
-		amount: Number(entry.amount),
+		amount: toInteger(entry.amount),
 		currency: String(entry.currency),
 		sourceType: String(entry.source_type),
 		sourceId: String(entry.source_id),
@@ -1719,7 +1718,7 @@ export const checkReceiptAllocationInvariants = async (
 		settledAmount:
 			row.settled_amount === null || row.settled_amount === undefined
 				? null
-				: Number(row.settled_amount),
+				: toInteger(row.settled_amount),
 		settledCurrency: row.settled_currency ? String(row.settled_currency) : null,
 	}));
 
@@ -1728,7 +1727,7 @@ export const checkReceiptAllocationInvariants = async (
 			receiptId: String(row.receipt_id),
 			paymentIntentId: String(row.payment_intent_id),
 			attemptId: row.attempt_id ? String(row.attempt_id) : null,
-			amount: Number(row.amount),
+			amount: toInteger(row.amount),
 			currency: String(row.currency),
 		}));
 
@@ -1737,7 +1736,7 @@ export const checkReceiptAllocationInvariants = async (
 		paymentIntentId: String(row.payment_intent_id),
 		status: String(row.status),
 		reason: String(row.reason),
-		amount: Number(row.amount),
+		amount: toInteger(row.amount),
 		currency: String(row.currency),
 	}));
 
@@ -1755,7 +1754,7 @@ export const checkReceiptAllocationInvariants = async (
 			paymentIntents: intents.map((row) => ({
 				id: String(row.id),
 				status: String(row.status),
-				amount: Number(row.amount),
+				amount: toInteger(row.amount),
 				invoiceId: row.invoice_id ? String(row.invoice_id) : null,
 				kind: isBalanceFundingIntent({ metadata: row.metadata })
 					? "balance_funding"

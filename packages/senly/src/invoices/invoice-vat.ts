@@ -8,6 +8,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { captureTaxPortion } from "@/core/ledger";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 interface PayableInvoice {
 	id: string;
@@ -34,7 +35,7 @@ const bookedVat = async (
 			{ field: "direction", value: LedgerDirection.CREDIT },
 		],
 	);
-	return Number(
+	return exactInteger(
 		sums.find((group) => group.key === LedgerAccount.VAT_PAYABLE)?.sum ?? 0,
 	);
 };
@@ -58,9 +59,9 @@ const invoiceVatBooked = async (
 			{ field: "type", value: CustomerBalanceTransactionType.INVOICE_APPLIED },
 		])
 	).map((movement) => movement.id);
-	return (
+	return exactInteger(
 		(await bookedVat(adapter, "payment_intent", paymentIntentIds)) +
-		(await bookedVat(adapter, "customer_balance_transaction", appliedIds))
+			(await bookedVat(adapter, "customer_balance_transaction", appliedIds)),
 	);
 };
 
@@ -70,11 +71,13 @@ export const invoicePaymentTax = async (
 	gross: number,
 	paymentIntentId: string | null,
 ): Promise<number> => {
-	const invoiceTotal = Number(invoice.total) - Number(invoice.amount_credited);
-	const invoiceTax = Number(invoice.tax) - Number(invoice.tax_credited);
-	const paidBefore = Number(invoice.amount_paid);
+	const invoiceTotal =
+		exactInteger(invoice.total) - exactInteger(invoice.amount_credited);
+	const invoiceTax =
+		exactInteger(invoice.tax) - exactInteger(invoice.tax_credited);
+	const paidBefore = exactInteger(invoice.amount_paid);
 	const credited =
-		Number(invoice.amount_credited) !== 0 ||
+		exactInteger(invoice.amount_credited) !== 0 ||
 		Boolean(
 			await getAdapterOperations(adapter).findOne("credit_notes", [
 				{ field: "invoice_id", value: stripPrefix(invoice.id) },
@@ -84,7 +87,7 @@ export const invoicePaymentTax = async (
 		return captureTaxPortion({ gross, invoiceTotal, invoiceTax, paidBefore });
 	}
 	const owed = captureTaxPortion({
-		gross: paidBefore + gross,
+		gross: exactInteger(paidBefore + exactInteger(gross)),
 		invoiceTotal,
 		invoiceTax,
 	});
@@ -104,7 +107,10 @@ export const invoiceTotalRelief = async (
 		"vat_bad_debt_reliefs",
 		[{ field: "invoice_id", value: stripPrefix(invoiceId) }],
 	);
-	return reliefs.reduce((sum, row) => sum + Number(row.amount), 0);
+	return reliefs.reduce(
+		(sum, row) => exactInteger(sum + exactInteger(row.amount)),
+		0,
+	);
 };
 
 export const invoiceUnrecoveredRelief = async (
@@ -136,9 +142,11 @@ export const accrualRecoveryTaxPortion = async (
 		paymentIntentId,
 	);
 	if (unrecovered <= 0) return { tax: 0, hasRelief: false };
-	const invoiceTotal = Number(invoice.total) - Number(invoice.amount_credited);
-	const invoiceTax = Number(invoice.tax) - Number(invoice.tax_credited);
-	const paidBefore = Number(invoice.amount_paid);
+	const invoiceTotal =
+		exactInteger(invoice.total) - exactInteger(invoice.amount_credited);
+	const invoiceTax =
+		exactInteger(invoice.tax) - exactInteger(invoice.tax_credited);
+	const paidBefore = exactInteger(invoice.amount_paid);
 	if (paidBefore + gross >= invoiceTotal) {
 		return { tax: Math.min(gross, unrecovered), hasRelief: true };
 	}
@@ -160,11 +168,13 @@ export const invoiceUnpaidTaxShare = (
 		"total" | "tax" | "amount_paid" | "amount_credited" | "tax_credited"
 	>,
 ): number => {
-	const invoiceTotal = Number(invoice.total) - Number(invoice.amount_credited);
-	const invoiceTax = Number(invoice.tax) - Number(invoice.tax_credited);
+	const invoiceTotal =
+		exactInteger(invoice.total) - exactInteger(invoice.amount_credited);
+	const invoiceTax =
+		exactInteger(invoice.tax) - exactInteger(invoice.tax_credited);
 	if (invoiceTax <= 0 || invoiceTotal <= 0) return 0;
 	const paidTax = captureTaxPortion({
-		gross: Number(invoice.amount_paid),
+		gross: exactInteger(invoice.amount_paid),
 		invoiceTotal,
 		invoiceTax,
 		paidBefore: 0,

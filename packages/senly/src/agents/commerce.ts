@@ -165,8 +165,9 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
+		const amount = resolvedAmount.unit_amount * lineItem.quantity;
 		pricingLines.push({
-			amount: resolvedAmount.unit_amount * lineItem.quantity,
+			amount,
 			taxRate: productTaxPercent(product),
 			taxBehavior: price.tax_behavior,
 			discountable: false,
@@ -182,12 +183,21 @@ export const buildAgentQuoteSnapshot = async (
 			quantity: lineItem.quantity,
 			currency: resolvedCurrency,
 			unit_amount: resolvedAmount.unit_amount,
-			amount: resolvedAmount.unit_amount * lineItem.quantity,
+			amount,
 			tax_amount: 0,
 			product_name: product.name,
 			product_type: product.type,
 			price_type: price.type,
 		});
+	}
+
+	const currencies = new Set(snapshots.map((lineItem) => lineItem.currency));
+	if (currencies.size > 1) {
+		throw new ApiError(
+			"Agent commerce line items must share the same currency",
+			"CURRENCY_MISMATCH",
+			400,
+		);
 	}
 
 	const calculator = lineTaxCalculator(context.options);
@@ -219,15 +229,6 @@ export const buildAgentQuoteSnapshot = async (
 		);
 	}
 
-	const currencies = new Set(snapshots.map((lineItem) => lineItem.currency));
-	if (currencies.size > 1) {
-		throw new ApiError(
-			"Agent commerce line items must share the same currency",
-			"CURRENCY_MISMATCH",
-			400,
-		);
-	}
-
 	const mode =
 		snapshots[0]?.price_type === Price.ONE_TIME
 			? CheckoutSessionMode.PAYMENT
@@ -236,10 +237,7 @@ export const buildAgentQuoteSnapshot = async (
 	return {
 		mode,
 		currency: snapshots[0]?.currency ?? PUBLISHED_CURRENCY,
-		totalAmount: snapshots.reduce(
-			(sum, lineItem) => sum + lineItem.amount + lineItem.tax_amount,
-			0,
-		),
+		totalAmount: pricing.total,
 		lineItems: snapshots,
 	};
 };

@@ -33,6 +33,7 @@ import type {
 import type { AdapterList, InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbCustomerInsert } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 import type { ListOrder } from "./pagination";
 
@@ -79,7 +80,7 @@ export const createCustomersMethods = (
 		);
 		const balances: Partial<Record<Currency, number>> = {};
 		for (const row of rows) {
-			balances[parseCurrency(row.currency)] = Number(row.balance);
+			balances[parseCurrency(row.currency)] = exactInteger(row.balance);
 		}
 		return balances;
 	};
@@ -97,7 +98,7 @@ export const createCustomersMethods = (
 		const map = new Map<string, Partial<Record<Currency, number>>>();
 		for (const row of rows) {
 			const entry = map.get(row.customer_id) ?? {};
-			entry[parseCurrency(row.currency)] = Number(row.balance);
+			entry[parseCurrency(row.currency)] = exactInteger(row.balance);
 			map.set(row.customer_id, entry);
 		}
 		return map;
@@ -327,7 +328,7 @@ export const createCustomersMethods = (
 						{ limit: 1000, sortBy: { field: "currency", direction: "asc" } },
 					);
 					const balances = positiveBalances.map((row) => ({
-						amount: Number(row.balance),
+						amount: exactInteger(row.balance),
 						currency: row.currency,
 					}));
 					const byCurrency = (rows: { key: string | number; sum: number }[]) =>

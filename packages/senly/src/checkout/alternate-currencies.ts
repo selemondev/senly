@@ -32,6 +32,7 @@ import type {
 	DbPriceTier,
 	DbPriceTierCurrencyOption,
 } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 import type { Metadata } from "@/core/utils/metadata";
 
 const CURRENCY_SWITCH_COUNT_KEY = "_senly_currency_switch_count";
@@ -329,7 +330,7 @@ export const computeCheckoutAlternateCurrencies = async (
 			}
 			const eligibleBase = lineAmounts.reduce(
 				(sum, amount, index) =>
-					eligible[index] && amount > 0 ? sum + amount : sum,
+					eligible[index] && amount > 0 ? exactInteger(sum + amount) : sum,
 				0,
 			);
 			if (eligibleBase < resolved.minimum_amount) {

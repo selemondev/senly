@@ -31,6 +31,7 @@ import {
 	BASIS_POINTS_DENOMINATOR,
 	percentToBasisPoints,
 } from "@/core/utils/basis-points";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export const prorateRemainingPeriod = (
 	amount: number,
@@ -54,8 +55,8 @@ export const prorateRemainingPeriod = (
 		return amount;
 	}
 
-	const length = BigInt(endMs - startMs);
-	const scaled = BigInt(amount) * BigInt(endMs - nowMs);
+	const length = BigInt(endMs) - BigInt(startMs);
+	const scaled = BigInt(exactInteger(amount)) * (BigInt(endMs) - BigInt(nowMs));
 	const magnitude = scaled < 0n ? -scaled : scaled;
 	const rounded = (2n * magnitude + length) / (2n * length);
 	return Number(scaled < 0n ? -rounded : rounded);
@@ -114,7 +115,7 @@ export const discountableSubtotal = (
 	lines.reduce(
 		(sum, line) =>
 			line.discountable && line.amount > 0
-				? sum + line.amount - itemDiscountOf(line)
+				? exactInteger(sum + (exactInteger(line.amount) - itemDiscountOf(line)))
 				: sum,
 		0,
 	);
@@ -124,6 +125,12 @@ export const priceInvoiceLines = (
 	discountAmount: number,
 	lineTax?: InvoiceLineTax,
 ): InvoicePricing => {
+	if (
+		lines.some((line) => !Number.isSafeInteger(line.amount)) ||
+		!Number.isSafeInteger(discountAmount)
+	) {
+		throw bodyValidationError(INVOICE_TOTAL_LIMIT_MESSAGE);
+	}
 	const itemDiscounts = lines.map(itemDiscountOf);
 	const invoiceDiscounts = allocateByAmount(
 		lines.map((line, index) =>
@@ -223,13 +230,15 @@ export const priceInvoiceLines = (
 		0n,
 	);
 	const tax = priced.reduce((sum, line) => sum + BigInt(line.tax_amount), 0n);
-	return {
-		lines: priced,
+	const totals = {
 		subtotal: Number(subtotal),
 		discount: Number(discount),
 		tax: Number(tax),
 		total: Number(subtotal - discount + tax),
 	};
+	if (!Object.values(totals).every(Number.isSafeInteger))
+		throw bodyValidationError(INVOICE_TOTAL_LIMIT_MESSAGE);
+	return { lines: priced, ...totals };
 };
 
 export type PricedInvoiceLines = {
@@ -274,10 +283,10 @@ export const netAmountByKey = (
 		const key = keyOf(line);
 		const entry = net.get(key);
 		net.set(key, {
-			net:
+			net: exactInteger(
 				(entry?.net ?? 0) +
-				line.amount -
-				(pricing.lines[index]?.discount_amount ?? 0),
+					(line.amount - (pricing.lines[index]?.discount_amount ?? 0)),
+			),
 			line: entry?.line ?? line,
 		});
 	});
