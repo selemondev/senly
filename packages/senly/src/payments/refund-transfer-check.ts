@@ -1,5 +1,5 @@
 import { ApiError, PAYMENT_ERROR_DEFINITIONS } from "@senly/errors";
-import { AuditAction, AuditActor, RefundStatus } from "@senly/shared";
+import { RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -170,7 +170,7 @@ const settledAttemptOf = async (
 
 const announceOutcome = async (
 	context: PaymentContext,
-	before: RefundResponse,
+
 	settled: RecordedRefundTransferResult,
 	outcome: RefundTransferOutcome,
 	failureCode: RefundTransferErrorCode | null,
@@ -202,24 +202,7 @@ const announceOutcome = async (
 									},
 					}),
 				});
-				await context.internalAdapter.createAuditLog({
-					action: AuditAction.UPDATE,
-					actor_type: AuditActor.SYSTEM,
-					object_type: "refund",
-					object_id: settled.refund.id,
-					changes: {
-						before: {
-							status: before.status,
-							transfer_status: before.transfer_status,
-						},
-						after: {
-							status: settled.refund.status,
-							transfer_status: settled.refund.transfer_status,
-							last_error: settled.refund.last_error,
-						},
-					},
-					api_version: settled.event?.api_version ?? context.version,
-				});
+
 				for (const revoked of settled.revokedGrants) {
 					await announceRevokedGrant(context, revoked);
 				}
@@ -384,7 +367,7 @@ export const checkRecordedRefundTransfer = async (
 			{ refundId: refund.id, reference: refund.provider_receipt, outcome },
 			{ apiVersion: input.apiVersion, requestId: input.requestId },
 		);
-		await announceOutcome(context, refund, settled, outcome, failureCode);
+		await announceOutcome(context, settled, outcome, failureCode);
 		return { status: "settled", refund: settled.refund };
 	} catch (error) {
 		if (

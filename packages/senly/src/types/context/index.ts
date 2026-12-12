@@ -3201,6 +3201,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	completePluginHookDelivery(id: string): Promise<void>;
 	failPluginHookDelivery(id: string, error: string): Promise<void>;
 	listPendingPluginHookDeliveries(page: {
+		collectionBefore?: Date;
 		after?: string;
 		limit: number;
 	}): Promise<PluginHookDeliveryRecord[]>;

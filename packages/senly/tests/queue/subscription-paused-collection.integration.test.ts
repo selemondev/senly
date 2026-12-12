@@ -24,6 +24,7 @@ import {
 	handleInvoiceDunningSweep,
 	handleInvoiceFinalize,
 } from "@/core/queue/workers/invoices";
+import { recoverInvoiceCharge } from "@/core/queue/workers/recover-invoice-charges";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { requeueHeldCollection } from "@/core/subscriptions/resume";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
@@ -304,6 +305,76 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		test("a lost first charge survives enqueue failures and concurrent recovery after Redis accepted a job", async () => {
+			const { invoiceId } = await seedSubscription();
+			const store = kit.internalAdapter;
+			await kit.pool.query(
+				"update invoices set collection_method='CHARGE_AUTOMATICALLY' where id=$1",
+				[invoiceId],
+			);
+			const failed = Object.create(queues.invoice);
+			failed.add = async () => {
+				throw new Error("redis unavailable");
+			};
+			await expect(
+				handleInvoiceFinalize(
+					context,
+					invoiceJob({ type: "finalize", data: { invoice_id: invoiceId } }),
+					store,
+					{ ...queues, invoice: failed },
+					kit.adapter,
+					DEFAULT_VERSION,
+				),
+			).rejects.toThrow("redis unavailable");
+			expect((await invoiceRow(invoiceId))?.status).toBe("OPEN");
+			const later = new Date(Date.now() + DAY_MS);
+			const pending = () =>
+				store.listPendingPluginHookDeliveries({
+					limit: 10,
+					collectionBefore: later,
+				});
+			expect(
+				await store.listPendingPluginHookDeliveries({ limit: 10 }),
+			).toEqual([]);
+			const [first] = await pending();
+			if (!first) throw new Error("lost first-charge work");
+			await expect(
+				recoverInvoiceCharge(
+					store,
+					{ ...queues, invoice: failed },
+					first,
+					later,
+				),
+			).rejects.toThrow("redis unavailable");
+			const [second] = await pending();
+			if (!second) throw new Error("lost retry");
+			const lostAck = {
+				...store,
+				completePluginHookDelivery: async () => {
+					throw new Error("crash after add");
+				},
+			};
+			await expect(
+				recoverInvoiceCharge(lostAck, queues, second, later),
+			).rejects.toThrow("crash after add");
+			const [third] = await pending();
+			if (!third) throw new Error("lost receipt");
+			await Promise.all([
+				recoverInvoiceCharge(store, queues, third, later),
+				recoverInvoiceCharge(store, queues, third, later),
+			]);
+			expect(await pending()).toEqual([]);
+			const jobs = await queues.invoice.getJobs(["waiting", "delayed"]);
+			expect(jobs).toHaveLength(1);
+			const [job] = jobs;
+			if (!job) throw new Error("missing queued charge");
+			expect(job.data.type).toBe("auto_charge");
+			await kit.pool.query("update invoices set attempt_count=1 where id=$1", [
+				invoiceId,
+			]);
+			await handleInvoiceAutoCharge(context, job, store, queues, kit.adapter);
+			expect(await store.findPaymentIntentsByInvoice(invoiceId)).toEqual([]);
+		});
 		test("a finalize that lands during the re-queue does not add a second charge", async () => {
 			const { subscription, invoiceId } = await seedSubscription();
 			await kit.pool.query(

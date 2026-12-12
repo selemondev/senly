@@ -493,13 +493,21 @@ const pendingProrationInvoices = async (
 	subscriptionId: string,
 	purposes: Set<string>,
 ) => {
-	const openInvoices = await ctx.context.internalAdapter.listInvoices(
-		20,
-		undefined,
-		undefined,
-		{ subscription_id: subscriptionId, status: InvoiceStatus.OPEN },
-	);
-	return openInvoices.data
+	const openInvoices: InvoiceResponse[] = [];
+	let cursor: string | undefined;
+	for (;;) {
+		const page = await ctx.context.internalAdapter.listInvoices(
+			100,
+			cursor,
+			undefined,
+			{ subscription_id: subscriptionId, status: InvoiceStatus.OPEN },
+		);
+		openInvoices.push(...page.data);
+		const last = page.data.at(-1);
+		if (!page.has_more || !last) break;
+		cursor = last.id;
+	}
+	return openInvoices
 		.flatMap((invoice) => {
 			const parsedPurpose = z
 				.string()
@@ -2580,6 +2588,23 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												requestId: ctx.context.requestId,
 											},
 										);
+										if (canceledSchedule) {
+											const change = canceledSchedule;
+											await ctx.context.internalAdapter.createAuditLog({
+												action: AuditAction.UPDATE,
+												actor_type: AuditActor.API,
+												object_type: "subscription_schedule",
+												object_id: change.schedule.id,
+												changes: {
+													before: change.previous,
+													after: change.schedule,
+												},
+												...getSubscriptionAuditContext(
+													ctx,
+													change.event.api_version ?? ctx.context.version,
+												),
+											});
+										}
 									}
 
 									if (existing.status === SubscriptionStatus.INCOMPLETE) {
@@ -2748,20 +2773,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											apiEvent: getSubscriptionApiEventMeta(change.event),
 											related: { subscription: { id } },
 										}),
-									});
-									await ctx.context.internalAdapter.createAuditLog({
-										action: AuditAction.UPDATE,
-										actor_type: AuditActor.API,
-										object_type: "subscription_schedule",
-										object_id: change.schedule.id,
-										changes: {
-											before: change.previous,
-											after: change.schedule,
-										},
-										...getSubscriptionAuditContext(
-											ctx,
-											change.event.api_version ?? ctx.context.version,
-										),
 									});
 								},
 							});
@@ -3266,6 +3277,39 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
+									const { itemSwap, scheduleChange } = outcome;
+									if (itemSwap) {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.UPDATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription",
+											object_id: id,
+											changes: {
+												before: { items: existing.items },
+												after: { items: itemSwap.result.items },
+											},
+											...getSubscriptionAuditContext(
+												ctx,
+												itemSwap.event.api_version ?? ctx.context.version,
+											),
+										});
+									}
+									if (scheduleChange) {
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.UPDATE,
+											actor_type: AuditActor.API,
+											object_type: "subscription_schedule",
+											object_id: scheduleChange.schedule.id,
+											changes: {
+												before: scheduleChange.previous,
+												after: scheduleChange.schedule,
+											},
+											...getSubscriptionAuditContext(
+												ctx,
+												scheduleChange.event.api_version ?? ctx.context.version,
+											),
+										});
+									}
 									return outcome;
 								},
 								event: ({ subscription }) => ({
@@ -3395,20 +3439,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 											},
 										}),
 									});
-									await ctx.context.internalAdapter.createAuditLog({
-										action: AuditAction.UPDATE,
-										actor_type: AuditActor.API,
-										object_type: "subscription",
-										object_id: id,
-										changes: {
-											before: { items: existing.items },
-											after: { items: itemSwap.result.items },
-										},
-										...getSubscriptionAuditContext(
-											ctx,
-											itemSwap.event.api_version ?? ctx.context.version,
-										),
-									});
 								},
 							});
 						}
@@ -3439,20 +3469,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 											),
 											related: { subscription: { id } },
 										}),
-									});
-									await ctx.context.internalAdapter.createAuditLog({
-										action: AuditAction.UPDATE,
-										actor_type: AuditActor.API,
-										object_type: "subscription_schedule",
-										object_id: scheduleChange.schedule.id,
-										changes: {
-											before: scheduleChange.previous,
-											after: scheduleChange.schedule,
-										},
-										...getSubscriptionAuditContext(
-											ctx,
-											scheduleChange.event.api_version ?? ctx.context.version,
-										),
 									});
 								},
 							});
