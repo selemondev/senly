@@ -16,6 +16,16 @@ Every invoice amount is an integer in minor units paired with an **ISO 4217** cu
 3. On an `OPEN` invoice, `CHARGE_AUTOMATICALLY` starts the automatic charge, while `SEND_INVOICE` collects payment through a payment link or payment call. Partial payments lower `amount_due` until payments, [credit notes](/docs/credit-notes), or customer balance clear the remainder and move the invoice to `PAID` (a final state).
 4. An unpaid `OPEN` invoice can move to `UNCOLLECTIBLE` through the API, when dunning ends unpaid, or when a paused subscription marks invoices uncollectible. An `OPEN` or `UNCOLLECTIBLE` invoice can also move to `VOID` (a final state), and an `UNCOLLECTIBLE` invoice can still settle to `PAID` through payment or customer balance.
 
+## Automatic charge recovery
+
+When Senly finalizes a live invoice with automatic collection enabled, it records a pending first charge alongside the event. This applies to open, positive balances with zero attempts and `auto_advance` enabled. Test clocks use their own execution path.
+
+The invoice worker checks every five minutes. After a two-minute grace period it can recover a missed enqueue. It rechecks the invoice, amount, currency, customer, payment method and existing attempts before queueing and again at execution. A single matching unsent intent can continue. An attempted payment belongs to the payment status or dunning workflow.
+
+For diagnosis, inspect `plugin_hook_deliveries` with `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. A row marks a pending check, including when the immediate job may already have run. If the queue rejects the job, the check remains pending until the claim expires. Look for `first_charge_recovery` in the worker logs. The row is removed when the queue accepts the job or when the original terms no longer qualify. Inspect the invoice and provider receipts before intervening.
+
+This mechanism applies to new finalization events. Upgrade the API and workers together so all instances recognize the reserved delivery rows. Keep Redis durable for jobs that the queue has acknowledged.
+
 ## Manual invoice creation
 
 Passing `lines`, `finalize: true`, and `send: true` to `POST /invoices` with an `Idempotency-Key` header creates, numbers, and emails an invoice in one atomic transaction:

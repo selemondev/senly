@@ -233,6 +233,7 @@ import {
 	lateStkPromptChecker,
 } from "./payments";
 import type { DarajaAdapterResolver } from "./provider-calls";
+import { recoverInvoiceCharges } from "./recover-invoice-charges";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -1257,6 +1258,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							apiVersion,
 						);
 					case "auto_finalize_check":
+						await recoverInvoiceCharges(deps.context, internalAdapter, queues);
 						return sweepDueRows(
 							deps.context,
 							"auto_finalize",

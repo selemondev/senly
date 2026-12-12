@@ -71,6 +71,21 @@ Certain event and usage endpoints accept an `idempotency_key` field inside the p
 
 Senly delivers each webhook event at least once. Store each processed event `id` and return a `2xx` status immediately when an event `id` has already been processed; see [Webhooks](/docs/webhooks).
 
+## What survives a stopped process?
+
+A successful request records its business change in the database. Each follow-up has its own delivery guarantee.
+
+| Work                                   | Recovery and operator checks                                                                                                                                                                                                           |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook delivery                       | The delivery rows track outstanding sends. A worker reconciles pending and stale deliveries. Deduplicate by event ID on the receiving side.                                                                                            |
+| Automatic invoice collection           | The finalization event records outstanding first collection work. See [automatic charge recovery](/docs/invoices#automatic-charge-recovery). Drafts, renewals and dunning have separate due-date scans.                                |
+| Provider requests, refunds and payouts | Workers check the persisted attempt, provider reference and receipts. Look up an uncertain result before sending again. A missing acknowledgement alone cannot prove that a transfer failed.                                           |
+| Checkout and benefits                  | Replaying a completed checkout checks its entitlements again. A [benefit fulfillment](/docs/benefits) records provider delivery separately from the billing grant. Check the grant itself if the process stopped during a plan change. |
+| Lifecycle hooks                        | Event-backed plugin hooks record pending deliveries. Startup retries unfinished claims after lease expiry. Inspect failed rows and provider receipts before retrying.                                                                  |
+| Runtime events, logs and email         | Treat these as best effort. A crash before enqueue can lose a notification. Use the stored event or a webhook for business decisions.                                                                                                  |
+
+A webhook lookup failure and a separate follow-up failure are logged independently under `post_commit`. Correlate the event and request IDs with the affected record. A successful request does not guarantee that every notification or external operation has finished.
+
 ## Next steps
 
 - [Events](/docs/basics/events) records an `idempotency_key` on each event.

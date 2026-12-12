@@ -284,15 +284,26 @@ export const settleCheckoutForPaidIntent = async (
 								),
 							}
 						: null,
-				afterEvent: () =>
-					completeAgentOrder(
+				afterEvent: async ({ result: completedSession }) => {
+					if (!completedSession) return;
+					await internalAdapter.createAuditLog({
+						action: AuditAction.UPDATE,
+						actor_type: AuditActor.SYSTEM,
+						object_type: "checkout_session",
+						object_id: checkoutSession.id,
+						changes: { before: checkoutSession, after: completedSession },
+						api_version: options.apiVersion,
+						metadata: { request_id: options.requestId },
+					});
+					return completeAgentOrder(
 						context,
 						internalAdapter,
 						adapter,
 						checkoutSession,
 						options,
 						"agent.order.complete",
-					),
+					);
+				},
 			},
 		);
 
@@ -349,27 +360,17 @@ export const settleCheckoutForPaidIntent = async (
 								apiEvent: apiEventMeta(checkoutSessionCompleted.event),
 							}),
 						});
-						await internalAdapter.createAuditLog({
-							action: AuditAction.UPDATE,
-							actor_type: AuditActor.SYSTEM,
-							object_type: "checkout_session",
-							object_id: checkoutSession.id,
-							changes: { before: checkoutSession, after: completedSession },
-							api_version: options.apiVersion,
-							metadata: { request_id: options.requestId },
-						});
 					},
 				},
 			);
-			if (completedSession.mode === CheckoutSessionMode.SUBSCRIPTION) {
-				await grantCheckoutSubscriptionBenefits(
-					context,
-					completedSession.subscription_id,
-				);
-			}
 		}
 	}
-
+	if (completedCheckoutSession?.mode === CheckoutSessionMode.SUBSCRIPTION) {
+		await grantCheckoutSubscriptionBenefits(
+			context,
+			completedCheckoutSession.subscription_id,
+		);
+	}
 	if (completedCheckoutSession?.mode === CheckoutSessionMode.PAYMENT) {
 		const entitledBenefitIds = readCheckoutEntitledBenefits(
 			await internalAdapter.findCheckoutSessionInternalMetadata(

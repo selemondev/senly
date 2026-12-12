@@ -17,15 +17,8 @@ export const runPostCommitEffects = async (
 		scope?: string;
 	},
 ) => {
-	try {
-		if (options.event) {
-			await enqueueWebhookDeliveriesForEvent(options.event, ctx.context);
-		}
-
-		if (options.task) {
-			await options.task();
-		}
-	} catch (error) {
+	// STRUCTURAL: either effect can reject with an arbitrary thrown value.
+	const report = (effect: "webhook" | "task", error: unknown) => {
 		const log = createLogContext({
 			domain: "post_commit",
 			action: options.scope ?? "general",
@@ -39,9 +32,24 @@ export const runPostCommitEffects = async (
 		});
 		log.error(error instanceof Error ? error : String(error), {
 			scope: options.scope ?? "general",
+			effect,
 			error: {
 				message: error instanceof Error ? error.message : String(error),
 			},
 		});
+	};
+	if (options.event) {
+		try {
+			await enqueueWebhookDeliveriesForEvent(options.event, ctx.context);
+		} catch (error) {
+			report("webhook", error);
+		}
+	}
+	if (options.task) {
+		try {
+			await options.task();
+		} catch (error) {
+			report("task", error);
+		}
 	}
 };

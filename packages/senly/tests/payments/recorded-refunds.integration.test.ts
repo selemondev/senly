@@ -603,6 +603,45 @@ describe.skipIf(skip !== null)(
 			expect(await balance()).toBe(0);
 		});
 
+		test("a failed refund audit rolls back settlement and the same provider result can be retried", async () => {
+			const intent = await seedPaidUsdcIntent(775);
+			const created = await refund(refundRequest(intent.id));
+			const refundId = created.body?.id ?? "";
+			await attach(refundId, {
+				external_transfer: { network: "base", reference: txHash() },
+			});
+			const before = await refundRow(refundId);
+			const reference = await attachedReference(refundId);
+			const settle = (ctx: typeof context) =>
+				recordRefundTransferOutcome(
+					ctx,
+					{
+						refundId,
+						reference,
+						outcome: { kind: "verified", sentFrom: PAYER },
+					},
+					{ apiVersion: VERSION },
+				);
+			const failing = {
+				...context,
+				internalAdapter: {
+					...context.internalAdapter,
+					createAuditLog: async () => {
+						throw new Error("audit unavailable");
+					},
+				},
+			};
+			await expect(settle(failing)).rejects.toThrow("audit unavailable");
+			expect(await refundRow(refundId)).toEqual(before);
+			expect((await settle(context)).refund.status).toBe("SUCCEEDED");
+			const audits = await kit.pool.query(
+				"select changes from audit_logs where object_id=$1 and object_type='refund'",
+				[stripPrefix(refundId)],
+			);
+			expect(
+				audits.rows.filter((row) => row.changes?.after?.status === "SUCCEEDED"),
+			).toHaveLength(1);
+		});
 		test("writes nothing to a SUCCEEDED refund row after the move", async () => {
 			const intent = await seedPaidUsdcIntent(775);
 			const created = await refund(refundRequest(intent.id));

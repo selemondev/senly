@@ -6,7 +6,12 @@ import {
 } from "@senly/machines";
 import type { RefundTransferEvent } from "@senly/machines";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
-import { EventsEnum, RefundStatus } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	EventsEnum,
+	RefundStatus,
+} from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -220,6 +225,24 @@ export const recordRefundTransferOutcome = async (
 					409,
 				);
 			}
+			await context.internalAdapter.createAuditLog({
+				action: AuditAction.UPDATE,
+				actor_type: AuditActor.SYSTEM,
+				object_type: "refund",
+				object_id: settled.refund.id,
+				changes: {
+					before: {
+						status: locked.status,
+						transfer_status: locked.transfer_status,
+					},
+					after: {
+						status: settled.refund.status,
+						transfer_status: settled.refund.transfer_status,
+						last_error: settled.refund.last_error,
+					},
+				},
+				api_version: writer.apiVersion,
+			});
 			return settled;
 		},
 		event: ({ refund }) => {
