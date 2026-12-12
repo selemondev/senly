@@ -1,4 +1,8 @@
-import { WebHookTrigger, WebhookEventShape } from "@senly/shared";
+import {
+	PluginHookDeliveryStatus,
+	WebHookTrigger,
+	WebhookEventShape,
+} from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
 import { realClock } from "@/core/context/clock";
@@ -16,6 +20,11 @@ import {
 	eventResponse,
 	webhookEventPayload,
 } from "@/core/db/adapters/internal/responses/delivery";
+import {
+	COLLECTION_HOOK,
+	COLLECTION_OWNER,
+	needsFirstCharge,
+} from "@/core/invoices/collection-recovery";
 import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 
@@ -43,7 +52,7 @@ export const createEventsMethods = (
 					event.object_type,
 					event.object_id,
 				);
-				return create("events", {
+				const saved = await create("events", {
 					type: event.type,
 					data: event.data,
 					object_type: event.object_type,
@@ -58,6 +67,20 @@ export const createEventsMethods = (
 					// Set here, not by the column default: the database keeps microseconds, and the events list pages on this value read back.
 					created_at: realClock.now(),
 				});
+				if (
+					event.object_type === "invoice" &&
+					event.object_id &&
+					needsFirstCharge(event)
+				) {
+					await create("plugin_hook_deliveries", {
+						event_id: saved.id,
+						plugin_id: COLLECTION_OWNER,
+						hook: COLLECTION_HOOK,
+						status: PluginHookDeliveryStatus.PENDING,
+						...createTimestampPair(),
+					});
+				}
+				return saved;
 			});
 			const response = eventResponse<T>(result);
 			const endpoints = await findAll("webhook_endpoints", [

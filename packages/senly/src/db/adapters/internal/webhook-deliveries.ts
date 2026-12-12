@@ -19,6 +19,7 @@ import {
 	webhookEndpointSigningState,
 } from "@/core/db/adapters/internal/responses/delivery";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { COLLECTION_OWNER } from "@/core/invoices/collection-recovery";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -253,11 +254,22 @@ export const createWebhookDeliveriesMethods = (
 			);
 		},
 
-		listPendingPluginHookDeliveries: async ({ after, limit }) => {
+		listPendingPluginHookDeliveries: async ({
+			after,
+			limit,
+			collectionBefore,
+		}) => {
+			const scope: Where[] = collectionBefore
+				? [
+						{ field: "plugin_id", value: COLLECTION_OWNER },
+						{ field: "created_at", operator: "lte", value: collectionBefore },
+					]
+				: [{ field: "plugin_id", value: COLLECTION_OWNER, operator: "ne" }];
 			const rows = await findMany(
 				"plugin_hook_deliveries",
 				[
 					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+					...scope,
 					...afterSweepCursor(after),
 				],
 				{ limit, sortBy: { field: "id", direction: "asc" } },
