@@ -62,12 +62,12 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		body: "The schema changed since the preview — reload the schema, then run it again.",
 	},
 	read_only_connector: {
-		title: "Studio is read-only",
-		body: "The app booted Senly with writes turned off, so the console can read this database and never change it. The statement was refused before anything was sent.",
+		title: "The SQL console is read-only",
+		body: "Use a Studio billing action or the Senly API to change billing records. No statements ran.",
 	},
 	write_statement: {
-		title: "The console runs reads and confirmed writes",
-		body: "This statement is not one of them: DDL, transaction control, locking reads and SELECT … INTO are refused before anything was sent. INSERT, UPDATE and DELETE run after the confirm sheet — a change to the database's shape belongs in a migration, not the console.",
+		title: "The SQL console only runs read queries",
+		body: "Use a migration for schema changes. Run a SELECT without locking rows or creating a table.",
 	},
 	cancelled: {
 		title: "Run cancelled",

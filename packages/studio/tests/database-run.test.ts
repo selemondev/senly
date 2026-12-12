@@ -1062,7 +1062,7 @@ describe("console write confirmation", () => {
 		expect(error.code).toBe("write_statement");
 		expect(error.message).toContain("statement 2");
 		expect(error.message).toContain("`CREATE`");
-		expect(error.message).toContain("runs reads and confirmed writes");
+		expect(error.message).toContain("does not support DDL");
 		expect(error.message).not.toContain("read-only statements only");
 		expect(error.statement).toEqual({ index: 1, startLine: 2, endLine: 2 });
 		expect(sent).toEqual([]);

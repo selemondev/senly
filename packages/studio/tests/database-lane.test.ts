@@ -27,6 +27,7 @@ import { StudioDatabaseError } from "../src/lanes/database/errors";
 import { resolveSqlExecutor } from "../src/lanes/database/executor";
 import type { SqlExecutor } from "../src/lanes/database/executor";
 import { classifyStatement, runQuery } from "../src/lanes/database/run";
+import { verifyConsoleReadOnly } from "./support/console-read-only";
 
 const skip = integrationUnavailableReason();
 
@@ -144,6 +145,10 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	afterAll(async () => {
 		await lane?.close();
 		await kit?.teardown();
+	});
+
+	it("protects billing and application tables on a writable Studio connector", async () => {
+		await verifyConsoleReadOnly(kit.stockPool(), "app_notes");
 	});
 
 	it("introspects the senly schema: keys, indexes, enums and ownership", () => {
