@@ -84,6 +84,33 @@ describe.skipIf(skip !== null)(
 				api_version: DEFAULT_VERSION,
 			});
 
+		test("a delivery insert failure rolls back the standalone event", async () => {
+			await createEndpoint();
+			await database.pool.query(
+				"alter table webhook_deliveries add constraint simulate_failure check (false) not valid",
+			);
+			try {
+				await expect(createInvoicePaidEvent()).rejects.toThrow();
+				expect(
+					(
+						await database.pool.query(
+							"select id from events where type = 'invoice.paid'",
+						)
+					).rows,
+				).toEqual([]);
+			} finally {
+				await database.pool.query(
+					"alter table webhook_deliveries drop constraint simulate_failure",
+				);
+			}
+			const event = await createInvoicePaidEvent();
+			expect(
+				await database.internalAdapter.findWebhookDeliveriesByEvent(
+					stripPrefix(event.id),
+				),
+			).toHaveLength(1);
+		});
+
 		test("an invoice.paid event creates one delivery for each of 101 subscribed endpoints", async () => {
 			for (let index = 0; index < 101; index++) await createEndpoint();
 

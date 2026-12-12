@@ -31,7 +31,7 @@ import {
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
+import { stageBenefitWork } from "@/core/benefits/recovery";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
@@ -390,6 +390,12 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 										),
 									}),
 									afterEvent: async ({ result: item, event }) => {
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"sync",
+										);
 										await ctx.context.internalAdapter.createAuditLog({
 											action: AuditAction.CREATE,
 											actor_type: AuditActor.API,
@@ -460,23 +466,6 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
-
-						try {
-							await syncSubscriptionBenefits(ctx.context, {
-								customerId: subscription.customer_id,
-								subscriptionId: subscription.id,
-							});
-						} catch (error) {
-							ctx.context.logger.error(
-								error instanceof Error ? error : new Error(String(error)),
-								{
-									details: {
-										operation: "benefit_sync_after_plan_change_failed",
-										subscriptionId: subscription.id,
-									},
-								},
-							);
-						}
 
 						return ctx.json(result, { status: 201 });
 					},
@@ -768,6 +757,13 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										),
 									}),
 									afterEvent: async ({ result: item, event }) => {
+										if (nextPrice)
+											await stageBenefitWork(
+												ctx.context,
+												event.id,
+												subscription.id,
+												"sync",
+											);
 										await ctx.context.internalAdapter.createAuditLog({
 											action: AuditAction.UPDATE,
 											actor_type: AuditActor.API,
@@ -846,25 +842,6 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
-
-						if (nextPrice) {
-							try {
-								await syncSubscriptionBenefits(ctx.context, {
-									customerId: subscription.customer_id,
-									subscriptionId: subscription.id,
-								});
-							} catch (error) {
-								ctx.context.logger.error(
-									error instanceof Error ? error : new Error(String(error)),
-									{
-										details: {
-											operation: "benefit_sync_after_plan_change_failed",
-											subscriptionId: subscription.id,
-										},
-									},
-								);
-							}
-						}
 
 						return ctx.json(result, { status: 200 });
 					},
@@ -1037,6 +1014,12 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 										),
 									}),
 									afterEvent: async ({ event }) => {
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"sync",
+										);
 										await ctx.context.internalAdapter.createAuditLog({
 											action: AuditAction.DELETE,
 											actor_type: AuditActor.API,
@@ -1086,23 +1069,6 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
-
-						try {
-							await syncSubscriptionBenefits(ctx.context, {
-								customerId: subscription.customer_id,
-								subscriptionId: subscription.id,
-							});
-						} catch (error) {
-							ctx.context.logger.error(
-								error instanceof Error ? error : new Error(String(error)),
-								{
-									details: {
-										operation: "benefit_sync_after_plan_change_failed",
-										subscriptionId: subscription.id,
-									},
-								},
-							);
-						}
 
 						return ctx.json(result, { status: 200 });
 					},

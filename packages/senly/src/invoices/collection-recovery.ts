@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
 	CollectionMethod,
 	EventsEnum,
@@ -14,6 +16,33 @@ import type { InternalAdapter } from "@/core/types/context";
 // "!" cannot occur in an application plugin ID.
 export const COLLECTION_OWNER = "!senly/collection";
 export const COLLECTION_HOOK = "invoice.first_charge";
+export const HELD_CHARGE_HOOK = "subscription.held_charge";
+
+// A resume can release several invoices. The delivery owner identifies one
+// invoice and the exact billing terms and attempt observed under the lock.
+export const heldChargeKey = async (
+	store: InternalAdapter,
+	invoice: InvoiceResponse,
+) => {
+	const attempts = invoice.payment_intent_id
+		? await store.findLatestPaymentAttempts([invoice.payment_intent_id])
+		: null;
+	const terms = JSON.stringify([
+		invoice.subscription_id,
+		invoice.customer_id,
+		invoice.currency,
+		invoice.amount_due,
+		invoice.collection_method,
+		invoice.auto_advance,
+		invoice.status,
+		invoice.attempt_count,
+		invoice.payment_method_id,
+		invoice.payment_intent_id,
+		attempts?.values().next().value?.id ?? null,
+	]);
+	return `${COLLECTION_OWNER}/${stripPrefix(invoice.id)}/${createHash("sha256").update(terms).digest("hex")}`;
+};
+
 const terms = z.object({
 	id: z.string(),
 	customer_id: z.string(),

@@ -34,6 +34,7 @@ import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webh
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireDueBenefitGrants } from "@/core/benefits/grant-service";
+import { deliverBenefitWork } from "@/core/benefits/recovery";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
 	isBreakerRefusal,
@@ -1209,6 +1210,17 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							job.data.data.mark_ready,
 						);
 					case "benefit_fulfillment_sweep":
+						await sweepDueRows(
+							deps.context,
+							"subscription_benefits",
+							100,
+							(page) =>
+								internalAdapter.listPendingPluginHookDeliveries({
+									...page,
+									benefitsBefore: realClock.now(),
+								}),
+							(work) => deliverBenefitWork(deps.context, work),
+						);
 						return handleBenefitFulfillmentSweep(
 							deps.context,
 							internalAdapter,

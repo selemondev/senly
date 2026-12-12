@@ -18,11 +18,8 @@ import {
 	subscriptionEndedEventIdempotencyKey,
 } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import {
-	grantBenefitsForPurchase,
-	revokeBenefitsForScope,
-} from "@/core/benefits/grant-service";
-import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
+import { revokeBenefitsForScope } from "@/core/benefits/grant-service";
+import { stageBenefitWork } from "@/core/benefits/recovery";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
@@ -57,12 +54,14 @@ import {
 } from "@/core/subscriptions/dunning";
 import {
 	canApplySubscriptionEvent,
+	ENTITLED_SUBSCRIPTION_STATUSES,
 	DUNNING_EXHAUSTED_UNPAID_SOURCES,
 	SUBSCRIPTION_EXPIRE_SOURCES,
 	SUBSCRIPTION_TRIAL_END_SOURCES,
 } from "@/core/subscriptions/lifecycle";
 import { trialCancelsAtEnd } from "@/core/subscriptions/reminders";
 import {
+	recordHeldCollection,
 	requeueHeldCollection,
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
@@ -112,6 +111,7 @@ import {
 	MARK_UNPAID,
 	failInvoiceOpenIntentsInTransaction,
 	getWorkerApiEventMeta,
+	auditWorkerSubscription,
 	getWorkerAuditMetadata,
 	requireCustomer,
 	runDunningFailedIntentEffects,
@@ -150,6 +150,26 @@ const lockSubscriptionAndEmitStateChanged = async (
 
 class LostSubscriptionUpdate extends Error {}
 
+const recordWorkerTransition =
+	(context: PaymentContext, before: SubscriptionResponse) =>
+	async ({
+		result,
+		event,
+	}: {
+		result: SubscriptionResponse | null;
+		event: EventResponse;
+	}) => {
+		if (!result) return;
+		await auditWorkerSubscription(
+			context.internalAdapter,
+			event,
+			before,
+			result,
+		);
+		if (!ENTITLED_SUBSCRIPTION_STATUSES.has(result.status))
+			await stageBenefitWork(context, event.id, result.id, "revoke");
+	};
+
 const unlessLostSubscriptionUpdate = (cause: unknown) => {
 	if (cause instanceof LostSubscriptionUpdate) {
 		return { result: null, event: null };
@@ -157,9 +177,24 @@ const unlessLostSubscriptionUpdate = (cause: unknown) => {
 	throw cause;
 };
 
+const auditWorkerSchedule = async (
+	internalAdapter: InternalAdapter,
+	change: RecordedScheduleChange | null,
+) => {
+	if (!change) return;
+	await internalAdapter.createAuditLog({
+		action: AuditAction.UPDATE,
+		actor_type: AuditActor.SYSTEM,
+		object_type: "subscription_schedule",
+		object_id: change.schedule.id,
+		changes: { before: change.previous, after: change.schedule },
+		api_version: change.event.api_version ?? DEFAULT_VERSION,
+		...getWorkerAuditMetadata(change.event.request_id),
+	});
+};
+
 const runScheduleTransitionEffects = async (
 	context: PaymentContext,
-	internalAdapter: InternalAdapter,
 	options: {
 		change: RecordedScheduleChange | RecordedScheduleTransition;
 		customerId: string;
@@ -186,33 +221,8 @@ const runScheduleTransitionEffects = async (
 					},
 				}),
 			});
-			await internalAdapter.createAuditLog({
-				action: AuditAction.UPDATE,
-				actor_type: AuditActor.SYSTEM,
-				object_type: "subscription_schedule",
-				object_id: change.schedule.id,
-				changes: { before: change.previous, after: change.schedule },
-				api_version: change.event.api_version ?? DEFAULT_VERSION,
-				...getWorkerAuditMetadata(change.event.request_id),
-			});
 		},
 	);
-	if ("outcome" in change && change.outcome !== "failed") {
-		await syncSubscriptionBenefits(context, {
-			customerId: options.customerId,
-			subscriptionId: options.subscriptionId,
-		}).catch((cause: unknown) => {
-			context.logger.error(
-				cause instanceof Error ? cause : new Error(String(cause)),
-				{
-					details: {
-						operation: "benefit_sync_after_scheduled_change_failed",
-						subscriptionId: options.subscriptionId,
-					},
-				},
-			);
-		});
-	}
 };
 
 const endScheduledCancellation = async (options: {
@@ -271,8 +281,10 @@ const endScheduledCancellation = async (options: {
 					subscriptionId,
 					{ apiVersion: options.apiVersion, requestId: `job:${job.id}` },
 				);
+				await auditWorkerSchedule(internalAdapter, canceledSchedule);
 				return sub;
 			},
+			afterEvent: recordWorkerTransition(context, subscription),
 			event: (sub) => ({
 				type: EventsEnum.SUBSCRIPTION_CANCELED,
 				data: { subscription: sub },
@@ -312,7 +324,7 @@ const endScheduledCancellation = async (options: {
 	}
 
 	if (canceledSchedule) {
-		await runScheduleTransitionEffects(context, internalAdapter, {
+		await runScheduleTransitionEffects(context, {
 			change: canceledSchedule,
 			customerId: subscription.customer_id,
 			subscriptionId,
@@ -320,14 +332,6 @@ const endScheduledCancellation = async (options: {
 		});
 	}
 	if (canceledSubscription.status === "CANCELED") {
-		const finalInvoicePending =
-			(await internalAdapter.findSubscriptionRenewalDueAt(subscriptionId)) !==
-			null;
-		await revokeBenefitsForScope(context, {
-			customerId: subscription.customer_id,
-			subscriptionId,
-			meterCredits: finalInvoicePending ? "keep" : undefined,
-		});
 		if (subscription.cancel_at_period_end) {
 			const customer = await internalAdapter.findCustomerById(
 				subscription.customer_id,
@@ -405,6 +409,8 @@ const billDeferredFinalInvoice = async (
 				requestId: `job:${job.id}`,
 			});
 		},
+		afterEvent: ({ event }) =>
+			stageBenefitWork(context, event.id, subscription.id, "final"),
 		event: (final) =>
 			final?.invoice
 				? {
@@ -421,11 +427,12 @@ const billDeferredFinalInvoice = async (
 					}
 				: null,
 	});
-	await revokeBenefitsForScope(context, {
-		customerId: subscription.customer_id,
-		subscriptionId: subscription.id,
-		meterCredits: "only",
-	});
+	if (!invoiceCreated.event)
+		await revokeBenefitsForScope(context, {
+			customerId: subscription.customer_id,
+			subscriptionId: subscription.id,
+			meterCredits: "only",
+		});
 	if (invoiceCreated.result?.balanceEffects) {
 		await runCustomerBalanceEffects(
 			context,
@@ -617,6 +624,7 @@ const renewSubscription = async (
 				new Date(jobPeriodEnd * 1000),
 				{ apiVersion, requestId: `job:${job.id}` },
 			);
+			await auditWorkerSchedule(internalAdapter, scheduleChange);
 			if (scheduleChange && scheduleChange.outcome !== "failed") {
 				const swapped = await internalAdapter.findSubscriptionById(
 					data.subscription_id,
@@ -640,6 +648,18 @@ const renewSubscription = async (
 							),
 						}),
 					};
+					await auditWorkerSubscription(
+						internalAdapter,
+						itemSwap.event,
+						subscription,
+						swapped,
+					);
+					await stageBenefitWork(
+						context,
+						itemSwap.event.id,
+						swapped.id,
+						"sync",
+					);
 				}
 			}
 			await emitJobStateChanged(
@@ -676,7 +696,7 @@ const renewSubscription = async (
 	const invoice = invoiceCreated.result;
 
 	if (scheduleChange) {
-		await runScheduleTransitionEffects(context, internalAdapter, {
+		await runScheduleTransitionEffects(context, {
 			change: scheduleChange,
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -878,6 +898,7 @@ const endSubscriptionTrial = async (
 				new Date(subscription.current_period_end * 1000),
 				{ apiVersion, requestId: `job:${job.id}` },
 			);
+			await auditWorkerSchedule(internalAdapter, scheduleChange);
 			await emitJobStateChanged(
 				internalAdapter,
 				apiVersion,
@@ -906,7 +927,7 @@ const endSubscriptionTrial = async (
 				: null,
 		afterEvent: async ({ result }) => {
 			if (!result || !activatedSubscription) return null;
-			return internalAdapter.createEvent({
+			const event = await internalAdapter.createEvent({
 				type: EventsEnum.SUBSCRIPTION_UPDATED,
 				data: {
 					subscription: activatedSubscription,
@@ -924,12 +945,27 @@ const endSubscriptionTrial = async (
 					`${data.subscription_id}:trial_end`,
 				),
 			});
+			await auditWorkerSubscription(
+				internalAdapter,
+				event,
+				subscription,
+				activatedSubscription,
+			);
+			await stageBenefitWork(
+				context,
+				event.id,
+				data.subscription_id,
+				scheduleChange && scheduleChange.outcome !== "failed"
+					? "sync"
+					: "grant",
+			);
+			return event;
 		},
 	});
 
 	const invoice = invoiceCreated.result;
 	if (scheduleChange) {
-		await runScheduleTransitionEffects(context, internalAdapter, {
+		await runScheduleTransitionEffects(context, {
 			change: scheduleChange,
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -971,17 +1007,6 @@ const endSubscriptionTrial = async (
 			objectId: data.subscription_id,
 			before: subscription,
 		});
-
-		const productIds = [
-			...new Set(subscription.items.map((item) => item.price.product_id)),
-		];
-		if (productIds.length > 0) {
-			await grantBenefitsForPurchase(context, {
-				customerId: subscription.customer_id,
-				productIds,
-				subscriptionId: data.subscription_id,
-			});
-		}
 	}
 
 	if (trialPeriodEnd !== null) {
@@ -1163,6 +1188,7 @@ const retrySubscriptionPayment = async (
 					}
 					return unpaid;
 				},
+				afterEvent: recordWorkerTransition(context, subscription),
 				event: (sub) =>
 					sub
 						? {
@@ -1202,11 +1228,6 @@ const retrySubscriptionPayment = async (
 
 		await runDunningFailedIntentEffects(context, failedIntents);
 		await runDunningUncollectibleEffects(context, uncollectible);
-
-		await revokeBenefitsForScope(context, {
-			customerId: subscription.customer_id,
-			subscriptionId: data.subscription_id,
-		});
 
 		if (!dunningState.config.emails.unpaid) return;
 		const customer = await internalAdapter.findCustomerById(
@@ -1412,6 +1433,7 @@ const cancelSubscriptionAfterDunning = async (
 					data.subscription_id,
 					{ apiVersion, requestId },
 				);
+				await auditWorkerSchedule(internalAdapter, canceledSchedule);
 				await internalAdapter.lockInvoiceWithOwners(data.invoice_id);
 				const exhausted = await failInvoiceOpenIntentsInTransaction(
 					{
@@ -1438,6 +1460,7 @@ const cancelSubscriptionAfterDunning = async (
 				if (marked) uncollectible.push(marked);
 				return sub;
 			},
+			afterEvent: recordWorkerTransition(context, subscription),
 			event: (sub) => ({
 				type: EventsEnum.SUBSCRIPTION_CANCELED,
 				data: { subscription: sub },
@@ -1477,7 +1500,7 @@ const cancelSubscriptionAfterDunning = async (
 	}
 
 	if (canceledSchedule) {
-		await runScheduleTransitionEffects(context, internalAdapter, {
+		await runScheduleTransitionEffects(context, {
 			change: canceledSchedule,
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -1487,11 +1510,6 @@ const cancelSubscriptionAfterDunning = async (
 
 	await runDunningFailedIntentEffects(context, failedIntents);
 	await runDunningUncollectibleEffects(context, uncollectible);
-
-	await revokeBenefitsForScope(context, {
-		customerId: subscription.customer_id,
-		subscriptionId: data.subscription_id,
-	});
 };
 
 export const enqueueDueSubscriptionDunning = async (
@@ -1790,9 +1808,11 @@ const cancelSubscriptionJob = async (
 						data.subscription_id,
 						{ apiVersion, requestId },
 					);
+					await auditWorkerSchedule(internalAdapter, canceledSchedule);
 				}
 				return sub;
 			},
+			afterEvent: recordWorkerTransition(context, subscription),
 			event: (sub) =>
 				sub.status === SubscriptionStatus.CANCELED
 					? {
@@ -1880,7 +1900,7 @@ const cancelSubscriptionJob = async (
 	});
 
 	if (canceledSchedule) {
-		await runScheduleTransitionEffects(context, internalAdapter, {
+		await runScheduleTransitionEffects(context, {
 			change: canceledSchedule,
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -1894,13 +1914,6 @@ const cancelSubscriptionJob = async (
 
 	for (const effects of balanceEffects) {
 		await runCustomerBalanceEffects(context, effects);
-	}
-
-	if (canceledSubscription.status === "CANCELED") {
-		await revokeBenefitsForScope(context, {
-			customerId: subscription.customer_id,
-			subscriptionId: data.subscription_id,
-		});
 	}
 
 	const customer = await requireCustomer(
@@ -2036,6 +2049,7 @@ const expireIncompleteSubscription = async (
 			);
 			return after;
 		},
+		afterEvent: recordWorkerTransition(context, subscription),
 		event: (after) =>
 			after
 				? {
@@ -2082,10 +2096,7 @@ const expireIncompleteSubscription = async (
 	for (const voided of voidedInvoices) {
 		await runVoidedInvoiceEffects(context, voided);
 	}
-	await revokeBenefitsForScope(context, {
-		customerId: subscription.customer_id,
-		subscriptionId: subscription.id,
-	});
+
 	return "expired";
 };
 
@@ -2122,6 +2133,7 @@ export const handleSubscriptionPause = async (
 			}
 			return paused;
 		},
+		afterEvent: recordWorkerTransition(context, subscription),
 		event: (sub) =>
 			sub
 				? {
@@ -2153,21 +2165,6 @@ export const handleSubscriptionPause = async (
 		objectType: "subscription",
 		objectId: data.subscription_id,
 		before: subscription,
-	});
-	await revokeBenefitsForScope(context, {
-		customerId: subscription.customer_id,
-		subscriptionId: subscription.id,
-		meterCredits: "keep",
-	}).catch((cause: unknown) => {
-		context.logger.error(
-			cause instanceof Error ? cause : new Error(String(cause)),
-			{
-				details: {
-					operation: "benefit_revoke_after_pause_failed",
-					subscriptionId: subscription.id,
-				},
-			},
-		);
 	});
 };
 
@@ -2266,6 +2263,28 @@ const resumePausedSubscription = async (
 				if (!outcome) throw new LostSubscriptionUpdate();
 				return outcome;
 			},
+			afterEvent: async ({ event, result }) => {
+				await auditWorkerSubscription(
+					internalAdapter,
+					event,
+					subscription,
+					result.subscription,
+				);
+				if (result.itemSwap)
+					await auditWorkerSubscription(
+						internalAdapter,
+						result.itemSwap.event,
+						subscription,
+						result.itemSwap.result,
+					);
+				await auditWorkerSchedule(internalAdapter, result.scheduleChange);
+				await stageBenefitWork(context, event.id, data.subscription_id, "sync");
+				return recordHeldCollection(
+					internalAdapter,
+					data.subscription_id,
+					event.id,
+				);
+			},
 			event: (resumed) => ({
 				type: EventsEnum.SUBSCRIPTION_RESUMED,
 				data: { subscription: resumed.subscription },
@@ -2285,7 +2304,7 @@ const resumePausedSubscription = async (
 	if (!resumed) return;
 
 	if (resumed.scheduleChange) {
-		await runScheduleTransitionEffects(context, internalAdapter, {
+		await runScheduleTransitionEffects(context, {
 			change: resumed.scheduleChange,
 			customerId: subscription.customer_id,
 			subscriptionId: data.subscription_id,
@@ -2320,27 +2339,12 @@ const resumePausedSubscription = async (
 		before: subscription,
 	});
 
-	await syncSubscriptionBenefits(context, {
-		customerId: subscription.customer_id,
-		subscriptionId: subscription.id,
-	}).catch((cause: unknown) => {
-		context.logger.error(
-			cause instanceof Error ? cause : new Error(String(cause)),
-			{
-				details: {
-					operation: "benefit_sync_after_resume_failed",
-					subscriptionId: subscription.id,
-				},
-			},
-		);
-	});
 	await startRestartedPeriod(context, queues, resumed);
-	if (subscriptionResumed.event) {
+	if ("afterEvent" in subscriptionResumed && subscriptionResumed.afterEvent) {
 		await requeueHeldCollection(
 			internalAdapter,
 			queues,
-			data.subscription_id,
-			subscriptionResumed.event.id,
+			subscriptionResumed.afterEvent,
 		);
 	}
 };

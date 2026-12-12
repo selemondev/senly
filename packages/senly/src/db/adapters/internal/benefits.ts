@@ -318,7 +318,7 @@ export const createBenefitsMethods = (
 
 		findBenefitsForProducts: async (productIds) => {
 			if (productIds.length === 0) return [];
-			const links = await findMany("product_benefits", [
+			const links = await findAll("product_benefits", [
 				{ field: "product_id", value: productIds, operator: "in" },
 			]);
 			const benefitIds = [...new Set(links.map((link) => link.benefit_id))];
@@ -343,12 +343,12 @@ export const createBenefitsMethods = (
 		},
 
 		findCarriedBenefitIds: async (subscriptionId) => {
-			const items = await findMany("subscription_items", [
+			const items = await findAll("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "ended_at", value: null },
 			]);
 			if (items.length === 0) return [];
-			const prices = await findMany("prices", [
+			const prices = await findAll("prices", [
 				{
 					field: "id",
 					value: [...new Set(items.map((item) => item.price_id))],
@@ -356,7 +356,7 @@ export const createBenefitsMethods = (
 				},
 			]);
 			if (prices.length === 0) return [];
-			const links = await findMany("product_benefits", [
+			const links = await findAll("product_benefits", [
 				{
 					field: "product_id",
 					value: [...new Set(prices.map((price) => price.product_id))],
@@ -364,7 +364,7 @@ export const createBenefitsMethods = (
 				},
 			]);
 			if (links.length === 0) return [];
-			const benefits = await findMany("benefits", [
+			const benefits = await findAll("benefits", [
 				{
 					field: "id",
 					value: [...new Set(links.map((link) => link.benefit_id))],
@@ -533,7 +533,7 @@ export const createBenefitsMethods = (
 		},
 
 		findBenefitGrantsByPaymentIntent: async (paymentIntentId) => {
-			const results = await findMany("benefit_grants", [
+			const results = await findAll("benefit_grants", [
 				{ field: "payment_intent_id", value: paymentIntentId },
 			]);
 			return results.map(benefitGrantResponse);
@@ -584,7 +584,7 @@ export const createBenefitsMethods = (
 			).map(benefitGrantResponse),
 
 		findGrantedBenefitGrantsForScope: async (customerId, subscriptionId) => {
-			const results = await findMany("benefit_grants", [
+			const results = await findAll("benefit_grants", [
 				{ field: "customer_id", value: customerId },
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "subscription_seat_id", value: null },
