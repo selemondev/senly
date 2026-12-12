@@ -830,6 +830,34 @@ describe("studio sql console journal", () => {
 		});
 	});
 
+	it("journals a refused billing edit without storing its SQL", async () => {
+		const served = await bootJournaled();
+		laneState.failureError = new StudioDatabaseError(
+			"read_only_connector",
+			"The SQL console is read-only.",
+		);
+		const response = await fetch(`${served.url}${DATABASE_LANE_BASE}/query`, {
+			method: "POST",
+			headers: {
+				"x-studio-token": served.token,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				sql: "delete from ledger_entries",
+				runId: "run-refused0001",
+			}),
+		});
+		expect(response.status).toBe(403);
+		await served.journal.flush();
+		const lines = await journalLines(served.root);
+		expect(lines).toHaveLength(1);
+		expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
+			op: "database.query",
+			status: 403,
+		});
+		expect(lines.join("")).not.toContain("ledger_entries");
+	});
+
 	it("counts the writes of a confirmed run that answered", async () => {
 		const served = await bootJournaled();
 		laneState.result = WRITE_RESULT;

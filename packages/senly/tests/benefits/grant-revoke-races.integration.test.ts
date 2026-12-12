@@ -32,6 +32,7 @@ import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { handleBenefitFulfillmentSweep } from "@/core/queue/workers/benefit-fulfillment";
 import { handleRefundResult } from "@/core/queue/workers/refunds";
 import {
 	meterCreateSchema,
@@ -39,6 +40,7 @@ import {
 	productCreateRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { KES_MPESA } from "@/test-support/ledger-network";
 import { partialFake } from "@/test-support/partial-fake";
@@ -1020,6 +1022,124 @@ describe.skipIf(skip !== null)(
 			);
 		}, 30_000);
 
+		test.each([
+			[BenefitType.DISCORD, "discord"],
+			[BenefitType.SLACK_CONNECT, "slack"],
+			[BenefitType.GITHUB_REPOSITORY, "github"],
+		] as const)(
+			"a %s grant survives loss of the first plugin dispatch",
+			async (type, id) => {
+				const customer = await seedCustomer();
+				const benefit = await kit.internalAdapter.createBenefit({
+					type,
+					name: "Access",
+					slug: "access-" + id,
+					properties: {},
+				});
+				const { subscription } = await seedSubscription(customer.id, [
+					benefit.id,
+				]);
+				const scope = {
+					customerId: customer.id,
+					benefitIds: [benefit.id],
+					subscriptionId: subscription.id,
+				};
+				const delivered: string[] = [];
+				const pluginContext = (
+					onGrant: (grantId: string) => void,
+					onRevoke: (grantId: string) => void = () => {},
+				) =>
+					partialFake<PaymentContext>({
+						plugins: [
+							{
+								id,
+								plugin: {
+									hooks: {
+										onBenefitRevoked: async (event) =>
+											onRevoke(event.benefitGrantId),
+										onBenefitGranted: async (event) => {
+											onGrant(event.benefitGrantId);
+										},
+									},
+								},
+								pluginContext: {},
+							},
+						],
+					}).plugins;
+				const first = { ...context, plugins: pluginContext(() => {}) };
+				await grantBenefitsForPurchase(first, scope);
+				const [grant] =
+					await kit.internalAdapter.findGrantedBenefitGrantsForScope(
+						customer.id,
+						subscription.id,
+					);
+				if (!grant) throw new Error("grant was not committed");
+				const rows = await kit.internalAdapter.findBenefitFulfillmentsByGrant(
+					grant.id,
+				);
+				expect(rows).toMatchObject([
+					{ status: BenefitFulfillmentStatus.PENDING, provider: type },
+				]);
+				await kit.pool.query(
+					"update benefit_fulfillments set updated_at=now()-interval '1 hour' where benefit_grant_id=$1",
+					[stripPrefix(grant.id)],
+				);
+				const restarted = {
+					...context,
+					plugins: pluginContext((grantId) => delivered.push(grantId)),
+				};
+				await handleBenefitFulfillmentSweep(
+					restarted,
+					kit.internalAdapter,
+					partialFake<InternalQueues>({}),
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				expect(delivered).toEqual([grant.id]);
+				await kit.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+					rows[0]!.id,
+					[BenefitFulfillmentStatus.PENDING],
+					{
+						status: BenefitFulfillmentStatus.DELIVERED,
+						external_ref: "remote-1",
+					},
+				);
+				await setSubscriptionStatus(subscription.id, SubscriptionStatus.UNPAID);
+				await revokeBenefitsForScope(first, {
+					customerId: customer.id,
+					subscriptionId: subscription.id,
+				});
+				await kit.pool.query(
+					"update benefit_fulfillments set updated_at=now()-interval '1 hour' where benefit_grant_id=$1",
+					[stripPrefix(grant.id)],
+				);
+				const revoked: string[] = [];
+				const recovery = {
+					...context,
+					plugins: pluginContext(
+						() => {},
+						(grantId) => revoked.push(grantId),
+					),
+				};
+				await handleBenefitFulfillmentSweep(
+					recovery,
+					kit.internalAdapter,
+					partialFake<InternalQueues>({}),
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				expect(revoked).toEqual(
+					type === BenefitType.SLACK_CONNECT ? [] : [grant.id],
+				);
+				const [receipt] =
+					await kit.internalAdapter.findBenefitFulfillmentsByGrant(grant.id);
+				expect(receipt?.status).toBe(
+					type === BenefitType.SLACK_CONNECT
+						? "REVOCATION_REQUIRED"
+						: "PENDING",
+				);
+			},
+		);
 		test("a revoked delivery is delivered again when the subscription recovers", async () => {
 			const customer = await seedCustomer();
 			seq += 1;

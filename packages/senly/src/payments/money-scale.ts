@@ -7,6 +7,8 @@ import {
 	parseCurrency,
 } from "@senly/shared";
 
+import { exactInteger } from "@/core/utils/exact-integer";
+
 import { fromBaseUnits } from "./asset-amount";
 import type { ProviderAsset } from "./contract";
 import type { AmountRules, PaymentMethodRouter } from "./payment-method-router";
@@ -36,13 +38,23 @@ export const isOnAmountStep = (minorUnits: number, step: number): boolean =>
 	step > 0 &&
 	minorUnits % step === 0;
 
+const amountStep = (step: number): bigint => {
+	if (!Number.isSafeInteger(step) || step <= 0)
+		throw new RangeError("Amount step must be a positive safe integer");
+	return BigInt(step);
+};
+
 export const minorUnitsToStepUnits = (
 	minorUnits: number,
 	step: number,
-): number => Math.ceil(minorUnits / step);
+): number => {
+	const amount = BigInt(exactInteger(minorUnits));
+	const size = amountStep(step);
+	return Number(amount / size + (amount % size > 0n ? 1n : 0n));
+};
 
 export const stepUnitsToMinorUnits = (units: number, step: number): number =>
-	Math.round(units * step);
+	exactInteger(BigInt(exactInteger(units)) * amountStep(step));
 
 export const quantizeToAmountStep = (
 	minorUnits: number,
@@ -51,7 +63,7 @@ export const quantizeToAmountStep = (
 	stepUnitsToMinorUnits(minorUnitsToStepUnits(minorUnits, step), step);
 
 export const floorToAmountStep = (minorUnits: number, step: number): number =>
-	Math.floor(minorUnits / step) * step;
+	stepUnitsToMinorUnits(-minorUnitsToStepUnits(-minorUnits, step), step);
 
 export const refuseAmountOffStep = (
 	minorUnits: number,

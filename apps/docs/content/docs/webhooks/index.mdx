@@ -232,9 +232,9 @@ export async function verifyDelivery(
 
 ## Event processing
 
-Network retries and manual replays can deliver the same `invoice.paid` event to your orders service more than once or out of order. Idempotent processing ensures your orders service fulfills an order once even when deliveries repeat.
+Design for **at-least-once delivery**. If your orders service commits a change but Senly misses the response, Senly can send the same event again. Deliveries can also arrive out of order. Automatic retries are finite, so monitor failed deliveries and replay them after recovery. A `2xx` acknowledges receipt. It cannot guarantee exactly-once fulfillment.
 
-- `event.id` (`evt_...`) identifies the billing event itself and stays identical across every delivery, retry, and manual replay of that event. `webhook-id` (`whd_...`) identifies one delivery of that event to one endpoint and stays constant across retries and replays of that delivery. Store processed `event.id` values to deduplicate at the event level, or track `webhook-id` (`result.id`) to deduplicate one endpoint's deliveries. Return `2xx` on repeats so Senly stops retrying.
+- `event.id` (`evt_...`) identifies the billing event itself and stays identical across every delivery, retry, and manual replay of that event. `webhook-id` (`whd_...`) identifies one delivery of that event to one endpoint and stays constant across retries and replays of that delivery. Store processed `event.id` values to deduplicate at the event level, or track `webhook-id` (`result.id`) to deduplicate one endpoint's deliveries. Return `2xx` once you confirm the event is durably saved or its business change has committed.
 - Each event carries `created_at` (Unix seconds) and `sequence` (a per-object counter, or `null` when no object applies). When an older event arrives after a newer one, fetch the latest record with `object_type` and `object_id`.
 - Nested arrays in `event.data` (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` flag such as `has_more_lines`. Fetch the full record when that flag is `true`.
 
@@ -283,11 +283,37 @@ Set `DATABASE_URL` to your orders database connection string. This standalone ve
 	../../../snippets/webhook-receiver.ts
 </include>
 
-The route returns `204` after PostgreSQL saves the event or confirms that `event.id` already exists. If the write fails, `503` tells Senly to retry. Your worker can read rows where `processed_at IS NULL`, validate the payload, apply the order update, and set `processed_at` in the same transaction.
+The route returns `204` after PostgreSQL saves the event or confirms that `event.id` already exists. If the write fails, `503` tells Senly to retry. A worker can now process one paid invoice at a time. This example assumes a validated `invoice.paid` payload and a unique `orders.invoice_id`. The row lock lets other workers skip the claimed event. The order update and inbox marker commit together.
+
+```sql
+WITH pending AS (
+    SELECT event_id, payload->>'object_id' AS invoice_id
+    FROM webhook_inbox
+    WHERE processed_at IS NULL AND payload->>'type' = 'invoice.paid'
+    AND EXISTS (SELECT 1 FROM orders WHERE orders.invoice_id = webhook_inbox.payload->>'object_id')
+    ORDER BY received_at, event_id
+    LIMIT 1 FOR UPDATE SKIP LOCKED
+), paid AS (
+    UPDATE orders
+    SET paid_at = COALESCE(orders.paid_at, now())
+    FROM pending
+    WHERE orders.invoice_id = pending.invoice_id
+    RETURNING pending.event_id
+)
+UPDATE webhook_inbox AS inbox
+SET processed_at = now()
+FROM paid
+WHERE inbox.event_id = paid.event_id
+RETURNING inbox.event_id;
+```
+
+If the worker crashes before commit, PostgreSQL rolls back both writes. After commit, the worker skips that event. An unmatched invoice stays pending. Monitor pending rows for missing orders.
+
+A database rollback cannot undo an external shipment. For a shipping API, persist a shipment request in the same transaction and have a worker send it with a stable idempotency key such as `ship:<event.id>`. Reuse that key on every retry. If the provider cannot deduplicate requests or the key has expired, reconcile uncertain outcomes against the provider's records before resending.
 
 ### Deduplicate deliveries with Redis
 
-If your orders service uses Redis, `processWebhookOnce` from `@senly/webhooks` coordinates concurrent workers and retries. It acquires a short lock keyed by `webhook-id` (`result.id`) and stores a receipt after your handler finishes, so a retried `invoice.paid` delivery records the paid invoice once.
+If your orders service uses Redis, `processWebhookOnce` from `@senly/webhooks` coordinates concurrent workers and retries. It acquires a short lock keyed by `webhook-id` (`result.id`) and stores a receipt after your handler finishes, so retries can skip a completed delivery while its receipt exists.
 
 Install `@senly/webhooks` and `ioredis` on your orders service.
 
@@ -313,7 +339,7 @@ Set `REDIS_URL` on your receiving server. First, create a `WebhookReceiptStore` 
 	../../../snippets/webhook-redis.ts
 </include>
 
-Next, verify the request with `verifyWebhookFromRequest` and your endpoint secret before passing the verified result to `processWebhookOnce`. The handler adds the paid invoice ID to a Redis set. All replicas of this handler must share the same Redis store and `scope`.
+Next, verify the request with `verifyWebhookFromRequest` and your endpoint secret before passing the verified result to `processWebhookOnce`. The handler uses `SADD` because adding the same invoice ID twice leaves a single set member. A counter increment could count the invoice twice. All replicas of this handler must share the same Redis store and `scope`.
 
 <include meta='twoslash title="app/senly/route.ts"'>
 	../../../snippets/webhook-redis-route.ts
@@ -327,7 +353,11 @@ For example, if Senly retries a delivery after losing the first response, `proce
 | `duplicate` | A receipt already exists, including for manual replays. Skip the handler and return `2xx`. |
 | `busy`      | Another worker holds the claim. Return a retryable response such as `503`.                 |
 
-A thrown handler error releases the claim and propagates to your application so the route can fail and trigger a retry. The default claim lasts 60 seconds (`leaseMs`), and receipts last 30 days (`retentionMs`). Set `leaseMs` longer than your handler's runtime. A crash after a side effect and before the receipt write can still cause a repeat on retry. For payments and fulfillment, storing a unique `event.id` in the same database transaction as the business change protects against that gap.
+A thrown handler error releases the claim and propagates to your application so the route can fail and trigger a retry. The default claim lasts 60 seconds (`leaseMs`), and receipts last 30 days (`retentionMs`).
+
+Choose a lease longer than the expected handler runtime. Expiry lets another worker start even if the first is still running. The token check prevents the first worker from releasing its successor's lock. It cannot cancel the first worker's business action.
+
+If a worker crashes after the action but before writing the receipt, a retry can repeat the action after the lease expires. A missing or expired receipt also lets the handler run again. Use the same transaction or external idempotency key described above for every attempt.
 
 ## Retries and disabling
 

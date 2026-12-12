@@ -16,6 +16,7 @@ import { runWithTransaction } from "@/core/context";
 import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapter-constants";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 import { LedgerGroupInvalidError } from "./ledger-error";
 import {
@@ -227,20 +228,22 @@ export const postInvoiceFinalized = async (
 			);
 		}
 		return {
-			amount: Number(line.amount),
-			discount_amount: Number(line.discount_amount),
+			amount: exactInteger(line.amount),
+			discount_amount: exactInteger(line.discount_amount),
 			currency: lineCurrency,
 			period_start: line.period_start ?? null,
 			period_end: line.period_end ?? null,
 			rounding:
 				line.description === INVOICE_ROUNDING_DESCRIPTION &&
 				line.price_id == null &&
-				Math.abs(Number(line.amount)) < wholeUnit,
+				Math.abs(exactInteger(line.amount)) < wholeUnit,
 		};
 	});
 	const plan = planInvoiceRecognition(plannedLines, finalizedAt);
 	const tax =
-		invoice.vat_basis === "accrual" ? Math.max(0, Number(invoice.tax ?? 0)) : 0;
+		invoice.vat_basis === "accrual"
+			? Math.max(0, exactInteger(invoice.tax ?? 0))
+			: 0;
 	if (plan.receivable + tax <= 0) return;
 	for (const slice of plan.slices) {
 		await ops.create("revenue_recognition_slices", {
@@ -289,15 +292,15 @@ const takeDeferred = async (
 		let conflict = false;
 		for (const slice of slices) {
 			if (taken >= wanted) break;
-			const take = Math.min(Number(slice.amount), wanted - taken);
+			const take = Math.min(exactInteger(slice.amount), wanted - taken);
 			const claimed = await ops.update(
 				"revenue_recognition_slices",
 				[
 					{ field: "id", value: slice.id },
 					{ field: "recognized_at", value: null },
-					{ field: "amount", value: Number(slice.amount) },
+					{ field: "amount", value: exactInteger(slice.amount) },
 				],
-				{ amount: Number(slice.amount) - take },
+				{ amount: exactInteger(slice.amount) - take },
 			);
 			if (claimed) {
 				taken += take;
@@ -382,7 +385,7 @@ export const recognizeDueRevenue = async (
 						[
 							{ field: "id", value: slice.id },
 							{ field: "recognized_at", value: null },
-							{ field: "amount", value: Number(slice.amount) },
+							{ field: "amount", value: exactInteger(slice.amount) },
 						],
 						{ recognized_at: asOf },
 					);
@@ -392,7 +395,7 @@ export const recognizeDueRevenue = async (
 				const total = sumMoney(
 					currency,
 					claimed.map((slice) =>
-						money(Number(slice.amount), parseCurrency(slice.currency)),
+						money(exactInteger(slice.amount), parseCurrency(slice.currency)),
 					),
 				);
 				const sourceId =
@@ -433,7 +436,7 @@ const sumReceivable = async (
 		],
 	);
 	const total = (direction: LedgerDirection) =>
-		Number(sums.find((group) => group.key === direction)?.sum ?? 0);
+		exactInteger(sums.find((group) => group.key === direction)?.sum ?? 0);
 	return total(LedgerDirection.DEBIT) - total(LedgerDirection.CREDIT);
 };
 
@@ -454,7 +457,7 @@ const sumVatPayable = async (
 		],
 	);
 	const total = (direction: LedgerDirection) =>
-		Number(sums.find((group) => group.key === direction)?.sum ?? 0);
+		exactInteger(sums.find((group) => group.key === direction)?.sum ?? 0);
 	return total(LedgerDirection.CREDIT) - total(LedgerDirection.DEBIT);
 };
 
@@ -485,7 +488,7 @@ export const invoiceOutstandingVat = async (
 			creditNotes.flatMap((note) => [note.id, `${note.id}:void`]),
 		),
 	]);
-	return parts.reduce((sum, part) => sum + part, 0);
+	return parts.reduce((sum, part) => exactInteger(sum + part), 0);
 };
 
 export const invoiceReceivable = async (
@@ -513,7 +516,7 @@ export const invoiceReceivable = async (
 			creditNotes.flatMap((note) => [note.id, `${note.id}:void`]),
 		),
 	]);
-	return parts.reduce((sum, part) => sum + part, 0);
+	return parts.reduce((sum, part) => exactInteger(sum + part), 0);
 };
 
 const outstandingRounding = async (
@@ -542,7 +545,7 @@ const outstandingRounding = async (
 		},
 	]);
 	const total = (direction: LedgerDirection) =>
-		Number(sums.find((group) => group.key === direction)?.sum ?? 0);
+		exactInteger(sums.find((group) => group.key === direction)?.sum ?? 0);
 	return total(LedgerDirection.CREDIT) - total(LedgerDirection.DEBIT);
 };
 
@@ -596,12 +599,16 @@ export const withRoundingReturned = async (
 				(refund.id === currentRefundId ||
 					refund.status === RefundStatus.SUCCEEDED),
 		)
-		.reduce((sum, refund) => sum + Number(refund.amount), 0);
+		.reduce(
+			(sum, refund) => exactInteger(sum + exactInteger(refund.amount)),
+			0,
+		);
 	const credited = creditNotes.reduce(
-		(sum, note) => sum + Number(note.amount),
+		(sum, note) => exactInteger(sum + exactInteger(note.amount)),
 		0,
 	);
-	if (credited + refunded < Number(invoice.total)) return group;
+	if (exactInteger(credited + refunded) < exactInteger(invoice.total))
+		return group;
 	const rounding = await outstandingRounding(
 		adapter,
 		invoiceId,
@@ -765,7 +772,7 @@ export const withRoundingRestored = async (
 		],
 	);
 	const total = (direction: LedgerDirection) =>
-		Number(sums.find((sum) => sum.key === direction)?.sum ?? 0);
+		exactInteger(sums.find((sum) => sum.key === direction)?.sum ?? 0);
 	const returned = total(LedgerDirection.DEBIT) - total(LedgerDirection.CREDIT);
 	if (returned === 0 || returned >= revenueLeg.amount) return group;
 	const legs = group.legs.flatMap((leg): LedgerLeg[] =>

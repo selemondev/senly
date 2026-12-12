@@ -19,6 +19,11 @@ import type { PaymentContext } from "@/core/types/context";
 import { getSchema, getSchemaNameForComponent } from "@/core/utils/schemas";
 import { partialFake } from "@/test-support/partial-fake";
 
+import {
+	mutationPolicies,
+	matchMutation,
+} from "../../../../mcp/src/security/mutation-policy";
+
 const VERSION = "2026-11-26";
 
 // STRUCTURAL: checks whether an arbitrary JSON value is a string.
@@ -171,6 +176,38 @@ const document = await buildOpenApiDocument({ ctx: testContext });
 const operations = readOperations(document);
 
 describe("buildOpenApiDocument", () => {
+	test("MCP reviews every mounted mutation, including routes hidden from OpenAPI", () => {
+		const mounted = routerEndpoints().flatMap(({ path, options }) => {
+			const methods = z
+				.union([z.string(), z.array(z.string())])
+				.parse(options.method);
+			return [methods]
+				.flat()
+				.filter((method) => !["GET", "OPTIONS", "HEAD"].includes(method))
+				.map((method) => method + " " + path.replace(/:(\w+)/g, "{$1}"));
+		});
+		expect([...new Set(mounted)].sort()).toEqual(
+			Object.keys(mutationPolicies).sort(),
+		);
+		for (const [template, policy] of Object.entries(mutationPolicies)) {
+			const [method, path] = template.split(" ");
+			expect(
+				matchMutation(method!, path!.replace(/\{\w+\}/g, "id_1"))?.policy,
+				template,
+			).toBe(policy);
+		}
+		expect(listApiVersions().versions).toEqual([VERSION]);
+		for (const { method, template } of operations) {
+			if (!["get", "head", "options"].includes(method))
+				expect(
+					Object.hasOwn(
+						mutationPolicies,
+						method.toUpperCase() + " " + template,
+					),
+					template,
+				).toBe(true);
+		}
+	});
 	test("emits every declared HTTP method, not just GET and POST", () => {
 		const byMethod = new Map<string, string[]>();
 		for (const { method, operation } of operations) {
@@ -533,6 +570,13 @@ describe("buildOpenApiDocument", () => {
 			...testContext,
 			pluginNamespaces: partialFake<PaymentContext["pluginNamespaces"]>({
 				demo: {
+					grantWidget: Object.assign(async () => undefined, {
+						path: "/demo_widgets/:widget_id/grant",
+						options: {
+							method: "POST" as const,
+							operationId: "grantDemoWidget",
+						},
+					}),
 					retrieveWidget: Object.assign(async () => undefined, {
 						path: "/demo_widgets/:widget_id",
 						options: {
@@ -548,6 +592,11 @@ describe("buildOpenApiDocument", () => {
 		};
 
 		const pluginDocument = await buildOpenApiDocument({ ctx: withPlugin });
+		expect(
+			pathItem(pluginDocument, "/demo_widgets/{widget_id}/grant").post
+				?.operationId,
+		).toBe("grantDemoWidget");
+		expect(matchMutation("POST", "/demo_widgets/w_1/grant")).toBeNull();
 		const widget = pathItem(pluginDocument, "/demo_widgets/{widget_id}").get;
 
 		expect(widget?.operationId).toBe("retrieveDemoWidget");

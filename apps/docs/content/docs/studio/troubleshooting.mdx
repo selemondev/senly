@@ -38,13 +38,11 @@ Studio binds a port in the `4983`–`4993` range. If all eleven ports are occupi
 
 ## Read-only and SQL console errors
 
-| Code                                        | Status | Cause and fix                                                                                                                                                   |
-| ------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`read_only`** / **`read_only_connector`** | `403`  | Studio was launched with `--read-only`. Restart without `--read-only` to create, edit, advance clocks, or execute SQL writes.                                   |
-| **`confirmation_required`**                 | `409`  | A mutating SQL statement needs explicit approval in the SQL console confirmation dialog.                                                                        |
-| **`confirmation_expired`**                  | `409`  | SQL write confirmations expire after five minutes. Execute the query again and confirm.                                                                         |
-| **`write_statement`**                       | `403`  | A write statement was sent to a read-only database lane.                                                                                                        |
-| **`timeout`**                               | `504`  | The database cancelled a slow query (**`57014`** in PostgreSQL or **`ER_QUERY_TIMEOUT`** / **`ER_QUERY_INTERRUPTED`** in MySQL). Add filters or reduce `LIMIT`. |
+| Code                                              | Status | Cause and fix                                                                                                                                                   |
+| ------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`read_only`**                                   | `403`  | The connector was launched with `--read-only`. An authorized operator can restart without the flag to use billing actions.                                      |
+| **`read_only_connector`** / **`write_statement`** | `403`  | The SQL console always rejects writes. Use a Studio action or the Senly API for billing changes and a migration for schema changes.                             |
+| **`timeout`**                                     | `504`  | The database cancelled a slow query (**`57014`** in PostgreSQL or **`ER_QUERY_TIMEOUT`** / **`ER_QUERY_INTERRUPTED`** in MySQL). Add filters or reduce `LIMIT`. |
 
 ## Lane and feature errors
 

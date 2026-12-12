@@ -203,6 +203,33 @@ describe("handleBenefitFulfillmentSweep", () => {
 		expect(hookCalls).toHaveLength(0);
 	});
 
+	it("surfaces a crashed Slack invitation without sending a second invite", async () => {
+		const spies = createSpies();
+		const calls: unknown[] = [];
+		const adapter = buildInternalAdapter(
+			[
+				makeFulfillment({
+					provider: "SLACK_CONNECT",
+					metadata: { invite_unconfirmed: true },
+					attempts: 1,
+				}),
+			],
+			spies,
+		);
+		await handleBenefitFulfillmentSweep(
+			buildContext(adapter, calls),
+			adapter,
+			noopQueues,
+			noopAdapter,
+			API_VERSION,
+		);
+		expect(calls).toEqual([]);
+		expect(spies.casCalls[0]?.patch).toMatchObject({
+			status: "FAILED",
+			attempts: 10,
+			last_error: expect.stringContaining("Verify the invitation"),
+		});
+	});
 	it("terminal-fails a fulfillment that has been PENDING past the age cap (attempts never accumulated)", async () => {
 		const spies = createSpies();
 		const hookCalls: unknown[] = [];

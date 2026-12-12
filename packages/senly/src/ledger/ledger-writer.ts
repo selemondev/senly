@@ -42,7 +42,7 @@ export interface LedgerGroup {
 }
 
 const isPositiveInteger = (value: number): boolean =>
-	Number.isInteger(value) && value > 0;
+	Number.isSafeInteger(value) && value > 0;
 
 export const postLedgerGroup = async (
 	adapterOrTx: DBAdapter | DBTransactionAdapter,
@@ -58,8 +58,8 @@ export const postLedgerGroup = async (
 	}
 
 	const firstCurrency = legs[0]!.currency;
-	let debitTotal = 0;
-	let creditTotal = 0;
+	let debitTotal = 0n;
+	let creditTotal = 0n;
 
 	for (const leg of legs) {
 		if (!isChartAccount(leg.account)) {
@@ -75,7 +75,7 @@ export const postLedgerGroup = async (
 
 		if (!isPositiveInteger(leg.amount)) {
 			throw new LedgerGroupInvalidError(
-				"Every ledger leg amount must be a positive integer in the smallest currency unit.",
+				"Every ledger leg amount must be a positive safe integer in the smallest currency unit.",
 				{
 					sourceType: group.sourceType,
 					sourceId: group.sourceId,
@@ -98,10 +98,24 @@ export const postLedgerGroup = async (
 		}
 
 		if (leg.direction === LedgerDirection.DEBIT) {
-			debitTotal += leg.amount;
+			debitTotal += BigInt(leg.amount);
 		} else {
-			creditTotal += leg.amount;
+			creditTotal += BigInt(leg.amount);
 		}
+	}
+
+	if (
+		debitTotal > Number.MAX_SAFE_INTEGER ||
+		creditTotal > Number.MAX_SAFE_INTEGER
+	) {
+		throw new LedgerGroupInvalidError(
+			"Ledger debit and credit totals must each fit in a safe integer of minor units.",
+			{
+				sourceType: group.sourceType,
+				sourceId: group.sourceId,
+				currency: firstCurrency,
+			},
+		);
 	}
 
 	if (debitTotal !== creditTotal) {
@@ -110,8 +124,8 @@ export const postLedgerGroup = async (
 			{
 				sourceType: group.sourceType,
 				sourceId: group.sourceId,
-				debitTotal,
-				creditTotal,
+				debitTotal: Number(debitTotal),
+				creditTotal: Number(creditTotal),
 			},
 		);
 	}

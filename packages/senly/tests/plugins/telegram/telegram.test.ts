@@ -143,6 +143,7 @@ const createMockPluginContext = (
 	const emittedEvents: EmittedEventRecord[] = [];
 	const enqueuedJobs: EnqueuedJobRecord[] = [];
 
+	const revoked = new Set<string>();
 	const ctx = partialFake<SenlyPluginContext>({
 		pluginId: "telegram",
 		namespace: "telegram",
@@ -152,6 +153,10 @@ const createMockPluginContext = (
 		secret: "senly_test_secret_1234567890abcdef",
 		adapter,
 		internalAdapter: {
+			findBenefitGrantById: async (id: string) => ({
+				id,
+				status: revoked.has(id) ? "REVOKED" : "GRANTED",
+			}),
 			findBenefitById: async (id: string) =>
 				overrides.benefits?.[id]
 					? partialFake<
@@ -211,7 +216,7 @@ const createMockPluginContext = (
 		},
 	});
 
-	return { ctx, emittedEvents, enqueuedJobs };
+	return { ctx, emittedEvents, enqueuedJobs, revoked };
 };
 
 interface MockBotHandles {
@@ -456,9 +461,8 @@ describe("telegram plugin", () => {
 
 	it("handles channel binding checks, paid-before-link deep linking, contact capture, join tracking, and overlapping grant revocations", async () => {
 		const adapter = createInMemoryAdapter();
-		const { ctx, emittedEvents, enqueuedJobs } = createMockPluginContext(
-			adapter,
-			{
+		const { ctx, emittedEvents, enqueuedJobs, revoked } =
+			createMockPluginContext(adapter, {
 				benefits: {
 					ben_vip: { id: "ben_vip" },
 					ben_vip_bundle: { id: "ben_vip_bundle" },
@@ -466,8 +470,7 @@ describe("telegram plugin", () => {
 				customersByPhone: {
 					"254711223344": { id: "cus_contact", phone_number: "254711223344" },
 				},
-			},
-		);
+			});
 		const { client, mocks } = createMockBotClient();
 		const plugin = telegram({ client });
 		plugin.init?.();
@@ -741,6 +744,7 @@ describe("telegram plugin", () => {
 			},
 			ctx,
 		);
+		revoked.add("bg_1");
 		const revokeJob1 = enqueuedJobs[enqueuedJobs.length - 1]!;
 		expect(revokeJob1.name).toBe(TELEGRAM_JOB_REVOKE_CHANNEL);
 		await jobs[TELEGRAM_JOB_REVOKE_CHANNEL].handler(
@@ -761,14 +765,32 @@ describe("telegram plugin", () => {
 			},
 			ctx,
 		);
+		revoked.add("bg_2");
 		const revokeJob2 = enqueuedJobs[enqueuedJobs.length - 1]!;
-		await jobs[TELEGRAM_JOB_REVOKE_CHANNEL].handler(
-			{
-				grantId: revokeJob2.payload.grantId!,
-				removeMember: revokeJob2.payload.removeMember!,
-			},
-			ctx,
+		const removeLast = () =>
+			jobs[TELEGRAM_JOB_REVOKE_CHANNEL].handler(
+				{
+					grantId: revokeJob2.payload.grantId!,
+					removeMember: revokeJob2.payload.removeMember!,
+				},
+				ctx,
+			);
+		mocks.revokeChatInviteLink.mockRejectedValueOnce(
+			new TelegramBotApiError("insufficient rights", {
+				status: 403,
+				errorCode: 403,
+				retryable: false,
+			}),
 		);
+		await expect(removeLast()).rejects.toBeInstanceOf(UnrecoverableError);
+		expect(mocks.banChatMember).not.toHaveBeenCalled();
+		mocks.banChatMember.mockRejectedValueOnce(new Error("offline"));
+		await expect(removeLast()).rejects.toThrow("offline");
+		const inviteCalls = mocks.revokeChatInviteLink.mock.calls.length;
+		await removeLast();
+		await removeLast();
+		expect(mocks.revokeChatInviteLink).toHaveBeenCalledTimes(inviteCalls);
+		expect(mocks.unbanChatMember).toHaveBeenCalledTimes(1);
 		expect(mocks.banChatMember).toHaveBeenCalledWith(
 			expect.objectContaining({
 				chatId: "-1001987654321",
@@ -842,7 +864,7 @@ describe("telegram plugin", () => {
 
 	it("handles concurrent overlapping revocations, retryable ban 429 rollback, and dangling invite cleanup on 403", async () => {
 		const adapter = createInMemoryAdapter();
-		const { ctx } = createMockPluginContext(adapter, {
+		const { ctx, revoked } = createMockPluginContext(adapter, {
 			benefits: {
 				ben_1: { id: "ben_1" },
 				ben_2: { id: "ben_2" },
@@ -915,6 +937,8 @@ describe("telegram plugin", () => {
 			await jobs[TELEGRAM_JOB_GRANT_CHANNEL].handler({ grantId: g.id }, ctx);
 		}
 
+		revoked.add("bg_c1");
+		revoked.add("bg_c2");
 		await Promise.all(
 			grants.map((g) =>
 				jobs[TELEGRAM_JOB_REVOKE_CHANNEL].handler(

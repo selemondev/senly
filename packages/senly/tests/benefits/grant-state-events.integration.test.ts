@@ -512,6 +512,7 @@ describe.skipIf(skip !== null)(
 		const revokeDeliveredFulfillment = async (
 			type: BenefitType,
 			provider: "SLACK_CONNECT" | "DISCORD",
+			status: BenefitFulfillmentStatus = BenefitFulfillmentStatus.DELIVERED,
 		) => {
 			seq += 1;
 			const customer = await seedCustomer();
@@ -535,7 +536,7 @@ describe.skipIf(skip !== null)(
 			const fulfillment = await kit.internalAdapter.createBenefitFulfillment({
 				benefit_grant_id: grantId,
 				provider,
-				status: BenefitFulfillmentStatus.DELIVERED,
+				status,
 			});
 
 			await revokeBenefitsForScope(context, {
@@ -559,6 +560,25 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
+		test.each([
+			BenefitFulfillmentStatus.PENDING,
+			BenefitFulfillmentStatus.FAILED,
+		])(
+			"revocation during %s delivery requests an external check",
+			async (status) => {
+				const result = await revokeDeliveredFulfillment(
+					BenefitType.DISCORD,
+					"DISCORD",
+					status,
+				);
+				expect(result.status).toBe(
+					BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+				);
+				expect(result.events).toEqual([
+					EventsEnum.BENEFIT_GRANT_MANUAL_REVOCATION_REQUIRED,
+				]);
+			},
+		);
 		test("a revoked Slack Connect grant flags its fulfillment for removal by hand", async () => {
 			const result = await revokeDeliveredFulfillment(
 				BenefitType.SLACK_CONNECT,

@@ -7,6 +7,8 @@ import {
 	checkInvariants,
 	noCrossCurrencyApplication,
 	perCurrencyConservation,
+	receiptAllocationsMatch,
+	taxLiability,
 	vatBasisStamped,
 	vatConservationAccrual,
 	vatConservationCash,
@@ -2004,6 +2006,25 @@ describe("I24 — vatConservationAccrual", () => {
 });
 
 describe("I22 BALANCE REDERIVATION", () => {
+	it("retains the last two units after a large credit and offsetting debit", () => {
+		const customer = { customerId: "cus_exact", currency: "KES" };
+		const max = Number.MAX_SAFE_INTEGER;
+		const snapshot = {
+			customerBalances: [{ ...customer, balance: 2 }],
+			customerBalancePostings: [
+				{ ...customer, direction: "CREDIT", amount: max },
+				{ ...customer, direction: "CREDIT", amount: 2 },
+				{ ...customer, direction: "DEBIT", amount: max },
+			],
+		} as const;
+		expect(balanceRederivation.check(snapshot)).toEqual([]);
+		expect(
+			balanceRederivation.check({
+				...snapshot,
+				customerBalances: [{ ...customer, balance: 1 }],
+			}),
+		).toMatchObject([{ evidence: { derivedBalance: 2, difference: -1 } }]);
+	});
 	it("passes when each customer's per-currency balance matches their ledger postings", () => {
 		expect(
 			balanceRederivation.check({
@@ -2606,5 +2627,76 @@ describe("I26 — noCrossCurrencyApplication", () => {
 			(v) => v.invariant === "I1_CONSERVATION",
 		);
 		expect(i1Violations).toHaveLength(1);
+	});
+});
+
+describe("exact reconciliation beyond the safe aggregate range", () => {
+	it.each(["cash", "accrual"] as const)(
+		"detects a one-unit %s VAT deficit",
+		(vatBasis) => {
+			const leg = (
+				direction: LedgerLeg["direction"],
+				amount: number,
+			): LedgerLeg => ({
+				entryGroupId: "vat",
+				currency: "KES",
+				direction,
+				amount,
+				account: "VAT_PAYABLE",
+				sourceId: "source",
+				sourceType: direction === "CREDIT" ? "payment_intent" : "refund",
+				vatBasis,
+			});
+			const ledgerLegs = [
+				leg("CREDIT", Number.MAX_SAFE_INTEGER),
+				leg("CREDIT", 1),
+				leg("DEBIT", Number.MAX_SAFE_INTEGER),
+				leg("DEBIT", 2),
+			];
+			for (const invariant of [
+				taxLiability,
+				vatBasis === "cash" ? vatConservationCash : vatConservationAccrual,
+			]) {
+				const violations = invariant.check({ ledgerLegs });
+				expect(violations).toContainEqual(
+					expect.objectContaining({
+						evidence: expect.objectContaining({
+							balance: -1,
+							debited: "9007199254740993",
+						}),
+					}),
+				);
+				expect(() => JSON.stringify(violations)).not.toThrow();
+			}
+		},
+	);
+	it("nets only corrections in the allocation currency before comparing to the receipt", () => {
+		const row = {
+			receiptId: "r",
+			paymentIntentId: "p",
+			currency: "KES",
+			attemptId: null,
+		};
+		expect(
+			receiptAllocationsMatch.check({
+				paymentReceipts: [
+					{
+						id: "r",
+						paymentIntentId: "p",
+						status: "SETTLED",
+						settledAmount: Number.MAX_SAFE_INTEGER,
+						settledCurrency: "KES",
+					},
+				],
+				paymentReceiptAllocations: [
+					{ ...row, amount: Number.MAX_SAFE_INTEGER },
+					{ ...row, amount: 2 },
+				],
+				correctionCredits: [
+					{ refundId: "a", paymentIntentId: "p", currency: "KES", amount: 2 },
+					{ refundId: "b", paymentIntentId: "p", currency: "USD", amount: 1 },
+				],
+			}),
+		).toEqual([]);
 	});
 });

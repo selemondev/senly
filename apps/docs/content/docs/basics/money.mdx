@@ -62,6 +62,23 @@ Payment methods enforce fixed amount steps and per-payment limits. Amounts off t
 - A one-time `KES` price of `150050` fails at creation time with **`400`** **`INVALID_AMOUNT`**.
 - Payments above a method's ceiling fail with **`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**.
 
+## Integer limits and rounding
+
+JavaScript can represent every integer from `-9,007,199,254,740,991` through `9,007,199,254,740,991` exactly. These bounds apply in **minor units**. They also apply to totals. For example, two valid ledger groups can make a report for one account too large to return. Request smaller date ranges and keep each currency separate.
+
+| Operation                         | Limit or rounding rule                                                                                                                                                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Prices and invoices               | A unit amount, line product, subtotal, discount, tax and final total must each fit in a safe integer. Proration rounds a half away from zero.                                                                                                                                                                            |
+| Ledger posting                    | Each leg must be positive. Each side of the group must fit in a safe integer, and debits must equal credits in the same currency.                                                                                                                                                                                        |
+| Customer balance and credit notes | One balance movement or credit note amount is limited to 2,147,483,647 minor units. The running balance must fit in a safe integer.                                                                                                                                                                                      |
+| Refunds                           | The remaining refundable amount limits a refund. An external reversal accepts at most 2,147,483,647 minor units.                                                                                                                                                                                                         |
+| Discounts and VAT                 | Percentage discounts round down. Proportional allocations assign whole minor units first, then give leftover units to the largest remainders in order, breaking ties by input position.                                                                                                                                  |
+| Usage                             | A usage record accepts at most 2,147,483,647 units. Charges must fit in safe integers. Package quantities round up or down as configured.                                                                                                                                                                                |
+| Recurring revenue                 | Normalize day, week, month and year prices using 365 days, 52 weeks and 12 months per year. Sum the exact fractions for each customer in each currency, then round to the nearest minor unit with ties toward positive infinity. Annual recurring revenue is 12 times monthly recurring revenue and must fit separately. |
+| Ledger balance reports            | Debit and credit totals for each currency and account must each fit, even when their difference would fit.                                                                                                                                                                                                               |
+
+When reading SQL `BIGINT` or `DECIMAL` values, keep the original integer string or `bigint` until you can check the range. A JavaScript number that has already been rounded cannot recover the original minor units. Senly uses exact integer arithmetic for intermediate products such as proportional allocations and checks the bounds before returning numeric amounts.
+
 ## Money helpers
 
 **`@senly/shared`** exports the `Money` type and arithmetic helpers used inside Senly. Every helper throws if currencies differ or if an amount is not a safe integer.

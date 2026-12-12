@@ -17,10 +17,15 @@ import type {
 import { TERMINAL_STATES } from "./types";
 
 const isNonNegativeInteger = (value: number): boolean =>
-	Number.isInteger(value) && value >= 0;
+	Number.isSafeInteger(value) && value >= 0;
 
 const isPositiveInteger = (value: number): boolean =>
-	Number.isInteger(value) && value > 0;
+	Number.isSafeInteger(value) && value > 0;
+
+const evidenceInteger = (value: bigint) =>
+	value > Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER
+		? String(value)
+		: Number(value);
 
 export const conservation: Invariant = {
 	id: "I1_CONSERVATION",
@@ -53,8 +58,8 @@ export const conservation: Invariant = {
 					evidence: { entryGroupId, currencies: [...currencies] },
 				});
 			}
-			let debitTotal = 0;
-			let creditTotal = 0;
+			let debitTotal = 0n;
+			let creditTotal = 0n;
 			for (const leg of groupLegs) {
 				if (!isPositiveInteger(leg.amount)) {
 					violations.push({
@@ -63,16 +68,22 @@ export const conservation: Invariant = {
 						detail: "ledger leg amount is not a positive integer",
 						evidence: { entryGroupId, amount: leg.amount },
 					});
+					continue;
 				}
-				if (leg.direction === "DEBIT") debitTotal += leg.amount;
-				else creditTotal += leg.amount;
+				if (currencies.size > 1) continue;
+				if (leg.direction === "DEBIT") debitTotal += BigInt(leg.amount);
+				else creditTotal += BigInt(leg.amount);
 			}
 			if (debitTotal !== creditTotal) {
 				violations.push({
 					invariant: "I1_CONSERVATION",
 					severity: "CRITICAL",
 					detail: "ledger entry group does not balance (debits !== credits)",
-					evidence: { entryGroupId, debitTotal, creditTotal },
+					evidence: {
+						entryGroupId,
+						debitTotal: evidenceInteger(debitTotal),
+						creditTotal: evidenceInteger(creditTotal),
+					},
 				});
 			}
 		}
@@ -239,7 +250,13 @@ export const invoiceArithmetic: Invariant = {
 		if (!invoices) return [];
 		const violations: Violation[] = [];
 		for (const inv of invoices) {
-			const expectedTotal = inv.subtotal + inv.tax - inv.discount;
+			const expectedTotal = [inv.subtotal, inv.tax, inv.discount].every(
+				Number.isSafeInteger,
+			)
+				? evidenceInteger(
+						BigInt(inv.subtotal) + BigInt(inv.tax) - BigInt(inv.discount),
+					)
+				: "invalid invoice amounts";
 			if (inv.total !== expectedTotal) {
 				violations.push({
 					invariant: "I6_INVOICE_ARITHMETIC",
@@ -332,18 +349,22 @@ export const taxLiability: Invariant = {
 		if (!legs) return [];
 		const { resolveInvoiceId, resolveBasis } = buildVatLookup(snapshot);
 		const violations: Violation[] = [];
-		const byCurrency = new Map<string, { credited: number; debited: number }>();
+		const byCurrency = new Map<string, { credited: bigint; debited: bigint }>();
 		for (const leg of legs) {
-			if (leg.account !== VAT_PAYABLE_ACCOUNT) continue;
+			if (
+				leg.account !== VAT_PAYABLE_ACCOUNT ||
+				!Number.isSafeInteger(leg.amount)
+			)
+				continue;
 			const totals = byCurrency.get(leg.currency) ?? {
-				credited: 0,
-				debited: 0,
+				credited: 0n,
+				debited: 0n,
 			};
 			byCurrency.set(leg.currency, totals);
 			if (leg.direction === "CREDIT") {
-				totals.credited += leg.amount;
+				totals.credited += BigInt(leg.amount);
 			} else {
-				totals.debited += leg.amount;
+				totals.debited += BigInt(leg.amount);
 				const basis = resolveBasis(leg, resolveInvoiceId(leg));
 				const allowed =
 					basis === "accrual"
@@ -371,7 +392,12 @@ export const taxLiability: Invariant = {
 				severity: "CRITICAL",
 				detail:
 					"VAT_PAYABLE balance is negative (more tax un-booked than was collected)",
-				evidence: { currency, credited, debited, balance: credited - debited },
+				evidence: {
+					currency,
+					credited: evidenceInteger(credited),
+					debited: evidenceInteger(debited),
+					balance: evidenceInteger(credited - debited),
+				},
 			});
 		}
 		return violations;
@@ -420,16 +446,21 @@ export const feesAndFloatNeedPayoutPort: Invariant = {
 	},
 };
 
+const allocationKey = (intentId: string, currency: string) =>
+	JSON.stringify([intentId, currency]);
+
 const resolveCorrectionCreditsByIntent = (
 	snapshot: Snapshot,
-): Map<string, number> => {
-	const totals = new Map<string, number>();
+): Map<string, bigint> => {
+	const totals = new Map<string, bigint>();
+	const add = (intentId: string, currency: string, amount: number) => {
+		if (!Number.isSafeInteger(amount)) return;
+		const key = allocationKey(intentId, currency);
+		totals.set(key, (totals.get(key) ?? 0n) + BigInt(amount));
+	};
 	if (snapshot.correctionCredits !== undefined) {
 		for (const credit of snapshot.correctionCredits) {
-			totals.set(
-				credit.paymentIntentId,
-				(totals.get(credit.paymentIntentId) ?? 0) + credit.amount,
-			);
+			add(credit.paymentIntentId, credit.currency, credit.amount);
 		}
 		return totals;
 	}
@@ -453,15 +484,12 @@ const resolveCorrectionCreditsByIntent = (
 			}
 			const intentId = refundToIntent.get(leg.sourceId);
 			if (!intentId) continue;
-			totals.set(intentId, (totals.get(intentId) ?? 0) + leg.amount);
+			add(intentId, leg.currency, leg.amount);
 		}
 		return totals;
 	}
 	for (const refund of correctionRefunds) {
-		totals.set(
-			refund.paymentIntentId,
-			(totals.get(refund.paymentIntentId) ?? 0) + (refund.amount ?? 0),
-		);
+		add(refund.paymentIntentId, refund.currency, refund.amount ?? 0);
 	}
 	return totals;
 };
@@ -581,32 +609,35 @@ const apportionCorrectionCredits = (
 	allocations: readonly NonNullable<
 		Snapshot["paymentReceiptAllocations"]
 	>[number][],
-	correctionsByIntent: ReadonlyMap<string, number>,
-): Map<NonNullable<Snapshot["paymentReceiptAllocations"]>[number], number> => {
+	correctionsByIntent: ReadonlyMap<string, bigint>,
+): Map<NonNullable<Snapshot["paymentReceiptAllocations"]>[number], bigint> => {
 	const byIntent = new Map<
 		string,
 		NonNullable<Snapshot["paymentReceiptAllocations"]>[number][]
 	>();
 	for (const allocation of allocations) {
-		const bucket = byIntent.get(allocation.paymentIntentId);
+		const key = allocationKey(allocation.paymentIntentId, allocation.currency);
+		const bucket = byIntent.get(key);
 		if (bucket) bucket.push(allocation);
-		else byIntent.set(allocation.paymentIntentId, [allocation]);
+		else byIntent.set(key, [allocation]);
 	}
 	const shares = new Map<
 		NonNullable<Snapshot["paymentReceiptAllocations"]>[number],
-		number
+		bigint
 	>();
-	for (const [intentId, rows] of byIntent) {
+	for (const [key, rows] of byIntent) {
 		const ordered = [...rows].sort((left, right) =>
 			left.receiptId.localeCompare(right.receiptId),
 		);
-		let remaining = correctionsByIntent.get(intentId) ?? 0;
+		let remaining = correctionsByIntent.get(key) ?? 0n;
 		for (let index = 0; index < ordered.length; index += 1) {
 			const row = ordered[index]!;
+			if (!Number.isSafeInteger(row.amount)) continue;
+			const amount = BigInt(row.amount);
 			const share =
-				index === ordered.length - 1
+				index === ordered.length - 1 || remaining <= amount
 					? remaining
-					: Math.min(row.amount, Math.max(0, remaining));
+					: amount;
 			remaining -= share;
 			shares.set(row, share);
 		}
@@ -638,15 +669,20 @@ export const receiptAllocationsMatch: Invariant = {
 		const violations: Violation[] = [];
 		for (const receipt of receipts) {
 			const rows = byReceipt.get(receipt.id) ?? [];
-			let allocatedTotal = 0;
-			let correctionTotal = 0;
+			const currency = receipt.settledCurrency || rows[0]?.currency;
+			let allocatedTotal = 0n;
+			let correctionTotal = 0n;
 			for (const row of rows) {
-				allocatedTotal += row.amount;
-				correctionTotal += correctionShares.get(row) ?? 0;
-				if (
-					receipt.settledCurrency &&
-					row.currency !== receipt.settledCurrency
-				) {
+				if (!Number.isSafeInteger(row.amount)) {
+					violations.push({
+						invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
+						severity: "CRITICAL",
+						detail: "receipt allocation amount is not a safe integer",
+						evidence: { receiptId: receipt.id, amount: row.amount },
+					});
+					continue;
+				}
+				if (row.currency !== currency) {
 					violations.push({
 						invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
 						severity: "CRITICAL",
@@ -659,7 +695,10 @@ export const receiptAllocationsMatch: Invariant = {
 							settledCurrency: receipt.settledCurrency,
 						},
 					});
+					continue;
 				}
+				allocatedTotal += BigInt(row.amount);
+				correctionTotal += correctionShares.get(row) ?? 0n;
 			}
 			const netAllocated = allocatedTotal - correctionTotal;
 			if (receipt.status === "SETTLED") {
@@ -679,10 +718,10 @@ export const receiptAllocationsMatch: Invariant = {
 							receiptId: receipt.id,
 							settledAmount: receipt.settledAmount ?? null,
 							settledCurrency: receipt.settledCurrency ?? null,
-							netAllocated,
+							netAllocated: evidenceInteger(netAllocated),
 						},
 					});
-				} else if (netAllocated !== receipt.settledAmount) {
+				} else if (evidenceInteger(netAllocated) !== receipt.settledAmount) {
 					violations.push({
 						invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
 						severity: "CRITICAL",
@@ -691,13 +730,13 @@ export const receiptAllocationsMatch: Invariant = {
 						evidence: {
 							receiptId: receipt.id,
 							settledAmount: receipt.settledAmount,
-							netAllocated,
-							allocatedTotal,
-							correctionTotal,
+							netAllocated: evidenceInteger(netAllocated),
+							allocatedTotal: evidenceInteger(allocatedTotal),
+							correctionTotal: evidenceInteger(correctionTotal),
 						},
 					});
 				}
-			} else if (netAllocated !== 0) {
+			} else if (netAllocated !== 0n) {
 				violations.push({
 					invariant: "I27_RECEIPT_ALLOCATIONS_MATCH",
 					severity: "CRITICAL",
@@ -705,7 +744,7 @@ export const receiptAllocationsMatch: Invariant = {
 					evidence: {
 						receiptId: receipt.id,
 						status: receipt.status,
-						netAllocated,
+						netAllocated: evidenceInteger(netAllocated),
 					},
 				});
 			}
@@ -771,10 +810,13 @@ export const oneCapturePerSource: Invariant = {
 			);
 			if (uncanceled.length <= 1) continue;
 			const settledAmount = receiptById.get(receiptId)?.settledAmount ?? null;
-			const uncanceledTotal = uncanceled.reduce(
-				(sum, row) => sum + row.amount,
-				0,
-			);
+			const currency =
+				receiptById.get(receiptId)?.settledCurrency ?? uncanceled[0]?.currency;
+			const uncanceledTotal = uncanceled.every(
+				(row) => row.currency === currency && Number.isSafeInteger(row.amount),
+			)
+				? uncanceled.reduce((sum, row) => sum + BigInt(row.amount), 0n)
+				: null;
 			const knownKinds = uncanceled.every((row) =>
 				intentKindById.has(row.paymentIntentId),
 			);
@@ -787,12 +829,15 @@ export const oneCapturePerSource: Invariant = {
 				const validExcessSplit =
 					captureCount === 1 &&
 					balanceFundingCount === 1 &&
-					(settledAmount === null || uncanceledTotal === settledAmount);
+					uncanceledTotal !== null &&
+					(settledAmount === null ||
+						evidenceInteger(uncanceledTotal) === settledAmount);
 				if (validExcessSplit) continue;
 			} else if (
 				uncanceled.length === 2 &&
 				settledAmount !== null &&
-				uncanceledTotal === settledAmount
+				uncanceledTotal !== null &&
+				evidenceInteger(uncanceledTotal) === settledAmount
 			) {
 				continue;
 			}
@@ -805,7 +850,8 @@ export const oneCapturePerSource: Invariant = {
 					receiptId,
 					uncanceledCount: uncanceled.length,
 					uncanceledIntents: uncanceled.map((row) => row.paymentIntentId),
-					uncanceledTotal,
+					uncanceledTotal:
+						uncanceledTotal === null ? null : evidenceInteger(uncanceledTotal),
 					settledAmount,
 				},
 			});
@@ -866,10 +912,21 @@ export const balanceRederivation: Invariant = {
 		const balances = snapshot.customerBalances;
 		const postings = snapshot.customerBalancePostings;
 		if (!balances || !postings) return [];
+		const violations: Violation[] = [];
+		const checked = (amount: number, customerId: string, currency: string) => {
+			if (Number.isSafeInteger(amount)) return BigInt(amount);
+			violations.push({
+				invariant: "I25_BALANCE_REDERIVATION",
+				severity: "CRITICAL",
+				detail: "customer balance or posting is not a safe integer",
+				evidence: { customerId, currency, amount },
+			});
+			return 0n;
+		};
 		const pairs = new Map<string, { customerId: string; currency: string }>();
-		const cached = new Map<string, number>();
-		const posted = new Map<string, number>();
-		const held = new Map<string, number>();
+		const cached = new Map<string, bigint>();
+		const posted = new Map<string, bigint>();
+		const held = new Map<string, bigint>();
 		const keyOf = (customerId: string, currency: string): string => {
 			const key = `${customerId}\0${currency}`;
 			if (!pairs.has(key)) pairs.set(key, { customerId, currency });
@@ -877,27 +934,38 @@ export const balanceRederivation: Invariant = {
 		};
 		for (const row of balances) {
 			const key = keyOf(row.customerId, row.currency);
-			cached.set(key, (cached.get(key) ?? 0) + row.balance);
+			cached.set(
+				key,
+				(cached.get(key) ?? 0n) +
+					checked(row.balance, row.customerId, row.currency),
+			);
 		}
 		for (const posting of postings) {
 			const key = keyOf(posting.customerId, posting.currency);
 			const signed =
 				posting.direction === "CREDIT" ? posting.amount : -posting.amount;
-			posted.set(key, (posted.get(key) ?? 0) + signed);
+			posted.set(
+				key,
+				(posted.get(key) ?? 0n) +
+					checked(signed, posting.customerId, posting.currency),
+			);
 		}
 		for (const hold of snapshot.customerBalanceHolds ?? []) {
 			const key = keyOf(hold.customerId, hold.currency);
-			held.set(key, (held.get(key) ?? 0) + hold.balance);
+			held.set(
+				key,
+				(held.get(key) ?? 0n) +
+					checked(hold.balance, hold.customerId, hold.currency),
+			);
 		}
-		const violations: Violation[] = [];
 		const ordered = [...pairs.entries()].sort(([, left], [, right]) =>
 			left.customerId === right.customerId
 				? left.currency.localeCompare(right.currency)
 				: left.customerId.localeCompare(right.customerId),
 		);
 		for (const [key, { customerId, currency }] of ordered) {
-			const cachedBalance = cached.get(key) ?? 0;
-			const derivedBalance = (posted.get(key) ?? 0) - (held.get(key) ?? 0);
+			const cachedBalance = cached.get(key) ?? 0n;
+			const derivedBalance = (posted.get(key) ?? 0n) - (held.get(key) ?? 0n);
 			if (cachedBalance !== derivedBalance) {
 				violations.push({
 					invariant: "I25_BALANCE_REDERIVATION",
@@ -906,9 +974,9 @@ export const balanceRederivation: Invariant = {
 					evidence: {
 						customerId,
 						currency,
-						cachedBalance,
-						derivedBalance,
-						difference: cachedBalance - derivedBalance,
+						cachedBalance: evidenceInteger(cachedBalance),
+						derivedBalance: evidenceInteger(derivedBalance),
+						difference: evidenceInteger(cachedBalance - derivedBalance),
 					},
 				});
 			}
@@ -924,31 +992,44 @@ export const perCurrencyConservation: Invariant = {
 		const legs = snapshot.ledgerLegs;
 		if (!legs) return [];
 		const violations: Violation[] = [];
-		const totals = new Map<string, { debit: number; credit: number }>();
+		const totals = new Map<string, { debit: bigint; credit: bigint }>();
 		const groupTotals = new Map<
 			string,
 			{
 				entryGroupId: string;
 				currency: string;
-				debit: number;
-				credit: number;
+				debit: bigint;
+				credit: bigint;
 			}
 		>();
 		for (const leg of legs) {
-			const bucket = totals.get(leg.currency) ?? { debit: 0, credit: 0 };
-			if (leg.direction === "DEBIT") bucket.debit += leg.amount;
-			else bucket.credit += leg.amount;
+			if (!Number.isSafeInteger(leg.amount)) {
+				violations.push({
+					invariant: "PER_CURRENCY_CONSERVATION",
+					severity: "CRITICAL",
+					detail: "ledger amount is not a safe integer",
+					evidence: {
+						entryGroupId: leg.entryGroupId,
+						currency: leg.currency,
+						amount: leg.amount,
+					},
+				});
+				continue;
+			}
+			const bucket = totals.get(leg.currency) ?? { debit: 0n, credit: 0n };
+			if (leg.direction === "DEBIT") bucket.debit += BigInt(leg.amount);
+			else bucket.credit += BigInt(leg.amount);
 			totals.set(leg.currency, bucket);
 
 			const groupKey = `${leg.entryGroupId}\0${leg.currency}`;
 			const groupBucket = groupTotals.get(groupKey) ?? {
 				entryGroupId: leg.entryGroupId,
 				currency: leg.currency,
-				debit: 0,
-				credit: 0,
+				debit: 0n,
+				credit: 0n,
 			};
-			if (leg.direction === "DEBIT") groupBucket.debit += leg.amount;
-			else groupBucket.credit += leg.amount;
+			if (leg.direction === "DEBIT") groupBucket.debit += BigInt(leg.amount);
+			else groupBucket.credit += BigInt(leg.amount);
 			groupTotals.set(groupKey, groupBucket);
 		}
 		for (const {
@@ -965,8 +1046,8 @@ export const perCurrencyConservation: Invariant = {
 					evidence: {
 						entryGroupId,
 						currency,
-						debitTotal: debit,
-						creditTotal: credit,
+						debitTotal: evidenceInteger(debit),
+						creditTotal: evidenceInteger(credit),
 					},
 				});
 			}
@@ -977,7 +1058,11 @@ export const perCurrencyConservation: Invariant = {
 					invariant: "PER_CURRENCY_CONSERVATION",
 					severity: "CRITICAL",
 					detail: "ledger debits and credits do not balance for currency",
-					evidence: { currency, debitTotal: debit, creditTotal: credit },
+					evidence: {
+						currency,
+						debitTotal: evidenceInteger(debit),
+						creditTotal: evidenceInteger(credit),
+					},
 				});
 			}
 		}
@@ -1152,26 +1237,30 @@ export const vatConservationCash: Invariant = {
 		const { invoiceById, resolveInvoiceId, resolveBasis } =
 			buildVatLookup(snapshot);
 		const violations: Violation[] = [];
-		const byCurrency = new Map<string, { credited: number; debited: number }>();
+		const byCurrency = new Map<string, { credited: bigint; debited: bigint }>();
 		const byInvoice = new Map<
 			string,
-			{ credited: number; debited: number; legs: LedgerLeg[] }
+			{ credited: bigint; debited: bigint; legs: LedgerLeg[] }
 		>();
 
 		for (const leg of legs) {
-			if (leg.account !== VAT_PAYABLE_ACCOUNT) continue;
+			if (
+				leg.account !== VAT_PAYABLE_ACCOUNT ||
+				!Number.isSafeInteger(leg.amount)
+			)
+				continue;
 			const invoiceId = resolveInvoiceId(leg);
 			if (resolveBasis(leg, invoiceId) !== "cash") continue;
 
 			const currencyTotals = byCurrency.get(leg.currency) ?? {
-				credited: 0,
-				debited: 0,
+				credited: 0n,
+				debited: 0n,
 			};
 			byCurrency.set(leg.currency, currencyTotals);
 			if (leg.direction === "CREDIT") {
-				currencyTotals.credited += leg.amount;
+				currencyTotals.credited += BigInt(leg.amount);
 			} else {
-				currencyTotals.debited += leg.amount;
+				currencyTotals.debited += BigInt(leg.amount);
 				if (!ALLOWED_VAT_DEBIT_SOURCE_TYPES.has(leg.sourceType)) {
 					violations.push({
 						invariant: "I23_VAT_CONSERVATION_CASH",
@@ -1204,14 +1293,15 @@ export const vatConservationCash: Invariant = {
 					continue;
 				}
 				const invoiceTotals = byInvoice.get(invoiceId) ?? {
-					credited: 0,
-					debited: 0,
+					credited: 0n,
+					debited: 0n,
 					legs: [],
 				};
 				byInvoice.set(invoiceId, invoiceTotals);
 				invoiceTotals.legs.push(leg);
-				if (leg.direction === "CREDIT") invoiceTotals.credited += leg.amount;
-				else invoiceTotals.debited += leg.amount;
+				if (leg.direction === "CREDIT")
+					invoiceTotals.credited += BigInt(leg.amount);
+				else invoiceTotals.debited += BigInt(leg.amount);
 				if (ACCRUAL_ONLY_VAT_SOURCE_TYPES.has(leg.sourceType)) {
 					violations.push({
 						invariant: "I23_VAT_CONSERVATION_CASH",
@@ -1239,9 +1329,9 @@ export const vatConservationCash: Invariant = {
 				evidence: {
 					currency,
 					basis: "cash",
-					credited,
-					debited,
-					balance: credited - debited,
+					credited: evidenceInteger(credited),
+					debited: evidenceInteger(debited),
+					balance: evidenceInteger(credited - debited),
 				},
 			});
 		}
@@ -1249,12 +1339,17 @@ export const vatConservationCash: Invariant = {
 		for (const inv of snapshot.invoices ?? []) {
 			if (inv.vatBasis !== "cash") continue;
 			const totals = byInvoice.get(inv.id) ?? {
-				credited: 0,
-				debited: 0,
+				credited: 0n,
+				debited: 0n,
 				legs: [],
 			};
 			const net = totals.credited - totals.debited;
-			const taxTarget = inv.tax - (inv.taxCredited ?? 0);
+			if (
+				!Number.isSafeInteger(inv.tax) ||
+				!Number.isSafeInteger(inv.taxCredited ?? 0)
+			)
+				continue;
+			const taxTarget = BigInt(inv.tax) - BigInt(inv.taxCredited ?? 0);
 			if (net < 0) {
 				violations.push({
 					invariant: "I23_VAT_CONSERVATION_CASH",
@@ -1264,9 +1359,9 @@ export const vatConservationCash: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "cash",
-						credited: totals.credited,
-						debited: totals.debited,
-						balance: net,
+						credited: evidenceInteger(totals.credited),
+						debited: evidenceInteger(totals.debited),
+						balance: evidenceInteger(net),
 					},
 				});
 			}
@@ -1279,12 +1374,12 @@ export const vatConservationCash: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "cash",
-						balance: net,
-						taxTarget,
+						balance: evidenceInteger(net),
+						taxTarget: evidenceInteger(taxTarget),
 					},
 				});
 			}
-			if (inv.amountPaid === 0 && net !== 0) {
+			if (inv.amountPaid === 0 && net !== 0n) {
 				violations.push({
 					invariant: "I23_VAT_CONSERVATION_CASH",
 					severity: "CRITICAL",
@@ -1293,11 +1388,11 @@ export const vatConservationCash: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "cash",
-						balance: net,
+						balance: evidenceInteger(net),
 					},
 				});
 			}
-			if (inv.status === "VOID" && net !== 0) {
+			if (inv.status === "VOID" && net !== 0n) {
 				violations.push({
 					invariant: "I23_VAT_CONSERVATION_CASH",
 					severity: "CRITICAL",
@@ -1306,13 +1401,13 @@ export const vatConservationCash: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "cash",
-						balance: net,
+						balance: evidenceInteger(net),
 					},
 				});
 			}
 			if (
 				inv.status === "PAID" &&
-				totals.debited === 0 &&
+				totals.debited === 0n &&
 				totals.credited !== taxTarget
 			) {
 				violations.push({
@@ -1324,8 +1419,8 @@ export const vatConservationCash: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "cash",
-						credited: totals.credited,
-						taxTarget,
+						credited: evidenceInteger(totals.credited),
+						taxTarget: evidenceInteger(taxTarget),
 					},
 				});
 			}
@@ -1344,33 +1439,37 @@ export const vatConservationAccrual: Invariant = {
 		const { invoiceById, resolveInvoiceId, resolveBasis } =
 			buildVatLookup(snapshot);
 		const violations: Violation[] = [];
-		const byCurrency = new Map<string, { credited: number; debited: number }>();
+		const byCurrency = new Map<string, { credited: bigint; debited: bigint }>();
 		const byInvoice = new Map<
 			string,
 			{
-				credited: number;
-				debited: number;
-				reliefDebited: number;
-				balanceCreditNoteDebited: number;
-				creditNoteDebited: number;
+				credited: bigint;
+				debited: bigint;
+				reliefDebited: bigint;
+				balanceCreditNoteDebited: bigint;
+				creditNoteDebited: bigint;
 				collectionCredited: LedgerLeg[];
 			}
 		>();
 
 		for (const leg of legs) {
-			if (leg.account !== VAT_PAYABLE_ACCOUNT) continue;
+			if (
+				leg.account !== VAT_PAYABLE_ACCOUNT ||
+				!Number.isSafeInteger(leg.amount)
+			)
+				continue;
 			const invoiceId = resolveInvoiceId(leg);
 			if (resolveBasis(leg, invoiceId) !== "accrual") continue;
 
 			const currencyTotals = byCurrency.get(leg.currency) ?? {
-				credited: 0,
-				debited: 0,
+				credited: 0n,
+				debited: 0n,
 			};
 			byCurrency.set(leg.currency, currencyTotals);
 			if (leg.direction === "CREDIT") {
-				currencyTotals.credited += leg.amount;
+				currencyTotals.credited += BigInt(leg.amount);
 			} else {
-				currencyTotals.debited += leg.amount;
+				currencyTotals.debited += BigInt(leg.amount);
 				if (!ALLOWED_ACCRUAL_VAT_DEBIT_SOURCE_TYPES.has(leg.sourceType)) {
 					violations.push({
 						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
@@ -1403,16 +1502,16 @@ export const vatConservationAccrual: Invariant = {
 					continue;
 				}
 				const invoiceTotals = byInvoice.get(invoiceId) ?? {
-					credited: 0,
-					debited: 0,
-					reliefDebited: 0,
-					balanceCreditNoteDebited: 0,
-					creditNoteDebited: 0,
+					credited: 0n,
+					debited: 0n,
+					reliefDebited: 0n,
+					balanceCreditNoteDebited: 0n,
+					creditNoteDebited: 0n,
 					collectionCredited: [],
 				};
 				byInvoice.set(invoiceId, invoiceTotals);
 				if (leg.direction === "CREDIT") {
-					invoiceTotals.credited += leg.amount;
+					invoiceTotals.credited += BigInt(leg.amount);
 					const isCollectionCredit =
 						leg.sourceType === "payment_intent" ||
 						(leg.sourceType === "customer_balance_transaction" &&
@@ -1424,15 +1523,15 @@ export const vatConservationAccrual: Invariant = {
 						invoiceTotals.collectionCredited.push(leg);
 					}
 				} else {
-					invoiceTotals.debited += leg.amount;
+					invoiceTotals.debited += BigInt(leg.amount);
 					if (leg.sourceType === "vat_bad_debt_relief") {
-						invoiceTotals.reliefDebited += leg.amount;
+						invoiceTotals.reliefDebited += BigInt(leg.amount);
 					}
 					if (leg.sourceType === "customer_balance_transaction") {
-						invoiceTotals.balanceCreditNoteDebited += leg.amount;
+						invoiceTotals.balanceCreditNoteDebited += BigInt(leg.amount);
 					}
 					if (leg.sourceType === "credit_note") {
-						invoiceTotals.creditNoteDebited += leg.amount;
+						invoiceTotals.creditNoteDebited += BigInt(leg.amount);
 					}
 				}
 			}
@@ -1447,9 +1546,9 @@ export const vatConservationAccrual: Invariant = {
 				evidence: {
 					currency,
 					basis: "accrual",
-					credited,
-					debited,
-					balance: credited - debited,
+					credited: evidenceInteger(credited),
+					debited: evidenceInteger(debited),
+					balance: evidenceInteger(credited - debited),
 				},
 			});
 		}
@@ -1457,15 +1556,20 @@ export const vatConservationAccrual: Invariant = {
 		for (const inv of snapshot.invoices ?? []) {
 			if (inv.vatBasis !== "accrual") continue;
 			const totals = byInvoice.get(inv.id) ?? {
-				credited: 0,
-				debited: 0,
-				reliefDebited: 0,
-				balanceCreditNoteDebited: 0,
-				creditNoteDebited: 0,
+				credited: 0n,
+				debited: 0n,
+				reliefDebited: 0n,
+				balanceCreditNoteDebited: 0n,
+				creditNoteDebited: 0n,
 				collectionCredited: [],
 			};
 			const net = totals.credited - totals.debited;
-			const taxTarget = inv.tax - (inv.taxCredited ?? 0);
+			if (
+				!Number.isSafeInteger(inv.tax) ||
+				!Number.isSafeInteger(inv.taxCredited ?? 0)
+			)
+				continue;
+			const taxTarget = BigInt(inv.tax) - BigInt(inv.taxCredited ?? 0);
 			const hasRelief =
 				totals.reliefDebited > 0 || (inv.vatBadDebtRelief ?? 0) > 0;
 
@@ -1496,9 +1600,9 @@ export const vatConservationAccrual: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "accrual",
-						credited: totals.credited,
-						debited: totals.debited,
-						balance: net,
+						credited: evidenceInteger(totals.credited),
+						debited: evidenceInteger(totals.debited),
+						balance: evidenceInteger(net),
 					},
 				});
 			}
@@ -1511,12 +1615,12 @@ export const vatConservationAccrual: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "accrual",
-						balance: net,
-						taxTarget,
+						balance: evidenceInteger(net),
+						taxTarget: evidenceInteger(taxTarget),
 					},
 				});
 			}
-			if (inv.status === "VOID" && net !== 0) {
+			if (inv.status === "VOID" && net !== 0n) {
 				violations.push({
 					invariant: "I24_VAT_CONSERVATION_ACCRUAL",
 					severity: "CRITICAL",
@@ -1525,7 +1629,7 @@ export const vatConservationAccrual: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "accrual",
-						balance: net,
+						balance: evidenceInteger(net),
 					},
 				});
 			}
@@ -1547,15 +1651,15 @@ export const vatConservationAccrual: Invariant = {
 						invoiceId: inv.id,
 						currency: inv.currency ?? null,
 						basis: "accrual",
-						balance: net,
-						taxTarget,
+						balance: evidenceInteger(net),
+						taxTarget: evidenceInteger(taxTarget),
 					},
 				});
 			}
 			if (inv.status === "UNCOLLECTIBLE") {
 				if (
 					inv.vatBadDebtRelief !== undefined &&
-					totals.reliefDebited !== inv.vatBadDebtRelief
+					evidenceInteger(totals.reliefDebited) !== inv.vatBadDebtRelief
 				) {
 					violations.push({
 						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
@@ -1566,14 +1670,17 @@ export const vatConservationAccrual: Invariant = {
 							invoiceId: inv.id,
 							currency: inv.currency ?? null,
 							basis: "accrual",
-							reliefDebited: totals.reliefDebited,
+							reliefDebited: evidenceInteger(totals.reliefDebited),
 							vatBadDebtRelief: inv.vatBadDebtRelief,
 						},
 					});
 				}
 				const recoveryCredited = hasRelief
-					? totals.collectionCredited.reduce((sum, leg) => sum + leg.amount, 0)
-					: 0;
+					? totals.collectionCredited.reduce(
+							(sum, leg) => sum + BigInt(leg.amount),
+							0n,
+						)
+					: 0n;
 				if (hasRelief && recoveryCredited > totals.reliefDebited) {
 					violations.push({
 						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
@@ -1584,14 +1691,14 @@ export const vatConservationAccrual: Invariant = {
 							invoiceId: inv.id,
 							currency: inv.currency ?? null,
 							basis: "accrual",
-							recoveryCredited,
-							reliefDebited: totals.reliefDebited,
+							recoveryCredited: evidenceInteger(recoveryCredited),
+							reliefDebited: evidenceInteger(totals.reliefDebited),
 						},
 					});
 				}
 				const expectedBalance =
 					taxTarget - totals.reliefDebited + recoveryCredited;
-				if (totals.balanceCreditNoteDebited === 0 && net !== expectedBalance) {
+				if (totals.balanceCreditNoteDebited === 0n && net !== expectedBalance) {
 					violations.push({
 						invariant: "I24_VAT_CONSERVATION_ACCRUAL",
 						severity: "CRITICAL",
@@ -1601,8 +1708,8 @@ export const vatConservationAccrual: Invariant = {
 							invoiceId: inv.id,
 							currency: inv.currency ?? null,
 							basis: "accrual",
-							balance: net,
-							expectedBalance,
+							balance: evidenceInteger(net),
+							expectedBalance: evidenceInteger(expectedBalance),
 						},
 					});
 				}

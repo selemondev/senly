@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./src"],
+  "include": ["./src", "./bench/fixtures.ts", "./bench/workloads.ts"],
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"]

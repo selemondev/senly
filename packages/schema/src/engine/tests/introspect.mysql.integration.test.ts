@@ -34,6 +34,12 @@ import { oracleUnavailableReason } from "@/harness/oracle/docker";
 import type { MysqlOracle } from "@/harness/oracle/mysql";
 import { startMysql } from "@/harness/oracle/mysql";
 
+import { TOPOLOGIES } from "../../../bench/fixtures";
+import {
+	prepareFixture,
+	plan as benchmarkPlan,
+} from "../../../bench/workloads";
+
 const skip = oracleUnavailableReason();
 
 // A backslash label exercises both the COLUMN_TYPE and the CHECK_CLAUSE escaping.
@@ -189,6 +195,16 @@ describe.skipIf(skip !== undefined)(
 	"introspect + diffSchema against MySQL",
 	() => {
 		setDefaultTimeout(60_000);
+		it.each(TOPOLOGIES)(
+			"applies the %s benchmark plan and converges",
+			async (topology) => {
+				const { schema: target } = prepareFixture(topology, 12);
+				await apply(benchmarkPlan(target, "mysql"));
+				const second = await plan(target);
+				expect(second.refusals).toEqual([]);
+				expect(second.upToDate).toBe(true);
+			},
+		);
 		it("applies the plan to an empty database, then reports up to date", async () => {
 			const first = await plan();
 			expect(first.refusals).toEqual([]);

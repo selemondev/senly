@@ -98,7 +98,7 @@ export const meterEvent = (
 	event_name: context.eventName,
 	properties: { ...properties, device: context.device, strategy },
 	idempotency_key: idempotencyKey,
-	timestamp: new Date(Math.min(at, Date.now())),
+	timestamp: new Date(at),
 });
 
 export const splitValue = (total: number) => {
@@ -117,6 +117,7 @@ export class AccumulatingSeries implements DueSeries {
 	#checkpoint: Checkpoint | undefined;
 	#last: Sample | undefined;
 	#unbilled = 0;
+	#reserved = 0;
 	#lastEmitAt = Date.now();
 	readonly #inFlight = new Set<Promise<void>>();
 	readonly #unsaved: Pending[] = [];
@@ -140,6 +141,8 @@ export class AccumulatingSeries implements DueSeries {
 		if (!assertReading(this.#context, value, at, this.#config.below)) {
 			return Promise.resolve();
 		}
+		const { runtime } = this.#context;
+		if (!runtime.reserveReading()) return Promise.resolve();
 		return this.#run(async (checkpoint) => {
 			if (this.#last && at < this.#last.at) return;
 			const sample = { value, at };
@@ -149,12 +152,17 @@ export class AccumulatingSeries implements DueSeries {
 				reportTooLarge(this.#context, value, at);
 				return;
 			}
+			const required = Math.ceil(
+				Math.floor(this.#unbilled + amount + ROUNDING_SLACK) / MAX_EVENT_VALUE,
+			);
+			if (!runtime.reserveEvents(required - this.#reserved)) return;
+			this.#reserved = required;
 			this.#last = sample;
 			this.#unbilled += amount;
 			if (Date.now() - this.#lastEmitAt >= this.#config.interval) {
 				await this.#emit(checkpoint);
 			}
-		});
+		}).finally(() => runtime.releaseReading());
 	}
 
 	emitIfDue(now: number, force: boolean): Promise<void> {
@@ -192,6 +200,8 @@ export class AccumulatingSeries implements DueSeries {
 		const checkpoint: Checkpoint = raw
 			? (JSON.parse(raw) as Checkpoint)
 			: { epoch: randomUUID(), seq: 0, carry: 0, pending: [] };
+		if (!this.#context.runtime.reserveEvents(checkpoint.pending.length))
+			return undefined;
 		this.#checkpoint = checkpoint;
 		this.#last = checkpoint.last;
 		this.#unbilled = checkpoint.carry;
@@ -204,14 +214,17 @@ export class AccumulatingSeries implements DueSeries {
 		const last = this.#last;
 		if (last && last !== checkpoint.last) {
 			const whole = Math.floor(this.#unbilled + ROUNDING_SLACK);
+			// Freeze the billing timestamp before saving so a replay matches the original request.
+			const at = Math.min(last.at, this.#lastEmitAt);
 			const created = splitValue(whole).map((value) => {
 				checkpoint.seq += 1;
 				return {
 					key: `${checkpoint.epoch}:${checkpoint.seq}`,
 					value,
-					at: last.at,
+					at,
 				};
 			});
+			this.#reserved = 0;
 			this.#unbilled -= whole;
 			checkpoint.last = last;
 			checkpoint.carry = this.#unbilled;
@@ -233,7 +246,7 @@ export class AccumulatingSeries implements DueSeries {
 			pending.at,
 		);
 		const done = this.#context.runtime
-			.send(event)
+			.sendReserved(event)
 			.then((outcome) =>
 				outcome === "unsent" ? undefined : this.#forget(pending.key),
 			)

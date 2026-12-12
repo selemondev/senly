@@ -65,6 +65,7 @@ import type {
 	DbSubscriptionSeat,
 	DbTransaction,
 } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata, metadataSchema } from "@/core/utils/metadata";
 
 export type PriceCurrencyOptionsFinder = (
@@ -513,7 +514,7 @@ export const paymentIntentResponse = (
 		id: addPrefix("payment_intents", result.id),
 		object: "payment_intent" as const,
 		amount: result.amount,
-		amount_received: Number(result.amount_received ?? 0),
+		amount_received: exactInteger(result.amount_received ?? 0),
 		// SAFETY: payment_intents.currency is validated by the ISO-4217 check constraint.
 		currency: parseCurrency(result.currency),
 		customer_id: addPrefix("customers", result.customer_id),
@@ -659,7 +660,7 @@ export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	settled_amount:
 		result.settled_amount === null || result.settled_amount === undefined
 			? null
-			: Number(result.settled_amount),
+			: exactInteger(result.settled_amount),
 	// SAFETY: payment_receipts.settled_currency is validated by the ISO-4217 check constraint and written from Currency.
 	settled_currency: (result.settled_currency as Currency | null) ?? null,
 	review_reason: result.review_reason,

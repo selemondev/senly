@@ -78,7 +78,7 @@ await billing.products.benefits.attach({
 | Customer has no email    | Status turns `FAILED` with the message `customer has no email`.                                |
 | Slack refuses the invite | Status turns `FAILED`, `benefit_fulfillment.failed` is sent, and Senly retries delivery.       |
 | Revoke after delivery    | Status turns **`REVOCATION_REQUIRED`** and `benefit_grant.manual_revocation_required` is sent. |
-| Revoke before delivery   | The grant is revoked; nothing changes in Slack.                                                |
+| Revoke before delivery   | Check for an outstanding invitation if delivery was unconfirmed.                               |
 
 ## Remove access manually
 

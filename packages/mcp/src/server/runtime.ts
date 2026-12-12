@@ -7,6 +7,7 @@ import {
 	CredentialProxy,
 	type HttpFetchFunction,
 } from "../security/credential-proxy";
+import { DailyBudget, type DailyBudgetOptions } from "../security/daily-budget";
 import { collectSensitiveEnvironmentValues } from "../security/env-schema";
 import { PolicyGate, type McpExecutionMode } from "../security/policy-gate";
 import { SecretRedactor } from "../security/secret-redactor";
@@ -43,6 +44,7 @@ export interface CreateSenlyMcpServerOptions {
 	readonly mode?: McpExecutionMode;
 	readonly baseUrl?: string;
 	readonly bearerToken?: string;
+	readonly dailyBudget?: DailyBudgetOptions;
 	readonly currencyCapsMinorUnits?: Readonly<Record<string, number>>;
 	readonly openApiDocument?: unknown;
 	/** A local OpenAPI JSON file, used instead of fetching `openApiPath`. */
@@ -70,6 +72,7 @@ export interface SenlyMcpRuntime {
 	readonly workspaceDirectory: string;
 	readonly redactor: SecretRedactor;
 	readonly policyGate: PolicyGate;
+	readonly dailyBudget: DailyBudget | null;
 	readonly auditLog: AuditLog;
 	readonly credentialProxy: CredentialProxy | null;
 	readonly docsIndex: DocsIndex;
@@ -104,7 +107,12 @@ export const createSenlyMcpRuntime = (
 		sensitiveValues: collectSensitiveEnvironmentValues(environment),
 	});
 
+	const dailyBudget =
+		options.dailyBudget === undefined
+			? null
+			: new DailyBudget(options.dailyBudget);
 	const policyGate = new PolicyGate({
+		requireKnownImpact: dailyBudget !== null,
 		mode,
 		currencyCapsMinorUnits: options.currencyCapsMinorUnits,
 	});
@@ -169,6 +177,7 @@ export const createSenlyMcpRuntime = (
 		workspaceDirectory,
 		redactor,
 		policyGate,
+		dailyBudget,
 		auditLog,
 		credentialProxy,
 		docsIndex: new DocsIndex(

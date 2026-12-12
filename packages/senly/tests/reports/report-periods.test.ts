@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { monthlyAmount, mrrMovements, reportPeriods } from "@/core/reports/mrr";
+import {
+	type BillingInterval,
+	monthlyShare,
+	addShares,
+	roundMonthly,
+	mrrMovements,
+	reportPeriods,
+} from "@/core/reports/mrr";
 
 const utc = (iso: string) => Date.parse(iso) / 1000;
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
@@ -124,7 +131,29 @@ describe("reportPeriods", () => {
 	});
 });
 
-describe("monthlyAmount", () => {
+describe("monthly equivalents", () => {
+	const monthlyAmount = (
+		amount: number,
+		interval: BillingInterval,
+		count: number | null,
+	) => {
+		const share = monthlyShare(amount, interval, count);
+		return Number(share.numerator) / Number(share.denominator);
+	};
+	it("rounds once after combining fractional shares at the safe limit", () => {
+		const whole = monthlyShare(Number.MAX_SAFE_INTEGER - 1, "MONTH", 1);
+		const third = monthlyShare(1, "MONTH", 3);
+		expect(roundMonthly(addShares(whole, third))).toBe(
+			Number.MAX_SAFE_INTEGER - 1,
+		);
+		expect(roundMonthly(addShares(addShares(whole, third), third))).toBe(
+			Number.MAX_SAFE_INTEGER,
+		);
+		expect(() =>
+			roundMonthly(monthlyShare(Number.MAX_SAFE_INTEGER, "DAY", 1)),
+		).toThrow();
+	});
+
 	it("counts a yearly KES 12,000 price as KES 1,000 a month", () => {
 		expect(monthlyAmount(1_200_000, "YEAR", 1)).toBe(100_000);
 	});

@@ -86,6 +86,7 @@ export const emitBenefitFulfillmentEvent = async (
 class LostFulfillmentTransition extends Error {}
 
 interface FulfillmentTransitionInput {
+	expectedGrant?: Pick<BenefitGrantResponse, "id" | "status">;
 	customerId: string;
 	fulfillmentId: string;
 	from: BenefitFulfillmentStatus[];
@@ -109,6 +110,13 @@ export const recordFulfillmentTransition = async (
 	try {
 		return await runWithTransaction(ctx.adapter, async () => {
 			await emitCustomerStateChanged(ctx, input.customerId);
+			if (input.expectedGrant) {
+				const grant = await ctx.internalAdapter.findBenefitGrantById(
+					input.expectedGrant.id,
+				);
+				if (grant?.status !== input.expectedGrant.status)
+					throw new LostFulfillmentTransition();
+			}
 			const updated =
 				await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
 					input.fulfillmentId,

@@ -24,3 +24,21 @@ test("a paired session lists seeded events", async ({ app, screen }) => {
 		timeout: 15_000,
 	});
 });
+
+test("the SQL console rejects billing writes without offering confirmation", async ({
+	app,
+	screen,
+}) => {
+	const sql = encodeURIComponent(
+		"UPDATE payment_intents SET amount = 1 WHERE false",
+	);
+	await app.open(`/database/console?sql=${sql}${pairingFragment()}`);
+	await expect(screen.getByText("payment_intents").first()).toBeVisible();
+	await screen.getByRole("button", "Run").tap();
+	await expect(
+		screen.getByRole("heading", "The SQL console is read-only"),
+	).toBeVisible();
+	await expect(
+		screen.getByText("Use a Studio billing action", { exact: false }),
+	).toBeVisible();
+});

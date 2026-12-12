@@ -1,6 +1,8 @@
 import type { Currency } from "@senly/shared";
 import { LedgerAccount, LedgerDirection } from "@senly/shared";
 
+import { exactInteger } from "@/core/utils/exact-integer";
+
 import { LedgerGroupInvalidError } from "./ledger-error";
 import type { LedgerGroup } from "./ledger-writer";
 import {
@@ -89,13 +91,13 @@ const assertTaxWithinGross = (
 	tax: number,
 	context: { sourceType: string; sourceId: string },
 ): void => {
-	if (!Number.isInteger(amount) || amount < 0) {
+	if (!Number.isSafeInteger(amount) || amount < 0) {
 		throw new LedgerGroupInvalidError(
 			"Posting gross amount must be a non-negative integer (minor units).",
 			context,
 		);
 	}
-	if (!Number.isInteger(tax) || tax < 0 || tax > amount) {
+	if (!Number.isSafeInteger(tax) || tax < 0 || tax > amount) {
 		throw new LedgerGroupInvalidError(
 			"Posting tax must be a non-negative integer not exceeding the gross amount.",
 			context,
@@ -104,12 +106,17 @@ const assertTaxWithinGross = (
 };
 
 const assertSettlementExcess = (
+	amount: number,
 	settlementExcess: number,
 	context: { sourceType: string; sourceId: string },
 ): void => {
-	if (!Number.isInteger(settlementExcess) || settlementExcess < 0) {
+	if (
+		!Number.isSafeInteger(settlementExcess) ||
+		settlementExcess < 0 ||
+		!Number.isSafeInteger(amount + settlementExcess)
+	) {
 		throw new LedgerGroupInvalidError(
-			"Settlement excess must be a non-negative integer (minor units).",
+			"Settlement excess must be non-negative and the gross settlement must fit in safe integer minor units.",
 			context,
 		);
 	}
@@ -127,7 +134,7 @@ const pushOrMergeLeg = (
 			entry.provider === undefined,
 	);
 	if (existing) {
-		existing.amount += leg.amount;
+		existing.amount = exactInteger(existing.amount + leg.amount);
 		return;
 	}
 	legs.push(leg);
@@ -155,7 +162,7 @@ export const paymentCapturedPosting = ({
 		);
 	}
 	assertTaxWithinGross(appliedAmount, tax, context);
-	assertSettlementExcess(settlementExcess, context);
+	assertSettlementExcess(amount, settlementExcess, context);
 	const net = appliedAmount - tax;
 	const unapplied = amount - appliedAmount;
 	const grossReceived = amount + settlementExcess;
@@ -248,7 +255,7 @@ const assertPositiveAmount = (
 	amount: number,
 	context: { sourceType: string; sourceId: string },
 ): void => {
-	if (!Number.isInteger(amount) || amount <= 0) {
+	if (!Number.isSafeInteger(amount) || amount <= 0) {
 		throw new LedgerGroupInvalidError(
 			"Posting amount must be a positive integer (minor units).",
 			context,
@@ -271,7 +278,7 @@ export const refundSettledPosting = ({
 }: RefundPostingInput): LedgerGroup => {
 	const context = { sourceType: "refund", sourceId };
 	if (
-		!Number.isInteger(fromBalance) ||
+		!Number.isSafeInteger(fromBalance) ||
 		fromBalance < 0 ||
 		fromBalance > amount
 	) {
@@ -281,7 +288,7 @@ export const refundSettledPosting = ({
 		);
 	}
 	if (
-		!Number.isInteger(fromUnapplied) ||
+		!Number.isSafeInteger(fromUnapplied) ||
 		fromUnapplied < 0 ||
 		fromUnapplied > amount - fromBalance
 	) {
@@ -291,7 +298,7 @@ export const refundSettledPosting = ({
 		);
 	}
 	assertTaxWithinGross(amount - fromBalance - fromUnapplied, tax, context);
-	assertSettlementExcess(settlementExcess, context);
+	assertSettlementExcess(amount, settlementExcess, context);
 	const net = amount - fromBalance - fromUnapplied - tax;
 	const legs: LedgerGroup["legs"] = [];
 	if (fromBalance > 0) {
@@ -363,7 +370,7 @@ export const balanceFundedPosting = ({
 }: BalanceFundedPostingInput): LedgerGroup => {
 	const context = { sourceType: "payment_intent", sourceId };
 	assertPositiveAmount(amount, context);
-	assertSettlementExcess(settlementExcess, context);
+	assertSettlementExcess(amount, settlementExcess, context);
 	const legs: LedgerGroup["legs"] = [
 		{
 			account: LedgerAccount.PROVIDER_CLEARING,
@@ -472,7 +479,7 @@ export const prorationCreditedPosting = ({
 }: Omit<TaxedBalancePostingInput, "vatInvoice">): LedgerGroup => {
 	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
 	assertPositiveAmount(amount, context);
-	if (!Number.isInteger(tax)) {
+	if (!Number.isSafeInteger(tax)) {
 		throw new LedgerGroupInvalidError(
 			"Proration VAT must be an integer (minor units).",
 			context,
@@ -480,7 +487,7 @@ export const prorationCreditedPosting = ({
 	}
 	const legs: LedgerGroup["legs"] = [];
 	for (const [account, signed] of [
-		[LedgerAccount.REVENUE, amount - tax],
+		[LedgerAccount.REVENUE, exactInteger(amount - tax)],
 		[LedgerAccount.VAT_PAYABLE, tax],
 	] as const) {
 		if (signed !== 0) {
@@ -663,14 +670,15 @@ export const invoiceFinalizedPosting = ({
 	const context = { sourceType: INVOICE_SOURCE, sourceId };
 	assertPositiveAmount(receivable, context);
 	if (
-		!Number.isInteger(revenue) ||
-		!Number.isInteger(deferred) ||
-		!Number.isInteger(rounding) ||
-		!Number.isInteger(tax) ||
+		!Number.isSafeInteger(revenue) ||
+		!Number.isSafeInteger(deferred) ||
+		!Number.isSafeInteger(rounding) ||
+		!Number.isSafeInteger(tax) ||
 		revenue < 0 ||
 		deferred < 0 ||
 		tax < 0 ||
-		revenue + deferred + rounding + tax !== receivable
+		BigInt(revenue) + BigInt(deferred) + BigInt(rounding) + BigInt(tax) !==
+			BigInt(receivable)
 	) {
 		throw new LedgerGroupInvalidError(
 			"Invoice revenue, deferred revenue, and tax must be non-negative integers that add up to the receivable less the rounding.",
@@ -811,13 +819,13 @@ export const invoiceVoidedPosting = ({
 	tax?: number;
 }): LedgerGroup => {
 	const context = { sourceType: INVOICE_VOID_SOURCE, sourceId };
-	if (!Number.isInteger(amount) || amount < 0) {
+	if (!Number.isSafeInteger(amount) || amount < 0) {
 		throw new LedgerGroupInvalidError(
 			"Voided invoice receivable amount must be a non-negative integer (minor units).",
 			context,
 		);
 	}
-	if (!Number.isInteger(tax) || tax < 0) {
+	if (!Number.isSafeInteger(tax) || tax < 0) {
 		throw new LedgerGroupInvalidError(
 			"Voided invoice tax must be a non-negative integer (minor units).",
 			context,
@@ -829,13 +837,13 @@ export const invoiceVoidedPosting = ({
 			context,
 		);
 	}
-	const revenue = amount - rounding - tax;
-	if (!Number.isInteger(rounding)) {
+	if (!Number.isSafeInteger(rounding)) {
 		throw new LedgerGroupInvalidError(
 			"A voided invoice's rounding must be an integer (minor units).",
 			context,
 		);
 	}
+	const revenue = exactInteger(BigInt(amount) - BigInt(rounding) - BigInt(tax));
 	const legs: LedgerGroup["legs"] = [];
 	if (revenue !== 0) {
 		legs.push({
@@ -967,7 +975,7 @@ export const payoutSettledPosting = ({
 }: NetworkPostingInput & { fromBalance?: number }): LedgerGroup => {
 	assertPositiveAmount(amount, { sourceType: PAYOUT_SOURCE, sourceId });
 	if (
-		!Number.isInteger(fromBalance) ||
+		!Number.isSafeInteger(fromBalance) ||
 		fromBalance < 0 ||
 		fromBalance > amount
 	) {

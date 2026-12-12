@@ -316,7 +316,7 @@ export const createSenlyMcpServer = (
 		{
 			title: "Execute a Senly API request through the credential proxy",
 			description:
-				"Calls a Senly API endpoint through the zero-secret CredentialProxy and PolicyGate. The server works out the amount and currency a request moves from the request body and the records it names, enforces read-only mode and per-currency spend caps on that, asks a human when a cap is missing or exceeded, and redacts every response. A mutating request gets an Idempotency-Key derived from the request, so retrying the same call never moves money twice; pass a new idempotencyKey to send an identical request again on purpose.",
+				"Calls a Senly API endpoint through the zero-secret CredentialProxy and PolicyGate. The server works out the amount and currency a request moves from the request body and the records it names, enforces read-only mode and per-currency spend caps on that, asks a human when a cap is missing or exceeded, and redacts every response. Per-request caps apply separately to each call. An optional daily budget blocks unknown impacts, excess spend and previously authorized keys even after approval. Check the original outcome before using a new idempotencyKey.",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: true,

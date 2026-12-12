@@ -2,6 +2,7 @@ import { Currency, LedgerAccount, LedgerDirection } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import type { ModelMap } from "@/core/db/hooks/model-map";
+import { conservation } from "@/core/invariants";
 import {
 	LedgerGroupInvalidError,
 	LedgerGroupUnbalancedError,
@@ -49,6 +50,56 @@ const balancedLegs: LedgerLeg[] = [
 ];
 
 describe("postLedgerGroup validation", () => {
+	it("reconciles one-unit differences beyond safe totals exactly", () => {
+		const ledgerLegs = [
+			Number.MAX_SAFE_INTEGER,
+			1,
+			Number.MAX_SAFE_INTEGER,
+			2,
+		].map((amount, index) => ({
+			...balancedLegs[index < 2 ? 0 : 1]!,
+			amount,
+			entryGroupId: "group",
+			sourceId: "source",
+			sourceType: "test",
+		}));
+		expect(conservation.check({ ledgerLegs })).toMatchObject([
+			{
+				evidence: {
+					debitTotal: "9007199254740992",
+					creditTotal: "9007199254740993",
+				},
+			},
+		]);
+	});
+
+	it.each([
+		[Number.MAX_SAFE_INTEGER + 1, 0, 0],
+		[Number.MAX_SAFE_INTEGER, 1, 1],
+		[Number.MAX_SAFE_INTEGER, 1, 2],
+	])(
+		"rejects unsafe legs or totals before writing (%s + %s vs additional %s)",
+		async (amount, debit, credit) => {
+			const { adapter, rows } = createRecordingAdapter();
+			const legs = balancedLegs.map((leg) => ({ ...leg, amount }));
+			if (debit)
+				legs.push(
+					...balancedLegs.map((leg) => ({
+						...leg,
+						amount: leg.direction === LedgerDirection.DEBIT ? debit : credit,
+					})),
+				);
+			await expect(
+				postLedgerGroup(adapter, {
+					sourceType: "test",
+					sourceId: "unsafe",
+					legs,
+				}),
+			).rejects.toBeInstanceOf(LedgerGroupInvalidError);
+			expect(rows).toHaveLength(0);
+		},
+	);
+
 	it("throws LedgerGroupUnbalancedError when debits != credits", async () => {
 		const { adapter, rows } = createRecordingAdapter();
 

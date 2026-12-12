@@ -76,6 +76,11 @@ export const foldSourceChecks = (
 	for (const run of runs) {
 		if (!run.ok) {
 			hasInconclusive = true;
+			results.push({
+				id: `rpc_source_${run.source + 1}`,
+				status: "inconclusive",
+				code: "PROVIDER_UNAVAILABLE",
+			});
 			continue;
 		}
 		results.push(...run.results);
@@ -86,6 +91,30 @@ export const foldSourceChecks = (
 		) {
 			latestTime = run.latestTime;
 		}
+	}
+	if (
+		runs.length === 1 &&
+		!results.some((result) => result.id === "verify_source")
+	) {
+		results.push({
+			id: "verify_source",
+			status: "warn",
+			code: "STABLECOIN_VERIFY_SOURCE_UNSET",
+		});
+	} else if (runs.length > 1) {
+		const available = runs.filter(
+			(run) =>
+				run.ok &&
+				!run.results.some(
+					(result) =>
+						result.status === "fail" || result.status === "inconclusive",
+				),
+		).length;
+		results.push({
+			id: `rpc_sources_${available}_of_${runs.length}`,
+			status: available === runs.length ? "pass" : "warn",
+			code: available === runs.length ? null : "PROVIDER_UNAVAILABLE",
+		});
 	}
 	const failed = results.find((result) => result.status === "fail");
 	const holdSettlement = results.some(
@@ -302,6 +331,7 @@ const runSourceChecks = (
 				}
 				try {
 					const sourceResults = await run(source);
+					if (signal.aborted) return { source, ok: false };
 					let latestTime: Date | null = null;
 					for (const result of sourceResults) {
 						const candidate = result.latestBlockTime;
@@ -325,6 +355,12 @@ export const createChainAdapter = (
 	input: ChainAdapterInput,
 ): PaymentProviderAdapter => {
 	const { id, family, networks } = input;
+	for (const configured of networks) {
+		if (!Number.isSafeInteger(configured.sources) || configured.sources < 1)
+			throw new RangeError(
+				"A stablecoin network requires at least one RPC source.",
+			);
+	}
 	const byId = new Map(networks.map((item) => [item.network.id, item]));
 	const pool = new SourcePool(
 		networks.map((item) => ({

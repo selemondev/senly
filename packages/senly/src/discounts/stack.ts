@@ -4,6 +4,8 @@ import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import type { DbDiscount } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
 import { discountValue, floorShareOfAmount } from "@/core/utils/basis-points";
+import { exactInteger } from "@/core/utils/exact-integer";
+import { largestRemainderSplit } from "@/core/utils/largest-remainder";
 
 export const DISCOUNT_STACKING_MODES = ["add", "largest"] as const;
 
@@ -94,26 +96,15 @@ export const allocateByAmount = (
 	amounts: readonly number[],
 	total: number,
 ): number[] => {
-	const base = amounts.reduce((sum, amount) => sum + amount, 0);
-	const applied = Math.max(0, Math.min(total, base));
-	const weights = amounts.map((amount) =>
-		amount > 0 && base > 0 ? applied * amount : 0,
+	const base = amounts.reduce(
+		(sum, amount) => sum + BigInt(exactInteger(amount)),
+		0n,
 	);
-	const allocated = weights.map((weight) => Math.floor(weight / base) || 0);
-	let unallocated =
-		applied - allocated.reduce((sum, amount) => sum + amount, 0);
-	const byRemainder = weights
-		.flatMap((weight, index) => {
-			const remainder = base > 0 ? weight % base : 0;
-			return remainder > 0 ? [{ index, remainder }] : [];
-		})
-		.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-	for (const entry of byRemainder) {
-		if (unallocated <= 0) break;
-		allocated[entry.index] = (allocated[entry.index] ?? 0) + 1;
-		unallocated -= 1;
-	}
-	return allocated;
+	const applied = Math.max(0, exactInteger(total));
+	return largestRemainderSplit(
+		base < applied ? Number(base) : applied,
+		amounts,
+	);
 };
 
 type StackableDiscount = Parameters<typeof calculateDiscountAmount>[0];
@@ -152,7 +143,10 @@ export const stackDiscounts = <D extends StackableDiscount>(
 		const eligibleAmounts = available.map((amount, index) =>
 			candidate.eligible[index] ? amount : 0,
 		);
-		const base = eligibleAmounts.reduce((sum, amount) => sum + amount, 0);
+		const base = eligibleAmounts.reduce(
+			(sum, amount) => exactInteger(sum + exactInteger(amount)),
+			0,
+		);
 		const calculated = calculateDiscountAmount(candidate.discount, base);
 		const amount =
 			candidate.maxAmount === undefined
@@ -202,6 +196,6 @@ export const stackDiscounts = <D extends StackableDiscount>(
 		applied,
 		lineDiscounts,
 		lineDiscountedBy,
-		total: applied.reduce((sum, entry) => sum + entry.amount, 0),
+		total: applied.reduce((sum, entry) => exactInteger(sum + entry.amount), 0),
 	};
 };

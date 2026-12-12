@@ -346,6 +346,70 @@ describe("plugin lifecycle bridge", () => {
 			}
 		};
 
+		test("recovers benefit jobs after commit and skips superseded grants", async () => {
+			const kit = createStore();
+			const calls: string[] = [];
+			let status: "GRANTED" | "REVOKED" = "GRANTED";
+			kit.store.findBenefitGrantById = async (id) =>
+				partialFake<
+					NonNullable<
+						Awaited<ReturnType<LifecycleRecordReader["findBenefitGrantById"]>>
+					>
+				>({ id, customer_id: "cus_1", benefit_id: "ben_1", status });
+			kit.store.findBenefitById = async (id) =>
+				partialFake<
+					NonNullable<
+						Awaited<ReturnType<LifecycleRecordReader["findBenefitById"]>>
+					>
+				>({ id, type: "CUSTOM" });
+			const plugin = partialFake<ResolvedSenlyPlugin>({
+				id: "telegram",
+				plugin: {
+					id: "telegram",
+					benefitHookDelivery: "event",
+					hooks: {
+						onBenefitGranted: async ({
+							benefitGrantId,
+						}: {
+							benefitGrantId: string;
+						}) => {
+							calls.push("grant:" + benefitGrantId);
+						},
+						onBenefitRevoked: async ({
+							benefitGrantId,
+						}: {
+							benefitGrantId: string;
+						}) => {
+							calls.push("revoke:" + benefitGrantId);
+						},
+					},
+				},
+				pluginContext: {},
+			});
+			const event = {
+				id: "evt_grant",
+				type: EventsEnum.BENEFIT_GRANT_GRANTED,
+				object_id: "bg_1",
+			};
+			await commitThenCrash([plugin], kit, event);
+			expect(kit.deliveries).toHaveLength(1);
+			await Promise.all([
+				replayPluginHookDeliveries([plugin], kit.store),
+				replayPluginHookDeliveries([plugin], kit.store),
+			]);
+			expect(calls).toEqual(["grant:bg_1"]);
+			status = "REVOKED";
+			await commitThenCrash([plugin], kit, { ...event, id: "evt_late" });
+			await commitThenCrash([plugin], kit, {
+				...event,
+				id: "evt_revoke",
+				type: EventsEnum.BENEFIT_GRANT_REVOKED,
+			});
+			await replayPluginHookDeliveries([plugin], kit.store);
+			expect(calls).toEqual(["grant:bg_1", "revoke:bg_1"]);
+			expect(kit.deliveries).toEqual([]);
+		});
+
 		test("records a pending delivery for each plugin when the event commits", async () => {
 			const kit = createStore();
 			const calls: string[] = [];

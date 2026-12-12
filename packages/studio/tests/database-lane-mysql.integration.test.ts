@@ -10,6 +10,7 @@ import { createDatabaseLane } from "../src/lanes/database";
 import type { DatabaseLane } from "../src/lanes/database";
 import type { QueryRequest, QueryResult } from "../src/lanes/database/contract";
 import { StudioDatabaseError } from "../src/lanes/database/errors";
+import { verifyConsoleReadOnly } from "./support/console-read-only";
 
 const rejection = async (
 	run: () => Promise<QueryResult>,
@@ -97,6 +98,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await lane?.close();
 			await readOnlyLane?.close();
 			await kit?.teardown();
+		});
+
+		it("protects billing and application tables on a writable Studio connector", async () => {
+			await verifyConsoleReadOnly(kit.pool, "notes");
 		});
 
 		it("lists the tables with columns, keys and indexes", async () => {

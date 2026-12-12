@@ -705,11 +705,15 @@ export const createBenefitsMethods = (
 			fulfillmentId,
 			currentStatuses,
 			patch,
+			expectedAttempts,
 		) => {
 			const data: Partial<DbBenefitFulfillmentInsert> = {
 				status: patch.status,
 			};
-			if (patch.status === "DELIVERED") data.delivered_at = realClock.now();
+			if (patch.status === "DELIVERED" && !patch.metadata?.revocation_result)
+				data.delivered_at = realClock.now();
+			if (patch.status === "PENDING" && patch.external_ref === null)
+				data.delivered_at = null;
 			if (patch.external_ref !== undefined)
 				data.external_ref = patch.external_ref;
 			if (patch.attempts !== undefined) data.attempts = patch.attempts;
@@ -718,6 +722,9 @@ export const createBenefitsMethods = (
 			const result = await update(
 				"benefit_fulfillments",
 				[
+					...(expectedAttempts === undefined
+						? []
+						: [{ field: "attempts" as const, value: expectedAttempts }]),
 					{ field: "id", value: fulfillmentId },
 					{ field: "status", value: currentStatuses, operator: "in" },
 				],

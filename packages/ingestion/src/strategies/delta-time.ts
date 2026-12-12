@@ -17,8 +17,10 @@ export const sendSplit = (
 ) => {
 	const key = randomUUID();
 	const at = Date.now();
-	for (const [index, part] of splitValue(total).entries()) {
-		void context.runtime.send(
+	const parts = splitValue(total);
+	if (!context.runtime.reserveEvents(parts.length)) return;
+	for (const [index, part] of parts.entries()) {
+		void context.runtime.sendReserved(
 			meterEvent(
 				context,
 				strategy,

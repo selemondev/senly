@@ -200,6 +200,46 @@ describe("slack onBenefitGranted hook", () => {
 });
 
 describe("slack deliver job", () => {
+	it("allows only one worker to send a reserved invitation", async () => {
+		const { client, calls } = makeFakeClient();
+		let attempts = 0;
+		const { ctx } = buildCtx({
+			findBenefitById: async () => slackBenefit({ channel_id: "C0AABBCC" }),
+			findCustomerById: async () => ({
+				id: CUSTOMER_ID,
+				email: "ada@example.com",
+			}),
+			findBenefitFulfillmentByGrantAndProvider: async () => ({
+				id: FULFILLMENT_ID,
+				status: "PENDING",
+				attempts: 0,
+			}),
+			updateBenefitFulfillmentStatusIfCurrent: async (
+				id,
+				_statuses,
+				patch,
+				expected,
+			) => {
+				if (patch.status === "PENDING") {
+					if (expected !== attempts) return null;
+					attempts++;
+				}
+				return { id, ...patch };
+			},
+		});
+		const jobs = slack({ botToken: "xoxb", client }).jobs?.();
+		const run = () =>
+			jobs?.deliver.handler(
+				{
+					benefitGrantId: GRANT_ID,
+					benefitId: BENEFIT_ID,
+					customerId: CUSTOMER_ID,
+				},
+				ctx,
+			);
+		await Promise.all([run(), run()]);
+		expect(calls.inviteToChannel).toHaveLength(1);
+	});
 	it("invites the customer's email and marks the fulfillment DELIVERED", async () => {
 		const { client, calls } = makeFakeClient();
 		const { ctx, updates, events } = buildCtx({
@@ -330,7 +370,9 @@ describe("slack deliver job", () => {
 	it("marks the fulfillment FAILED and rethrows when the invite call throws", async () => {
 		const { client } = makeFakeClient({
 			inviteToChannel: async () => {
-				throw new Error("slack api: channel_not_found");
+				throw Object.assign(new Error("slack api: channel_not_found"), {
+					code: "SLACK_INVITE_FAILED",
+				});
 			},
 		});
 		const { ctx, updates, events } = buildCtx({
@@ -449,7 +491,9 @@ describe("slack deliver job transactions", () => {
 
 	const apiDown = {
 		inviteToChannel: async (): Promise<never> => {
-			throw new Error("slack api: channel_not_found");
+			throw Object.assign(new Error("slack api: channel_not_found"), {
+				code: "SLACK_INVITE_FAILED",
+			});
 		},
 	};
 
@@ -466,6 +510,7 @@ describe("slack deliver job transactions", () => {
 		await run();
 
 		expect(commits).toEqual([
+			["status:PENDING"],
 			[
 				`bump:${CUSTOMER_ID}`,
 				"event:customer.state_changed",
@@ -487,7 +532,7 @@ describe("slack deliver job transactions", () => {
 
 		await expect(run()).rejects.toThrow("slack api: channel_not_found");
 
-		expect(commits).toEqual([failedCommit]);
+		expect(commits).toEqual([["status:PENDING"], failedCommit]);
 	});
 
 	it("commits the no-email FAILED CAS, its event and one customer.state_changed in one transaction", async () => {
@@ -508,7 +553,8 @@ describe("slack deliver job transactions", () => {
 		);
 
 		expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeUndefined();
-		expect(commits).toEqual([failedCommit]);
+		expect(commits).toEqual([["status:PENDING"], failedCommit]);
+		expect(updates.at(-1)?.patch.attempts).toBe(10);
 	});
 
 	it("rolls back the FAILED CAS when the event write after it fails and rethrows the delivery error", async () => {
@@ -519,8 +565,8 @@ describe("slack deliver job transactions", () => {
 
 		await expect(run()).rejects.toThrow("slack api: channel_not_found");
 
-		expect(commits).toEqual([]);
-		expect(updates).toEqual([]);
+		expect(commits).toEqual([["status:PENDING"]]);
+		expect(updates[0]?.patch.metadata?.invite_unconfirmed).toBe(true);
 	});
 
 	it("leaves a no-email fulfillment PENDING and rethrows when the event write fails", async () => {

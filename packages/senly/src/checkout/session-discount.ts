@@ -31,6 +31,7 @@ import type {
 	InternalAdapter,
 } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export type DiscountedCheckoutLine = CheckoutSessionLineAmount & {
 	discount_amount: number;
@@ -305,7 +306,7 @@ export const resolveCheckoutDiscounts = async (
 		const eligibleBase = input.lines.reduce(
 			(sum, line, index) =>
 				applicability.eligible[index] && line.price_amount > 0
-					? sum + line.price_amount
+					? exactInteger(sum + line.price_amount)
 					: sum,
 			0,
 		);

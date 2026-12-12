@@ -2,7 +2,7 @@ import { BenefitFulfillmentStatus } from "@senly/shared";
 import { setup } from "xstate";
 
 const ATTEMPT_FAILED = "a delivery attempt fails";
-const REVOKE_FAILED = "removing the GitHub access fails";
+const REVOKE_FAILED = "removing external access fails";
 const GAVE_UP =
 	"delivery runs out of attempts or time, or its benefit grant is no longer granted";
 
@@ -28,6 +28,10 @@ export const benefitFulfillmentMachine = setup({
 				DELIVER_FAILED: {
 					target: BenefitFulfillmentStatus.FAILED,
 					description: ATTEMPT_FAILED,
+				},
+				REQUIRE_MANUAL_REVOCATION: {
+					target: BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+					description: "delivery or removal could not be confirmed",
 				},
 				REVOKE_FAILED: {
 					target: BenefitFulfillmentStatus.FAILED,
@@ -74,6 +78,10 @@ export const benefitFulfillmentMachine = setup({
 				DELIVER_FAILED: {
 					target: BenefitFulfillmentStatus.FAILED,
 					description: "a GitHub delivery attempt fails again",
+				},
+				REQUIRE_MANUAL_REVOCATION: {
+					target: BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+					description: "delivery or removal could not be confirmed",
 				},
 				REVOKE_FAILED: {
 					target: BenefitFulfillmentStatus.FAILED,

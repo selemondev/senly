@@ -27,20 +27,23 @@ class RequestBodyTooLargeError extends Error {
 
 const parseCurrencyCaps = (
 	rawCaps: readonly string[],
+	flag = "--cap",
 ): Record<string, number> => {
 	const capsByCurrency = new Map<string, number>();
 	for (const entry of rawCaps) {
 		const [currencyCode, rawAmount] = entry.split("=");
 		const parsedAmount = Number(rawAmount);
 		if (
+			entry.split("=").length !== 2 ||
 			currencyCode === undefined ||
+			capsByCurrency.has(currencyCode.trim().toUpperCase()) ||
 			!/^[A-Za-z]{3}$/.test(currencyCode.trim()) ||
 			rawAmount === undefined ||
 			!/^\d+$/.test(rawAmount.trim()) ||
 			!Number.isSafeInteger(parsedAmount)
 		) {
 			throw new Error(
-				`Invalid --cap value '${entry}'. Expected ISO_CURRENCY=MINOR_UNITS (e.g. --cap USD=50000).`,
+				`Invalid ${flag} value '${entry}'. Expected ISO_CURRENCY=MINOR_UNITS (e.g. ${flag} USD=50000).`,
 			);
 		}
 		capsByCurrency.set(currencyCode.trim().toUpperCase(), parsedAmount);
@@ -178,8 +181,7 @@ const writeJsonError = (
 
 /**
  * Builds a read-only SQL executor from SENLY_MCP_DATABASE_URL when the
- * optional `pg` package is installed. The URL should name a role that can
- * only read.
+ * optional `pg` package is installed. Use a dedicated reporting role.
  */
 const createSqlExecutorFromEnvironment = async (): Promise<
 	SqlQueryExecutor | undefined
@@ -239,6 +241,9 @@ const main = async (): Promise<void> => {
 			"audit-log": { type: "string" },
 			workspace: { type: "string" },
 			cap: { type: "string", multiple: true },
+			"daily-cap": { type: "string", multiple: true },
+			"budget-file": { type: "string" },
+			"budget-principal": { type: "string" },
 			"allowed-origin": { type: "string", multiple: true },
 			"allowed-host": { type: "string", multiple: true },
 		},
@@ -267,7 +272,28 @@ const main = async (): Promise<void> => {
 		);
 	}
 
+	const dailyCaps = values["daily-cap"];
+	const file = values["budget-file"];
+	const principal = values["budget-principal"];
+	if (
+		(dailyCaps !== undefined ||
+			file !== undefined ||
+			principal !== undefined) &&
+		(!dailyCaps?.length || !file || !principal)
+	) {
+		throw new Error(
+			"--daily-cap requires --budget-file and --budget-principal together.",
+		);
+	}
 	const serverOptions = {
+		dailyBudget:
+			dailyCaps && file && principal
+				? {
+						file,
+						principal,
+						limits: parseCurrencyCaps(dailyCaps, "--daily-cap"),
+					}
+				: undefined,
 		mode: executionMode,
 		baseUrl: values["base-url"],
 		openApiPath: values["openapi-path"],

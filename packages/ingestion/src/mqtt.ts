@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { IngestionError } from "./errors";
 import type { IngestionPipeline } from "./ingestion";
 import { numberOf, parseJson, textOf, valueAt } from "./json";
+import { queueLimit } from "./outbox";
 import type { JsonValue, ReadingClient } from "./types";
 
 export type MqttQos = 0 | 1 | 2;
@@ -46,14 +47,22 @@ export interface MqttSubscribeOptions {
 	customer?: MessageField<string | undefined | Promise<string | undefined>>;
 	/** The device name. Defaults to the `{device}` topic level, then the whole topic. */
 	device?: MessageField<string | undefined>;
-	/** The reading id that bills a redelivered message once. Defaults to a hash of the topic and payload. */
+	/** Stable producer ID for DeltaStrategy. Without one, every delivery counts. Pair with a stable at field. */
 	id?: MessageField<string | undefined>;
-	/** Defaults to 1, so the broker redelivers messages sent while the subscriber was away. */
+	/** Requested subscription QoS. Defaults to 1. Offline delivery requires a persistent session. */
 	qos?: MqttQos;
+	/** Max queued and running messages across all matching topics. Defaults to 10,000. */
+	maxPending?: number;
 }
 
 export interface MqttSubscription {
 	readonly filter: string;
+	stats(): {
+		limit: number;
+		pending: number;
+		saturated: boolean;
+		rejected: number;
+	};
 	/** Stops listening and waits for messages already received; the broker session keeps the subscription for the next start. */
 	close(): Promise<void>;
 	/** Removes the subscription at the broker, then closes. */
@@ -132,7 +141,8 @@ const fieldReader = <T>(
 			? undefined
 			: (message) => fromJson(valueAt(message.json, field));
 
-const hashOf = (message: MqttMessage) =>
+/** Opt in only when identical topic and payload bytes always identify one reading. */
+export const mqttContentId = (message: MqttMessage) =>
 	createHash("sha256")
 		.update(message.topic)
 		.update("\0")
@@ -152,7 +162,10 @@ export async function subscribe(
 	const readAt = fieldReader(options.at, timeOf);
 	const readCustomer = fieldReader(options.customer, textOf);
 	const readDevice = fieldReader(options.device, textOf);
-	const readId = fieldReader(options.id, textOf) ?? hashOf;
+	const readId = fieldReader(options.id, textOf);
+	const limit = queueLimit(options.maxPending);
+	let pending = 0;
+	let rejected = 0;
 	const chains = new Map<string, Promise<void>>();
 
 	const invalid = (message: MqttMessage, reason: string) =>
@@ -177,7 +190,7 @@ export async function subscribe(
 				.client({ externalCustomerId: customer, device })
 				.record(value, {
 					at: readAt?.(message) ?? arrivedAt,
-					id: readId(message),
+					id: readId?.(message),
 				});
 		} catch (error) {
 			pipeline.report(
@@ -194,6 +207,17 @@ export async function subscribe(
 		const arrivedAt = Date.now();
 		const params = match(topic);
 		if (!params) return;
+		if (pending >= limit) {
+			rejected++;
+			pipeline.report(
+				new IngestionError(
+					"QUEUE_FULL",
+					"MQTT subscription capacity exhausted. The message was refused.",
+				),
+			);
+			return;
+		}
+		pending++;
 		const message = {
 			topic,
 			params,
@@ -205,6 +229,7 @@ export async function subscribe(
 		);
 		chains.set(topic, next);
 		void next.then(() => {
+			pending--;
 			if (chains.get(topic) === next) chains.delete(topic);
 		});
 	};
@@ -224,6 +249,7 @@ export async function subscribe(
 
 	return {
 		filter,
+		stats: () => ({ limit, pending, saturated: pending >= limit, rejected }),
 		close,
 		unsubscribe: async () => {
 			try {
