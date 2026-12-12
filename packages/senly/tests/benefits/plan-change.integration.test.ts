@@ -286,6 +286,21 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 
 	const id = (benefit: { id: string }) => stripPrefix(benefit.id);
 
+	test("a plan change reconciles all grants past the first hundred", async () => {
+		const flags = [];
+		for (let index = 0; index < 101; index++) flags.push(await seedFlag());
+		const plan = await seedPlan(flags.map((flag) => flag.id));
+		const base = await seedPlan([]);
+		const { customerId, subscriptionId } = await subscribe([base]);
+		expect(
+			await kit.internalAdapter.findBenefitsForProducts([plan.productId]),
+		).toHaveLength(101);
+		await switchPlan(subscriptionId, [plan]);
+		expect(await grantedBenefits(customerId)).toHaveLength(101);
+		await switchPlan(subscriptionId, [base]);
+		expect(await grantedBenefits(customerId)).toEqual([]);
+	}, 60000);
+
 	test("a plan change survives a failed benefit transaction and concurrent replay", async () => {
 		const pro = await seedFlag();
 		const team = await seedFlag();
