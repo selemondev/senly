@@ -14,19 +14,58 @@ import {
 } from "../src/index";
 
 describe("ReadOnlySqlGuard", () => {
+	it.each([
+		"SELECT email AS status FROM customers",
+		"SELECT lower(email) FROM customers",
+		"SELECT * FROM pg_catalog.pg_roles",
+		"SELECT * FROM senly_mcp.payment_counts UNION SELECT * FROM invoices",
+		"SELECT * FROM senly_mcp.payment_counts WHERE status = (SELECT email FROM customers)",
+		"SELECT * FROM senly_mcp.payment_counts ORDER BY (SELECT email FROM customers)",
+		"SELECT email FROM senly_mcp.payment_counts",
+		"SELECT * FROM senly_mcp.payment_counts WHERE currency = 'KES' OR true",
+		"SHOW ALL",
+		"EXPLAIN SELECT * FROM customers",
+	])("blocks access before execution for %s", async (sql) => {
+		const guard = new ReadOnlySqlGuard({ redactor: new SecretRedactor({}) });
+		let called = false;
+		await expect(
+			guard.execute(async () => {
+				called = true;
+				return [];
+			}, sql),
+		).rejects.toThrow("Select day");
+		expect(called).toBe(false);
+	});
+	it("bounds a filtered report before handing it to a custom executor", async () => {
+		const guard = new ReadOnlySqlGuard({ redactor: new SecretRedactor({}) });
+		await guard.execute(
+			async (sql, options) => {
+				expect(sql).toBe(
+					"SELECT currency, records FROM senly_mcp.invoice_counts WHERE day >= '2026-01-01' AND currency = 'KES' ORDER BY records DESC LIMIT 501",
+				);
+				expect(options).toEqual({ maxRows: 501, statementTimeoutMs: 5000 });
+				return [];
+			},
+			"select currency,records from senly_mcp.invoice_counts where day>='2026-01-01' and currency='KES' order by records desc limit 999;",
+			999,
+		);
+	});
+
 	it("permits read-only queries and blocks writes, DDL, and multi-statement smuggling", async () => {
-		const secretValue = "sk_live_db_secret_token_999";
+		const secretValue = "SENSITIVE_VALUE";
 		const redactor = new SecretRedactor({ sensitiveValues: [secretValue] });
 		const guard = new ReadOnlySqlGuard({ redactor });
 
 		expect(
-			guard.validate("SELECT id, status FROM invoices LIMIT 10;").allowed,
+			guard.validate(
+				"SELECT day, status FROM senly_mcp.invoice_counts LIMIT 10;",
+			).allowed,
 		).toBe(true);
 		expect(
 			guard.validate(
 				"WITH recent AS (SELECT id FROM customers) SELECT * FROM recent",
 			).allowed,
-		).toBe(true);
+		).toBe(false);
 		expect(guard.validate("DELETE FROM invoices").allowed).toBe(false);
 		expect(guard.validate("SELECT 1; DROP TABLE customers;").allowed).toBe(
 			false,
@@ -52,28 +91,18 @@ describe("ReadOnlySqlGuard", () => {
 		);
 		expect(
 			guard.validate("SELECT CASE WHEN 1 = 1 THEN 'a' END AS x").allowed,
-		).toBe(true);
+		).toBe(false);
 
 		let executedSql = "";
 		const result = await guard.execute(
 			async (sql) => {
 				executedSql = sql;
 				return [
-					{
-						id: "we_1",
-						url: "https://hooks.acme.test/billing",
-						signing_secret: "whsec_live_1234567890",
-						note: `contains ${secretValue}`,
-					},
-					{
-						id: "we_2",
-						url: "https://hooks.acme.test/secondary",
-						signing_secret: "whsec_live_0987654321",
-						note: "ok",
-					},
+					{ currency: "KES", status: secretValue, records: "1" },
+					{ currency: "KES", status: "FAILED", records: "1" },
 				];
 			},
-			"SELECT id, url, signing_secret, note FROM webhook_endpoints -- trailing",
+			"SELECT * FROM senly_mcp.payment_counts",
 			1,
 		);
 		expect(executedSql).toContain("LIMIT 2");
@@ -81,9 +110,18 @@ describe("ReadOnlySqlGuard", () => {
 		expect(result.rowCount).toBe(1);
 		expect(result.truncated).toBe(true);
 		const firstRow = result.rows[0];
-		expect(firstRow?.signing_secret).toBe(REDACTED_PLACEHOLDER);
-		expect(String(firstRow?.note)).not.toContain(secretValue);
-		expect(String(firstRow?.note)).toContain(REDACTED_PLACEHOLDER);
+		expect(firstRow?.status).toBe(REDACTED_PLACEHOLDER);
+		for (const row of [
+			{ email: "private@example.org" },
+			{ status: "private@example.org" },
+		]) {
+			await expect(
+				guard.execute(
+					async () => [row],
+					"SELECT * FROM senly_mcp.payment_counts",
+				),
+			).rejects.toThrow();
+		}
 	});
 });
 
@@ -141,17 +179,15 @@ describe("Operational MCP tools", () => {
 	it("exposes diagnose, ledger_audit, test_clock, webhooks, and query_sql over MCP", async () => {
 		const agentSecret = "senly_agent_token_operational_test_555";
 		const seenQueries: string[] = [];
-		const { server } = createSenlyMcpServer({
+		const { server, auditLog } = createSenlyMcpServer({
 			mode: "dev",
 			baseUrl: "https://billing.acme.test",
 			bearerToken: agentSecret,
-			sqlExecutor: async () => [
-				{
-					id: "cus_01",
-					name: "Hannah Ito",
-					api_key: "sk_live_hidden_value_123456",
-				},
-			],
+			sqlExecutor: async (query) => {
+				if (query.includes("invoice_counts"))
+					throw new Error("Database credentials must stay private");
+				return [{ currency: "KES", status: "SUCCEEDED", records: "42" }];
+			},
 			fetchImplementation: async (input, init) => {
 				const url = new URL(String(input));
 				const method = (init?.method ?? "GET").toUpperCase();
@@ -336,17 +372,30 @@ describe("Operational MCP tools", () => {
 				name: "senly_query_sql",
 				arguments: { sql: "SELECT id, name, api_key FROM customers" },
 			});
-			const sqlText = JSON.stringify(sqlResult);
-			expect(sqlText).toContain("Hannah Ito");
-			expect(sqlText).not.toContain("sk_live_hidden_value_123456");
-			expect(sqlText).toContain(REDACTED_PLACEHOLDER);
-
-			const blockedSql = await client.callTool({
+			expect(sqlResult.isError).toBe(true);
+			const allowed = await client.callTool({
 				name: "senly_query_sql",
-				arguments: { sql: "DROP TABLE customers" },
+				arguments: { sql: "SELECT * FROM senly_mcp.payment_counts" },
 			});
-			expect(blockedSql.isError).toBe(true);
-
+			expect(JSON.stringify(allowed)).toContain("SUCCEEDED");
+			const failed = await client.callTool({
+				name: "senly_query_sql",
+				arguments: { sql: "SELECT * FROM senly_mcp.invoice_counts" },
+			});
+			expect(failed.isError).toBe(true);
+			expect(JSON.stringify(failed)).not.toContain("Database credentials");
+			const entries = auditLog.listEntries({
+				toolName: "senly_query_sql",
+				limit: 10,
+			});
+			expect(entries.map((entry) => entry.outcome).sort()).toEqual([
+				"blocked",
+				"failed",
+				"succeeded",
+			]);
+			expect(JSON.stringify(entries)).not.toMatch(
+				/api_key|customers|SUCCEEDED|SELECT|Database credentials/,
+			);
 			const searchDocs = await client.callTool({
 				name: "senly_search_docs",
 				arguments: { query: "subscriptions", limit: 5 },

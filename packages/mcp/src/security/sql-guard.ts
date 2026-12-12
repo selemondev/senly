@@ -1,4 +1,5 @@
 import type { SecretRedactor } from "./secret-redactor";
+import { checkReportRole, compileReport, reportRow } from "./sql-reports";
 
 export type SqlColumnValue =
 	| string
@@ -37,7 +38,7 @@ export interface SqlValidationResult {
 	readonly normalizedSql: string;
 	readonly reason: string;
 	/** The leading keyword of an accepted statement. */
-	readonly leadingKeyword?: "SELECT" | "WITH" | "EXPLAIN" | "SHOW";
+	readonly leadingKeyword?: "SELECT";
 }
 
 export interface ReadOnlySqlQueryResult {
@@ -46,88 +47,6 @@ export interface ReadOnlySqlQueryResult {
 	readonly truncated: boolean;
 	readonly rows: ReadonlyArray<SqlRow>;
 }
-
-const ALLOWED_LEADING_KEYWORDS = new Set(["SELECT", "WITH", "EXPLAIN", "SHOW"]);
-
-/**
- * Words that can change data or state from inside an accepted statement.
- * Statements that start with another keyword are refused anyway, and only
- * one statement is accepted, so this list covers what a SELECT, WITH,
- * EXPLAIN or SHOW can still carry.
- */
-const FORBIDDEN_SQL_KEYWORDS = new Set([
-	"INSERT",
-	"UPDATE",
-	"DELETE",
-	"MERGE",
-	"INTO",
-	"CREATE",
-	"DROP",
-	"ALTER",
-	"TRUNCATE",
-	"GRANT",
-	"REVOKE",
-	"COPY",
-	"CALL",
-	"EXECUTE",
-	"PREPARE",
-	"DECLARE",
-	"DO",
-	"SET",
-	"VACUUM",
-	"LISTEN",
-	"UNLISTEN",
-	"NOTIFY",
-	"LOCK",
-]);
-
-/** Functions that write, sleep, signal other sessions, read server files, or run SQL text. */
-const FORBIDDEN_FUNCTION_NAMES = new Set([
-	"set_config",
-	"nextval",
-	"setval",
-	"pg_notify",
-	"pg_reload_conf",
-	"pg_rotate_logfile",
-	"pg_promote",
-	"pg_switch_wal",
-	"pg_backup_start",
-	"pg_backup_stop",
-	"txid_current",
-	"pg_current_xact_id",
-	"pg_export_snapshot",
-	"query_to_xml",
-	"query_to_xml_and_xmlschema",
-	"query_to_xmlschema",
-	"cursor_to_xml",
-	"cursor_to_xmlschema",
-	"table_to_xml",
-	"database_to_xml",
-	"schema_to_xml",
-	"current_setting",
-]);
-
-const FORBIDDEN_FUNCTION_PREFIXES = [
-	"lo_",
-	"dblink",
-	"pg_advisory",
-	"pg_try_advisory",
-	"pg_read",
-	"pg_ls_",
-	"pg_stat_file",
-	"pg_file",
-	"pg_stat_reset",
-	"pg_replication",
-	"pg_create_",
-	"pg_drop_",
-	"pg_logical",
-	"pg_import",
-	"pg_terminate",
-	"pg_cancel",
-	"pg_sleep",
-	"pg_wal_replay",
-	"pg_log_",
-];
 
 const DEFAULT_ROW_LIMIT = 100;
 const MAXIMUM_ROW_LIMIT = 500;
@@ -313,14 +232,6 @@ export const tokenizePostgres = (sql: string): TokenizeResult => {
 	return { ok: true, tokens };
 };
 
-const isForbiddenFunction = (name: string): boolean => {
-	const lowered = name.toLowerCase();
-	return (
-		FORBIDDEN_FUNCTION_NAMES.has(lowered) ||
-		FORBIDDEN_FUNCTION_PREFIXES.some((prefix) => lowered.startsWith(prefix))
-	);
-};
-
 export class ReadOnlySqlGuard {
 	private readonly redactor: SecretRedactor;
 	private readonly defaultRowLimit: number;
@@ -341,87 +252,19 @@ export class ReadOnlySqlGuard {
 	}
 
 	public validate(rawSql: string): SqlValidationResult {
-		const trimmedSql = rawSql.trim();
-		const refuse = (reason: string): SqlValidationResult => ({
-			allowed: false,
-			normalizedSql: trimmedSql,
-			reason,
-		});
-
-		if (trimmedSql.length === 0) {
-			return refuse("SQL query must not be empty.");
-		}
-		if (trimmedSql.includes("\u0000")) {
-			return refuse("SQL query must not contain NUL characters.");
-		}
-
-		const tokenized = tokenizePostgres(trimmedSql);
-		if (!tokenized.ok) {
-			return refuse(tokenized.reason);
-		}
-
-		const tokens = [...tokenized.tokens];
-		while (tokens.length > 0) {
-			const last = tokens.at(-1);
-			if (last?.kind === "symbol" && last.text === ";") {
-				tokens.pop();
-			} else {
-				break;
-			}
-		}
-
-		if (tokens.some((token) => token.kind === "symbol" && token.text === ";")) {
-			return refuse(
-				"Multiple SQL statements separated by semicolons are not permitted.",
-			);
-		}
-
-		const firstToken = tokens[0];
-		const leadingKeyword =
-			firstToken?.kind === "word" ? firstToken.text.toUpperCase() : undefined;
-		if (
-			leadingKeyword === undefined ||
-			!ALLOWED_LEADING_KEYWORDS.has(leadingKeyword)
-		) {
-			return refuse(
-				`Only read-only SELECT, WITH, EXPLAIN, or SHOW queries are permitted (received '${leadingKeyword ?? "unknown"}').`,
-			);
-		}
-
-		for (let position = 0; position < tokens.length; position += 1) {
-			const token = tokens[position];
-			if (token === undefined) {
-				continue;
-			}
-			if (
-				token.kind === "word" &&
-				FORBIDDEN_SQL_KEYWORDS.has(token.text.toUpperCase())
-			) {
-				return refuse(
-					`Forbidden SQL keyword '${token.text.toUpperCase()}' detected. Read-only queries only.`,
-				);
-			}
-			const following = tokens[position + 1];
-			const callsFunction =
-				following?.kind === "symbol" && following.text === "(";
-			if (
-				callsFunction &&
-				(token.kind === "word" || token.kind === "quoted-identifier") &&
-				isForbiddenFunction(token.text)
-			) {
-				return refuse(
-					`Function '${token.text.toLowerCase()}' is not permitted: it can write, wait, signal other sessions, read server files, or run SQL text.`,
-				);
-			}
-		}
-
-		const statementEnd = trimmedSql.replace(/;[\s;]*$/, "");
+		const normalizedSql = compileReport(rawSql);
+		if (!normalizedSql)
+			return {
+				allowed: false,
+				normalizedSql: "",
+				reason:
+					"Select day, currency, status or records from senly_mcp.payment_counts or senly_mcp.invoice_counts.",
+			};
 		return {
 			allowed: true,
-			normalizedSql: statementEnd,
-			reason: "Read-only SQL statement validated.",
-			// SAFETY: ALLOWED_LEADING_KEYWORDS holds exactly these four keywords, checked above.
-			leadingKeyword: leadingKeyword as "SELECT" | "WITH" | "EXPLAIN" | "SHOW",
+			normalizedSql,
+			reason: "Scoped billing report.",
+			leadingKeyword: "SELECT",
 		};
 	}
 
@@ -445,15 +288,11 @@ export class ReadOnlySqlGuard {
 			this.maximumRowLimit,
 		);
 
-		// Row-producing statements get the limit inside SQL, so the database
-		// never sends more than one row past it. The newlines end any trailing
-		// line comment before the closing parenthesis.
-		const boundedSql =
-			validation.leadingKeyword === "SELECT" ||
-			validation.leadingKeyword === "WITH"
-				? `SELECT * FROM (\n${validation.normalizedSql}\n) AS senly_mcp_rows LIMIT ${effectiveLimit + 1}`
-				: validation.normalizedSql;
-
+		const boundedSql = compileReport(
+			validation.normalizedSql,
+			effectiveLimit + 1,
+		);
+		if (!boundedSql) throw new Error("Invalid report.");
 		const rawRows = await executor(boundedSql, {
 			maxRows: effectiveLimit + 1,
 			statementTimeoutMs: this.statementTimeoutMs,
@@ -462,7 +301,7 @@ export class ReadOnlySqlGuard {
 		const slicedRows = truncated ? rawRows.slice(0, effectiveLimit) : rawRows;
 
 		const redactedRows = slicedRows.map((row) =>
-			this.redactor.redactValue(row),
+			this.redactor.redactValue(reportRow.parse(row)),
 		);
 
 		return {
@@ -479,37 +318,51 @@ export interface PostgresQueryResultLike {
 }
 
 export interface PostgresClientLike {
-	query(
-		text: string,
-		values?: readonly unknown[],
-	): Promise<PostgresQueryResultLike>;
-	release(): void;
+	query(text: string, values?: unknown[]): Promise<PostgresQueryResultLike>;
+	release(destroy?: boolean): void;
 }
 
 export interface PostgresPoolLike {
 	connect(): Promise<PostgresClientLike>;
 }
 
-/**
- * Builds a `SqlQueryExecutor` for a node-postgres `Pool`. Each query runs in
- * its own `READ ONLY` transaction with a local statement timeout and is
- * always rolled back. It passes an empty values array, which makes
- * node-postgres use the extended protocol, and that protocol refuses more
- * than one statement. Use it with a database role that can only read.
- */
+/** Runs a report in a dedicated read-only transaction. A nonempty bind
+ * list forces node-postgres to use the extended protocol. */
 export const createPostgresReadOnlyExecutor =
 	(pool: PostgresPoolLike): SqlQueryExecutor =>
 	async (sqlQuery, options) => {
+		const sql = compileReport(sqlQuery);
+		if (!sql) throw new Error("Invalid report.");
+		const timeout = options.statementTimeoutMs;
+		if (
+			!Number.isSafeInteger(timeout) ||
+			timeout < 1 ||
+			timeout > DEFAULT_STATEMENT_TIMEOUT_MS ||
+			!Number.isSafeInteger(options.maxRows) ||
+			options.maxRows < 1 ||
+			options.maxRows > MAXIMUM_ROW_LIMIT + 1
+		)
+			throw new Error("Invalid report limits.");
 		const client = await pool.connect();
 		try {
 			await client.query("BEGIN TRANSACTION READ ONLY");
-			const timeout = Math.max(1, Math.trunc(options.statementTimeoutMs));
+			await client.query("SET LOCAL search_path = pg_catalog");
 			await client.query(`SET LOCAL statement_timeout = ${timeout}`);
-			await client.query("SET LOCAL standard_conforming_strings = on");
-			const result = await client.query(sqlQuery, []);
+			const permissions = await client.query(checkReportRole);
+			if (permissions.rows[0]?.scoped !== true)
+				throw new Error("MCP requires a dedicated reporting role.");
+			const result = await client.query(
+				`SELECT * FROM (${sql}) AS senly_mcp_rows LIMIT $1`,
+				[options.maxRows],
+			);
 			return result.rows.slice(0, options.maxRows);
 		} finally {
-			await client.query("ROLLBACK").catch(() => undefined);
-			client.release();
+			let destroy = false;
+			try {
+				await client.query("ROLLBACK");
+			} catch {
+				destroy = true;
+			}
+			client.release(destroy);
 		}
 	};

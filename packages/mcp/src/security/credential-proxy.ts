@@ -161,6 +161,13 @@ export class CredentialProxy {
 		return this.verifiedBaseUrl.origin;
 	}
 
+	public getRequestTarget(
+		path: string,
+		query?: CredentialProxyRequest["query"],
+	): string {
+		return this.resolveTargetUrl(path, query).href;
+	}
+
 	public async execute(
 		request: CredentialProxyRequest,
 	): Promise<CredentialProxyResponse> {

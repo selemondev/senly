@@ -89,6 +89,7 @@ const AUDIT_ENTRY_SCHEMA = z.object({
 		"dry_run_only",
 		"blocked_read_only",
 		"blocked_mismatch",
+		"blocked_budget",
 		"approval_required",
 		"read_only",
 		"blocked_path",

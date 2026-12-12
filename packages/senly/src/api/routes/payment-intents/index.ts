@@ -1147,6 +1147,9 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 						expand: extractExpand(ctx.query),
 					}),
 					{
+						headers: {
+							"Senly-Confirmation-Precondition": "amount-currency-v1",
+						},
 						status: 200,
 					},
 				);
@@ -1684,7 +1687,13 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { payment_method, phone_number } = ctx.body;
+			const { payment_method, phone_number, expected_money } = ctx.body;
+			const changedTerms = () =>
+				new ApiError(
+					"The payment intent amount or currency has changed. Review the current terms before confirming.",
+					"PAYMENT_INTENT_AMOUNT_STALE",
+					409,
+				);
 			const expand = extractExpand(ctx.query);
 			let acquiredIdempotencyRecordId: string | null = null;
 			let acquiredIdempotencyLockToken: number | null = null;
@@ -1697,6 +1706,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 
 				const requestHashes = idempotencyRequestHashes({
 					payment_intent_id: id,
+					expected_money,
 					payment_method: payment_method ?? null,
 					phone_number: phone_number ?? null,
 				});
@@ -1725,6 +1735,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					);
 				}
 
+				if (
+					expected_money &&
+					(existing.amount !== expected_money.amount ||
+						existing.currency !== expected_money.currency)
+				)
+					throw changedTerms();
 				const previousStatus = existing.status;
 				transitionPaymentIntent(existing.status, {
 					type: "CONFIRM",
@@ -1825,7 +1841,13 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 							const confirmed =
 								await ctx.context.internalAdapter.confirmPaymentIntent(
 									id,
-									ctx.body,
+									{
+										...ctx.body,
+										expected_money: {
+											amount: existing.amount,
+											currency: existing.currency,
+										},
+									},
 									{ prepared: preparedAttempt },
 								);
 
@@ -1838,6 +1860,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								const current =
 									await ctx.context.internalAdapter.findPaymentIntentById(id);
 								if (current) {
+									if (
+										current.amount !== existing.amount ||
+										current.currency !== existing.currency
+									)
+										throw changedTerms();
 									transitionPaymentIntent(current.status, { type: "CONFIRM" });
 								}
 								throw new ApiError(

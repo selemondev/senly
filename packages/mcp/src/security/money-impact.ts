@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { matchMutation } from "./mutation-policy";
 import type { MonetaryResolution } from "./policy-gate";
 
 export interface MoneyRecord {
@@ -7,6 +8,10 @@ export interface MoneyRecord {
 	readonly amount?: number;
 	readonly amount_remaining?: number;
 	readonly amount_due?: number;
+	readonly payment_method_id?: string | null;
+	readonly supportsConfirmationPrecondition?: boolean;
+	readonly supportsPayoutPrecondition?: boolean;
+	readonly phone_number?: string | null;
 }
 
 export const MONEY_RECORD_SCHEMA = z.object({
@@ -14,6 +19,8 @@ export const MONEY_RECORD_SCHEMA = z.object({
 	amount: z.number().optional(),
 	amount_remaining: z.number().optional(),
 	amount_due: z.number().optional(),
+	payment_method_id: z.string().nullish(),
+	phone_number: z.string().nullish(),
 });
 
 /**
@@ -139,36 +146,38 @@ export const resolveMonetaryImpact = async (
 		return { kind: "none" };
 	}
 
-	const segments = request.path.split("/").filter((segment) => segment !== "");
-	const parsedBody = MONEY_BODY_SCHEMA.safeParse(request.body);
-	const body: ParsedMoneyBody = parsedBody.success ? parsedBody.data : {};
-	const hasRawAmount =
-		z.object({ amount: z.unknown() }).safeParse(request.body).success &&
-		request.body !== null &&
-		request.body !== undefined &&
-		Object.hasOwn(request.body, "amount");
-	const [collection, id, action] = segments;
-
-	if (method === "POST") {
-		if (collection === "payment_intents" && segments.length === 1) {
+	const route = matchMutation(method, request.path);
+	if (!route) return unknownMoney("unclassified mutation");
+	const { policy, id } = route;
+	if (policy === "removeReporting") {
+		return request.body === undefined
+			? { kind: "none" }
+			: unknownMoney("unexpected body on reporting deletion");
+	}
+	if (
+		policy === "billing" ||
+		policy === "access" ||
+		policy === "administration"
+	)
+		return unknownMoney(`this ${policy} change requires review`);
+	const parsedBody = MONEY_BODY_SCHEMA.safeParse(
+		request.body === undefined ? {} : request.body,
+	);
+	if (!parsedBody.success) return unknownMoney("malformed monetary fields");
+	const body = parsedBody.data;
+	const hasRawAmount = body.amount !== undefined;
+	switch (policy) {
+		case "intent": {
 			return bodyMoney(body, "payment intent");
 		}
-		if (
-			collection === "payment_intents" &&
-			segments.length === 3 &&
-			action === "confirm"
-		) {
+		case "confirm": {
 			return fromRecord(
 				await lookupById(lookup, "payment_intents", id),
 				["amount"],
 				"payment intent",
 			);
 		}
-		if (
-			collection === "payment_intents" &&
-			segments.length === 3 &&
-			action === "external_reversals"
-		) {
+		case "reversal": {
 			const amount = readAmount(body.amount);
 			if (amount === null || amount < 0) {
 				return unknownMoney("the reversal has no amount");
@@ -179,21 +188,17 @@ export const resolveMonetaryImpact = async (
 				? unknownMoney("the payment intent currency could not be read")
 				: known(amount, currency);
 		}
-		if (collection === "payouts" && segments.length === 1) {
+		case "payout": {
 			return bodyMoney(body, "payout");
 		}
-		if (
-			collection === "payouts" &&
-			segments.length === 3 &&
-			action === "process"
-		) {
+		case "processPayout": {
 			return fromRecord(
 				await lookupById(lookup, "payouts", id),
 				["amount"],
 				"payout",
 			);
 		}
-		if (collection === "refunds" && segments.length === 1) {
+		case "refund": {
 			const intent = await lookupById(
 				lookup,
 				"payment_intents",
@@ -214,18 +219,16 @@ export const resolveMonetaryImpact = async (
 				? unknownMoney("the refund amount is not an integer")
 				: known(amount, currency);
 		}
-		if (
-			collection === "refunds" &&
-			segments.length === 3 &&
-			action === "process"
-		) {
+		case "processRefund": {
 			return fromRecord(
 				await lookupById(lookup, "refunds", id),
 				["amount"],
 				"refund",
 			);
 		}
-		if (collection === "credit_notes" && segments.length === 1) {
+		case "credit": {
+			if (hasRawAmount && body.lines !== undefined)
+				return unknownMoney("ambiguous credit note amount");
 			const invoice = await lookupById(lookup, "invoices", body.invoice_id);
 			const currency = invoice === null ? null : readCurrency(invoice.currency);
 			if (currency === null) {
@@ -238,11 +241,7 @@ export const resolveMonetaryImpact = async (
 				? unknownMoney("the credit note amount could not be worked out")
 				: known(amount, currency);
 		}
-		if (
-			collection === "customers" &&
-			segments.length === 3 &&
-			action === "balance_transactions"
-		) {
+		case "balance": {
 			const amount = readAmount(body.amount);
 			const currency = readCurrency(body.currency);
 			return amount === null || currency === null
@@ -251,14 +250,12 @@ export const resolveMonetaryImpact = async (
 					)
 				: known(Math.abs(amount), currency);
 		}
-		if (
-			collection === "invoices" &&
-			segments.length === 3 &&
-			action === "pay"
-		) {
+		case "pay": {
 			const invoice = await lookupById(lookup, "invoices", id);
 			const requested = readAmount(body.amount);
-			if (requested !== null && requested >= 0) {
+			if (hasRawAmount) {
+				if (requested === null || requested < 0)
+					return unknownMoney("invalid invoice payment amount");
 				const currency =
 					invoice === null ? null : readCurrency(invoice.currency);
 				return currency === null
@@ -267,25 +264,123 @@ export const resolveMonetaryImpact = async (
 			}
 			return fromRecord(invoice, ["amount_remaining", "amount_due"], "invoice");
 		}
-		if (collection === "operator_approvals" && action === "approve") {
-			return unknownMoney(
-				"approving an operator approval runs a held money action",
-			);
-		}
-		if (
-			collection === "payment_receipts" &&
-			(action === "credit" ||
-				action === "resolve" ||
-				action === "reassign_credit")
-		) {
-			return unknownMoney(
-				"resolving a payment receipt can move a buyer's money",
-			);
-		}
 	}
+};
 
-	if (hasRawAmount) {
-		return bodyMoney(body, "request");
+interface PreparedMutation {
+	money: MonetaryResolution;
+	body: unknown;
+	refusal?: string;
+}
+
+// Resolve and bind from the same lookup. A second GET cannot protect the interval
+// between authorization and the database update.
+export const prepareMutation = async (
+	request: MoneyRequest,
+	lookup: MoneyRecordLookup,
+): Promise<PreparedMutation> => {
+	let record: MoneyRecord | undefined;
+	const money = await resolveMonetaryImpact(request, async (path) => {
+		const found = await lookup(path);
+		record = found ?? undefined;
+		return found;
+	});
+	const original = { money, body: request.body };
+	const policy = matchMutation(
+		request.method.toUpperCase(),
+		request.path,
+	)?.policy;
+	if (
+		!policy ||
+		policy === "billing" ||
+		policy === "access" ||
+		policy === "administration" ||
+		policy === "removeReporting"
+	)
+		return original;
+	if (money.kind !== "known" || money.impacts.length !== 1)
+		return {
+			...original,
+			refusal: "The operation has no verifiable amount and currency.",
+		};
+	if (
+		policy !== "pay" &&
+		policy !== "refund" &&
+		policy !== "confirm" &&
+		policy !== "payout"
+	)
+		return original;
+	const parsed = z
+		.record(z.string(), z.unknown())
+		.safeParse(request.body === undefined ? {} : request.body);
+	if (!parsed.success)
+		return { ...original, refusal: "The operation needs a JSON object." };
+	const body = parsed.data;
+	const { amountMinorUnits: amount, currency } = money.impacts[0]!;
+	if (policy === "payout") {
+		const customerId = z.string().regex(ID_PATTERN).safeParse(body.customer_id);
+		const customer = customerId.success
+			? await lookupById(lookup, "customers", customerId.data)
+			: null;
+		if (!customer?.supportsPayoutPrecondition || !customer.phone_number)
+			return {
+				...original,
+				refusal:
+					"Cannot verify the customer phone number and conditional payout support.",
+			};
+		if (
+			body.expected_phone_number !== undefined &&
+			body.expected_phone_number !== customer.phone_number
+		)
+			return {
+				...original,
+				refusal: "The requested payout recipient has changed.",
+			};
+		return {
+			money,
+			body: { ...body, expected_phone_number: customer.phone_number },
+		};
 	}
-	return { kind: "none" };
+	if (policy === "confirm") {
+		if (!record?.supportsConfirmationPrecondition)
+			return {
+				...original,
+				refusal:
+					"The billing server does not advertise conditional confirmation.",
+			};
+		if (!body.payment_method && !body.phone_number)
+			return {
+				...original,
+				refusal: "Supply the payment method or phone number to confirm.",
+			};
+		if (Object.hasOwn(body, "expected_money")) {
+			const expected = z
+				.object({ amount: z.int(), currency: z.string() })
+				.safeParse(body.expected_money);
+			if (
+				!expected.success ||
+				expected.data.amount !== amount ||
+				expected.data.currency !== currency
+			)
+				return {
+					...original,
+					refusal: "The requested confirmation terms have changed.",
+				};
+		}
+		return { money, body: { ...body, expected_money: { amount, currency } } };
+	}
+	if (policy === "pay") {
+		const paymentMethod = body.payment_method_id ?? record?.payment_method_id;
+		if (!z.string().regex(ID_PATTERN).safeParse(paymentMethod).success)
+			return {
+				...original,
+				refusal:
+					"Supply the invoice payment method ID before authorizing payment.",
+			};
+		return {
+			money,
+			body: { ...body, amount, payment_method_id: paymentMethod },
+		};
+	}
+	return { money, body: { ...body, amount } };
 };

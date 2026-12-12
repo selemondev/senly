@@ -451,6 +451,30 @@ describe.skipIf(skip !== null)("payout routes (real PostgreSQL)", () => {
 			expect(await payoutRows()).toBe(0);
 		});
 
+		test("binds payout creation and replay to the approved recipient", async () => {
+			const customer = await seedCustomer({ phone: "0711111000" });
+			const key = randomUUID();
+			const body = {
+				customer_id: customer.id,
+				amount: 10_000,
+				expected_phone_number: "0711111000",
+			};
+			await kit.internalAdapter.updateCustomer(customer.id, {
+				phone_number: "0711111001",
+			});
+			const error = await expectApiError(() => create(body, key));
+			expect(error.errorCode).toBe("PAYOUT_RECIPIENT_CHANGED");
+			expect(Number(error.statusCode)).toBe(409);
+			expect(await payoutRows()).toBe(0);
+			const updated = { ...body, expected_phone_number: "0711111001" };
+			const first = await create(updated, key);
+			expect(first.body.phone_number).toBe("254711111001");
+			expect((await create(updated, key)).body.id).toBe(first.body.id);
+			expect((await expectApiError(() => create(body, key))).errorCode).toBe(
+				"IDEMPOTENCY_KEY_REUSE",
+			);
+			expect(await payoutRows()).toBe(1);
+		});
 		test("refuses a customer without a phone number", async () => {
 			const customer = await seedCustomer({ phone: null });
 

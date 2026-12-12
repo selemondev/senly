@@ -446,6 +446,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYOUT_ALREADY_FAILED: "Payout has already failed",
 	PAYOUT_ALREADY_CANCELED: "Payout has been canceled",
 	PAYOUT_NOT_PROCESSING: "Payout is not being processed",
+	PAYOUT_RECIPIENT_CHANGED: "The payout recipient changed after authorization",
 	PAYOUT_RECIPIENT_MISSING:
 		"The customer has no phone number to receive the payout",
 	PAYOUT_AMOUNT_OFF_STEP:
