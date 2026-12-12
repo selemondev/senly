@@ -24,6 +24,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
 
+import { invoiceCheckoutContract as contract } from "../../../billing-core/tests/support/invoice-checkout";
 import {
 	AnimatedNumber,
 	CustomerPortal,
@@ -623,31 +624,11 @@ describe("CustomerPortal", () => {
 	});
 
 	it("shows one balance line per currency and pays an invoice with a saved method as the first row via client.pay", async () => {
-		const pay = vi.fn(async () => ({
-			nextAction: { type: "approve_on_phone" as const },
-		}));
-		const client = createCheckoutClient({
-			initialPaymentOptions: {
-				currency: "KES",
-				options: [
-					{
-						type: "mobile_money",
-						currency: "KES",
-						networks: [{ id: "mpesa", name: "M-Pesa" }],
-					},
-				],
-			},
-			transport: {
-				paymentOptions: async () => ({ currency: "KES", options: [] }),
-				switchCurrency: async () => {},
-				pay,
-				attempt: async () => null,
-				reportTransaction: async () => {},
-			},
-		});
+		const pay = vi.fn(contract.approve);
+		const client = createCheckoutClient(contract.client(pay));
 		const invoiceCheckout = vi.fn(async () => client);
 		const wrapper = mountPortal({
-			balances: { KES: 150_000, USD: 2_500 },
+			balances: contract.balances,
 			invoiceCheckout,
 		});
 
@@ -659,7 +640,7 @@ describe("CustomerPortal", () => {
 			);
 		expect(
 			(balanceFact?.findAll("dd") ?? []).map((line) => line.text()),
-		).toEqual(["KES 1,500.00", "USD 25.00"]);
+		).toEqual(contract.balanceLines);
 
 		await wrapper
 			.get("[aria-label='Pay now, invoice INV-002']")
@@ -670,14 +651,18 @@ describe("CustomerPortal", () => {
 		const radios = wrapper.findAll<HTMLInputElement>(
 			'.senly-checkout__methods input[type="radio"]',
 		);
-		expect(radios[0]?.element.value).toBe("pm_1");
+		expect(radios[0]?.element.value).toBe(contract.methodId);
 		expect(radios[0]?.element.checked).toBe(true);
 
 		const destroySpy = vi.spyOn(client, "destroy");
 		await wrapper.get(".senly-checkout form").trigger("submit");
 		await flushPromises();
+		expect(pay).toHaveBeenCalledTimes(1);
 		expect(pay).toHaveBeenCalledWith(
-			expect.objectContaining({ selection: { id: "pm_1" } }),
+			expect.objectContaining({
+				idempotencyKey: expect.any(String),
+				selection: { id: contract.methodId },
+			}),
 			expect.any(AbortSignal),
 		);
 		await wrapper.get("[aria-label='Close checkout']").trigger("click");

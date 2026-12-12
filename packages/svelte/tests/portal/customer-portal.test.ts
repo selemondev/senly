@@ -15,6 +15,7 @@ import { createElement } from "react";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
+import { invoiceCheckoutContract as contract } from "../../../billing-core/tests/support/invoice-checkout";
 import CustomerPortal, {
 	type CustomerPortalProps,
 } from "../../src/components/portal/CustomerPortal.svelte";
@@ -529,32 +530,12 @@ describe("CustomerPortal behaviour", () => {
 	});
 
 	it("shows one balance line per currency and pays an invoice with a saved method as the first row via client.pay", async () => {
-		const pay = vi.fn(async () => ({
-			nextAction: { type: "approve_on_phone" as const },
-		}));
-		const client = createCheckoutClient({
-			initialPaymentOptions: {
-				currency: "KES",
-				options: [
-					{
-						type: "mobile_money",
-						currency: "KES",
-						networks: [{ id: "mpesa", name: "M-Pesa" }],
-					},
-				],
-			},
-			transport: {
-				paymentOptions: async () => ({ currency: "KES", options: [] }),
-				switchCurrency: async () => {},
-				pay,
-				attempt: async () => null,
-				reportTransaction: async () => {},
-			},
-		});
+		const pay = vi.fn(contract.approve);
+		const client = createCheckoutClient(contract.client(pay));
 		const invoiceCheckout = vi.fn(async () => client);
 		const { container } = render(CustomerPortal, {
 			...fullProps,
-			balances: { KES: 150_000, USD: 2_500 },
+			balances: contract.balances,
 			invoiceCheckout,
 		});
 
@@ -569,7 +550,7 @@ describe("CustomerPortal behaviour", () => {
 			[...(balanceFact?.querySelectorAll("dd") ?? [])].map(
 				(line) => line.textContent,
 			),
-		).toEqual(["KES 1,500.00", "USD 25.00"]);
+		).toEqual(contract.balanceLines);
 
 		await fireEvent.click(
 			screen.getByRole("button", { name: "Pay now, invoice INV-002" }),
@@ -584,7 +565,7 @@ describe("CustomerPortal behaviour", () => {
 				'.senly-checkout__methods input[type="radio"]',
 			),
 		];
-		expect(radios[0]?.value).toBe("pm_1");
+		expect(radios[0]?.value).toBe(contract.methodId);
 		expect(radios[0]?.checked).toBe(true);
 
 		const destroySpy = vi.spyOn(client, "destroy");
@@ -592,8 +573,12 @@ describe("CustomerPortal behaviour", () => {
 			container.querySelector<HTMLFormElement>(".senly-checkout form")!,
 		);
 		await tick();
+		expect(pay).toHaveBeenCalledTimes(1);
 		expect(pay).toHaveBeenCalledWith(
-			expect.objectContaining({ selection: { id: "pm_1" } }),
+			expect.objectContaining({
+				idempotencyKey: expect.any(String),
+				selection: { id: contract.methodId },
+			}),
 			expect.any(AbortSignal),
 		);
 		await fireEvent.click(
@@ -649,7 +634,12 @@ const portalData: NonNullable<CustomerPortalClientSnapshot["data"]> = {
 		paymentMethodId: null,
 	},
 	paymentMethods: [
-		{ id: "pm_1", label: "M-Pesa", currency: "KES", isDefault: true },
+		{
+			id: "pm_1",
+			label: "M-Pesa",
+			currency: "KES",
+			isDefault: true,
+		},
 		{ id: "pm_2", label: "Airtel Money" },
 	],
 	invoices: [],
