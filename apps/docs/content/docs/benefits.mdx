@@ -10,9 +10,17 @@ Payments on mobile money and stablecoin rails settle asynchronously, and subscri
 ## Grant and delivery flow
 
 1. A qualifying subscription or completed one-time purchase creates a benefit grant (`bgr_...`) in `PENDING`.
-2. Issuing the benefit moves the grant to `GRANTED`, increments `state.version`, and emits `benefit_grant.granted` and `customer.state_changed`. If issuing credits or a license key fails, the grant moves to `FAILED` (`benefit_grant.failed`) and can retry through `PENDING`.
+2. Issuing the benefit moves the grant to `GRANTED`, increments `state.version`, and emits `benefit_grant.granted` and `customer.state_changed`. A standalone grant can move to `FAILED` (`benefit_grant.failed`) and retry through `PENDING`. A failed batch of billing grants keeps its recovery record instead.
 3. External benefits (`DISCORD`, `GITHUB_REPOSITORY`, `SLACK_CONNECT`) track a separate fulfillment record from `PENDING` to `DELIVERED` or `FAILED` (`benefit_fulfillment.delivered`, `benefit_fulfillment.failed`).
 4. When entitlement ends, the grant moves to `REVOKED` (`benefit_grant.revoked`). External fulfillments that the provider cannot remove automatically move to `REVOCATION_REQUIRED` (`benefit_grant.manual_revocation_required`). A later qualifying payment or plan change can regrant a `REVOKED` grant through `PENDING`.
+
+## Recover billing grants
+
+When a subscription, plan, seat or recovered payment changes access, Senly records the work alongside the billing event. A paid one-time checkout records the benefit IDs at purchase. A free one-time checkout issues its grants inside the completion transaction.
+
+The API or worker tries the recorded work after commit. The subscription worker checks for unfinished work every 15 minutes. It checks the current subscription or payment and commits the grant changes and receipt removal together. A database failure rolls back both, so another worker can retry. A pause retains meter credits. A canceled subscription can keep them until its last usage invoice is calculated.
+
+Inspect `plugin_hook_deliveries` for `pending` rows with hook `subscription.benefits` or `checkout.benefits`. Join `event_id` to `events.id` and check the worker logs for the event ID. Fix the underlying error and leave the row for the next sweep. Manually recreating a grant can conflict with recovery.
 
 ## Recover external access
 
@@ -30,7 +38,7 @@ Monitor `benefit_fulfillment.failed` and `benefit_grant.manual_revocation_requir
 
 Repair missing permissions or account links before the next retry. After ten failed attempts, or when the target is unknown, verify the account and resource directly with the provider. Record the outcome in your operations log. A provider may have accepted a request just before a worker stopped. For Slack, an unconfirmed send stops automatic retries to avoid a second invitation.
 
-Telegram uses its own queue and `telegram_channel_grants` table. Inspect failed jobs and `failure_reason`, then retry the removal job after fixing bot permissions. Telegram opts into `benefitHookDelivery: "event"`. The billing event and a pending `plugin_hook_deliveries` row commit together. On restart, unclaimed or expired deliveries check the current grant before enqueueing the job. Inspect failed hook rows for enqueue errors. After fixing the cause, requeue the failed delivery by setting its status to `PENDING` and clearing its claim, completion time and error. Check the current membership before reissuing an invite if message delivery was uncertain. The fulfillment sweep does not cover Telegram.
+Telegram uses its own queue and `telegram_channel_grants` table. Inspect failed jobs and `failure_reason`, then retry the removal job after fixing bot permissions. Telegram opts into `benefitHookDelivery: "event"`. The billing event and a pending `plugin_hook_deliveries` row commit together. On restart, unclaimed or expired deliveries check the current grant before enqueueing the job. Inspect failed hook rows for enqueue errors. After fixing the cause, requeue the failed delivery by setting its status to `pending` and clearing its claim, completion time and error. Check the current membership before reissuing an invite if message delivery was uncertain. The fulfillment sweep does not cover Telegram.
 
 ## Benefit types
 

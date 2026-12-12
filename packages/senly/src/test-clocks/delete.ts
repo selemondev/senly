@@ -16,7 +16,10 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
-import { revokeBenefitsForScope } from "@/core/benefits/grant-service";
+import {
+	recordBenefitWork,
+	deliverBenefitWork,
+} from "@/core/benefits/recovery";
 import { now } from "@/core/context/clock";
 import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -80,6 +83,7 @@ export const CANCELABLE_TEST_CLOCK_REFUND_STATUSES: RefundStatus[] = [
 ];
 
 type CanceledSubscription = {
+	benefitWork: Awaited<ReturnType<typeof recordBenefitWork>>;
 	subscription: SubscriptionResponse & TestClockRef;
 	previousStatus: SubscriptionStatus;
 	event: EventResponse;
@@ -322,6 +326,12 @@ export const deleteTestClockInTransaction = async (
 				...writer.audit,
 			});
 			deletion.subscriptions.push({
+				benefitWork: await recordBenefitWork(
+					internalAdapter,
+					event.id,
+					subscription.id,
+					"revoke",
+				),
 				subscription,
 				previousStatus: row.status,
 				event,
@@ -760,6 +770,7 @@ export const runTestClockDeletionEffects = async (
 		subscription,
 		previousStatus,
 		event,
+		benefitWork,
 	} of deletion.subscriptions) {
 		await runPostCommitEffects(
 			{ context },
@@ -780,10 +791,7 @@ export const runTestClockDeletionEffects = async (
 							},
 						}),
 					});
-					await revokeBenefitsForScope(context, {
-						customerId: subscription.customer_id,
-						subscriptionId: subscription.id,
-					});
+					await deliverBenefitWork(context, benefitWork);
 				},
 			},
 		);

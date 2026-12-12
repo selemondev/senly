@@ -25,7 +25,7 @@ import {
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { syncSeatBenefits } from "@/core/benefits/grant-service";
+import { stageBenefitWork } from "@/core/benefits/recovery";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import type {
@@ -138,25 +138,6 @@ const isSeatAlreadyAssignedConflict = (cause: unknown): boolean =>
 
 const isSeatCustomerAssignedConflict = (cause: unknown): boolean =>
 	violatesConstraint(cause, "subscription_seats_assigned_customer_idx");
-
-const syncSeatBenefitsAfter = async (
-	ctx: SubscriptionSeatRouteContext,
-	subscriptionId: string,
-) => {
-	try {
-		await syncSeatBenefits(ctx.context, subscriptionId);
-	} catch (error) {
-		ctx.context.logger.error(
-			error instanceof Error ? error : new Error(String(error)),
-			{
-				details: {
-					operation: "seat_benefit_sync_failed",
-					subscriptionId,
-				},
-			},
-		);
-	}
-};
 
 const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -377,6 +358,13 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 										),
 									}),
 									afterEvent: async ({ result: seat, event }) => {
+										if (subscription && seat.customer_id)
+											await stageBenefitWork(
+												ctx.context,
+												event.id,
+												subscription.id,
+												"seats",
+											);
 										await ctx.context.internalAdapter.createAuditLog({
 											action: AuditAction.CREATE,
 											actor_type: AuditActor.API,
@@ -428,10 +416,6 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
-
-						if (result.customer_id) {
-							await syncSeatBenefitsAfter(ctx, subscription.id);
-						}
 
 						return ctx.json(result, { status: 201 });
 					},
@@ -564,6 +548,13 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 										),
 									}),
 									afterEvent: async ({ result: seat, event }) => {
+										if (subscription && seat.customer_id)
+											await stageBenefitWork(
+												ctx.context,
+												event.id,
+												subscription.id,
+												"seats",
+											);
 										await ctx.context.internalAdapter.createAuditLog({
 											action: AuditAction.UPDATE,
 											actor_type: AuditActor.API,
@@ -607,10 +598,6 @@ export const revokeSubscriptionSeat = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
-
-						if (subscription && result.customer_id) {
-							await syncSeatBenefitsAfter(ctx, subscription.id);
-						}
 
 						return ctx.json(result, { status: 200 });
 					},
