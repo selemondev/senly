@@ -5,6 +5,14 @@ description: "Accept USDC and USDT on Ethereum, Base, Arbitrum, Optimism, and Po
 
 Senly accepts USDC on Ethereum, Base, Arbitrum, Optimism, and Polygon, and USDT on Ethereum. Payments settle directly in the merchant's wallet; Senly stores no private key.
 
+## RPC verification
+
+Senly uses finalized EVM blocks. A single RPC URL is allowed in development and production. A retry against that URL still relies on one provider for both the transfer and its finality. `senly doctor` warns with `STABLECOIN_VERIFY_SOURCE_UNSET`.
+
+For production, set two URLs run by different operators in the network's `_RPC_URLS` variable. With two or more configured sources, Senly requires two matching final observations. Extra URLs provide failover. Two URLs can share infrastructure, so check who operates each endpoint.
+
+If one source lags, scanning stops at the lower finalized height. If sources disagree on the block or transfers, or a second source cannot confirm a lookup, Senly withholds final confirmation. Check each endpoint's chain, finalized head, history and rate limits. Restore service and rerun `senly doctor`. Removing the second URL changes the trust policy.
+
 ## Networks
 
 Each network becomes active once its address and RPC variables are set and `viem` is installed. No extra code is needed.

@@ -36,6 +36,8 @@ export const tronNetworkVariables = (slug: string): TronNetworkVariables => {
 const sourceHref = (raw: string): string | null => {
 	try {
 		const url = new URL(raw);
+		url.hash = "";
+		url.hostname = url.hostname.replace(/\.+$/, "");
 		return url.protocol === "https:" || url.protocol === "http:"
 			? url.href
 			: null;

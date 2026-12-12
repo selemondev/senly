@@ -160,6 +160,7 @@ export class SourcePool {
 		await this.acquire(network, source, signal);
 		try {
 			const value = await run(signal);
+			if (signal.aborted) throw new ProviderUnavailableError({ source });
 			state.rateLimitStrikes = 0;
 			state.backoffUntilMs = 0;
 			return value;
