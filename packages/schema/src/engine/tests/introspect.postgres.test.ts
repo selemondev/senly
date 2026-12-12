@@ -30,6 +30,12 @@ import { introspect } from "@/engine/introspect/index";
 import type { SchemaIR, SchemaTableInput } from "@/engine/ir";
 import { registrySQL } from "@/engine/registry";
 
+import { TOPOLOGIES } from "../../../bench/fixtures";
+import {
+	prepareFixture,
+	plan as benchmarkPlan,
+} from "../../../bench/workloads";
+
 const SubscriptionStatus = { active: "active", canceled: "canceled" } as const;
 
 const customerColumns = () => ({
@@ -184,6 +190,16 @@ const ledgerLines = defineTable(
 
 describe("introspect + diffSchema against PostgreSQL", () => {
 	setDefaultTimeout(30_000);
+	it.each(TOPOLOGIES)(
+		"applies the %s benchmark plan and converges",
+		async (topology) => {
+			const { schema: target } = prepareFixture(topology, 12);
+			await apply(benchmarkPlan(target, "postgres"));
+			const second = await plan(false, target);
+			expect(second.refusals).toEqual([]);
+			expect(second.upToDate).toBe(true);
+		},
+	);
 	it("creates every table in generateSQL order on an empty database, then reports up to date", async () => {
 		const first = await plan();
 		const generated = generateSQL({ dialect: "postgres", schema }).sql;

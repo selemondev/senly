@@ -17,6 +17,17 @@ const legFor = (
 ) => group.legs.find((leg) => leg.account === account);
 
 describe("paymentCapturedPosting", () => {
+	it("rejects settlement excess that pushes a valid payment past the safe limit", () => {
+		expect(() =>
+			paymentCapturedPosting({
+				...KES_MPESA,
+				amount: Number.MAX_SAFE_INTEGER,
+				settlementExcess: 1,
+				sourceId: "pi_overflow",
+			}),
+		).toThrow(LedgerGroupInvalidError);
+	});
+
 	it("splits gross into PROVIDER_CLEARING debit, REVENUE net, VAT_PAYABLE tax", () => {
 		const group = paymentCapturedPosting({
 			...KES_MPESA,

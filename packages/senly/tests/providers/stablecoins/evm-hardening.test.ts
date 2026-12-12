@@ -830,6 +830,11 @@ describe("multi-source verification, check degradation, rate-limit caps, and EVM
 		expect(
 			parseRpcUrls("https://rpc.acme.internal/v1,https://rpc.acme.internal/v1"),
 		).toEqual({ ok: false });
+		expect(
+			parseRpcUrls(
+				"https://rpc.acme.internal/v1,https://rpc.acme.internal./v1#second",
+			),
+		).toEqual({ ok: false });
 		expect(isPublicRpcHost("https://mainnet.base.org./", baseNet())).toBe(true);
 
 		const report = activate({

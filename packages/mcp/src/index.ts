@@ -1,3 +1,4 @@
+export type { DailyBudgetOptions } from "./security/daily-budget";
 export {
 	auditLedgerEntries,
 	type CurrencyLedgerAuditSummary,

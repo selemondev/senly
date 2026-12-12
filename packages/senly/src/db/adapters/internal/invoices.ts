@@ -43,6 +43,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
 import type { DbInvoice, DbInvoiceInsert } from "@/core/types/db/schema/db";
 import { generatePublicToken } from "@/core/utils/checkout-links";
+import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata } from "@/core/utils/metadata";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
@@ -498,7 +499,7 @@ export const createInvoicesMethods = (
 							id: result.id,
 							currency: result.currency,
 							subscription_id: result.subscription_id ?? null,
-							tax: Number(result.tax),
+							tax: exactInteger(result.tax),
 							vat_basis: parseVatBasis(result.vat_basis),
 						},
 						finalizedAt,

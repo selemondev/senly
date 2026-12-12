@@ -10,7 +10,7 @@ import {
 	Ingestion,
 	type IngestionError,
 } from "../src/index";
-import { type MqttClientLike, subscribe } from "../src/mqtt";
+import { type MqttClientLike, mqttContentId, subscribe } from "../src/mqtt";
 import { fakeBilling } from "./fake-billing";
 
 let broker: Aedes;
@@ -122,6 +122,8 @@ test("a Wi-Fi session record redelivered by the broker is billed once", async ()
 		topic: "hotspots/+/sessions/#",
 		pipeline: sessions,
 		customer: "user",
+		id: "session",
+		at: "ended_at",
 		value: "bytes",
 	});
 	const router = await connect();
@@ -129,11 +131,13 @@ test("a Wi-Fi session record redelivered by the broker is billed once", async ()
 		user: "guest_3",
 		bytes: 52_428_800,
 		session: "s-1",
+		ended_at: Date.now(),
 	});
 	await publish(router, "hotspots/cafe-9/sessions/ap-2", record);
 	await publish(router, "hotspots/cafe-9/sessions/ap-2", record);
 
-	await waitFor(() => fake.calls.length > 0 || false);
+	await waitFor(() => fake.calls.flat().length >= 2);
+	expect(fake.calls.flat()).toHaveLength(2);
 	await subscription.close();
 	await ingestion.close();
 	await Promise.all([bridge.endAsync(), router.endAsync()]);
@@ -145,9 +149,7 @@ test("a Wi-Fi session record redelivered by the broker is billed once", async ()
 	});
 });
 
-test("a $share filter subscribes with its group and matches the topics the broker delivers", async () => {
-	const fake = fakeBilling();
-	const ingestion = Ingestion({ billing: fake.billing });
+function testBroker() {
 	let deliver: ((topic: string, payload: Uint8Array) => void) | undefined;
 	const subscribed: string[] = [];
 	const client: MqttClientLike = {
@@ -162,19 +164,117 @@ test("a $share filter subscribes with its group and matches the topics the broke
 		},
 		removeListener: () => client,
 	};
+	return {
+		client,
+		subscribed,
+		send(payload: string) {
+			deliver?.("hotspots/pump-1/pulses", new TextEncoder().encode(payload));
+		},
+	};
+}
+
+test("a $share filter subscribes with its group and matches the topics the broker delivers", async () => {
+	const fake = fakeBilling();
+	const ingestion = Ingestion({ billing: fake.billing });
+	const { client, subscribed, send } = testBroker();
 	const subscription = await subscribe(client, {
 		topic: "$share/billing/hotspots/{device}/pulses",
 		pipeline: ingestion
 			.strategy(new DeltaStrategy({ property: "liters" }))
 			.ingest("water.liters"),
 		customer: () => "farm_3",
-		id: () => undefined,
 	});
-	deliver?.("hotspots/pump-1/pulses", new TextEncoder().encode("1"));
-	deliver?.("hotspots/pump-1/pulses", new TextEncoder().encode("1"));
+	send("1");
+	send("1");
 	await subscription.close();
 	await ingestion.close();
 
 	expect(subscribed).toEqual(["$share/billing/hotspots/+/pulses"]);
 	expect(fake.total("liters")).toBe(2);
+});
+
+test("delta IDs survive a restart and distinct late readings still count", async () => {
+	const fake = fakeBilling();
+	const errors: IngestionError[] = [];
+	const now = Date.now();
+	const later = JSON.stringify({ sequence: 2, at: now, liters: 1 });
+	const earlier = JSON.stringify({ sequence: 1, at: now - 1000, liters: 1 });
+	for (const messages of [[later], [later, earlier]]) {
+		const { client, send } = testBroker();
+		const ingestion = Ingestion({
+			billing: fake.billing,
+			onError: (error) => errors.push(error),
+		});
+		const subscription = await subscribe(client, {
+			topic: "hotspots/{customer}/pulses",
+			pipeline: ingestion
+				.strategy(new DeltaStrategy({ property: "liters" }))
+				.ingest("water.liters"),
+			value: "liters",
+			at: "at",
+			id: "sequence",
+		});
+		messages.forEach(send);
+		await subscription.close();
+		await ingestion.close();
+	}
+	expect(errors).toEqual([]);
+	expect(fake.calls.flat()).toHaveLength(3);
+	expect(fake.total("liters")).toBe(2);
+});
+
+test("content identity is opt-in for byte-identical deliveries", async () => {
+	const fake = fakeBilling();
+	const { client, send } = testBroker();
+	const ingestion = Ingestion({ billing: fake.billing });
+	const subscription = await subscribe(client, {
+		topic: "hotspots/{customer}/pulses",
+		pipeline: ingestion
+			.strategy(new DeltaStrategy({ property: "liters" }))
+			.ingest("water.liters"),
+		id: mqttContentId,
+		at: "at",
+		value: "liters",
+	});
+	const payload = JSON.stringify({ at: Date.now(), liters: 1 });
+	send(payload);
+	send(payload);
+	await subscription.close();
+	await ingestion.close();
+	expect(fake.calls.flat()).toHaveLength(2);
+	expect(fake.total("liters")).toBe(1);
+});
+
+test("bounds messages waiting on customer lookup and drains accepted messages in order", async () => {
+	const fake = fakeBilling();
+	const { client, send } = testBroker();
+	const lookup = Promise.withResolvers<string>();
+	const errors: IngestionError[] = [];
+	const ingestion = Ingestion({
+		billing: fake.billing,
+		onError: (error) => errors.push(error),
+	});
+	const subscription = await subscribe(client, {
+		topic: "hotspots/{device}/pulses",
+		pipeline: ingestion
+			.strategy(new DeltaStrategy({ property: "liters" }))
+			.ingest("water.liters"),
+		customer: () => lookup.promise,
+		maxPending: 2,
+	});
+	send("1");
+	send("2");
+	send("3");
+	expect(subscription.stats()).toEqual({
+		limit: 2,
+		pending: 2,
+		saturated: true,
+		rejected: 1,
+	});
+	expect(errors.map((error) => error.code)).toEqual(["QUEUE_FULL"]);
+	lookup.resolve("farm");
+	await subscription.close();
+	await ingestion.close();
+	expect(subscription.stats().pending).toBe(0);
+	expect(fake.events().map((event) => event.properties.liters)).toEqual([1, 2]);
 });

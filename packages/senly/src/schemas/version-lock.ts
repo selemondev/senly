@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 
 import * as z from "zod";
 
-import { compileSenlySchemaAtVersion } from "@/core/schema-registry";
-
-import type { RegisteredSchemaVersion } from "./registry";
-import { SCHEMA_VERSION_REGISTRY } from "./registry";
+import {
+	compileSchemaAtVersion,
+	TABLE_VERSION_LAYERS,
+	type TableVersionLayer,
+} from "@/core/schema-registry";
 
 export type SchemaVersionLock = Record<string, string>;
 
@@ -56,26 +57,25 @@ const canonicalize = (value: unknown): CanonicalValue => {
 	return primitive.success ? primitive.data : undefined;
 };
 
-export const hashSchemaVersion = (version: RegisteredSchemaVersion): string => {
-	const compiled = compileSenlySchemaAtVersion(version);
+export const hashSchemaVersion = (
+	version: string,
+	layers: readonly TableVersionLayer[] = TABLE_VERSION_LAYERS,
+): string => {
+	const compiled = compileSchemaAtVersion(layers, version);
 	const tables = [...compiled.tables].sort((a, b) =>
-		a.name.localeCompare(b.name),
+		a.name.localeCompare(b.name, "en"),
 	);
 	return createHash("sha256")
 		.update(JSON.stringify(canonicalize(tables)))
 		.digest("hex");
 };
 
-export const computeSchemaVersionLock = (): SchemaVersionLock => {
-	// SAFETY: Object.keys over SCHEMA_VERSION_REGISTRY yields only registered schema version keys.
-	const versions = Object.keys(
-		SCHEMA_VERSION_REGISTRY,
-	) as RegisteredSchemaVersion[];
+export const computeSchemaVersionLock = (
+	layers: readonly TableVersionLayer[] = TABLE_VERSION_LAYERS,
+): SchemaVersionLock => {
+	const versions = layers.map(({ manifest }) => manifest.version).sort();
 	return Object.fromEntries(
-		versions.map((version): [RegisteredSchemaVersion, string] => [
-			version,
-			hashSchemaVersion(version),
-		]),
+		versions.map((version) => [version, hashSchemaVersion(version, layers)]),
 	);
 };
 

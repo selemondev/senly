@@ -66,6 +66,7 @@ import {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbCreditNote, DbInvoice } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 import type { Metadata } from "@/core/utils/metadata";
 
 import { resolveCreditNoteAmounts } from "./credit-note-amounts";
@@ -141,7 +142,10 @@ export const creditNoteResponse = (
 });
 
 const sumAmounts = (notes: readonly { amount: number }[]) =>
-	notes.reduce((total, note) => total + note.amount, 0);
+	notes.reduce(
+		(total, note) => exactInteger(total + exactInteger(note.amount)),
+		0,
+	);
 
 const exceeds = (amount: number, creditable: number, invoiceId: string) =>
 	new ApiError(
@@ -295,7 +299,7 @@ const invoiceCreditRoom = async (
 		);
 	let uncounted = Math.max(
 		0,
-		Number(invoice.amount_paid) - Number(invoice.balance_applied),
+		exactInteger(invoice.amount_paid) - exactInteger(invoice.balance_applied),
 	);
 	let countedRefunded = 0;
 	const unappliedLeft = new Map<string, number>();
@@ -323,7 +327,9 @@ const invoiceCreditRoom = async (
 			),
 		);
 		const unapplied = intent.amount - counted;
-		countedRefunded += Math.max(0, refundedOutside - unapplied);
+		countedRefunded = exactInteger(
+			countedRefunded + Math.max(0, refundedOutside - unapplied),
+		);
 		unappliedLeft.set(
 			stripPrefix(intent.id),
 			Math.max(0, unapplied - refundedOutside),
@@ -331,7 +337,10 @@ const invoiceCreditRoom = async (
 	}
 	return {
 		creditedAfterPayment,
-		room: Number(invoice.amount_paid) - creditedAfterPayment - countedRefunded,
+		room:
+			exactInteger(invoice.amount_paid) -
+			creditedAfterPayment -
+			countedRefunded,
 		unappliedLeft,
 	};
 };
@@ -356,7 +365,10 @@ export const creditableOnPayment = async (
 	const credited = await lateCheckoutCreditTotal(adapter, paymentIntent);
 	const onPayment = Math.max(
 		0,
-		computeRefundableAmount(paymentIntent.amount, refunded + credited),
+		computeRefundableAmount(
+			paymentIntent.amount,
+			exactInteger(refunded + credited),
+		),
 	);
 	const invoice = paymentIntent.invoice_id
 		? await internalAdapter.findInvoiceById(paymentIntent.invoice_id)
@@ -442,10 +454,12 @@ const changeAmountCredited = async (
 	amount: number,
 	tax: number,
 ) => {
-	const amountDue = Number(invoice.amount_due) - amount;
+	const amountDue = exactInteger(invoice.amount_due) - amount;
 	const patch: InvoiceCreditPatch = {
-		amount_credited: Number(invoice.amount_credited) + amount,
-		tax_credited: Number(invoice.tax_credited) + tax,
+		amount_credited: exactInteger(
+			exactInteger(invoice.amount_credited) + amount,
+		),
+		tax_credited: exactInteger(exactInteger(invoice.tax_credited) + tax),
 		amount_due: amountDue,
 	};
 	if (amountDue === 0) {
@@ -513,14 +527,14 @@ export const createCreditNote = async (
 			const lines = await internalAdapter.findInvoiceItemsByInvoice(invoiceId);
 			const amounts = resolveCreditNoteAmounts({
 				invoice: {
-					total: Number(locked.total),
-					tax: Number(locked.tax),
+					total: exactInteger(locked.total),
+					tax: exactInteger(locked.tax),
 					lines: lines.map((line) => ({
 						id: line.id,
 						description: line.description,
-						amount: Number(line.amount),
-						tax_amount: Number(line.tax_amount),
-						discount_amount: Number(line.discount_amount),
+						amount: exactInteger(line.amount),
+						tax_amount: exactInteger(line.tax_amount),
+						discount_amount: exactInteger(line.discount_amount),
 					})),
 				},
 				prior: issued,
@@ -540,10 +554,10 @@ export const createCreditNote = async (
 					: null;
 			if (isOpen) {
 				await assertNoPaymentInProgress(adapter, invoiceId);
-				if (amounts.amount > Number(locked.amount_due)) {
+				if (amounts.amount > exactInteger(locked.amount_due)) {
 					throw exceeds(
 						amounts.amount,
-						Number(locked.amount_due),
+						exactInteger(locked.amount_due),
 						request.invoice_id,
 					);
 				}
@@ -553,8 +567,8 @@ export const createCreditNote = async (
 					adapter,
 					{
 						id: invoiceId,
-						amount_paid: Number(locked.amount_paid),
-						balance_applied: Number(locked.balance_applied),
+						amount_paid: exactInteger(locked.amount_paid),
+						balance_applied: exactInteger(locked.balance_applied),
 					},
 				);
 				if (amounts.amount > creditable) {
@@ -645,7 +659,7 @@ export const createCreditNote = async (
 				if (!credited) {
 					throw exceeds(
 						amounts.amount,
-						Number(locked.amount_due),
+						exactInteger(locked.amount_due),
 						request.invoice_id,
 					);
 				}

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 interface BenchmarkTask {
 	name: string;
-	latency: { p50: number };
+	latency: { p50: number; p99: number; samplesCount: number };
 }
 
 interface TestCase {
@@ -18,6 +18,8 @@ interface BenchmarkReport {
 interface Point {
 	tables: number;
 	duration: number;
+	p99: number;
+	samples: number;
 }
 
 type ModelName = "linear" | "n log n" | "quadratic" | "exponential";
@@ -41,17 +43,31 @@ const byOperation = new Map<string, Point[]>();
 
 for (const file of report.testResults) {
 	for (const testCase of file.assertionResults) {
-		const match = /\((\d+) tables\)$/.exec(
-			testCase.ancestorTitles.at(-1) ?? "",
-		);
-		if (!match?.[1]) continue;
-		const tables = Number(match[1]);
+		const title = testCase.ancestorTitles.at(-1) ?? "";
+		const match = /^(.+) schema \((\d+) tables\)$/.exec(title);
+		if (!match) continue;
+		const family = match[1]!.endsWith("-table") ? "chain" : match[1]!;
+		const tables = Number(match[2]);
 
 		for (const benchmark of testCase.benchmarks) {
 			for (const task of benchmark.tasks) {
-				const points = byOperation.get(task.name) ?? [];
-				points.push({ tables, duration: task.latency.p50 });
-				byOperation.set(task.name, points);
+				const operation = family + " / " + task.name;
+				const points = byOperation.get(operation) ?? [];
+				if (points.some((point) => point.tables === tables))
+					throw new Error(
+						"Duplicate measurement for " +
+							operation +
+							" at " +
+							tables +
+							" tables",
+					);
+				points.push({
+					tables,
+					duration: task.latency.p50,
+					p99: task.latency.p99,
+					samples: task.latency.samplesCount,
+				});
+				byOperation.set(operation, points);
 			}
 		}
 	}
@@ -164,22 +180,11 @@ const fitExponential = (points: readonly Point[]): Fit => {
 const percent = (value: number): string => `${(value * 100).toFixed(2)}%`;
 const decimal = (value: number): string => value.toFixed(3);
 
-const tableCounts = [
-	...new Set(
-		[...byOperation.values()].flatMap((points) =>
-			points.map((point) => point.tables),
-		),
-	),
-].sort((left, right) => left - right);
-const firstTableCount = tableCounts[0];
-const lastTableCount = tableCounts.at(-1);
-if (firstTableCount === undefined || lastTableCount === undefined) {
-	throw new Error("benchmark report contains no table counts");
-}
-
-console.log(`Scaling analysis: ${reportPath}`);
+if (!byOperation.size)
+	throw new Error("Benchmark report contains no measurements");
+console.log("Empirical fits for " + reportPath);
 console.log(
-	`Table range: ${firstTableCount} to ${lastTableCount} (${(lastTableCount / firstTableCount).toFixed(2)}x)`,
+	"These fits describe the sampled sizes only. They cannot establish asymptotic complexity.",
 );
 console.log("");
 console.log(
@@ -217,9 +222,9 @@ for (const [operation, unsorted] of byOperation) {
 
 console.log("");
 console.log(
-	"| Operation | First median | Last median | Growth | Last ms/table |",
+	"| Family / operation | Tables | First median | Last median | Last p99 | Last samples | Growth | Last ms/table |",
 );
-console.log("| --- | ---: | ---: | ---: | ---: |");
+console.log("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
 
 for (const [operation, unsorted] of byOperation) {
 	const points = [...unsorted].sort(
@@ -230,6 +235,6 @@ for (const [operation, unsorted] of byOperation) {
 	if (!first || !last) continue;
 
 	console.log(
-		`| ${operation} | ${decimal(first.duration)} ms | ${decimal(last.duration)} ms | ${(last.duration / first.duration).toFixed(2)}x | ${decimal(last.duration / last.tables)} |`,
+		`| ${operation} | ${first.tables}–${last.tables} | ${decimal(first.duration)} ms | ${decimal(last.duration)} ms | ${decimal(last.p99)} ms | ${last.samples} | ${(last.duration / first.duration).toFixed(2)}x | ${decimal(last.duration / last.tables)} |`,
 	);
 }

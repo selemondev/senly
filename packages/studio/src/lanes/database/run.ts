@@ -300,7 +300,7 @@ const asRunError = (
 };
 
 const REFUSAL_POLICY =
-	"the console runs reads and confirmed writes; everything else — DDL, transaction control, locking reads, SELECT … INTO — belongs outside it.";
+	"the console does not support DDL, transaction control, locking reads or SELECT … INTO.";
 
 const refusal = (scanner: SqlScanner, sql: string, index: number): string => {
 	const head = scanner.leadingKeyword(sql);
@@ -438,7 +438,7 @@ export const runQuery = async (input: {
 		if (input.readOnly === true) {
 			throw new StudioDatabaseError(
 				"read_only_connector",
-				"this connector serves reads only: its console cannot run a write document, and no confirmation changes that.",
+				"The SQL console is read-only. Use a Studio billing action or the Senly API.",
 				locate(firstWrite.split, firstWrite.index),
 			);
 		}

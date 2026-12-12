@@ -639,7 +639,10 @@ export const retrieveCustomer = (rateLimiter: RateLimiters) =>
 					}),
 				});
 
-				return ctx.json(customer, { status: 200 });
+				return ctx.json(customer, {
+					status: 200,
+					headers: { "Senly-Payout-Precondition": "recipient-v1" },
+				});
 			} catch (error) {
 				emitCustomerFailure(ctx, {
 					type: "customer.retrieve_failed",

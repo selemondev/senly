@@ -139,14 +139,15 @@ const closedSessions = new DeltaStrategy({
 
 ### Idempotency and remainders
 
-- **With `id`:** The idempotency key is derived from `${device}:${id}` (**SHA-256** hashed if longer than 255 characters), so redelivering the same session record bills once. Each reading floors to its own whole units so redelivery stays deterministic.
+- **With `id`:** The idempotency key is derived from `${device}:${id}` (**SHA-256** hashed if longer than 255 characters), so retries must preserve the original value and measurement time (`at`). Each reading floors to its own whole units so redelivery stays deterministic.
 - **Without `id`:** Each call receives a fresh UUID idempotency key, and fractional remainders below one whole unit carry forward to the next reading in process memory.
 
 <Callout type="warn" title="One writer per device for counters and gauges">
 	`CounterStrategy` and `GaugeStrategy` keep each device's active state in the
 	process receiving its readings. Route a given device to a single writer
 	process (never an MQTT `$share/` group for counters or gauges) and configure a
-	shared `store` such as Redis so checkpoints survive process restarts.
+	[persistent checkpoint store](/docs/ingestion#recovering-counters-and-gauges)
+	for restart recovery.
 </Callout>
 
 ## Next steps

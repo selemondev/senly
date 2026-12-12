@@ -68,6 +68,9 @@ export const parseRpcUrls = (raw: string): ParsedRpcUrls => {
 		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
 			return { ok: false };
 		}
+		// URL fragments never reach the RPC server.
+		parsed.hash = "";
+		parsed.hostname = parsed.hostname.replace(/\.+$/, "");
 		const normalized = parsed.href;
 		if (seen.has(normalized)) {
 			return { ok: false };

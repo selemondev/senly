@@ -11,6 +11,7 @@ import type {
 	DbPrice,
 	DbSubscription,
 } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 import { addPrefix } from "../../utils";
 
@@ -152,7 +153,7 @@ export const createBillingThresholds = (
 			if (!line.meter_id || !line.price_id || !parsed.success) {
 				continue;
 			}
-			const meteredUsage = parsed.data.metered_usage;
+			const meteredUsage = exactInteger(parsed.data.metered_usage);
 			const key = `${line.invoice_id}:${line.meter_id}`;
 			const invoiceMeter = invoiceMeters.get(key) ?? {
 				meterId: line.meter_id,
@@ -160,15 +161,21 @@ export const createBillingThresholds = (
 			};
 			invoiceMeter.usageByPrice.set(
 				line.price_id,
-				(invoiceMeter.usageByPrice.get(line.price_id) ?? 0) + meteredUsage,
+				exactInteger(
+					(invoiceMeter.usageByPrice.get(line.price_id) ?? 0) + meteredUsage,
+				),
 			);
 			invoiceMeters.set(key, invoiceMeter);
 			const window = `${line.meter_id}:${line.price_id}`;
 			const current = own.get(window) ?? NO_METERED_COVERAGE;
 			own.set(window, {
-				usage: current.usage + meteredUsage,
-				credited: current.credited + Number(parsed.data.credited_usage ?? 0),
-				amount: current.amount + Number(parsed.data.metered_amount ?? 0),
+				usage: exactInteger(current.usage + meteredUsage),
+				credited: exactInteger(
+					current.credited + exactInteger(parsed.data.credited_usage ?? 0),
+				),
+				amount: exactInteger(
+					current.amount + exactInteger(parsed.data.metered_amount ?? 0),
+				),
 			});
 		}
 		return (meterId, priceId, livePriceIds) => {
@@ -180,7 +187,7 @@ export const createBillingThresholds = (
 				if (billedMeter !== meterId) continue;
 				const ownUsage = usageByPrice.get(priceId);
 				if (ownUsage !== undefined) {
-					coveredUsage += ownUsage;
+					coveredUsage = exactInteger(coveredUsage + ownUsage);
 					continue;
 				}
 				let replaced = 0;
@@ -189,7 +196,7 @@ export const createBillingThresholds = (
 						replaced = Math.max(replaced, usage);
 					}
 				}
-				coveredUsage += replaced;
+				coveredUsage = exactInteger(coveredUsage + replaced);
 			}
 			return {
 				coveredUsage,
@@ -232,7 +239,10 @@ export const createBillingThresholds = (
 		const lines = await periodThresholdLines(subscriptionId, usagePeriodStart, [
 			{ field: "discount_id", value: discount.id },
 		]);
-		const taken = lines.reduce((sum, line) => sum + line.discount_amount, 0);
+		const taken = lines.reduce(
+			(sum, line) => exactInteger(sum + exactInteger(line.discount_amount)),
+			0,
+		);
 		return Math.min(amount, Math.max(0, allowance - taken));
 	};
 

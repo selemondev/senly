@@ -10,6 +10,7 @@ import {
 import * as z from "zod";
 
 import {
+	MAX_FULFILLMENT_ATTEMPTS,
 	FIRST_FAILURE_FULFILLMENT_STATUSES,
 	recordFulfillmentTransition,
 } from "@/core/benefits/fulfillment-events";
@@ -107,7 +108,12 @@ export const slack = (options: SlackPluginOptions) => {
 						});
 						return;
 					}
-					if (fulfillment.status === BenefitFulfillmentStatus.DELIVERED) return;
+					if (
+						fulfillment.status !== BenefitFulfillmentStatus.PENDING ||
+						fulfillment.metadata?.invite_unconfirmed ||
+						fulfillment.attempts >= MAX_FULFILLMENT_ATTEMPTS
+					)
+						return;
 
 					const grant = await jobCtx.internalAdapter.findBenefitGrantById(
 						payload.benefitGrantId,
@@ -125,6 +131,10 @@ export const slack = (options: SlackPluginOptions) => {
 						);
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
+							expectedGrant: {
+								id: grant.id,
+								status: BenefitGrantStatus.GRANTED,
+							},
 							fulfillmentId: fulfillment.id,
 							from: FIRST_FAILURE_FULFILLMENT_STATUSES,
 							patch: {
@@ -140,6 +150,26 @@ export const slack = (options: SlackPluginOptions) => {
 						return;
 					}
 
+					// Slack invitations have no idempotency key. Only the worker that
+					// reserved this attempt may send it, even across queue restarts.
+					const attempts = fulfillment.attempts + 1;
+					const claimed =
+						await jobCtx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+							fulfillment.id,
+							[BenefitFulfillmentStatus.PENDING],
+							{
+								status: BenefitFulfillmentStatus.PENDING,
+								attempts,
+								metadata: {
+									...fulfillment.metadata,
+									invite_unconfirmed: true,
+									channel_id: channelId ?? null,
+								},
+							},
+							fulfillment.attempts,
+						);
+					if (!claimed) return;
+					let sent = false;
 					try {
 						if (!channelId) {
 							throw new Error(
@@ -153,6 +183,7 @@ export const slack = (options: SlackPluginOptions) => {
 							botToken: options.botToken,
 						});
 
+						sent = true;
 						// SAFETY: persisted fulfillment statuses always belong to `BenefitFulfillmentStatus`.
 						const currentStatus =
 							fulfillment.status as BenefitFulfillmentStatus;
@@ -161,26 +192,51 @@ export const slack = (options: SlackPluginOptions) => {
 						});
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
+							expectedGrant: {
+								id: grant.id,
+								status: BenefitGrantStatus.GRANTED,
+							},
 							fulfillmentId: fulfillment.id,
 							from: DELIVERABLE_FULFILLMENT_STATUSES,
 							patch: {
 								status: BenefitFulfillmentStatus.DELIVERED,
 								external_ref: inviteId,
+								metadata: { channel_id: channelId },
+								last_error: null,
 							},
 							event: { kind: "delivered" },
 						});
 					} catch (error) {
+						const uncertain =
+							!!channelId &&
+							(sent ||
+								!(
+									error instanceof Error &&
+									"code" in error &&
+									error.code === "SLACK_INVITE_FAILED"
+								));
 						const message =
-							error instanceof Error ? error.message : String(error);
+							(uncertain
+								? "Verify the invitation in Slack before retrying. "
+								: "") +
+							(error instanceof Error ? error.message : String(error));
 						try {
 							await recordFulfillmentTransition(jobCtx, {
 								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
 								fulfillmentId: fulfillment.id,
 								from: FIRST_FAILURE_FULFILLMENT_STATUSES,
 								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,
-									attempts: (fulfillment.attempts ?? 0) + 1,
+									attempts: uncertain ? MAX_FULFILLMENT_ATTEMPTS : attempts,
+									metadata: {
+										...claimed.metadata,
+										invite_unconfirmed: uncertain,
+									},
 								},
 								event: { kind: "failed", extra: { error: { message } } },
 							});

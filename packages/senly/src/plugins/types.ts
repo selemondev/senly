@@ -319,6 +319,8 @@ export type SenlyPlugin<
 	/** Applies to this plugin's HTTP-routed endpoints only; SDK and server-scoped calls bypass it. */
 	middlewares?: SenlyPluginMiddlewareMount[] | undefined;
 	jobs?: ((ctx: SenlyPluginContext) => SenlyPluginJobMap) | undefined;
+	/** Use the event delivery log instead of inline benefit announcements. */
+	benefitHookDelivery?: "event" | undefined;
 	hooks?: SenlyPluginHooks | undefined;
 	/** Runs before a benefit create or properties update is written; a throw rejects the request. */
 	validateBenefit?:

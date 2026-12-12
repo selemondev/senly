@@ -213,6 +213,12 @@ export const paymentIntentUpdateRequestSchema = z
 	});
 
 export const paymentIntentConfirmRequestSchema = z.object({
+	expected_money: z
+		.object({ amount: z.int().positive(), currency: publishedCurrencySchema })
+		.optional()
+		.describe(
+			"Only confirm if the amount in minor units and currency still match these approved terms.",
+		),
 	payment_method: confirmPaymentMethodSchema
 		.optional()
 		.describe(

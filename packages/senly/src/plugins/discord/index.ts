@@ -20,6 +20,10 @@ import {
 	verifyOAuthState,
 } from "@/core/benefits/oauth-state";
 import { findBenefitPortalCustomerId } from "@/core/benefits/portal-session";
+import {
+	ManualRevocationRequired,
+	revokeProviderAccess,
+} from "@/core/benefits/provider-revocation";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -286,11 +290,19 @@ export const discord = (options: DiscordPluginOptions) => {
 			onBenefitRevoked: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.DISCORD) return;
 
-				await ctx.jobs.enqueue("revoke", {
-					benefitGrantId: event.benefitGrantId,
-					benefitId: event.benefitId,
-					customerId: event.customerId,
-				} satisfies DiscordJobPayload);
+				await ctx.jobs.enqueue(
+					"revoke",
+					{
+						benefitGrantId: event.benefitGrantId,
+						benefitId: event.benefitId,
+						customerId: event.customerId,
+					} satisfies DiscordJobPayload,
+					{
+						jobId: `discord-revoke-${event.benefitGrantId}`,
+						removeOnComplete: true,
+						removeOnFail: true,
+					},
+				);
 			},
 		},
 
@@ -444,11 +456,16 @@ export const discord = (options: DiscordPluginOptions) => {
 						});
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
+							expectedGrant: {
+								id: grant.id,
+								status: BenefitGrantStatus.GRANTED,
+							},
 							fulfillmentId: fulfillment.id,
 							from: DELIVERABLE_FULFILLMENT_STATUSES,
 							patch: {
 								status: BenefitFulfillmentStatus.DELIVERED,
 								external_ref: link.external_id,
+								metadata: { guild_id: guildId, role_id: roleId ?? null },
 							},
 							event: { kind: "delivered" },
 						});
@@ -458,6 +475,10 @@ export const discord = (options: DiscordPluginOptions) => {
 						try {
 							await recordFulfillmentTransition(jobCtx, {
 								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
 								fulfillmentId: fulfillment.id,
 								from: FIRST_FAILURE_FULFILLMENT_STATUSES,
 								patch: {
@@ -487,46 +508,39 @@ export const discord = (options: DiscordPluginOptions) => {
 			}),
 
 			revoke: defineSenlyJob<DiscordJobPayload>({
-				handler: async (payload, jobCtx) => {
-					const link = await jobCtx.internalAdapter.findBenefitOauthLink(
-						payload.customerId,
+				handler: async (payload, jobCtx) =>
+					revokeProviderAccess(
+						jobCtx,
+						payload.benefitGrantId,
 						PROVIDER,
-					);
-					if (!link) return;
-
-					const benefit = await jobCtx.internalAdapter.findBenefitById(
-						payload.benefitId,
-					);
-					if (!benefit) return;
-
-					const parsedProperties = discordBenefitPropertiesSchema.safeParse(
-						benefit.properties,
-					);
-					const guildId = parsedProperties.success
-						? parsedProperties.data.guild_id
-						: undefined;
-					const roleId = parsedProperties.success
-						? parsedProperties.data.role_id
-						: undefined;
-					if (!guildId || !roleId) return;
-
-					try {
-						await client.removeGuildMemberRole({
-							guildId,
-							userId: link.external_id,
-							roleId,
-							botToken: options.botToken,
-						});
-					} catch (error) {
-						const message =
-							error instanceof Error ? error.message : String(error);
-						jobCtx.logger.warn("discord revoke: role removal failed", {
-							benefitGrantId: payload.benefitGrantId,
-							error: message,
-						});
-					}
+						async (receipt) => {
+							const target = discordBenefitPropertiesSchema.safeParse(
+								receipt.metadata,
+							);
+							if (
+								!target.success ||
+								!target.data.guild_id ||
+								!target.data.role_id ||
+								!receipt.external_ref
+							)
+								throw new ManualRevocationRequired(
+									"No recorded Discord guild, role and member. Check access manually.",
+								);
+							await client.removeGuildMemberRole({
+								guildId: target.data.guild_id,
+								roleId: target.data.role_id,
+								userId: receipt.external_ref,
+								botToken: options.botToken,
+							});
+							return "removed";
+						},
+					),
+				options: {
+					attempts: 5,
+					backoff: { type: "exponential", delay: 5000 },
+					removeOnComplete: true,
+					removeOnFail: true,
 				},
-				options: { attempts: 3 },
 			}),
 		}),
 

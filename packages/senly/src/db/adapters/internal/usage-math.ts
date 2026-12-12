@@ -4,6 +4,7 @@ import type {
 	DbPriceTier,
 	DbUsageRecord,
 } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export const exactUsageAmount = (value: number, subject: string): number => {
 	if (!Number.isSafeInteger(value)) {
@@ -45,8 +46,11 @@ export const meteredLineAmount = (
 	if (price.model === "PACKAGE" && !price.transform_quantity_divide_by) {
 		throw new Error(`PACKAGE price ${price.id} has no package size`);
 	}
-	const quantity = transformedUsageQuantity(price, rawQuantity);
-	const unitAmount = price.unit_amount ?? 0;
+	const quantity = transformedUsageQuantity(
+		price,
+		exactUsageAmount(rawQuantity, "Usage quantity"),
+	);
+	const unitAmount = exactUsageAmount(price.unit_amount ?? 0, "Unit amount");
 	if (quantity === 0 && price.model !== "TIERED" && price.model !== "VOLUME") {
 		return { quantity: 0, unitAmount, amount: 0 };
 	}
@@ -122,7 +126,15 @@ export const meteredRemainder = (
 ): MeteredLineAmount => {
 	const cumulative = meteredLineAmount(
 		price,
-		Math.max(0, covered.usage + newUsage - covered.credited - credits),
+		Math.max(
+			0,
+			exactInteger(
+				BigInt(exactInteger(covered.usage)) +
+					BigInt(exactInteger(newUsage)) -
+					BigInt(exactInteger(covered.credited)) -
+					BigInt(exactInteger(credits)),
+			),
+		),
 		tiers,
 	);
 	if (covered.usage === 0 && covered.amount === 0) return cumulative;

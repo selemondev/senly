@@ -27,6 +27,14 @@ const AccountBalanceAppSchema = z.string().min(1);
 
 export const payoutCreateRequestSchema = z.object({
 	customer_id: CustomerIdSchema,
+	expected_phone_number: z
+		.string()
+		.min(1)
+		.max(32)
+		.optional()
+		.describe(
+			"Require the customer's current phone number to match this approved payout recipient.",
+		),
 	amount: z.number().int().positive(),
 	currency: publishedCurrencySchema,
 	from_balance: z.boolean().optional(),

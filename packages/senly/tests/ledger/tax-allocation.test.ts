@@ -10,6 +10,26 @@ import {
 } from "@/core/ledger/tax-allocation";
 
 describe("largestRemainderSplit", () => {
+	it("preserves the nearest proportional share at the safe integer limit", () => {
+		const max = Number.MAX_SAFE_INTEGER;
+		fc.assert(
+			fc.property(
+				fc.integer({ min: max - 1000, max }),
+				fc.integer({ min: 1, max }),
+				fc.integer({ min: 1, max }),
+				(total, a, b) => {
+					const parts = largestRemainderSplit(total, [a, b]);
+					const denominator = BigInt(a) + BigInt(b);
+					const first = Number(
+						(BigInt(total) * BigInt(a) * 2n + denominator) / (2n * denominator),
+					);
+					expect(parts).toEqual([first, total - first]);
+				},
+			),
+			{ numRuns: 500 },
+		);
+	});
+
 	it("splits so parts are non-negative integers summing exactly to the total", () => {
 		expect(largestRemainderSplit(11658, [10050, 1608])).toEqual([10050, 1608]);
 		expect(largestRemainderSplit(10000, [1, 1, 1])).toEqual([3334, 3333, 3333]);

@@ -115,6 +115,26 @@ const creditsGrantPropertiesSchema = z.object({
 	units: z.number(),
 });
 
+const fulfillmentProvider = (
+	ctx: GrantContext,
+	type: BenefitResponse["type"],
+) => {
+	switch (type) {
+		case BenefitType.DISCORD:
+			return ctx.plugins?.some((plugin) => plugin.id === "discord")
+				? type
+				: null;
+		case BenefitType.SLACK_CONNECT:
+			return ctx.plugins?.some((plugin) => plugin.id === "slack") ? type : null;
+		case BenefitType.GITHUB_REPOSITORY:
+			return ctx.plugins?.some((plugin) => plugin.id === "github")
+				? type
+				: null;
+		default:
+			return null;
+	}
+};
+
 const runGrantAction = async (
 	ctx: GrantContext,
 	benefit: BenefitResponse,
@@ -379,13 +399,15 @@ const grantBenefits = async (
 	for (const benefit of benefits) {
 		const pending = await findOrCreatePendingGrant(ctx, benefit, input);
 		if (!pending) continue;
+		const provider = fulfillmentProvider(ctx, benefit.type);
 
 		try {
 			const { result } = await atomicStateChange<BenefitGrantResponse | null>(
 				ctx.adapter,
 				ctx.internalAdapter,
 				{
-					requireTransaction: benefit.type === BenefitType.CREDITS,
+					requireTransaction:
+						benefit.type === BenefitType.CREDITS || provider !== null,
 					execute: async () => {
 						if (
 							!(await purchaseStillEntitles(ctx, input, pending.customer_id))
@@ -418,6 +440,38 @@ const grantBenefits = async (
 							);
 						if (!granted) return null;
 						await runGrantAction(ctx, benefit, granted);
+						// The sweep can recover a lost hook only if this row commits with the grant.
+						if (provider) {
+							const prior =
+								await ctx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
+									granted.id,
+									provider,
+								);
+							if (!prior) {
+								await ctx.internalAdapter.createBenefitFulfillment({
+									benefit_grant_id: granted.id,
+									provider,
+									status: BenefitFulfillmentStatus.PENDING,
+								});
+							} else {
+								await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+									prior.id,
+									[
+										BenefitFulfillmentStatus.PENDING,
+										BenefitFulfillmentStatus.FAILED,
+										BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+										BenefitFulfillmentStatus.DELIVERED,
+									],
+									{
+										status: BenefitFulfillmentStatus.PENDING,
+										attempts: 0,
+										metadata: null,
+										external_ref: null,
+										last_error: null,
+									},
+								);
+							}
+						}
 						return granted;
 					},
 					event: (granted) =>
@@ -511,15 +565,23 @@ const revokeGrant = async (
 				const fulfillments =
 					await ctx.internalAdapter.findBenefitFulfillmentsByGrant(revoked.id);
 				for (const fulfillment of fulfillments) {
-					if (fulfillment.status !== BenefitFulfillmentStatus.DELIVERED) {
+					if (
+						fulfillment.status === BenefitFulfillmentStatus.REVOCATION_REQUIRED
+					)
 						continue;
-					}
-					if (fulfillment.provider === "SLACK_CONNECT") {
+					const uncertain =
+						fulfillment.status !== BenefitFulfillmentStatus.DELIVERED;
+					if (uncertain || fulfillment.provider === "SLACK_CONNECT") {
 						const flagged =
 							await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
 								fulfillment.id,
 								MANUAL_REVOCATION_FULFILLMENT_STATUSES,
-								{ status: BenefitFulfillmentStatus.REVOCATION_REQUIRED },
+								{
+									status: BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+									last_error: uncertain
+										? "Delivery was not confirmed. Check for outstanding invitations or access."
+										: "Remove Slack Connect access manually.",
+								},
 							);
 						if (flagged) {
 							await emitBenefitFulfillmentEvent(
@@ -534,7 +596,12 @@ const revokeGrant = async (
 					await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
 						fulfillment.id,
 						REDELIVERABLE_FULFILLMENT_STATUSES,
-						{ status: BenefitFulfillmentStatus.PENDING },
+						{
+							status: BenefitFulfillmentStatus.PENDING,
+							attempts: 0,
+							last_error: null,
+							metadata: { ...fulfillment.metadata, revocation_pending: true },
+						},
 					);
 				}
 				await ctx.internalAdapter.revokeMeterCreditsForGrant(revoked.id);

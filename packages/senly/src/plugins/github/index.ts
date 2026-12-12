@@ -10,16 +10,17 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
-import {
-	MAX_FULFILLMENT_ATTEMPTS,
-	recordFulfillmentTransition,
-} from "@/core/benefits/fulfillment-events";
+import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
 import {
 	clearOAuthNonceCookie,
 	startOAuthFlow,
 	verifyOAuthState,
 } from "@/core/benefits/oauth-state";
 import { findBenefitPortalCustomerId } from "@/core/benefits/portal-session";
+import {
+	ManualRevocationRequired,
+	revokeProviderAccess,
+} from "@/core/benefits/provider-revocation";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -62,8 +63,6 @@ const RESENDABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
 const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
 	type: "DELIVER_SUCCEEDED",
 });
-const REVOKE_FAILABLE_FULFILLMENT_STATUSES =
-	benefitFulfillmentLifecycle.sources({ type: "REVOKE_FAILED" });
 
 type DeliveryMetadata = {
 	owner: string;
@@ -417,11 +416,19 @@ export const github = (options: GithubPluginOptions) => {
 			onBenefitRevoked: async (event, ctx) => {
 				if (event.benefitType !== BenefitType.GITHUB_REPOSITORY) return;
 
-				await ctx.jobs.enqueue("revoke", {
-					benefitGrantId: event.benefitGrantId,
-					benefitId: event.benefitId,
-					customerId: event.customerId,
-				} satisfies GithubJobPayload);
+				await ctx.jobs.enqueue(
+					"revoke",
+					{
+						benefitGrantId: event.benefitGrantId,
+						benefitId: event.benefitId,
+						customerId: event.customerId,
+					} satisfies GithubJobPayload,
+					{
+						jobId: `github-revoke-${event.benefitGrantId}`,
+						removeOnComplete: true,
+						removeOnFail: true,
+					},
+				);
 			},
 		},
 
@@ -566,6 +573,10 @@ export const github = (options: GithubPluginOptions) => {
 						if (resend) {
 							await recordFulfillmentTransition(jobCtx, {
 								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
 								fulfillmentId: fulfillment.id,
 								from: RESENDABLE_FULFILLMENT_STATUSES,
 								patch: {
@@ -584,6 +595,10 @@ export const github = (options: GithubPluginOptions) => {
 						});
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
+							expectedGrant: {
+								id: grant.id,
+								status: BenefitGrantStatus.GRANTED,
+							},
 							fulfillmentId: fulfillment.id,
 							from: DELIVERABLE_FULFILLMENT_STATUSES,
 							patch: {
@@ -617,6 +632,10 @@ export const github = (options: GithubPluginOptions) => {
 							}
 							const transition: FulfillmentTransitionArg = {
 								customerId: grant.customer_id,
+								expectedGrant: {
+									id: grant.id,
+									status: BenefitGrantStatus.GRANTED,
+								},
 								fulfillmentId: fulfillment.id,
 								from: [currentStatus],
 								patch,
@@ -645,115 +664,54 @@ export const github = (options: GithubPluginOptions) => {
 			}),
 
 			revoke: defineSenlyJob<GithubJobPayload>({
-				handler: async (payload, jobCtx) => {
-					const fulfillment =
-						await jobCtx.internalAdapter.findBenefitFulfillmentByGrantAndProvider(
-							payload.benefitGrantId,
-							PROVIDER,
-						);
-					const stored = readDeliveryMetadata(fulfillment);
-					if (stored?.preexisting) {
-						jobCtx.logger.debug(
-							"github revoke: access predates the benefit, leaving it",
-							{ benefitGrantId: payload.benefitGrantId },
-						);
-						return;
-					}
-
-					let target = stored
-						? {
-								owner: stored.owner,
-								repository: stored.repository,
-								login: stored.login,
-							}
-						: null;
-					if (!target) {
-						const link = await jobCtx.internalAdapter.findBenefitOauthLink(
-							payload.customerId,
-							PROVIDER,
-						);
-						const benefit = await jobCtx.internalAdapter.findBenefitById(
-							payload.benefitId,
-						);
-						const parsedProperties = githubBenefitPropertiesSchema.safeParse(
-							benefit?.properties,
-						);
-						const owner = parsedProperties.success
-							? parsedProperties.data.owner
-							: undefined;
-						const repository = parsedProperties.success
-							? parsedProperties.data.repository
-							: undefined;
-						const login = link?.external_username;
-						if (!owner || !repository || !login) return;
-						target = { owner, repository, login };
-					}
-					const { owner, repository, login } = target;
-
-					try {
-						const token = await getCredentials().tokenFor({
-							owner,
-							repo: repository,
-						});
-						const invitations = await client.listInvitations({
-							owner,
-							repo: repository,
-							token,
-						});
-						const pending = invitations.find(
-							(invitation) =>
-								invitation.id === stored?.invitation_id ||
-								sameLogin(invitation.login, login),
-						);
-						if (pending) {
-							await client.deleteInvitation({
-								owner,
-								repo: repository,
-								invitationId: pending.id,
-								token,
-							});
-						} else {
-							await client.removeCollaborator({
-								owner,
-								repo: repository,
-								username: login,
-								token,
-							});
-						}
-					} catch (error) {
-						const message = errorMessage(error);
-						jobCtx.logger.warn("github revoke failed", {
-							benefitGrantId: payload.benefitGrantId,
-							error: message,
-						});
-						if (fulfillment) {
-							try {
-								await recordFulfillmentTransition(jobCtx, {
-									customerId: payload.customerId,
-									fulfillmentId: fulfillment.id,
-									from: REVOKE_FAILABLE_FULFILLMENT_STATUSES,
-									patch: {
-										status: BenefitFulfillmentStatus.FAILED,
-										last_error: `Revoke failed: ${message}`,
-										attempts: Math.max(
-											fulfillment.attempts ?? 0,
-											MAX_FULFILLMENT_ATTEMPTS,
-										),
-									},
-								});
-							} catch (writeError) {
-								jobCtx.logger.error(
-									"github revoke: recording last_error did not commit",
-									{ error: writeError },
+				handler: async (payload, jobCtx) =>
+					revokeProviderAccess(
+						jobCtx,
+						payload.benefitGrantId,
+						PROVIDER,
+						async (receipt) => {
+							const stored = readDeliveryMetadata(receipt);
+							if (!stored)
+								throw new ManualRevocationRequired(
+									"No recorded GitHub delivery target. Check repository access manually.",
 								);
+							if (stored.preexisting) return "preexisting";
+							const { owner, repository, login } = stored;
+							const token = await getCredentials().tokenFor({
+								owner,
+								repo: repository,
+							});
+							const invitations = await client.listInvitations({
+								owner,
+								repo: repository,
+								token,
+							});
+							const pending = invitations.find(
+								(invitation) =>
+									invitation.id === stored?.invitation_id ||
+									sameLogin(invitation.login, login),
+							);
+							if (pending) {
+								await client.deleteInvitation({
+									owner,
+									repo: repository,
+									invitationId: pending.id,
+									token,
+								});
+							} else {
+								await client.removeCollaborator({
+									owner,
+									repo: repository,
+									username: login,
+									token,
+								});
 							}
-						}
-						throw error;
-					}
-				},
+							return "removed";
+						},
+					),
 				options: {
 					attempts: 5,
-					backoff: { type: "exponential", delay: 5_000 },
+					backoff: { type: "exponential", delay: 5000 },
 					removeOnComplete: true,
 					removeOnFail: true,
 				},
