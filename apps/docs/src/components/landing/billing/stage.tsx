@@ -92,6 +92,10 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 	const autoplay = !stopped && !reduced;
 	const held = hovered || focused;
 	const current = models[index] ?? models[0]!;
+	const centerPreview =
+		current.id === "usage" ||
+		current.id === "seats" ||
+		current.id === "subscriptions";
 	const done = autoplay && doneId === current.id;
 	const sceneActive = stopped ? panelInView : active;
 
@@ -300,9 +304,18 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 
 				<div
 					data-theme="light"
-					className="flex min-h-0 min-w-0 flex-col gap-5 border-t border-fd-border bg-[color-mix(in_srgb,var(--color-fd-muted)_40%,var(--color-fd-card))] p-5 text-fd-foreground sm:p-6 lg:overflow-y-auto lg:border-t-0 lg:border-l"
+					className={cn(
+						"flex min-h-0 min-w-0 flex-col gap-5 border-t border-fd-border bg-[color-mix(in_srgb,var(--color-fd-muted)_40%,var(--color-fd-card))] p-5 text-fd-foreground sm:p-6 lg:overflow-y-auto lg:border-t-0 lg:border-l",
+						centerPreview &&
+							"grid grid-rows-[minmax(0,1fr)] max-sm:px-3 lg:py-4",
+					)}
 				>
-					<p className="grid text-[13px] text-pretty text-fd-muted-foreground">
+					<p
+						className={cn(
+							"grid text-[13px] text-pretty text-fd-muted-foreground",
+							centerPreview && "w-full self-start text-center [grid-area:1/1]",
+						)}
+					>
 						{models.map((model) => (
 							<span
 								key={model.id}
@@ -319,7 +332,11 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 					<div
 						onPointerDown={() => setStopped(true)}
 						onKeyDown={onSceneKeyDown}
-						className="grid min-h-0 flex-1 items-start lg:items-center"
+						className={cn(
+							"grid min-h-0 flex-1 items-start lg:items-center",
+							centerPreview &&
+								"grid-rows-[minmax(0,1fr)] items-center [grid-area:1/1] max-lg:py-14",
+						)}
 					>
 						{models.map((model) => {
 							const Scene = SCENES[model.id];

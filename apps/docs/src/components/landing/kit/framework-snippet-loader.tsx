@@ -62,6 +62,28 @@ function renderCompactNode(node: CompactNode, key: number): ReactNode {
 	return createElement(tag, props, ...renderedChildren);
 }
 
+async function plainFiles(id: string): Promise<HighlightedFile[]> {
+	const { FRAMEWORK_FILES } = await import("../frameworks-snippets");
+	const sources = Object.entries(FRAMEWORK_FILES).find(
+		([key]) => key === id,
+	)?.[1];
+	if (!sources) throw new Error("Unknown framework");
+	return sources.map(({ name, code }) => ({
+		name,
+		node: (
+			<pre>
+				<code>
+					{code.split("\n").map((line, index) => (
+						<span key={index} className="line">
+							{line}
+						</span>
+					))}
+				</code>
+			</pre>
+		),
+	}));
+}
+
 const bundleCache = new Map<string, Promise<HighlightedFile[]>>();
 
 export function loadFrameworkFiles(
@@ -77,6 +99,7 @@ export function loadFrameworkFiles(
 			if (!res.ok) throw new Error(`Failed to load ${id} snippets`);
 			// SAFETY: Static JSON written by scripts/generate-framework-snippets.ts with SnippetBundle shape.
 			const data = (await res.json()) as SnippetBundle;
+			if (!data.files.length) throw new Error("Empty snippet bundle");
 			return data.files.map((file) => ({
 				name: file.name,
 				node: renderCompactNode(file.tree, 0),
@@ -84,7 +107,16 @@ export function loadFrameworkFiles(
 		})
 		.catch(() => {
 			bundleCache.delete(cacheKey);
-			return [];
+			return plainFiles(id).catch(() => [
+				{
+					name: "Source unavailable",
+					node: (
+						<p role="status" className="p-4 text-sm">
+							Couldn’t load this example. Check your connection and reload.
+						</p>
+					),
+				},
+			]);
 		});
 
 	bundleCache.set(cacheKey, promise);

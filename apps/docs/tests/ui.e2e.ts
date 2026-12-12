@@ -50,7 +50,12 @@ test("the framework tabs switch the install command and code, and survive a relo
 }) => {
 	await app.open("/ui");
 	const tabs = screen.getByRole("tablist", "Framework");
-	await tabs.getByRole("tab", "Vue", { exact: true }).tap();
+	for (const framework of ["Svelte", "React", "Vue"]) {
+		await tabs.getByRole("tab", framework, { exact: true }).tap();
+		await expect(
+			screen.getByRole("region", framework + " checkout example"),
+		).toContainText("@senly/" + framework.toLowerCase());
+	}
 	await expect(tabs.getByRole("tab", "Vue", { exact: true })).toHaveAttribute(
 		"aria-selected",
 		"true",

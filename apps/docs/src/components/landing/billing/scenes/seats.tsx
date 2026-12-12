@@ -1,24 +1,26 @@
 "use client";
 
 import { AnimatedNumber } from "@senly/react";
-import { CheckIcon, MailIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
+import { MinusIcon, PlusIcon } from "lucide-react";
 import {
 	useEffect,
 	useLayoutEffect,
 	useReducer,
 	useRef,
 	useState,
-	type ReactNode,
 } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
-import { cssVars, KES, LOCALE, type SceneProps } from "./scene-kit";
+import { KES, LOCALE, type SceneProps } from "./scene-kit";
 
+import "./billing-card.css";
 import "./seats.css";
 
-const SEAT_PRICE = 500;
+const SEAT_PRICE = { amount: 50_000, currency: "KES" } as const;
 const SEAT_PRICE_LABEL =
-	"KES " + SEAT_PRICE.toLocaleString(LOCALE) + " (4 USDC)";
+	SEAT_PRICE.currency + " " + (SEAT_PRICE.amount / 100).toLocaleString(LOCALE);
 const RENEWS = "Dec 1";
 const START_SEATS = 5;
 const MAX_SEATS = 12;
@@ -39,7 +41,7 @@ const ADDING_MS = 1300;
 const ADDED_MS = 2200;
 const VISITOR_JOIN_MS = 1600;
 const HINT_MS = 2400;
-const SWAP_MS = 320;
+
 const HIDDEN_RESET_MS = 1200;
 
 type InviteState = "hidden" | "invited" | "waiting" | "joined";
@@ -222,6 +224,7 @@ function apply(state: State, action: Action): State {
 			return {
 				...state,
 				seats: state.seats - 1,
+				slot: "invoice",
 				updated: true,
 				hint: false,
 			};
@@ -248,47 +251,6 @@ function nextOf(
 	}
 	if (state.hint) return { ms: HINT_MS, action: { type: "clear-hint" } };
 	return null;
-}
-
-function Swap({ text }: { text: string }) {
-	const [labels, setLabels] = useState([{ text, id: 0 }]);
-	const latest = labels[labels.length - 1]!;
-	if (latest.text !== text) {
-		setLabels([latest, { text, id: latest.id + 1 }]);
-	}
-	useEffect(() => {
-		if (labels.length < 2) return;
-		const timer = window.setTimeout(
-			() => setLabels((current) => current.slice(-1)),
-			SWAP_MS,
-		);
-		return () => window.clearTimeout(timer);
-	}, [labels]);
-	return (
-		<span className="billing-seats__swap">
-			{labels.map((label, index) => (
-				<span
-					key={label.id}
-					data-leaving={index < labels.length - 1 ? "" : undefined}
-					aria-hidden={index < labels.length - 1 ? true : undefined}
-				>
-					{label.text}
-				</span>
-			))}
-		</span>
-	);
-}
-
-function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
-	return (
-		<div
-			className="billing-seats__reveal"
-			data-open={open ? "" : undefined}
-			inert={!open}
-		>
-			<div>{children}</div>
-		</div>
-	);
 }
 
 export function SeatsScene({ active, onDone }: SceneProps) {
@@ -342,277 +304,160 @@ export function SeatsScene({ active, onDone }: SceneProps) {
 		dispatch({ type: action });
 	};
 
-	const status =
-		slot === "pressed" || slot === "adding"
-			? { label: "Adding seat", tone: "running" }
-			: slot === "added"
-				? { label: "Updated", tone: "success" }
-				: waiting > 0
-					? {
-							label:
-								waiting === 1
-									? "Needs a seat"
-									: waiting + " waiting for a seat",
-							tone: "warning",
-						}
-					: invited > 0
-						? {
-								label:
-									invited + (invited === 1 ? " invite" : " invites") + " open",
-								tone: "neutral",
-							}
-						: state.updated
-							? { label: "Updated", tone: "success" }
-							: { label: "Active", tone: "neutral" };
-
-	const layer =
-		slot === "pressed" || slot === "adding"
-			? waiting > 0
-				? "prompt"
-				: "added"
-			: slot;
+	const adding = slot === "adding";
+	const total = (seats * SEAT_PRICE.amount) / 100;
+	const remaining = seats - used;
+	const status = adding
+		? "Adding seat"
+		: waiting
+			? "Seat needed"
+			: invited
+				? `${invited} pending`
+				: state.updated
+					? "Updated"
+					: "Active";
+	const activity = POOL.flatMap((email, i) =>
+		invites[i] === "hidden" ? [] : [{ email, entry: invites[i] }],
+	)
+		.reverse()
+		.slice(0, ROWS);
 
 	return (
 		<div
-			className="billing-scene billing-seats"
+			className="billing-scene billing-card billing-seats"
 			data-scene="seats"
 			data-slot={slot}
 		>
-			<header className="billing-seats__head">
-				<span className="billing-seats__who">
-					<span className="billing-seats__title">Senly Labs</span>
-					<span className="billing-seats__tag">
-						Team · {SEAT_PRICE_LABEL} / seat
-					</span>
-				</span>
+			<header className="billing-card__head">
+				<div className="billing-card__name">
+					<span>Senly Labs</span>
+					<Badge variant="outline">Team</Badge>
+				</div>
 				<span
-					className="billing-seats__status"
-					data-tone={status.tone}
+					className="billing-card__status"
+					data-pending={waiting || invited || adding ? "" : undefined}
 					role="status"
 				>
-					<Swap text={status.label} />
-					<span className="billing-seats__live" aria-hidden="true" />
+					{status}
 				</span>
 			</header>
-
-			<div className="billing-seats__panel">
-				<div className="billing-seats__body">
-					<div className="billing-seats__hero" key={state.run}>
-						<p className="billing-seats__usage">
-							<AnimatedNumber value={used} locales={LOCALE} />
-							<span className="billing-seats__muted"> of </span>
-							<AnimatedNumber value={seats} locales={LOCALE} />
-							<span className="billing-seats__muted"> seats used</span>
-						</p>
-						<span className="billing-seats__meter" aria-hidden="true">
-							{Array.from({ length: MAX_SEATS }, (_, index) => (
-								<span
-									key={index}
-									data-gone={index >= seats ? "" : undefined}
-									data-used={index < used ? "" : undefined}
-									data-new={
-										slot === "adding" && index === seats - 1 ? "" : undefined
-									}
-								/>
-							))}
-						</span>
-						<dl className="billing-seats__receipt">
-							<div>
-								<dt>Seats</dt>
-								<dd>
-									<AnimatedNumber value={seats} locales={LOCALE} />
-								</dd>
-							</div>
-							<div>
-								<dt>Price per seat</dt>
-								<dd>{SEAT_PRICE_LABEL}</dd>
-							</div>
-							<div data-total="">
-								<dt>Monthly total</dt>
-								<dd>
-									<AnimatedNumber
-										value={seats * SEAT_PRICE}
-										format={KES}
-										locales={LOCALE}
-									/>
-									<span className="billing-seats__per"> / month</span>
-								</dd>
-							</div>
-						</dl>
-					</div>
-
-					<div className="billing-seats__activity">
-						<p className="billing-seats__label">Team activity</p>
-						<ul className="billing-seats__invites" key={state.run}>
-							{POOL.map((email, index) => ({ email, index }))
-								.reverse()
-								.map(({ email, index }) => {
-									const entry = invites[index]!;
-									const rank = invites
-										.slice(index + 1)
-										.filter((later) => later !== "hidden").length;
-									const pill = entry === "hidden" ? "invited" : entry;
-									return (
-										<li
-											key={email}
-											data-rank={rank}
-											style={cssVars({ "--i": rank })}
-										>
-											<Reveal open={entry !== "hidden" && rank < ROWS}>
-												<div className="billing-seats__row">
-													<MailIcon
-														className="billing-seats__icon"
-														aria-hidden="true"
-													/>
-													<span className="billing-seats__email">{email}</span>
-													<span
-														className="billing-seats__pill"
-														data-state={pill}
-													>
-														<Swap
-															text={
-																pill === "joined"
-																	? "Joined"
-																	: pill === "waiting"
-																		? "Waiting"
-																		: "Invited"
-															}
-														/>
-													</span>
-												</div>
-											</Reveal>
-										</li>
-									);
-								})}
-						</ul>
-					</div>
-
-					<div className="billing-seats__slot" data-layer={layer}>
-						<div
-							className="billing-seats__layer"
-							data-on={layer === "invoice" ? "" : undefined}
-						>
-							<span className="billing-seats__slot-title">
-								Next invoice · {RENEWS}
-							</span>
-							<span className="billing-seats__slot-line">
-								Team seats × {seats}
-							</span>
-							<span className="billing-seats__slot-note">
-								Seat changes are billed here. Nothing is charged today.
-							</span>
-							<span className="billing-seats__amount" key={state.run}>
-								<AnimatedNumber
-									value={seats * SEAT_PRICE}
-									format={KES}
-									locales={LOCALE}
-								/>
-							</span>
-						</div>
-						<div
-							className="billing-seats__layer"
-							data-on={layer === "prompt" ? "" : undefined}
-						>
-							<span className="billing-seats__slot-title">Team is full</span>
-							<span className="billing-seats__slot-line">
-								{state.asking === null
-									? ""
-									: POOL[state.asking] + " is waiting"}
-							</span>
-							<span className="billing-seats__slot-note">
-								Add 1 seat · +{SEAT_PRICE_LABEL} / month from the{" "}
-								<span className="billing-seats__nowrap">{RENEWS} invoice</span>
-							</span>
-							<button
-								type="button"
-								className="billing-seats__primary"
-								data-pressed={slot === "pressed" ? "" : undefined}
-								onClick={() => press("add-seat")}
-							>
-								<PlusIcon className="size-3.5" />
-								<Swap text={slot === "adding" ? "Adding" : "Add seat"} />
-							</button>
-						</div>
-						<div
-							className="billing-seats__layer"
-							data-on={layer === "added" ? "" : undefined}
-						>
-							<span className="billing-seats__slot-title">
-								<span className="billing-seats__check" aria-hidden="true">
-									<CheckIcon strokeWidth={3} />
-								</span>
-								Seat added
-							</span>
-							<span className="billing-seats__slot-line">
-								{state.joined === null
-									? "Nothing is charged today"
-									: POOL[state.joined] + " joined the team"}
-							</span>
-							<span className="billing-seats__slot-note">
-								{seats} seats from {RENEWS} · +{SEAT_PRICE_LABEL} / month
-							</span>
-						</div>
-					</div>
+			<dl className="billing-card__totals">
+				<div>
+					<dt>Seats used</dt>
+					<dd aria-label={`${used} of ${seats} seats used`}>
+						<AnimatedNumber value={used} locales={LOCALE} />{" "}
+						<span className="billing-seats__capacity">/ {seats}</span>
+					</dd>
 				</div>
+				<div>
+					<dt>Monthly total</dt>
+					<dd aria-label={new Intl.NumberFormat(LOCALE, KES).format(total)}>
+						<AnimatedNumber value={total} format={KES} locales={LOCALE} />
+					</dd>
+				</div>
+			</dl>
+			<div className="billing-seats__meter" aria-hidden="true">
+				{Array.from({ length: seats }, (_, i) => (
+					<span key={i} data-used={i < used ? "" : undefined} />
+				))}
 			</div>
-
-			<footer
-				className="billing-seats__foot"
-				data-hint={state.hint ? "" : undefined}
-			>
-				<span className="billing-seats__line">
-					<span
-						className="billing-seats__live"
-						data-tone={slot === "adding" ? "running" : "neutral"}
-						aria-hidden="true"
-					/>
-					<span key={state.run}>
-						<AnimatedNumber value={seats} locales={LOCALE} />
-						<span className="billing-seats__muted"> seats · </span>
-						<AnimatedNumber
-							value={seats * SEAT_PRICE}
-							format={KES}
-							locales={LOCALE}
-						/>
-						<span className="billing-seats__per-month billing-seats__muted">
-							{" "}
-							/ month
-						</span>
-						<span className="billing-seats__renews billing-seats__muted">
-							{" · renews " + RENEWS}
-						</span>
+			<section className="billing-seats__activity" aria-label="Team activity">
+				<div className="billing-card__row">
+					<span>Team activity</span>
+					<span className="billing-card__meta">
+						{remaining === 0 ? "All seats in use" : `${remaining} available`}
 					</span>
-				</span>
-				<span
-					className="billing-seats__hint"
-					aria-hidden={state.hint ? undefined : true}
-				>
-					{used + (used === 1 ? " seat" : " seats") + " in use"}
-				</span>
+				</div>
+				<ul>
+					{activity.map(({ email, entry }) => (
+						<li key={email}>
+							<span aria-hidden="true" className="billing-seats__avatar">
+								{email[0]?.toUpperCase()}
+							</span>
+							<span className="billing-seats__email">{email}</span>
+							<Badge variant="secondary" data-state={entry}>
+								{entry === "joined"
+									? "Joined"
+									: entry === "waiting"
+										? "Waiting"
+										: "Invited"}
+							</Badge>
+						</li>
+					))}
+				</ul>
+			</section>
+			<div className="billing-seats__notice" aria-live="polite">
+				{state.hint ? (
+					<>
+						<strong>All seats are in use</strong>
+						<span>Remove a member before reducing seats.</span>
+					</>
+				) : adding ? (
+					<>
+						<strong>Adding a seat…</strong>
+						<span>Updating your next invoice.</span>
+					</>
+				) : slot === "added" ? (
+					<>
+						<strong>Seat added</strong>
+						<span>
+							{state.joined === null
+								? "The new seat is ready to use."
+								: POOL[state.joined] + " joined the team."}
+						</span>
+					</>
+				) : (slot === "prompt" || slot === "pressed") &&
+				  state.asking !== null ? (
+					<>
+						<div>
+							<strong>Team is full</strong>
+							<span>{POOL[state.asking]} is waiting.</span>
+						</div>
+						<Button
+							data-pressed={slot === "pressed" ? "" : undefined}
+							onClick={() => press("add-seat")}
+						>
+							<PlusIcon />
+							Add seat
+						</Button>
+					</>
+				) : (
+					<>
+						<strong>Next invoice · {RENEWS}</strong>
+						<span>
+							{seats} seats × {SEAT_PRICE_LABEL}. No charge today.
+						</span>
+					</>
+				)}
+			</div>
+			<footer className="billing-card__foot">
+				<div>
+					<span>{SEAT_PRICE_LABEL} per seat</span>
+					<span className="billing-card__meta">Renews {RENEWS}</span>
+				</div>
 				<span
 					className="billing-seats__stepper"
 					role="group"
 					aria-label="Seats"
 				>
-					<button
-						type="button"
+					<Button
+						variant="outline"
+						size="icon"
 						aria-label="Remove a seat"
-						aria-disabled={seats <= Math.max(1, used) ? true : undefined}
+						disabled={adding || slot === "pressed"}
 						onClick={() => press("remove-seat")}
 					>
-						<MinusIcon className="size-3.5" />
-					</button>
-					<span className="billing-seats__count" key={state.run}>
-						<AnimatedNumber value={seats} locales={LOCALE} />
-					</span>
-					<button
-						type="button"
+						<MinusIcon />
+					</Button>
+					<span>{seats}</span>
+					<Button
+						size="icon"
 						aria-label="Add a seat"
-						disabled={seats >= MAX_SEATS}
+						disabled={adding || slot === "pressed" || seats >= MAX_SEATS}
 						onClick={() => press("add-seat")}
 					>
-						<PlusIcon className="size-3.5" />
-					</button>
+						<PlusIcon />
+					</Button>
 				</span>
 			</footer>
 		</div>
