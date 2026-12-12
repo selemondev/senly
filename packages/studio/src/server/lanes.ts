@@ -86,7 +86,9 @@ export const createStudioLanes = (input: {
 	const database = createDatabaseLane({
 		database: instance.options.database,
 		schemaIR: instance.$schema,
-		readOnly: input.readOnly,
+		// The console borrows the application's pool. Even a write to an
+		// unrelated table can reach billing rows via triggers or cascades.
+		readOnly: true,
 	});
 
 	const reference = createReferenceLane({
