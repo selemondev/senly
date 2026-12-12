@@ -16,19 +16,55 @@ Senly supports [**Standard Webhooks**](https://www.standardwebhooks.com/) HMAC s
 3. The receiver verifies the signature and timestamp, processes the event, and returns a `2xx` response.
 4. If delivery fails, Senly retries with increasing delays.
 
-## Endpoint registration
+### Verify the delivery
 
-`billing.webhooks.create()` registers a receiver URL and returns a unique `whsec_` signing secret once in the response. Full endpoint management operations live in the [Webhook Endpoints API](/docs/api/webhook-endpoints).
+Start on your **orders service**, which runs separately from your billing server. Any client on the internet can send a `POST` request to a public URL, so your orders service must verify the signature and timestamp on every `invoice.paid` delivery before trusting the payload.
 
-```ts title="src/register-webhook.ts"
-const endpoint = await billing.webhooks.create({
-	url: "https://hooks.example.com/senly",
-	enabled_events: ["invoice.paid", "checkout_session.completed"],
-	api_version: "2026-11-26",
-	event_shape: "snapshot",
-	description: "Production billing webhook",
-});
+Install the standalone verifier on your orders service.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/webhooks
 ```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senly/webhooks
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senly/webhooks
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senly/webhooks
+```
+
+Set `SENLY_WEBHOOK_SECRET` on your orders service to the `whsec_` secret returned during [endpoint registration](#endpoint-registration). This Next.js route receives `POST https://hooks.example.com/senly`. Pass the original `Request` to `verifyWebhookFromRequest` before calling `request.json()` or `request.text()`. The helper checks the signature and timestamp against the raw body before parsing JSON.
+
+<include meta='twoslash title="app/senly/route.ts"'>
+	../../../snippets/verify-webhook.ts
+</include>
+
+An invalid request gets `400`. For a valid delivery, the route logs the verified event and returns `204`. Only log full events during local testing because payloads can contain customer data.
+
+In production, validate the `invoice.paid` payload and replace the log with a database update or a durable queue write. Use `event.id` to [avoid processing a retry twice](#event-processing). Return a `2xx` status only after the write succeeds. If the write fails, return `503` so Senly retries the delivery.
+
+For [local testing](/docs/cli/local-webhooks), forward deliveries to `http://localhost:3000/senly` and set `SENLY_WEBHOOK_SECRET` on your orders service to the signing secret printed by the CLI.
+
+### Endpoint registration
+
+Next, switch to your **billing server**. Endpoint registration tells Senly which public URL receives `invoice.paid` events and creates the `whsec_` signing secret for your orders service. Default HMAC signing works with no `webhooks` block in `createSenly()`.
+
+Run this once on your billing server with your orders service's public URL.
+
+<include meta='twoslash title="src/register-webhook.ts"'>
+	../../../snippets/register-webhook.ts
+</include>
+
+Copy the `whsec_` value from `endpoint.secret` into your **orders service's** secret store as `SENLY_WEBHOOK_SECRET`. Keep `SENLY_SECRET` on your billing server. If you need the endpoint secret later, call `billing.webhooks.retrieveSecret({ id })`.
+
+## Endpoint reference
+
+See the [Webhook Endpoints API](/docs/api/webhook-endpoints) for all endpoint operations.
 
 Imported `whsec_` keys must be unique across endpoints. Creation and rotation return `409 DUPLICATE_WEBHOOK_SECRET` if another endpoint still uses the key, including during a rotation overlap or while disabled. An unreadable stored key blocks imports with `409 WEBHOOK_ENDPOINT_SECRET_UNREADABLE`. Rotating that endpoint to a generated secret restores imports. Existing endpoints keep their keys until rotated.
 
@@ -64,28 +100,6 @@ Every `WebhookEndpoint` response includes the following read-only operational fi
 | `deleted_at`                 | `integer \| null`                         | Unix timestamp in seconds when the endpoint was deleted, or `null`.                                      |
 | `created_at`                 | `integer`                                 | Unix timestamp in seconds when the endpoint was created.                                                 |
 | `updated_at`                 | `integer \| null`                         | Unix timestamp in seconds when the endpoint was last updated, or `null`.                                 |
-
-The receiver reads `endpoint.secret` from an environment variable. `billing.webhooks.retrieve()` omits the secret, while `billing.webhooks.retrieveSecret({ id })` returns it.
-
-Local testing without a public URL uses [CLI webhook forwarding](/docs/cli/local-webhooks).
-
-## Sender options
-
-By default, Senly signs with HMAC, waits up to 10 seconds for an HTTP response, and sends no operator emails. Each setting below is optional.
-
-<include meta='twoslash title="src/billing.ts"'>
-	../../../snippets/webhook-options.ts
-</include>
-
-- `timeoutMs` sets the HTTP and circuit breaker deadlines in milliseconds, from 1 to 30,000. A longer wait helps slow receivers but occupies a worker for longer.
-- `alertEmail` requires an [email adapter](/docs/services/email). Senly queues one email when a failure streak starts and another if the endpoint is automatically disabled. The email includes the endpoint ID and HTTP status when available. It excludes the request body, URL and signing keys. Alerts use the email queue independently of the failing endpoint. A Redis outage can still prevent an alert from being queued.
-- `ed25519` adds a Standard Webhooks `v2a` signature alongside the existing `v1` signatures. Receivers that rely on the `senly-endpoint-id` header must move that value to configuration before enabling this option.
-
-### Ed25519 keys
-
-The sender generates one [Standard Webhooks Ed25519 key pair](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md#asymmetric-signatures) per environment with `await webhooks.generateSigningKeyPair()` during provisioning. A secret manager stores the returned `privateKey` (`whsk_…`) for workers as `WEBHOOK_SIGNING_KEY`. The receiver gets the `publicKey` (`whpk_…`) and its own endpoint ID (`we_…`) through a trusted channel. Both sides need a runtime with Web Crypto Ed25519 support.
-
-The sender signs the SHA-256 digest of `<endpoint-id>.<webhook-id>.<webhook-timestamp>.<raw body>`. A receiver configured with `publicKeys` requires a matching `v2a` signature. A valid `v1` signature alone cannot satisfy that check. To rotate keys, the receiver trusts both public keys before the sender changes private keys. Once all workers have switched and in-flight requests have finished, the receiver removes the old key.
 
 ## Delivery headers
 
@@ -182,63 +196,130 @@ Endpoints configured with `event_shape: "snapshot"` receive the full `data` obje
 
 ## Signature verification
 
-Senly uses the endpoint secret for HMAC signatures. The instance secret `SENLY_SECRET` stays on the server.
+Senly signs each delivery using [Standard Webhooks](https://www.standardwebhooks.com/). The default signature is HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body>`. The signature confirms that a holder of the endpoint secret signed the exact body you received. The timestamp check rejects requests outside the allowed time window.
 
-`webhooks.verifyWebhookFromRequest()` reads a clone of the request, checks the signature and timestamp, then parses the JSON body. The handler must call it before consuming the request body. The original request remains readable.
+The [orders service route above](#verify-the-delivery) verifies requests with `verifyWebhookFromRequest` and your endpoint secret. The helper reads a clone of the `Request`, so the original remains readable.
 
-<include meta='twoslash title="src/webhooks.ts"'>
-	../../../snippets/verify-webhook.ts
-</include>
+The default timestamp window is 300 seconds in either direction. Pass the `tolerance` option in seconds to set a different window.
 
-The default timestamp window is 300 seconds in either direction. The `tolerance` option sets a different window in seconds.
+On success, `verifyWebhookFromRequest` returns `{ ok: true, event, body, headers, id, timestamp, signature }`. On failure, it returns `{ ok: false, error }` with a `WebhookVerificationError`. Your handler can branch on `error.code`.
 
-On success, the helper returns `{ ok: true, event, body, headers, id, timestamp, signature }`. On failure, it returns `{ ok: false, error }` with a `WebhookVerificationError`. Handlers can branch on `error.code`.
+| Code                                     | Meaning                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| `BODY_UNREADABLE`                        | The body was already consumed or the request stream could not be read. |
+| `MISSING_HEADERS`                        | A required signing header is missing or empty.                         |
+| `INVALID_TIMESTAMP`                      | The timestamp could not be parsed.                                     |
+| `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW` | The timestamp falls outside the allowed window.                        |
+| `INVALID_SECRET`                         | The signing secret or trusted key could not be decoded or loaded.      |
+| `SIGNATURE_MISMATCH`                     | No signature matched the request body, delivery ID, and timestamp.     |
+| `INVALID_JSON`                           | The signature matched. The signed body could not be parsed as JSON.    |
+| `VERIFICATION_FAILED`                    | An unexpected error interrupted verification.                          |
 
-| Code                                     | Meaning                                                                 |
-| ---------------------------------------- | ----------------------------------------------------------------------- |
-| `BODY_UNREADABLE`                        | The body was already consumed or the request stream could not be read.  |
-| `MISSING_HEADERS`                        | A required signing header is missing or empty.                          |
-| `INVALID_TIMESTAMP`                      | The timestamp could not be parsed.                                      |
-| `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW` | The timestamp falls outside the allowed window.                         |
-| `INVALID_SECRET`                         | The signing secret or trusted key could not be decoded or loaded.       |
-| `SIGNATURE_MISMATCH`                     | No signature matched the request body, delivery ID, and timestamp.      |
-| `INVALID_JSON`                           | The signature matched, but the signed body could not be parsed as JSON. |
-| `VERIFICATION_FAILED`                    | An unexpected error interrupted verification.                           |
+If your handler previously checked `result.error` for `SyntaxError` or `TypeError`, check `result.error.code` for `INVALID_JSON` or `BODY_UNREADABLE`.
 
-Handlers that previously checked `result.error` for `SyntaxError` or `TypeError` should now check `result.error.code` for `INVALID_JSON` or `BODY_UNREADABLE`.
+If your framework already gives you the raw body string and lowercase headers, import `verify` from `@senly/webhooks` and call `verify(body, headers, secret, tolerance?)`. This helper checks the signature and timestamp without parsing JSON and throws a `WebhookVerificationError` on failure.
 
-Frameworks that already have the raw body string and lowercase headers can call `webhooks.verify(body, headers, secret, tolerance?)`. This helper checks the signature and timestamp without parsing JSON and throws on failure. Both helpers are also available from **`@senly/webhooks`**.
+```ts
+import { verify } from "@senly/webhooks";
+
+export async function verifyDelivery(
+	rawBody: string,
+	headers: Record<string, string>,
+) {
+	await verify(rawBody, headers, process.env.SENLY_WEBHOOK_SECRET!);
+}
+```
 
 ## Event processing
 
-Network retries and manual replays can deliver the same event more than once or out of order.
+Network retries and manual replays can deliver the same `invoice.paid` event to your orders service more than once or out of order. Idempotent processing ensures your orders service fulfills an order once even when deliveries repeat.
 
-- Every retry and replay keeps the same `event.id` (`evt_...`), and `webhook-id` (`whd_...`) stays constant for one delivery to one endpoint. The handler stores processed `event.id` values and returns `2xx` on repeats.
-- Each event carries `created_at` (Unix seconds) and `sequence` (a per-object counter, or `null` when no object applies). When an older event comes in after a newer one, the handler fetches the latest record with `object_type` and `object_id`.
-- Nested arrays in `event.data` (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` flag such as `has_more_lines`. The handler fetches the full record when that flag is `true`.
+- `event.id` (`evt_...`) identifies the billing event itself and stays identical across every delivery, retry, and manual replay of that event. `webhook-id` (`whd_...`) identifies one delivery of that event to one endpoint and stays constant across retries and replays of that delivery. Store processed `event.id` values to deduplicate at the event level, or track `webhook-id` (`result.id`) to deduplicate one endpoint's deliveries. Return `2xx` on repeats so Senly stops retrying.
+- Each event carries `created_at` (Unix seconds) and `sequence` (a per-object counter, or `null` when no object applies). When an older event arrives after a newer one, fetch the latest record with `object_type` and `object_id`.
+- Nested arrays in `event.data` (`lines`, `items`, `line_items`) stop at 10 entries and include a `has_more_<name>` flag such as `has_more_lines`. Fetch the full record when that flag is `true`.
 
-`SenlyWebhookEvent<T>` from **`@senly/core/schemas`** narrows core event payloads. `SenlyThinWebhookEvent<T>` types endpoints created with `event_shape: "thin"`, which omit `data` when `object_type` and `object_id` are present. When an application uses [plugins](/docs/plugins) that declare `webhook: true` events, `InferWebhookEvents<typeof billing>` narrows both core and plugin events:
+The PostgreSQL and Redis patterns below are optional alternatives for your orders service. Pick the one that matches your stack, or wire your own storage layer. Both keep verification limited to `@senly/webhooks`.
 
-```ts title="src/senly-events.ts"
-import type { InferWebhookEvents } from "@senly/core";
+### Save events in your own database
 
-import { billing } from "./billing";
+An inbox table stores each verified `event.id` once in your **orders database**. A primary key on `event_id` stops repeated deliveries of the same `invoice.paid` event from creating duplicate rows and lets a worker apply order changes inside a database transaction.
 
-export type BillingEvent = InferWebhookEvents<
-	typeof billing,
-	"customer.updated" | "loyalty.points_awarded"
->;
+Install `@senly/webhooks` and `pg` on your orders service, plus `@types/pg` as a development dependency for TypeScript.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/webhooks pg
+npm install -D @types/pg
 ```
 
-### Deduplicate deliveries with Redis
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senly/webhooks pg
+pnpm add -D @types/pg
+```
 
-This receiver verifies the Ed25519 signature, then skips `save` for deliveries with a recorded receipt. An HMAC receiver can use the same helper after verification with `{ secret }`. For raw strings, `webhooks.verifyWithOptions(body, headers, { endpointId, publicKeys })` verifies without parsing JSON.
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senly/webhooks pg
+yarn add -D @types/pg
+```
 
-<include meta='twoslash title="src/webhook-receiver.ts"'>
+```bash tab="bun" tab-group="senly-pm"
+bun add @senly/webhooks pg
+bun add -D @types/pg
+```
+
+Create the inbox table in your **orders database**.
+
+```sql
+CREATE TABLE webhook_inbox (
+    event_id text PRIMARY KEY,
+    payload jsonb NOT NULL,
+    received_at timestamptz NOT NULL DEFAULT now(),
+    processed_at timestamptz
+);
+```
+
+Set `DATABASE_URL` to your orders database connection string. This standalone version of the [receiver](#verify-the-delivery) uses the standard `pg` driver. Verification still uses only `@senly/webhooks` and `SENLY_WEBHOOK_SECRET`.
+
+<include meta='twoslash title="app/senly/route.ts"'>
 	../../../snippets/webhook-receiver.ts
 </include>
 
-`processWebhookOnce` uses the verified `webhook-id` and a handler-specific `scope`. All replicas of one handler must share the same store and scope.
+The route returns `204` after PostgreSQL saves the event or confirms that `event.id` already exists. If the write fails, `503` tells Senly to retry. Your worker can read rows where `processed_at IS NULL`, validate the payload, apply the order update, and set `processed_at` in the same transaction.
+
+### Deduplicate deliveries with Redis
+
+If your orders service uses Redis, `processWebhookOnce` from `@senly/webhooks` coordinates concurrent workers and retries. It acquires a short lock keyed by `webhook-id` (`result.id`) and stores a receipt after your handler finishes, so a retried `invoice.paid` delivery records the paid invoice once.
+
+Install `@senly/webhooks` and `ioredis` on your orders service.
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/webhooks ioredis
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add @senly/webhooks ioredis
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add @senly/webhooks ioredis
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add @senly/webhooks ioredis
+```
+
+Set `REDIS_URL` on your receiving server. First, create a `WebhookReceiptStore` with your `ioredis` client. Redis `SET ... PX ... NX` lets one worker claim the delivery for a limited lease window. The Lua script releases the claim only if that worker still owns the lock token.
+
+<include meta='twoslash title="app/senly/webhook-redis.ts"'>
+	../../../snippets/webhook-redis.ts
+</include>
+
+Next, verify the request with `verifyWebhookFromRequest` and your endpoint secret before passing the verified result to `processWebhookOnce`. The handler adds the paid invoice ID to a Redis set. All replicas of this handler must share the same Redis store and `scope`.
+
+<include meta='twoslash title="app/senly/route.ts"'>
+	../../../snippets/webhook-redis-route.ts
+</include>
+
+For example, if Senly retries a delivery after losing the first response, `processWebhookOnce` finds the receipt and returns `duplicate`. The route replies `204` without calling `sadd` again.
 
 | Outcome     | Receiver behavior                                                                          |
 | ----------- | ------------------------------------------------------------------------------------------ |
@@ -246,7 +327,7 @@ This receiver verifies the Ed25519 signature, then skips `save` for deliveries w
 | `duplicate` | A receipt already exists, including for manual replays. Skip the handler and return `2xx`. |
 | `busy`      | Another worker holds the claim. Return a retryable response such as `503`.                 |
 
-A thrown handler error releases the claim and propagates to the application. The default claim lasts 60 seconds (`leaseMs`), and receipts last 30 days (`retentionMs`). The store must support atomic `setIfAbsent` and `delIfValue`. The claim should outlast the handler. A crash after a side effect but before the receipt write can still cause a repeat. For payments and fulfillment, a unique event ID in the same database transaction as the business change protects against that gap.
+A thrown handler error releases the claim and propagates to your application so the route can fail and trigger a retry. The default claim lasts 60 seconds (`leaseMs`), and receipts last 30 days (`retentionMs`). Set `leaseMs` longer than your handler's runtime. A crash after a side effect and before the receipt write can still cause a repeat on retry. For payments and fulfillment, storing a unique `event.id` in the same database transaction as the business change protects against that gap.
 
 ## Retries and disabling
 
@@ -273,6 +354,68 @@ Senly saves the attempt count and `next_retry_at` with each retryable failure. I
 - `billing.webhooks.update({ id, is_active: false })` disables an endpoint manually (`disabled_reason: "manual"`) and fails queued deliveries. `billing.webhooks.update({ id, is_active: true })` reactivates it without re-sending missed deliveries.
 - `billing.webhookDeliveries.replay({ id })` replays one delivery, and `billing.webhooks.replayFailed({ id })` replays all failed deliveries on an active endpoint (disabled endpoints return `409` `WEBHOOK_ENDPOINT_DISABLED`).
 - Delivery payloads are redacted after 30 days (`retention.webhookPayloadDays`), and replaying a redacted delivery returns `409` `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`. Finished delivery rows are deleted after 90 days (`retention.webhookDeliveryDays`). See [Data Retention](/docs/operate/data-retention).
+
+## Sender options
+
+By default, your **billing server** signs deliveries with HMAC-SHA256, waits up to 10 seconds for an HTTP response, and sends no operator emails. You need no `webhooks` block in `createSenly()` for these defaults. Configure the optional fields under `webhooks` in `createSenly()` when you want custom deadlines, failure alerts, or asymmetric signing.
+
+- `timeoutMs` sets the HTTP and circuit breaker deadlines in milliseconds, from 1 to 30,000. A longer wait helps slow receivers and occupies a worker for longer.
+- `alertEmail` requires an [email adapter](/docs/services/email). Senly queues one email when a failure streak starts and another if the endpoint is automatically disabled. The email includes the endpoint ID and HTTP status when available. It excludes the request body, URL, and signing keys. Alerts use the email queue independently of the failing endpoint. A Redis outage can still prevent an alert from being queued.
+- `ed25519` adds a Standard Webhooks `v2a` signature alongside the existing `v1` signatures. Receivers that rely on the `senly-endpoint-id` header must move that value to receiver configuration before you enable this option.
+
+### Event types on the billing server
+
+Typed webhook helpers live on your **billing server** so TypeScript can check event names and payload shapes at compile time while your orders service stays independent and installs only `@senly/webhooks`.
+
+`SenlyWebhookEvent<T>` from **`@senly/core/schemas`** narrows core event payloads. `SenlyThinWebhookEvent<T>` types endpoints created with `event_shape: "thin"`, which omit `data` when `object_type` and `object_id` are present. When your billing server uses [plugins](/docs/plugins) that declare `webhook: true` events, `InferWebhookEvents<typeof billing>` narrows both core and plugin events.
+
+```ts title="src/senly-events.ts"
+import type { InferWebhookEvents } from "@senly/core";
+
+import { billing } from "./billing";
+
+export type BillingEvent = InferWebhookEvents<
+	typeof billing,
+	"customer.updated" | "loyalty.points_awarded"
+>;
+```
+
+### Ed25519 keys
+
+Asymmetric [Standard Webhooks Ed25519](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md#asymmetric-signatures) signing keeps the signing private key on your billing server while your orders service verifies deliveries with a public key. Both sides need a runtime with Web Crypto Ed25519 support.
+
+Generate one [Standard Webhooks Ed25519 key pair](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md#asymmetric-signatures) per environment on your billing server during provisioning with `await webhooks.generateSigningKeyPair()`. Store the returned `privateKey` (`whsk_…`) in a secret manager for workers as `WEBHOOK_SIGNING_KEY`. Give your orders service the `publicKey` (`whpk_…`) and its own endpoint ID (`we_…`) through a trusted channel.
+
+```ts title="src/generate-ed25519-key.ts"
+import * as webhooks from "@senly/webhooks";
+
+const { privateKey, publicKey } = await webhooks.generateSigningKeyPair();
+```
+
+To enable signing on your billing server, import the private key with `await webhooks.importSigningKey(process.env.WEBHOOK_SIGNING_KEY!)` and pass it as `webhooks.ed25519` in `createSenly()`.
+
+```ts title="src/billing.ts"
+import * as webhooks from "@senly/webhooks";
+
+const ed25519 = await webhooks.importSigningKey(
+	process.env.WEBHOOK_SIGNING_KEY!,
+);
+```
+
+On your receiving server, call `verifyWebhookFromRequest(request, { endpointId, publicKeys })` from `@senly/webhooks` with the configured endpoint ID and trusted public keys. For a raw body string, call `verifyWithOptions(body, headers, { endpointId, publicKeys })` from the same package.
+
+```ts title="app/senly/route.ts"
+import { verifyWebhookFromRequest } from "@senly/webhooks";
+
+export async function verifyDelivery(request: Request) {
+	return verifyWebhookFromRequest(request, {
+		endpointId: process.env.SENLY_ENDPOINT_ID!,
+		publicKeys: [process.env.WEBHOOK_PUBLIC_KEY!],
+	});
+}
+```
+
+The sender signs the SHA-256 digest of `<endpoint-id>.<webhook-id>.<webhook-timestamp>.<raw body>`. A receiver configured with `publicKeys` requires a matching `v2a` signature. A valid `v1` signature alone cannot satisfy that check. To rotate keys, configure the receiver to trust both public keys before the sender changes private keys. Once all workers have switched and in-flight requests have finished, remove the old key from the receiver.
 
 ## Secret rotation
 

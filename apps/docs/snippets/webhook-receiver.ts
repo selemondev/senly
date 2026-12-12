@@ -1,24 +1,27 @@
-import { webhooks } from "@senly/core";
-import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { verifyWebhookFromRequest } from "@senly/webhooks";
+import { Pool } from "pg";
 
-import { redis } from "./db";
+const db = new Pool({ connectionString: process.env.DATABASE_URL });
 
-const store = ioRedisAdapter({ client: redis });
-
-export async function receive<Event>(
-	request: Request,
-	save: (event: Event) => Promise<void>,
-) {
-	const result = await webhooks.verifyWebhookFromRequest<Event>(request, {
-		endpointId: process.env.SENLY_ENDPOINT_ID!,
-		publicKeys: [process.env.WEBHOOK_PUBLIC_KEY!],
+export async function POST(request: Request) {
+	const result = await verifyWebhookFromRequest<{ id: string }>(request, {
+		secret: process.env.SENLY_WEBHOOK_SECRET!,
 	});
-	if (!result.ok) return new Response(null, { status: 400 });
 
-	const outcome = await webhooks.processWebhookOnce(
-		result,
-		{ store, scope: "order-fulfillment" },
-		save,
-	);
-	return new Response(null, { status: outcome === "busy" ? 503 : 204 });
+	if (!result.ok || !result.event?.id) {
+		return new Response("Invalid webhook", { status: 400 });
+	}
+
+	try {
+		await db.query(
+			`INSERT INTO webhook_inbox (event_id, payload)
+			 VALUES ($1, $2)
+			 ON CONFLICT (event_id) DO NOTHING`,
+			[result.event.id, result.body],
+		);
+	} catch {
+		return new Response("Could not save webhook", { status: 503 });
+	}
+
+	return new Response(null, { status: 204 });
 }

@@ -25,6 +25,7 @@ const SNIPPET_RELATIVE_FILES: readonly { path: string; module: string }[] = [
 	{ path: "auth.ts", module: "auth" },
 	{ path: "billing.ts", module: "billing" },
 	{ path: "db.ts", module: "db" },
+	{ path: "webhook-redis.ts", module: "webhook-redis" },
 	{ path: "../billing.ts", module: "billing" },
 	{ path: "../lib/billing.ts", module: "billing" },
 	{ path: "../lib/billing.server.ts", module: "billing" },
@@ -83,8 +84,10 @@ function computeTypesFingerprint(): string {
 	const probes = [
 		join(SNIPPETS_DIR, "billing.ts"),
 		join(SNIPPETS_DIR, "db.ts"),
+		join(SNIPPETS_DIR, "webhook-redis.ts"),
 		join(SNIPPETS_DIR, "auth.ts"),
 		join(PACKAGES_DIR, "senly/dist/index.d.ts"),
+		join(PACKAGES_DIR, "webhooks/dist/index.d.ts"),
 		join(PACKAGES_DIR, "schema/dist/index.d.ts"),
 		join(PACKAGES_DIR, "react/dist/index.d.ts"),
 		join(PACKAGES_DIR, "vue/dist/index.d.ts"),
