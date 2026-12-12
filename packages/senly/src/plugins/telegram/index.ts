@@ -1,4 +1,4 @@
-import { isCurrency } from "@senly/shared";
+import { BenefitGrantStatus, isCurrency } from "@senly/shared";
 import { UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
@@ -375,6 +375,7 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 			getCredentials();
 		},
 
+		benefitHookDelivery: "event",
 		hooks: {
 			onBenefitGranted: async (event, ctx) => {
 				const binding = await findBenefitChannelByBenefitId(
@@ -446,6 +447,11 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 				handler: async ({ grantId }, jobCtx) => {
 					const grant = await findChannelGrantById(jobCtx.adapter, grantId);
 					if (!grant || grant.status !== "pending_link") return;
+					const billingGrant =
+						await jobCtx.internalAdapter.findBenefitGrantById(
+							grant.benefitGrantId,
+						);
+					if (billingGrant?.status !== BenefitGrantStatus.GRANTED) return;
 
 					const link = await findTelegramLinkByCustomer(
 						jobCtx.adapter,
@@ -586,6 +592,11 @@ export const telegram = (options: TelegramPluginOptions = {}) => {
 				handler: async ({ grantId, removeMember }, jobCtx) => {
 					const initial = await findChannelGrantById(jobCtx.adapter, grantId);
 					if (!initial) return;
+					const billingGrant =
+						await jobCtx.internalAdapter.findBenefitGrantById(
+							initial.benefitGrantId,
+						);
+					if (billingGrant?.status === BenefitGrantStatus.GRANTED) return;
 					const creds = getCredentials();
 					// Exclude the grant from overlap checks while removal is in
 					// progress. A restarted job must still be able to finish it.
