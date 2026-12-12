@@ -81,6 +81,7 @@
         "@senly/redis": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/ui": "workspace:*",
+        "@senly/webhooks": "workspace:*",
         "@tanstack/ai": "^1.11.0",
         "@tanstack/ai-openai": "^1.2.1",
         "ai": "^7.0.163",

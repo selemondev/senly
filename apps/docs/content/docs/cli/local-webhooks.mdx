@@ -22,25 +22,25 @@ Start the application with **`NODE_ENV`** set to `development` and **`SENLY_SECR
 In Terminal 1, point `listen --forward-to` at the local webhook route:
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/cli listen --forward-to http://localhost:3000/webhooks
+npx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="pnpm" tab-group="senly-pm"
-pnpm dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+pnpm dlx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="yarn" tab-group="senly-pm"
-yarn dlx @senly/cli listen --forward-to http://localhost:3000/webhooks
+yarn dlx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 ```bash tab="bun" tab-group="senly-pm"
-bunx @senly/cli listen --forward-to http://localhost:3000/webhooks
+bunx @senly/cli listen --forward-to http://localhost:3000/senly
 ```
 
 When `--secret` is omitted, `listen` derives a `whsec_` signing secret from **`SENLY_SECRET`** (never **`SENLY_SECRET`** itself) and prints it:
 
 ```txt
-Forwarding events to http://localhost:3000/webhooks. Press Ctrl+C to stop.
+Forwarding events to http://localhost:3000/senly. Press Ctrl+C to stop.
 Signing secret: whsec_…
 ```
 
@@ -51,7 +51,7 @@ To verify against a stored endpoint secret from the database, pass `--secret whs
 
 ### Verify the signature in the route
 
-Pass the incoming `Request` and signing secret to `webhooks.verifyWebhookFromRequest` from **`@senly/core`**. See [Webhooks](/docs/webhooks) for a full handler example.
+Pass the original `Request` and the signing secret printed by the CLI to [`verifyWebhookFromRequest`](/docs/webhooks#verify-the-delivery) from `@senly/webhooks`. The example route reads this value from `SENLY_WEBHOOK_SECRET`.
 
 </Step>
 <Step>
@@ -101,7 +101,7 @@ Terminal 1 prints each delivered event, its HTTP status code, and latency:
 With `--json`, `listen --forward-to` emits one JSON object per line on stdout (omitting `secret` when `--secret` was supplied):
 
 ```json
-{"event":"listening","forwardTo":"http://localhost:3000/webhooks","secret":"whsec_..."}
+{"event":"listening","forwardTo":"http://localhost:3000/senly","secret":"whsec_..."}
 {"event":"forwarded","id":"evt_0192a7c45e1b7c3a9f203b8d1e6a4c21","type":"invoice.paid","status":200,"latencyMs":18}
 {"event":"forward_failed","id":"evt_0192a7c49a0711223344556677889900","type":"customer.created","error":"ECONNREFUSED"}
 ```
@@ -110,7 +110,7 @@ When `--timeout` expires, it prints `{"event":"stopped","reason":"timeout","time
 
 ## Differences from production deliveries
 
-Forwarded requests pass `webhooks.verifyWebhookFromRequest` and carry `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, and `senly-attempt` headers, with two differences from production deliveries:
+Forwarded requests pass `verifyWebhookFromRequest` and carry `webhook-id`, `webhook-timestamp`, `webhook-signature`, `senly-event-type`, `senly-version`, `senly-trigger`, and `senly-attempt` headers, with two differences from production deliveries:
 
 - `webhook-id` contains the event ID (`evt_…`) rather than a delivery attempt ID (`whd_…`).
 - `senly-endpoint-id` is set to `listen`.
