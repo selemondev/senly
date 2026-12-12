@@ -1,3 +1,4 @@
+export type { QueueStats } from "./outbox";
 export { IngestionError, type IngestionErrorCode } from "./errors";
 export {
 	Ingestion,

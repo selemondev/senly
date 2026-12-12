@@ -1,6 +1,7 @@
 import type { MeterEvent } from "./types";
 
 export type IngestionErrorCode =
+	| "QUEUE_FULL"
 	| "SEND_FAILED"
 	| "EVENT_REJECTED"
 	| "INVALID_READING"
