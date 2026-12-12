@@ -17,23 +17,21 @@ const MODELS = [
 		label: "Subscriptions",
 		file: "subscriptions.ts",
 		code: snippets.subscriptions,
-		summary:
-			"Bill monthly or yearly. A cancelled plan stays on until the paid period ends.",
+		summary: "Follow monthly renewals and retry failed payments.",
 	},
 	{
 		id: "usage",
 		label: "Usage",
 		file: "usage.ts",
 		code: snippets.usage,
-		summary: "Meter every call. The next invoice bills exactly what was used.",
+		summary: "See how each API call changes the monthly bill.",
 	},
 	{
 		id: "seats",
 		label: "Seats",
 		file: "seats.ts",
 		code: snippets.seats,
-		summary:
-			"Charge per seat. Add a member and the next invoice bills one more.",
+		summary: "See how adding a seat changes the next invoice.",
 	},
 	{
 		id: "agents",

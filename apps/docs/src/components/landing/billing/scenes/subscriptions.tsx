@@ -1,15 +1,20 @@
 "use client";
 
 import { AnimatedNumber } from "@senly/react";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import { FastForwardIcon, RotateCcwIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
 import { cssVars, KES, LOCALE, type SceneProps } from "./scene-kit";
 
+import "./billing-card.css";
 import "./subscriptions.css";
 
-const PRICE = 2_500;
+const PRICE = { amount: 250_000, currency: "KES" } as const;
+const priceLabel =
+	PRICE.currency + " " + (PRICE.amount / 100).toLocaleString(LOCALE);
 
 const MONTHS = ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"] as const;
 const STARTS = [0, 31, 61, 92, 122, 153] as const;
@@ -34,13 +39,12 @@ type Frame = {
 const STAMPS: Record<InvoiceState, string> = {
 	charging: "Charging",
 	paid: "Paid",
-	failed: "Payment failed",
+	failed: "Failed",
 	retrying: "Retrying",
 };
 
 const DAY_MS = 110;
 const SKIP_DAY_MS = 45;
-const SWAP_MS = 300;
 
 function monthOf(day: number) {
 	let month = 0;
@@ -132,113 +136,6 @@ const RETRY_FRAME = CYCLE.findIndex((frame) =>
 	frame.invoices.some((invoice) => invoice.state === "retrying"),
 );
 
-function InvoiceCard({
-	invoice,
-	depth,
-	pressing,
-	onRetry,
-}: {
-	invoice: Invoice;
-	depth: number;
-	pressing: boolean;
-	onRetry: () => void;
-}) {
-	const [born] = useState(invoice.state === "charging");
-	const failed = invoice.state === "failed";
-	return (
-		<li
-			className="billing-subs__invoice"
-			data-state={invoice.state}
-			data-born={born ? "" : undefined}
-			aria-hidden={depth > 0 ? true : undefined}
-			inert={depth > 0}
-			style={cssVars({ "--k": depth, "--b": invoice.month })}
-		>
-			<span className="billing-subs__invoice-row">
-				<span className="billing-subs__invoice-id">
-					{INVOICE_IDS[invoice.month]}
-				</span>
-				<span className="billing-subs__invoice-amount">
-					KES 2,500 · 20 USDC
-				</span>
-			</span>
-			<span className="billing-subs__invoice-row">
-				<span className="billing-subs__stamp" data-state={invoice.state}>
-					<Swap text={STAMPS[invoice.state]} />
-				</span>
-				<span
-					className="billing-subs__invoice-end"
-					data-failed={failed ? "" : undefined}
-				>
-					<span
-						className="billing-subs__invoice-period"
-						aria-hidden={failed ? true : undefined}
-					>
-						{MONTHS[invoice.month]} 1 – {MONTHS[invoice.month + 1]} 1
-					</span>
-					<button
-						type="button"
-						className="billing-subs__primary"
-						data-pressed={pressing ? "" : undefined}
-						inert={!failed}
-						onClick={onRetry}
-					>
-						<RotateCcwIcon className="billing-subs__icon" aria-hidden="true" />
-						<span>
-							Retry<span className="billing-subs__wide"> payment</span>
-						</span>
-					</button>
-				</span>
-			</span>
-		</li>
-	);
-}
-
-function Swap({ text }: { text: string }) {
-	const [labels, setLabels] = useState([{ text, id: 0 }]);
-	const [width, setWidth] = useState<number>();
-	const latestRef = useRef<HTMLSpanElement>(null);
-	const latest = labels[labels.length - 1]!;
-	if (latest.text !== text) {
-		setLabels([latest, { text, id: latest.id + 1 }]);
-	}
-	useEffect(() => {
-		if (labels.length < 2) return;
-		const timer = window.setTimeout(
-			() => setLabels((current) => current.slice(-1)),
-			SWAP_MS,
-		);
-		return () => window.clearTimeout(timer);
-	}, [labels]);
-	useLayoutEffect(() => {
-		const label = latestRef.current;
-		if (!label) return;
-		const measure = () => setWidth(label.offsetWidth + 1);
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(label);
-		return () => observer.disconnect();
-	}, [latest.id]);
-	return (
-		<span
-			className="billing-subs__swap"
-			style={width === undefined ? undefined : { width }}
-		>
-			{labels.map((label, index) => (
-				<span
-					key={label.id}
-					data-leaving={index < labels.length - 1 ? "" : undefined}
-					aria-hidden={index < labels.length - 1 ? true : undefined}
-				>
-					<span ref={index === labels.length - 1 ? latestRef : undefined}>
-						{label.text}
-					</span>
-				</span>
-			))}
-		</span>
-	);
-}
-
 export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const [frames, setFrames] = useState<readonly Frame[]>(CYCLE);
@@ -248,24 +145,6 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const [started, setStarted] = useState(false);
 	const [wasPlaying, setWasPlaying] = useState(false);
 	const done = useRef(onDone);
-	const panelRef = useRef<HTMLDivElement>(null);
-	const windowRef = useRef<HTMLDivElement>(null);
-	const deckRef = useRef<HTMLOListElement>(null);
-	const [drop, setDrop] = useState(0);
-
-	useEffect(() => {
-		const panel = panelRef.current;
-		if (!panel) return;
-		const measure = () => {
-			const track = windowRef.current?.getBoundingClientRect();
-			const deck = deckRef.current?.getBoundingClientRect();
-			if (track && deck) setDrop(Math.round(deck.top - track.top));
-		};
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(panel);
-		return () => observer.disconnect();
-	}, []);
 	const playing = active && !reduced;
 	const atEnd = index >= frames.length - 1;
 	const looping = !touched && frames === CYCLE;
@@ -304,9 +183,7 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const frame = reduced ? SETTLED : (frames[index] ?? SETTLED);
 	const { day, invoices } = frame;
 	const position = positionOf(day);
-	const open = invoices.filter(
-		(invoice) => invoice.state === "failed" || invoice.state === "retrying",
-	).length;
+
 	const busy = invoices.some((invoice) => invoice.state !== "paid");
 	const states = new Set(invoices.map((invoice) => invoice.state));
 	const status = states.has("failed")
@@ -320,7 +197,9 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 	const nextCharge = nextChargeOf(day, invoices);
 	const daysLeft = nextCharge - day;
 	const billed =
-		invoices.filter((invoice) => invoice.state === "paid").length * PRICE;
+		(invoices.filter((invoice) => invoice.state === "paid").length *
+			PRICE.amount) /
+		100;
 	const deck = [...invoices].reverse().slice(0, 3);
 	const canSkip = nextCharge < STARTS[PERIODS]!;
 
@@ -339,158 +218,110 @@ export function SubscriptionsScene({ active, onDone }: SceneProps) {
 
 	return (
 		<div
-			className="billing-scene billing-subs"
+			className="billing-scene billing-card billing-subs"
 			data-scene="subscriptions"
-			data-reduced={reduced ? "" : undefined}
 		>
-			<header className="billing-subs__head">
-				<span className="billing-subs__who">
-					<span className="billing-subs__title">Subscription</span>
-					<span className="billing-subs__tag">Monthly</span>
-				</span>
-				<span className="billing-subs__status" data-tone={tone} role="status">
-					<Swap text={status} />
-					<span className="billing-subs__live" aria-hidden="true" />
+			<header className="billing-card__head">
+				<div className="billing-card__name">
+					<span>Acme Pro</span>
+					<Badge variant="outline">Monthly</Badge>
+				</div>
+				<span className="billing-card__status" role="status" data-tone={tone}>
+					{status}
 				</span>
 			</header>
-
-			<div
-				className="billing-subs__panel"
-				ref={panelRef}
-				style={cssVars({ "--cm": monthOf(day), "--drop": drop })}
-			>
-				<section className="billing-subs__plan" aria-label="Plan">
-					<div className="billing-subs__plan-row">
-						<span className="billing-subs__plan-name">Acme Pro</span>
-						<span className="billing-subs__plan-state" role="status">
+			<dl className="billing-card__totals">
+				<div>
+					<dt>Monthly price</dt>
+					<dd>{priceLabel}</dd>
+				</div>
+				<div>
+					<dt>Next charge</dt>
+					<dd>{dateOf(nextCharge)}</dd>
+				</div>
+			</dl>
+			<section className="billing-subs__periods" aria-label="Billing periods">
+				<div className="billing-card__row">
+					<span>Billing periods</span>
+					<span className="billing-card__meta">
+						{dateOf(day)} ·{" "}
+						{daysLeft === 0
+							? "Due today"
+							: daysLeft === 1
+								? "1 day left"
+								: `${daysLeft} days left`}
+					</span>
+				</div>
+				<ol className="billing-subs__months">
+					{MONTHS.slice(0, PERIODS).map((month, at) => (
+						<li
+							key={month}
+							aria-current={monthOf(day) === at ? "date" : undefined}
+							className="billing-card__meta"
+						>
 							<span
-								className="billing-subs__note"
-								data-open={open ? "" : undefined}
-								aria-hidden={open ? undefined : true}
-							>
-								1 invoice open
-							</span>
-							<span className="billing-subs__pill">Active</span>
-						</span>
-					</div>
-					<p className="billing-subs__price">
-						<span className="billing-subs__amount">KES 2,500</span>
-						<span className="billing-subs__per">· 20 USDC / month</span>
-					</p>
-					<p className="billing-subs__next">
-						<span>Next charge {dateOf(nextCharge)}</span>
-						<span className="billing-subs__countdown">
-							{daysLeft === 0
-								? "today"
-								: `in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`}
-						</span>
-					</p>
-				</section>
-
-				<section className="billing-subs__periods" aria-label="Billing periods">
-					<span className="billing-subs__label">Billing periods</span>
-					<div className="billing-subs__window" ref={windowRef} key={cycle}>
-						<div className="billing-subs__strip">
-							{MONTHS.slice(0, PERIODS).map((month, at) => {
-								const invoice = invoices.find((item) => item.month === at);
-								return (
-									<span
-										key={month}
-										className="billing-subs__period"
-										style={cssVars({
-											"--f": Math.min(Math.max(position - at, 0), 1),
-										})}
-									>
-										<span className="billing-subs__period-head">
-											<span
-												className="billing-subs__mark"
-												data-state={invoice?.state}
-											/>
-											<span className="billing-subs__month">{month}</span>
-										</span>
-										<span className="billing-subs__bar">
-											<span className="billing-subs__elapsed" />
-										</span>
-									</span>
-								);
-							})}
-							<span
-								className="billing-subs__cursor"
-								aria-hidden="true"
 								style={cssVars({
-									"--p": position,
+									"--fill": Math.min(Math.max(position - at, 0), 1),
 									"--tick": frame.ms === SKIP_DAY_MS ? SKIP_DAY_MS : DAY_MS,
 								})}
-							>
-								<span className="billing-subs__today">{dateOf(day)}</span>
-							</span>
-						</div>
-					</div>
-				</section>
-
-				<section className="billing-subs__invoices" aria-label="Invoices">
-					<span className="billing-subs__label">Invoices</span>
-					<ol className="billing-subs__deck" key={cycle} ref={deckRef}>
-						{deck.map((invoice, depth) => (
-							<InvoiceCard
-								key={invoice.month}
-								invoice={invoice}
-								depth={depth}
-								pressing={frame.press === true}
-								onRetry={retry}
 							/>
-						))}
-					</ol>
-				</section>
-			</div>
-
-			<footer className="billing-subs__foot">
-				<span className="billing-subs__usage">
-					<span
-						className="billing-subs__live"
-						data-tone={tone}
-						aria-hidden="true"
-					/>
+							{month}
+						</li>
+					))}
+				</ol>
+			</section>
+			<section className="billing-subs__history" aria-label="Invoices">
+				<div className="billing-card__row">
+					<span>Recent invoices</span>
+					<span className="billing-card__meta">
+						{busy ? "1 open" : "All paid"}
+					</span>
+				</div>
+				<ol key={cycle}>
+					{deck.map((invoice) => (
+						<li key={invoice.month} data-state={invoice.state}>
+							<div>
+								<code>{INVOICE_IDS[invoice.month]}</code>
+								<span className="billing-card__meta">
+									{MONTHS[invoice.month]} 1 – {MONTHS[invoice.month + 1]} 1
+								</span>
+							</div>
+							<Badge variant="secondary">{STAMPS[invoice.state]}</Badge>
+							<span>{priceLabel}</span>
+						</li>
+					))}
+				</ol>
+			</section>
+			<footer className="billing-card__foot">
+				<div>
+					<span className="billing-card__meta">Paid this year</span>
 					<AnimatedNumber
 						key={cycle}
 						value={billed}
 						format={KES}
 						locales={LOCALE}
 					/>
-					<span className="billing-subs__unit">
-						billed
-						<span className="billing-subs__wide">
-							{" this year · renews " + dateOf(nextCharge)}
-						</span>
-					</span>
-				</span>
-				{reduced ? null : canSkip ? (
-					<button
-						type="button"
-						className="billing-subs__pill-button"
-						disabled={busy}
-						onClick={skip}
-					>
-						<FastForwardIcon
-							className="billing-subs__icon"
-							aria-hidden="true"
-						/>
-						<span>
-							Skip<span className="billing-subs__wide"> ahead</span> a month
-						</span>
-					</button>
+				</div>
+				{states.has("failed") ? (
+					<Button data-pressed={frame.press ? "" : undefined} onClick={retry}>
+						<RotateCcwIcon aria-hidden="true" />
+						Retry payment
+					</Button>
+				) : reduced ? null : canSkip || busy ? (
+					<Button disabled={busy} onClick={skip}>
+						<FastForwardIcon aria-hidden="true" />
+						Skip a month
+					</Button>
 				) : (
-					<button
-						type="button"
-						className="billing-subs__pill-button"
+					<Button
 						onClick={() => {
 							setTouched(false);
 							restart();
 						}}
 					>
-						<RotateCcwIcon className="billing-subs__icon" aria-hidden="true" />
+						<RotateCcwIcon aria-hidden="true" />
 						Replay
-					</button>
+					</Button>
 				)}
 			</footer>
 		</div>

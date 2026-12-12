@@ -1,684 +1,117 @@
-.billing-scene.billing-subs {
-	--number-flow-mask-height: 0.5em;
-
-	gap: 0;
-	max-width: none;
-	height: 33rem;
-	padding: 0 0.5rem 0.5rem;
-	border-radius: 1.5rem;
-	background-color: var(--bs-shell);
-	box-shadow: var(--bs-shell-shadow);
+.billing-subs .billing-card__status[data-tone="warning"]::before {
+	background: var(--senly-color-destructive);
 }
-
-.billing-subs :where(button) {
-	font-family: inherit;
+.billing-subs .billing-card__status[data-tone="running"]::before {
+	background: var(--senly-color-warning);
 }
-
-.billing-subs__head {
-	display: flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
-	min-width: 0;
-	padding: 0.75rem 0.75rem 0.5rem;
+.billing-subs__periods,
+.billing-subs__history {
+	margin-inline: var(--gutter);
 }
-
-.billing-subs__who {
-	display: flex;
-	flex-shrink: 0;
-	align-items: center;
-	gap: 0.5rem;
+.billing-subs__periods {
+	padding-block: 0.75rem 1.25rem;
 }
-
-.billing-subs__title {
-	font-size: 0.9375rem;
-	font-weight: 600;
-	line-height: 1.375rem;
-	letter-spacing: -0.01em;
-	white-space: nowrap;
+.billing-subs ol {
+	padding: 0;
+	list-style: none;
+	margin: 0.75rem 0 0;
 }
-
-.billing-subs__tag {
-	padding: 0 0.5rem;
-	border-radius: 999px;
-	background-color: var(--senly-color-raised);
-	color: var(--senly-color-muted-foreground);
-	font-family: var(--senly-font-mono);
-	font-size: 0.6875rem;
-	line-height: 1.25rem;
-	white-space: nowrap;
-}
-
-.billing-subs__status {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	min-width: 0;
-	color: var(--senly-color-muted-foreground);
-	font-size: var(--senly-text-sm);
-	font-variant-numeric: tabular-nums;
-	line-height: 1rem;
-	white-space: nowrap;
-}
-
-.billing-subs__live {
-	flex-shrink: 0;
-	width: 0.4375rem;
-	height: 0.4375rem;
-	border-radius: 999px;
-	background-color: var(--senly-color-border-strong);
-	transition: background-color 300ms var(--bs-ease);
-}
-
-.billing-subs__status[data-tone="running"] .billing-subs__live,
-.billing-subs__live[data-tone="running"] {
-	background-color: var(--senly-color-brand);
-	animation: billing-subs-pulse 1.4s var(--bs-ease) infinite alternate;
-}
-
-.billing-subs__status[data-tone="warning"] .billing-subs__live,
-.billing-subs__live[data-tone="warning"] {
-	background-color: var(--senly-color-warning);
-}
-
-.billing-subs__status[data-tone="success"] .billing-subs__live,
-.billing-subs__live[data-tone="success"] {
-	background-color: var(--senly-color-success);
-}
-
-@keyframes billing-subs-pulse {
-	to {
-		opacity: 0.35;
-	}
-}
-
-.billing-subs__panel {
-	--visible: 5;
-	--ws: 0;
-
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	justify-content: space-between;
-	gap: 1.25rem;
-	min-height: 0;
-	padding: 1.25rem 1.25rem 1rem;
-	overflow: hidden;
-	border-radius: 1rem;
-	background-color: var(--bs-panel);
-	box-shadow: var(--bs-panel-shadow);
-}
-
-.billing-subs__panel > section {
-	animation: billing-subs-enter 400ms var(--bs-ease) both;
-}
-
-.billing-subs__panel > section:nth-child(2) {
-	animation-delay: 100ms;
-}
-
-.billing-subs__panel > section:nth-child(3) {
-	animation-delay: 200ms;
-}
-
-@keyframes billing-subs-enter {
-	from {
-		opacity: 0;
-		filter: blur(3px);
-		transform: translateY(6px);
-	}
-}
-
-.billing-subs__plan {
-	display: flex;
-	flex-direction: column;
-	gap: 0.375rem;
-	padding-bottom: 1.25rem;
-	border-bottom: 1px dashed var(--senly-color-input);
-}
-
-.billing-subs__plan-row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-}
-
-.billing-subs__plan-name {
-	font-size: 0.875rem;
-	font-weight: 500;
-	line-height: 1.25rem;
-	white-space: nowrap;
-}
-
-.billing-subs__plan-state {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	white-space: nowrap;
-}
-
-.billing-subs__pill,
-.billing-subs__stamp {
-	flex-shrink: 0;
-	padding: 0.125rem 0.5rem;
-	border-radius: 999px;
-	background-color: var(--senly-color-success-subtle);
-	color: var(--senly-color-success-subtle-foreground);
-	font-size: var(--senly-text-sm);
-	line-height: 1rem;
-	white-space: nowrap;
-	transition:
-		background-color 300ms var(--bs-ease),
-		color 300ms var(--bs-ease);
-}
-
-.billing-subs__note {
-	color: var(--senly-color-warning-subtle-foreground);
-	font-size: var(--senly-text-sm);
-	line-height: 1rem;
-	opacity: 0;
-	filter: blur(3px);
-	transform: translateX(4px);
-	transition:
-		opacity 300ms var(--bs-ease),
-		filter 300ms var(--bs-ease),
-		transform 300ms var(--bs-ease);
-}
-
-.billing-subs__note[data-open] {
-	opacity: 1;
-	filter: none;
-	transform: none;
-}
-
-.billing-subs__price {
-	display: flex;
-	align-items: baseline;
-	gap: 0.375rem;
-	white-space: nowrap;
-}
-
-.billing-subs__amount {
-	font-size: 1.75rem;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-	line-height: 2.5rem;
-	letter-spacing: -0.02em;
-}
-
-.billing-subs__per,
-.billing-subs__countdown,
-.billing-subs__label {
-	color: var(--senly-color-muted-foreground);
-}
-
-.billing-subs__next {
-	display: flex;
-	align-items: baseline;
-	gap: 0.5rem;
-	font-size: var(--senly-text-base);
-	font-variant-numeric: tabular-nums;
-	line-height: 1.25rem;
-	white-space: nowrap;
-}
-
-.billing-subs__countdown {
-	font-family: var(--senly-font-mono);
-	font-size: 0.75rem;
-}
-
-.billing-subs__window {
-	overflow: hidden;
-	border-radius: 0.625rem;
-}
-
-.billing-subs__strip {
-	position: relative;
+.billing-subs__months {
 	display: grid;
 	grid-template-columns: repeat(5, minmax(0, 1fr));
-	gap: 3px;
-	--column: calc((100% - (var(--visible) - 1) * 3px) / var(--visible));
-
-	width: calc(var(--column) * 5 + 12px);
-	margin-left: calc(var(--ws) * -1 * (var(--column) + 3px));
-	padding-bottom: 1.5rem;
-	transition: margin-left 600ms var(--bs-ease);
+	gap: var(--senly-icon-gap-xs);
+	text-align: center;
 }
-
-.billing-subs__period {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	min-width: 0;
+.billing-subs__months [aria-current] {
+	color: var(--senly-color-brand-emphasis);
+	font-weight: 500;
 }
-
-.billing-subs__period-head {
-	display: flex;
-	align-items: center;
-	gap: 0.375rem;
-	padding-left: 0.125rem;
-}
-
-.billing-subs__bar {
-	position: relative;
-	height: 0.5rem;
+.billing-subs__months li > span {
+	display: block;
+	margin-bottom: 0.5rem;
+	height: 0.625rem;
 	overflow: hidden;
-	border-radius: 999px;
-	background-color: var(--senly-color-muted);
+	background: var(--senly-color-raised);
+	border-radius: var(--senly-radius-small);
 }
-
-.billing-subs__elapsed {
-	position: absolute;
-	inset-block: 0;
-	left: 0;
-	width: calc(var(--f) * 100%);
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-foreground) 16%,
-		var(--senly-color-muted)
-	);
-	transition: width 200ms linear;
-}
-
-.billing-subs__mark {
-	flex-shrink: 0;
-	width: 0.375rem;
-	height: 0.375rem;
-	border-radius: 999px;
-	box-shadow: inset 0 0 0 1.25px var(--senly-color-border-strong);
-	transition:
-		background-color 300ms var(--bs-ease),
-		box-shadow 300ms var(--bs-ease);
-}
-
-.billing-subs__mark[data-state] {
-	box-shadow: none;
-}
-
-.billing-subs__mark[data-state="paid"] {
-	background-color: var(--senly-color-success);
-}
-
-.billing-subs__mark:is([data-state="charging"], [data-state="retrying"]) {
-	background-color: var(--senly-color-brand);
-}
-
-.billing-subs__mark[data-state="failed"] {
-	background-color: var(--senly-color-warning);
-}
-
-.billing-subs__month {
-	color: var(--senly-color-muted-foreground);
-	font-family: var(--senly-font-mono);
-	font-size: 0.6875rem;
-	line-height: 1rem;
-	white-space: nowrap;
-}
-
-.billing-subs__cursor {
-	position: absolute;
-	top: 1.25rem;
-	bottom: 1.25rem;
-	left: calc(var(--p) / 5 * 100%);
-	width: 2px;
-	margin-left: -1px;
-	border-radius: 999px;
-	background-color: var(--senly-color-brand);
-	transition: left calc(var(--tick) * 1ms) linear;
-}
-
-.billing-subs__cursor::before {
-	position: absolute;
-	top: -0.1875rem;
-	left: -0.1875rem;
-	width: 0.5rem;
-	height: 0.5rem;
-	border-radius: 999px;
-	background-color: var(--senly-color-brand);
+.billing-subs__months li > span::before {
 	content: "";
+	display: block;
+	height: 100%;
+	background: var(--senly-color-brand);
+	transform-origin: left;
+	transform: scaleX(var(--fill));
+	transition: transform calc(var(--tick)*1ms) linear;
 }
-
-.billing-subs__today {
-	position: absolute;
-	top: calc(100% + 0.125rem);
-	left: 0;
-	padding: 0 0.375rem;
-	border-radius: 999px;
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-brand) 10%,
-		var(--bs-panel)
-	);
-	color: var(--senly-color-brand-emphasis);
+.billing-subs__history {
+	padding-block: 1rem 0.75rem;
+	border-top: 1px solid var(--bs-ring);
+}
+.billing-subs__history ol {
+	min-height: 11.25rem;
+}
+.billing-subs__history li {
+	display: grid;
+	grid-template-columns: 1fr auto 6rem;
+	align-items: center;
+	gap: 0.75rem;
+	min-height: 3.75rem;
+}
+.billing-subs__history li + li {
+	border-top: 1px solid var(--bs-ring);
+}
+.billing-subs__history li > div {
+	display: grid;
+	gap: 0.125rem;
+}
+.billing-subs__history code {
 	font-family: var(--senly-font-mono);
-	font-size: 0.6875rem;
-	font-variant-numeric: tabular-nums;
-	line-height: 1.125rem;
-	white-space: nowrap;
-	transform: translateX(-50%);
-}
-
-.billing-subs__periods {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-}
-
-.billing-subs__invoices {
-	display: flex;
-	flex-direction: column;
-	gap: 0.625rem;
-}
-
-.billing-subs__label {
 	font-size: var(--senly-text-sm);
-	line-height: 1rem;
 }
-
-.billing-subs__deck {
-	display: grid;
-	padding-bottom: 1rem;
-}
-
-.billing-subs__invoice {
-	position: relative;
-	z-index: calc(3 - var(--k));
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	grid-area: 1 / 1;
-	padding: 0.75rem 0.875rem;
-	border-radius: 0.75rem;
-	background-color: var(--bs-panel);
-	box-shadow: var(--bs-shadow);
-	opacity: calc(1 - var(--k) * 0.15);
-	transform: translateY(calc(var(--k) * 0.5rem))
-		scale(calc(1 - var(--k) * 0.04));
-	transform-origin: center bottom;
-	transition:
-		transform 450ms var(--bs-ease),
-		opacity 450ms var(--bs-ease);
-	animation: billing-subs-enter 400ms var(--bs-ease) both;
-}
-
-.billing-subs__invoice > * {
-	opacity: calc(1 - min(var(--k), 1));
-	transition: opacity 300ms var(--bs-ease);
-}
-
-.billing-subs__invoice[data-born] {
-	transform-origin: left top;
-	animation: billing-subs-born 700ms var(--bs-ease) both;
-}
-
-@keyframes billing-subs-born {
-	from {
-		opacity: 0;
-		filter: blur(3px);
-		transform: translate(
-				calc((var(--b) - var(--ws)) / var(--visible) * 100%),
-				calc(var(--drop) * -1px)
-			)
-			scale(0.2);
-	}
-}
-
-.billing-subs__invoice-row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-	min-width: 0;
-	white-space: nowrap;
-}
-
-.billing-subs__invoice-row + .billing-subs__invoice-row {
-	min-height: 2rem;
-}
-
-.billing-subs__invoice-end {
-	display: grid;
-	align-items: center;
-	justify-items: end;
-}
-
-.billing-subs__invoice-end > * {
-	grid-area: 1 / 1;
-	transition:
-		opacity 300ms var(--bs-ease),
-		filter 300ms var(--bs-ease),
-		transform 160ms var(--bs-ease),
-		background-color 150ms var(--bs-ease);
-}
-
-.billing-subs__invoice-end[data-failed] > .billing-subs__invoice-period,
-.billing-subs__invoice-end:not([data-failed]) > .billing-subs__primary {
-	opacity: 0;
-	filter: blur(3px);
-}
-
-.billing-subs__invoice-id,
-.billing-subs__invoice-period {
-	color: var(--senly-color-muted-foreground);
-	font-family: var(--senly-font-mono);
-	font-size: 0.75rem;
-	line-height: 1rem;
-}
-
-.billing-subs__invoice-amount {
-	font-size: var(--senly-text-base);
+.billing-subs__history li > span:last-child {
+	text-align: right;
 	font-weight: 500;
-	font-variant-numeric: tabular-nums;
-	line-height: 1.25rem;
 }
-
-.billing-subs__stamp:is([data-state="charging"], [data-state="retrying"]) {
-	background-color: color-mix(
-		in srgb,
-		var(--senly-color-brand) 10%,
-		transparent
-	);
-	color: var(--senly-color-brand-emphasis);
+.billing-subs__history [data-state="paid"] .senly-badge {
+	background: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
 }
-
-.billing-subs__stamp[data-state="failed"] {
-	background-color: var(--senly-color-warning-subtle);
-	color: var(--senly-color-warning-subtle-foreground);
+.billing-subs__history [data-state="failed"] .senly-badge {
+	background: var(--senly-color-destructive-subtle);
+	color: var(--senly-color-destructive-subtle-foreground);
 }
-
-.billing-subs__primary,
-.billing-subs__pill-button {
-	display: inline-flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: center;
-	gap: 0.375rem;
-	height: 1.75rem;
-	border: 0;
-	border-radius: 999px;
-	font-size: var(--senly-text-base);
-	font-weight: 500;
-	white-space: nowrap;
-	cursor: pointer;
-	transition:
-		transform 160ms var(--bs-ease),
-		background-color 150ms var(--bs-ease),
-		opacity 150ms var(--bs-ease);
+.billing-subs button[data-pressed] {
+	scale: 0.97;
 }
-
-.billing-subs__primary {
-	height: 2rem;
-	padding: 0 0.875rem 0 0.75rem;
-	background-color: var(--senly-color-primary);
-	color: var(--senly-color-primary-foreground);
-}
-
-.billing-subs__pill-button {
-	padding: 0 0.75rem 0 0.625rem;
-	background-color: var(--bs-panel);
-	box-shadow: 0 1px 2px rgb(19 19 22 / 6%);
-	color: var(--senly-color-foreground);
-}
-
-.billing-subs__pill-button:disabled {
-	cursor: default;
-	opacity: 0.5;
-}
-
-.billing-subs__icon {
-	width: 0.875rem;
-	height: 0.875rem;
-}
-
-.billing-subs__primary:active,
-.billing-subs__pill-button:not(:disabled):active,
-.billing-subs__primary[data-pressed] {
-	transform: scale(0.97);
-}
-
-.billing-subs__primary:focus-visible,
-.billing-subs__pill-button:focus-visible {
-	outline: 2px solid var(--senly-color-ring);
-	outline-offset: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.billing-subs__primary:hover {
-		background-color: var(--senly-color-primary-hover);
+@container (max-width:26rem) {
+	.billing-subs__history li {
+		gap: 0.375rem;
+		grid-template-columns: 1fr auto 4.75rem;
 	}
-
-	.billing-subs__pill-button:not(:disabled):hover {
-		background-color: var(--senly-color-secondary);
+	.billing-subs .billing-card__foot .senly-button {
+		--senly-button-padding-inline: 0.5rem;
 	}
 }
-
-.billing-subs__foot {
-	display: flex;
-	flex-shrink: 0;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-	min-width: 0;
-	min-height: 2.75rem;
-	padding: 0.5rem 0.25rem 0 0.75rem;
-}
-
-.billing-subs__usage {
-	display: flex;
-	align-items: center;
-	gap: 0.375rem;
-	min-width: 0;
-	font-family: var(--senly-font-mono);
-	font-size: 0.75rem;
-	font-variant-numeric: tabular-nums;
-	line-height: 1rem;
-	white-space: nowrap;
-}
-
-.billing-subs__usage .billing-subs__live {
-	margin-right: 0.125rem;
-}
-
-.billing-subs__unit {
-	color: var(--senly-color-muted-foreground);
-}
-
-.billing-subs__swap {
-	display: inline-grid;
-	grid-template-columns: minmax(0, 1fr);
-	max-width: 100%;
-	vertical-align: top;
-	transition: width 300ms var(--bs-ease);
-}
-
-.billing-subs__swap > span {
-	grid-area: 1 / 1;
-	justify-self: start;
-	min-width: 0;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: clip;
-	white-space: nowrap;
-	animation: billing-subs-swap 300ms var(--bs-ease) both;
-}
-
-.billing-subs__swap > [data-leaving] {
-	animation: billing-subs-swap-out 300ms var(--bs-ease) both;
-}
-
-@keyframes billing-subs-swap {
-	from {
-		opacity: 0;
-		filter: blur(3px);
-	}
-}
-
-@keyframes billing-subs-swap-out {
-	to {
-		opacity: 0;
-		filter: blur(3px);
-	}
-}
-
-@container (max-width: 26rem) {
-	.billing-subs__panel {
-		--visible: 3;
-		--ws: max(1, var(--cm) - 2);
-
-		padding-inline: 1rem;
-	}
-
-	.billing-subs__tag,
-	.billing-subs__wide {
+@container (max-width:18rem) {
+	.billing-subs .billing-card__name .senly-badge {
 		display: none;
 	}
+	.billing-subs__history li {
+		grid-template-columns: 1fr auto;
+	}
+	.billing-subs__history li > div {
+		grid-row: span 2;
+	}
+	.billing-subs__history li > span:last-child {
+		grid-row: 1;
+		grid-column: 2;
+	}
+	.billing-subs__history .senly-badge {
+		justify-self: end;
+	}
 }
-
 @media (prefers-reduced-motion: reduce) {
-	.billing-subs__status[data-tone] .billing-subs__live,
-	.billing-subs__live[data-tone] {
-		animation: none;
-	}
-
-	.billing-subs__panel > section,
-	.billing-subs__invoice,
-	.billing-subs__invoice[data-born],
-	.billing-subs__swap > span {
-		animation-name: billing-subs-fade;
-	}
-
-	.billing-subs__swap > [data-leaving] {
-		animation-name: billing-subs-fade-out;
-	}
-
-	@keyframes billing-subs-fade {
-		from {
-			opacity: 0;
-		}
-	}
-
-	@keyframes billing-subs-fade-out {
-		to {
-			opacity: 0;
-		}
-	}
-
-	.billing-subs__note,
-	.billing-subs__primary[data-pressed] {
-		transform: none;
-	}
-
-	.billing-subs__strip,
-	.billing-subs__cursor,
-	.billing-subs__elapsed,
-	.billing-subs__swap {
+	.billing-subs__months li > span::before {
 		transition: none;
-	}
-
-	.billing-subs__note,
-	.billing-subs__invoice-end > * {
-		filter: none;
 	}
 }
