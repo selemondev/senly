@@ -664,6 +664,8 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 			blockTime: new Date("2026-11-27T00:00:00Z"),
 		};
 
+		let secondary: "ok" | "disagree" | "stale" | "offline" | "late" = "ok";
+		const deadline = new AbortController();
 		let source0Fails = true;
 		let pendingMode = true;
 		const family: ChainFamily = {
@@ -709,11 +711,25 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 				nextTime: new Date("2026-11-27T00:00:00Z"),
 				upToBlockId: `0x${"11".repeat(32)}`,
 			}),
-			lookup: async () =>
-				pendingMode
+			lookup: async ({ source }) => {
+				if (source === 1) {
+					if (secondary === "offline") throw new Error("timeout");
+					if (secondary === "late") deadline.abort();
+					if (secondary === "stale") return { status: "not_found" };
+					if (secondary === "disagree")
+						return {
+							status: "final",
+							transfers: [{ ...transfer, amount: transfer.amount + 1n }],
+						};
+				}
+				return pendingMode
 					? { status: "pending", transfers: [transfer] }
-					: { status: "final", transfers: [transfer] },
-			check: async () => [],
+					: { status: "final", transfers: [transfer] };
+			},
+			check: async ({ source }) => {
+				if (source === 1 && secondary === "offline") throw new Error("timeout");
+				return [];
+			},
 		};
 
 		const adapter = createChainAdapter({
@@ -764,6 +780,68 @@ describe("stablecoin SourcePool, rate-limit isolation and verified reads", () =>
 		});
 
 		pendingMode = false;
+		const lookup = (s: AbortSignal) =>
+			adapter.collect!.lookup!(
+				{
+					network: "base",
+					transaction: transfer.txId,
+					purpose: "settle",
+					prior: null,
+					events: [],
+					now: new Date(),
+				},
+				s,
+			);
+		secondary = "disagree";
+		await expect(lookup(signal)).rejects.toBeInstanceOf(
+			ProviderUnavailableError,
+		);
+		secondary = "stale";
+		await expect(lookup(signal)).resolves.toMatchObject({
+			status: "pending",
+			transfers: [{ trust: "seen" }],
+		});
+		secondary = "late";
+		await expect(lookup(deadline.signal)).rejects.toBeInstanceOf(
+			ProviderUnavailableError,
+		);
+		secondary = "offline";
+		await expect(lookup(signal)).rejects.toBeInstanceOf(
+			ProviderUnavailableError,
+		);
+		const check = () =>
+			adapter.check!({ network: "base", doctor: true }, signal);
+		await expect(check()).resolves.toMatchObject({
+			outcome: "inconclusive",
+			results: expect.arrayContaining([
+				expect.objectContaining({ id: "rpc_sources_1_of_2", status: "warn" }),
+			]),
+		});
+		secondary = "ok";
+		await expect(check()).resolves.toMatchObject({
+			outcome: "passed",
+			results: [{ id: "rpc_sources_2_of_2", status: "pass" }],
+		});
+		const configured = (sources: number) =>
+			createChainAdapter({
+				id: EVM_PROVIDER_ID,
+				family,
+				networks: [
+					{
+						network: baseNet,
+						receivingAccount,
+						assets: baseNet.assets,
+						sources,
+					},
+				],
+			});
+		expect(() => configured(0)).toThrow("at least one RPC source");
+		await expect(
+			configured(1).check!({ network: "base", doctor: true }, signal),
+		).resolves.toMatchObject({
+			outcome: "passed",
+			results: [{ status: "warn", code: "STABLECOIN_VERIFY_SOURCE_UNSET" }],
+		});
 		const finalLookup = await adapter.collect!.lookup!(
 			{
 				network: "base",
