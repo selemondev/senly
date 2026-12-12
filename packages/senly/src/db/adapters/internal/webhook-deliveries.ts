@@ -19,7 +19,10 @@ import {
 	webhookEndpointSigningState,
 } from "@/core/db/adapters/internal/responses/delivery";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { COLLECTION_OWNER } from "@/core/invoices/collection-recovery";
+import {
+	COLLECTION_HOOK,
+	HELD_CHARGE_HOOK,
+} from "@/core/invoices/collection-recovery";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
@@ -257,14 +260,28 @@ export const createWebhookDeliveriesMethods = (
 		listPendingPluginHookDeliveries: async ({
 			after,
 			limit,
+			benefitsBefore,
 			collectionBefore,
 		}) => {
-			const scope: Where[] = collectionBefore
+			const hooks = [COLLECTION_HOOK, HELD_CHARGE_HOOK];
+			const benefits = ["subscription.benefits", "checkout.benefits"];
+			const scope: Where[] = benefitsBefore
 				? [
-						{ field: "plugin_id", value: COLLECTION_OWNER },
-						{ field: "created_at", operator: "lte", value: collectionBefore },
+						{ field: "hook", value: benefits, operator: "in" },
+						{ field: "created_at", operator: "lte", value: benefitsBefore },
 					]
-				: [{ field: "plugin_id", value: COLLECTION_OWNER, operator: "ne" }];
+				: collectionBefore
+					? [
+							{ field: "hook", value: hooks, operator: "in" },
+							{ field: "created_at", operator: "lte", value: collectionBefore },
+						]
+					: [
+							{
+								field: "hook",
+								value: [...hooks, ...benefits],
+								operator: "not_in",
+							},
+						];
 			const rows = await findMany(
 				"plugin_hook_deliveries",
 				[

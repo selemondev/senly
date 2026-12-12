@@ -13,6 +13,10 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import {
+	deliverBenefitWork,
+	recordBenefitWork,
+} from "@/core/benefits/recovery";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -33,6 +37,7 @@ import type {
 	PaymentIntentResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import type { PluginHookDeliveryRecord } from "@/core/types/context";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
@@ -51,6 +56,7 @@ import {
 import { resolveBillingTimeZone } from "./zoned-time";
 
 export interface SubscriptionStatusChange {
+	benefitWork?: PluginHookDeliveryRecord;
 	before: SubscriptionResponse;
 	after: SubscriptionResponse;
 	event: EventResponse;
@@ -797,15 +803,22 @@ export const restoreSubscriptionAfterPayment = async (
 		},
 		after.customer_id,
 	);
+	const event = await createSubscriptionUpdatedEvent(
+		internalAdapter,
+		before,
+		after,
+		`${stripPrefix(after.id)}:recovered:${stripPrefix(invoice.id)}`,
+		options,
+	);
 	return {
 		before,
 		after,
-		event: await createSubscriptionUpdatedEvent(
+		event,
+		benefitWork: await recordBenefitWork(
 			internalAdapter,
-			before,
-			after,
-			`${stripPrefix(after.id)}:recovered:${stripPrefix(invoice.id)}`,
-			options,
+			event.id,
+			after.id,
+			"grant",
 		),
 	};
 };
@@ -820,6 +833,8 @@ export const runSubscriptionRestoredEffects = async (
 		restored,
 		"subscription.updated.payment_recovered",
 	);
+	if (restored.benefitWork)
+		return deliverBenefitWork(context, restored.benefitWork);
 	const productIds = [
 		...new Set(restored.after.items.map((item) => item.price.product_id)),
 	];

@@ -26,7 +26,10 @@ import {
 } from "@/core/queue/workers/invoices";
 import { recoverInvoiceCharge } from "@/core/queue/workers/recover-invoice-charges";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
-import { requeueHeldCollection } from "@/core/subscriptions/resume";
+import {
+	recordHeldCollection,
+	requeueHeldCollection,
+} from "@/core/subscriptions/resume";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
@@ -167,14 +170,17 @@ describe.skipIf(skip !== null)(
 		const invoiceJob = (data: InvoiceJobData) =>
 			partialFake<Job<InvoiceJobData>>({ id: "paused-collection-test", data });
 
-		const callResumeSubscription = (subscriptionId: string) => {
+		const callResumeSubscription = (
+			subscriptionId: string,
+			internalQueues = queues,
+		) => {
 			// SAFETY: createPaymentEndpoint returns a better-call endpoint callable with this direct input shape.
 			const endpoint = resumeSubscription(rateLimiters) as DirectEndpoint;
 			return endpoint({
 				method: "POST",
 				params: { id: subscriptionId },
 				body: {},
-				context,
+				context: { ...context, internalQueues },
 				request: new Request("https://merchant.example.com", {
 					method: "POST",
 					headers: { "idempotency-key": crypto.randomUUID() },
@@ -305,6 +311,71 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		test("a lost resume enqueue survives restart and cannot charge changed terms", async () => {
+			const { subscription, invoiceId } = await seedSubscription();
+			const store = kit.internalAdapter;
+			await kit.pool.query(
+				"update invoices set collection_method='CHARGE_AUTOMATICALLY' where id=$1",
+				[invoiceId],
+			);
+			await store.finalizeInvoice(invoiceId);
+			await setStatus(subscription.id, SubscriptionStatus.PAUSED);
+			const failed = Object.create(queues.invoice);
+			failed.add = async () => {
+				throw new Error("queue offline");
+			};
+			await callResumeSubscription(subscription.id, {
+				...queues,
+				invoice: failed,
+			});
+			expect((await store.findSubscriptionById(subscription.id))?.status).toBe(
+				SubscriptionStatus.ACTIVE,
+			);
+			const later = new Date(Date.now() + DAY_MS);
+			const pending = () =>
+				store.listPendingPluginHookDeliveries({
+					limit: 10,
+					collectionBefore: later,
+				});
+			expect(
+				await store.listPendingPluginHookDeliveries({ limit: 10 }),
+			).toEqual([]);
+			const [delivery] = await pending();
+			if (!delivery) throw new Error("missing resume delivery");
+			expect(delivery.hook).toBe("subscription.held_charge");
+			expect(await queues.invoice.getJobs(["waiting"])).toHaveLength(0);
+			const lostAck = {
+				...store,
+				completePluginHookDelivery: async () => {
+					throw new Error("lost acknowledgement");
+				},
+			};
+			await expect(
+				recoverInvoiceCharge(lostAck, queues, delivery, later),
+			).rejects.toThrow("lost acknowledgement");
+			const [retry] = await pending();
+			if (!retry) throw new Error("lost pending delivery");
+			await Promise.all([
+				recoverInvoiceCharge(store, queues, retry, later),
+				recoverInvoiceCharge(store, queues, retry, later),
+			]);
+			expect(await pending()).toEqual([]);
+			const jobs = await queues.invoice.getJobs(["waiting", "delayed"]);
+			expect(jobs).toHaveLength(1);
+			const [job] = jobs;
+			if (!job) throw new Error("missing held charge");
+			await setStatus(subscription.id, SubscriptionStatus.CANCELED);
+			await handleInvoiceAutoCharge(context, job, store, queues, kit.adapter);
+			expect(await store.findPaymentIntentsByInvoice(invoiceId)).toEqual([]);
+			await setStatus(subscription.id, SubscriptionStatus.ACTIVE);
+			await kit.pool.query(
+				"update invoices set amount_due=amount_due-100 where id=$1",
+				[invoiceId],
+			);
+			await handleInvoiceAutoCharge(context, job, store, queues, kit.adapter);
+			expect(await store.findPaymentIntentsByInvoice(invoiceId)).toEqual([]);
+		});
+
 		test("a lost first charge survives enqueue failures and concurrent recovery after Redis accepted a job", async () => {
 			const { invoiceId } = await seedSubscription();
 			const store = kit.internalAdapter;
@@ -402,8 +473,11 @@ describe.skipIf(skip !== null)(
 			await requeueHeldCollection(
 				kit.internalAdapter,
 				{ ...queues, invoice: racingInvoiceQueue },
-				subscription.id,
-				"race",
+				await recordHeldCollection(
+					kit.internalAdapter,
+					subscription.id,
+					"race",
+				),
 			);
 
 			const jobs = await queues.invoice.getJobs(["waiting", "delayed"]);

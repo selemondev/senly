@@ -15,7 +15,7 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
-import { runWithTransaction } from "@/core/context";
+import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -45,7 +45,10 @@ import {
 } from "./seat-benefits";
 import { emitCustomerStateChanged } from "./state-changed";
 
-type GrantContext = PaymentContext & { requestId?: string };
+type GrantContext = PaymentContext & {
+	requestId?: string;
+	strictBenefitWrites?: boolean;
+};
 
 type GrantPurchaseInput = {
 	customerId: string;
@@ -494,9 +497,12 @@ const grantBenefits = async (
 
 			if (result) {
 				grantedSomethingNew = true;
-				await fireBenefitGrantedHook(ctx, benefit, result);
+				await queueAfterTransactionHook(() =>
+					fireBenefitGrantedHook(ctx, benefit, result),
+				);
 			}
 		} catch (error) {
+			if (ctx.strictBenefitWrites) throw error;
 			const message = error instanceof Error ? error.message : String(error);
 			const failed =
 				await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
@@ -526,11 +532,13 @@ const grantBenefits = async (
 	}
 
 	if (grantedSomethingNew && !input.manual) {
-		try {
-			await enqueueBenefitsReadyEmail(ctx, input.customerId);
-		} catch {
-			// Email is best-effort; a failure here must not undo successful grants.
-		}
+		await queueAfterTransactionHook(async () => {
+			try {
+				await enqueueBenefitsReadyEmail(ctx, input.customerId);
+			} catch {
+				// Email is best-effort.
+			}
+		});
 	}
 };
 
@@ -653,8 +661,12 @@ const revokeGrants = async (
 	for (const grant of grants) {
 		try {
 			const revoked = await revokeGrant(ctx, grant, stillRevocable);
-			if (revoked) await announceRevokedGrant(ctx, revoked);
+			if (revoked)
+				await queueAfterTransactionHook(() =>
+					announceRevokedGrant(ctx, revoked),
+				);
 		} catch (error) {
+			if (ctx.strictBenefitWrites) throw error;
 			ctx.logger.error(
 				error instanceof Error ? error : new Error(String(error)),
 				{

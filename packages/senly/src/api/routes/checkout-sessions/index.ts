@@ -42,6 +42,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { stageBenefitWork } from "@/core/benefits/recovery";
 import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import {
 	withCheckoutChargeSnapshot,
@@ -67,7 +68,6 @@ import {
 import {
 	CheckoutSubscriptionSuperseded,
 	findCheckoutSubscriptionInvoiceDue,
-	grantCheckoutSubscriptionBenefits,
 	runCheckoutSubscriptionEffects,
 	startCheckoutSubscription,
 } from "@/core/checkout/subscription-checkout";
@@ -2291,6 +2291,19 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													)) ?? paymentIntent,
 											};
 										},
+										afterEvent: async ({ result, event }) => {
+											if (
+												result.kind === "complete" &&
+												result.session &&
+												startedSubscriptionId
+											)
+												await stageBenefitWork(
+													ctx.context,
+													event.id,
+													startedSubscriptionId,
+													"grant",
+												);
+										},
 										event: (outcome) =>
 											outcome.kind === "charge"
 												? outcome.created
@@ -2361,10 +2374,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											});
 										},
 									});
-									await grantCheckoutSubscriptionBenefits(
-										ctx.context,
-										startedSubscriptionId,
-									);
+
 									return {
 										body: {
 											object: "payment_attempt" as const,
