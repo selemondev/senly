@@ -38,11 +38,11 @@ Studio binds a port in the `4983`–`4993` range. If all eleven ports are occupi
 
 ## Read-only and SQL console errors
 
-| Code                                              | Status | Cause and fix                                                                                                                                                   |
-| ------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`read_only`**                                   | `403`  | The connector was launched with `--read-only`. An authorized operator can restart without the flag to use billing actions.                                      |
-| **`read_only_connector`** / **`write_statement`** | `403`  | The SQL console always rejects writes. Use a Studio action or the Senly API for billing changes and a migration for schema changes.                             |
-| **`timeout`**                                     | `504`  | The database cancelled a slow query (**`57014`** in PostgreSQL or **`ER_QUERY_TIMEOUT`** / **`ER_QUERY_INTERRUPTED`** in MySQL). Add filters or reduce `LIMIT`. |
+| Code                                              | Status | Cause and fix                                                                                                                                                                    |
+| ------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`read_only`**                                   | `403`  | The connector started with `--read-only`. Have an authorized operator restart it without that flag to use billing actions.                                                       |
+| **`read_only_connector`** / **`write_statement`** | `403`  | The SQL console rejects all write statements. Use a Studio action or the Senly API for billing changes, and use a migration for schema changes.                                  |
+| **`timeout`**                                     | `504`  | The database canceled a slow query (**`57014`** in PostgreSQL, or **`ER_QUERY_TIMEOUT`** / **`ER_QUERY_INTERRUPTED`** in MySQL). Narrow the query with filters or lower `LIMIT`. |
 
 ## Lane and feature errors
 

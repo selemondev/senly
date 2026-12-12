@@ -73,21 +73,21 @@ Senly delivers each webhook event at least once. Store each processed event `id`
 
 ## What survives a stopped process?
 
-A successful request records its business change in the database. Each follow-up has its own delivery guarantee.
+A successful request commits its business change to the database. Each follow-up action has its own delivery and recovery behavior, and some follow-ups are best effort, as shown in the table below.
 
-| Work                                   | Recovery and operator checks                                                                                                                                                                                         |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Webhook delivery                       | The event and all endpoint delivery rows commit together. Workers reconcile pending and stale sends. Deduplicate business actions by event ID.                                                                       |
-| Automatic invoice collection           | Finalization and subscription resume record [outstanding charges](/docs/invoices#automatic-charge-recovery). Drafts, renewals, scheduled transitions and dunning have separate due-date scans.                       |
-| Provider requests, refunds and payouts | Workers check the persisted attempt, provider reference and receipts. Look up an uncertain result before sending again. A missing acknowledgement alone cannot prove that a transfer failed.                         |
-| Checkout and benefits                  | Subscription, item, seat, recovery and paid checkout events carry [pending benefit work](/docs/benefits#recover-billing-grants). Free one-time grants commit with completion. External access has separate receipts. |
-| Lifecycle hooks                        | Event-backed plugin hooks record pending deliveries. Startup retries unfinished claims after lease expiry. Inspect failed rows and provider receipts before retrying. Hooks without a stored event are best effort.  |
-| Financial audits                       | Billing transactions write audit records before commit. Worker subscription changes include the earlier and later state. Additional runtime context and log enrichment are best effort.                              |
-| Runtime events, logs and email         | These are best effort. A crash before enqueue can lose a notification. Use the stored event or a webhook for business decisions.                                                                                     |
+| Work                                   | Recovery behavior and operator checks                                                                                                                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Webhook delivery                       | The event and all endpoint delivery rows commit in the same transaction, and workers reconcile pending and stale deliveries. Deduplicate downstream business actions by event ID.                                                      |
+| Automatic invoice collection           | Invoice finalization and subscription resume record [outstanding charges](/docs/invoices#automatic-charge-recovery). Separate due-date scans handle drafts, renewals, scheduled transitions, and dunning.                              |
+| Provider requests, refunds and payouts | Workers check the persisted attempt, provider reference, and receipts before acting. Look up any uncertain result before sending again, because a missing acknowledgement alone cannot prove that a transfer failed.                   |
+| Checkout and benefits                  | Subscription, item, seat, recovery, and paid checkout events record [pending benefit work](/docs/benefits#recover-billing-grants). Free one-time grants commit with completion, and external access is tracked with separate receipts. |
+| Lifecycle hooks                        | Event-backed plugin hooks record pending deliveries, and startup retries unfinished claims after lease expiry. Inspect failed rows and provider receipts before retrying, and treat hooks without a stored event as best effort.       |
+| Financial audits                       | Billing transactions write audit records before commit, and worker subscription changes record both the earlier and later state. Additional runtime context and log enrichment are best effort.                                        |
+| Runtime events, logs and email         | Delivery is best effort, and a crash before enqueue can lose a notification. Base business decisions on the stored event or a webhook instead.                                                                                         |
 
-Run the API and workers on the same release and keep Redis durable for acknowledged jobs. Recovery records cover new changes after upgrade. Review older incomplete operations against the provider and the stored billing state.
+Run the API and workers on the same release, and keep Redis durable for acknowledged jobs. Recovery records cover only new changes after an upgrade, so reconcile older incomplete operations against both the provider and the stored billing state.
 
-A webhook lookup failure and a separate follow-up failure are logged independently under `post_commit`. Correlate the event and request IDs with the affected record. A successful request does not guarantee that every notification or external operation has finished.
+Webhook lookup failures and separate follow-up failures are logged independently under `post_commit`. A successful request does not guarantee that every notification or external operation has finished. Even when the request succeeds, correlate the event ID and request ID from those logs with the affected record to diagnose which webhook lookup or follow-up failed.
 
 ## Next steps
 
