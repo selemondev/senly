@@ -237,14 +237,14 @@ export const promptOverdueInvoiceOnNewPaymentMethod = async (
 	}
 };
 
-const createSubscriptionUpdatedEvent = (
+const createSubscriptionUpdatedEvent = async (
 	internalAdapter: InternalAdapter,
 	before: SubscriptionResponse,
 	after: SubscriptionResponse,
 	key: string,
 	options: { apiVersion: string; requestId: string },
-) =>
-	internalAdapter.createEvent({
+) => {
+	const event = await internalAdapter.createEvent({
 		type: EventsEnum.SUBSCRIPTION_UPDATED,
 		data: {
 			subscription: after,
@@ -260,6 +260,17 @@ const createSubscriptionUpdatedEvent = (
 		),
 	});
 
+	await internalAdapter.createAuditLog({
+		action: AuditAction.UPDATE,
+		actor_type: AuditActor.SYSTEM,
+		object_type: "subscription",
+		object_id: after.id,
+		changes: { before: before, after: after },
+		api_version: event.api_version ?? options.apiVersion,
+		metadata: { request_id: event.request_id },
+	});
+	return event;
+};
 const markSubscriptionPastDue = async (
 	internalAdapter: InternalAdapter,
 	before: SubscriptionResponse,
@@ -657,15 +668,6 @@ const runSubscriptionStatusChangeEffects = async (
 						resource: change.after,
 						apiEvent: getApiEventMeta(change.event),
 					}),
-				});
-				await context.internalAdapter.createAuditLog({
-					action: AuditAction.UPDATE,
-					actor_type: AuditActor.SYSTEM,
-					object_type: "subscription",
-					object_id: change.after.id,
-					changes: { before: change.before, after: change.after },
-					api_version: change.event.api_version ?? context.version,
-					metadata: { request_id: change.event.request_id },
 				});
 			},
 		},

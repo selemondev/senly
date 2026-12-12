@@ -36,6 +36,7 @@ import {
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
+import { canRecoverFirstCharge } from "@/core/invoices/collection-recovery";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import {
@@ -517,6 +518,15 @@ const autoChargeInvoice = async (
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 
 	if (invoice.status !== "OPEN" || !invoice.auto_advance) return;
+	if (
+		data.recovery_event_id &&
+		!(await canRecoverFirstCharge(
+			internalAdapter,
+			invoice,
+			data.recovery_event_id,
+		))
+	)
+		return;
 	if (invoice.amount_due <= 0) return;
 	if (await isAutoChargeWithheld(internalAdapter, invoice.subscription_id)) {
 		return;
@@ -747,6 +757,15 @@ const autoChargeInvoice = async (
 				if (current?.status !== InvoiceStatus.OPEN || current.amount_due <= 0) {
 					return null;
 				}
+				if (
+					data.recovery_event_id &&
+					!(await canRecoverFirstCharge(
+						internalAdapter,
+						current,
+						data.recovery_event_id,
+					))
+				)
+					return null;
 				const open = (
 					await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
 				).filter((intent) =>

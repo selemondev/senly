@@ -290,6 +290,7 @@ export interface InvoiceFinalizeJobData {
 }
 
 export interface InvoiceAutoChargeJobData {
+	recovery_event_id?: string;
 	invoice_id: string;
 	payment_intent_id?: string;
 	dunning_attempt?: number;
