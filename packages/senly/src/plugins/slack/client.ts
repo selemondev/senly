@@ -62,7 +62,7 @@ export const createSlackClient = (
 
 		const inviteId = data.invite_id ?? data.invite?.id;
 		if (!inviteId) {
-			throw slackErrors.inviteFailed({
+			throw slackErrors.apiError({
 				message: summarize("ok:true but no invite_id returned"),
 			});
 		}

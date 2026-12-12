@@ -2040,6 +2040,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			last_error?: string | null;
 			metadata?: Metadata | null;
 		},
+		expectedAttempts?: number,
 	): Promise<BenefitFulfillmentResponse | null>;
 
 	upsertBenefitOauthLink(input: {

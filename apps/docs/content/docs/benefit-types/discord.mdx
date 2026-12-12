@@ -96,7 +96,7 @@ await billing.products.benefits.attach({
 | Customer already connected     | Delivery starts immediately after the grant.                                             |
 | Customer already in the server | The plugin assigns the role.                                                             |
 | Revoke with `role_id`          | The role is removed; the customer remains in the server.                                 |
-| Revoke without `role_id`       | Nothing changes in Discord.                                                              |
+| Revoke without `role_id`       | Check server membership manually. Senly cannot remove a role without its ID.             |
 | Delivery fails                 | Status turns `FAILED`, `benefit_fulfillment.failed` is sent, and Senly retries delivery. |
 | Customer never connects        | Status stays `PENDING` for 30 days, then turns `FAILED`.                                 |
 

@@ -1063,7 +1063,7 @@ describe("github deliver job transactions", () => {
 });
 
 describe("github revoke job", () => {
-	it("removes the collaborator (best-effort) for a linked customer", async () => {
+	it("does not remove access based only on the current OAuth link", async () => {
 		const { client, calls } = makeFakeClient();
 		const { ctx } = buildCtx({
 			findBenefitOauthLink: async () => ({ external_username: GITHUB_LOGIN }),
@@ -1086,13 +1086,7 @@ describe("github revoke job", () => {
 			ctx,
 		);
 
-		expect(calls.removeCollaborator).toHaveLength(1);
-		expect(calls.removeCollaborator[0]).toMatchObject({
-			owner: "acme",
-			repo: "widgets",
-			username: GITHUB_LOGIN,
-			token: "merchant-token",
-		});
+		expect(calls.removeCollaborator).toHaveLength(0);
 	});
 });
 
@@ -1795,6 +1789,11 @@ describe("github revoke job from delivery metadata", () => {
 	) => {
 		const { client, calls } = makeFakeClient(clientOverrides);
 		const parts = buildCtx({
+			findBenefitGrantById: async () => ({
+				id: GRANT_ID,
+				customer_id: CUSTOMER_ID,
+				status: "REVOKED",
+			}),
 			findBenefitById: async () =>
 				githubBenefit({ owner: "acme", repository: "gadgets" }),
 			findBenefitOauthLink: async () => null,
@@ -1881,7 +1880,7 @@ describe("github revoke job from delivery metadata", () => {
 		expect(calls.deleteInvitation).toHaveLength(0);
 	});
 
-	it("rethrows a GitHub error and records it as last_error on a row the sweep no longer retries", async () => {
+	it("records a retryable removal error for the sweep and rethrows it", async () => {
 		const { run, updates, events } = revokeWith(
 			{
 				removeCollaborator: async () => {
@@ -1906,13 +1905,13 @@ describe("github revoke job from delivery metadata", () => {
 				patch: {
 					status: "FAILED",
 					last_error: "Revoke failed: github api 500",
-					attempts: 10,
+					attempts: 3,
 				},
 			},
 		]);
 		expect(
 			events.filter((e) => String(e.type).startsWith("benefit_fulfillment.")),
-		).toHaveLength(0);
+		).toHaveLength(1);
 	});
 
 	it("retries with exponential backoff", () => {

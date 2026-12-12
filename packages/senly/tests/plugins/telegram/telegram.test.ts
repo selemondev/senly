@@ -762,13 +762,30 @@ describe("telegram plugin", () => {
 			ctx,
 		);
 		const revokeJob2 = enqueuedJobs[enqueuedJobs.length - 1]!;
-		await jobs[TELEGRAM_JOB_REVOKE_CHANNEL].handler(
-			{
-				grantId: revokeJob2.payload.grantId!,
-				removeMember: revokeJob2.payload.removeMember!,
-			},
-			ctx,
+		const removeLast = () =>
+			jobs[TELEGRAM_JOB_REVOKE_CHANNEL].handler(
+				{
+					grantId: revokeJob2.payload.grantId!,
+					removeMember: revokeJob2.payload.removeMember!,
+				},
+				ctx,
+			);
+		mocks.revokeChatInviteLink.mockRejectedValueOnce(
+			new TelegramBotApiError("insufficient rights", {
+				status: 403,
+				errorCode: 403,
+				retryable: false,
+			}),
 		);
+		await expect(removeLast()).rejects.toBeInstanceOf(UnrecoverableError);
+		expect(mocks.banChatMember).not.toHaveBeenCalled();
+		mocks.banChatMember.mockRejectedValueOnce(new Error("offline"));
+		await expect(removeLast()).rejects.toThrow("offline");
+		const inviteCalls = mocks.revokeChatInviteLink.mock.calls.length;
+		await removeLast();
+		await removeLast();
+		expect(mocks.revokeChatInviteLink).toHaveBeenCalledTimes(inviteCalls);
+		expect(mocks.unbanChatMember).toHaveBeenCalledTimes(1);
 		expect(mocks.banChatMember).toHaveBeenCalledWith(
 			expect.objectContaining({
 				chatId: "-1001987654321",

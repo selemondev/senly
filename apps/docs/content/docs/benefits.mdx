@@ -14,6 +14,24 @@ Payments on mobile money and stablecoin rails settle asynchronously, and subscri
 3. External benefits (`DISCORD`, `GITHUB_REPOSITORY`, `SLACK_CONNECT`) track a separate fulfillment record from `PENDING` to `DELIVERED` or `FAILED` (`benefit_fulfillment.delivered`, `benefit_fulfillment.failed`).
 4. When entitlement ends, the grant moves to `REVOKED` (`benefit_grant.revoked`). External fulfillments that the provider cannot remove automatically move to `REVOCATION_REQUIRED` (`benefit_grant.manual_revocation_required`). A later qualifying payment or plan change can regrant a `REVOKED` grant through `PENDING`.
 
+## Recover external access
+
+A grant records who should have access. After a local revoke, check the provider outcome separately. For configured Discord, GitHub and Slack plugins, Senly records pending work in the grant transaction. The fulfillment sweep revisits work after 15 minutes without an update. Keep the workers and the corresponding plugin enabled.
+
+| Integration              | Delivery evidence                                   | What to check after a revoke                                                                                                                                                               |
+| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Discord                  | Server and role assignment for the linked user      | Senly removes the recorded role. Server membership remains. Check the server manually for roleless grants or incomplete delivery records.                                                  |
+| GitHub                   | A repository invitation or existing access          | Senly cancels a pending invite or removes the recorded collaborator. It preserves access identified as preexisting. Check repository permissions and pending invitations if removal fails. |
+| Slack Connect            | An invitation ID, before the customer accepts       | Cancel pending invitations and remove existing members in Slack. Automatic removal is unsupported. Check uncertain sends in Slack before inviting again.                                   |
+| Telegram                 | A separate channel grant tracks the invite and join | Check the bot's permissions, active invites and membership. Removal depends on `removeOnRevoke` and overlapping grants. Only `kicked: true` confirms the bot completed a kick.             |
+| Custom application hooks | Defined by the application                          | Store the provider receipt and reconcile it against the grant in your application.                                                                                                         |
+
+Monitor `benefit_fulfillment.failed` and `benefit_grant.manual_revocation_required`. Inspect `benefit_fulfillments` by grant ID, including `last_error`, `attempts` and `metadata`. A revoked grant with `revocation_pending` still needs removal. After confirmation, the original `DELIVERED` receipt keeps its delivery time and records `revocation_result` as `removed` or `preexisting`. If delivery was still uncertain at revoke time, check external access manually.
+
+Repair missing permissions or account links before the next retry. After ten failed attempts, or when the target is unknown, verify the account and resource directly with the provider. Record the outcome in your operations log. A provider may have accepted a request just before a worker stopped. For Slack, an unconfirmed send stops automatic retries to avoid a second invitation.
+
+Telegram uses its own queue and `telegram_channel_grants` table. Inspect failed jobs and `failure_reason`, then retry the removal job after fixing bot permissions. If a lifecycle hook was missed before enqueue, compare the channel grants with billing grants and reconcile missing invites or removals manually. The fulfillment sweep does not cover Telegram.
+
 ## Benefit types
 
 | `type`              | `properties`                                                 | Customer receives                                                                                |
