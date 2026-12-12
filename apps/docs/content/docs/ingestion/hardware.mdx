@@ -139,7 +139,7 @@ const closedSessions = new DeltaStrategy({
 
 ### Idempotency and remainders
 
-- **With `id`:** The idempotency key is derived from `${device}:${id}` (**SHA-256** hashed if longer than 255 characters), so retries must preserve the original value and measurement time (`at`). Each reading floors to its own whole units so redelivery stays deterministic.
+- **With `id`**, the idempotency key is derived from `${device}:${id}` and **SHA-256** hashed if it is longer than 255 characters. Retries must preserve the original value and measurement time (`at`). Each reading floors to its own whole units so redelivery stays deterministic.
 - **Without `id`:** Each call receives a fresh UUID idempotency key, and fractional remainders below one whole unit carry forward to the next reading in process memory.
 
 <Callout type="warn" title="One writer per device for counters and gauges">

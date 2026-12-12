@@ -15,9 +15,9 @@ Every outbound API call and operational mutation in **`@senly/mcp`** passes thro
 
 ### Which changes need approval?
 
-The server checks the HTTP method and path against a reviewed list of operations. In `dev` and `operate` mode, only the requests in the table below can use a spend cap. Deleting optional reporting metadata from a credit note, invoice, payment intent, payout or refund without a request body counts as non-monetary.
+The server matches the HTTP method and path against a reviewed list of operations. In `dev` and `operate` mode, only the requests in the table below can use a spend cap. Deleting optional reporting metadata from a credit note, invoice, payment intent, payout, or refund without a request body counts as non-monetary.
 
-All other mutations require human approval. This includes entitlement changes, webhook replays, test clock changes, CLI event triggers and new plugin or versioned routes. An unrecognized request still requires approval when its body contains an amount and currency. If the client cannot request approval, the action stays blocked. Read-only mode blocks all mutations.
+All other mutations require human approval, including entitlement changes, webhook replays, test clock changes, CLI event triggers, and new plugin or versioned routes. An unrecognized request still requires approval when its body contains an amount and currency. If the client cannot request approval, the action remains blocked. Read-only mode blocks all mutations.
 
 ### Per-request currency caps
 
@@ -46,31 +46,31 @@ Caps never trust an amount the agent declares. The server works out what a reque
 
 ### Daily authorization budgets
 
-[Enable a daily budget](/docs/mcp/installation#optional-daily-budget) to cap **gross authorizations** per principal, UTC calendar day and currency. All sessions on the server share its configured principal. The server controls the principal and clock. The agent cannot select them in a tool call.
+[Enable a daily budget](/docs/mcp/installation#optional-daily-budget) to cap **gross authorizations** per principal, UTC calendar day, and currency. All sessions on the server share its configured principal. The server controls both the principal and the clock, and the agent cannot select either in a tool call.
 
-- The monetary operations above draw from the same daily allowance within each currency. Creation and confirmation are separate authorizations. Refunds and reversals consume their own amounts and never replenish the allowance.
-- A human can approve a request above its per-request cap. A daily ceiling still applies. A missing daily currency, unknown impact (including plugin mutations and `senly_trigger_event`), exhausted budget or unavailable store blocks execution with `blocked_budget`. Use a separately authorized operator workflow for unpriced operations.
-- Reads, non-monetary operations, declined approvals and dry runs use no budget. A dry run does not reserve capacity or guarantee a later request will fit.
-- After approval and before dispatch, one SQLite transaction reserves all currencies together. Committed authorizations count immediately, including in-flight, failed, cancelled and uncertain outcomes. A crash between reservation and dispatch can leave unused allowance consumed. Capacity resets at midnight UTC according to the authorization time.
-- Each principal can authorize an idempotency key only once, including across restarts and UTC day boundaries. A repeated key is blocked without another debit or dispatch. Check the original outcome in Senly before using a new key. A new key uses fresh capacity. The file retains key hashes, days and per-currency amounts. Protect it and back it up with the service configuration.
+- All monetary operations above draw from the same daily allowance within each currency. Creation and confirmation count as separate authorizations. Refunds and reversals consume their own amounts and never replenish the allowance.
+- A human can approve a request above its per-request cap. The daily ceiling still applies. Execution is blocked with `blocked_budget` when a daily currency is missing, the monetary impact is unknown (including plugin mutations and `senly_trigger_event`), the budget is exhausted, or the store is unavailable. Use a separately authorized operator workflow for unpriced operations.
+- Reads, non-monetary operations, declined approvals, and dry runs consume no budget. A dry run neither reserves capacity nor guarantees that a later request will fit.
+- After approval and before dispatch, one SQLite transaction reserves all currencies together. Committed authorizations count against capacity immediately, including in-flight, failed, cancelled, and uncertain outcomes. If a crash happens after the reservation commits and dispatch never starts, the reserved amount still counts against available capacity. Each authorization counts toward the UTC day of its authorization time, and capacity resets at midnight UTC.
+- Each principal can authorize an idempotency key only once, including across restarts and UTC day boundaries. A repeated key is blocked without another budget debit or dispatch. Check the original outcome in Senly before using a new key, because a new key consumes fresh capacity. The file retains key hashes, days, and per-currency amounts, so protect it and back it up with the service configuration.
 
-Use identical limits, the same principal and the same local file for all workers serving one authority. Keep time synchronized. Replacing the file or changing principal starts a separate history. For multiple hosts or callers that can also access the billing API directly, enforce a shared budget at the billing boundary. The MCP budget covers only requests sent through the configured runtime.
+Configure identical limits, the same principal, and the same local file for all workers serving one authority, and keep time synchronized. Replacing the file or changing the principal starts a separate history. For multiple hosts or callers that can also access the billing API directly, enforce a shared budget at the billing boundary. The MCP budget covers only requests sent through the configured runtime.
 
 ### What the billing server enforces
 
-MCP resolves the terms once and shows the resulting request to the operator when approval is required. The billing API enforces the submitted terms. Use one trusted Senly deployment for both reads and writes. Every instance behind the same URL must support the same preconditions.
+MCP resolves the terms once and displays the resulting request to the operator whenever approval is required. The billing API enforces the submitted terms. Use one trusted Senly deployment for both reads and writes, and ensure every instance behind the same URL supports the same preconditions.
 
-| Operation                  | Binding at execution                                                                                                                                                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Confirm a payment intent   | Supply a payment method or phone number. MCP adds `expected_money` with the stored amount and currency. The database update checks both fields before opening a payment attempt. A change returns `409 PAYMENT_INTENT_AMOUNT_STALE`. |
-| Create a payout            | MCP reads the customer's phone and includes it as `expected_phone_number`. The API compares the normalized number and stores that same recipient on the payout. A change returns `409 PAYOUT_RECIPIENT_CHANGED`.                     |
-| Pay an invoice             | MCP sends the exact amount and payment method ID. Supply a method if the invoice has none. A higher balance cannot increase the charge. A lower balance can cause the API to reject it.                                              |
-| Create a refund            | MCP supplies the exact amount. For a partially refunded payment, specify the amount still to refund. The billing API checks the refundable balance under lock.                                                                       |
-| Process a refund or payout | The ID names an existing record with a fixed amount, currency and destination. Processing changes its status.                                                                                                                        |
+| Operation                  | Binding at execution                                                                                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Confirm a payment intent   | Provide a payment method or phone number. MCP adds `expected_money` with the stored amount and currency, and the database update checks both fields before opening a payment attempt. A change returns `409 PAYMENT_INTENT_AMOUNT_STALE`. |
+| Create a payout            | MCP reads the customer's phone and sends it as `expected_phone_number`. The API compares the normalized number and stores that same recipient on the payout. A change returns `409 PAYOUT_RECIPIENT_CHANGED`.                             |
+| Pay an invoice             | MCP sends the exact amount and payment method ID. Provide a method if the invoice has none. A higher balance cannot increase the charge, and a lower balance can cause the API to reject it.                                              |
+| Create a refund            | MCP sends the exact amount. For a partially refunded payment, specify the remaining amount to refund. The billing API checks the refundable balance under lock.                                                                           |
+| Process a refund or payout | The ID names an existing record with a fixed amount, currency, and destination. Processing updates its status.                                                                                                                            |
 
-MCP refuses to confirm an intent or create a payout if the read response does not advertise support for the matching precondition. A human approval cannot override a missing precondition or an unreadable amount on these financial routes.
+MCP refuses to confirm an intent or create a payout if the read response does not advertise support for the matching precondition. Human approval cannot override a missing precondition or an unreadable amount on these financial routes.
 
-A retry keeps the original idempotency key. Reusing a completed key with different terms can return `IDEMPOTENCY_KEY_REUSE`. Check the first result before authorizing a new operation. Requests outside the spend-cap table, including plugin operations, require separate operator authorization. Their API handlers are responsible for validating any referenced state.
+When retrying a request, keep the original idempotency key. Reusing a completed key with different terms can return `IDEMPOTENCY_KEY_REUSE`, so check the first result before authorizing a new operation. For requests outside the spend-cap table, including plugin operations, separate operator authorization is required, and their API handlers are responsible for validating any referenced state.
 
 ### Dry-run previews
 
@@ -78,10 +78,10 @@ Pass `dryRun: true` on `senly_call_api`, `senly_test_clock`, `senly_webhooks`, o
 
 ### Interactive human approvals (MCP Elicitation)
 
-When a request in `senly_call_api` returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senly/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
+When a `senly_call_api` request returns `approval_required` (for example, exceeding a currency cap or targeting an unconfigured currency) and `dryRun` is `false`, **`@senly/mcp`** checks whether the connected client supports the official MCP `elicitation` capability.
 
-- The approval form shows the method, full target URL, query parameters, idempotency key, resolved amounts and currencies, complete JSON body and reason. The server takes a private copy before looking up amounts and uses that copy for execution.
-- If the JSON body exceeds 2,000 characters or the complete prompt exceeds 8,192 characters, the server returns `humanApproval.status: "incomplete"`. This also happens when showing the request would expose a recognized secret or a private portal or payment token. The server sends no partial prompt and performs no mutation.
+- The approval form displays the method, full target URL, query parameters, idempotency key, resolved amounts and currencies, complete JSON body, and reason. The server captures a private copy before looking up amounts and uses that copy for execution.
+- The server returns `humanApproval.status: "incomplete"` if the JSON body exceeds 2,000 characters, if the complete prompt exceeds 8,192 characters, or if showing the request would expose a recognized secret or a private portal or payment token. The server sends no partial prompt and performs no mutation.
 - The request executes only when the operator explicitly accepts with `approved: true` (recorded as `approved_by_human` on a `2xx` response, or `failed` on a non-`2xx` or network error).
 - If the operator declines or cancels the prompt, the request is blocked and recorded in the audit log with `outcome: "declined_by_human"`.
 - If the client does not advertise elicitation support, or the request arrives over stateless HTTP, **`@senly/mcp`** records `outcome: "blocked"` and returns `approval_required` with `humanApproval.status: "unsupported"` and the planned request preview.

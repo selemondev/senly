@@ -56,16 +56,16 @@ In read-only mode:
 
 ## SQL access
 
-The SQL console runs read queries on both PostgreSQL and MySQL. Studio rejects raw writes across **all tables**, even with a confirmation token or when billing actions are enabled. A document containing a write is refused before the first statement runs. The RPC journal records the refusal and HTTP status without saving the SQL.
+The SQL console runs read queries against PostgreSQL and MySQL. Studio blocks raw writes on **all tables**, even if you provide a confirmation token or enable billing actions. Any document containing a write fails before the first statement executes, and the RPC journal logs the refusal and HTTP status without storing the SQL.
 
-| Resource                                                                | How to make changes                                                                            |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Ledger entries, customer balances, transactions and reconciliation      | Use the corresponding payment, credit or correction workflow. Keep posted history intact.      |
-| Payment intents, invoices, refunds, payouts and disputes                | Use a supported billing action or the Senly API to preserve validation, events and accounting. |
-| Subscriptions, usage, discounts, prices, tax, benefits and agent limits | Use the corresponding domain API, including the API Reference when enabled.                    |
-| Application, plugin and migration tables                                | Use the owning application or a reviewed migration outside Studio.                             |
+| Resource                                                                 | How to apply changes                                                                               |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Ledger entries, customer balances, transactions, and reconciliation      | Run the matching payment, credit, or correction workflow so posted history stays intact.           |
+| Payment intents, invoices, refunds, payouts, and disputes                | Use a supported billing action or the Senly API so validation, events, and accounting stay intact. |
+| Subscriptions, usage, discounts, prices, tax, benefits, and agent limits | Call the matching domain API, or use the API Reference when it is enabled.                         |
+| Application, plugin, and migration tables                                | Apply changes through the owning application or run a reviewed migration outside Studio.           |
 
-The console shares the application connection pool. This policy leaves the underlying database credentials unchanged. Database administrators and other programs with those credentials can still change records outside Senly. Keep the connector private, restrict access to trusted operators, and review callable functions and database permissions. Query results can contain personal data.
+The console shares the application connection pool, so this policy applies only within the console and leaves the underlying database credentials unchanged. Database administrators and other programs with those credentials can still change records outside Senly. Query results can contain personal data, so anyone granted console access can view that information. Keep the connector private, restrict access to trusted operators, and review callable functions and database permissions.
 
 ## Network binding and RPC audit log
 

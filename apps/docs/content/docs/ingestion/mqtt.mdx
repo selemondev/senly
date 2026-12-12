@@ -74,17 +74,17 @@ Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counte
 
 ## Options
 
-| Option       | Type                                                                | Default                                  | Description                                                                                          |
-| ------------ | ------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `topic`      | `string`                                                            | required                                 | Topic filter with `{name}` levels, `+`, trailing `#`, or `$share/<group>/` prefix.                   |
-| `pipeline`   | `IngestionPipeline<ReadingClient>`                                  | required                                 | A hardware pipeline created with `.strategy(...).ingest(...)`.                                       |
-| `value`      | `MessageField<number \| undefined>`                                 | bare JSON number (e.g. `1234.5`)         | Numeric reading extracted from the message.                                                          |
-| `at`         | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading (epoch ms, **ISO 8601** string, or `Date`).                                 |
-| `customer`   | `MessageField<string \| undefined \| Promise<string \| undefined>>` | `message.params.customer`                | Senly `external_customer_id`. May be async to look up a device-to-customer binding in your database. |
-| `device`     | `MessageField<string \| undefined>`                                 | `message.params.device ?? message.topic` | Device identifier stored on the event and checkpoint key.                                            |
-| `id`         | `MessageField<string \| undefined>`                                 | None                                     | Stable producer ID for `DeltaStrategy`. Without an ID, every delivery counts.                        |
-| `maxPending` | `number`                                                            | `10000`                                  | Maximum queued and running messages across all topics for this subscription.                         |
-| `qos`        | `0 \| 1 \| 2`                                                       | `1`                                      | MQTT quality of service requested from the broker.                                                   |
+| Option       | Type                                                                | Default                                  | Description                                                                                                |
+| ------------ | ------------------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `topic`      | `string`                                                            | required                                 | Topic filter supporting `{name}` levels, `+`, trailing `#`, or a `$share/<group>/` prefix.                 |
+| `pipeline`   | `IngestionPipeline<ReadingClient>`                                  | required                                 | Hardware pipeline created with `.strategy(...).ingest(...)`.                                               |
+| `value`      | `MessageField<number \| undefined>`                                 | bare JSON number (e.g. `1234.5`)         | Numeric reading extracted from the message.                                                                |
+| `at`         | `MessageField<Date \| number \| undefined>`                         | arrival time                             | Timestamp of the reading as epoch ms, an **ISO 8601** string, or a `Date`.                                 |
+| `customer`   | `MessageField<string \| undefined \| Promise<string \| undefined>>` | `message.params.customer`                | Senly `external_customer_id`, which may be async to look up a device-to-customer binding in your database. |
+| `device`     | `MessageField<string \| undefined>`                                 | `message.params.device ?? message.topic` | Device identifier stored on the event and used in the checkpoint key.                                      |
+| `id`         | `MessageField<string \| undefined>`                                 | None                                     | Stable producer ID for `DeltaStrategy`. Without an ID, every delivery counts.                              |
+| `maxPending` | `number`                                                            | `10000`                                  | Maximum queued and running messages across all topics for this subscription.                               |
+| `qos`        | `0 \| 1 \| 2`                                                       | `1`                                      | MQTT quality of service level requested from the broker.                                                   |
 
 ### Dot paths vs. reader functions
 
@@ -95,21 +95,21 @@ Wi-Fi hotspots often publish two streams: periodic 32-bit interface octet counte
 
 ## Reading identity and redelivery
 
-**Upgrade note** — Earlier versions hashed the topic and payload by default. Review delta subscriptions before upgrading. Two pulses of `1` on the same topic now count as two units. An unidentified retry will also count again.
+**Upgrade note** — Earlier versions hashed the topic and payload by default, so review delta subscriptions before upgrading. Two pulses of `1` on the same topic now count as two units, and an unidentified retry will also count again.
 
-- **Delta** — Each message represents additional usage. Set `id: "sequence"` and `at: "measured_at"` when the publisher supplies a unique sequence and a stable timestamp. A late reading with a different ID still counts. Keep the device, ID, timestamp and value stable on retries across reconnects and restarts. If sequences reset, include the producer's boot ID in the reading ID. A missing ID or a reader returning `undefined` gives each delivery a fresh key. Reusing a key with a different timestamp or value can cause a billing conflict.
-- **Counter** — Senly bills changes in the register. Repeating the same register value adds nothing. The strategy ignores `id` and skips readings older than its latest accepted timestamp.
-- **Gauge** — Senly integrates the rate over time. Equal values at different times can add usage. A repeated timestamp adds no elapsed time. The strategy ignores `id` and skips older readings.
+- **Delta** — Each message represents additional usage. Set `id: "sequence"` and `at: "measured_at"` when the publisher supplies a unique sequence and a stable timestamp. A late reading with a different ID still counts, and retries across reconnects and restarts must keep the device, ID, timestamp, and value stable. If sequences reset, include the producer's boot ID in the reading ID. A missing ID or a reader returning `undefined` gives each delivery a fresh key, while reusing a key with a different timestamp or value can cause a billing conflict.
+- **Counter** — Senly bills changes in the register, so repeating the same register value adds nothing. This strategy ignores `id` and skips readings older than its latest accepted timestamp.
+- **Gauge** — Senly integrates the rate over time, so equal values at different times can add usage while a repeated timestamp adds no elapsed time. This strategy ignores `id` and skips older readings.
 
-Use the device timestamp for counters and gauges and persist checkpoints across restarts. Without `at`, a replay gets a new arrival time.
+Use the device timestamp for counters and gauges and persist checkpoints across restarts, because a replay without `at` receives a new arrival time.
 
-To keep the previous hash behavior, import `mqttContentId` from `@senly/ingestion/mqtt` and pass `id: mqttContentId`. Use this only when identical topic and payload bytes always represent the same reading. It can collapse real usage, and even a whitespace change in JSON creates a different hash.
+To keep the previous hash behavior, import `mqttContentId` from `@senly/ingestion/mqtt` and pass `id: mqttContentId`. Use this only when identical topic and payload bytes always represent the same reading, because it can collapse real usage and even a whitespace change in JSON creates a different hash.
 
-QoS 0 allows loss, QoS 1 allows redelivery, and QoS 2 deduplicates within the MQTT protocol exchange. The effective QoS also depends on the publisher and broker. None makes the broker acknowledgement atomic with a billing write. A publisher can send the same reading again at any QoS.
+QoS 0 allows loss, QoS 1 allows redelivery, and QoS 2 deduplicates within the MQTT protocol exchange. The effective QoS also depends on the publisher and broker. MQTT acknowledgement ends at the broker boundary, so no QoS level makes broker acknowledgement atomic with billing persistence. At the application level, a publisher can also send the same reading again under any QoS.
 
 ## Ordering, errors, and lifecycle
 
-- **Backpressure:** `subscription.stats()` returns `pending`, `limit`, `saturated` and the cumulative `rejected` count. A full subscription refuses the incoming message and reports `QUEUE_FULL`. The downstream ingestion queue has its own [capacity limit](/docs/ingestion#handling-a-full-queue). Neither refusal guarantees broker redelivery. Retain a replayable source for billable data.
+- **Backpressure.** `subscription.stats()` returns `pending`, `limit`, `saturated`, and the cumulative `rejected` count. A full subscription refuses the incoming message and reports `QUEUE_FULL`, while the downstream ingestion queue enforces its own [capacity limit](/docs/ingestion#handling-a-full-queue). Neither refusal guarantees broker redelivery, so retain a replayable source for billable data.
 - **Per-topic ordering:** Messages arriving on the same topic are processed strictly in arrival order so counter comparisons stay sequential.
 - **Invalid messages:** Any message without a resolvable customer or numeric value, or where a reader throws, is skipped and reported to `onError` with `code: "INVALID_MESSAGE"`.
 - **`subscription.close()` vs. `subscription.unsubscribe()`:** `close()` detaches the listener and waits for in-flight messages to finish while leaving the broker subscription active for the next restart. `unsubscribe()` sends an MQTT `UNSUBSCRIBE` packet to the broker before closing.
