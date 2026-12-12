@@ -21,7 +21,11 @@ import {
 	paymentErrorForOwner,
 	type PaymentErrorRegistry,
 } from "@/core/payments/provider-errors";
-import type { EventResponse, PaymentIntentResponse } from "@/core/schemas";
+import type {
+	EventResponse,
+	PaymentIntentResponse,
+	SubscriptionResponse,
+} from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	InternalAdapter,
@@ -84,6 +88,23 @@ export const getWorkerApiEventMeta = (
 export const getWorkerAuditMetadata = (requestId?: string | null) =>
 	requestId ? { metadata: { request_id: requestId } } : {};
 
+export const auditWorkerSubscription = async (
+	store: InternalAdapter,
+	event: EventResponse,
+	before: SubscriptionResponse,
+	after: SubscriptionResponse,
+) => {
+	await store.createAuditLog({
+		action: AuditAction.UPDATE,
+		actor_type: AuditActor.SYSTEM,
+		object_type: "subscription",
+		object_id: after.id,
+		changes: { before, after },
+		api_version: event.api_version ?? DEFAULT_VERSION,
+		...getWorkerAuditMetadata(event.request_id),
+	});
+};
+
 export const runWorkerResourceTransitionEffects = async <
 	TResource extends Record<string, unknown>,
 >(options: {
@@ -124,6 +145,8 @@ export const runWorkerResourceTransitionEffects = async <
 				}),
 			});
 
+			// Subscription workers write both snapshots in the transition transaction.
+			if (options.objectType === "subscription") return;
 			const auditApiVersion = options.change.event
 				? (options.change.event.api_version ?? DEFAULT_VERSION)
 				: DEFAULT_VERSION;

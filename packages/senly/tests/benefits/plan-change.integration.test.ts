@@ -31,6 +31,7 @@ import {
 	grantBenefitsForPurchase,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import { deliverBenefitWork } from "@/core/benefits/recovery";
 import { stripPrefix } from "@/core/db/utils";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import {
@@ -284,6 +285,65 @@ describe.skipIf(skip !== null)("plan changes (real PostgreSQL)", () => {
 	};
 
 	const id = (benefit: { id: string }) => stripPrefix(benefit.id);
+
+	test("a plan change reconciles all grants past the first hundred", async () => {
+		const flags = [];
+		for (let index = 0; index < 101; index++) flags.push(await seedFlag());
+		const plan = await seedPlan(flags.map((flag) => flag.id));
+		const base = await seedPlan([]);
+		const { customerId, subscriptionId } = await subscribe([base]);
+		expect(
+			await kit.internalAdapter.findBenefitsForProducts([plan.productId]),
+		).toHaveLength(101);
+		await switchPlan(subscriptionId, [plan]);
+		expect(await grantedBenefits(customerId)).toHaveLength(101);
+		await switchPlan(subscriptionId, [base]);
+		expect(await grantedBenefits(customerId)).toEqual([]);
+	}, 60000);
+
+	test("a plan change survives a failed benefit transaction and concurrent replay", async () => {
+		const pro = await seedFlag();
+		const team = await seedFlag();
+		const { customerId, subscriptionId } = await subscribe([
+			await seedPlan([pro.id]),
+		]);
+		const next = await seedPlan([team.id]);
+		const store = kit.internalAdapter;
+		const pending = () =>
+			store.listPendingPluginHookDeliveries({
+				benefitsBefore: new Date(Date.now() + 60000),
+				limit: 20,
+			});
+		await kit.pool.query(
+			"alter table benefit_grants add constraint simulate_failure check (false) not valid",
+		);
+		try {
+			await switchPlan(subscriptionId, [next]);
+			expect(await grantedBenefits(customerId)).toEqual([id(pro)]);
+		} finally {
+			await kit.pool.query(
+				"alter table benefit_grants drop constraint simulate_failure",
+			);
+		}
+		expect(await store.listPendingPluginHookDeliveries({ limit: 10 })).toEqual(
+			[],
+		);
+		const [work] = await pending();
+		if (!work) throw new Error("Missing committed benefit work");
+		expect(work.claimed_at).toBeNull();
+		const count = await grantEventCount();
+		await Promise.all([
+			deliverBenefitWork(context, work),
+			deliverBenefitWork(context, work),
+		]);
+		await deliverBenefitWork(context, work);
+		expect(await pending()).toEqual([]);
+		expect(await grantEventCount()).toBe(count + 2);
+		expect(await statusByBenefit(customerId)).toEqual({
+			[id(pro)]: BenefitGrantStatus.REVOKED,
+			[id(team)]: BenefitGrantStatus.GRANTED,
+		});
+	}, 30000);
 
 	test("upgrade grants Team and revokes Pro", async () => {
 		const proFlag = await seedFlag();

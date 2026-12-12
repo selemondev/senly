@@ -22,9 +22,11 @@ When Senly finalizes a live invoice with automatic collection enabled, it record
 
 The invoice worker checks every five minutes. After a two-minute grace period it can recover a missed enqueue. It rechecks the invoice, amount, currency, customer, payment method and existing attempts before queueing and again at execution. A single matching unsent intent can continue. An attempted payment belongs to the payment status or dunning workflow.
 
-For diagnosis, inspect `plugin_hook_deliveries` with `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. A row marks a pending check, including when the immediate job may already have run. If the queue rejects the job, the check remains pending until the claim expires. Look for `first_charge_recovery` in the worker logs. The row is removed when the queue accepts the job or when the original terms no longer qualify. Inspect the invoice and provider receipts before intervening.
+When a subscription resumes, Senly records each held automatic charge in the resume transaction. Look for `hook = 'subscription.held_charge'` in `plugin_hook_deliveries`. A retry uses the same job ID for that invoice and resume event. A changed amount, currency, payment method or attempt invalidates the old job. Due drafts follow the normal finalization scan.
 
-This mechanism applies to new finalization events. Upgrade the API and workers together so all instances recognize the reserved delivery rows. Keep Redis durable for jobs that the queue has acknowledged.
+For diagnosis of a first charge, inspect `plugin_hook_deliveries` with `plugin_id = '!senly/collection'` and join `event_id` to `events.id`. A row marks a pending check, including when the immediate job may already have run. If the queue rejects the job, the check remains pending until the claim expires. Look for `invoice_collection_recovery` in the worker logs. The row is removed when the queue accepts the job or when the original terms no longer qualify. Inspect the invoice and provider receipts before intervening.
+
+This mechanism applies to new finalization and resume events. Upgrade the API and workers together so all instances recognize the reserved delivery rows. Keep Redis durable for jobs that the queue has acknowledged.
 
 ## Manual invoice creation
 

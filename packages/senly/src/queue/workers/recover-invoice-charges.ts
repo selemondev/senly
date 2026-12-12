@@ -2,8 +2,10 @@ import { realClock } from "@/core/context/clock";
 import {
 	canRecoverFirstCharge,
 	COLLECTION_HOOK,
+	HELD_CHARGE_HOOK,
 } from "@/core/invoices/collection-recovery";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
+import { enqueueHeldCharge } from "@/core/subscriptions/resume";
 import type {
 	InternalAdapter,
 	PaymentContext,
@@ -22,11 +24,13 @@ export const recoverInvoiceCharge = async (
 	staleBefore: Date,
 ) => {
 	if (
-		delivery.hook !== COLLECTION_HOOK ||
+		![COLLECTION_HOOK, HELD_CHARGE_HOOK].includes(delivery.hook) ||
 		(delivery.claimed_at && delivery.claimed_at >= staleBefore)
 	)
 		return;
 	if (!(await store.claimPluginHookDelivery(delivery))) return;
+	if (delivery.hook === HELD_CHARGE_HOOK)
+		return enqueueHeldCharge(store, queues, delivery);
 	const event = await store.findEventById(delivery.event_id);
 	if (!event?.object_id) throw new Error("Missing invoice finalization event");
 	const invoice = await store.findInvoiceById(event.object_id);
@@ -63,7 +67,7 @@ export const recoverInvoiceCharges = async (
 					error instanceof Error ? error : new Error(String(error)),
 					{
 						details: {
-							operation: "first_charge_recovery",
+							operation: "invoice_collection_recovery",
 							eventId: delivery.event_id,
 						},
 					},

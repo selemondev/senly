@@ -162,6 +162,19 @@ export const completeCheckoutWithoutPayment = async (
 					: null,
 			afterEvent: async ({ result: done, event }) => {
 				if (!done || !event) return;
+				if (done.mode === CheckoutSessionMode.PAYMENT) {
+					await grantBenefitsForPurchase(
+						{ ...ctx.context, strictBenefitWrites: true },
+						{
+							customerId: done.customer_id,
+							productIds: await findProductIdsForLineItems(
+								internalAdapter,
+								done.line_items,
+							),
+						},
+					);
+				}
+
 				await internalAdapter.createAuditLog({
 					action: AuditAction.UPDATE,
 					actor_type: AuditActor.API,
@@ -203,14 +216,5 @@ export const completeCheckoutWithoutPayment = async (
 		},
 	});
 
-	if (completed.mode === CheckoutSessionMode.PAYMENT) {
-		await grantBenefitsForPurchase(ctx.context, {
-			customerId: completed.customer_id,
-			productIds: await findProductIdsForLineItems(
-				internalAdapter,
-				completed.line_items,
-			),
-		});
-	}
 	return completed;
 };

@@ -26,7 +26,7 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { revokeBenefitsForScope } from "@/core/benefits/grant-service";
+import { stageBenefitWork } from "@/core/benefits/recovery";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { isCheckoutCollectingInvoice } from "@/core/checkout/subscription-checkout";
 import { runWithTransaction } from "@/core/context";
@@ -36,7 +36,10 @@ import {
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
-import { canRecoverFirstCharge } from "@/core/invoices/collection-recovery";
+import {
+	canRecoverFirstCharge,
+	heldChargeKey,
+} from "@/core/invoices/collection-recovery";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import {
@@ -115,6 +118,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	InternalQueues,
+	InvoiceAutoChargeJobData,
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
@@ -127,6 +131,7 @@ import {
 	MARK_UNPAID,
 	failInvoiceOpenIntentsInTransaction,
 	getWorkerApiEventMeta,
+	auditWorkerSubscription,
 	getWorkerAuditMetadata,
 	requireCustomer,
 	runDunningFailedIntentEffects,
@@ -505,6 +510,27 @@ export const handleInvoiceAutoCharge = async (
 	);
 };
 
+const recoveryStillApplies = async (
+	store: InternalAdapter,
+	invoice: InvoiceResponse,
+	data: InvoiceAutoChargeJobData,
+) => {
+	if (data.held_charge_key) {
+		if (
+			!invoice.subscription_id ||
+			(await store.findSubscriptionById(invoice.subscription_id))?.status !==
+				SubscriptionStatus.ACTIVE
+		)
+			return false;
+		if (data.held_charge_key !== (await heldChargeKey(store, invoice)))
+			return false;
+	}
+	return (
+		!data.recovery_event_id ||
+		canRecoverFirstCharge(store, invoice, data.recovery_event_id)
+	);
+};
+
 const autoChargeInvoice = async (
 	context: PaymentContext,
 	job: Job<InvoiceJobData>,
@@ -518,15 +544,7 @@ const autoChargeInvoice = async (
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 
 	if (invoice.status !== "OPEN" || !invoice.auto_advance) return;
-	if (
-		data.recovery_event_id &&
-		!(await canRecoverFirstCharge(
-			internalAdapter,
-			invoice,
-			data.recovery_event_id,
-		))
-	)
-		return;
+	if (!(await recoveryStillApplies(internalAdapter, invoice, data))) return;
 	if (invoice.amount_due <= 0) return;
 	if (await isAutoChargeWithheld(internalAdapter, invoice.subscription_id)) {
 		return;
@@ -757,14 +775,7 @@ const autoChargeInvoice = async (
 				if (current?.status !== InvoiceStatus.OPEN || current.amount_due <= 0) {
 					return null;
 				}
-				if (
-					data.recovery_event_id &&
-					!(await canRecoverFirstCharge(
-						internalAdapter,
-						current,
-						data.recovery_event_id,
-					))
-				)
+				if (!(await recoveryStillApplies(internalAdapter, current, data)))
 					return null;
 				const open = (
 					await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
@@ -1392,24 +1403,37 @@ export const runInvoiceDunningAction = async (
 							),
 						}
 					: null,
-			afterEvent: async ({ result: marking }) =>
-				marking?.unpaid
-					? internalAdapter.createEvent({
-							type: EventsEnum.SUBSCRIPTION_UPDATED,
-							data: {
-								subscription: marking.unpaid.after,
-								previous_attributes: { status: marking.unpaid.before.status },
-							},
-							object_type: "subscription",
-							object_id: stripPrefix(marking.unpaid.after.id),
-							api_version: apiVersion,
-							request_id: requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.SUBSCRIPTION_UPDATED,
-								`${stripPrefix(marking.unpaid.after.id)}:unpaid:${stripPrefix(invoice.id)}`,
-							),
-						})
-					: null,
+			afterEvent: async ({ result: marking }) => {
+				if (!marking?.unpaid) return null;
+				const event = await internalAdapter.createEvent({
+					type: EventsEnum.SUBSCRIPTION_UPDATED,
+					data: {
+						subscription: marking.unpaid.after,
+						previous_attributes: { status: marking.unpaid.before.status },
+					},
+					object_type: "subscription",
+					object_id: stripPrefix(marking.unpaid.after.id),
+					api_version: apiVersion,
+					request_id: requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.SUBSCRIPTION_UPDATED,
+						`${stripPrefix(marking.unpaid.after.id)}:unpaid:${stripPrefix(invoice.id)}`,
+					),
+				});
+				await auditWorkerSubscription(
+					internalAdapter,
+					event,
+					marking.unpaid.before,
+					marking.unpaid.after,
+				);
+				await stageBenefitWork(
+					context,
+					event.id,
+					marking.unpaid.after.id,
+					"revoke",
+				);
+				return event;
+			},
 		});
 
 		if (paymentInFlight) return "deferred";
@@ -1445,10 +1469,6 @@ export const runInvoiceDunningAction = async (
 				objectType: "subscription",
 				objectId: after.id,
 				before,
-			});
-			await revokeBenefitsForScope(context, {
-				customerId: after.customer_id,
-				subscriptionId: after.id,
 			});
 		}
 		return "uncollectible";

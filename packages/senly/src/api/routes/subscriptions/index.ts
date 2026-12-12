@@ -41,11 +41,7 @@ import {
 	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import {
-	grantBenefitsForPurchase,
-	revokeBenefitsForScope,
-} from "@/core/benefits/grant-service";
-import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
+import { stageBenefitWork } from "@/core/benefits/recovery";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
@@ -135,6 +131,7 @@ import {
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
 import {
+	recordHeldCollection,
 	requeueHeldCollection,
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
@@ -1288,6 +1285,16 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 									result: { subscription, schedule },
 									event,
 								}) => {
+									if (
+										subscription.status === "ACTIVE" ||
+										subscription.status === "TRIALING"
+									)
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"grant",
+										);
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.CREATE,
 										actor_type: AuditActor.API,
@@ -1355,16 +1362,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							});
 						}
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
-
-						if (result.status === "ACTIVE" || result.status === "TRIALING") {
-							await grantBenefitsForPurchase(ctx.context, {
-								customerId: result.customer_id,
-								productIds: [
-									...new Set(prices.map((price) => price.product_id)),
-								],
-								subscriptionId: result.id,
-							});
-						}
 
 						return ctx.json(
 							createdSchedule
@@ -2116,6 +2113,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									),
 								}),
 								afterEvent: async ({ result: subscription, event }) => {
+									if (items !== undefined)
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"sync",
+										);
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.UPDATE,
 										actor_type: AuditActor.API,
@@ -2242,25 +2246,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										period_end: usageDue.period_end.toISOString(),
 									},
 									usageDue.due_at,
-								);
-							}
-						}
-
-						if (items !== undefined) {
-							try {
-								await syncSubscriptionBenefits(ctx.context, {
-									customerId: subscription.customer_id,
-									subscriptionId: subscription.id,
-								});
-							} catch (error) {
-								ctx.context.logger.error(
-									error instanceof Error ? error : new Error(String(error)),
-									{
-										details: {
-											operation: "benefit_sync_after_plan_change_failed",
-											subscriptionId: subscription.id,
-										},
-									},
 								);
 							}
 						}
@@ -2662,6 +2647,13 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												),
 											},
 								afterEvent: async ({ result: subscription, event }) => {
+									if (subscription.status === "CANCELED")
+										await stageBenefitWork(
+											ctx.context,
+											event.id,
+											subscription.id,
+											"revoke",
+										);
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.UPDATE,
 										actor_type: AuditActor.API,
@@ -2817,13 +2809,6 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						}
 						for (const effects of balanceEffects) {
 							await runCustomerBalanceEffects(ctx.context, effects);
-						}
-
-						if (result.status === "CANCELED") {
-							await revokeBenefitsForScope(ctx.context, {
-								customerId: existing.customer_id,
-								subscriptionId: existing.id,
-							});
 						}
 
 						for (const created of createdRefunds) {
@@ -3027,6 +3012,12 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 									),
 								}),
 								afterEvent: async ({ result: subscription, event }) => {
+									await stageBenefitWork(
+										ctx.context,
+										event.id,
+										subscription.id,
+										"revoke",
+									);
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.UPDATE,
 										actor_type: AuditActor.API,
@@ -3113,24 +3104,6 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 						}
 						for (const marked of invoiceChanges?.uncollectible ?? []) {
 							await runUncollectibleInvoiceEffects(ctx.context, marked);
-						}
-
-						try {
-							await revokeBenefitsForScope(ctx.context, {
-								customerId: existing.customer_id,
-								subscriptionId: existing.id,
-								meterCredits: "keep",
-							});
-						} catch (error) {
-							ctx.context.logger.error(
-								error instanceof Error ? error : new Error(String(error)),
-								{
-									details: {
-										operation: "benefit_revoke_after_pause_failed",
-										subscriptionId: existing.id,
-									},
-								},
-							);
 						}
 
 						return ctx.json(result, { status: 200 });
@@ -3242,7 +3215,11 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						});
 
 						let finalizedInvoices: FinalizedInvoice[] = [];
-						const { result: resumed, event } = await atomicStateChange(
+						const {
+							result: resumed,
+							event,
+							afterEvent: held,
+						} = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
@@ -3325,6 +3302,12 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 									),
 								}),
 								afterEvent: async ({ result: { subscription }, event }) => {
+									await stageBenefitWork(
+										ctx.context,
+										event.id,
+										subscription.id,
+										"sync",
+									);
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.UPDATE,
 										actor_type: AuditActor.API,
@@ -3351,6 +3334,11 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 											SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 										);
 									}
+									return recordHeldCollection(
+										ctx.context.internalAdapter,
+										id,
+										event.id,
+									);
 								},
 							},
 						);
@@ -3397,23 +3385,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							},
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
-
-						try {
-							await syncSubscriptionBenefits(ctx.context, {
-								customerId: existing.customer_id,
-								subscriptionId: existing.id,
-							});
-						} catch (error) {
-							ctx.context.logger.error(
-								error instanceof Error ? error : new Error(String(error)),
-								{
-									details: {
-										operation: "benefit_sync_after_resume_failed",
-										subscriptionId: existing.id,
-									},
-								},
-							);
-						}
 
 						const itemSwap = resumed.itemSwap;
 						if (itemSwap) {
@@ -3472,24 +3443,6 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 									});
 								},
 							});
-							if (scheduleChange.outcome !== "failed") {
-								try {
-									await syncSubscriptionBenefits(ctx.context, {
-										customerId: result.customer_id,
-										subscriptionId: result.id,
-									});
-								} catch (error) {
-									ctx.context.logger.error(
-										error instanceof Error ? error : new Error(String(error)),
-										{
-											details: {
-												operation: "benefit_sync_after_scheduled_change_failed",
-												subscriptionId: result.id,
-											},
-										},
-									);
-								}
-							}
 						}
 
 						await runPostCommitEffects(ctx, {
@@ -3497,12 +3450,12 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							task: async () => {
 								const queues = requireSubscriptionQueues(ctx);
 								await startRestartedPeriod(ctx.context, queues, resumed);
-								await requeueHeldCollection(
-									ctx.context.internalAdapter,
-									queues,
-									result.id,
-									apiEvent.id,
-								);
+								if (held)
+									await requeueHeldCollection(
+										ctx.context.internalAdapter,
+										queues,
+										held,
+									);
 							},
 						});
 

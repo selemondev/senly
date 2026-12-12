@@ -1,4 +1,4 @@
-import { AuditAction, EventsEnum } from "@senly/shared";
+import { AuditAction, EventsEnum, SubscriptionStatus } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
@@ -6,6 +6,10 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import {
+	HELD_CHARGE_HOOK,
+	heldChargeKey,
+} from "@/core/invoices/collection-recovery";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
 import {
 	enqueueInvoiceAutoCharge,
@@ -18,7 +22,11 @@ import type {
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
 } from "@/core/schemas";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PluginHookDeliveryRecord,
+} from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
 import type { RecordedScheduleTransition } from "./schedule-events";
@@ -173,32 +181,74 @@ export const startRestartedPeriod = async (
 	}
 };
 
-export const requeueHeldCollection = async (
-	internalAdapter: InternalAdapter,
-	queues: InternalQueues,
+export const recordHeldCollection = async (
+	store: InternalAdapter,
 	subscriptionId: string,
-	resumeKey: string,
+	eventId: string,
 ) => {
-	const held = await internalAdapter.findHeldSubscriptionCollection(
+	const held = await store.findHeldSubscriptionCollection(
 		subscriptionId,
 		now(),
 	);
-
-	for (const invoice of held.due_drafts) {
-		await enqueueInvoiceFinalize(
-			queues,
-			{ invoice_id: invoice.id },
-			{ jobId: `inv-fin-${invoice.id}-${resumeKey}` },
-		);
-	}
+	const entries = [];
 	for (const invoice of held.open_charges) {
+		if (invoice.auto_advance)
+			entries.push({
+				plugin_id: await heldChargeKey(store, invoice),
+				hook: HELD_CHARGE_HOOK,
+			});
+	}
+	const charges = entries.length
+		? await store.createPluginHookDeliveries(eventId, entries)
+		: [];
+	return { drafts: held.due_drafts, charges, resumeKey: stripPrefix(eventId) };
+};
+
+export const enqueueHeldCharge = async (
+	store: InternalAdapter,
+	queues: InternalQueues,
+	delivery: PluginHookDeliveryRecord,
+) => {
+	const event = await store.findEventById(delivery.event_id);
+	if (event?.type !== EventsEnum.SUBSCRIPTION_RESUMED || !event.object_id)
+		throw new Error("Missing subscription resume event");
+	const subscription = await store.findSubscriptionById(event.object_id);
+	const invoiceId = delivery.plugin_id.split("/")[2];
+	if (!invoiceId) throw new Error("Missing held invoice ID");
+	const invoice = await store.findInvoiceById(invoiceId);
+	if (
+		subscription?.status === SubscriptionStatus.ACTIVE &&
+		invoice?.subscription_id &&
+		stripPrefix(invoice.subscription_id) === stripPrefix(subscription.id) &&
+		delivery.plugin_id === (await heldChargeKey(store, invoice))
+	) {
 		await enqueueInvoiceAutoCharge(
 			queues,
 			{
 				invoice_id: invoice.id,
 				payment_intent_id: invoice.payment_intent_id ?? undefined,
+				held_charge_key: delivery.plugin_id,
 			},
-			{ jobId: `inv-ac-${invoice.id}-${resumeKey}` },
+			{ jobId: `inv-ac-${invoice.id}-${delivery.event_id}` },
 		);
+	}
+	await store.completePluginHookDelivery(delivery.id);
+};
+
+export const requeueHeldCollection = async (
+	store: InternalAdapter,
+	queues: InternalQueues,
+	held: Awaited<ReturnType<typeof recordHeldCollection>>,
+) => {
+	for (const invoice of held.drafts) {
+		await enqueueInvoiceFinalize(
+			queues,
+			{ invoice_id: invoice.id },
+			{ jobId: `inv-fin-${invoice.id}-${held.resumeKey}` },
+		);
+	}
+	for (const delivery of held.charges) {
+		if (await store.claimPluginHookDelivery(delivery))
+			await enqueueHeldCharge(store, queues, delivery);
 	}
 };

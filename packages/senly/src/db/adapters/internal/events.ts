@@ -46,13 +46,13 @@ export const createEventsMethods = (
 		createEvent: async <T extends EventType>(
 			event: CreateEventInput<T>,
 		): Promise<EventResponse<T>> => {
-			const result = await runWithTransaction(adapter, async () => {
+			return runWithTransaction(adapter, async () => {
 				const sequence = await allocateEventSequence(
 					ctx,
 					event.object_type,
 					event.object_id,
 				);
-				const saved = await create("events", {
+				const result = await create("events", {
 					type: event.type,
 					data: event.data,
 					object_type: event.object_type,
@@ -73,45 +73,45 @@ export const createEventsMethods = (
 					needsFirstCharge(event)
 				) {
 					await create("plugin_hook_deliveries", {
-						event_id: saved.id,
+						event_id: result.id,
 						plugin_id: COLLECTION_OWNER,
 						hook: COLLECTION_HOOK,
 						status: PluginHookDeliveryStatus.PENDING,
 						...createTimestampPair(),
 					});
 				}
-				return saved;
+
+				const response = eventResponse<T>(result);
+				const endpoints = await findAll("webhook_endpoints", [
+					{ field: "is_active", value: true },
+					{ field: "deleted", value: false },
+					{
+						field: "enabled_events",
+						operator: "jsonb_contains",
+						value: event.type,
+					},
+				]);
+
+				for (let at = 0; at < endpoints.length; at += WEBHOOK_FAN_OUT_CHUNK) {
+					await Promise.all(
+						endpoints.slice(at, at + WEBHOOK_FAN_OUT_CHUNK).map((endpoint) =>
+							create("webhook_deliveries", {
+								endpoint_id: endpoint.id,
+								event_id: result.id,
+								url: endpoint.url,
+								payload: webhookEventPayload(
+									response,
+									endpoint.event_shape ?? WebhookEventShape.SNAPSHOT,
+								),
+								trigger: WebHookTrigger.SYSTEM,
+								...createTimestampPair(),
+							}),
+						),
+					);
+				}
+
+				return response;
 			});
-			const response = eventResponse<T>(result);
-			const endpoints = await findAll("webhook_endpoints", [
-				{ field: "is_active", value: true },
-				{ field: "deleted", value: false },
-				{
-					field: "enabled_events",
-					operator: "jsonb_contains",
-					value: event.type,
-				},
-			]);
-
-			for (let at = 0; at < endpoints.length; at += WEBHOOK_FAN_OUT_CHUNK) {
-				await Promise.all(
-					endpoints.slice(at, at + WEBHOOK_FAN_OUT_CHUNK).map((endpoint) =>
-						create("webhook_deliveries", {
-							endpoint_id: endpoint.id,
-							event_id: result.id,
-							url: endpoint.url,
-							payload: webhookEventPayload(
-								response,
-								endpoint.event_shape ?? WebhookEventShape.SNAPSHOT,
-							),
-							trigger: WebHookTrigger.SYSTEM,
-							...createTimestampPair(),
-						}),
-					),
-				);
-			}
-
-			return response;
 		},
 
 		findEventById: async (eventId) => {

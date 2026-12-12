@@ -18,6 +18,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import { stageBenefitWork, stagePurchaseWork } from "@/core/benefits/recovery";
 import { readTrackedDiscountRedemptionIds } from "@/core/checkout/alternate-currencies";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
@@ -284,8 +285,28 @@ export const settleCheckoutForPaidIntent = async (
 								),
 							}
 						: null,
-				afterEvent: async ({ result: completedSession }) => {
+				afterEvent: async ({ result: completedSession, event }) => {
 					if (!completedSession) return;
+					if (
+						completedSession.mode === CheckoutSessionMode.SUBSCRIPTION &&
+						completedSession.subscription_id
+					) {
+						await stageBenefitWork(
+							context,
+							event.id,
+							completedSession.subscription_id,
+							"grant",
+						);
+					}
+					if (completedSession.mode === CheckoutSessionMode.PAYMENT) {
+						const benefitIds = readCheckoutEntitledBenefits(
+							await internalAdapter.findCheckoutSessionInternalMetadata(
+								stripPrefix(completedSession.id),
+							),
+						);
+						if (benefitIds.length)
+							await stagePurchaseWork(context, event.id, paymentIntent.id);
+					}
 					await internalAdapter.createAuditLog({
 						action: AuditAction.UPDATE,
 						actor_type: AuditActor.SYSTEM,
@@ -344,7 +365,8 @@ export const settleCheckoutForPaidIntent = async (
 				);
 			}
 		} else {
-			completedCheckoutSession = completedSession;
+			// New completions commit benefit work with the event. Only replays need repair.
+			completedCheckoutSession = null;
 			await runPostCommitEffects(
 				{ context },
 				{
