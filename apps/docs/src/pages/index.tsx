@@ -1,4 +1,5 @@
 import { createHomeLayout } from "fumapress/layouts/home";
+import { Suspense } from "react";
 
 import { Billing } from "@/components/landing/billing";
 import { Cli } from "@/components/landing/cli";
@@ -28,23 +29,41 @@ export default function HomePage() {
 			<meta property="og:description" content={SITE_DESCRIPTION} />
 			<Hero />
 			<Band tone="inverse" notch="both">
-				<Billing />
+				<Suspense>
+					<Billing />
+				</Suspense>
 			</Band>
-			<ComponentsShowcase />
+			<Suspense>
+				<ComponentsShowcase />
+			</Suspense>
 			<Band tone="inverse" notch="both">
-				<Platform />
+				<Suspense>
+					<Platform />
+				</Suspense>
 			</Band>
-			<Compare />
+			<Suspense>
+				<Compare />
+			</Suspense>
 			<Band tone="inverse" notch="both">
-				<Studio />
+				<Suspense>
+					<Studio />
+				</Suspense>
 			</Band>
-			<Frameworks />
+			<Suspense>
+				<Frameworks />
+			</Suspense>
 			<Band tone="inverse" notch="both">
-				<Ecosystem />
+				<Suspense>
+					<Ecosystem />
+				</Suspense>
 			</Band>
-			<Cli />
+			<Suspense>
+				<Cli />
+			</Suspense>
 			<Band tone="inverse" notch="top">
-				<Closing />
+				<Suspense>
+					<Closing />
+				</Suspense>
 			</Band>
 		</HomeLayout>
 	);

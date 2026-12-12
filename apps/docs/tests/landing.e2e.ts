@@ -49,6 +49,14 @@ const examples = [
 	["Next.js", "@/lib/billing"],
 ] as const;
 
+// Offscreen chapters defer layout until they approach the viewport.
+function scrollToFrameworks() {
+	document
+		.querySelector("#frameworks")
+		?.scrollIntoView({ block: "center", behavior: "instant" });
+	return null;
+}
+
 for (const path of ["/", "/docs"]) {
 	test(`framework snippets switch without reloading on ${path}`, async ({
 		app,
@@ -62,6 +70,7 @@ for (const path of ["/", "/docs"]) {
 			: screen.getByRole("list", "Supported frameworks and runtimes");
 		const card = landing ? ".frameworks-card" : ".docs-code-window";
 		const code = browser.locator(card + " .code-window__code");
+		if (landing) await browser.evaluate(scrollToFrameworks);
 		await expect(
 			browser.locator(card + " .code-window__indicator"),
 		).toBeVisible({ timeout: 20000 });
@@ -97,6 +106,7 @@ test("framework snippets stay readable when highlighting fails", async ({
 		},
 	);
 	await app.open("/");
+	await browser.evaluate(scrollToFrameworks);
 	await expect(
 		browser.locator(".frameworks-card .code-window__indicator"),
 	).toBeVisible({ timeout: 20000 });
@@ -104,4 +114,25 @@ test("framework snippets stay readable when highlighting fails", async ({
 	await expect(
 		browser.locator(".frameworks-card .code-window__code pre:not(.shiki)"),
 	).toContainText("APIRoute");
+});
+
+test("the CLI terminal loads on approach and shows the selected command", async ({
+	app,
+	browser,
+	screen,
+}) => {
+	await app.open("/");
+	const terminal = screen.getByRole("region", "Terminal");
+	await expect(browser.locator('#cli [aria-label="Terminal"]')).toHaveCount(0);
+	await browser.evaluate(() => {
+		document
+			.querySelector("#cli")
+			?.scrollIntoView({ block: "center", behavior: "instant" });
+		return null;
+	});
+	await expect(terminal).toBeVisible({ timeout: 15000 });
+	await screen.getByRole("button", "doctor").tap();
+	await expect(
+		browser.locator('#cli [aria-label="npx @senly/cli doctor"]'),
+	).toBeVisible();
 });

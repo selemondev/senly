@@ -1,6 +1,7 @@
 import { ArrowLink } from "@/components/studio/window";
 
-import { CliShowcase, type Commands } from "./cli-terminal";
+import { CliShowcase } from "./cli-showcase";
+import type { Commands } from "./cli-terminal";
 import { TRANSCRIPTS, type TranscriptId } from "./cli-transcripts";
 import { CommandChip } from "./kit/client";
 import {
