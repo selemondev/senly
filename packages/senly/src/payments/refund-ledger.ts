@@ -28,6 +28,7 @@ import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
 import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 type LedgerRefund = {
 	id: string;
@@ -40,13 +41,16 @@ type LedgerRefund = {
 const sumForAccount = (
 	sums: ReadonlyArray<{ key: string | number; sum: number }>,
 	account: LedgerAccount,
-): number => sums.find((group) => group.key === account)?.sum ?? 0;
+): number =>
+	exactInteger(sums.find((group) => group.key === account)?.sum ?? 0);
 
 const sumNetRevenue = (
 	sums: ReadonlyArray<{ key: string | number; sum: number }>,
 ): number =>
-	sumForAccount(sums, LedgerAccount.REVENUE) +
-	sumForAccount(sums, LedgerAccount.DEFERRED_REVENUE);
+	exactInteger(
+		sumForAccount(sums, LedgerAccount.REVENUE) +
+			sumForAccount(sums, LedgerAccount.DEFERRED_REVENUE),
+	);
 
 const capturedPaymentCredits = (adapter: DBAdapter, paymentIntentId: string) =>
 	getAdapterOperations(adapter).sumBy("ledger_entries", "account", "amount", [
@@ -66,10 +70,11 @@ const refundTaxBasis = async (
 		paymentIntentId,
 	);
 	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
-	const capturedGross =
+	const capturedGross = exactInteger(
 		capturedTax +
-		sumForAccount(capturedCredits, LedgerAccount.REVENUE) +
-		sumForAccount(capturedCredits, LedgerAccount.CUSTOMER_RECEIVABLE);
+			sumForAccount(capturedCredits, LedgerAccount.REVENUE) +
+			sumForAccount(capturedCredits, LedgerAccount.CUSTOMER_RECEIVABLE),
+	);
 	const succeeded = (
 		await internalAdapter.findRefundsByPaymentIntent(paymentIntentId)
 	).filter(
@@ -98,8 +103,9 @@ const refundTaxBasis = async (
 			priorDebits,
 			LedgerAccount.VAT_PAYABLE,
 		);
-		previouslyRefundedGross =
-			previouslyRefundedTax + sumNetRevenue(priorDebits);
+		previouslyRefundedGross = exactInteger(
+			previouslyRefundedTax + sumNetRevenue(priorDebits),
+		);
 	}
 	const { findAll, sumBy } = getAdapterOperations(adapter);
 	const adjustmentIds = (
@@ -120,9 +126,13 @@ const refundTaxBasis = async (
 		const returnedTax =
 			sumForAccount(returned, LedgerAccount.VAT_PAYABLE) -
 			sumForAccount(restored, LedgerAccount.VAT_PAYABLE);
-		previouslyRefundedTax += returnedTax;
-		previouslyRefundedGross +=
-			returnedTax + sumNetRevenue(returned) - sumNetRevenue(restored);
+		previouslyRefundedTax = exactInteger(previouslyRefundedTax + returnedTax);
+		previouslyRefundedGross = exactInteger(
+			BigInt(previouslyRefundedGross) +
+				BigInt(returnedTax) +
+				BigInt(sumNetRevenue(returned)) -
+				BigInt(sumNetRevenue(restored)),
+		);
 	}
 	return {
 		capturedTax,
@@ -130,7 +140,7 @@ const refundTaxBasis = async (
 		previouslyRefundedTax,
 		previouslyRefundedGross,
 		succeededAmount: succeeded.reduce(
-			(sum, sibling) => sum + sibling.amount,
+			(sum, sibling) => exactInteger(sum + exactInteger(sibling.amount)),
 			0,
 		),
 	};
@@ -208,24 +218,27 @@ export const resolveRefundTaxPortion = async (
 		const creditedTax =
 			sumForAccount(reversed, LedgerAccount.VAT_PAYABLE) -
 			sumForAccount(restored, LedgerAccount.VAT_PAYABLE);
-		const creditedGross =
-			creditedTax + sumNetRevenue(reversed) - sumNetRevenue(restored);
+		const creditedGross = exactInteger(
+			BigInt(creditedTax) +
+				BigInt(sumNetRevenue(reversed)) -
+				BigInt(sumNetRevenue(restored)),
+		);
 		const invoice = await internalAdapter.findInvoiceById(
 			paymentIntent!.invoice_id!,
 		);
 		const paidByOthers = Math.max(
 			0,
-			Number(invoice?.amount_paid ?? 0) - capturedGross,
+			exactInteger(invoice?.amount_paid ?? 0) - capturedGross,
 		);
 		const weights = [capturedGross, paidByOthers];
-		previouslyRefundedTax += largestRemainderSplit(
-			Math.max(0, creditedTax),
-			weights,
-		)[0]!;
-		previouslyRefundedGross += largestRemainderSplit(
-			Math.max(0, creditedGross),
-			weights,
-		)[0]!;
+		previouslyRefundedTax = exactInteger(
+			previouslyRefundedTax +
+				largestRemainderSplit(Math.max(0, creditedTax), weights)[0]!,
+		);
+		previouslyRefundedGross = exactInteger(
+			previouslyRefundedGross +
+				largestRemainderSplit(Math.max(0, creditedGross), weights)[0]!,
+		);
 	}
 
 	const creditNote = await findOne("credit_notes", [
@@ -371,11 +384,11 @@ export const postSettledRefund = async (
 			"credit_notes",
 			[{ field: "refund_id", value: stripPrefix(refund.id) }],
 		);
-		if (creditNote && Number(creditNote.tax) > 0) {
+		if (creditNote && exactInteger(creditNote.tax) > 0) {
 			await postCreditNoteVatAdjustment(adapter, {
 				id: creditNote.id,
 				invoice_id: invoiceId,
-				tax: Number(creditNote.tax),
+				tax: exactInteger(creditNote.tax),
 				currency: refund.currency,
 			});
 		}

@@ -8,6 +8,7 @@ import type {
 	DbCustomerMeterCreditBalance,
 	DbCustomerMeterCreditRemainder,
 } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 	const {
@@ -93,7 +94,9 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 		lock: DbCustomerMeterCreditBalance,
 		delta: number,
 	): Promise<void> => {
-		const available = lock.available + delta;
+		const available = exactInteger(
+			exactInteger(lock.available) + exactInteger(delta),
+		);
 		if (available < 0) throw new Error("Insufficient meter credits");
 		const updated = await update(
 			"customer_meter_credit_balances",
@@ -329,7 +332,7 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 						voidKey,
 					);
 					remainder = await writeMeterCreditRemainder(remainder, {
-						remaining: remainder.remaining + allocation.amount,
+						remaining: exactInteger(remainder.remaining + allocation.amount),
 					});
 				}
 				const revokeKey = `meter-credit-revoke:${creditId}:void:${invoiceId}`;
@@ -347,7 +350,7 @@ export const createMeterCreditsHelpers = (ctx: BaseHelpers) => {
 					);
 					remainder = await writeMeterCreditRemainder(remainder, {
 						remaining: remainder.remaining - allocation.amount,
-						revoked: remainder.revoked + allocation.amount,
+						revoked: exactInteger(remainder.revoked + allocation.amount),
 					});
 				}
 				at ??= await customerNow(remainder.test_clock_id);

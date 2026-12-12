@@ -27,6 +27,7 @@ import type {
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbVatBadDebtRelief } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 import type { Metadata } from "@/core/utils/metadata";
 
 export interface VatBadDebtReliefInput {
@@ -71,7 +72,7 @@ export const toVatBadDebtReliefResponse = (
 	object: "vat_bad_debt_relief",
 	invoice_id: addPrefix("invoices", row.invoice_id),
 	currency: row.currency,
-	amount: Number(row.amount),
+	amount: exactInteger(row.amount),
 	actor: row.actor,
 	note: row.note,
 	recorded_at: Math.floor(row.recorded_at.getTime() / 1000),
@@ -137,11 +138,11 @@ export const recordVatBadDebtReliefInTransaction = async (
 	}
 
 	const unpaidTax = invoiceUnpaidTaxShare({
-		total: Number(invoiceRow.total),
-		tax: Number(invoiceRow.tax),
-		amount_paid: Number(invoiceRow.amount_paid),
-		amount_credited: Number(invoiceRow.amount_credited ?? 0),
-		tax_credited: Number(invoiceRow.tax_credited ?? 0),
+		total: exactInteger(invoiceRow.total),
+		tax: exactInteger(invoiceRow.tax),
+		amount_paid: exactInteger(invoiceRow.amount_paid),
+		amount_credited: exactInteger(invoiceRow.amount_credited ?? 0),
+		tax_credited: exactInteger(invoiceRow.tax_credited ?? 0),
 	});
 	const outstandingVat = await invoiceOutstandingVat(adapter, invoiceRow.id);
 	const amount = Math.min(unpaidTax, Math.max(0, outstandingVat));

@@ -67,6 +67,7 @@ import type {
 	DbPaymentIntent,
 	DbInvoice,
 } from "@/core/types/db/schema/db";
+import { exactInteger } from "@/core/utils/exact-integer";
 import type { Metadata } from "@/core/utils/metadata";
 
 const MAX_MOVEMENT = 2_147_483_647;
@@ -205,8 +206,8 @@ export const customerBalanceTransactionResponse = (
 	id: addPrefix("customer_balance_transactions", row.id),
 	object: "customer_balance_transaction",
 	customer_id: addPrefix("customers", row.customer_id),
-	amount: Number(row.amount),
-	ending_balance: Number(row.ending_balance),
+	amount: exactInteger(row.amount),
+	ending_balance: exactInteger(row.ending_balance),
 	type: row.type,
 	currency: row.currency,
 	description: row.description ?? null,
@@ -487,7 +488,7 @@ export const readCustomerBalance = async (
 		{ field: "customer_id", value: customerId },
 		{ field: "currency", value: currency },
 	]);
-	return row ? Number(row.balance) : 0;
+	return row ? exactInteger(row.balance) : 0;
 };
 
 const latestEndingBalance = async (
@@ -503,7 +504,7 @@ const latestEndingBalance = async (
 		],
 		{ limit: 1, sortBy: { field: "created_at", direction: "desc" } },
 	);
-	return latest ? Number(latest.ending_balance) : 0;
+	return latest ? exactInteger(latest.ending_balance) : 0;
 };
 
 const assertNoBalanceDrift = async (
@@ -566,7 +567,7 @@ const creditCustomerBalanceRow = async (
 				updated_at: realClock.now(),
 			}),
 		);
-		return Number(created.balance);
+		return exactInteger(created.balance);
 	} catch (error) {
 		if (!isUniqueConstraintViolation(error)) throw error;
 		const retried = await ops.increment(
@@ -617,11 +618,12 @@ const recordMovement = async (
 			priorEnding,
 		);
 	}
+	const expectedBalance = exactInteger(balance + exactInteger(movement.amount));
 	const { row, created } = await insertMovement(
 		ops,
 		customer,
 		movement,
-		priorEnding + movement.amount,
+		exactInteger(priorEnding + movement.amount),
 	);
 	const transaction = customerBalanceTransactionResponse(row);
 	if (!created) return { transaction, event: null, created, balance };
@@ -652,9 +654,9 @@ const recordMovement = async (
 			{ balance },
 		);
 	}
-	if (updated !== balance + movement.amount) {
+	if (updated !== expectedBalance) {
 		throw new Error(
-			`Customer ${customer.id} balance moved outside its row lock: expected ${balance + movement.amount}, read ${updated}.`,
+			`Customer ${customer.id} balance moved outside its row lock: expected ${expectedBalance}, read ${updated}.`,
 		);
 	}
 	if (posting) {
@@ -1184,10 +1186,20 @@ const applyToLockedInvoice = async (
 		writer,
 	);
 
-	const amountPaid = Number(invoice.amount_paid);
-	const total = Number(invoice.total) - Number(invoice.amount_credited);
-	const applied = Math.min(balance, Number(invoice.amount_due), MAX_MOVEMENT);
+	const amountPaid = exactInteger(invoice.amount_paid);
+	const total =
+		exactInteger(invoice.total) - exactInteger(invoice.amount_credited);
+	const applied = Math.min(
+		balance,
+		exactInteger(invoice.amount_due),
+		MAX_MOVEMENT,
+	);
 	if (applied <= 0) return unchanged;
+	const nextPaid = exactInteger(amountPaid + applied);
+	const nextDue = exactInteger(total - nextPaid);
+	const nextApplied = exactInteger(
+		exactInteger(invoice.balance_applied) + applied,
+	);
 
 	const movement: MovementInsert = {
 		type: "INVOICE_APPLIED",
@@ -1260,8 +1272,6 @@ const applyToLockedInvoice = async (
 		return { ...unchanged, transaction: recorded.transaction };
 	}
 
-	const nextPaid = amountPaid + applied;
-	const nextDue = total - nextPaid;
 	interface InvoiceBalancePatch {
 		amount_paid: number;
 		amount_due: number;
@@ -1272,7 +1282,7 @@ const applyToLockedInvoice = async (
 	const invoicePatch: InvoiceBalancePatch = {
 		amount_paid: nextPaid,
 		amount_due: nextDue,
-		balance_applied: Number(invoice.balance_applied) + applied,
+		balance_applied: nextApplied,
 	};
 	if (options.settle && nextDue === 0) {
 		invoicePatch.status = InvoiceStatus.PAID;
@@ -1357,9 +1367,9 @@ const completeApplication = async (
 					data: {
 						invoice,
 						previous_attributes: {
-							amount_paid: Number(locked.before.amount_paid),
-							amount_due: Number(locked.before.amount_due),
-							balance_applied: Number(locked.before.balance_applied),
+							amount_paid: exactInteger(locked.before.amount_paid),
+							amount_due: exactInteger(locked.before.amount_due),
+							balance_applied: exactInteger(locked.before.balance_applied),
 						},
 					},
 					object_type: "invoice",
@@ -1472,7 +1482,7 @@ export const applyBalanceOnFinalize = async (
 			const opened = await ops.findOne("invoices", [
 				{ field: "id", value: input.invoiceId },
 			]);
-			if (!opened || Number(opened.amount_due) <= 0) return null;
+			if (!opened || exactInteger(opened.amount_due) <= 0) return null;
 			const { invoice, customer } = await lockInvoiceForBalance(
 				internalAdapter,
 				adapter,
@@ -1493,7 +1503,7 @@ export const applyBalanceOnFinalize = async (
 				locked.event,
 				...locked.canceledIntentEvents,
 			];
-			if (Number(locked.after.amount_due) > 0) {
+			if (exactInteger(locked.after.amount_due) > 0) {
 				const updated = await internalAdapter.findInvoiceById(locked.after.id);
 				if (!updated) {
 					throw new Error(`Invoice ${locked.after.id} disappeared mid-update.`);
@@ -1504,9 +1514,9 @@ export const applyBalanceOnFinalize = async (
 						data: {
 							invoice: updated,
 							previous_attributes: {
-								amount_paid: Number(locked.before.amount_paid),
-								amount_due: Number(locked.before.amount_due),
-								balance_applied: Number(locked.before.balance_applied),
+								amount_paid: exactInteger(locked.before.amount_paid),
+								amount_due: exactInteger(locked.before.amount_due),
+								balance_applied: exactInteger(locked.before.balance_applied),
 							},
 						},
 						object_type: "invoice",
@@ -1554,7 +1564,10 @@ const appliedVatForInvoice = async (
 		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
 		{ field: "direction", value: LedgerDirection.CREDIT },
 	]);
-	return vat.reduce((total, group) => total + Number(group.sum), 0);
+	return vat.reduce(
+		(total, group) => exactInteger(total + exactInteger(group.sum)),
+		0,
+	);
 };
 
 const bareAndPrefixed = (table: "payment_intents" | "refunds", ids: string[]) =>
@@ -1573,7 +1586,10 @@ const sumVat = async (
 		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
 		{ field: "direction", value: direction },
 	]);
-	return vat.reduce((total, group) => total + Number(group.sum), 0);
+	return vat.reduce(
+		(total, group) => exactInteger(total + exactInteger(group.sum)),
+		0,
+	);
 };
 
 const capturedPaymentsForInvoice = async (
@@ -1632,7 +1648,7 @@ const capturedPaymentsForInvoice = async (
 	);
 	return {
 		refunded: succeeded.reduce(
-			(total, refund) => total + Number(refund.amount),
+			(total, refund) => exactInteger(total + exactInteger(refund.amount)),
 			0,
 		),
 		tax: captured - refundedTax,
@@ -1679,7 +1695,8 @@ export const returnAppliedBalance = async (
 			]);
 			if (
 				!found ||
-				(Number(found.balance_applied) <= 0 && Number(found.amount_paid) <= 0)
+				(exactInteger(found.balance_applied) <= 0 &&
+					exactInteger(found.amount_paid) <= 0)
 			) {
 				return null;
 			}
@@ -1743,7 +1760,7 @@ export const returnAppliedBalance = async (
 				}
 			};
 			const invoiceVatBasis = parseVatBasis(invoice.vat_basis);
-			const applied = Number(invoice.balance_applied);
+			const applied = exactInteger(invoice.balance_applied);
 			if (applied > 0) {
 				await returnToBalance(
 					applied,
@@ -1754,9 +1771,10 @@ export const returnAppliedBalance = async (
 					`Returned from void invoice ${invoice.number}`,
 				);
 			}
-			if (Number(invoice.amount_paid) - applied > 0) {
+			if (exactInteger(invoice.amount_paid) - applied > 0) {
 				const captured = await capturedPaymentsForInvoice(ops, invoice.id);
-				const paid = Number(invoice.amount_paid) - applied - captured.refunded;
+				const paid =
+					exactInteger(invoice.amount_paid) - applied - captured.refunded;
 				if (paid > 0) {
 					await returnToBalance(
 						paid,

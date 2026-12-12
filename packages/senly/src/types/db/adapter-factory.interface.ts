@@ -1,6 +1,7 @@
 import { SenlyError } from "@senly/errors";
 
 import { getTables } from "@/core/db/get-tables";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 import type { SenlyOptions } from "../init";
 import {
@@ -64,19 +65,60 @@ export const normalizeWhere = (where: Where[]): RequiredWhere[] => {
 	});
 };
 
-const sumToNumber = (sum: number | string | bigint | null): number => {
-	if (sum === null) return 0;
-	const value = Number(sum);
-	if (
-		!Number.isFinite(value) ||
-		(Number.isInteger(value) && !Number.isSafeInteger(value))
-	) {
-		throw new SenlyError(`Sum ${String(sum)} cannot be represented exactly`);
+const sumToNumber = (sum: number | string | bigint | null): number =>
+	exactInteger(sum ?? 0);
+
+const adapterMetadata = () => {
+	const schema = getTables();
+	const integerFields = new Map<string, Set<string>>();
+	for (const [model, table] of Object.entries(schema)) {
+		const fields = new Set<string>();
+		for (const [name, field] of Object.entries(table.fields)) {
+			if (!field.bigint || field.type !== "number") continue;
+			fields.add(name);
+			fields.add(field.fieldName ?? name);
+		}
+		integerFields.set(model, fields);
+		integerFields.set(table.modelName, fields);
 	}
-	return value;
+
+	const checked = <T extends object | null>(model: string, row: T): T => {
+		const fields = integerFields.get(model);
+		if (row && fields?.size) {
+			for (const [key, value] of Object.entries(row)) {
+				if (value != null && fields.has(key)) exactInteger(value);
+			}
+		}
+		return row;
+	};
+
+	const incrementWhere = (
+		model: string,
+		field: string,
+		by: number,
+		where: Where[],
+	) => {
+		exactInteger(by);
+		if (!integerFields.get(model)?.has(field)) return normalizeWhere(where);
+		// Check the stored value and result in the same statement, even for racing increments.
+		return normalizeWhere([
+			...where,
+			{
+				field,
+				operator: "gte",
+				value: Number.MIN_SAFE_INTEGER - Math.min(0, by),
+			},
+			{
+				field,
+				operator: "lte",
+				value: Number.MAX_SAFE_INTEGER - Math.max(0, by),
+			},
+		]);
+	};
+	return { schema, checked, incrementWhere };
 };
 
-let tables: SenlyDBSchema | undefined;
+let metadata: ReturnType<typeof adapterMetadata> | undefined;
 
 export const createAdapterFactory =
 	({
@@ -84,8 +126,8 @@ export const createAdapterFactory =
 		config: cfg,
 	}: AdapterFactoryOptions): AdapterFactory =>
 	(options: SenlyOptions): DBAdapter => {
-		tables ??= getTables();
-		const schema = tables;
+		metadata ??= adapterMetadata();
+		const { schema, checked, incrementWhere } = metadata;
 		const adapterInstance = createAdapter({ options, schema });
 		const transactionFn = cfg.transaction || null;
 
@@ -103,15 +145,21 @@ export const createAdapterFactory =
 				if (!forceAllowId && "id" in input && input.id !== undefined) {
 					Object.assign(input, { id: undefined });
 				}
-				return adapterInstance.create({ data: input, model });
+				return checked(
+					model,
+					await adapterInstance.create({ data: checked(model, input), model }),
+				);
 			},
 
 			findOne: async ({ model, where, select }) => {
-				return adapterInstance.findOne({
+				return checked(
 					model,
-					where: normalizeWhere(where),
-					select,
-				});
+					await adapterInstance.findOne({
+						model,
+						where: normalizeWhere(where),
+						select,
+					}),
+				);
 			},
 
 			findMany: async ({
@@ -123,7 +171,7 @@ export const createAdapterFactory =
 				lock,
 				select,
 			}) => {
-				return adapterInstance.findMany({
+				const rows = await adapterInstance.findMany({
 					model,
 					where: where ? normalizeWhere(where) : undefined,
 					limit,
@@ -132,26 +180,32 @@ export const createAdapterFactory =
 					lock,
 					select,
 				});
+				for (const row of rows) checked(model, row);
+				return rows;
 			},
 
 			update: async ({ model, where, update }) => {
-				return adapterInstance.update({
+				return checked(
 					model,
-					where: normalizeWhere(where),
-					update,
-				});
+					await adapterInstance.update({
+						model,
+						where: normalizeWhere(where),
+						update: checked(model, update),
+					}),
+				);
 			},
 
 			updateMany: async ({ model, where, update }) => {
 				return adapterInstance.updateMany({
 					model,
 					where: normalizeWhere(where),
-					update,
+					update: checked(model, update),
 				});
 			},
 
 			updateEach: async ({ model, key, where, rows }) => {
 				if (rows.length === 0) return 0;
+				for (const row of rows) checked(model, row.update);
 				return adapterInstance.updateEach({
 					model,
 					key,
@@ -227,7 +281,7 @@ export const createAdapterFactory =
 			increment: async ({ model, where, field, by }) => {
 				return adapterInstance.increment({
 					model,
-					where: normalizeWhere(where),
+					where: incrementWhere(model, field, by, where),
 					field,
 					by,
 				});

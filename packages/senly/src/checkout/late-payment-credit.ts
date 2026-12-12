@@ -3,6 +3,7 @@ import type { Currency } from "@senly/shared";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import { exactInteger } from "@/core/utils/exact-integer";
 
 export type LateCheckoutCreditKind = "expired_checkout" | "superseded_checkout";
 
@@ -41,6 +42,6 @@ export const lateCheckoutCreditTotal = async (
 	paymentIntent: { id: string; customer_id: string; currency: Currency },
 ): Promise<number> =>
 	(await findLateCheckoutCredits(adapter, paymentIntent)).reduce(
-		(sum, credit) => sum + Number(credit.amount),
+		(sum, credit) => exactInteger(sum + exactInteger(credit.amount)),
 		0,
 	);

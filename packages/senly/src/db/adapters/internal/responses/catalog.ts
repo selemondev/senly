@@ -30,6 +30,7 @@ import {
 	basisPointsToPercent,
 	productTaxPercent,
 } from "@/core/utils/basis-points";
+import { exactInteger } from "@/core/utils/exact-integer";
 import { type Metadata } from "@/core/utils/metadata";
 
 export const formatPriceCurrencyOptions = (
@@ -39,11 +40,12 @@ export const formatPriceCurrencyOptions = (
 	for (const row of rows) {
 		const currency = parseCurrency(row.currency);
 		const entry: NonNullable<PriceResponse["currency_options"][Currency]> = {
-			unit_amount: row.unit_amount === null ? null : Number(row.unit_amount),
+			unit_amount:
+				row.unit_amount === null ? null : exactInteger(row.unit_amount),
 		};
 		if (row.billing_threshold_amount_gte !== null) {
 			entry.billing_thresholds = {
-				amount_gte: Number(row.billing_threshold_amount_gte),
+				amount_gte: exactInteger(row.billing_threshold_amount_gte),
 			};
 		}
 		options[currency] = entry;
@@ -57,8 +59,8 @@ export const formatPriceTierCurrencyOptions = (
 	const options: PriceTierResponse["currency_options"] = {};
 	for (const row of rows) {
 		options[parseCurrency(row.currency)] = {
-			unit_amount: Number(row.unit_amount),
-			flat_amount: Number(row.flat_amount),
+			unit_amount: exactInteger(row.unit_amount),
+			flat_amount: exactInteger(row.flat_amount),
 		};
 	}
 	return options;
@@ -70,9 +72,9 @@ export const formatDiscountCurrencyOptions = (
 	const options: DiscountResponse["currency_options"] = {};
 	for (const row of rows) {
 		options[parseCurrency(row.currency)] = {
-			amount_off: row.amount_off === null ? null : Number(row.amount_off),
-			minimum_amount: Number(row.minimum_amount ?? 0),
-			maximum_discount_amount: Number(row.maximum_discount_amount ?? 0),
+			amount_off: row.amount_off === null ? null : exactInteger(row.amount_off),
+			minimum_amount: exactInteger(row.minimum_amount ?? 0),
+			maximum_discount_amount: exactInteger(row.maximum_discount_amount ?? 0),
 		};
 	}
 	return options;
@@ -232,7 +234,7 @@ export const discountResponse = (
 		: null;
 	const amountOff = !isPercentage
 		? result.amount_off != null
-			? Number(result.amount_off)
+			? exactInteger(result.amount_off)
 			: null
 		: null;
 	return {
@@ -245,8 +247,8 @@ export const discountResponse = (
 		percent_off: percentOff,
 		amount_off: amountOff,
 		currency: result.currency ? parseCurrency(result.currency) : null,
-		minimum_amount: Number(result.minimum_amount ?? 0),
-		maximum_discount_amount: Number(result.maximum_discount_amount ?? 0),
+		minimum_amount: exactInteger(result.minimum_amount ?? 0),
+		maximum_discount_amount: exactInteger(result.maximum_discount_amount ?? 0),
 		currency_options: currencyOptions,
 		max_uses: result.max_uses ?? null,
 		max_uses_per_customer: result.max_uses_per_customer,

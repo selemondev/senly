@@ -8,6 +8,8 @@ import {
 	floorShareOfAmount,
 	percentToBasisPoints,
 } from "@/core/utils/basis-points";
+import { exactInteger } from "@/core/utils/exact-integer";
+import { largestRemainderSplit } from "@/core/utils/largest-remainder";
 
 export const VAT_BASES = ["cash", "accrual"] as const;
 
@@ -77,11 +79,11 @@ export type LineTax = { amount: number; taxAmount: number };
 export const inclusiveLineTax = (gross: number, taxRate: number): LineTax => {
 	const divisor =
 		2n * BigInt(BASIS_POINTS_DENOMINATOR + percentToBasisPoints(taxRate));
-	const magnitude = BigInt(Math.abs(gross));
+	const magnitude = BigInt(Math.abs(exactInteger(gross)));
 	const net =
 		(2n * magnitude * BigInt(BASIS_POINTS_DENOMINATOR) + divisor / 2n) /
 		divisor;
-	const amount = Number(net * BigInt(Math.sign(gross)));
+	const amount = exactInteger(net * BigInt(Math.sign(gross)));
 	return { amount, taxAmount: gross - amount };
 };
 
@@ -123,33 +125,7 @@ export const calculateLineTax = (
 	return { amount: result.amount, taxAmount: result.taxAmount };
 };
 
-export const largestRemainderSplit = (
-	total: number,
-	weights: readonly number[],
-): number[] => {
-	const sumWeights = weights.reduce((sum, weight) => sum + weight, 0);
-	if (sumWeights <= 0) {
-		return weights.map(() => 0);
-	}
-	const quotas = weights.map((weight) => {
-		const numerator = total * weight;
-		return {
-			base: Math.floor(numerator / sumWeights),
-			remainder: numerator % sumWeights,
-		};
-	});
-	const allocated = quotas.reduce((sum, quota) => sum + quota.base, 0);
-	const leftover = total - allocated;
-	const byRemainder = quotas
-		.map((quota, index) => ({ index, remainder: quota.remainder }))
-		.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-	const result = quotas.map((quota) => quota.base);
-	for (let unit = 0; unit < leftover; unit += 1) {
-		const index = byRemainder[unit]!.index;
-		result[index] = result[index]! + 1;
-	}
-	return result;
-};
+export { largestRemainderSplit };
 
 const cumulativeTaxPortion = (
 	paid: number,
@@ -185,8 +161,11 @@ export const captureTaxPortion = ({
 		);
 	}
 	return (
-		cumulativeTaxPortion(paidBefore + gross, invoiceTotal, invoiceTax) -
-		cumulativeTaxPortion(paidBefore, invoiceTotal, invoiceTax)
+		cumulativeTaxPortion(
+			exactInteger(paidBefore + gross),
+			invoiceTotal,
+			invoiceTax,
+		) - cumulativeTaxPortion(paidBefore, invoiceTotal, invoiceTax)
 	);
 };
 

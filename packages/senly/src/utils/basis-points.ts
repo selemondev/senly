@@ -1,3 +1,4 @@
+import { exactInteger } from "@/core/utils/exact-integer";
 export const BASIS_POINTS_PER_PERCENT = 100;
 export const BASIS_POINTS_DENOMINATOR = 10_000;
 
@@ -12,9 +13,13 @@ export const hasAtMostTwoDecimals = (percent: number): boolean =>
 	percentToBasisPoints(percent) / BASIS_POINTS_PER_PERCENT === percent;
 
 export const floorShareOfAmount = (amount: number, percent: number): number => {
-	const scaled = BigInt(amount) * BigInt(percentToBasisPoints(percent));
+	const scaled =
+		BigInt(exactInteger(amount)) *
+		BigInt(exactInteger(percentToBasisPoints(percent)));
 	const denominator = BigInt(BASIS_POINTS_DENOMINATOR);
-	return Number(scaled / denominator - (scaled % denominator < 0n ? 1n : 0n));
+	return exactInteger(
+		scaled / denominator - (scaled % denominator < 0n ? 1n : 0n),
+	);
 };
 
 export const productTaxPercent = (
