@@ -1,19 +1,22 @@
 "use client";
 
 import { AnimatedNumber } from "@senly/react";
+import { Badge } from "@senly/ui/react/badge";
+import { Button } from "@senly/ui/react/button";
 import { PlusIcon } from "lucide-react";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useReducer, useRef, useState } from "react";
 
 import { usePrefersReducedMotion } from "../../kit/use-playback";
 import { cssVars, KES_CENTS, LOCALE, type SceneProps } from "./scene-kit";
 
+import "./billing-card.css";
 import "./usage.css";
 
 const DAYS = [4100, 5200, 3100, 6900, 7400, 9510, 12_000] as const;
-const PEAK = Math.max(...DAYS);
+const PEAK = Math.max(...DAYS) + 2000;
 const TODAY = DAYS.length - 1;
 const DAY_LABELS = ["Oct 1", "2", "3", "4", "5", "6", "Today"] as const;
-const UNIT_AMOUNT = 5;
+const RATE = { amount: 5, currency: "KES" } as const;
 const BURSTS = [
 	262, 301, 248, 315, 276, 290, 305, 268, 297, 284, 259, 312, 286, 297,
 ] as const;
@@ -22,7 +25,7 @@ const PERIOD_CALLS = DAYS.reduce((total, day) => total + day, 0);
 const BURST_CALLS = BURSTS.reduce((total, burst) => total + burst, 0);
 
 const HISTORY = 5;
-const VISIBLE = 4;
+const VISIBLE = 3;
 const PATHS = [
 	"/v1/search",
 	"/v1/embed",
@@ -106,37 +109,6 @@ function clock(seconds: number) {
 	);
 }
 
-const SWAP_MS = 300;
-
-function Swap({ text }: { text: string }) {
-	const [labels, setLabels] = useState([{ text, id: 0 }]);
-	const latest = labels[labels.length - 1]!;
-	if (latest.text !== text) {
-		setLabels([latest, { text, id: latest.id + 1 }]);
-	}
-	useEffect(() => {
-		if (labels.length < 2) return;
-		const timer = window.setTimeout(
-			() => setLabels((current) => current.slice(-1)),
-			SWAP_MS,
-		);
-		return () => window.clearTimeout(timer);
-	}, [labels]);
-	return (
-		<span className="billing-usage__swap">
-			{labels.map((label, index) => (
-				<span
-					key={label.id}
-					data-leaving={index < labels.length - 1 ? "" : undefined}
-					aria-hidden={index < labels.length - 1 ? true : undefined}
-				>
-					{label.text}
-				</span>
-			))}
-		</span>
-	);
-}
-
 export function UsageScene({ active, onDone }: SceneProps) {
 	const reduced = usePrefersReducedMotion();
 	const [state, dispatch] = useReducer(reduce, {
@@ -147,6 +119,8 @@ export function UsageScene({ active, onDone }: SceneProps) {
 		done: false,
 	});
 	const [flash, setFlash] = useState(0);
+	const groupId = useId();
+	const [selectedDay, setSelectedDay] = useState<number>(TODAY);
 	const started = useRef(false);
 	const onDoneRef = useRef(onDone);
 	const doneRef = useRef(state.done);
@@ -204,177 +178,145 @@ export function UsageScene({ active, onDone }: SceneProps) {
 	);
 	const pending = BURST_CALLS - arrived;
 	const calls = PERIOD_CALLS - pending + state.sent;
-	const amount = (calls * UNIT_AMOUNT) / 100;
+	const amount = (calls * RATE.amount) / 100;
 	const days = DAYS.map((day, index) =>
 		index === TODAY ? day - pending + state.sent : day,
 	);
 
 	const autoEvents = EVENTS.slice(0, HISTORY + state.beat);
 	const lastAt = autoEvents[autoEvents.length - 1]!.at;
-	const sentEvents = Array.from({ length: state.sent }, (_, index) => ({
-		id: requestId(EVENTS.length + index),
-		path: PATHS[(index * 3 + 2) % PATHS.length]!,
-		at: lastAt + 2 + index * 2,
-		fresh: true,
-	}));
+	const offset = Math.max(0, state.sent - VISIBLE);
+	const sentEvents = Array.from({ length: state.sent - offset }, (_, i) => {
+		const index = offset + i;
+		return {
+			id: requestId(EVENTS.length + index),
+			path: PATHS[(index * 3 + 2) % PATHS.length]!,
+			at: lastAt + 2 + index * 2,
+			fresh: true,
+		};
+	});
 	const rows = [...autoEvents, ...sentEvents].reverse().slice(0, VISIBLE);
-	const enters = state.cycle > 0;
+	const peak = Math.max(PEAK, Math.ceil(days[TODAY]! / 2000) * 2000);
+	const selectedLabel =
+		selectedDay === TODAY ? "Today" : `Oct ${selectedDay + 1}`;
 	const streaming = playing && state.beat < SETTLED;
 
 	const send = () => {
+		setSelectedDay(TODAY);
 		dispatch({ type: "send" });
 		setFlash((value) => value + 1);
 	};
 
 	return (
-		<div className="billing-scene billing-usage" data-scene="usage">
-			<header className="billing-usage__head">
-				<span className="billing-usage__who">
-					<span className="billing-usage__title">API calls</span>
-					<span className="billing-usage__tag">api.call</span>
-				</span>
-				<span className="billing-usage__status" role="status">
-					<Swap text={flash > 0 ? "Event recorded" : "Live"} />
-					<span
-						className="billing-usage__live"
-						data-tone="success"
-						data-pulse={streaming ? "" : undefined}
-						aria-hidden="true"
-					/>
+		<div
+			className="billing-scene billing-card billing-usage"
+			data-scene="usage"
+		>
+			<header className="billing-card__head">
+				<div className="billing-card__name">
+					<span>API calls</span>
+					<Badge variant="outline">api.call</Badge>
+				</div>
+				<span
+					role="status"
+					className="billing-card__status"
+					data-live={streaming ? "" : undefined}
+				>
+					{flash ? "Recorded" : streaming ? "Live" : "Up to date"}
 				</span>
 			</header>
-
-			<div className="billing-usage__panel">
-				<div
-					key={state.cycle}
-					className="billing-usage__body"
-					data-enter={enters ? "" : undefined}
-				>
-					<section
-						className="billing-usage__hero"
-						aria-label="Calls this period"
-					>
-						<div className="billing-usage__row">
-							<span className="billing-usage__meta">Calls this period</span>
-							<span className="billing-usage__meta">Oct 1 to Nov 1</span>
-						</div>
-						<span className="billing-usage__count">
-							<AnimatedNumber value={calls} locales={LOCALE} />
-						</span>
-						<div
-							className="billing-usage__bars"
-							role="img"
-							aria-label={
-								"Calls per day from Oct 1 to today, " +
-								days[TODAY]!.toLocaleString(LOCALE) +
-								" today"
-							}
-						>
-							{days.map((value, index) => (
-								<span
-									key={index}
-									data-today={index === TODAY ? "" : undefined}
-									style={cssVars({
-										"--h": Math.min(value / PEAK, 1),
-										"--i": index,
-									})}
-								/>
-							))}
-						</div>
-						<div className="billing-usage__axis" aria-hidden="true">
-							{DAY_LABELS.map((label, index) => (
-								<span key={label} data-today={index === TODAY ? "" : undefined}>
-									{label}
-								</span>
-							))}
-						</div>
-					</section>
-
-					<section className="billing-usage__events" aria-label="Latest events">
-						<div className="billing-usage__row">
-							<span className="billing-usage__meta">Latest events</span>
-							<span className="billing-usage__meta">Counted per event</span>
-						</div>
-						<ol className="billing-usage__list">
-							{rows.map((event, index) => (
-								<li
-									key={event.id}
-									className="billing-usage__event"
-									data-open={
-										event.fresh && (enters || state.sent > 0) ? "" : undefined
-									}
-									data-latest={index === 0 ? "" : undefined}
-									style={cssVars({ "--i": index })}
-								>
-									<div>
-										<div className="billing-usage__event-row">
-											<span className="billing-usage__dot" aria-hidden="true" />
-											<span className="billing-usage__path">{event.path}</span>
-											<span className="billing-usage__req">{event.id}</span>
-											<span className="billing-usage__time">
-												{clock(event.at)}
-											</span>
-										</div>
-									</div>
-								</li>
-							))}
-						</ol>
-					</section>
-
-					<dl className="billing-usage__invoice">
-						<div>
-							<dt>Next invoice</dt>
-							<dd>Billed monthly</dd>
-						</div>
-						<div data-total="">
-							<dt>
-								<AnimatedNumber value={calls} locales={LOCALE} />
-								<span className="billing-usage__wide"> calls</span>
-								{" × KES 0.05 (0.0004 USDC)"}
-							</dt>
-							<dd>
-								<AnimatedNumber
-									value={amount}
-									format={KES_CENTS}
-									locales={LOCALE}
-								/>
-							</dd>
-						</div>
-					</dl>
+			<dl className="billing-card__totals">
+				<div>
+					<dt>Calls this month</dt>
+					<dd aria-label={calls.toLocaleString(LOCALE) + " calls"}>
+						<AnimatedNumber value={calls} locales={LOCALE} />
+					</dd>
 				</div>
-			</div>
-
-			<footer className="billing-usage__foot">
-				<span className="billing-usage__line">
-					<span
-						className="billing-usage__live"
-						data-tone={streaming ? "running" : undefined}
-						data-pulse={streaming ? "" : undefined}
-						aria-hidden="true"
-					/>
-					<span key={state.cycle}>
+				<div>
+					<dt>Estimated bill</dt>
+					<dd
+						aria-label={new Intl.NumberFormat(LOCALE, KES_CENTS).format(amount)}
+					>
 						<AnimatedNumber
 							value={amount}
 							format={KES_CENTS}
 							locales={LOCALE}
 						/>
-						<span className="billing-usage__unit billing-usage__wide">
-							{" "}
-							this period
-						</span>
+					</dd>
+				</div>
+			</dl>
+			<section className="billing-usage__chart" aria-label="Daily API calls">
+				<div className="billing-card__row">
+					<span>Daily usage</span>
+					<span className="billing-card__meta">
+						{selectedLabel} · {days[selectedDay]!.toLocaleString(LOCALE)} calls
 					</span>
-					<span className="billing-usage__unit">·</span>
-					<span className="billing-usage__unit">resets Nov 1</span>
-				</span>
-				<button
-					type="button"
-					className="billing-usage__primary"
-					aria-label="Send event"
-					onClick={send}
-				>
-					<PlusIcon aria-hidden="true" strokeWidth={2.25} />
-					<span className="billing-usage__primary-label">Send event</span>
-				</button>
+				</div>
+				<div className="billing-usage__plot billing-card__meta">
+					<div className="billing-usage__scale" aria-hidden="true">
+						<span>{Math.round(peak / 1000)}k</span>
+						<span>{Math.round(peak / 2000)}k</span>
+						<span>0</span>
+					</div>
+					<div
+						className="billing-usage__bars"
+						role="radiogroup"
+						aria-label="Calls by day"
+					>
+						{days.map((value, index) => (
+							<label key={index}>
+								<input
+									type="radio"
+									name={groupId}
+									aria-label={`Oct ${index + 1}, ${value.toLocaleString(LOCALE)} calls`}
+									checked={index === selectedDay}
+									onChange={() => setSelectedDay(index)}
+								/>
+								<span
+									className="billing-usage__bar"
+									style={cssVars({ "--h": value / peak })}
+								/>
+								<span>{DAY_LABELS[index]}</span>
+							</label>
+						))}
+					</div>
+				</div>
+			</section>
+			<section className="billing-usage__events" aria-label="Latest events">
+				<div className="billing-card__row">
+					<span>Latest events</span>
+					<span className="billing-card__meta">Time</span>
+				</div>
+				<ol className="billing-card__meta">
+					{rows.map((event, index) => (
+						<li
+							key={event.id}
+							data-new={
+								index === 0 &&
+								event.fresh &&
+								(state.cycle > 0 || state.sent > 0)
+									? ""
+									: undefined
+							}
+						>
+							<code>{event.path}</code>
+							<code className="billing-usage__req">{event.id}</code>
+							<time>{clock(event.at)}</time>
+						</li>
+					))}
+				</ol>
+			</section>
+			<footer className="billing-card__foot">
+				<div>
+					<span>
+						{RATE.currency} {(RATE.amount / 100).toFixed(2)} per call
+					</span>
+					<span className="billing-card__meta">Resets Nov 1</span>
+				</div>
+				<Button onClick={send}>
+					<PlusIcon aria-hidden="true" />
+					Send event
+				</Button>
 			</footer>
 		</div>
 	);
