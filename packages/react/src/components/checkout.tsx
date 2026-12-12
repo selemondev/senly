@@ -8,6 +8,8 @@ import {
 	type CheckoutLineItemImages,
 	type CheckoutClientSnapshot,
 	type CheckoutPayInput,
+	createCheckoutSubmission,
+	type CheckoutSubmissionUpdate,
 	checkoutMethodLabel,
 	type CheckoutPaymentOption,
 	checkoutApproveText,
@@ -266,10 +268,6 @@ export type CheckoutProps = CheckoutOrderProps & {
 	onCurrencyChange?: (currency: string) => void;
 	currencySwitchErrorMessage?: string;
 };
-
-function newIdempotencyKey(): string {
-	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-}
 
 const METHOD_COLLAPSE_MS = 400;
 
@@ -804,60 +802,26 @@ export function Checkout({
 	);
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
-	const clientPay = useRef<{
-		key: string;
-		input: Omit<CheckoutPayInput, "idempotencyKey">;
-	} | null>(null);
-	const clientPayController = useRef<AbortController | null>(null);
-	const clientUnmounted = useRef(false);
-	const handledMobileAttemptId = useRef<string | null>(null);
-	const stopClientPoll = useRef<(() => void) | null>(null);
+	const [submission] = useState(createCheckoutSubmission);
 	const [clientReference, setClientReference] = useState<string | null>(null);
+	useEffect(() => submission.reset, [submission, client]);
 	useEffect(() => {
-		clientUnmounted.current = false;
-		return () => {
-			clientUnmounted.current = true;
-			clientPayController.current?.abort();
-			clientPayController.current = null;
-			stopClientPoll.current?.();
-			stopClientPoll.current = null;
-		};
-	}, []);
-	useEffect(() => {
-		clientPay.current = null;
-	}, [phone, selectedNetwork?.id, selectedMethod.id, sessionCurrency]);
-	const submitClientPay = (attempt: {
-		key: string;
-		input: Omit<CheckoutPayInput, "idempotencyKey">;
-	}) => {
-		if (!client) return;
-		clientPayController.current?.abort();
-		const controller = new AbortController();
-		clientPayController.current = controller;
-		sendFlow({ type: "HOST_PROCESSING" });
-		handledMobileAttemptId.current = null;
-		setPromptEnded(false);
-		client.transport
-			.pay({ ...attempt.input, idempotencyKey: attempt.key }, controller.signal)
-			.then(
-				(result) => {
-					if (controller.signal.aborted || clientUnmounted.current) return;
-					if (result.nextAction.type === "complete") {
-						clientPay.current = null;
-						stopClientPoll.current?.();
-						stopClientPoll.current = null;
-						sendFlow({ type: "HOST_SUCCEEDED" });
-						return;
-					}
-					stopClientPoll.current?.();
-					stopClientPoll.current = client.pollAttempt();
-				},
-				() => {
-					if (controller.signal.aborted || clientUnmounted.current) return;
-					sendFlow({ type: "HOST_FAILED" });
-				},
-			);
-	};
+		submission.invalidate();
+	}, [
+		submission,
+		phone,
+		emailValue,
+		firstNameValue,
+		lastNameValue,
+		selectedNetwork?.id,
+		selectedMethod.id,
+		sessionCurrency,
+	]);
+	function updateSubmission(update: CheckoutSubmissionUpdate) {
+		setPromptEnded(update.type === "HOST_FAILED" && update.promptEnded);
+		if (update.type === "HOST_SUCCEEDED") setClientReference(update.reference);
+		sendFlow({ type: update.type });
+	}
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		checkoutFlowMachine,
 		(previous) => ({
@@ -867,73 +831,23 @@ export function Checkout({
 		(event) => {
 			if (event.type === "retry") {
 				if (client) {
-					if (clientPay.current) {
-						submitClientPay(clientPay.current);
-					} else {
-						submitCurrentForm();
-					}
+					if (!submission.retry(client, updateSubmission)) submitCurrentForm();
 					return;
 				}
 				onRetry?.();
 				return;
 			}
 			setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
-			if (client && selectedMethod.kind === "saved") {
-				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
-					selection: { id: selectedMethod.id },
-					customer: {
-						email: event.request.email,
-						firstName: event.request.firstName,
-						lastName: event.request.lastName,
-					},
-				};
-				const prev = clientPay.current;
-				const sameRequest =
-					prev !== null &&
-					"id" in prev.input.selection &&
-					prev.input.selection.id === selectedMethod.id &&
-					prev.input.customer?.email === event.request.email &&
-					prev.input.customer?.firstName === event.request.firstName &&
-					prev.input.customer?.lastName === event.request.lastName;
-				clientPay.current = {
-					key: sameRequest ? prev.key : newIdempotencyKey(),
-					input: nextInput,
-				};
-				submitClientPay(clientPay.current);
+			if (
+				client &&
+				submission.pay(
+					client,
+					event.request,
+					selectedMethod.kind === "saved" ? selectedMethod.id : null,
+					updateSubmission,
+				)
+			)
 				return;
-			}
-			if (client && event.request.network) {
-				const selection: CheckoutPayInput["selection"] = {
-					type: "mobile_money",
-					network: event.request.network,
-					channel: "prompt",
-					phone: event.request.phoneNumber,
-				};
-				const nextInput: Omit<CheckoutPayInput, "idempotencyKey"> = {
-					selection,
-					customer: {
-						email: event.request.email,
-						firstName: event.request.firstName,
-						lastName: event.request.lastName,
-					},
-				};
-				const prev = clientPay.current;
-				const sameRequest =
-					prev !== null &&
-					"type" in prev.input.selection &&
-					prev.input.selection.type === "mobile_money" &&
-					prev.input.selection.network === event.request.network &&
-					prev.input.selection.phone === event.request.phoneNumber &&
-					prev.input.customer?.email === event.request.email &&
-					prev.input.customer?.firstName === event.request.firstName &&
-					prev.input.customer?.lastName === event.request.lastName;
-				clientPay.current = {
-					key: sameRequest ? prev.key : newIdempotencyKey(),
-					input: nextInput,
-				};
-				submitClientPay(clientPay.current);
-				return;
-			}
 			onPay?.(event.request);
 		},
 	);
@@ -944,22 +858,6 @@ export function Checkout({
 		clientSnapshot?.attempt?.type === "mobile_money"
 			? clientSnapshot.attempt
 			: null;
-	useEffect(() => {
-		if (!mobileAttempt || !clientPay.current) return;
-		if (mobileAttempt.stage === "awaiting_approval") return;
-		if (handledMobileAttemptId.current === mobileAttempt.id) return;
-		handledMobileAttemptId.current = mobileAttempt.id;
-		clientPay.current = null;
-		stopClientPoll.current?.();
-		stopClientPoll.current = null;
-		if (mobileAttempt.stage === "succeeded") {
-			setClientReference(mobileAttempt.reference);
-			sendFlow({ type: "HOST_SUCCEEDED" });
-		} else {
-			setPromptEnded(true);
-			sendFlow({ type: "HOST_FAILED" });
-		}
-	}, [mobileAttempt, sendFlow]);
 	const flow = paymentFlowView(flowSnapshot);
 	const failed = flow.status === "failed";
 	const showFailure = flow.failureShown;

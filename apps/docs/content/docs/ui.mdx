@@ -187,6 +187,12 @@ Vue and Svelte expose the same imports under `@senly/vue/wallets/*` and `@senly/
 
 See [Pay from an EVM wallet](/docs/ui/evm-wallet) and [Wallet buttons](/docs/ui/wallets) for all wallet adapter options.
 
+### Payment retries and framework behavior
+
+React, Vue and Svelte use the same contact and phone validation, payment state machine and checkout client. Each mounted Checkout owns its submission. If the transport fails before returning a result, a retry uses the same idempotency key. Editing the customer, phone, network, method or currency clears that retry. A completed or declined prompt ends the attempt.
+
+The shared client polls while at least one view needs an update. Closing the last view cancels its pending poll. Keep the client alive while another view still uses it, then call `destroy()` when its owner closes.
+
 ## Pricing table
 
 `PricingTable` displays plans with monthly and yearly prices, highlights a recommended plan, and marks the customer's current plan. Selecting a plan reports its ID and chosen billing interval to your handler.
@@ -210,6 +216,12 @@ See [Pricing table](/docs/ui/pricing-table) for controlled intervals, currency f
 <include meta='tab="svelte" title="src/lib/CustomerPortal.svelte"'>../../snippets/ui/svelte/CustomerPortal.svelte</include>
 
 See [Customer portal](/docs/ui/customer-portal) and [Portal sessions](/docs/ui/portal-sessions) to wire `CustomerPortal` to `/customer_portal/:token`.
+
+### Plan changes across frameworks
+
+The portal derives the drawer title, action label and credit explanation from the current subscription, selected plan and billing interval. The invoice drawer keeps its own checkout title.
+
+The framework components own rendering, focus, events and cleanup. Vue keeps its hold gesture for plan cancellation. React and Svelte invoke the cancellation callback on click. If your application needs an extra confirmation, put it in that callback before submitting the cancellation.
 
 ## Components
 
