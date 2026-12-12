@@ -1,7 +1,9 @@
+import type { BuildSchemaInput } from "../src/engine/index.js";
 import type { TableBuilder, TableExtraInput } from "../src/index.js";
 import {
 	and,
 	column,
+	definePlugin,
 	defineTable,
 	foreignKey,
 	immutable,
@@ -74,4 +76,101 @@ export const createTables = (tableCount: number) => {
 	}
 
 	return tables;
+};
+
+export const FIXTURE_SEED = 20261126;
+export const TOPOLOGIES = [
+	"sparse",
+	"dense",
+	"cycle",
+	"composite",
+	"plugins",
+] as const;
+export type Topology = (typeof TOPOLOGIES)[number] | "chain";
+
+const linkTargets = (
+	topology: Topology,
+	i: number,
+	count: number,
+	state: number,
+): number[] => {
+	switch (topology) {
+		case "dense":
+			return Array.from({ length: i }, (_, j) => j);
+		case "cycle":
+			return [(i + count - 1) % count];
+		case "sparse":
+			return i > 0 && i % 4 === 0 ? [state % i] : [];
+		default:
+			return i === 0 ? [] : [i - 1];
+	}
+};
+
+export const createFixture = (
+	topology: Topology,
+	count: number,
+	seed = FIXTURE_SEED,
+): BuildSchemaInput => {
+	if (topology === "chain") return { tables: createTables(count) };
+	if (topology === "plugins") {
+		const [first, ...rest] = Object.entries(createTables(count));
+		const plugins = [];
+		for (let i = 0; i < rest.length; i += 10) {
+			const batch = Object.fromEntries(rest.slice(i, i + 10));
+			plugins.push(
+				definePlugin({
+					name: "batch_" + i,
+					dependsOn: i === 0 ? [] : ["batch_" + (i - 10)],
+					tables: () => batch,
+				}),
+			);
+		}
+		return { tables: Object.fromEntries([first!]), plugins };
+	}
+	const tables: Record<string, TableBuilder> = {};
+	let state = seed;
+	for (let i = 0; i < count; i++) {
+		state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+		const name = "node_" + i;
+		const targets = linkTargets(topology, i, count, state);
+		const links = Object.fromEntries(
+			targets.map((target) => [
+				"link" + target,
+				column.bigint("link_" + target),
+			]),
+		);
+		tables[name] = defineTable(
+			name,
+			Object.assign(
+				{
+					id: column.id(),
+					tenant: column.bigint("tenant").notNull(),
+				},
+				links,
+			),
+			(table) => {
+				const extras: TableExtraInput[] = [];
+				if (i % 10 === 0) extras.push(immutable());
+				if (topology === "composite")
+					extras.push(unique(name + "_scope").on(table.tenant, table.id));
+				for (const target of targets) {
+					const key = "node_" + target;
+					const link = table["link" + target]!;
+					const fk = foreignKey(name + "_to_" + target);
+					extras.push(
+						topology === "composite"
+							? fk
+									.columns(table.tenant, link)
+									.references((schema) => [
+										schema[key]!.tenant!,
+										schema[key]!.id!,
+									])
+							: fk.columns(link).references((schema) => schema[key]!.id!),
+					);
+				}
+				return extras;
+			},
+		);
+	}
+	return { tables };
 };

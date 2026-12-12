@@ -620,11 +620,42 @@ bun run profile:core
 
 The profiler writes CPU profiles, allocation profiles, heap deltas, and a JSON summary to `benchmark-results`.
 
-The suite measures compilation, PostgreSQL and MySQL generation, mutation-guard generation, and the complete pipeline.
+The suite times compilation, SQL generation, mutation guards and migration
+planning separately for PostgreSQL and MySQL. The end-to-end case compiles
+once and generates both dialects' SQL and guards. It excludes migration
+planning. The planner starts from an empty catalog and measures initial
+creation. It excludes database I/O, introspection, live upgrades and data
+backfills.
 
-It uses deterministic fixtures with 25, 50, 100, 200, 400, 800, and 1,600 tables. Fixture construction and precompilation happen outside the timed generator cases.
+| Family    | Table counts                      | Relationships                                                                                                       |
+| --------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Chain     | 25, 50, 100, 200, 400, 800, 1,600 | Each table after the first references its predecessor. Tables include conditional uniqueness, an index and a check. |
+| Sparse    | 25, 50, 100, 200                  | Every fourth table after the first references one earlier table selected with seed `20261126`.                      |
+| Dense     | 8, 16, 24, 32                     | Every table references all its predecessors using separate columns. The largest graph has 496 edges.                |
+| Cycle     | 25, 50, 100, 200                  | One ring of nullable foreign keys allows inserts.                                                                   |
+| Composite | 25, 50, 100, 200                  | Each link pairs a tenant key with the referenced ID and targets a two-column unique constraint.                     |
+| Plugins   | 25, 50, 100, 200                  | The application owns the first chain table. Dependent plugins each contribute up to ten more.                       |
 
-Vitest reports throughput, mean duration, percentiles, sample count, and relative margin of error. The scaling analysis reports the empirical power and normalized model error.
+Before timing, the suite compiles each fixture, checks the graph and verifies
+that generated SQL and migration plans contain the tables, foreign keys and
+update/delete guards. The introspection tests also apply representative
+12-table plans to PGlite and MySQL and check that a second plan needs no work.
+
+Each case requests 250 ms of warmup with at least two iterations, then
+1,000 ms of measurement with at least five iterations. Vitest records latency
+distributions and throughput in `benchmark-results/schema-core.json`.
+`schema-environment.json` records the runtime, CPU, OS, architecture, memory,
+seed, fixture sizes and timing settings. Its memory snapshot includes all
+prepared fixtures and the test runner. Use the profiler for allocation data
+on the largest chain.
+
+The analyzer fits median latency separately for each family and operation.
+It reports the sampled range, median growth, final p99 and sample count.
+Small samples make tail estimates noisy. Compare runs on the same machine
+and runtime with similar background load. Vitest module export getters can
+add overhead to hot generator calls. The dense family also grows the number
+of columns and constraints with table count. A fitted curve describes the
+observed samples only and cannot establish asymptotic complexity.
 
 The JSON and profiling reports are local and ignored by Git.
 
