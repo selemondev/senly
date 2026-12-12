@@ -1,5 +1,9 @@
 import { createLogContext, type LogFieldInput } from "@senly/logger";
-import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
+import {
+	BenefitGrantStatus,
+	EventsEnum,
+	PaymentIntentStatus,
+} from "@senly/shared";
 
 import { queueAfterTransactionHook } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -24,6 +28,8 @@ type HookEvent<Name extends HookName> = Parameters<
 
 export type LifecycleRecordReader = Pick<
 	InternalAdapter,
+	| "findBenefitGrantById"
+	| "findBenefitById"
 	| "findInvoiceById"
 	| "findCustomerById"
 	| "findRefundById"
@@ -95,6 +101,28 @@ const refundNotification = (refundId: string): LifecycleNotification => ({
 	},
 });
 
+const benefitNotification = (
+	grantId: string,
+	granted: boolean,
+): LifecycleNotification => ({
+	name: granted ? "onBenefitGranted" : "onBenefitRevoked",
+	load: async (records) => {
+		const grant = await records.findBenefitGrantById(grantId);
+		const expected = granted
+			? BenefitGrantStatus.GRANTED
+			: BenefitGrantStatus.REVOKED;
+		if (!grant || grant.status !== expected) return null;
+		const benefit = await records.findBenefitById(grant.benefit_id);
+		return {
+			benefitGrantId: grant.id,
+			benefitId: grant.benefit_id,
+			customerId: grant.customer_id,
+			benefitType: benefit?.type ?? "",
+			subscriptionId: grant.subscription_id,
+		};
+	},
+});
+
 const lifecycleNotificationForEvent = (
 	event: Pick<EventResponse, "type" | "object_id"> &
 		Partial<Pick<EventResponse, "data">>,
@@ -103,6 +131,10 @@ const lifecycleNotificationForEvent = (
 	if (!objectId) return null;
 
 	switch (event.type) {
+		case EventsEnum.BENEFIT_GRANT_GRANTED:
+			return benefitNotification(objectId, true);
+		case EventsEnum.BENEFIT_GRANT_REVOKED:
+			return benefitNotification(objectId, false);
 		case EventsEnum.CUSTOMER_CREATED:
 			return fixed("onCustomerCreated", { customerId: objectId });
 		case EventsEnum.SUBSCRIPTION_CREATED:
@@ -165,7 +197,15 @@ const hookedPlugins = (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
 	name: HookName,
 ): ResolvedSenlyPlugin[] =>
-	(plugins ?? []).filter((entry) => entry.plugin.hooks?.[name]);
+	(plugins ?? []).filter((entry) => {
+		if (name === "onBenefitGranted" || name === "onBenefitRevoked") {
+			return (
+				entry.plugin.benefitHookDelivery === "event" &&
+				entry.plugin.hooks?.[name]
+			);
+		}
+		return entry.plugin.hooks?.[name];
+	});
 
 export const pluginsHandleEvent = (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
@@ -239,7 +279,10 @@ const deliverRecorded = async (
 			await settle(
 				store,
 				delivery,
-				"The record for this hook no longer exists.",
+				notification.name === "onBenefitGranted" ||
+					notification.name === "onBenefitRevoked"
+					? null
+					: "The record for this hook no longer exists.",
 			);
 			continue;
 		}

@@ -30,7 +30,7 @@ Monitor `benefit_fulfillment.failed` and `benefit_grant.manual_revocation_requir
 
 Repair missing permissions or account links before the next retry. After ten failed attempts, or when the target is unknown, verify the account and resource directly with the provider. Record the outcome in your operations log. A provider may have accepted a request just before a worker stopped. For Slack, an unconfirmed send stops automatic retries to avoid a second invitation.
 
-Telegram uses its own queue and `telegram_channel_grants` table. Inspect failed jobs and `failure_reason`, then retry the removal job after fixing bot permissions. If a lifecycle hook was missed before enqueue, compare the channel grants with billing grants and reconcile missing invites or removals manually. The fulfillment sweep does not cover Telegram.
+Telegram uses its own queue and `telegram_channel_grants` table. Inspect failed jobs and `failure_reason`, then retry the removal job after fixing bot permissions. Telegram opts into `benefitHookDelivery: "event"`. The billing event and a pending `plugin_hook_deliveries` row commit together. On restart, unclaimed or expired deliveries check the current grant before enqueueing the job. Inspect failed hook rows for enqueue errors. After fixing the cause, requeue the failed delivery by setting its status to `PENDING` and clearing its claim, completion time and error. Check the current membership before reissuing an invite if message delivery was uncertain. The fulfillment sweep does not cover Telegram.
 
 ## Benefit types
 

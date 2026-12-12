@@ -120,6 +120,11 @@ export const dispatchPluginLifecycleHook = async <
 	event: LifecycleHookEvent<Name>,
 ): Promise<void> => {
 	for (const resolved of plugins ?? []) {
+		if (
+			(name === "onBenefitGranted" || name === "onBenefitRevoked") &&
+			resolved.plugin.benefitHookDelivery === "event"
+		)
+			continue;
 		await runPluginLifecycleHook(resolved, name, event);
 	}
 };
