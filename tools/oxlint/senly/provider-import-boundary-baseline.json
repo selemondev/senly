@@ -9,7 +9,6 @@
   "api/routes/payouts/index.ts": [
     "providers/daraja",
     "providers/daraja/constant",
-    "providers/daraja/idempotency",
     "providers/daraja/issued-requests",
     "providers/daraja/last-account-balance",
     "providers/daraja/utils"
@@ -24,13 +23,11 @@
     "type:providers/daraja/types"
   ],
   "api/routes/refunds/index.ts": [
-    "providers/daraja/idempotency",
     "providers/daraja/last-account-balance",
     "providers/daraja/reversal-requests",
     "providers/daraja/settings",
     "providers/daraja/utils"
   ],
-  "api/routes/subscriptions/index.ts": ["providers/daraja/idempotency"],
   "api/routes/test-clocks/index.ts": ["providers/daraja/simulator"],
   "checkout/promotion-code-attempts.ts": ["providers/daraja/simulator/deliver"],
   "init/base.ts": ["providers/daraja/simulator/deliver"],
