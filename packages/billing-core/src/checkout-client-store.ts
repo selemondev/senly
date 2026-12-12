@@ -122,7 +122,7 @@ export function createCheckoutClient(
 	let destroyed = false;
 	let pollStartedAt: number | null = null;
 	let pollTimer: ReturnType<typeof setTimeout> | undefined;
-	let polling = false;
+	let polling: AbortController | undefined;
 	let pollActive = false;
 
 	const update = (next: Partial<CheckoutClientSnapshot>) => {
@@ -192,14 +192,16 @@ export function createCheckoutClient(
 
 	const poll = async () => {
 		if (destroyed || !pollActive || polling || pageHidden()) return;
-		polling = true;
-		const result = await runOwned(undefined, (signal) =>
+		const controller = new AbortController();
+		polling = controller;
+		const result = await runOwned(controller.signal, (signal) =>
 			baseTransport.attempt(signal),
 		).then(
 			(view) => ({ view }),
 			() => null,
 		);
-		polling = false;
+		if (controller.signal.aborted) return;
+		polling = undefined;
 		if (!pollActive) return;
 		if (result?.view && pollStartedAt === null) pollStartedAt = Date.now();
 		if (result && !destroyed && !sameAttempt(snapshot.attempt, result.view)) {
@@ -211,6 +213,8 @@ export function createCheckoutClient(
 	const activePollers = new Set<symbol>();
 
 	const stopPolling = () => {
+		polling?.abort();
+		polling = undefined;
 		pollActive = false;
 		pollStartedAt = null;
 		clearPollTimer();

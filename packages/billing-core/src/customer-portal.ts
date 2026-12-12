@@ -928,6 +928,24 @@ export function portalPlanChangeNote(
 	}
 }
 
+export function portalDrawerAction<Node>(
+	labels: CustomerPortalLabels,
+	subscription: CustomerPortalSubscription<Node> | undefined,
+	currentId: string | undefined,
+	plan: PricingPlan<Node> | undefined,
+	interval: PricingInterval | undefined,
+) {
+	if (!plan || !interval)
+		return { title: labels.checkout, label: labels.subscribe, note: null };
+	const { kind } = portalPlanAction(subscription, currentId, plan, interval);
+	const label = portalPlanActionLabel(labels, kind);
+	return {
+		title: kind === "subscribe" ? labels.checkout : label,
+		label,
+		note: portalPlanChangeNote(labels, kind),
+	};
+}
+
 export function portalSubscribeLabel(
 	labels: CustomerPortalLabels,
 	planName: string,

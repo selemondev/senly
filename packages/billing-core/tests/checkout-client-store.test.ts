@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CHECKOUT_DEFAULTS } from "../src/checkout";
+import type {
+	CheckoutPayInput,
+	CheckoutPayResult,
+} from "../src/checkout-client";
 import {
 	type CheckoutPaymentOption,
 	type CheckoutSessionTotals,
@@ -13,6 +17,7 @@ import {
 	CHECKOUT_POLL_SLOW_MS,
 	createCheckoutClient,
 } from "../src/checkout-client-store";
+import { createCheckoutSubmission } from "../src/checkout-submission";
 
 const OPTIONS: readonly CheckoutPaymentOption[] = [
 	{
@@ -904,6 +909,79 @@ describe("createCheckoutClient HTTP buyer transport", () => {
 				payment_method: { id: "pm_saved_99" },
 			},
 		]);
+		client.destroy();
+	});
+});
+
+describe("shared checkout submission", () => {
+	const payment = {
+		email: "amina@example.test",
+		firstName: "Amina",
+		lastName: "Wanjiru",
+		phoneNumber: "0712345678",
+		network: "mpesa",
+		paymentMethod: "mobile_money",
+		business: false,
+	};
+	it("retries an uncertain request with the same key until the customer or selection changes", async () => {
+		const pay = vi.fn(async (_input: CheckoutPayInput) => {
+			throw new Error("unknown result");
+		});
+		const client = createCheckoutClient({ transport: transport({ pay }) });
+		const submission = createCheckoutSubmission();
+		const notify = vi.fn();
+		submission.pay(client, payment, null, notify);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(notify).toHaveBeenLastCalledWith({
+			type: "HOST_FAILED",
+			promptEnded: false,
+		});
+		expect(submission.retry(client, notify)).toBe(true);
+		submission.pay(
+			client,
+			{ ...payment, email: "new@example.test" },
+			null,
+			notify,
+		);
+		submission.pay(client, payment, "pm_1", notify);
+		const calls = pay.mock.calls.map(([input]) => input);
+		expect(calls[1]).toEqual(calls[0]);
+		expect(new Set(calls.map((input) => input.idempotencyKey)).size).toBe(3);
+		expect(calls[3]?.selection).toEqual({ id: "pm_1" });
+		submission.invalidate();
+		expect(submission.retry(client, notify)).toBe(false);
+		submission.reset();
+		client.destroy();
+	});
+	it("ignores a completion returned after unmount even if transport ignores abort", async () => {
+		const late = Promise.withResolvers<CheckoutPayResult>();
+		const client = createCheckoutClient({
+			transport: transport({ pay: () => late.promise }),
+		});
+		const submission = createCheckoutSubmission();
+		const notify = vi.fn();
+		submission.pay(client, payment, null, notify);
+		submission.reset();
+		late.resolve({ nextAction: { type: "complete" } });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(notify).toHaveBeenCalledTimes(1);
+		expect(submission.retry(client, notify)).toBe(false);
+		client.destroy();
+	});
+	it("discards a previous poll that resolves after a new attempt starts", async () => {
+		const late = Promise.withResolvers<StablecoinAttemptView>();
+		const attempt = vi
+			.fn(async () => ATTEMPT)
+			.mockImplementationOnce(() => late.promise);
+		const client = createCheckoutClient({ transport: transport({ attempt }) });
+		const stop = client.pollAttempt();
+		stop();
+		const end = client.pollAttempt();
+		await vi.advanceTimersByTimeAsync(0);
+		late.resolve({ ...ATTEMPT, id: "stale" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(client.getSnapshot().attempt?.id).toBe(ATTEMPT.id);
+		end();
 		client.destroy();
 	});
 });

@@ -23,6 +23,9 @@ for (const file of new Glob("*.ts").scanSync({ cwd: `${root}src` })) {
 	barrels.push(`${root}src/${file}`);
 }
 
+// Svelte package output retains the relative import from its copy components.
+barrels.push(`${root}src/lib/clipboard.ts`);
+
 const js = await Bun.build({
 	entrypoints: [`${root}src/index.ts`, ...barrels],
 	outdir: `${root}dist`,
