@@ -45,12 +45,13 @@ export function FrameworksStage({
 		Record<string, HighlightedFile[]>
 	>({});
 	const current = frameworks[index] ?? frameworks[0]!;
-	const currentFiles = current.files.every((f) => f.node !== undefined)
+	const ready = current.files.every((f) => f.html !== undefined);
+	const currentFiles = ready
 		? current.files
 		: (loadedFiles[current.id] ?? current.files);
 
 	useEffect(() => {
-		if (current.files.every((f) => f.node !== undefined)) return;
+		if (ready) return;
 		if (loadedFiles[current.id]) return;
 		let cancelled = false;
 		void loadFrameworkFiles("dark", current.id).then((files) => {
@@ -61,7 +62,7 @@ export function FrameworksStage({
 		return () => {
 			cancelled = true;
 		};
-	}, [current, loadedFiles]);
+	}, [current, loadedFiles, ready]);
 
 	useEffect(() => {
 		if (!playing) return;

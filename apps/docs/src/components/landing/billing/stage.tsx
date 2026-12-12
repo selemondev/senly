@@ -11,7 +11,6 @@ import {
 	type ComponentType,
 	type FocusEvent,
 	type KeyboardEvent,
-	type ReactNode,
 } from "react";
 
 import { cn } from "@/components/landing/kit/cn";
@@ -65,8 +64,7 @@ export interface BillingModel {
 	label: string;
 	file: string;
 	summary: string;
-	html?: string;
-	node?: ReactNode;
+	html: string;
 }
 
 export function BillingStage({ models }: { models: readonly BillingModel[] }) {
@@ -193,7 +191,6 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 	useEffect(() => {
 		const code = codeRef.current;
 		if (!code) return;
-		updateFade();
 		const observer = new ResizeObserver(updateFade);
 		observer.observe(code);
 		return () => observer.disconnect();
@@ -270,25 +267,13 @@ export function BillingStage({ models }: { models: readonly BillingModel[] }) {
 										aria-hidden="true"
 										inert
 										className="code-leaving [grid-area:1/1] min-w-0"
-										{...(leaving.node !== undefined
-											? { children: leaving.node }
-											: {
-													dangerouslySetInnerHTML: {
-														__html: leaving.html ?? "",
-													},
-												})}
+										dangerouslySetInnerHTML={{ __html: leaving.html }}
 									/>
 								) : null}
 								<div
 									data-phase={phase}
 									className="code-window__code [grid-area:1/1] min-w-0"
-									{...(shown.node !== undefined
-										? { children: shown.node }
-										: {
-												dangerouslySetInnerHTML: {
-													__html: shown.html ?? "",
-												},
-											})}
+									dangerouslySetInnerHTML={{ __html: shown.html }}
 								/>
 							</div>
 						</div>

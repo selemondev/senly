@@ -33,3 +33,40 @@ test("install tabs switch the command and its copy button", async ({
 		).toBeVisible();
 	}
 });
+
+for (const width of [360, 1440]) {
+	test(`Senly setup keeps its height when switching files at ${width}px`, async ({
+		app,
+		browser,
+		screen,
+	}) => {
+		await browser.setViewport({ width, height: 900 });
+		await app.open("/");
+		const tabs = screen.getByRole("tablist", "Senly setup");
+		await expect(
+			browser.locator("#hero .code-window .code-window__indicator"),
+		).toBeVisible({
+			timeout: 15000,
+		});
+		const height = () =>
+			browser.evaluate(
+				() =>
+					document.querySelector("#hero .code-window")!.getBoundingClientRect()
+						.height,
+			);
+		const initial = await height();
+		for (const [file, snippet] of [
+			["billing.ts", "createSenly("],
+			["auth.ts", "betterAuth("],
+			["db.ts", "new Pool("],
+			["checkout.ts", "billing.checkout.sessions.create("],
+		] as const) {
+			await tabs.getByRole("tab", file).tap();
+			await expect(browser.locator("#hero .code-window__code")).toContainText(
+				snippet,
+			);
+			await expect(browser.locator("#hero .code-leaving")).toHaveCount(0);
+			expect(await height()).toBe(initial);
+		}
+	});
+}
