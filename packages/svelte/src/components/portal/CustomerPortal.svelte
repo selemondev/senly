@@ -167,7 +167,7 @@
 		portalPlanAction,
 		portalPlanActionAriaLabel,
 		portalPlanActionLabel,
-		portalPlanChangeNote,
+		portalDrawerAction,
 		portalPlanPrice,
 		portalPrimaryPaymentMethod,
 		portalStablecoinLines,
@@ -511,20 +511,13 @@
 	const drawerOpen = $derived(checkoutPlan !== undefined || activeInvoiceId !== null);
 	const drawerPrice = $derived(drawerPlan ? portalPlanPrice(drawerPlan, interval) : undefined);
 	const drawerAction = $derived(
-		drawerPlan && drawerPrice
-			? portalPlanAction(subscription, currentId, drawerPlan, drawerPrice.interval)
-			: null,
-	);
-	const drawerActionLabel = $derived(
-		drawerAction ? portalPlanActionLabel(labels, drawerAction.kind) : labels.checkout,
-	);
-	const drawerChangeNote = $derived(
-		drawerAction ? portalPlanChangeNote(labels, drawerAction.kind) : null,
-	);
-	const drawerTitle = $derived(
-		activeInvoiceId !== null || !drawerAction || drawerAction.kind === "subscribe"
-			? labels.checkout
-			: drawerActionLabel,
+		portalDrawerAction(
+			labels,
+			subscription,
+			currentId,
+			activeInvoiceId === null ? drawerPlan : undefined,
+			drawerPrice?.interval,
+		),
 	);
 
 	$effect.pre(() => {
@@ -1425,7 +1418,7 @@
 		inert={!drawerOpen}
 	>
 		<header class="senly-customer-portal__drawer-header">
-			<h3 id={`${id}-checkout`} class="senly-customer-portal__pane-title">{drawerTitle}</h3>
+			<h3 id={`${id}-checkout`} class="senly-customer-portal__pane-title">{drawerAction.title}</h3>
 			<button
 				bind:this={closeButton}
 				type="button"
@@ -1489,8 +1482,8 @@
 						<dd>{@render money(drawerPrice.amount)}</dd>
 					</div>
 				</dl>
-				{#if drawerChangeNote}
-					<p class="senly-customer-portal__note">{drawerChangeNote}</p>
+				{#if drawerAction.note}
+					<p class="senly-customer-portal__note">{drawerAction.note}</p>
 				{/if}
 				{#if primaryMethod}
 					<div class="senly-customer-portal__pay-with-group">
@@ -1504,7 +1497,7 @@
 					class="senly-customer-portal__subscribe"
 					onclick={() => onSubscribe?.(drawerPlan.id, drawerPrice.interval)}
 				>
-					{drawerActionLabel}
+					{drawerAction.label}
 				</Button>
 			</div>
 		{/if}

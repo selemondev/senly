@@ -49,6 +49,7 @@ import {
 	portalPlanAction,
 	portalPlanActionAriaLabel,
 	portalPlanActionLabel,
+	portalDrawerAction,
 	portalPlanPrice,
 	portalPrimaryPaymentMethod,
 	portalStablecoinLines,
@@ -523,6 +524,15 @@ const drawerPrice = computed(() =>
 	drawerPlan.value
 		? portalPlanPrice(drawerPlan.value, interval.value)
 		: undefined,
+);
+const drawerAction = computed(() =>
+	portalDrawerAction(
+		labels.value,
+		portalSubscription.value,
+		currentId.value,
+		activeInvoiceId.value === null ? drawerPlan.value : undefined,
+		drawerPrice.value?.interval,
+	),
 );
 
 const placePill = () => {
@@ -1546,7 +1556,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 		>
 			<header class="senly-customer-portal__drawer-header">
 				<h3 :id="`${id}-checkout`" class="senly-customer-portal__pane-title">
-					{{ labels.checkout }}
+					{{ drawerAction.title }}
 				</h3>
 				<button
 					ref="closeRef"
@@ -1621,6 +1631,9 @@ const onKeyDown = (event: KeyboardEvent) => {
 						<dd><Money :value="drawerPrice.amount" /></dd>
 					</div>
 				</dl>
+				<p v-if="drawerAction.note" class="senly-customer-portal__note">
+					{{ drawerAction.note }}
+				</p>
 				<div v-if="primaryMethod" class="senly-customer-portal__pay-with-group">
 					<span class="senly-customer-portal__label">{{ labels.payWith }}</span>
 					<div class="senly-customer-portal__pay-with">
@@ -1631,7 +1644,7 @@ const onKeyDown = (event: KeyboardEvent) => {
 					class="senly-customer-portal__subscribe"
 					@click="onSubscribe?.(drawerPlan.id, drawerPrice.interval)"
 				>
-					{{ labels.subscribe }}
+					{{ drawerAction.label }}
 				</Button>
 			</div>
 		</div>

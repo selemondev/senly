@@ -10,6 +10,39 @@ type HorizontalMetrics = {
 	innerWidth: number;
 };
 
+describe("Mobile payment contract", () => {
+	for (const framework of FRAMEWORKS) {
+		test(`${framework}: validates a mobile payment and polls until receipt`, async ({
+			app,
+			browser,
+			screen,
+		}) => {
+			await app.open(`/${framework}?wallets=none`);
+			await browser.locator('input[type="email"]').fill("amina@example.test");
+			await browser.locator('input[autocomplete="given-name"]').fill("Amina");
+			await browser
+				.locator('input[autocomplete="family-name"]')
+				.fill("Wanjiru");
+			const phone = browser.locator('input[autocomplete="tel"]');
+			await phone.fill("000");
+			await screen.getByRole("button", "Pay").tap();
+			await expect
+				.poll(() =>
+					browser.evaluate(
+						() =>
+							document
+								.querySelector('input[autocomplete="tel"]')
+								?.getAttribute("aria-invalid") ?? null,
+					),
+				)
+				.toBe("true");
+			await phone.fill("0712345678");
+			await screen.getByRole("button", "Pay").tap();
+			await expect(screen.getByText("QAB1234567")).toBeVisible();
+		});
+	}
+});
+
 describe("Checkout stablecoin manual pay flow", () => {
 	for (const framework of FRAMEWORKS) {
 		test(`${framework}: walks through manual stablecoin pay with QR, fake tx_id resilience, delayed pause, and receipt`, async ({

@@ -2,6 +2,7 @@ export * from "./carry-icon";
 export * from "./checkout";
 export * from "./checkout-client";
 export * from "./checkout-client-store";
+export * from "./checkout-submission";
 export * from "./customer-portal";
 export * from "./customer-portal-client";
 export * from "./environment";
