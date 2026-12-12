@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { requestHumanApproval } from "../security/elicitation-approver";
 import type {
 	SchemaDiffOperation,
 	SchemaDiffPreview,
@@ -184,7 +185,7 @@ export const registerAdvancedTools = (
 		{
 			title: "Trigger a test Senly billing event",
 			description:
-				"Produces a real Senly event (such as invoice.paid or payment_intent.failed) against the local dev app by running `senly trigger <event> --json`, which creates the records that emit it. Requires dev or operate mode, supports dryRun, and is recorded in the audit log.",
+				"Produces a real Senly event (such as invoice.paid or payment_intent.failed) against the local dev app by running `senly trigger <event> --json`, which creates the records that emit it. Requires dev or operate mode and human approval, supports dryRun, and is recorded in the audit log.",
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
@@ -231,19 +232,48 @@ export const registerAdvancedTools = (
 			const decision = policyGate.evaluate({
 				httpMethod: "POST",
 				path: `cli:${command}`,
+				money: {
+					kind: "unknown",
+					reason: "the CLI creates billing records to trigger this event",
+				},
 				dryRun,
 			});
 
-			if (!decision.allowedToExecute) {
+			const approval =
+				decision.status === "approval_required"
+					? await requestHumanApproval(
+							server,
+							{
+								actionSummary: command,
+								httpMethod: "POST",
+								path: "cli:trigger",
+								reason: decision.reason,
+								impacts: [],
+								requestBodyJson: JSON.stringify(args),
+							},
+							runtime.redactor,
+						)
+					: undefined;
+			if (!decision.allowedToExecute && approval?.status !== "approved") {
 				auditLog.record({
 					toolName: "senly_trigger_event",
 					mode: policyGate.getMode(),
 					policyStatus: decision.status,
-					outcome: decision.status === "dry_run_only" ? "dry_run" : "blocked",
+					outcome:
+						decision.status === "dry_run_only"
+							? "dry_run"
+							: approval?.status === "declined"
+								? "declined_by_human"
+								: "blocked",
 					summary: `${command}: ${decision.reason}`,
 				});
 				return formatJsonToolResult(
-					{ policyDecision: decision, plannedCommand: command },
+					{
+						policyDecision: decision,
+						humanApproval: approval,
+						plannedCommand:
+							approval?.status === "incomplete" ? undefined : command,
+					},
 					decision.status !== "dry_run_only",
 				);
 			}
@@ -255,12 +285,14 @@ export const registerAdvancedTools = (
 					toolName: "senly_trigger_event",
 					mode: policyGate.getMode(),
 					policyStatus: decision.status,
-					outcome: ok ? "succeeded" : "failed",
+					outcome: ok ? "approved_by_human" : "failed",
+					operatorNote: approval?.operatorNote,
 					summary: `${command} exited ${result.exitCode}`,
 				});
 				return formatJsonToolResult(
 					{
 						policyDecision: decision,
+						humanApproval: approval,
 						command,
 						exitCode: result.exitCode,
 						result: parseCliJson(result.stdout),

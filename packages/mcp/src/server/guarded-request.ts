@@ -1,10 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import { validateRelativePath } from "../security/credential-proxy";
+import {
+	deriveIdempotencyKey,
+	validateRelativePath,
+} from "../security/credential-proxy";
 import { requestHumanApproval } from "../security/elicitation-approver";
 import {
 	MONEY_RECORD_SCHEMA,
-	resolveMonetaryImpact,
+	prepareMutation,
 	type MoneyRecordLookup,
 } from "../security/money-impact";
 import type {
@@ -65,13 +68,24 @@ export const createGuardedRequester = (
 				return null;
 			}
 			const parsed = MONEY_RECORD_SCHEMA.safeParse(response.body);
-			return parsed.success ? parsed.data : null;
+			return parsed.success
+				? {
+						...parsed.data,
+						supportsPayoutPrecondition:
+							response.headers["senly-payout-precondition"] === "recipient-v1",
+						supportsConfirmationPrecondition:
+							response.headers["senly-confirmation-precondition"] ===
+							"amount-currency-v1",
+					}
+				: null;
 		} catch {
 			return null;
 		}
 	};
 
-	return async (input) => {
+	return async (original) => {
+		// The caller can retain and mutate its arguments while lookup or approval is pending.
+		const input = structuredClone(original);
 		const method = input.method.toUpperCase();
 		const mutating = method !== "GET";
 		const mode = policyGate.getMode();
@@ -105,13 +119,30 @@ export const createGuardedRequester = (
 			);
 		}
 
-		const money: MonetaryResolution = mutating
-			? await resolveMonetaryImpact({ method, path, body: input.body }, lookup)
-			: { kind: "none" };
-
+		const outbound = {
+			method,
+			path,
+			query: input.query,
+			body: input.body,
+			idempotencyKey: input.idempotencyKey,
+		};
+		// Retrying the original command must keep its key even if the record has changed.
+		if (mutating) outbound.idempotencyKey ??= deriveIdempotencyKey(outbound);
+		const privateTarget =
+			/^\/(?:pay|customer_portal(?!\/sessions(?:\/|$))|checkout\/sessions\/public|payment_links\/public)\/[^/]+/i.test(
+				decodeURIComponent(path),
+			);
+		const displayPath = privateTarget
+			? "[REDACTED]"
+			: runtime.redactor.redactText(path);
+		const prepared = mutating
+			? await prepareMutation({ method, path, body: input.body }, lookup)
+			: undefined;
+		const money: MonetaryResolution = prepared?.money ?? { kind: "none" };
+		if (prepared) outbound.body = prepared.body;
 		const decision: PolicyDecision = policyGate.evaluate({
 			httpMethod: method,
-			path,
+			path: displayPath,
 			dryRun: input.dryRun,
 			money,
 			declaredImpact: input.declaredImpact,
@@ -120,26 +151,68 @@ export const createGuardedRequester = (
 		const preview = {
 			origin: credentialProxy.getOriginSummary(),
 			method,
-			path,
+			path: displayPath,
 			query: input.query ?? null,
-			body: input.body ?? null,
+			body: outbound.body ?? null,
+			refusal: prepared?.refusal,
 			money,
 		};
 
+		if (
+			prepared?.refusal &&
+			(decision.allowedToExecute || decision.status === "approval_required")
+		) {
+			auditLog.record({
+				toolName: input.toolName,
+				mode,
+				policyStatus: "approval_required",
+				outcome: "blocked",
+				httpMethod: method,
+				path: displayPath,
+				monetaryImpacts: impactsOf(money),
+				summary: prepared.refusal,
+			});
+			return formatJsonToolResult(
+				{
+					policyDecision: {
+						status: "approval_required",
+						allowedToExecute: false,
+						reason: prepared.refusal,
+					},
+					humanApproval: { status: "incomplete", reason: prepared.refusal },
+				},
+				true,
+			);
+		}
 		let operatorNote: string | undefined;
 		let approvedByHuman = false;
 
 		if (!decision.allowedToExecute) {
 			if (decision.status === "approval_required") {
-				const approval = await requestHumanApproval(server, {
-					actionSummary: `${method} ${path}`,
-					httpMethod: method,
-					path,
-					reason: decision.reason,
-					impacts: decision.impacts ?? [],
-					requestBodyJson:
-						input.body === undefined ? undefined : JSON.stringify(input.body),
-				});
+				const approval = privateTarget
+					? {
+							status: "incomplete" as const,
+							reason: "The target contains a private access token.",
+							operatorNote: undefined,
+						}
+					: await requestHumanApproval(
+							server,
+							{
+								target: credentialProxy.getRequestTarget(path, input.query),
+								query: input.query,
+								idempotencyKey: outbound.idempotencyKey,
+								actionSummary: `${method} ${path}`,
+								httpMethod: method,
+								path,
+								reason: decision.reason,
+								impacts: decision.impacts ?? [],
+								requestBodyJson:
+									outbound.body === undefined
+										? undefined
+										: JSON.stringify(outbound.body),
+							},
+							runtime.redactor,
+						);
 				operatorNote = approval.operatorNote;
 				if (approval.status !== "approved") {
 					auditLog.record({
@@ -149,10 +222,13 @@ export const createGuardedRequester = (
 						outcome:
 							approval.status === "declined" ? "declined_by_human" : "blocked",
 						httpMethod: method,
-						path,
+						path: displayPath,
 						monetaryImpacts: impactsOf(money),
 						operatorNote,
-						summary: decision.reason,
+						summary:
+							approval.status === "incomplete"
+								? (approval.reason ?? decision.reason)
+								: decision.reason,
 					});
 					return formatJsonToolResult(
 						{
@@ -164,7 +240,7 @@ export const createGuardedRequester = (
 											hint: approvalUnavailableHint(runtime),
 										}
 									: approval,
-							preview,
+							preview: approval.status === "incomplete" ? undefined : preview,
 						},
 						true,
 					);
@@ -178,7 +254,7 @@ export const createGuardedRequester = (
 						policyStatus: decision.status,
 						outcome: decision.status === "dry_run_only" ? "dry_run" : "blocked",
 						httpMethod: method,
-						path,
+						path: displayPath,
 						monetaryImpacts: impactsOf(money),
 						summary: decision.reason,
 					});
@@ -190,14 +266,34 @@ export const createGuardedRequester = (
 			}
 		}
 
+		if (runtime.dailyBudget && mutating && money.kind === "known") {
+			const reason = await runtime.dailyBudget.reserve(
+				outbound.idempotencyKey ?? "",
+				money.impacts,
+			);
+			if (reason !== null) {
+				const blocked: PolicyDecision = {
+					status: "blocked_budget",
+					allowedToExecute: false,
+					reason,
+				};
+				auditLog.record({
+					toolName: input.toolName,
+					mode,
+					policyStatus: blocked.status,
+					outcome: "blocked",
+					httpMethod: method,
+					path: displayPath,
+					monetaryImpacts: money.impacts,
+					operatorNote,
+					summary: reason,
+				});
+				return formatJsonToolResult({ policyDecision: blocked }, true);
+			}
+		}
+
 		try {
-			const response = await credentialProxy.execute({
-				method,
-				path,
-				query: input.query,
-				body: input.body,
-				idempotencyKey: input.idempotencyKey,
-			});
+			const response = await credentialProxy.execute(outbound);
 			if (mutating) {
 				auditLog.record({
 					toolName: input.toolName,

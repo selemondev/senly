@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	confirmPaymentIntent,
+	retrievePaymentIntent,
 	createPaymentIntent,
 	updatePaymentIntent,
 } from "@/core/api/routes/payment-intents/index";
@@ -107,10 +108,12 @@ describe.skipIf(skip !== null)(
 				const response = (await call({
 					context,
 					...input,
-					request: new Request("https://merchant.example.com", {
-						method: "POST",
-						headers: { "idempotency-key": `key-${crypto.randomUUID()}` },
-					}),
+					request:
+						input.request ??
+						new Request("https://merchant.example.com", {
+							method: "POST",
+							headers: { "idempotency-key": `key-${crypto.randomUUID()}` },
+						}),
 					asResponse: true,
 				})) as Response;
 				// SAFETY: payment intent endpoints return JSON matching PaymentIntentBody.
@@ -380,6 +383,61 @@ describe.skipIf(skip !== null)(
 			expect(retryBody).toEqual(firstBody);
 		});
 
+		test("a changed amount cannot be confirmed with earlier terms, even on retry", async () => {
+			const customer = await seedCustomer();
+			const invoice = await seedInvoice(customer.id);
+			const created = await create({
+				amount: 50_000,
+				customer_id: customer.id,
+				invoice_id: invoice.id,
+			});
+			const id = String(created.body?.id);
+			const expected_money = { amount: 50_000, currency: Currency.KES };
+			// SAFETY: asResponse returns a Web Response, checked below before reading its headers.
+			const retrieve = retrievePaymentIntent(rateLimiters) as DirectEndpoint;
+			const read = await retrieve({
+				context,
+				method: "GET",
+				query: {},
+				params: { id },
+				asResponse: true,
+				request: new Request("https://merchant.example.com"),
+			});
+			expect(read).toBeInstanceOf(Response);
+			if (read instanceof Response)
+				expect(read.headers.get("senly-confirmation-precondition")).toBe(
+					"amount-currency-v1",
+				);
+			const changed = await invoke(updatePaymentIntent(rateLimiters), {
+				method: "PUT",
+				params: { id },
+				body: { amount: 60_000 },
+			});
+			expect(changed.status).toBe(200);
+			const request = new Request("https://merchant.example.com", {
+				method: "POST",
+				headers: { "idempotency-key": "stale-terms-" + id },
+			});
+			for (let n = 0; n < 2; n++) {
+				const outcome = await invoke(confirmPaymentIntent(rateLimiters), {
+					method: "POST",
+					params: { id },
+					query: {},
+					body: { expected_money },
+					request,
+				});
+				expect(outcome).toMatchObject({
+					status: 409,
+					code: "PAYMENT_INTENT_AMOUNT_STALE",
+				});
+			}
+			expect(
+				await kit.internalAdapter.confirmPaymentIntent(id, { expected_money }),
+			).toBeNull();
+			expect(await kit.internalAdapter.findPaymentIntentById(id)).toMatchObject(
+				{ status: created.body?.status, amount: 60_000, latest_attempt: null },
+			);
+		});
 		test("refuses to confirm once the invoice is paid by another payment", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedInvoice(customer.id);

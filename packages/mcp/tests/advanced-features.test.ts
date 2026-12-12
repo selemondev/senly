@@ -225,7 +225,14 @@ describe("MCP Elicitation approvals, audit log, trigger_event, and schema_diff",
 			expect(JSON.stringify(mismatchResult)).toContain("blocked_mismatch");
 			expect(executedRefundCalls).toBe(1);
 
-			// 3. Trigger billing event
+			// 3. CLI triggers also create billing records.
+			const declinedTrigger = await client.callTool({
+				name: "senly_trigger_event",
+				arguments: { eventType: "invoice.paid", currency: "usd" },
+			});
+			expect(declinedTrigger.isError).toBe(true);
+			expect(triggeredCommands).toEqual([]);
+			approveNextRequest = true;
 			const triggerResult = await client.callTool({
 				name: "senly_trigger_event",
 				arguments: { eventType: "invoice.paid", currency: "usd" },

@@ -297,6 +297,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 								"IDEMPOTENCY_IN_PROGRESS",
 								"IDEMPOTENCY_OWNERSHIP_LOST",
 								"IDEMPOTENCY_RECORD_EXPIRED",
+								"PAYOUT_RECIPIENT_CHANGED",
 								"PAYOUT_DAILY_LIMIT_EXCEEDED",
 								"CUSTOMER_BALANCE_INSUFFICIENT",
 							],
@@ -316,7 +317,12 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 			const { customer_id, amount, currency, description, metadata } = ctx.body;
 			const fromBalance = ctx.body.from_balance ?? false;
 			const idempotencyScope = `payout.create:${customer_id}`;
+			const expectedPhone =
+				ctx.body.expected_phone_number === undefined
+					? undefined
+					: normalizePhoneNumber(ctx.body.expected_phone_number);
 			const idempotencyRequest = {
+				expected_phone_number: expectedPhone,
 				customer_id,
 				amount,
 				currency,
@@ -374,6 +380,12 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 				);
 			}
 			const phoneNumber = normalizePhoneNumber(customer.phone_number);
+			if (expectedPhone !== undefined && phoneNumber !== expectedPhone)
+				throw new ApiError(
+					"The customer phone number changed. Review the payout recipient again.",
+					"PAYOUT_RECIPIENT_CHANGED",
+					409,
+				);
 
 			await authorizePayoutAction(ctx.context.options, {
 				action: "create",
@@ -531,6 +543,9 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						existing !== null &&
 						stripPrefix(existing.customer_id) === stripPrefix(customer_id) &&
 						existing.amount === amount &&
+						existing.currency === currency &&
+						(expectedPhone === undefined ||
+							existing.phone_number === expectedPhone) &&
 						existing.from_balance === fromBalance &&
 						existing.description === (description ?? null);
 					if (sameRequest) {

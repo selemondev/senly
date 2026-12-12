@@ -693,13 +693,13 @@ export const registerOperationalTools = (
 		},
 	);
 
-	// 12. Read-only, secret-redacted SQL inspection
+	// 12. Scoped operational reports
 	server.registerTool(
 		"senly_query_sql",
 		{
-			title: "Execute read-only redacted SQL query",
+			title: "Read daily billing counts",
 			description:
-				"Executes one validated read-only SQL statement (SELECT, WITH, EXPLAIN, SHOW) through a host-supplied executor that runs it in a READ ONLY transaction with a timeout, and redacts sensitive columns and secret values before returning rows.",
+				"Select day, currency, status and records from senly_mcp.payment_counts or senly_mcp.invoice_counts. Supports equality filters, day ranges, ORDER BY one column and LIMIT.",
 			annotations: {
 				readOnlyHint: true,
 				destructiveHint: false,
@@ -709,38 +709,48 @@ export const registerOperationalTools = (
 			inputSchema: z.object({
 				sql: z
 					.string()
-					.min(1)
 					.describe(
-						"Single read-only SQL statement (SELECT, WITH, EXPLAIN, or SHOW).",
+						"SELECT * FROM senly_mcp.payment_counts WHERE currency = 'KES' ORDER BY day DESC",
 					),
-				maxRows: z
-					.number()
-					.int()
-					.min(1)
-					.max(500)
-					.default(100)
-					.describe("Maximum number of rows to return (1-500)."),
+				maxRows: z.number().int().min(1).max(500).default(100),
 			}),
 		},
 		async ({ sql, maxRows }) => {
+			const audit = (
+				outcome: "succeeded" | "failed" | "blocked",
+				summary: string,
+			) =>
+				runtime.auditLog.record({
+					toolName: "senly_query_sql",
+					mode: runtime.policyGate.getMode(),
+					policyStatus: "read_only",
+					outcome,
+					summary,
+				});
 			const validation = sqlGuard.validate(sql);
 			if (!validation.allowed) {
-				return textError(
-					`SQL query rejected by ReadOnlySqlGuard: ${validation.reason}`,
-				);
+				audit("blocked", "Outside the reporting scope.");
+				return textError(validation.reason);
 			}
 			if (sqlExecutor === undefined) {
+				audit("blocked", "SQL reports are disabled.");
 				return textError(
-					"No read-only sqlExecutor is configured on this @senly/mcp server. Set SENLY_MCP_DATABASE_URL to a read-only database role, or supply sqlExecutor (createPostgresReadOnlyExecutor) in createSenlyMcpServer().",
+					"SQL reports require SENLY_MCP_DATABASE_URL or a scoped sqlExecutor.",
 				);
 			}
+			const report = validation.normalizedSql.includes(
+				"senly_mcp.payment_counts",
+			)
+				? "payment_counts"
+				: "invoice_counts";
 			try {
-				return formatJsonToolResult(
-					await sqlGuard.execute(sqlExecutor, sql, maxRows),
-				);
-			} catch (error) {
+				const result = await sqlGuard.execute(sqlExecutor, sql, maxRows);
+				audit("succeeded", report + " returned " + result.rowCount + " rows.");
+				return formatJsonToolResult(result);
+			} catch {
+				audit("failed", report + " failed.");
 				return textError(
-					`SQL query execution failed: ${error instanceof Error ? error.message : String(error)}`,
+					"Report unavailable. Check the reporting role, views and timeout.",
 				);
 			}
 		},

@@ -9320,6 +9320,39 @@
 		"type": "object"
 	},
 	"customerStateSchema": {
+		"$defs": {
+			"__schema0": {
+				"anyOf": [
+					{
+						"type": "string"
+					},
+					{
+						"type": "number"
+					},
+					{
+						"type": "boolean"
+					},
+					{
+						"type": "null"
+					},
+					{
+						"items": {
+							"$ref": "#/$defs/__schema0"
+						},
+						"type": "array"
+					},
+					{
+						"additionalProperties": {
+							"$ref": "#/$defs/__schema0"
+						},
+						"propertyNames": {
+							"type": "string"
+						},
+						"type": "object"
+					}
+				]
+			}
+		},
 		"additionalProperties": false,
 		"properties": {
 			"benefits": {
@@ -9346,7 +9379,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},
@@ -9492,7 +9527,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},
@@ -9676,7 +9713,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},
@@ -9831,7 +9870,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},
@@ -10048,7 +10089,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},
@@ -10222,7 +10265,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},
@@ -10370,7 +10415,9 @@
 												"type": "string"
 											},
 											"properties": {
-												"additionalProperties": {},
+												"additionalProperties": {
+													"$ref": "#/$defs/__schema0"
+												},
 												"propertyNames": {
 													"type": "string"
 												},

@@ -595,6 +595,12 @@ export const createPaymentIntentsMethods = (
 						{ field: "id", value: paymentIntentId },
 					]);
 					if (!intent) return null;
+					const expected = data?.expected_money ?? intent;
+					if (
+						intent.amount !== expected.amount ||
+						intent.currency !== expected.currency
+					)
+						return null;
 					if (intent.invoice_id) {
 						const payable = await update(
 							"invoices",
@@ -645,6 +651,8 @@ export const createPaymentIntentsMethods = (
 						"payment_intents",
 						[
 							{ field: "id", value: paymentIntentId },
+							{ field: "amount", value: expected.amount },
+							{ field: "currency", value: expected.currency },
 							{
 								field: "status",
 								value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,

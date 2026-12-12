@@ -22,7 +22,7 @@ export interface PolicyEvaluationInput {
 	readonly httpMethod: string;
 	readonly path: string;
 	readonly dryRun: boolean;
-	/** The money the request moves, worked out by the server. Defaults to `none`. */
+	/** The money the request moves, worked out by the server. Omission requires review for mutations. */
 	readonly money?: MonetaryResolution;
 	/** The amount the agent says the request moves; only ever a cross-check. */
 	readonly declaredImpact?: MonetaryAmount;
@@ -33,6 +33,7 @@ export type PolicyDecisionStatus =
 	| "dry_run_only"
 	| "blocked_read_only"
 	| "blocked_mismatch"
+	| "blocked_budget"
 	| "approval_required";
 
 export interface ApprovalImpact {
@@ -50,6 +51,7 @@ export interface PolicyDecision {
 }
 
 export interface PolicyGateOptions {
+	readonly requireKnownImpact?: boolean;
 	readonly mode: McpExecutionMode;
 	/**
 	 * Per-currency spend limits in integer minor units (e.g. `{ USD: 50000, KES: 500000 }`).
@@ -88,10 +90,12 @@ export const totalPerCurrency = (
 
 export class PolicyGate {
 	private readonly mode: McpExecutionMode;
+	private readonly requireKnownImpact: boolean;
 	private readonly currencyCapsMinorUnits: ReadonlyMap<string, number>;
 
 	public constructor(options: PolicyGateOptions) {
 		this.mode = options.mode;
+		this.requireKnownImpact = options.requireKnownImpact === true;
 		const normalizedCaps = new Map<string, number>();
 		for (const [currencyCode, capValue] of Object.entries(
 			options.currencyCapsMinorUnits ?? {},
@@ -147,8 +151,23 @@ export class PolicyGate {
 			};
 		}
 
-		const money: MonetaryResolution = input.money ?? { kind: "none" };
+		const money: MonetaryResolution = input.money ?? {
+			kind: "unknown",
+			reason: "missing mutation classification",
+		};
 
+		if (
+			this.requireKnownImpact &&
+			(money.kind === "unknown" ||
+				(money.kind === "known" && !totalPerCurrency(money.impacts)?.size))
+		) {
+			return {
+				status: "blocked_budget",
+				allowedToExecute: false,
+				reason:
+					"Daily budgets require a known monetary impact. Use a separate operator workflow.",
+			};
+		}
 		if (money.kind === "unknown") {
 			return {
 				status: "approval_required",
