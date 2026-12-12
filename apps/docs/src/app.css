@@ -684,6 +684,13 @@ html:has(#nd-nav) {
 	}
 }
 
+/* Skip layout for distant chapters. Remember their measured size on return. */
+[data-landing-hero] ~ section,
+[data-landing-hero] ~ .band > section {
+	content-visibility: auto;
+	contain-intrinsic-block-size: auto 48rem;
+}
+
 .btn-ember {
 	position: relative;
 	isolation: isolate;

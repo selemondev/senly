@@ -9,7 +9,7 @@ import { fileMark, iconifyMark, type VectorMark } from "./ecosystem-logos";
 import { FRAMEWORK_FILES } from "./frameworks-snippets";
 import { FrameworksStage, type Framework } from "./frameworks-stage";
 import { Section } from "./kit";
-import { highlightCodeNode } from "./kit/highlight-twoslash";
+import { highlightCode } from "./kit/highlight";
 
 type FrameworkSource = Omit<Framework, "files" | "id"> & {
 	id: keyof typeof FRAMEWORK_FILES;
@@ -131,7 +131,7 @@ export async function Frameworks() {
 							? await Promise.all(
 									FRAMEWORK_FILES[framework.id].map(async ({ name, code }) => ({
 										name,
-										node: await highlightCodeNode(code, "ts"),
+										html: await highlightCode(code, "ts"),
 									})),
 								)
 							: FRAMEWORK_FILES[framework.id].map(({ name }) => ({ name })),

@@ -31,7 +31,6 @@ import {
 } from "./cli-transcripts";
 import { FrameDots } from "./kit/frame";
 import type { CommandToken, TerminalColors } from "./kit/highlight";
-import { Showcase, type ShowcaseItem } from "./kit/showcase";
 import { useSwap } from "./kit/use-swap";
 
 const SPIN_FRAMES = ["◒", "◐", "◓", "◑"];
@@ -357,7 +356,7 @@ export function Run({
 
 const SIZER_IDS = TRANSCRIPT_IDS.filter((id) => id !== "init");
 
-function CliTerminal({
+export function CliTerminal({
 	id,
 	replay,
 	playing,
@@ -535,30 +534,5 @@ function CliTerminal({
 				</div>
 			</div>
 		</div>
-	);
-}
-
-export function CliShowcase({
-	views,
-	commands,
-	colors,
-}: {
-	views: readonly (ShowcaseItem & { id: TranscriptId })[];
-	commands: Commands;
-	colors: TerminalColors;
-}) {
-	return (
-		<Showcase
-			views={views}
-			stage={(index, playing, replay) => (
-				<CliTerminal
-					id={views[index]?.id ?? "init"}
-					replay={replay}
-					playing={playing}
-					commands={commands}
-					colors={colors}
-				/>
-			)}
-		/>
 	);
 }
