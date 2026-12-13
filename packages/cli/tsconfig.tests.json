@@ -9,6 +9,7 @@
     "incremental": true,
     "tsBuildInfoFile": "${configDir}/node_modules/.cache/ts/tests.tsbuildinfo",
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "rootDir": "../..",
     "paths": {
       "@/core/*": ["../senly/src/*"],
