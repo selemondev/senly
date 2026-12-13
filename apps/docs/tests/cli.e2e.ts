@@ -328,18 +328,18 @@ test("renewal commands show a failed payment and its successful retry", async ({
 	).toHaveAttribute("aria-expanded", "true");
 	await expect(section.getByText("Upcoming")).toBeVisible();
 	await expect(section.getByText("Upcoming", { exact: true })).toHaveAttribute(
-		"data-variant",
-		"secondary",
+		"data-tone",
+		"neutral",
 	);
 	await section.getByRole("button", "Advance to the renewal").tap();
 	await expect(section.getByText("Past due")).toBeVisible();
 	await expect(section.getByText("Past due", { exact: true })).toHaveAttribute(
-		"data-variant",
+		"data-tone",
 		"warning",
 	);
 	await expect(section.getByText("Open")).toBeVisible();
 	await expect(section.getByText("Open", { exact: true })).toHaveAttribute(
-		"data-variant",
+		"data-tone",
 		"info",
 	);
 	await expect(
@@ -350,12 +350,12 @@ test("renewal commands show a failed payment and its successful retry", async ({
 	await browser.keyboard.press("Enter");
 	await expect(section.getByText("Paid")).toBeVisible();
 	await expect(section.getByText("Paid", { exact: true })).toHaveAttribute(
-		"data-variant",
+		"data-tone",
 		"success",
 	);
 	await expect(section.getByText("Active")).toBeVisible();
 	await expect(section.getByText("Active", { exact: true })).toHaveAttribute(
-		"data-variant",
+		"data-tone",
 		"success",
 	);
 	await expect(
