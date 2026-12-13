@@ -52,7 +52,7 @@ test("the Product menu links to the Schema page", async ({
 	await app.open("/");
 	await screen.getByRole("button", "Product").first().tap();
 	await screen
-		.getByRole("link", "Schema Billing tables in PostgreSQL or MySQL")
+		.getByRole("link", /^Schema\b/)
 		.first()
 		.tap();
 	await expect(browser).toHaveURL("/schema");

@@ -61,8 +61,8 @@ import { PACKAGE_MANAGER_CHOICE } from "./src/components/landing/kit/install-com
 import { CodeTabTrigger } from "./src/components/site/code-tab-trigger";
 import { SiteLogo } from "./src/components/site/logo";
 import { MOD_KEY } from "./src/components/site/mod-key";
-import { NAV_ITEM_CLASS, NAV_MENUS } from "./src/components/site/nav-data";
-import { NavMenu } from "./src/components/site/nav-menu";
+import { NAV_MENUS } from "./src/components/site/nav-data";
+import { MobileNavMenu, NavMenu } from "./src/components/site/nav-menu";
 import { SenlyNotFound } from "./src/components/site/not-found";
 import { OgImage } from "./src/components/site/og-image";
 import { SenlySearchDialog } from "./src/components/site/search-dialog";
@@ -86,7 +86,7 @@ const CHANGELOG_NAV_ITEM = (
 			href={`${GITHUB_URL}/releases`}
 			target="_blank"
 			rel="noreferrer"
-			className={NAV_ITEM_CLASS}
+			className="site-nav-item"
 		>
 			Changelog
 			<span className="sr-only"> (opens in a new tab)</span>
@@ -94,23 +94,27 @@ const CHANGELOG_NAV_ITEM = (
 	</li>
 );
 
+const CHANGELOG_MENU_ITEM: LinkItemType = {
+	text: "Changelog",
+	url: `${GITHUB_URL}/releases`,
+	external: true,
+	on: "menu",
+};
+
 const MENU_LINKS: LinkItemType[] = [
 	...NAV_MENUS.map((menu) => ({
 		type: "menu" as const,
 		on: "menu" as const,
 		text: menu.text,
-		items: menu.links.map(({ text, description, url }) => ({
-			text,
-			description,
-			url,
-		})),
+		items: menu.groups.flatMap((group) =>
+			group.links.map(({ text, description, url }) => ({
+				text,
+				description,
+				url,
+			})),
+		),
 	})),
-	{
-		text: "Changelog",
-		url: `${GITHUB_URL}/releases`,
-		external: true,
-		on: "menu",
-	},
+	CHANGELOG_MENU_ITEM,
 ];
 
 // Not `githubUrl`: its built-in icon is an unnamed role="img" svg inside the labelled link.
@@ -360,7 +364,10 @@ export default defineConfig({
 	content: docs.toFumadocsSource(),
 	site: {
 		name: SITE_NAME,
-		baseUrl: "https://senly.dev",
+		baseUrl:
+			process.env.SENLY_DOCS_BETA === "1"
+				? "https://beta.senly.dev"
+				: "https://senly.dev",
 	},
 	meta: {
 		root() {
@@ -379,13 +386,10 @@ export default defineConfig({
 			url: "/",
 		},
 		links: [
-			...NAV_MENUS.map((menu) => ({
-				type: "custom" as const,
-				on: "nav" as const,
-				children: <NavMenu id={menu.id} />,
-			})),
+			{ type: "custom", on: "nav", children: <NavMenu /> },
 			{ type: "custom", on: "nav", children: CHANGELOG_NAV_ITEM },
-			...MENU_LINKS,
+			{ type: "custom", on: "menu", children: <MobileNavMenu /> },
+			CHANGELOG_MENU_ITEM,
 			GITHUB_LINK,
 		],
 		themeSwitch: { enabled: false },

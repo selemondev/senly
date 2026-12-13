@@ -36,10 +36,7 @@ test("the Product menu links UI to its page", async ({
 }) => {
 	await app.open("/");
 	await screen.getByRole("button", "Product").first().tap();
-	await screen
-		.getByRole("link", "UI Checkout, pricing, invoice and usage screens")
-		.first()
-		.tap();
+	await screen.getByRole("link", /^UI\b/).first().tap();
 	await expect(browser).toHaveURL("/ui");
 });
 
