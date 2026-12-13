@@ -156,6 +156,7 @@ const PRODUCT_ID = "prod_0199a0a0-0000-7000-8000-000000000023";
 
 const answeredRow = {
 	...answered,
+	currency: "KES",
 	customer_id: summary.customerId,
 	status: "CANCELED",
 	items: [
@@ -168,12 +169,14 @@ const answeredRow = {
 				object: "price",
 				product_id: PRODUCT_ID,
 				type: "RECURRING",
-				unit_amount: 2_500,
-				currency: "KES",
+				unit_amount: 700,
+				currency: "USD",
+				currency_options: { KES: { unit_amount: 2_500 } },
+				transform_quantity: { divide_by: 100, round: "NEAREST" },
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
 			},
-			quantity: 1,
+			quantity: 120,
 			created_at: 1_700_000_000,
 		},
 	],
@@ -201,7 +204,8 @@ const summaryFromAnswer: SubscriptionSummary = {
 	plan: {
 		productName: PRODUCT_ID,
 		unitAmount: 2_500,
-		quantity: 1,
+		quantity: 120,
+		billedQuantity: 1,
 		amount: 2_500,
 		itemCount: 1,
 		usageOnly: false,

@@ -19,7 +19,7 @@ import {
 	type PaymentErrorSource,
 	paymentErrorSource,
 } from "@senly/core/errors";
-import type { TaxBehavior } from "@senly/shared";
+import { packageQuantity, type TaxBehavior } from "@senly/shared";
 import * as z from "zod";
 
 import {
@@ -178,7 +178,6 @@ import type {
 	PaymentMethodListQuery,
 	PaymentMethodState,
 	PaymentMethodSummary,
-	PaymentLinkLineItem,
 	PaymentLinkList,
 	PaymentLinkListRow,
 	PaymentLinkListQuery,
@@ -328,6 +327,7 @@ export type SdkSubscriptionItem = {
 
 export type SdkSubscription = {
 	id: string;
+	currency?: string;
 	customer_id: string;
 	status: string;
 	items: SdkSubscriptionItem[];
@@ -357,6 +357,7 @@ export type SdkCheckoutSessionLineItem = {
 
 export type SdkCheckoutSession = {
 	id: string;
+	currency?: string;
 	mode: string;
 	customer_id: string;
 	customer_email: string;
@@ -380,6 +381,8 @@ export type CheckoutPrice = {
 	productName: string;
 	unitAmount: number;
 	currency: string;
+	transform?: SdkPrice["transform_quantity"];
+	currencyOptions?: Map<string, number>;
 };
 
 export type SdkUsageEvent = {
@@ -540,6 +543,8 @@ export type SdkWebhookDeliveryFull = {
 
 export type SdkPrice = {
 	id: string;
+	transform_quantity?: { divide_by: number | null; round: string | null };
+	currency_options?: Partial<Record<string, { unit_amount?: number | null }>>;
 	product_id: string;
 	unit_amount: number | null;
 	currency: string;
@@ -1131,6 +1136,8 @@ type ProductRow = {
 
 export type PriceRow = {
 	id: string;
+	transform_quantity_divide_by: number | null;
+	transform_quantity_round: string | null;
 	product_id: string;
 	unit_amount: number;
 	currency: string;
@@ -1147,6 +1154,7 @@ export type PriceRow = {
 
 export type PaymentLinkRow = {
 	id: string;
+	currency?: string;
 	mode: CheckoutSessionMode;
 	active: boolean;
 	allow_promotion_codes: boolean;
@@ -1408,6 +1416,13 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PriceRow>>>;
+		findMany(data: {
+			model: "price_currency_options";
+			where: DomainWhere[];
+			limit: number;
+		}): Promise<
+			Array<{ price_id: string; currency: string; unit_amount: number | null }>
+		>;
 		findMany(data: {
 			model: "benefits";
 			where?: DomainWhere[];
@@ -10198,6 +10213,7 @@ const productNameOf = (
 export type SdkSubscriptionRow = Pick<
 	SdkSubscription,
 	| "id"
+	| "currency"
 	| "customer_id"
 	| "status"
 	| "collection_method"
@@ -10216,6 +10232,8 @@ export type SdkSubscriptionRow = Pick<
 				| "type"
 				| "unit_amount"
 				| "currency"
+				| "currency_options"
+				| "transform_quantity"
 				| "billing_interval"
 				| "billing_interval_count"
 			>;
@@ -10225,38 +10243,69 @@ export type SdkSubscriptionRow = Pick<
 
 type ItemPrice = SdkSubscriptionRow["items"][number]["price"];
 
+const itemUnitAmount = (
+	price: ItemPrice,
+	currency = price.currency,
+): number | null =>
+	currency === price.currency
+		? price.unit_amount
+		: (price.currency_options?.[currency]?.unit_amount ?? null);
+
+const billedQuantity = (
+	quantity: number,
+	transform: SdkPrice["transform_quantity"],
+) =>
+	packageQuantity(
+		quantity,
+		transform?.divide_by ?? null,
+		transform?.round ?? null,
+	);
+
 const sameCadence = (a: ItemPrice, b: ItemPrice): boolean =>
-	a.currency === b.currency &&
 	a.billing_interval === b.billing_interval &&
 	(a.billing_interval_count ?? 1) === (b.billing_interval_count ?? 1);
 
 export const planOf = (
 	items: SdkSubscriptionRow["items"],
 	productNames: ReadonlyMap<string, string>,
+	subscriptionCurrency?: string,
 ): SubscriptionPlan | null => {
 	const ordered = itemsInOrder({ items });
 	const anchor =
 		ordered.find((item) => item.price.type !== "METERED") ?? ordered[0];
 	if (anchor === undefined) return null;
+	const currency = subscriptionCurrency ?? anchor.price.currency;
 	const billed = ordered.filter(
 		(item) =>
-			item.price.type !== "METERED" && sameCadence(item.price, anchor.price),
+			item.price.type !== "METERED" &&
+			(subscriptionCurrency !== undefined ||
+				item.price.currency === currency) &&
+			sameCadence(item.price, anchor.price),
 	);
 	let amount: number | null = billed.length === 0 ? null : 0;
 	for (const item of billed) {
-		amount =
-			amount === null || item.price.unit_amount === null
-				? null
-				: amount + item.price.unit_amount * item.quantity;
+		const unitAmount = itemUnitAmount(item.price, currency);
+		if (amount === null || unitAmount === null) {
+			amount = null;
+			break;
+		}
+		amount +=
+			unitAmount * billedQuantity(item.quantity, item.price.transform_quantity);
 	}
 	return {
 		productName: productNameOf(anchor.price, productNames),
-		unitAmount: anchor.price.unit_amount,
+		unitAmount: itemUnitAmount(anchor.price, currency),
 		quantity: anchor.quantity,
+		...(anchor.price.transform_quantity?.divide_by && {
+			billedQuantity: billedQuantity(
+				anchor.quantity,
+				anchor.price.transform_quantity,
+			),
+		}),
 		amount,
 		itemCount: billed.length,
 		usageOnly: billed.length === 0,
-		currency: anchor.price.currency,
+		currency,
 		interval: anchor.price.billing_interval,
 		intervalCount: anchor.price.billing_interval_count,
 	};
@@ -10273,7 +10322,7 @@ export const toSubscriptionSummary = (
 		customerId: subscription.customer_id,
 		customerName,
 		status: subscription.status as SubscriptionStatus,
-		plan: planOf(subscription.items, productNames),
+		plan: planOf(subscription.items, productNames, subscription.currency),
 		collectionMethod: subscription.collection_method as InvoiceCollectionMethod,
 		cancelAtPeriodEnd: subscription.cancel_at_period_end,
 		canceledAt: isoOrNull(subscription.canceled_at),
@@ -10743,20 +10792,25 @@ const readSubscriptionExtras = async (
 		!subscription.cancel_at_period_end &&
 		subscription.ended_at === null &&
 		items.length > 0;
+	const currency = subscription.currency ?? items[0]?.price.currency ?? "";
 	const lines = items.map((item) => {
 		const metered = item.price.type === "METERED" || meterIdOf(item) !== null;
-		const flat =
+		const fixed =
 			!metered &&
 			(item.price.pricing_model === "FLAT" ||
-				item.price.pricing_model === "PER_UNIT") &&
-			item.price.unit_amount !== null;
-		const unitAmount = flat ? item.price.unit_amount : null;
+				item.price.pricing_model === "PER_UNIT" ||
+				item.price.pricing_model === "PACKAGE");
+		const unitAmount = fixed ? itemUnitAmount(item.price, currency) : null;
 		return {
 			itemId: item.id,
 			description: productNameOf(item.price, productNames),
 			quantity: item.quantity,
 			unitAmount,
-			amount: unitAmount === null ? null : unitAmount * item.quantity,
+			amount:
+				unitAmount === null
+					? null
+					: unitAmount *
+						billedQuantity(item.quantity, item.price.transform_quantity),
 			metered,
 		};
 	});
@@ -10793,7 +10847,7 @@ const readSubscriptionExtras = async (
 							? isoFromUnix(subscription.trial_end)
 							: periodEnd,
 					reason,
-					currency: items[0]?.price.currency ?? "",
+					currency,
 					total,
 					lines,
 				}
@@ -10871,11 +10925,17 @@ export const readSubscriptionDetail = async (
 			priceId: item.price.id,
 			productId: item.price.product_id,
 			productName: productNameOf(item.price, productNames),
-			unitAmount: item.price.unit_amount,
-			currency: item.price.currency,
+			unitAmount: itemUnitAmount(item.price, subscription.currency),
+			currency: subscription.currency ?? item.price.currency,
 			interval: item.price.billing_interval,
 			intervalCount: item.price.billing_interval_count,
 			quantity: item.quantity,
+			...(item.price.transform_quantity?.divide_by && {
+				billedQuantity:
+					item.price.type === "METERED"
+						? null
+						: billedQuantity(item.quantity, item.price.transform_quantity),
+			}),
 			seats,
 		})),
 		pendingChange:
@@ -10936,6 +10996,52 @@ const linesInOrder = (session: {
 }): SdkCheckoutSessionLineItem[] =>
 	[...session.line_items].sort((a, b) => a.id - b.id);
 
+const publicPriceId = (id: string): string =>
+	id.startsWith(PRICE_ID_PREFIX) ? id : `${PRICE_ID_PREFIX}${id}`;
+
+type CheckoutLines = {
+	currency?: string;
+	line_items: ReadonlyArray<{ price_id: string; quantity: number }>;
+};
+
+const pricedCheckout = (
+	input: CheckoutLines,
+	prices: ReadonlyMap<string, CheckoutPrice>,
+) => {
+	const [first] = input.line_items;
+	const currency =
+		input.currency ??
+		(first && prices.get(publicPriceId(first.price_id))?.currency);
+	const lineItems: CheckoutSessionLineItem[] = [];
+	let amount = 0;
+	for (const line of input.line_items) {
+		const priceId = publicPriceId(line.price_id);
+		const price = prices.get(priceId);
+		if (price === undefined || currency === undefined) continue;
+		const unitAmount =
+			price.currency === currency
+				? price.unitAmount
+				: price.currencyOptions?.get(currency);
+		if (unitAmount === undefined) continue;
+		const lineAmount =
+			unitAmount * billedQuantity(line.quantity, price.transform);
+		lineItems.push({
+			priceId,
+			productId: price.productId,
+			productName: price.productName,
+			unitAmount,
+			currency,
+			quantity: line.quantity,
+			amount: lineAmount,
+		});
+		amount += lineAmount;
+	}
+	if (lineItems.length !== input.line_items.length || lineItems.length === 0) {
+		return { lineItems, amount: 0, currency: null };
+	}
+	return { lineItems, amount, currency: currency ?? null };
+};
+
 export const toCheckoutSessionSummary = (
 	session: SdkCheckoutSession,
 	customerName: string | null,
@@ -10943,7 +11049,10 @@ export const toCheckoutSessionSummary = (
 	now: Date,
 ): CheckoutSessionSummary => {
 	const lines = linesInOrder(session);
-	const [first] = lines;
+	const { amount, currency } = pricedCheckout(
+		{ ...session, line_items: lines },
+		prices,
+	);
 	// SAFETY: checkout_sessions.mode and status are constrained by the database schema to CheckoutSessionMode and CheckoutSessionStatus.
 	return {
 		id: session.id,
@@ -10954,15 +11063,8 @@ export const toCheckoutSessionSummary = (
 		status: session.status as CheckoutSessionStatus,
 		pastExpiry:
 			session.status === "OPEN" && session.expires_at * 1000 < now.getTime(),
-		amount: lines.reduce(
-			(total, line) =>
-				total + (prices.get(line.price_id)?.unitAmount ?? 0) * line.quantity,
-			0,
-		),
-		currency:
-			first === undefined
-				? null
-				: (prices.get(first.price_id)?.currency ?? null),
+		amount,
+		currency,
 		itemCount: lines.length,
 		linkUrl: session.url,
 		paymentIntentId: session.payment_intent_id,
@@ -10986,14 +11088,40 @@ export const toCheckoutSessionSummary = (
 	};
 };
 
-const readLinePrices = (
+const readLinePrices = async (
 	ctx: DomainContext,
-	lines: ReadonlyArray<{ price_id: string }>,
-): Promise<Map<string, CheckoutPrice>> =>
-	readPricesById(
+	groups: ReadonlyArray<CheckoutLines>,
+): Promise<Map<string, CheckoutPrice>> => {
+	const prices = await readPricesById(
 		ctx,
-		lines.map((line) => line.price_id),
+		groups.flatMap((group) =>
+			group.line_items.map((line) => publicPriceId(line.price_id)),
+		),
 	);
+	const alternates = new Set<string>();
+	for (const { currency, line_items } of groups) {
+		if (!currency) continue;
+		for (const line of line_items) {
+			const id = publicPriceId(line.price_id);
+			if (prices.get(id)?.currency !== currency) {
+				alternates.add(id.slice(PRICE_ID_PREFIX.length));
+			}
+		}
+	}
+	if (alternates.size === 0) return prices;
+	const options = await ctx.adapter.findMany({
+		model: "price_currency_options",
+		where: [{ field: "price_id", value: [...alternates], operator: "in" }],
+		limit: UNCAPPED,
+	});
+	for (const option of options) {
+		const price = prices.get(publicPriceId(option.price_id));
+		if (!price || option.unit_amount === null) continue;
+		price.currencyOptions ??= new Map();
+		price.currencyOptions.set(option.currency, Number(option.unit_amount));
+	}
+	return prices;
+};
 
 const readPricesById = async (
 	ctx: DomainContext,
@@ -11026,6 +11154,10 @@ const readPricesById = async (
 				{
 					productId,
 					productName: productNameOf({ product_id: productId }, productNames),
+					transform: {
+						divide_by: row.transform_quantity_divide_by,
+						round: row.transform_quantity_round,
+					},
 					unitAmount: row.unit_amount,
 					currency: row.currency,
 				},
@@ -11044,10 +11176,7 @@ export const toCheckoutSessionRows = async (
 			ctx,
 			sessions.map((session) => session.customer_id),
 		),
-		readLinePrices(
-			ctx,
-			sessions.flatMap((session) => session.line_items),
-		),
+		readLinePrices(ctx, sessions),
 	]);
 	return sessions.map((session) =>
 		toCheckoutSessionSummary(
@@ -11125,7 +11254,7 @@ export const readCheckoutSessionSummary = async (
 	const session = await findCheckoutSession(ctx, sessionId);
 	const [customerName, prices] = await Promise.all([
 		readCustomerName(ctx, session.customer_id),
-		readLinePrices(ctx, session.line_items),
+		readLinePrices(ctx, [session]),
 	]);
 	return toCheckoutSessionSummary(session, customerName, prices, now);
 };
@@ -11190,7 +11319,7 @@ export const readCheckoutSessionDetail = async (
 	const [customerName, prices, intent, events, discount, [rawRow]] =
 		await Promise.all([
 			readCustomerName(ctx, session.customer_id),
-			readLinePrices(ctx, session.line_items),
+			readLinePrices(ctx, [session]),
 			intentId === null
 				? null
 				: ctx.internalAdapter.findPaymentIntentById(
@@ -11217,26 +11346,11 @@ export const readCheckoutSessionDetail = async (
 		]);
 	const invoice = await readSessionInvoice(ctx, session, intent);
 
-	const lineItems = session.line_items.flatMap(
-		(line): CheckoutSessionLineItem[] => {
-			const price = prices.get(line.price_id);
-			return price === undefined
-				? []
-				: [
-						{
-							priceId: line.price_id,
-							productId: price.productId,
-							productName: price.productName,
-							unitAmount: price.unitAmount,
-							currency: price.currency,
-							quantity: line.quantity,
-							amount: price.unitAmount * line.quantity,
-						},
-					];
-		},
-	);
-	const currency = lineItems[0]?.currency;
-	const subtotal = lineItems.reduce((total, line) => total + line.amount, 0);
+	const {
+		lineItems,
+		currency,
+		amount: subtotal,
+	} = pricedCheckout(session, prices);
 	const testClockId = rawRow?.test_clock_id ?? null;
 	const testClock =
 		testClockId === null
@@ -11270,7 +11384,7 @@ export const readCheckoutSessionDetail = async (
 				: `${PAYMENT_LINK_ID_PREFIX}${paymentLinkId}`,
 		timeline: events.data.map(toEventSummary),
 		totals:
-			currency === undefined
+			currency === null
 				? null
 				: invoice === null
 					? {
@@ -11286,7 +11400,7 @@ export const readCheckoutSessionDetail = async (
 							discount: invoice.discount,
 							tax: invoice.tax,
 							total: invoice.total,
-							currency,
+							currency: invoice.currency,
 							fromInvoice: true,
 						},
 		invoice:
@@ -11304,40 +11418,28 @@ export const readCheckoutSessionDetail = async (
 	};
 };
 
-const publicPriceId = (id: string): string =>
-	id.startsWith(PRICE_ID_PREFIX) ? id : `${PRICE_ID_PREFIX}${id}`;
-
 const toPaymentLinkSummary = (
 	row: PaymentLinkRow,
 	prices: ReadonlyMap<string, CheckoutPrice>,
 ): PaymentLinkSummary => {
-	const lineItems = row.line_items.flatMap((line): PaymentLinkLineItem[] => {
-		const priceId = publicPriceId(line.price_id);
-		const price = prices.get(priceId);
-		return price === undefined
-			? []
-			: [
-					{
-						priceId,
-						productName: price.productName,
-						unitAmount: price.unitAmount,
-						currency: price.currency,
-						quantity: line.quantity,
-					},
-				];
-	});
+	const { lineItems, currency, amount } = pricedCheckout(row, prices);
 	return {
 		id: `${PAYMENT_LINK_ID_PREFIX}${row.id}`,
 		url: row.url,
 		mode: row.mode,
 		active: row.active,
 		allowPromotionCodes: row.allow_promotion_codes,
-		lineItems,
-		amount: lineItems.reduce(
-			(total, line) => total + line.unitAmount * line.quantity,
-			0,
+		lineItems: lineItems.map(
+			({ priceId, productName, unitAmount, currency, quantity }) => ({
+				priceId,
+				productName,
+				unitAmount,
+				currency,
+				quantity,
+			}),
 		),
-		currency: lineItems[0]?.currency ?? null,
+		amount,
+		currency,
 		createdAt: row.created_at.toISOString(),
 	};
 };
@@ -11363,14 +11465,7 @@ export const readPaymentLinks = async (
 		sortBy: { field: "id", direction },
 	});
 	const page = cursorPage(found, query.limit, backward);
-	const prices = await readLinePrices(
-		ctx,
-		page.rows.flatMap((row) =>
-			row.line_items.map((line) => ({
-				price_id: publicPriceId(line.price_id),
-			})),
-		),
-	);
+	const prices = await readLinePrices(ctx, page.rows);
 	const physicalIds = page.rows.map((row) => row.id);
 	const sessions =
 		physicalIds.length === 0

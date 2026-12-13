@@ -1,3 +1,4 @@
+import { TransformQuantityRound } from "@senly/shared";
 import * as z from "zod";
 
 import {
@@ -961,13 +962,6 @@ type RefundProcessBody = {
 	transfer_predates_refund?: boolean;
 };
 
-type PaymentMethodTypedBody = {
-	customer_id: string;
-	phone_number?: string;
-	provider?: string;
-	metadata: Record<string, string>;
-};
-
 export const createPayout = async (
 	api: DomainWriteCallables,
 	input: unknown,
@@ -1343,11 +1337,31 @@ export const attachRefundTransaction = async (
 	return detailOf(refundId);
 };
 
+type ReceiptInvoiceCurrencies = (
+	receiptId: string,
+	invoiceId: string,
+) => Promise<{ receipt: string; invoice: string }>;
+
+const checkReceiptCurrency = async (
+	read: ReceiptInvoiceCurrencies,
+	receiptId: string,
+	invoiceId: string,
+): Promise<void> => {
+	const currencies = await read(receiptId, invoiceId);
+	if (currencies.invoice !== currencies.receipt) {
+		throw new StudioDomainError(
+			"invalid_input",
+			`Choose an invoice in ${currencies.receipt}, the receipt currency.`,
+		);
+	}
+};
+
 export const creditReceipt = async (
 	api: DomainWriteCallables,
 	receiptId: string,
 	input: unknown,
 	detailOf: (receiptId: string) => Promise<ReceiptDetail>,
+	currenciesOf: ReceiptInvoiceCurrencies,
 ): Promise<ReceiptDetail> => {
 	if (!receiptIdSchema.safeParse(receiptId).success) {
 		throw new StudioDomainError(
@@ -1365,6 +1379,7 @@ export const creditReceipt = async (
 			"This app's @senly/core is too old to credit a payment receipt. Upgrade @senly/core.",
 		);
 	}
+	if (invoiceId) await checkReceiptCurrency(currenciesOf, receiptId, invoiceId);
 	try {
 		await credit({
 			params: { id: `${RECEIPT_ID_PREFIX}${receiptId}` },
@@ -1396,6 +1411,7 @@ export const resolveReceipt = async (
 	receiptId: string,
 	input: unknown,
 	detailOf: (receiptId: string) => Promise<ReceiptDetail>,
+	currenciesOf: ReceiptInvoiceCurrencies,
 ): Promise<ReceiptDetail> => {
 	if (!receiptIdSchema.safeParse(receiptId).success) {
 		throw new StudioDomainError(
@@ -1425,6 +1441,7 @@ export const resolveReceipt = async (
 		body.customer = data.customerId;
 	}
 	if (data.invoiceId !== undefined) {
+		await checkReceiptCurrency(currenciesOf, receiptId, data.invoiceId);
 		body.apply_to_invoice = data.invoiceId;
 	}
 	if (data.overrideScreening === true) {
@@ -2148,20 +2165,15 @@ export const createPaymentMethod = async (
 	const parsed = paymentMethodCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
 	const raw = parsed.data;
-	let body: PaymentMethodTypedBody | typeof raw = raw;
-	if ("type" in raw) {
-		const created: PaymentMethodTypedBody = {
-			customer_id: raw.customer_id,
-			phone_number: raw.phone_number ?? raw.payer_identifier,
-			metadata: {
-				...raw.metadata,
-				type: raw.type,
-				network: raw.network,
-			},
-		};
-		if (raw.provider !== undefined) created.provider = raw.provider;
-		body = created;
-	}
+	const body =
+		raw.type === undefined
+			? raw
+			: {
+					customer_id: raw.customer_id,
+					phone_number: raw.phone_number,
+					provider: raw.provider,
+					metadata: { ...raw.metadata, type: raw.type, network: raw.network },
+				};
 
 	const answer = await paymentMethodCall(
 		() => api.paymentMethods.create({ body }),
@@ -2799,6 +2811,7 @@ export type SubscriptionSummaryOf = (
 
 const sdkSubscriptionRowSchema = z.object({
 	id: z.string(),
+	currency: z.string().optional(),
 	customer_id: z.string(),
 	status: z.string(),
 	items: z.array(z.unknown()),
@@ -2820,6 +2833,18 @@ const sdkSubscriptionItemSchema = z.object({
 		type: z.string(),
 		unit_amount: z.number().nullable(),
 		currency: z.string(),
+		currency_options: z
+			.record(
+				z.string(),
+				z.object({ unit_amount: z.number().nullable().optional() }),
+			)
+			.optional(),
+		transform_quantity: z
+			.object({
+				divide_by: z.number().int().positive().nullable(),
+				round: z.enum(TransformQuantityRound).nullable(),
+			})
+			.optional(),
 		billing_interval: z.string().nullable(),
 		billing_interval_count: z.number().nullable(),
 	}),

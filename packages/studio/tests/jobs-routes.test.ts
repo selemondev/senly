@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createJobsLane, matchJobsRoute } from "../src/lanes/jobs";
 import {
+	enqueueInputSchema,
 	decodeActivityQuery,
 	encodeActivityQuery,
 	JOBS_ACTIVITY_PATH,
@@ -20,6 +21,7 @@ import {
 import type { JobLike, QueueLike } from "../src/lanes/jobs/queue-like";
 import { resolveJobsQueues } from "../src/lanes/jobs/queues";
 import { parseRunSearch, payloadFieldMatches } from "../src/lanes/jobs/read";
+import { fitsWriteBody, parseWriteJson } from "../src/lanes/write-json";
 
 const QUEUE = "senly-payment-process";
 const ID = "repeat:payment-status-poll:1700000000000/x";
@@ -273,5 +275,31 @@ describe("createJobsLane", () => {
 			finishedAt: null,
 			failedReason: null,
 		});
+	});
+});
+
+describe("Studio write validation", () => {
+	it("checks UTF-8 request size and refuses values that cannot safely round-trip", () => {
+		expect(fitsWriteBody("a".repeat(65536))).toBe(true);
+		expect(fitsWriteBody("é".repeat(32769))).toBe(false);
+		expect(parseWriteJson('{"data":{"items":[true,null,1.25]}}').ok).toBe(true);
+		expect(parseWriteJson('{"amount":1e400}').ok).toBe(false);
+		expect(parseWriteJson('{"data":{"__proto__":"value"}}').ok).toBe(false);
+		expect(parseWriteJson("[".repeat(65) + "0" + "]".repeat(65)).ok).toBe(
+			false,
+		);
+	});
+	it("rejects invalid dates and empty queues at the connector", () => {
+		const job = { queue: QUEUE, name: "follow-up", data: {} };
+		expect(enqueueInputSchema.safeParse({ ...job, delayMs: 250 }).success).toBe(
+			true,
+		);
+		expect(
+			enqueueInputSchema.safeParse({ ...job, delayMs: Number.MAX_SAFE_INTEGER })
+				.success,
+		).toBe(false);
+		expect(enqueueInputSchema.safeParse({ ...job, queue: "  " }).success).toBe(
+			false,
+		);
 	});
 });
