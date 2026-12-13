@@ -374,6 +374,9 @@ describe("wallet subpaths in a Node consumer of the tarballs", () => {
 			"viem",
 			"@walletconnect/universal-provider",
 			"@wallet-standard/app",
+			"@solana/kit",
+			"@solana-program/token",
+			"@solana/wallet-standard-features",
 			"@solana-mobile/wallet-standard-mobile",
 		]) {
 			await expect(
