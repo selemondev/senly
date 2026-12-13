@@ -18,6 +18,38 @@ test("every landing chapter renders", async ({ app, screen }) => {
 	}
 });
 
+test("the Docs menu opens the API reference", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await app.open("/");
+	await screen.getByRole("button", "Docs", { exact: true }).first().tap();
+	await screen
+		.getByRole("link", /^API reference\b/)
+		.first()
+		.tap();
+	await expect(browser).toHaveURL("/docs/api");
+});
+
+test("the mobile menu closes when a visitor jumps to Plugins", async ({
+	app,
+	screen,
+	browser,
+}) => {
+	await browser.setViewport({ width: 390, height: 844 });
+	await app.open("/");
+	const toggle = screen.getByRole("button", "Toggle Menu");
+	await toggle.tap();
+	await screen.getByRole("button", "Product", { exact: true }).tap();
+	await screen
+		.getByRole("link", /^Plugins\b/)
+		.first()
+		.tap();
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(browser).toHaveURL("/#ecosystem");
+});
+
 test("Configure email opens the email overview and its provider guides", async ({
 	app,
 	screen,

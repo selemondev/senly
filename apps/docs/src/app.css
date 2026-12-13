@@ -303,6 +303,22 @@ html:has(#nd-nav) {
 	backdrop-filter: none;
 }
 
+.site-nav-item {
+	@apply inline-flex h-auto items-center gap-1 rounded-md bg-transparent p-2 text-sm font-semibold text-fd-foreground/75 transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand aria-expanded:text-fd-foreground;
+}
+
+#nd-nav > nav > [data-open]:has(.senly-accordion) {
+	max-height: calc(100dvh - 3.5rem);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+
+#nd-nav .senly-accordion__trigger {
+	padding-inline: 0;
+	font-size: var(--text-base);
+}
+
 [role="dialog"] div[data-search-header] {
 	border-top-left-radius: calc(0.75rem - 1px);
 	border-top-right-radius: calc(0.75rem - 1px);
