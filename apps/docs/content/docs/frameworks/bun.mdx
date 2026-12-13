@@ -1,0 +1,164 @@
+---
+title: "Bun"
+description: "Mount Senly on Bun.serve, configure environment variables, and create checkout sessions from route handlers."
+---
+
+Senly mounts on `Bun.serve` as a single wildcard route. Other route handlers import and call the same `billing` instance directly.
+
+## Install the packages
+
+Run the CLI to install dependencies, generate the billing config and route entry, and populate `.env`. Pass `--framework bun` to skip framework detection.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli init --framework bun
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli init --framework bun
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli init --framework bun
+```
+
+```bash tab="bun"
+bunx @senly/cli init --framework bun
+```
+
+To install manually instead, add the packages imported by the billing config:
+
+```bash tab="npm" tab-group="senly-pm"
+npm install @senly/core @senly/schema @senly/redis bullmq pg ioredis
+npm install -D @types/pg
+```
+
+```bash tab="pnpm"
+pnpm add @senly/core @senly/schema @senly/redis bullmq pg ioredis
+pnpm add -D @types/pg
+```
+
+```bash tab="yarn"
+yarn add @senly/core @senly/schema @senly/redis bullmq pg ioredis
+yarn add -D @types/pg
+```
+
+```bash tab="bun"
+bun add @senly/core @senly/schema @senly/redis bullmq pg ioredis
+bun add -d @types/pg
+```
+
+By default, the CLI configures PostgreSQL and ioredis. Pass `--dialect mysql` to use `mysql2` instead of `pg`, or `--redis upstash` to use `@upstash/redis` instead of `ioredis` (see [CLI](/docs/cli/init) for all flags).
+
+## Create the billing instance
+
+Create `src/billing.ts` to export the shared Senly instance used across your server routes.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
+import { Redis } from "ioredis";
+import { Pool } from "pg";
+
+export const billing = createSenly({
+	appName: "Acme",
+	basePath: "/api/billing",
+	database: new Pool({ connectionString: process.env.DATABASE_URL }),
+	trustSocketAddress: true,
+	redis: ioRedisAdapter({
+		client: new Redis(process.env.REDIS_URL!, { lazyConnect: true }),
+	}),
+	testClocks: process.env.NODE_ENV === "development",
+});
+```
+
+The CLI sets `appName` from the `name` field in `package.json` and places files in `src/` when that folder exists. `trustSocketAddress: true` loads the client IP from the `Bun.serve` server passed to each route handler. Behind a reverse proxy, replace `trustSocketAddress` with `trustedIpHeaders` (such as `["x-real-ip"]`).
+
+## Mount the handler
+
+Update `src/index.ts` to route every request under `/api/billing` to `billing.handler`.
+
+```ts title="src/index.ts"
+import { billing } from "./billing";
+
+Bun.serve({
+	routes: {
+		"/api/billing/*": billing.handler,
+	},
+});
+```
+
+In an existing `Bun.serve` server, add `"/api/billing/*": billing.handler` to your `routes` map.
+
+`billing.handler` serves public browser and payment provider routes: checkout and invoice pages, payment links, the customer portal, provider callbacks, and the `GET /api/billing/ready` readiness probe (listed in [Manual setup](/docs/manual-setup#mount-the-handler)). All other operations execute only from server code and return `404` over HTTP.
+
+The CLI does not generate a checkout page for Bun. Serve `/checkout/<token>` in your frontend app using the `Checkout` component from [Senly UI](/docs/ui#checkout), and set `checkout.base_url` so `session.url` points to that origin.
+
+## Set the environment
+
+`init` writes to `.env` (or `.env.local` if only that file exists) and generates **`SENLY_SECRET`** with `openssl rand -hex 32`. Bun loads `.env` files automatically at startup.
+
+```bash title=".env"
+DATABASE_URL=postgres://localhost:5432/app
+REDIS_URL=redis://localhost:6379
+SENLY_SECRET=
+SENLY_URL=http://localhost:3000
+```
+
+With `--redis upstash`, `.env` also includes **`UPSTASH_REDIS_REST_URL`** and **`UPSTASH_REDIS_REST_TOKEN`** (see [Redis](/docs/redis)).
+
+Unlike full-stack frameworks, Bun does not set **`NODE_ENV`** automatically, so pass `NODE_ENV=development` in your dev script. Startup checks depend on **`NODE_ENV`**:
+
+| **`NODE_ENV`**            | Behavior                                                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `development`             | Turns on test clocks and the local payment simulator via `testClocks`. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request. |
+| `test`                    | Disables test clocks. If **`SENLY_URL`** is unset, Senly derives the base URL from the incoming request.                                                  |
+| Any other value, or unset | Enforces production checks. Startup fails if **`SENLY_URL`** (or `baseURL`) is missing, or if no client IP source is configured.                          |
+
+Once environment variables are set, run [`senly migrate`](/docs/cli/migrate) to create the billing tables. The CLI applies migrations automatically during `init` when **`DATABASE_URL`** is present.
+
+## Call Senly from server code
+
+Add a `POST /checkout` route to create a checkout session and return its URL.
+
+```ts title="src/index.ts"
+/// <reference types="bun" />
+export {};
+declare global {
+	interface Body {
+		json(): Promise<{ customerId: string; priceId: string; attemptId: string }>;
+	}
+}
+// ---cut---
+import { billing } from "./billing";
+
+Bun.serve({
+	routes: {
+		"/api/billing/*": billing.handler,
+		"/checkout": {
+			POST: async (request) => {
+				const { customerId, priceId, attemptId } = await request.json();
+				const session = await billing.checkout.sessions.create(
+					{
+						mode: "SUBSCRIPTION",
+						customer_id: customerId,
+						line_items: [{ price_id: priceId, quantity: 1 }],
+						success_url: "/welcome",
+						cancel_url: "/pricing",
+					},
+					{ idempotencyKey: `checkout-${customerId}-${priceId}-${attemptId}` },
+				);
+				return Response.json({ url: session.url });
+			},
+		},
+	},
+});
+```
+
+In production, load `customerId` from the authenticated user session rather than accepting it from the request body. Pass a unique `attemptId` per checkout attempt so retries with the same `idempotencyKey` return the same session, then redirect the buyer to `session.url`.
+
+## Next steps
+
+- [Checkout sessions](/docs/checkout): checkout modes, guest buyers, and promotion codes
+- [UI](/docs/ui): checkout and customer portal components
+- [Webhooks](/docs/webhooks): fulfill orders when a payment succeeds
+- [Go live](/docs/go-live): production readiness checklist

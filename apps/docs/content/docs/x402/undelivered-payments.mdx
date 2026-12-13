@@ -1,0 +1,120 @@
+---
+title: "Undelivered payments"
+description: "List, keep as revenue, or refund x402 payments that settled on chain without delivering a response."
+---
+
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Reconciliation"
+	headline="Resolve x402 payments that settled without a delivered response"
+	summary="When an x402 transfer reaches chain finality after a response timed out, Senly books it in `CREDITS_LIABILITY` as `UNDELIVERED` so an operator can keep it as revenue or refund the payer."
+/>
+
+## How undelivered payments happen
+
+When an x402 transfer reaches finality, Senly captures the payment intent once. If the route already returned the response, the payment stays `DELIVERED`; otherwise it moves to `UNDELIVERED`:
+
+| Status at capture                                         | Final status  | Ledger effect                 | Event emitted              |
+| --------------------------------------------------------- | ------------- | ----------------------------- | -------------------------- |
+| `DELIVERED`                                               | `DELIVERED`   | Booked directly as revenue    | None                       |
+| Any other status (including `VOIDED` and `DELIVERY_LOST`) | `UNDELIVERED` | Booked in `CREDITS_LIABILITY` | `x402_payment.undelivered` |
+
+This happens when the caller never retried after `503` `X402_SETTLEMENT_UNCONFIRMED`, or when a transfer finalized after the attempt was voided.
+
+### Dropped transfers
+
+If a `DELIVERED` payment's transfer drops from the chain before finality and its attempt expires as `FAILED`, Senly moves the payment to `DELIVERY_LOST` and emits `x402_payment.delivery_lost`. If that transfer lands again later (for example after a reorg) and captures, the payment transitions to `UNDELIVERED` and emits `x402_payment.undelivered`.
+
+## List and retrieve undelivered payments
+
+Use `billing.x402Payments` or the HTTP API (with a server secret key) to inspect `UNDELIVERED` payments:
+
+```ts title="src/x402-ops.ts"
+import { billing } from "./billing";
+
+const undelivered = await billing.x402Payments.list({
+	status: "UNDELIVERED",
+	limit: 25,
+});
+
+const payment = await billing.x402Payments.retrieve({
+	id: "x402_01J8...",
+});
+```
+
+```json title="Response"
+{
+	"object": "list",
+	"data": [
+		{
+			"id": "x402_01J8...",
+			"object": "x402_payment",
+			"status": "UNDELIVERED",
+			"payment_intent_id": "pi_01J8...",
+			"payment_attempt_id": "pat_01J8...",
+			"customer_id": "cus_01J8...",
+			"agent_identity_id": "agi_01J8...",
+			"network": "base",
+			"asset_id": "eip155:8453/erc20:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+			"resource_url": "https://api.example.com/v1/market-data/quote",
+			"method": "GET",
+			"payer": { "type": "address", "display": "0x2222••••2222" },
+			"amount": 5,
+			"currency": "USD",
+			"facilitator_transaction": "0x9f2c...",
+			"delivered_at": null,
+			"kept_at": null
+		}
+	],
+	"has_more": false,
+	"url": "/x402_payments"
+}
+```
+
+`amount` is in minor units of `currency`, and `payer.display` masks the payer address. Senly never returns the full address, signature, nonce, or request fingerprint.
+
+In **Studio**, open **x402 payments** and filter by **Paid, not delivered** to inspect undelivered payments with **Keep payment** and **Refund payment** actions.
+
+## Keep or refund an undelivered payment
+
+- **Keep as revenue**: Call `billing.x402Payments.keep()` (or `POST /x402_payments/{id}/keep` with an `Idempotency-Key` header) when you confirm the caller received value. Senly posts `DR CREDITS_LIABILITY` / `CR REVENUE`, sets `kept_at`, and records an audit log.
+- **Refund the payer**: Create a refund on the payment's `payment_intent_id` via `billing.refunds.create()` or **Refund payment** in Studio.
+
+```ts title="src/keep-x402.ts"
+import { billing } from "./billing";
+
+await billing.x402Payments.keep(
+	{
+		id: "x402_01J8...",
+		actor: "ops@example.com",
+		note: "Caller confirmed delivery of the quote response.",
+	},
+	{ idempotencyKey: "keep-x402_01J8" },
+);
+```
+
+`actor` must be 3 to 64 characters and cannot start with `studio:` (`400` `OPERATOR_ACTOR_INVALID`).
+
+| Error code                     | Status | Cause                                                               |
+| ------------------------------ | ------ | ------------------------------------------------------------------- |
+| `X402_PAYMENT_NOT_FOUND`       | 404    | No x402 payment matches this ID.                                    |
+| `X402_PAYMENT_NOT_UNDELIVERED` | 409    | The payment is not in `UNDELIVERED`.                                |
+| `X402_PAYMENT_ALREADY_KEPT`    | 409    | The payment already has `kept_at` set.                              |
+| `X402_PAYMENT_REFUNDED`        | 409    | A refund on the payment is `PENDING`, `PROCESSING`, or `SUCCEEDED`. |
+| `REFUND_X402_PAYMENT_KEPT`     | 409    | A refund was requested for a payment that was already kept.         |
+
+## Next steps
+
+<Cards>
+	<Card
+		title="Refunds"
+		description="Issue full or partial refunds on settled payment intents."
+		href="/docs/payments/refunds"
+	/>
+	<Card
+		title="x402 Payments API"
+		description="Browse all x402 payment endpoints and response schemas."
+		href="/docs/api/x402-payments"
+	/>
+</Cards>

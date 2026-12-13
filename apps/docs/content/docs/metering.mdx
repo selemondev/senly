@@ -7,7 +7,7 @@ Usage-based billing (metering) charges a customer based on measured activity rat
 
 One [subscription](/docs/subscriptions) can combine per-unit metered pricing, hybrid billing (flat base fee plus metered overage), prepaid `CREDITS` [benefits](/docs/benefits), and mid-cycle threshold invoices. Senly rolls events into hourly totals per billing cycle, deducts prepaid credits before charging money, checks [Usage Alerts and Caps](/docs/usage-limits) on every write, and defers metered renewals for a finalization grace so late events still bill in the right period.
 
-Every meter event requires an `idempotency_key` scoped to the customer and `event_name`, so retries return the stored event and conflicting properties or timestamps fail with `422` `IDEMPOTENCY_KEY_REUSE`. Metered rates and `billing_thresholds.amount_gte` use integer minor units in a single **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), and usage periods follow each subscription's **IANA** [billing time zone](/docs/billing-periods).
+Every meter event requires an `idempotency_key` scoped to the customer and `event_name`, so retries return the stored event and conflicting properties or timestamps fail with `422` `IDEMPOTENCY_KEY_REUSE`. Metered rates and `billing_thresholds.amount_gte` use integer minor units in a single **ISO 4217** currency (`KES`, or `USD` covering `USDC` and `USDT` at 1:1), and usage periods follow each subscription's **IANA** [billing time zone](/docs/subscriptions/billing-periods).
 
 ## Metering flow
 

@@ -117,7 +117,7 @@ const session = await billing.checkout.sessions.create(
 
 - Each guest session creates a new customer record (even if another customer holds that email) and populates `session.customer_id` immediately. If the session expires with no payment and no other session, Senly deletes the guest customer.
 - Requests supply exactly one of `customer_id` or `customer_email` (both or neither returns **`400`** **`VALIDATION_ERROR`**). Passing `payment_method_id` without `customer_id` returns **`400`** **`CHECKOUT_SESSION_CUSTOMER_REQUIRED`**.
-- `discounts: [{ discount_id: "di_..." }]` pre-applies discounts (up to `discounts.maxStacked`, default `1`), and `allow_promotion_codes: true` shows a code input (see [Discounts & Promo Codes](/docs/promotion-codes)). Public sessions expose `amount_discount`, `discount`, and `discounts`.
+- `discounts: [{ discount_id: "di_..." }]` pre-applies discounts (up to `discounts.maxStacked`, default `1`), and `allow_promotion_codes: true` shows a code input (see [Discounts & Promo Codes](/docs/catalog/promotion-codes)). Public sessions expose `amount_discount`, `discount`, and `discounts`.
 - When a trial, 100% discount, or customer balance brings the amount due to `0`, `POST /checkout/sessions/public/{token}/pay` completes immediately with `200`, `status: "not_required"`, and `checkout_session_status: "COMPLETE"`.
 
 ## Request fields and validation
@@ -136,7 +136,7 @@ const session = await billing.checkout.sessions.create(
 | `trial_period_days`     | Trial days for a `SUBSCRIPTION` session, from `1` to `730`.                                           |
 | `days_until_due`        | Days until invoice due date for **`SEND_INVOICE`** subscriptions started from checkout (default `7`). |
 | `expires_in_minutes`    | Minutes the session stays **`OPEN`**, from `5` to `10080` (default `1440`, 1 day).                    |
-| `allow_promotion_codes` | `true` lets the buyer enter a [promotion code](/docs/promotion-codes). Default `false`.               |
+| `allow_promotion_codes` | `true` lets the buyer enter a [promotion code](/docs/catalog/promotion-codes). Default `false`.       |
 | `discounts`             | Preset discounts `[{ discount_id: "di_..." }]`, up to `discounts.maxStacked` (default `1`, max `10`). |
 | `metadata`              | Key-value pairs stored on the session.                                                                |
 

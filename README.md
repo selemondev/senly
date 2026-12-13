@@ -56,7 +56,7 @@ Guides cover each part of the platform:
 
 - [Introduction](https://senly.dev/docs/introduction) explains how billing sits inside the application and database.
 - [Quickstart](https://senly.dev/docs) walks through project setup and local payment simulation.
-- [Payment providers](https://senly.dev/docs/providers) covers environment configuration for mobile money, stablecoins, and `x402`.
+- [Payment providers](https://senly.dev/docs/payments) covers environment configuration for mobile money, stablecoins, and `x402`.
 - [Billing components](https://senly.dev/docs/ui) documents prebuilt screens for React, Vue, and Svelte.
 - [Schema](https://senly.dev/docs/schema/quickstart) documents portable table definitions and migrations for PostgreSQL and MySQL.
 - [Studio](https://senly.dev/docs/studio) documents the local dashboard for billing records and test flows.

@@ -1,0 +1,98 @@
+---
+title: Failed Payments & Dunning
+description: Retry failed subscription renewals automatically, notify customers with payment links, and transition unpaid subscriptions.
+---
+
+Dunning is the automated retry and reminder sequence Senly starts when a subscription renewal charge fails or a manual invoice goes unpaid. For example, when a KES 1,500.00 (or 12.00 USDC) monthly renewal fails, Senly retries on days 1, 4, and 9 during daytime hours, emails a direct payment link after each failure, and marks the subscription `UNPAID` on day 16 if still unpaid.
+
+Mobile money prompts often fail because a phone is unreachable, a daily wallet limit is hit, or funds arrive on payday. Rather than revoking access on the first failed prompt or sending prompts at night, Senly classifies provider error codes, enforces daytime prompt hours and a daily prompt cap, and revokes entitlements only when the recovery window ends.
+
+Quiet hours, daily prompt caps, and payday windows apply in each subscription's **IANA** [billing time zone](/docs/subscriptions/billing-periods) (`Africa/Nairobi` by default). Retry waits use whole-day offsets with a deterministic per-invoice spread (`spreadMinutes`) inside the opening hour.
+
+## Recovery flow
+
+1. A failed automatic renewal charge counts as attempt 1, moves an `ACTIVE` or `TRIALING` subscription to `PAST_DUE`, keeps the invoice `OPEN`, emits `invoice.payment_failed`, and sends the failure email with a direct payment link.
+2. Senly classifies the provider error (`funds`, `unreachable`, `declined`, `provider`, or `stop`), schedules `next_payment_attempt` within `retryHours`, and emits `invoice.payment_retry_upcoming` `leadHours` (default `24`) before the next prompt.
+3. If a retry or customer payment clears all open automatically charged invoices, the invoice moves to `PAID` and the subscription returns to `ACTIVE`.
+4. When retries exhaust or the episode reaches the sum of `retryDelaysDays` (16 days by default), Senly applies `endAction`: `UNPAID` (default) marks the invoice `UNCOLLECTIBLE`, moves the subscription to `UNPAID`, and revokes benefits; `CANCEL` moves the subscription to `CANCELED`; `PAST_DUE` stops retries and leaves the subscription `PAST_DUE`.
+5. For `SEND_INVOICE` invoices, Senly sends reminders at `invoiceReminders.offsetsDays` (`[-3, 0, 3]` around due date) and marks the invoice `UNCOLLECTIBLE` after `uncollectibleAfterDays` (`7` days).
+
+## Configuration
+
+Dunning is active by default. Pass a `dunning` block to `createSenly()` to override instance defaults (defaults shown below):
+
+```ts title="src/billing.ts"
+export const billing = createSenly({
+	// ...
+	billingTimeZone: "Africa/Nairobi",
+	dunning: {
+		retryDelaysDays: [1, 3, 5, 7],
+		retryHours: { start: 8, end: 20 },
+		spreadMinutes: 60,
+		paydayWindow: { fromDay: 25, toDay: 5 },
+		emails: {
+			paymentFailed: true,
+			retryUpcoming: { leadHours: 24 },
+			unpaid: true,
+		},
+		invoiceReminders: { offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 7 },
+		endAction: "UNPAID",
+	},
+});
+```
+
+Individual subscriptions can override these fields via the `dunning` parameter on `POST /subscriptions` or `POST /subscriptions/:id` (`400` `INVALID_DUNNING_OVERRIDE` if out of range).
+
+## Retry schedule
+
+- The initial failed renewal charge is attempt 1. `retryDelaysDays` (`[1, 3, 5, 7]` by default) sets the wait after each failure, and the final entry is the grace wait before Senly applies `endAction` (retries around days 1, 4, and 9; end action on day 16).
+- The recovery episode never extends past the sum of `retryDelaysDays`. Inspect progress on the invoice's `attempt_count` and `next_payment_attempt` fields, or in [Studio](/docs/studio)'s Collection card.
+- Customer-initiated payment failures on an `ACTIVE` or `TRIALING` subscription start dunning at attempt 1 (`PAST_DUE`). Customer-initiated failures on an already `PAST_DUE` subscription leave the retry schedule unchanged.
+- Updating a `PAST_DUE` subscription to a new `payment_method_id` automatically queues a charge attempt for overdue open invoices.
+
+## Retry classes and quiet hours
+
+Senly classifies each failure code so retries do not spend attempts on transient provider errors or send prompts overnight:
+
+| Class              | Example codes                                                                                                                                                                                                                                                   | Retry behavior                                                                                   | Counts attempt |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------- |
+| Insufficient funds | `insufficient_funds`, `daily_limit_exceeded`                                                                                                                                                                                                                    | Uses the day offset, shifted to `paydayWindow` (25th to 5th by default) when outside the window. | Yes            |
+| Unreachable        | `customer_unreachable`, `transaction_expired`                                                                                                                                                                                                                   | Retries 6 hours later.                                                                           | Yes            |
+| Declined           | `transaction_cancelled`, `invalid_pin`, `unknown_error`                                                                                                                                                                                                         | Uses the configured day offset.                                                                  | Yes            |
+| Provider           | `transaction_in_progress`, `provider_unavailable`, `provider_timeout`, `rate_limit_exceeded`, `internal_server_error`, `invalid_credentials`, `invalid_access_token`, `payment_initiation_failed`, `payment_method_inactive`, `merchant_balance_limit_exceeded` | Retries 1 hour later.                                                                            | No             |
+| Stop               | `invalid_phone_number`, `invalid_amount`, `NO_PAYMENT_METHOD`, `PAYMENT_AMOUNT_EXCEEDS_LIMIT`                                                                                                                                                                   | Stops automatic prompts; emails with the payment link continue until episode end.                | None           |
+
+- **Quiet hours (`retryHours`):** Automatic prompts fire only between `08:00` and `20:00` in the subscription's [billing time zone](/docs/subscriptions/billing-periods), spread across the first `spreadMinutes` (`60`) of the window. Prompts due outside those hours wait for the next opening (or end the episode if past the episode end).
+- **Daily prompt cap:** At most `3` automatic prompts per day per invoice, counting customer-started prompts that reached the provider. Customer-started payments are never blocked.
+
+## Renewals while unpaid
+
+A `PAST_DUE` or `UNPAID` subscription keeps renewing at each period end with one invoice per period:
+
+- While `PAST_DUE`, each new renewal invoice is charged and retried on its own schedule.
+- Once `UNPAID`, new renewal invoices receive no automatic charge and stay `OPEN` for manual payment via `POST /invoices/:id/pay` or the invoice payment link.
+- Paying all open automatically charged invoices returns the subscription to `ACTIVE`.
+
+## Emails, webhooks, and manual reminders
+
+- **Customer emails** (toggleable under `dunning.emails`):
+  - `invoice.payment_failed`: sent after each failure with amount due, attempt count, error code, next retry time, and payment link.
+  - `invoice.payment_retry_upcoming`: sent `leadHours` (`24`) before the next prompt, and emitted as a webhook event even when email is disabled (`{ invoice, attempt, max_attempts, next_payment_attempt, final_attempt }`) so applications can trigger SMS or push notices.
+  - `subscription.unpaid`: sent when retries exhaust, with the payment link.
+- **Manual invoice reminders (`SEND_INVOICE`):** Sent at `invoiceReminders.offsetsDays` (`[-3, 0, 3]` days around due date, snapped inside prompt hours). The invoice moves to `UNCOLLECTIBLE` after `uncollectibleAfterDays` (`7`, at least 1 hour after the last reminder). First `SEND_INVOICE` invoices and `ALWAYS_INVOICE` proration invoices finalize and emit `invoice.finalized` immediately.
+- [Test Clocks](/docs/test-clocks#dunning) simulate a full 16-day dunning sequence in seconds during development.
+
+## Configuration ranges and errors
+
+| Field                                        | Allowed values                                          |
+| -------------------------------------------- | ------------------------------------------------------- |
+| `retryDelaysDays`                            | 1 to 8 entries, whole days from `1` to `30`.            |
+| `retryHours.start`, `retryHours.end`         | Whole hours `0` to `24` (`start < end`).                |
+| `spreadMinutes`                              | `0` to `(end - start) * 60`.                            |
+| `paydayWindow.fromDay`, `paydayWindow.toDay` | Days `1` to `31`, or `false`.                           |
+| `emails.retryUpcoming.leadHours`             | Whole hours `1` to `168`.                               |
+| `invoiceReminders.offsetsDays`               | 1 to 10 ascending unique whole days from `-30` to `30`. |
+| `invoiceReminders.uncollectibleAfterDays`    | Greater than the last offset, at most `90`.             |
+| `endAction`                                  | `UNPAID`, `CANCEL`, or `PAST_DUE`.                      |
+
+Out-of-range instance config throws `500` `INVALID_DUNNING_CONFIG` at startup naming the field and allowed range in `details`.

@@ -42,17 +42,17 @@ Telegram uses its own queue and `telegram_channel_grants` table, and the fulfill
 
 ## Benefit types
 
-| `type`              | `properties`                                                 | Customer receives                                                                                |
-| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `FEATURE_FLAG`      | `flag`                                                       | A named boolean feature flag ([Feature Flags](/docs/benefit-types/feature-flags)).               |
-| `LIMIT`             | `key`, `limit`                                               | A numeric cap ([Entitlements & Seats](/docs/entitlements)).                                      |
-| `CREDITS`           | `meter_slug`, `units`, `expires_days` (optional)             | Prepaid units for a [meter](/docs/metering) ([Credits](/docs/benefit-types/credits)).            |
-| `LICENSE_KEYS`      | `prefix`, `limit_activations`, `expires_days` (all optional) | An issued software license key ([License Keys](/docs/benefit-types/license-keys)).               |
-| `FILE_DOWNLOADS`    | None                                                         | Downloadable files uploaded to Senly ([File Downloads](/docs/benefit-types/file-downloads)).     |
-| `DISCORD`           | `guild_id`, `role_id` (optional)                             | Invite and role in a Discord server ([Discord](/docs/benefit-types/discord)).                    |
-| `GITHUB_REPOSITORY` | `owner`, `repository`, `permission` (optional)               | Collaborator invite to a GitHub repository ([GitHub](/docs/benefit-types/github)).               |
-| `SLACK_CONNECT`     | `channel_id`                                                 | Invite to a Slack Connect channel ([Slack Connect](/docs/benefit-types/slack)).                  |
-| `CUSTOM`            | `note` (optional)                                            | Custom fulfillment delivered by the application ([Custom Benefits](/docs/benefit-types/custom)). |
+| `type`              | `properties`                                                 | Customer receives                                                                           |
+| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `FEATURE_FLAG`      | `flag`                                                       | A named boolean feature flag ([Feature Flags](/docs/benefits/feature-flags)).               |
+| `LIMIT`             | `key`, `limit`                                               | A numeric cap ([Entitlements & Seats](/docs/entitlements)).                                 |
+| `CREDITS`           | `meter_slug`, `units`, `expires_days` (optional)             | Prepaid units for a [meter](/docs/metering) ([Credits](/docs/benefits/credits)).            |
+| `LICENSE_KEYS`      | `prefix`, `limit_activations`, `expires_days` (all optional) | An issued software license key ([License Keys](/docs/benefits/license-keys)).               |
+| `FILE_DOWNLOADS`    | None                                                         | Downloadable files uploaded to Senly ([File Downloads](/docs/benefits/file-downloads)).     |
+| `DISCORD`           | `guild_id`, `role_id` (optional)                             | Invite and role in a Discord server ([Discord](/docs/benefits/discord)).                    |
+| `GITHUB_REPOSITORY` | `owner`, `repository`, `permission` (optional)               | Collaborator invite to a GitHub repository ([GitHub](/docs/benefits/github)).               |
+| `SLACK_CONNECT`     | `channel_id`                                                 | Invite to a Slack Connect channel ([Slack Connect](/docs/benefits/slack)).                  |
+| `CUSTOM`            | `note` (optional)                                            | Custom fulfillment delivered by the application ([Custom Benefits](/docs/benefits/custom)). |
 
 ## Create a benefit and check access
 

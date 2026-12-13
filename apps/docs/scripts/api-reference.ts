@@ -1292,7 +1292,7 @@ const renderTagPage = (
 	const summaryRows = endpoints.map((entry) => {
 		const upper = entry.method.toUpperCase();
 		const heading = escapeMdxText(entry.summary || `${upper} ${entry.path}`);
-		const anchor = headingAnchor(entry.summary || `${upper} ${entry.path}`);
+		const anchor = headingAnchor(heading);
 		return `| <ApiMethodBadge method="${upper}" /> | \`${entry.path}\` | [${heading}](#${anchor}) |`;
 	});
 

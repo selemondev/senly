@@ -7,6 +7,33 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import press from "fumapress/vite";
 import { defineConfig, type Plugin } from "vite";
 
+function docsRedirects(): Plugin {
+	const file = fileURLToPath(new URL("./public/_redirects", import.meta.url));
+	return {
+		name: "senly:docs-redirects",
+		configureServer(server) {
+			const redirects = new Map<string, string>();
+			for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+				const [from, to, status] = line.trim().split(/\s+/);
+				if (from && to && status === "301") redirects.set(from, to);
+			}
+			server.middlewares.use((req, res, next) => {
+				if (!req.url?.startsWith("/docs/")) return next();
+				const url = new URL(req.url, "http://localhost");
+				const target = redirects.get(url.pathname);
+				if (!target) return next();
+				const destination = new URL(target, url);
+				destination.search = url.search;
+				res.writeHead(301, {
+					Location:
+						destination.pathname + destination.search + destination.hash,
+				});
+				res.end();
+			});
+		},
+	};
+}
+
 function loadLucideIconMap(): Map<string, string> {
 	const map = new Map<string, string>();
 	try {
@@ -101,5 +128,11 @@ export default defineConfig({
 			resolve: { external: ["@electric-sql/pglite", "typescript"] },
 		},
 	},
-	plugins: [lucideDirectImports(), press(), fumadocsMdx(), tailwindcss()],
+	plugins: [
+		docsRedirects(),
+		lucideDirectImports(),
+		press(),
+		fumadocsMdx(),
+		tailwindcss(),
+	],
 });

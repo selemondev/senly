@@ -1,0 +1,57 @@
+---
+title: "Redis"
+description: "Connect Senly to Redis using ioredis or Upstash and configure production persistence."
+---
+
+Senly requires Redis alongside your SQL database for background queues and distributed rate limits. **`@senly/redis`** ships two adapters:
+
+- **[ioredis](/docs/redis/ioredis)**: Direct TCP client for self-hosted Redis, Sentinel, Render, Railway, ElastiCache, or Redis Cloud. No extra `queueConnection` option is needed.
+- **[Upstash](/docs/redis/upstash)**: Serverless REST client paired with a `rediss://` TCP `queueConnection` to the same Redis database. Omitting `queueConnection` stops `createSenly()` at startup with an error naming the missing option.
+
+## Options
+
+| Option            | Value                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `redis`           | `ioRedisAdapter({ client })` or `upstashAdapter({ client })`. Required.                                                                  |
+| `client`          | An `ioredis` `Redis` or `@upstash/redis` `Redis` instance.                                                                               |
+| `keyPrefix`       | Adapter option prepended to every key the adapter writes. Defaults to `"senly:"`.                                                        |
+| `queueConnection` | TCP Redis connection options. Required for Upstash; with ioredis, it defaults to the client's host, port, credentials, and TLS settings. |
+
+## What stays in SQL
+
+Payments, balances, invoices, and idempotency keys live in your SQL database, never in Redis. Rate limit counters live in Redis and are shared across every server instance; if Redis becomes unreachable, requests pass through without being counted.
+
+## Production requirements
+
+| Setting            | Required value                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `maxmemory-policy` | `noeviction`. `senly doctor` fails on any other eviction policy.                                               |
+| Mode               | Standalone or Sentinel. Redis Cluster is not supported.                                                        |
+| Persistence        | `appendonly yes` or RDB `save` rules so queued renewals, retries, and webhook deliveries survive restarts.     |
+| TLS                | A `rediss://` URL. ioredis uses TLS for that scheme, and `queueConnection` inherits the client's TLS settings. |
+
+Run `senly doctor` to verify the eviction policy, Redis mode, and persistence configuration:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli doctor
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli doctor
+```
+
+```bash tab="bun"
+bunx @senly/cli doctor
+```
+
+`doctor` expects **`REDIS_URL`** in `.env` for ioredis, and **`UPSTASH_REDIS_REST_URL`**, **`UPSTASH_REDIS_REST_TOKEN`**, and **`REDIS_URL`** for Upstash.
+
+## Next steps
+
+- [Rate limits](/docs/concepts/rate-limits): Configure distributed request rate limits.
+- [PostgreSQL](/docs/database/postgresql) and [MySQL](/docs/database/mysql): Document SQL database setup.
+- [Go-live checklist](/docs/go-live): Verify the full production deployment sequence.

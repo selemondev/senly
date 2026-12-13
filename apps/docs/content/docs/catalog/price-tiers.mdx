@@ -1,0 +1,100 @@
+---
+title: "Price Tiers"
+description: "Set tiered and volume amounts on a usage price and calculate each invoice line."
+---
+
+A `TIERED` or `VOLUME` price has no `unit_amount` of its own. Its amounts come from a list of tiers, and each tier applies to a quantity range.
+
+## Tier modes
+
+| `pricing_model` | How the line amount is calculated                                                                                       |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `TIERED`        | Each unit bills at the rate of the tier it falls in. Every tier that bills at least one unit adds its `flat_amount`.    |
+| `VOLUME`        | The total quantity selects one tier. Every unit bills at that tier's rate, and that tier's `flat_amount` is added once. |
+
+A tier price requires `usage_aggregation` and rejects `unit_amount`. Quantity is the period's usage combined by `usage_aggregation`. See [Metering](/docs/metering) for meters and usage records.
+
+## Create a tiered price
+
+Create the price first, then add its tiers:
+
+```ts title="scripts/tiers.ts"
+import { billing } from "../src/billing";
+
+const price = await billing.prices.create({
+	product_id: "prod_…",
+	meter_id: "mtr_…",
+	currency: "KES", // or "USD" for USDC/USDT at 1:1
+	type: "METERED",
+	pricing_model: "TIERED",
+	usage_aggregation: "SUM",
+	billing_interval: "MONTH",
+	billing_interval_count: 1,
+});
+
+await billing.prices.tiers.create({
+	price_id: price.id,
+	tiers: [
+		{ up_to: 1000, unit_amount: 50 },
+		{ up_to: 10000, unit_amount: 30 },
+		{ up_to: null, unit_amount: 10 },
+	],
+});
+```
+
+Each amount is an integer in the minor unit of the price's currency. For example, `50` with `KES` is KES 0.50, and `50` with `USD` is 0.50 USDC (or 0.50 USDT at 1:1).
+
+## Tier fields
+
+| Field              | Type              | Default | Meaning                                                                                            |
+| ------------------ | ----------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `up_to`            | integer or `null` | None    | Last quantity the tier applies to. `null` marks the final tier, which applies to all higher usage. |
+| `unit_amount`      | integer           | None    | Amount for each unit in the tier, `0` or more.                                                     |
+| `flat_amount`      | integer           | `0`     | Fixed amount added when the tier bills, `0` or more.                                               |
+| `currency_options` | object            | None    | Per-currency `{ unit_amount, flat_amount }` for the same tier in another currency.                 |
+
+A price accepts 1 to 50 tiers. `up_to` values must increase strictly from tier to tier, and only the final tier has `up_to: null`.
+
+## Invoice math
+
+The tiers above bill 12,000 units as follows:
+
+| Mode     | Calculation                                          | Line amount                                     |
+| -------- | ---------------------------------------------------- | ----------------------------------------------- |
+| `TIERED` | 1,000 × 50 + 9,000 × 30 + 2,000 × 10 = 340,000       | KES 3,400.00 (3,400.00 USDC if priced in `USD`) |
+| `VOLUME` | 12,000 falls in the last tier: 12,000 × 10 = 120,000 | KES 1,200.00 (1,200.00 USDC if priced in `USD`) |
+
+- **Zero usage:** A period with quantity `0` bills the first tier's `flat_amount` (or `0` when no flat amount is set).
+- **Tax:** The product's tax rate applies to the line amount, as for any other line. See [Tax & VAT](/docs/tax).
+- **Other currencies:** A tier price sells in a second currency (such as `USD` for `USDC` and `USDT` at 1:1) only when every tier has an entry for that currency in `currency_options`. Amounts are never converted.
+
+## Manage tiers
+
+| Method                         | HTTP                             | Effect                                                       |
+| ------------------------------ | -------------------------------- | ------------------------------------------------------------ |
+| `billing.prices.tiers.create`  | `POST /prices/:price_id/tiers`   | Adds tiers to a price that has none.                         |
+| `billing.prices.tiers.replace` | `PUT /prices/:price_id/tiers`    | Replaces every tier in one change.                           |
+| `billing.prices.tiers.list`    | `GET /prices/:price_id/tiers`    | Lists the tiers in order, 10 per page by default, up to 100. |
+| `billing.prices.tiers.delete`  | `DELETE /prices/:price_id/tiers` | Deletes every tier on the price.                             |
+
+Each create, replace, and delete emits a `price.updated` event. A subscription cannot start on a tier price that has no final tier.
+
+## Errors
+
+| Code                          | Status | Cause                                                       |
+| ----------------------------- | ------ | ----------------------------------------------------------- |
+| **`PRICE_NOT_FOUND`**         | `404`  | No price has that ID.                                       |
+| **`INVALID_PRICING_MODEL`**   | `400`  | The price is not `TIERED` or `VOLUME`.                      |
+| **`TIERS_ALREADY_EXIST`**     | `409`  | `create` on a price with tiers. Use `replace` instead.      |
+| **`NO_TIERS_FOUND`**          | `404`  | `delete` on a price with no tiers.                          |
+| **`MISSING_INFINITY_TIER`**   | `400`  | No tier has `up_to: null`.                                  |
+| **`MULTIPLE_INFINITY_TIERS`** | `400`  | More than one tier has `up_to: null`.                       |
+| **`INVALID_TIER_ORDER`**      | `400`  | `up_to` values do not rise, or the `null` tier is not last. |
+| **`INVALID_TIER_VALUE`**      | `400`  | An `up_to` of `0` or less, or a negative amount.            |
+
+## Next steps
+
+- [Products & prices](/docs/catalog)
+- [Metering](/docs/metering)
+- [Price tiers API reference](/docs/api/price-tiers)
+- [Invoices](/docs/invoices)

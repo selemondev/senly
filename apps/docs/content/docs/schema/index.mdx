@@ -1,0 +1,208 @@
+---
+title: "Schema"
+description: "Define portable database tables in TypeScript, emit equivalent PostgreSQL and MySQL DDL, and plan safe migrations."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { Card, Cards } from "fumadocs-ui/components/card";
+
+<DocsHero
+	eyebrow="Schema"
+	headline="One TypeScript schema for PostgreSQL and MySQL"
+	summary="Define tables, constraints, expressions, and mutation guards in TypeScript. Senly Schema validates cross-dialect portability at compile time, emits equivalent PostgreSQL and MySQL DDL, and plans safe migrations against live databases."
+	ctaHref="/docs/schema/quickstart"
+	ctaLabel="Quickstart"
+	secondaryHref="/schema"
+	secondaryLabel="Open playground"
+/>
+
+## Packages
+
+| Import                     | Exports                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **`@senly/schema`**        | Table, column, constraint, expression, and plugin builders, plus `InferSelect` and `InferInsert` row types  |
+| **`@senly/schema/engine`** | `buildSchema`, `defineSchema`, `generateSQL`, `generateTriggers`, `introspect`, `diffSchema`, `registrySQL` |
+| **`@senly/core/schemas`**  | Zod schemas and TypeScript types for every API request, response, and webhook event                         |
+| **`@senly/core/openapi`**  | `buildOpenApiDocument` and `listApiVersions`                                                                |
+
+## Install
+
+```bash tab="npm" tab-group="senly-pm"
+npm install -D @senly/schema
+```
+
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm add -D @senly/schema
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn add -D @senly/schema
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bun add -d @senly/schema
+```
+
+## Define portable tables
+
+Each object key becomes the TypeScript property name on inferred row types (`InferSelect` and `InferInsert`). The string passed to each column builder is the physical SQL column name.
+
+```ts title="src/schema.ts"
+import {
+	column,
+	defineTable,
+	index,
+	positive,
+	unique,
+	type InferInsert,
+	type InferSelect,
+} from "@senly/schema";
+
+export const subscriptions = defineTable(
+	"subscriptions",
+	{
+		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		customerId: column.uuid("customer_id").notNull(),
+		amount: column.bigint("amount").notNull(),
+		currency: column.string("currency", { length: 3 }).notNull(),
+		status: column.enum("status", ["active", "paused", "canceled"]).notNull(),
+		createdAt: column.timestamptz("created_at").notNull().defaultNow(),
+	},
+	(table) => [
+		unique("subscriptions_customer_idx").on(table.customerId),
+		positive("subscriptions_amount_positive", table.amount),
+		index("subscriptions_status_idx").on(table.status),
+	],
+);
+
+export type Subscription = InferSelect<typeof subscriptions>;
+export type NewSubscription = InferInsert<typeof subscriptions>;
+```
+
+- **Column builders:** `id`, `uuid`, `string`, `text`, `integer`, `bigint`, `boolean`, `timestamp`, `timestamptz`, `date`, `json`, `decimal`, `enum`, and `enumOf`.
+- **Constraints & guards:** `index`, `unique`, `foreignKey`, `check`, `positive`, `nonNegative`, `requiredWhen`, `atLeastOne`, `immutable`, `undeletable`, and `freezeWhen`.
+- **Plugin extensions:** `definePlugin` adds new tables and appends columns or constraints onto existing tables without collisions.
+
+## Compile and emit SQL
+
+`buildSchema` validates tables, foreign keys, identifier limits, and plugin extensions once, returning an immutable `SchemaIR`. `generateSQL` emits ordered DDL for PostgreSQL or MySQL, and `generateTriggers` emits the guard triggers backing `immutable`, `undeletable`, and `freezeWhen`.
+
+```ts title="scripts/sql.ts"
+// @filename: src/schema.ts
+import { column, defineTable } from "@senly/schema";
+export const projects = defineTable("projects", {
+	id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+	name: column.string("name", { length: 160 }).notNull(),
+});
+// @filename: scripts/sql.ts
+// ---cut---
+import {
+	buildSchema,
+	generateSQL,
+	generateTriggers,
+} from "@senly/schema/engine";
+
+import { projects } from "../src/schema";
+
+export const schema = buildSchema({ tables: { projects } });
+const ddl = generateSQL({ dialect: "postgres", schema });
+const guards = generateTriggers({ dialect: "postgres", schema });
+```
+
+<Callout type="info">
+	Always execute every statement from `generateSQL` before applying trigger
+	statements from `generateTriggers`. Neither function opens a database
+	connection.
+</Callout>
+
+## Introspect and diff live databases
+
+`introspect` queries your live PostgreSQL or MySQL database through any query function you pass (`pg`, `mysql2`, Kysely, or Drizzle). `diffSchema` compares that live snapshot with your compiled schema and returns `statements`, `refusals`, `session`, and `upToDate`.
+
+```ts title="scripts/migrate.ts"
+// @filename: scripts/sql.ts
+import { buildSchema } from "@senly/schema/engine";
+import { column, defineTable } from "@senly/schema";
+export const schema = buildSchema({
+	tables: {
+		projects: defineTable("projects", {
+			id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
+		}),
+	},
+});
+// @filename: scripts/migrate.ts
+// ---cut---
+import { diffSchema, introspect } from "@senly/schema/engine";
+
+import { pool } from "../src/db";
+import { schema } from "./sql";
+
+const live = await introspect({
+	dialect: "postgres",
+	query: (sql, params) => pool.query(sql, params),
+});
+
+const plan = diffSchema({
+	dialect: "postgres",
+	schema,
+	live,
+	acceptDataLoss: false,
+});
+
+if (plan.refusals.length === 0) {
+	for (const setting of plan.session) await pool.query(setting);
+	for (const statement of plan.statements) await pool.query(statement.sql);
+}
+```
+
+Destructive changes (such as dropping a column or narrowing a column type) produce a refusal by default. Passing `acceptDataLoss: true` allows data-loss statements, while unsafe operations like table renames, new required columns without defaults, and removed enum labels remain refused.
+
+## Senly's billing tables
+
+`billing.$schema` contains Senly's core tables plus every table contributed by your configured plugins. Run [`senly migrate`](/docs/cli/migrate) to apply them directly or [`senly generate`](/docs/cli/generate) to write a SQL migration file. You can also pass `billing.$schema` straight to `generateSQL`.
+
+## Request, webhook, and OpenAPI schemas
+
+- **`@senly/core/schemas`:** Exports Zod schemas and TypeScript types for every API request, response, and webhook payload (`customerCreateSchema`, `SenlyWebhookEvent<"invoice.paid">`). Works in both server and browser bundles.
+- **`@senly/core/openapi`:** Exports `buildOpenApiDocument` to generate the **OpenAPI** spec for your configured Senly instance, including plugin routes.
+
+## Explore the Schema docs
+
+<Cards>
+	<Card
+		title="Why Senly Schema"
+		description="Cross-dialect portability guarantees and how compile-time validation prevents production surprises."
+		href="/docs/schema/why"
+	/>
+	<Card
+		title="Quickstart"
+		description="Define tables, infer row types, compile to SQL, and diff against a live database."
+		href="/docs/schema/quickstart"
+	/>
+	<Card
+		title="Column types"
+		description="Every portable column builder and its PostgreSQL, MySQL, and TypeScript mappings."
+		href="/docs/schema/columns"
+	/>
+	<Card
+		title="Tables & constraints"
+		description="Indexes, partial unique indexes, foreign keys, check helpers, and mutation guards."
+		href="/docs/schema/tables/define-table"
+	/>
+	<Card
+		title="Schema engine"
+		description={
+			<>
+				<code>buildSchema</code>, <code>generateSQL</code>,{" "}
+				<code>generateTriggers</code>, <code>introspect</code>, and{" "}
+				<code>diffSchema</code>.
+			</>
+		}
+		href="/docs/schema/engine"
+	/>
+	<Card
+		title="Plugins & extensions"
+		description="Compose multi-package schemas and extend existing tables safely."
+		href="/docs/schema/plugins/define-plugin"
+	/>
+</Cards>
