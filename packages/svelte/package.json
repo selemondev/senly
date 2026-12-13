@@ -21,7 +21,8 @@
     "directory": "packages/svelte"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": [
