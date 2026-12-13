@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -17,7 +17,6 @@ import {
 	referenceMatchKey,
 	SOLANA_CATALOG_PEERS,
 	solanaReference,
-	solanaSimulatedAccount,
 } from "@/core/providers/stablecoins";
 import type { CatalogEntry } from "@/core/providers/types";
 import { solanaTestNetwork } from "@/test-support/solana/conformance";
@@ -278,42 +277,60 @@ describe("Solana peers", () => {
 		});
 	});
 
-	it("returns the same simulatedAccount for the same seed with @solana/kit and @solana-program/token not installed", async () => {
+	it("derives repeatable Solana twin buyers and finds their payments without the Solana peers installed", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "senly-no-solana-"));
-		const script = join(dir, "no-solana.ts");
-		await copyFile(
-			resolve(
-				import.meta.dirname,
-				"../../../src/providers/stablecoins/solana/address.ts",
-			),
-			join(dir, "address.ts"),
-		);
-		await writeFile(
-			script,
-			[
-				'const kit = await import("@solana/kit").then(() => "installed", () => "missing");',
-				'const token = await import("@solana-program/token").then(() => "installed", () => "missing");',
-				'const { solanaSimulatedAccount } = await import("./address.ts");',
-				"const account = (seed) => solanaSimulatedAccount(new TextEncoder().encode(seed));",
-				'console.log(JSON.stringify({ kit, token, a: account("twin-buyer-1"), b: account("twin-buyer-2") }));',
-			].join("\n"),
-		);
 		try {
+			const build = await Bun.build({
+				entrypoints: [
+					resolve(
+						import.meta.dirname,
+						"../../../src/providers/stablecoins/solana/twin.ts",
+					),
+				],
+				target: "bun",
+				outdir: dir,
+				external: ["@solana/kit", "@solana-program/token"],
+			});
+			expect(build.success, build.logs.join("\n")).toBe(true);
+			const script = `
+				import { createSolanaTwin } from "./twin.js";
+				const kit = await import("@solana/kit").then(() => "installed", () => "missing");
+				const token = await import("@solana-program/token").then(() => "installed", () => "missing");
+				const network = "${network.id}";
+				const account = (seed) => createSolanaTwin({ seed }).describe().networks
+					.find((row) => row.id === network).accounts[0];
+				const now = new Date("2031-03-01T09:00:00Z");
+				const transaction = "1".repeat(64);
+				const twin = createSolanaTwin({
+					seed: "merchant",
+					transfers: [{
+						network, assetId: "${asset.id}", txId: transaction, eventIndex: 0,
+						from: account("twin-buyer-1"), to: account("merchant"),
+						amount: 10_350_000n, blockRef: 2n, blockTime: now, status: "final",
+					}],
+				});
+				const result = await twin.collect.lookup({
+					network, transaction, purpose: "settle", prior: null, events: [], now,
+				}, new AbortController().signal);
+				console.log(JSON.stringify({
+					kit, token, buyer: result.transfers[0].from, other: account("twin-buyer-2"),
+				}));
+			`;
 			const run = () =>
-				spawnSync(process.execPath, ["--no-install", script], {
+				spawnSync(process.execPath, ["--no-install", "-e", script], {
 					cwd: dir,
 					encoding: "utf8",
 				});
 			const first = run();
 			const second = run();
 			expect(first.status, first.stderr).toBe(0);
-			const parsed = JSON.parse(first.stdout.trim().split("\n").at(-1)!);
-			expect(parsed).toMatchObject({ kit: "missing", token: "missing" });
-			expect(parsed.a).toBe(
-				solanaSimulatedAccount(new TextEncoder().encode("twin-buyer-1")),
-			);
-			expect(canonicalSolanaAddress(parsed.a)).toBe(parsed.a);
-			expect(parsed.b).not.toBe(parsed.a);
+			expect(second.status, second.stderr).toBe(0);
+			expect(JSON.parse(first.stdout)).toEqual({
+				kit: "missing",
+				token: "missing",
+				buyer: "GfA7nnNW5NNnPZh3avh39iF8i6MdL4rCzee7yXNzA243",
+				other: "4WyvfKQ3uEYcUevRJo9Q57C8u9jqD5Teo9htFfqtKjSb",
+			});
 			expect(second.stdout).toBe(first.stdout);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
