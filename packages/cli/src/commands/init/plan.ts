@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import pkg from "../../../package.json" with { type: "json" };
 import { CANDIDATES } from "../../core/config";
 import { URL_ENV } from "../../core/dev-app";
 import {
@@ -170,7 +171,15 @@ export const inspectBilling = async (input: {
 export const installCommand = (
 	pm: PackageManager,
 	packages: string[],
-): string[] => [pm, pm === "npm" ? "install" : "add", ...packages];
+): string[] => [
+	pm,
+	pm === "npm" ? "install" : "add",
+	...packages.map((name) =>
+		name.startsWith("@senly/") && pkg.version.includes("-")
+			? `${name}@${pkg.version}`
+			: name,
+	),
+];
 
 const planFile = (
 	file: TemplateFile,

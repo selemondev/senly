@@ -19,6 +19,7 @@ const perimeterWarned = (): boolean => {
 const neverInit = () => new Promise<never>(() => {});
 
 const options = partialFake<SenlyOptions>({
+	version: "2026-11-26",
 	database: {},
 	redis: {},
 	trustedIpHeaders: ["x-real-ip"],

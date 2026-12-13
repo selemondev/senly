@@ -14,7 +14,6 @@ import {
 } from "@senly/std-env";
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
-import { SENLY_TABLES_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 
 import { getEndpoints, router, toCallError } from "../api";
@@ -333,7 +332,8 @@ export const initSenly = <Options extends SenlyOptions>(
 		providerEnvironment: EnvSnapshot,
 	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
-	guardSenlyOptions(options);
+	if (options) guardSenlyOptions(options);
+	const version = assertSupportedApiVersion(options?.version);
 	const { timeoutMs, alertEmail, ed25519 } = options.webhooks ?? {};
 	if (
 		timeoutMs !== undefined &&
@@ -356,7 +356,6 @@ export const initSenly = <Options extends SenlyOptions>(
 			!ed25519.usages.includes("sign"))
 	)
 		throw new SenlyError("webhooks.ed25519 requires an Ed25519 signing key");
-	assertSupportedApiVersion(options.version);
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(
 			getEnvVar("NODE_ENV") ?? "unset",
@@ -448,9 +447,8 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	const $schema = buildSchema({
-		schemaVersion: options.version ?? SENLY_TABLES_VERSION,
-		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_TABLES_VERSION)
-			.tables,
+		schemaVersion: version,
+		tables: resolveSenlyTablesAtVersion(version).tables,
 		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
 	});
 

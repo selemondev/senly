@@ -145,10 +145,10 @@ describe("codemods", () => {
 		].join("\r\n");
 		const flagged = codemod!.transform(legacy, "billing.ts");
 		expect(flagged).toContain(
-			'TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26" or remove version to use the current version.\r\n\tversion: \'2026-08-27\',',
+			'TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26".\r\n\tversion: \'2026-08-27\',',
 		);
 		expect(flagged).toContain(
-			'TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26" or remove version to use the current version.\r\n\tversion: "2026-08-27" as const,',
+			'TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26".\r\n\tversion: "2026-08-27" as const,',
 		);
 		expect(codemod!.transform(flagged, "billing.ts")).toBe(flagged);
 		const notices = codemod!.notices?.(legacy, flagged, "billing.ts") ?? [];

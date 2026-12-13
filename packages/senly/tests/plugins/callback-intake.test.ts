@@ -1073,6 +1073,7 @@ describe("dynamic plugin callback intake mode & replay", () => {
 				await expect(
 					initContext(
 						partialFake<SenlyOptions>({
+							version: DEFAULT_VERSION,
 							appName: "intake-fail-fast",
 							baseURL: BASE_URL,
 							database: () => adapter,

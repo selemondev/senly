@@ -17,6 +17,7 @@ export interface CreateSenlyCall {
 	openBrace: number;
 	closeBrace: number;
 	properties: ObjectPropertySpan[];
+	hasUnknownKeys: boolean;
 }
 
 const isIdentStart = (char: string): boolean => /[A-Za-z_$]/.test(char);
@@ -173,12 +174,14 @@ const parseObjectProperties = (
 	source: string,
 	openBrace: number,
 	closeBrace: number,
-): ObjectPropertySpan[] => {
+): CreateSenlyCall => {
 	const properties: ObjectPropertySpan[] = [];
+	let hasUnknownKeys = false;
 	let pos = openBrace + 1;
 	let prevCommaPos: number | null = null;
 
 	const advancePastSkipped = (from: number): void => {
+		hasUnknownKeys = true;
 		pos = scanPropertyEnd(source, from, closeBrace);
 		if (source[pos] === ",") {
 			prevCommaPos = pos;
@@ -299,7 +302,7 @@ const parseObjectProperties = (
 		pos = hasTrailingComma ? afterValue + 1 : afterValue;
 	}
 
-	return properties;
+	return { openBrace, closeBrace, properties, hasUnknownKeys };
 };
 
 const scanPropertyEnd = (
@@ -437,11 +440,7 @@ export const findCreateSenlyCalls = (source: string): CreateSenlyCall[] => {
 			const closeBrace = afterClose - 1;
 			if (source[closeBrace] !== "}") continue;
 
-			calls.push({
-				openBrace,
-				closeBrace,
-				properties: parseObjectProperties(source, openBrace, closeBrace),
-			});
+			calls.push(parseObjectProperties(source, openBrace, closeBrace));
 			pos = afterClose;
 			continue;
 		}

@@ -159,6 +159,7 @@ import { createSenly } from "@senlys/core";
 import { erpSync } from "./erp-sync/plugin";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),

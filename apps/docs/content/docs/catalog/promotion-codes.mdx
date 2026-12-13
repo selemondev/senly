@@ -75,6 +75,7 @@ Unknown codes and ineligible codes return the exact same **`422`** **`DISCOUNT_N
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
+	version: "2026-11-26",
 	rateLimit: {
 		promotionCodeFailures: { perClient: 30, perPaymentLink: 200 },
 	},

@@ -15,7 +15,7 @@ import type { LaneCopy } from "../../lib/domain-errors";
 const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	no_sql_access: {
 		title: "No database driver to read",
-		body: "This app passed an adapter factory to createSenly({ database }), so Senly holds a factory and not a driver. Nothing the explorer can run a query through survives the boot.",
+		body: "This app passed an adapter factory to the database option in createSenly, so Senly holds a factory and not a driver. Nothing the explorer can run a query through survives the boot.",
 	},
 	unsupported_dialect: {
 		title: "Unsupported database",
@@ -23,7 +23,7 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 	},
 	console_unavailable: {
 		title: "SQL console unavailable",
-		body: "This app's database driver cannot be held to one command per statement, so the console is turned off rather than trusting its statement splitter alone. Pass a pg Pool, or a mysql2 pool created without multipleStatements, to createSenly({ database }) to use it.",
+		body: "This app's database driver cannot be held to one command per statement, so the console is turned off rather than trusting its statement splitter alone. Pass a pg Pool, or a mysql2 pool created without multipleStatements, to the database option in createSenly to use it.",
 	},
 	unknown_table: {
 		title: "Table not in the snapshot",

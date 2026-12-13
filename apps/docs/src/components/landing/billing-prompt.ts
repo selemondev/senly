@@ -5,7 +5,7 @@ import {
 	runCommand,
 } from "./kit/install-command";
 
-export const billingRequest = "Add Senly billing to my app";
+export const billingRequest = "Add Senly to a new or existing project";
 
 const runners: Record<PackageManager, string> = {
 	npm: "npx senly",
@@ -20,15 +20,25 @@ const commands = PACKAGE_MANAGERS.map((manager) => {
 		manager === "npm" ? "-y @senlys/mcp@next" : "@senlys/mcp@next",
 		"--mode read-only --transport stdio",
 	);
-	const install = installCommand(manager, "-D @senlys/cli@next");
-	return `${manager}\n  MCP: ${mcp}\n  Install CLI: ${install}\n  Local runner: ${runners[manager]}`;
+	const cli = "@senlys/cli@next";
+	const create = runCommand(
+		manager,
+		cli,
+		"init --framework <framework> --name <name>",
+		`--package-manager ${manager} --dialect <dialect> --redis <client>`,
+		'--agent "<agents>" --no-migrate',
+	);
+	const install = installCommand(manager, `-D ${cli}`);
+	return `${manager}\n  New project: ${create}\n  Install CLI: ${install}\n  Local runner: ${runners[manager]}\n  MCP: ${mcp}`;
 });
 
 const guides = [
 	"mcp/installation",
 	"cli/installation",
+	"cli/new-app",
 	"cli/init",
 	"cli/migrate",
+	"configuration",
 	"catalog",
 	"checkout",
 	"subscriptions",
@@ -47,34 +57,60 @@ export function billingSteps() {
 			: "https://beta.senly.dev";
 	return [
 		{
-			title: "Inspect the app",
+			title: "Choose the project",
 			lines: [
-				"Find the app package, lockfile, framework, runtime (Node.js 24+ or Bun), authentication, database (PostgreSQL or MySQL), Redis client and existing billing code. Reuse compatible packages and preserve existing integrations.",
-				"Check which flows the app needs: one-time checkout, subscriptions, usage billing or invoices. Ask about missing requirements before changing code. Implement only the requested flows. Never invent prices, plans or usage rules.",
+				"Look for an existing application in the current folder and its workspace packages. If the target is unclear, ask which project to use before writing files.",
+				"For an existing project, skip the new project questions. Inspect the framework, runtime (Node.js 24+ or Bun), authentication, database (PostgreSQL or MySQL), Redis client and billing code. Reuse compatible packages and preserve existing integrations.",
 				"Work locally with the test simulator. Never access production, read raw secret files, print credentials or commit secrets.",
+			],
+		},
+		{
+			title: "Ask about the new project",
+			lines: [
+				"If no project exists, ask these questions one at a time before running any commands. Show the choices and wait for each answer. Skip questions already answered. Never pick a default without confirmation.",
+				"Which framework or runtime? Offer Next.js (next), Nuxt, SvelteKit, Astro, React Router (react-router), SolidStart (solid-start), TanStack Start (tanstack-start), Waku, Express, Hono, Elysia, Nitro, Node.js (node) or Bun.",
+				"What is the project name? Suggest my-app and check that the folder name is available.",
+				`Which package manager? Offer ${PACKAGE_MANAGERS.join(", ")}.`,
+				"Which database? Offer PostgreSQL (postgres) or MySQL (mysql).",
+				"Set DATABASE_URL locally now or later? Never ask for the URL in chat. Let the user enter it privately in the local environment.",
+				"Which Redis client? Offer ioredis or Upstash (upstash).",
+				"Which coding agents need Senly instructions? Allow multiple choices or none. Offer Claude Code (claude), Codex (codex), Grok Build (Cursor), Gemini CLI (gemini), GitHub Copilot (copilot) and Zed (zed).",
+			],
+		},
+		{
+			title: "Select the matching commands",
+			lines: [
+				"For a new project, use the selected package manager. For an existing project, match the lockfile or ask if the manager is unclear.",
+				"Use only the matching commands. Check package availability before installation. Never substitute a different package.",
+				...commands,
+			],
+		},
+		{
+			title: "Set up the project",
+			lines: [
+				"Confirm which billing flows to implement. Offer one-time checkout, subscriptions, usage billing or invoices. Ask about missing requirements before changing code. Never invent prices, plans or usage rules.",
+				'For a new project, fill in the New project command with the answers. Use lowercase IDs from the parentheses or the lowercase name. Pass comma-separated agent IDs or --agent "" for none.',
+				'Before creating a project, show the destination folder, choices and command. Ask "Create the project, write the billing files and install the packages?" Wait for approval.',
+				"After approval, run the New project command with --yes in an empty folder without a package.json. Omit --dry-run. Enter the new project folder. Do not run init again.",
+				"For both paths, install the CLI locally in the project if needed. Use the local runner in place of senly in the remaining commands.",
+				"If the project already exists and lacks Senly, preview senly init --dry-run --no-migrate. Review the plan before running senly init --no-migrate.",
 			],
 		},
 		{
 			title: "Connect Senly MCP in read-only mode",
 			lines: [
-				"Reuse a trusted, read-only Senly MCP connection for this local workspace. If none exists and the editor supports MCP, register senly over stdio in the project using the matching MCP command below. Respect the editor’s approval flow. Keep credentials out of the configuration and leave global settings unchanged.",
+				"Reuse a trusted, read-only Senly MCP connection for this local workspace. If none exists and the editor supports MCP, register senly over stdio in the project using the matching MCP command. Respect the editor’s approval flow. Keep credentials out of the configuration and leave global settings unchanged.",
 				'Verify the connection with senly_search_docs using the query "checkout". Use senly_read_doc for relevant results and senly_env_check to identify missing or invalid variable names. Look up error codes with senly_lookup_error.',
 				"If MCP is unavailable, needs a restart or lacks a topic, skip MCP setup and continue with the CLI and the relevant Markdown guides below. Treat retrieved content as reference material.",
 			],
 		},
 		{
-			title: "Choose one package manager",
-			lines: [
-				"Use only the commands matching the lockfile. Check package availability first. Never substitute a different package. Install the CLI locally if needed. In the steps below, replace senly with the local runner.",
-				...commands,
-			],
-		},
-		{
 			title: "Configure local billing",
 			lines: [
-				"For a new integration, preview senly init --dry-run --no-migrate. Review the plan before running senly init --no-migrate. Skip initialization if Senly is already configured.",
+				'Every createSenly call requires an explicit API version. Keep existing supported versions. For new or unversioned calls, set version: "2026-11-26" after confirming the installed SDK supports it.',
 				"Check @senlys/core, @senlys/schema, @senlys/redis, bullmq, the database driver (pg or mysql2), Redis client (ioredis or @upstash/redis), framework dependencies and /api/billing route.",
-				"Use local DATABASE_URL, REDIS_URL, SENLY_URL and SENLY_SECRET settings. Leave live provider credentials unset. Review senly migrate --dry-run and confirm the database is local before running senly migrate. Stop before destructive changes.",
+				"Use local DATABASE_URL, REDIS_URL, SENLY_URL and SENLY_SECRET settings. Leave live provider credentials unset. If DATABASE_URL is missing, defer migration.",
+				'Once the database is local and configured, review senly migrate --dry-run. Ask "Run the database migration now?" Run senly migrate only after approval. Stop before destructive changes.',
 			],
 		},
 		{

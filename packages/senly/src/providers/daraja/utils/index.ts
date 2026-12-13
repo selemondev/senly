@@ -145,7 +145,7 @@ const resolveDarajaPathUrl = (
 	}
 
 	throw new Error(
-		`Unable to resolve Daraja callback URL for '${path}'. Set createSenly({ baseURL }), the explicit URL, or SENLY_URL.`,
+		`Unable to resolve Daraja callback URL for '${path}'. Set baseURL in createSenly, the explicit URL, or SENLY_URL.`,
 	);
 };
 

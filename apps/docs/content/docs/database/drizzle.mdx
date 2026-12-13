@@ -55,6 +55,7 @@ import { Redis } from "ioredis";
 import { pool } from "./db";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	appName: "Acme",
 	database: pool,
 	trustedIpHeaders: ["x-forwarded-for"],

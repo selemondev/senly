@@ -49,6 +49,7 @@ import { createSenly, shared } from "@senlys/core";
 import { resendAdapter } from "@senlys/email/resend-adapter";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	email: resendAdapter({
 		apiKey: process.env.RESEND_API_KEY!,
 		from: "billing@acme.example",
@@ -180,6 +181,7 @@ import { resendAdapter } from "@senlys/email/resend-adapter";
 import { InvoicePaidEmail } from "./emails/invoice-paid";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	email: resendAdapter({
 		apiKey: process.env.RESEND_API_KEY!,
 		from: "billing@acme.example",
@@ -295,6 +297,7 @@ import { createSenly, shared } from "@senlys/core";
 import { resendAdapter } from "@senlys/email/resend-adapter";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	email: resendAdapter({
 		apiKey: process.env.RESEND_API_KEY!,
 		from: "billing@acme.example",
@@ -423,6 +426,7 @@ import { render } from "mailemon";
 import InvoicePaid from "./emails/invoice-paid.svelte";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	email: resendAdapter({
 		apiKey: process.env.RESEND_API_KEY!,
 		from: "billing@acme.example",

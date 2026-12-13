@@ -39,6 +39,7 @@ describe("plugin calls through the instance", () => {
 
 	test("a plugin route's ApiError reaches the caller unwrapped", async () => {
 		const options = {
+			version: "2026-11-26",
 			database: partialFake<SenlyOptions["database"]>({}),
 			redis: partialFake<SenlyOptions["redis"]>({}),
 			baseURL: "http://localhost:3000",

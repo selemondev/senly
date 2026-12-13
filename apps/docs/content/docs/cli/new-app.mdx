@@ -55,6 +55,8 @@ For `express` and `elysia` (outside Bun), `init` writes a minimal TypeScript sta
 
 ### Configure database, Redis, and billing
 
+The generated billing file sets `version: "2026-11-26"`. Every `createSenly` call requires an [API version](/docs/configuration#app).
+
 Once the new folder contains `package.json`, `init` switches into it and completes billing setup: writing the billing file, mounting `/api/billing`, adding hosted `/checkout/<token>` and `/portal/<token>` pages across the seven full-stack UI frameworks (`next`, `nuxt`, `sveltekit`, `react-router`, `remix`, `tanstack-start`, and `waku`, with new Remix projects starting on `react-router`), updating `.gitignore` and adding `AGENTS.md` secrets guardrails, writing `.env` and `.env.example` (including **`SENLY_SECRET`**, **`SENLY_URL`**, **`DATABASE_URL`**, and Redis keys), installing `@senlys/*` packages, and invoking [`migrate`](/docs/cli/migrate) if **`DATABASE_URL`** is set.
 
 </Step>

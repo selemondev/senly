@@ -85,7 +85,7 @@ const requireStorage = (ctx: BenefitRouteContext): StorageAdapter => {
 	const storage = ctx.context.storage;
 	if (!storage) {
 		throw new ApiError(
-			"File storage is not configured. Pass a StorageAdapter to createSenly({ storage }) to use FILE_DOWNLOADS benefits.",
+			"File storage is not configured. Set the storage option in createSenly to a StorageAdapter to use FILE_DOWNLOADS benefits.",
 			"STORAGE_NOT_CONFIGURED",
 			501,
 		);

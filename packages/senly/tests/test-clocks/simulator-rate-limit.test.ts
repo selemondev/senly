@@ -32,6 +32,7 @@ const installCountingRedis = () => {
 
 const startSenly = () => {
 	const options = partialFake<SenlyOptions>({
+		version: DEFAULT_VERSION,
 		database: {},
 		redis: {},
 		trustedIpHeaders: [],

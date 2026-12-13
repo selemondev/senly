@@ -106,6 +106,7 @@ describe("SENLY_SECRET key derivation parity", () => {
 		const ctx = await createPaymentContext(
 			stubAdapter(),
 			partialFake<SenlyOptions>({
+				version: "2026-11-26",
 				database: partialFake<SenlyOptions["database"]>({}),
 				redis: partialFake<SenlyOptions["redis"]>({ release: async () => {} }),
 				baseURL: "https://billing.example.com",

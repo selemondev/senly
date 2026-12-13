@@ -153,9 +153,50 @@ export const REMOVE_OPTIONS_SECRET: Codemod = {
 	},
 };
 
+const CREATE_SENLY_IMPORT =
+	/\b(?:import|const|let|var)\s*\{[^}]*\bcreateSenly\s*(?=[,}])[^}]*\}\s*(?:from\s*|=\s*require\s*\(\s*)["']@senlys?\/core["']/;
+
+const unversionedCalls = (source: string) => {
+	if (!CREATE_SENLY_IMPORT.test(source)) return [];
+	return findCreateSenlyCalls(source).filter(
+		(call) => !call.properties.some((property) => property.key === "version"),
+	);
+};
+
+export const PIN_API_VERSION: Codemod = {
+	id: "pin-api-version",
+	summary: 'Set version to "2026-11-26" on unversioned createSenly calls',
+	transform(source) {
+		const edits: Edit[] = [];
+		for (const call of unversionedCalls(source)) {
+			if (call.hasUnknownKeys) continue;
+			const start = call.openBrace + 1;
+			const spacing = /^\s*/.exec(source.slice(start, call.closeBrace))?.[0];
+			edits.push({
+				start,
+				end: start,
+				replacement: `${spacing ?? ""}version: "2026-11-26"${call.properties.length ? "," : ""}`,
+			});
+		}
+		return applyEdits(source, edits);
+	},
+	notices(_before, after, file): CodemodNotice[] {
+		return unversionedCalls(after)
+			.filter((call) => call.hasUnknownKeys)
+			.map((call) => ({
+				codemod: "pin-api-version",
+				level: "warn",
+				file,
+				line: lineNumberAt(after, call.openBrace),
+				message:
+					'Check the createSenly options for a version. If missing, add version: "2026-11-26".',
+			}));
+	},
+};
+
 const PINNED_VERSION_MARKER = "TODO(senly 2.0.0):";
 const PINNED_VERSION_COMMENT =
-	'// TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26" or remove version to use the current version.';
+	'// TODO(senly 2.0.0): API version "2026-08-27" was removed. Update to "2026-11-26".';
 
 const findPinnedLegacyVersions = (
 	source: string,
@@ -209,7 +250,7 @@ export const FLAG_PINNED_API_VERSION: Codemod = {
 			file,
 			line: lineNumberAt(after, match.prop.propStart),
 			message:
-				'Pinned API version "2026-08-27" was removed in 2.0.0. Update to version: "2026-11-26" or remove version from createSenly(...) to use the current version.',
+				'Pinned API version "2026-08-27" was removed in 2.0.0. Update to version: "2026-11-26".',
 		}));
 	},
 };

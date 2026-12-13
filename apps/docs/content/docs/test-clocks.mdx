@@ -17,6 +17,7 @@ Set `testClocks: true` when creating the Senly instance. Test clocks work only w
 import { createSenly } from "@senlys/core";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	appName: "Acme",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),

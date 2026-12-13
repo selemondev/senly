@@ -11,6 +11,7 @@ Senly purges expired operational data automatically on an hourly schedule. Use t
 import { createSenly } from "@senlys/core";
 
 export const billing = createSenly({
+	version: "2026-11-26",
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	retention: {

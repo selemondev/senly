@@ -15,6 +15,7 @@ const neverInit = () => new Promise<never>(() => {});
 const start = <Extra>(extra: Extra) => {
 	// SAFETY: the context never resolves, so nothing reads the stub database or Redis client.
 	const base = {
+		version: "2026-11-26",
 		database: {},
 		redis: {},
 		baseURL: "http://localhost:3000",
@@ -251,6 +252,7 @@ describe("createSenly option guard", () => {
 				}),
 				Object.assign(
 					partialFake<SenlyOptions>({
+						version: "2026-11-26",
 						database: partialFake<SenlyOptions["database"]>({}),
 						redis: partialFake<SenlyOptions["redis"]>({}),
 						baseURL: "http://localhost:3000",

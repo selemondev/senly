@@ -13,7 +13,7 @@ function captureClipboard() {
 	return null;
 }
 
-test("the hero and closing section copy the billing setup instructions", async ({
+test("the hero and closing section copy setup for new and existing projects", async ({
 	app,
 	browser,
 }) => {
@@ -22,7 +22,9 @@ test("the hero and closing section copy the billing setup instructions", async (
 	for (const id of ["#hero", "#get-started"]) {
 		const section = browser.locator(id);
 		await section.scrollIntoView();
-		await expect(section).toContainText("Add Senly billing to my app");
+		await expect(section).toContainText(
+			"Add Senly to a new or existing project",
+		);
 		await section.getByRole("button", "Copy prompt").tap();
 		await expect(section.getByRole("button", "Copied")).toBeVisible();
 		const prompt = await browser.evaluate(() => {
@@ -31,6 +33,13 @@ test("the hero and closing section copy the billing setup instructions", async (
 			return text;
 		});
 		for (const step of [
+			"one at a time",
+			"wait for each answer",
+			"empty folder without a package.json",
+			"Enter the new project folder",
+			'version: "2026-11-26"',
+			"Run the database migration now?",
+			"/docs/cli/new-app.md",
 			"npx -y @senlys/mcp@next --mode read-only --transport stdio",
 			"pnpm dlx @senlys/mcp@next",
 			"yarn dlx @senlys/mcp@next",
@@ -54,6 +63,26 @@ test("the hero and closing section copy the billing setup instructions", async (
 			"/docs/invoices.md",
 		])
 			expect(prompt).toContain(step);
+		expect(prompt.match(/^[^\n?]+\?/gm)?.slice(0, 7)).toEqual([
+			"Which framework or runtime?",
+			"What is the project name?",
+			"Which package manager?",
+			"Which database?",
+			"Set DATABASE_URL locally now or later?",
+			"Which Redis client?",
+			"Which coding agents need Senly instructions?",
+		]);
+		expect(prompt).not.toContain("tunnel");
+		for (const [manager, runner] of [
+			["npm", "npx"],
+			["pnpm", "pnpm dlx"],
+			["yarn", "yarn dlx"],
+			["bun", "bunx"],
+		]) {
+			expect(prompt).toContain(
+				`${runner} @senlys/cli@next init --framework <framework> --name <name> --package-manager ${manager} --dialect <dialect> --redis <client> --agent "<agents>" --no-migrate\n`,
+			);
+		}
 	}
 });
 
@@ -108,7 +137,7 @@ test("mobile visitors can copy the prompt manually without clipboard access", as
 				document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')
 					?.value ?? "",
 		),
-	).toContain("Add Senly billing to my app.");
+	).toContain("Add Senly to a new or existing project.");
 	await dialog.getByRole("button", "Close").tap();
 	await expect(prompt).toHaveCount(0);
 });
@@ -135,7 +164,7 @@ for (const width of [360, 1440]) {
 			);
 		const initial = await height();
 		for (const [file, snippet] of [
-			["billing.ts", "createSenly("],
+			["billing.ts", 'version: "2026-11-26"'],
 			["auth.ts", "betterAuth("],
 			["db.ts", "new Pool("],
 			["checkout.ts", "billing.checkout.sessions.create("],
