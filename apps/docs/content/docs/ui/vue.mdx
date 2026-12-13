@@ -1,6 +1,6 @@
 ---
 title: "Vue"
-description: "Install and configure @senlys/vue billing components in Vue 3.5+ and Nuxt apps."
+description: "Install and configure @senlys/vue billing components in Vue 3.5+ and Nuxt applications."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Vue"
 	headline="Use Senly billing components in Vue 3.5+ and Nuxt"
-	summary="`@senlys/vue` exports all 17 billing components built on `reka-ui` and `xstate`, rendering the same DOM structure and CSS as the React and Svelte packages."
+	summary="`@senlys/vue` exports all 17 billing components built on `reka-ui` and `xstate`. They render the same DOM structure and CSS as the React and Svelte packages."
 />
 
 ## Install and load styles
 
-Requires Vue `>= 3.5.0`:
+`@senlys/vue` requires Vue `>= 3.5.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/vue@next
@@ -31,7 +31,7 @@ yarn add @senlys/vue@next
 bun add @senlys/vue@next
 ```
 
-Import the stylesheet once in `src/main.ts` (or add `"@senlys/vue/styles.css"` to `css` in `nuxt.config.ts`):
+Import the stylesheet once in `src/main.ts`, or add `"@senlys/vue/styles.css"` to `css` in `nuxt.config.ts`:
 
 ```ts title="src/main.ts"
 import "@senlys/vue/styles.css";
@@ -39,7 +39,7 @@ import "@senlys/vue/styles.css";
 
 ## Checkout client lifecycle
 
-Store the client in `shallowRef` instead of deep `ref` so Vue does not proxy the store internals. Recreate and destroy it whenever the `token` prop changes, and call `destroy()` in `onBeforeUnmount`:
+Store the client in `shallowRef` instead of deep `ref` so Vue does not proxy store internals. When the `token` prop changes, recreate and destroy the client. Call `destroy()` in `onBeforeUnmount`:
 
 <include meta='title="src/components/Checkout.vue"'>
 	../../../snippets/ui/vue/Checkout.vue
@@ -47,18 +47,22 @@ Store the client in `shallowRef` instead of deep `ref` so Vue does not proxy the
 
 ## Vue conventions
 
-- **Two-way `v-model` bindings:** `PricingTable` supports `v-model:interval` (and `@interval-change`), `CustomerPortal` supports `v-model:section` and `v-model:checkout-plan-id`, and `Checkout` supports `v-model:email`, `v-model:first-name`, `v-model:last-name`, `v-model:phone-number`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, and `v-model:discount-open`.
-- **Events vs. action props:** Standard selections emit events (`@select` on `PricingTable`, `@pay` and `@continue` on `Checkout`). On `CustomerPortal`, action handlers such as `:on-cancel-subscription` and `:on-pay-invoice` are passed as callback props so controls such as Cancel plan and Pay now render only when a handler is bound.
-- **Class overrides:** Pass custom classes via `class`. Base component rules sit inside `:where(...)` so overrides win without `!important`.
-- **Vite SSR:** Add **`@senlys/vue`** and **`@senlys/ui`** to `ssr.noExternal` in `vite.config.ts` when using custom Vite SSR builds. See [Server rendering](/docs/ui/server-rendering).
+| Convention                 | Usage                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two-way `v-model` bindings | `PricingTable` supports `v-model:interval` and `@interval-change`. `CustomerPortal` supports `v-model:section` and `v-model:checkout-plan-id`. `Checkout` supports `v-model:email`, `v-model:first-name`, `v-model:last-name`, `v-model:phone-number`, `v-model:payment-method`, `v-model:network`, `v-model:discount-code`, and `v-model:discount-open`. |
+| Events and action props    | Standard selections emit events (`@select` on `PricingTable`, `@pay` and `@continue` on `Checkout`). On `CustomerPortal`, pass action handlers such as `:on-cancel-subscription` and `:on-pay-invoice` as callback props. Controls such as Cancel plan and Pay now render only when you bind a handler.                                                   |
+| Class overrides            | Pass custom classes through `class`. Base component rules sit inside `:where(...)` so overrides win without `!important`.                                                                                                                                                                                                                                 |
+| Vite SSR                   | For custom Vite SSR builds, add `@senlys/vue` and `@senlys/ui` to `ssr.noExternal` in `vite.config.ts`. See [Server rendering](/docs/ui/server-rendering).                                                                                                                                                                                                |
 
 ## Package exports
 
-- **Checkout and plans:** `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `createCheckoutClient`, `createHttpCheckoutTransport`.
-- **Portal and invoices:** `CustomerPortal`, `InvoiceList`, `InvoiceDetail`.
-- **Usage:** `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`.
-- **Building blocks:** `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`.
-- **Wallet subpaths:** **`@senlys/vue/wallets/evm`**, **`@senlys/vue/wallets/solana`**, **`@senlys/vue/wallets/tron`**, and **`@senlys/vue/wallets/walletconnect`**.
+| Category            | Exports                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Checkout and plans  | `Checkout`, `PricingTable`, `PrepaidCredits`, `MpesaLogo`, `NETWORK_LOGO_COMPONENTS`, `createCheckoutClient`, `createHttpCheckoutTransport` |
+| Portal and invoices | `CustomerPortal`, `InvoiceList`, `InvoiceDetail`                                                                                            |
+| Usage               | `UsageMeters`, `UsageChart`, `UsageSummary`, `UsageBreakdown`, `UsageAlerts`, `UsageEvents`                                                 |
+| Building blocks     | `AnimatedNumber`, `HoldToConfirm`, `ScrollFadeList`                                                                                         |
+| Wallet subpaths     | `@senlys/vue/wallets/evm`, `@senlys/vue/wallets/solana`, `@senlys/vue/wallets/tron`, `@senlys/vue/wallets/walletconnect`                    |
 
 ## Next steps
 

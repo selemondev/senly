@@ -3,7 +3,7 @@ title: "Compose plugins"
 description: "Pass plugins to buildSchema or defineSchema to order dependencies, merge extensions, and infer composed row types."
 ---
 
-Pass your application tables and an ordered `plugins` tuple to `buildSchema` (or `defineSchema`) to compile the complete schema graph and infer composed TypeScript types.
+Pass your application tables and an ordered `plugins` tuple to `buildSchema` or `defineSchema`. The compiler builds the complete schema graph and infers composed TypeScript types.
 
 ## Compiling tables and plugins
 
@@ -55,19 +55,19 @@ export type DirectCompose = ComposePlugins<
 >;
 ```
 
-`defineSchema` preserves every plugin's contributed tables and extended columns at the type level in `ComposePlugins` and `SchemaTablesOf`.
+`defineSchema` preserves each plugin's contributed tables and extended columns at the type level in `ComposePlugins` and `SchemaTablesOf`.
 
 ## Compilation order
 
-`buildSchema` executes four deterministic phases when composing plugins:
+`buildSchema` executes four deterministic phases when it composes plugins:
 
-1. **Validate and sort plugins:** Checks identifier rules and duplicate names, then sorts plugins topologically using `dependsOn`.
-2. **Register app tables:** Registers `tables` with owner `app`.
-3. **Register plugin tables:** Calls each plugin's `tables` callback in dependency order and registers tables with owner `plugin:<name>`.
-4. **Apply plugin extensions:** Calls each plugin's `extend` callback in dependency order, merging new columns and constraints onto existing tables before resolving foreign keys and validating the complete graph.
+1. Inspect and sort plugins. The compiler tests identifier rules and duplicate names, then sorts plugins topologically with `dependsOn`.
+2. Register application tables. The compiler registers `tables` with owner `app`.
+3. Register plugin tables. The compiler calls each plugin's `tables` callback in dependency order and registers tables with owner `plugin:<name>`.
+4. Apply plugin extensions. The compiler calls each plugin's `extend` callback in dependency order and merges new columns and constraints onto existing tables. It then resolves foreign keys and inspects the complete graph.
 
 ## Removing a plugin safely
 
-If you remove a plugin from `plugins`, `diffSchema` checks [`senly_tables`](/docs/schema/reference/senly-tables) to distinguish an intentionally retired plugin table from an accidental table rename.
+When you remove a plugin from `plugins`, `diffSchema` reads [`senly_tables`](/docs/schema/reference/senly-tables) to tell a retired plugin table apart from an accidental table rename.
 
-To mark a removed plugin's artifacts as orphaned with a **`orphaned_plugin_artifacts`** warning instead of deleting them from an existing IR snapshot, use `markPluginArtifactsOrphaned(schema, pluginName)` from **`@senlys/schema/engine`**.
+To keep a removed plugin's artifacts in an IR snapshot, call `markPluginArtifactsOrphaned(schema, pluginName)` from `@senlys/schema/engine`. This helper marks the artifacts as orphaned and records an `orphaned_plugin_artifacts` warning instead of deleting them.

@@ -5,7 +5,7 @@ description: "Mark a UUID column to receive time-ordered UUIDv7 values from the 
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-`.runtimeDefaultUuidV7()` marks a `uuid` column so application adapters generate a **UUIDv7** value at insert time and TypeScript treats the column as optional in `InferInsert`.
+`.runtimeDefaultUuidV7()` marks a `uuid` column so application adapters generate a UUIDv7 value at insert time. TypeScript treats the column as optional in `InferInsert`.
 
 ## Usage
 
@@ -22,15 +22,18 @@ export type NewPayment = InferInsert<typeof payments>;
 // { id?: string; amount: bigint; currency: string }
 ```
 
-You can also set it through `column.uuid("id", { generated: { kind: "uuidv7" } })`.
+You can also set this behavior with `column.uuid("id", { generated: { kind: "uuidv7" } })`.
 
 ## How it works
 
-- **No SQL `DEFAULT` clause:** PostgreSQL and MySQL do not both ship a built-in `uuidv7()` SQL function across supported versions, so `generateSQL` emits no `DEFAULT` expression for the column.
-- **Adapter-supplied value:** Senly's database adapters populate missing `generated: { kind: "uuidv7" }` fields before executing `INSERT`.
-- **Optional on insert:** `InferInsert` and `InferPhysicalInsert` mark the column optional, while `InferSelect` keeps it required when combined with `.notNull()` or `.primaryKey()`.
+| Behavior                | Details                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No SQL `DEFAULT` clause | PostgreSQL and MySQL do not both ship a built-in `uuidv7()` SQL function across supported versions. `generateSQL` emits no `DEFAULT` expression for the column.     |
+| Adapter-supplied value  | Senly database adapters populate missing `generated: { kind: "uuidv7" }` fields before they execute `INSERT`.                                                       |
+| Optional on insert      | `InferInsert` and `InferPhysicalInsert` mark the column optional. `InferSelect` keeps the column required when you combine it with `.notNull()` or `.primaryKey()`. |
 
 <Callout type="warn">
-	If you insert rows with raw SQL outside an adapter that generates **UUIDv7**
-	values, supply `id` explicitly in your `INSERT` statement.
+	If you insert rows with raw SQL outside an adapter, supply `id` explicitly in
+	your `INSERT` statement. Without an explicit value, the database rejects the
+	insert because the column has no SQL default.
 </Callout>

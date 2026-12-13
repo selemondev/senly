@@ -3,25 +3,25 @@ title: "Overview"
 description: "Choose portable column builders in Senly Schema that compile to identical behavior on PostgreSQL and MySQL."
 ---
 
-Every column in Senly Schema maps to compatible types on PostgreSQL and MySQL, with domain checks emitted where either database would otherwise accept invalid values. All column builders are available on the `column` object and as top-level named exports (such as `uuid`, `string`, and `timestamptz`).
+Every column in Senly Schema maps to compatible types on PostgreSQL and MySQL. Senly Schema emits domain `CHECK` constraints when either database accepts invalid values. You can access every column builder on the `column` object or as a top-level named export (`uuid`, `string`, `timestamptz`).
 
 ## Column types
 
-| Builder                                                          | PostgreSQL type                  | MySQL type                   | TypeScript type           | Notes                                      |
-| ---------------------------------------------------------------- | -------------------------------- | ---------------------------- | ------------------------- | ------------------------------------------ |
-| [`column.id()`](/docs/schema/columns/id)                         | `bigserial`                      | `bigint auto_increment`      | `bigint`                  | Non-null primary key                       |
-| [`column.uuid()`](/docs/schema/columns/uuid)                     | `uuid`                           | `varchar(36)`                | `string`                  | Lowercase canonical UUID check on MySQL    |
-| [`column.string()`](/docs/schema/columns/string)                 | `varchar(n)`                     | `varchar(n)`                 | `string`                  | Binary collation on both databases         |
-| [`column.text()`](/docs/schema/columns/string)                   | `text`                           | `text`                       | `string`                  | Unbounded string, cannot be indexed inline |
-| [`column.integer()`](/docs/schema/columns/numbers)               | `integer` / `serial`             | `integer`                    | `number`                  | Signed 32-bit integer                      |
-| [`column.bigint()`](/docs/schema/columns/numbers)                | `bigint` / `bigserial`           | `bigint`                     | `bigint`                  | Signed 64-bit integer                      |
-| [`column.decimal()`](/docs/schema/columns/numbers)               | `decimal(p, s)`                  | `decimal(p, s)`              | `string`                  | Exact fixed-point string                   |
-| [`column.boolean()`](/docs/schema/columns/boolean)               | `boolean`                        | `boolean` (`tinyint(1)`)     | `boolean`                 | `false`/`true` check on MySQL              |
-| [`column.timestamp()`](/docs/schema/columns/dates)               | `timestamp(6) without time zone` | `datetime(6)`                | `Date`                    | Bounded UTC range check                    |
-| [`column.timestamptz()`](/docs/schema/columns/dates)             | `timestamp(6) with time zone`    | `datetime(6)`                | `Date`                    | UTC session keeps both aligned             |
-| [`column.date()`](/docs/schema/columns/dates)                    | `date`                           | `date`                       | `string`                  | ISO date `YYYY-MM-DD`                      |
-| [`column.json()`](/docs/schema/columns/json)                     | `jsonb`                          | `json`                       | `unknown` or `$type<T>()` | Supports typed JSON arrays                 |
-| [`column.enum()` / `column.enumOf()`](/docs/schema/columns/enum) | Named `enum` type                | Inline `enum(...)` + `check` | Literal union or TS enum  | Max 63 bytes per label                     |
+| Builder                                                          | PostgreSQL type                  | MySQL type                   | TypeScript type           | Notes                                        |
+| ---------------------------------------------------------------- | -------------------------------- | ---------------------------- | ------------------------- | -------------------------------------------- |
+| [`column.id()`](/docs/schema/columns/id)                         | `bigserial`                      | `bigint auto_increment`      | `bigint`                  | Non-null primary key                         |
+| [`column.uuid()`](/docs/schema/columns/uuid)                     | `uuid`                           | `varchar(36)`                | `string`                  | Lowercase canonical UUID constraint on MySQL |
+| [`column.string()`](/docs/schema/columns/string)                 | `varchar(n)`                     | `varchar(n)`                 | `string`                  | Binary collation on both databases           |
+| [`column.text()`](/docs/schema/columns/string)                   | `text`                           | `text`                       | `string`                  | Unbounded string, cannot be indexed inline   |
+| [`column.integer()`](/docs/schema/columns/numbers)               | `integer` / `serial`             | `integer`                    | `number`                  | Signed 32-bit integer                        |
+| [`column.bigint()`](/docs/schema/columns/numbers)                | `bigint` / `bigserial`           | `bigint`                     | `bigint`                  | Signed 64-bit integer                        |
+| [`column.decimal()`](/docs/schema/columns/numbers)               | `decimal(p, s)`                  | `decimal(p, s)`              | `string`                  | Exact fixed-point string                     |
+| [`column.boolean()`](/docs/schema/columns/boolean)               | `boolean`                        | `boolean` (`tinyint(1)`)     | `boolean`                 | Strict `false`/`true` constraint on MySQL    |
+| [`column.timestamp()`](/docs/schema/columns/dates)               | `timestamp(6) without time zone` | `datetime(6)`                | `Date`                    | Bounded UTC range constraint                 |
+| [`column.timestamptz()`](/docs/schema/columns/dates)             | `timestamp(6) with time zone`    | `datetime(6)`                | `Date`                    | UTC session keeps both aligned               |
+| [`column.date()`](/docs/schema/columns/dates)                    | `date`                           | `date`                       | `string`                  | ISO date `YYYY-MM-DD`                        |
+| [`column.json()`](/docs/schema/columns/json)                     | `jsonb`                          | `json`                       | `unknown` or `$type<T>()` | Supports typed JSON arrays                   |
+| [`column.enum()` / `column.enumOf()`](/docs/schema/columns/enum) | Named `enum` type                | Inline `enum(...)` + `check` | Literal union or TS enum  | Max 63 bytes per label                       |
 
 ## Default nullability
 
@@ -38,23 +38,25 @@ export const invoices = defineTable("invoices", {
 });
 ```
 
-In this example, `id` is non-null by `.primaryKey()`, `amount` and `currency` are required by `.notNull()`, and `paidAt` stays nullable. Calling `.nullable()` on a primary key throws **`nullable_primary_key`**.
+In this example, `.primaryKey()` marks `id` as non-null, `.notNull()` marks `amount` and `currency` as required, and `paidAt` stays nullable. Calling `.nullable()` on a primary key throws `nullable_primary_key`.
 
 ## Available modifiers by column
 
 TypeScript enforces which modifiers each column builder accepts:
 
-- **All columns:** `.notNull()`, `.nullable()`, `.primaryKey()`.
-- **Bounded scalars (`uuid`, `string`, `integer`, `bigint`, `decimal`, `boolean`, `timestamp`, `timestamptz`, `date`, `enum`):** `.unique()`, `.index()`.
-- **Literal defaults (`uuid`, `string`, `integer`, `bigint`, `decimal`, `boolean`, `enum`, `json`):** `.default(value)`.
-- **Timestamps (`timestamp`, `timestamptz`):** `.defaultNow()`, `.runtimeOnUpdateNow()`.
-- **UUID (`uuid`):** `.runtimeDefaultUuidV7()`.
-- **Counters (`integer`, `bigint`):** `.autoIncrement()`.
-- **JSON (`json`):** `.$type<T>()`.
+| Column group                                                                                                              | Modifiers                                    |
+| ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| All columns                                                                                                               | `.notNull()`, `.nullable()`, `.primaryKey()` |
+| Bounded scalars (`uuid`, `string`, `integer`, `bigint`, `decimal`, `boolean`, `timestamp`, `timestamptz`, `date`, `enum`) | `.unique()`, `.index()`                      |
+| Literal defaults (`uuid`, `string`, `integer`, `bigint`, `decimal`, `boolean`, `enum`, `json`)                            | `.default(value)`                            |
+| Timestamps (`timestamp`, `timestamptz`)                                                                                   | `.defaultNow()`, `.runtimeOnUpdateNow()`     |
+| UUID (`uuid`)                                                                                                             | `.runtimeDefaultUuidV7()`                    |
+| Counters (`integer`, `bigint`)                                                                                            | `.autoIncrement()`                           |
+| JSON (`json`)                                                                                                             | `.$type<T>()`                                |
 
 ## Unsupported column options
 
-Passing options that do not belong to a column type throws **`invalid_column_option`** at definition time. Native SQL arrays are rejected with **`unsupported_array_column`** because PostgreSQL enforces element types while MySQL lacks array columns; use `column.json("items").$type<T[]>()` instead.
+Passing options that do not belong to a column type throws `invalid_column_option` at definition time. Senly Schema rejects native SQL arrays with `unsupported_array_column` because PostgreSQL enforces element types while MySQL has no array columns. Use `column.json("items").$type<T[]>()` instead.
 
 ## Next steps
 

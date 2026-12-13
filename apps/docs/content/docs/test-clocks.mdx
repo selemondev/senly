@@ -3,15 +3,13 @@ title: Test clocks
 description: Advance billing time in development to test renewals, trials, dunning retries, refunds, and usage billing without waiting.
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-
-A test clock moves billing time forward for a group of customers so renewals, trial ends, dunning retries, and invoice reminders occur in minutes instead of months. Payments for customers on a clock use the local simulator, so checkout, renewals, invoices, and webhooks behave like production without live provider credentials.
+A test clock moves billing time forward for a group of customers. Renewals, trial ends, dunning retries, and invoice reminders occur in minutes instead of months. Payments for customers on a clock use the local simulator, so checkout, renewals, invoices, and webhooks behave like production without live provider credentials.
 
 Customers assigned to a clock live at the clock's frozen time. All other customers stay on real time.
 
 ## Turn on test clocks
 
-Set `testClocks: true` when creating the Senly instance. Test clocks work only when **`NODE_ENV`** is `development`.
+Set `testClocks: true` when creating the Senly instance. Test clocks work only when `NODE_ENV` is `development`.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -26,13 +24,13 @@ export const billing = createSenly({
 ```
 
 <Callout type="warn" title="Test clocks work only in development">
-	When `testClocks` is `true` and **`NODE_ENV`** is not `development`,
-	`createSenly` throws **`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION`** at startup.
-	That includes `test`, `staging`, `production`, and an unset **`NODE_ENV`**,
-	keeping simulated payments separated from real money.
+	When `testClocks` is `true` and `NODE_ENV` is not `development`, `createSenly`
+	throws `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` at startup. That includes
+	`test`, `staging`, `production`, and an unset `NODE_ENV`. This keeps simulated
+	payments separate from real money.
 </Callout>
 
-Vitest sets **`NODE_ENV`** to `test`. Configure `test.env` in Vitest to execute test-clock suites with `NODE_ENV=development`:
+Vitest sets `NODE_ENV` to `test`. Configure `test.env` in Vitest to execute test-clock suites with `NODE_ENV=development`:
 
 ```ts title="vitest.config.ts"
 import { defineConfig } from "vitest/config";
@@ -44,7 +42,7 @@ export default defineConfig({
 });
 ```
 
-When `testClocks` is off, every test clock route and method fails with `404` **`TEST_CLOCKS_DISABLED`**.
+When `testClocks` is off, every test clock route and method fails with `404` `TEST_CLOCKS_DISABLED`.
 
 ## Create a clock and a customer
 
@@ -74,28 +72,28 @@ curl -X POST http://localhost:3000/api/billing/test_clocks \
   -d '{ "name": "Monthly renewals", "frozen_time": 1893456000 }'
 ```
 
-- A customer's clock is fixed at creation. Updating `test_clock_id` later fails with **`TEST_CLOCK_CUSTOMER_IMMUTABLE`**.
+- A customer's clock is fixed at creation. Updating `test_clock_id` later fails with `TEST_CLOCK_CUSTOMER_IMMUTABLE`.
 - Each clock supports up to 100 customers.
 - Subscriptions, invoices, payments, checkout sessions, and refunds created for a customer inherit the same clock.
 
 ### Clock fields
 
-| Field            | Description                                                                 |
-| ---------------- | --------------------------------------------------------------------------- |
-| `id`             | Prefixed with `clock_`.                                                     |
-| `name`           | Label up to 100 characters.                                                 |
-| `frozen_time`    | Current clock time in Unix seconds.                                         |
-| `status`         | **`READY`**, **`ADVANCING`**, or **`FAILED`**.                              |
-| `advance_target` | Target timestamp for an advance in progress, otherwise `null`.              |
-| `failure`        | `{ code, message, context }` when status is **`FAILED`**, otherwise `null`. |
+| Field            | Description                                                             |
+| ---------------- | ----------------------------------------------------------------------- |
+| `id`             | Prefixed with `clock_`.                                                 |
+| `name`           | Label up to 100 characters.                                             |
+| `frozen_time`    | Current clock time in Unix seconds.                                     |
+| `status`         | `READY`, `ADVANCING`, or `FAILED`.                                      |
+| `advance_target` | Target timestamp for an advance in progress, otherwise `null`.          |
+| `failure`        | `{ code, message, context }` when status is `FAILED`, otherwise `null`. |
 
 ## Advance a clock
 
-Advancing moves a clock forward to `to` (Unix seconds) or to the next billing event. The clock switches to **`ADVANCING`** immediately while events execute in the background, then returns to **`READY`**.
+Advancing moves a clock forward to `to` (Unix seconds) or to the next billing event. The clock switches to `ADVANCING` immediately while events execute in the background, then returns to `READY`.
 
 ### Server API
 
-`advanceAndWait` starts an advance and resolves with the clock once it reaches **`READY`**. Most tests use this helper.
+`advanceAndWait` starts an advance and resolves with the clock once it reaches `READY`. Most tests use this helper.
 
 ```ts title="tests/renewal.test.ts"
 const ready = await billing.testClocks.advanceAndWait(clock.id, {
@@ -103,9 +101,9 @@ const ready = await billing.testClocks.advanceAndWait(clock.id, {
 });
 ```
 
-`advanceAndWait` waits up to 120 seconds by default (override with `timeoutMs`). If the clock fails, it throws **`TEST_CLOCK_ADVANCE_FAILED`** with the cause; if it times out, it throws **`TEST_CLOCK_WAIT_TIMEOUT`**.
+`advanceAndWait` waits up to 120 seconds by default (override with `timeoutMs`). If the clock fails, it throws `TEST_CLOCK_ADVANCE_FAILED` with the cause. If it times out, it throws `TEST_CLOCK_WAIT_TIMEOUT`.
 
-`advance` starts the advance and returns the clock in **`ADVANCING`** status immediately:
+`advance` starts the advance and returns the clock in `ADVANCING` status immediately:
 
 ```ts title="scripts/test-clock.ts"
 await billing.testClocks.advance({ id: clock.id, to: 1896134401 });
@@ -127,27 +125,27 @@ curl -X POST http://localhost:3000/api/billing/test_clocks/clock_0192a7c4-5b1e-7
 | `GET /test_clocks`                | `?limit=&starting_after=`                       | List of clocks                                                        |
 | `GET /test_clocks/:id`            |                                                 | The clock                                                             |
 | `DELETE /test_clocks/:id`         |                                                 | `{ id, object, deleted: true }`                                       |
-| `POST /test_clocks/:id/advance`   | `{ to }` or `{ next_event: true }`              | The clock with status **`ADVANCING`**                                 |
+| `POST /test_clocks/:id/advance`   | `{ to }` or `{ next_event: true }`              | The clock with status `ADVANCING`                                     |
 | `POST /test_clocks/:id/outcomes`  | `{ outcomes: [{ kind, network, outcome }] }`    | The clock                                                             |
 | `POST /test_clocks/:id/transfers` | `{ network, account, amount, payer }` (inbound) | `{ network, trans_id, accepted, provider_code, matched, invoice_id }` |
 
 ### CLI
 
-`senly clocks` connects to the local dev server. `--to` accepts an ISO date or a relative duration from the clock's current time (`12h`, `30d`, `2w`, `1m`). `--wait` blocks until the clock turns **`READY`** or **`FAILED`** (up to `--timeout`).
+`senly clocks` connects to the local dev server. `--to` accepts an ISO date or a relative duration from the clock's current time (`12h`, `30d`, `2w`, `1m`). `--wait` blocks until the clock turns `READY` or `FAILED` (up to `--timeout`).
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
-```bash tab="pnpm"
+```bash tab="pnpm" tab-group="senly-pm"
 pnpm dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
-```bash tab="yarn"
+```bash tab="yarn" tab-group="senly-pm"
 yarn dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
-```bash tab="bun"
+```bash tab="bun" tab-group="senly-pm"
 bunx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
@@ -165,43 +163,43 @@ Every subcommand also accepts `--json`, `--url`, `--cwd`, and `--config`, as doc
 
 ### Studio
 
-The **Test clocks** page lists every clock with its frozen time, status, and assigned customers. From a clock's detail page you can step forward by a day, week, month, or custom date and inspect the timeline of triggered events.
+The Test clocks page lists every clock with its frozen time, status, and assigned customers. From a clock's detail page, step forward by a day, week, month, or custom date and inspect the timeline of triggered events.
 
 ### What an advance executes
 
-Each advance locates the earliest billing event due before `to`, updates the clock to that time, executes the event, waits for started payments to settle, and repeats in chronological order across all customers on the clock:
+Each advance finds the earliest billing event due before `to`, updates the clock, executes the event, and waits for started payments to settle. It repeats in chronological order across all customers on the clock:
 
-- Subscription renewals, trial ends, and resumes after pauses (subscriptions with metered, tiered, or volume prices renew after `metering.finalizationGraceMinutes`, `60` by default).
+- Subscription renewals, trial ends, and resumes after pauses. Subscriptions with metered, tiered, or volume prices renew after `metering.finalizationGraceMinutes` (`60` by default).
 - `subscription.trial_will_end` and `invoice.upcoming` reminders (`subscriptions.trialWillEndDays` and `subscriptions.upcomingRenewalDays`, `3` days by default).
-- Expiring subscriptions still **`INCOMPLETE`** 23 hours after creation (the subscription turns **`INCOMPLETE_EXPIRED`** and its initial invoice voids).
+- Expiring subscriptions still `INCOMPLETE` 23 hours after creation. The subscription turns `INCOMPLETE_EXPIRED` and its initial invoice voids.
 - Dunning retries on past-due invoices.
 - Finalizing draft invoices.
-- Reminders on manual-payment invoices and marking overdue invoices **`UNCOLLECTIBLE`**, which transitions the subscription to **`UNPAID`** and revokes its benefits.
+- Reminders on manual-payment invoices and marking overdue invoices `UNCOLLECTIBLE`, which transitions the subscription to `UNPAID` and revokes its benefits.
 - Expiring open checkout sessions.
-- Status checks on unanswered payments.
-- Status checks on unanswered refunds after 30 minutes of clock time.
+- Status queries on unanswered payments.
+- Status queries on unanswered refunds after 30 minutes of clock time.
 
-If an event fails, the clock turns **`FAILED`** and saves the cause in `failure`. Earlier events remain committed; advancing the clock again resumes from its current time without double-billing.
+If an event fails, the clock turns `FAILED` and saves the cause in `failure`. Earlier events stay committed. Advancing the clock again resumes from its current time without double-billing.
 
-If a process exits or Redis flushes mid-advance, a stalled **`ADVANCING`** clock with no updates for 60 seconds and no queued advance turns **`FAILED`** with **`TEST_CLOCK_ADVANCE_LOST`** on the next advance or delete. `advanceAndWait` throws **`TEST_CLOCK_ADVANCE_FAILED`** with that cause.
+If a process exits or Redis flushes mid-advance, a stalled `ADVANCING` clock with no updates for 60 seconds and no queued advance turns `FAILED`. On the next advance or delete, it records `TEST_CLOCK_ADVANCE_LOST`, and `advanceAndWait` throws `TEST_CLOCK_ADVANCE_FAILED` with that cause.
 
 ## Test phone numbers
 
-For phone-based payment methods, the `phone_number` on the payment request (or on the saved payment method for renewals) determines the simulated outcome. The customer record's `phone_number` does not determine payment outcomes, and each customer requires its own email and phone number.
+For phone-based payment methods, the `phone_number` on the payment request (or saved payment method for renewals) determines the simulated outcome. The customer record `phone_number` does not determine payment outcomes, and each customer requires its own email and phone number.
 
-| Phone number    | Outcome                   | Provider result code   | Senly error                 |
-| --------------- | ------------------------- | ---------------------- | --------------------------- |
-| `+254708000001` | Success                   | `0`                    |                             |
-| `+254708000002` | Insufficient funds        | `1`                    | **`insufficient_funds`**    |
-| `+254708000003` | No response               | `1037` on status check | **`customer_unreachable`**  |
-| `+254708000004` | Cancelled by the customer | `1032`                 | **`transaction_cancelled`** |
-| `+254708000005` | Wrong PIN                 | `2001`                 | **`invalid_pin`**           |
+| Phone number    | Outcome                  | Provider result code   | Senly error             |
+| --------------- | ------------------------ | ---------------------- | ----------------------- |
+| `+254708000001` | Success                  | `0`                    |                         |
+| `+254708000002` | Insufficient funds       | `1`                    | `insufficient_funds`    |
+| `+254708000003` | No response              | `1037` on status query | `customer_unreachable`  |
+| `+254708000004` | Canceled by the customer | `1032`                 | `transaction_cancelled` |
+| `+254708000005` | Wrong PIN                | `2001`                 | `invalid_pin`           |
 
-Any other phone number succeeds, and simulated failures emit the same errors as production. With **no response**, the simulator accepts the request and sends no callback; five minutes of clock time later, the status check queries the simulator and fails the payment with **`customer_unreachable`**.
+Any other phone number succeeds, and simulated failures emit the same errors as production. With no response, the simulator accepts the request and sends no callback. Five minutes of clock time later, the status query polls the simulator and fails the payment with `customer_unreachable`.
 
 ## Queue outcomes
 
-Queued outcomes override payer-based defaults for the next payments, refunds, or payouts on a clock in FIFO order. Each entry specifies `kind` (`payment`, `refund`, or `payout`), `network`, and `outcome` (`success`, **`insufficient_funds`**, `no_response`, `cancelled`, or `wrong_pin`). A single call queues up to 20 outcomes.
+Queued outcomes override payer-based defaults for the next payments, refunds, or payouts on a clock in FIFO order. Each entry specifies `kind` (`payment`, `refund`, or `payout`), `network`, and `outcome` (`success`, `insufficient_funds`, `no_response`, `cancelled`, or `wrong_pin`). A single call queues up to 20 outcomes.
 
 ```ts title="tests/dunning.test.ts"
 await billing.testClocks.queueOutcomes({
@@ -217,7 +215,7 @@ Each payment consumes the first queued outcome matching its kind and network. On
 
 ## Simulate an inbound transfer
 
-`simulateTransfer` sends an inbound reference payment through your configured payment network's validation and confirmation flow, as if a customer sent funds with an account or invoice reference. `amount` is an integer in the currency's minor unit.
+`simulateTransfer` sends an inbound reference payment through your configured payment network's validation and settlement flow. This simulates a customer sending funds with an account or invoice reference. `amount` is an integer in the currency's minor unit.
 
 ```ts title="tests/inbound-transfer.test.ts"
 declare const clock: Awaited<ReturnType<typeof billing.testClocks.create>>;
@@ -233,9 +231,9 @@ const payment = await billing.testClocks.simulateTransfer({
 // { network: "mpesa", trans_id: "...", accepted: true, provider_code: "0", matched: true, invoice_id: "in_..." }
 ```
 
-- When `account` matches an **`OPEN`** invoice on the clock, validation passes (`accepted: true`, `provider_code: "0"`) and the confirmation settles the invoice.
-- When `account` matches no invoice or customer, validation fails (`accepted: false`, `matched: false`, `invoice_id: null`) and no payment is recorded.
-- When `account` belongs to a customer outside the clock, the call fails with **`TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`**.
+- When `account` matches an `OPEN` invoice on the clock, validation passes (`accepted: true`, `provider_code: "0"`) and settlement pays the invoice.
+- When `account` matches no invoice or customer, validation fails (`accepted: false`, `matched: false`, `invoice_id: null`) and Senly records no payment.
+- When `account` belongs to a customer outside the clock, the call fails with `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`.
 
 ## Simulate an outbound transfer
 
@@ -260,10 +258,10 @@ await billing.refunds.process({
 ```
 
 - Transfers originate from your twin account at the clock's time using the network's default asset (pass `asset` to select another).
-- `status` defaults to `final`; pass `pending` or `reverted` to test pending or failed settlements.
+- `status` defaults to `final`. Pass `pending` or `reverted` to test pending or failed settlements.
 - Pass `transaction` with an earlier `trans_id` to replace that transfer, such as promoting a `pending` transfer to `final`.
-- Mismatched `amount` or `destination` values fail the refund with **`REFUND_TRANSFER_INVALID`**; unscripted references are not found.
-- An `outbound` transfer without a `destination` fails with **`VALIDATION_ERROR`**.
+- Mismatched `amount` or `destination` values fail the refund with `REFUND_TRANSFER_INVALID`. Unscripted references are not found.
+- An `outbound` transfer without a `destination` fails with `VALIDATION_ERROR`.
 
 ## Webhooks
 
@@ -277,7 +275,7 @@ Each test clock lifecycle event includes the clock object in `data`:
 | `test_clock.failed`    | An event during an advance fails. |
 | `test_clock.deleted`   | A clock is deleted.               |
 
-Standard billing events on the clock (such as `invoice.paid`) are delivered normally as the advance reaches them.
+Standard billing events on the clock (such as `invoice.paid`) deliver normally as the advance reaches them.
 
 ## Errors
 
@@ -300,27 +298,27 @@ Test clock errors use the standard Senly error envelope. `message` explains what
 }
 ```
 
-| Code                                        | Status  | Meaning                                                                                    | Fix                                                                                              |
-| ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| **`TEST_CLOCKS_DISABLED`**                  | `404`   | `testClocks` is off.                                                                       | Add `testClocks: true` to `createSenly` and restart with `NODE_ENV=development`.                 |
-| **`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION`** | Startup | `testClocks` is `true` while **`NODE_ENV`** is not `development`.                          | Start with `NODE_ENV=development` or turn off `testClocks`.                                      |
-| **`TEST_CLOCK_NOT_FOUND`**                  | `404`   | No clock matches this ID.                                                                  | List clocks to find the valid ID.                                                                |
-| **`TEST_CLOCK_TIME_BACKWARDS`**             | `400`   | `to` is not after the clock's `frozen_time`.                                               | Pass a later timestamp; clocks only move forward.                                                |
-| **`TEST_CLOCK_ADVANCING`**                  | `409`   | The clock is already **`ADVANCING`**, or is being deleted mid-advance.                     | Wait for `test_clock.ready`, then retry.                                                         |
-| **`TEST_CLOCK_ADVANCE_TOO_FAR`**            | `400`   | `to` exceeds the maximum advance span.                                                     | Advance to `context.latest_allowed_to`, then advance again.                                      |
-| **`TEST_CLOCK_CUSTOMER_LIMIT`**             | `400`   | The clock already has 100 customers.                                                       | Create another clock.                                                                            |
-| **`TEST_CLOCK_CUSTOMER_IMMUTABLE`**         | `400`   | A customer update attempted to change `test_clock_id`.                                     | Create a new customer on the target clock.                                                       |
-| **`INVALID_TEST_CLOCK_OUTCOME`**            | `400`   | A queued outcome name is not recognized.                                                   | Pick a value from `context.allowed`.                                                             |
-| **`TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`**       | `400`   | The reference belongs to a customer outside this clock.                                    | Use an account on this clock, or an unknown one to test rejection.                               |
-| **`TEST_CLOCK_ADVANCE_FAILED`**             | `500`   | An event failed during an advance (thrown by `advanceAndWait`).                            | Inspect `context.cause`, fix the issue, and advance again to resume.                             |
-| **`TEST_CLOCK_WAIT_TIMEOUT`**               | `504`   | The clock was still **`ADVANCING`** when `timeoutMs` elapsed (thrown by `advanceAndWait`). | Verify the app uses the same Redis instance or pass a larger `timeoutMs`.                        |
-| **`PAYMENT_IN_PROGRESS`**                   | `409`   | Delete hit an active payment intent, refund, payout, or partly paid invoice.               | Advance the clock until the payment or refund settles, or settle the invoice, then delete again. |
+| Code                                    | Status  | Meaning                                                                                | Fix                                                                                              |
+| --------------------------------------- | ------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `TEST_CLOCKS_DISABLED`                  | `404`   | `testClocks` is off.                                                                   | Add `testClocks: true` to `createSenly` and restart with `NODE_ENV=development`.                 |
+| `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` | Startup | `testClocks` is `true` while `NODE_ENV` is not `development`.                          | Start with `NODE_ENV=development` or turn off `testClocks`.                                      |
+| `TEST_CLOCK_NOT_FOUND`                  | `404`   | No clock matches this ID.                                                              | List clocks to find the valid ID.                                                                |
+| `TEST_CLOCK_TIME_BACKWARDS`             | `400`   | `to` is not after the clock's `frozen_time`.                                           | Pass a later timestamp. Clocks only move forward.                                                |
+| `TEST_CLOCK_ADVANCING`                  | `409`   | The clock is already `ADVANCING`, or is being deleted mid-advance.                     | Wait for `test_clock.ready`, then retry.                                                         |
+| `TEST_CLOCK_ADVANCE_TOO_FAR`            | `400`   | `to` exceeds the maximum advance span.                                                 | Advance to `context.latest_allowed_to`, then advance again.                                      |
+| `TEST_CLOCK_CUSTOMER_LIMIT`             | `400`   | The clock already has 100 customers.                                                   | Create another clock.                                                                            |
+| `TEST_CLOCK_CUSTOMER_IMMUTABLE`         | `400`   | A customer update attempted to change `test_clock_id`.                                 | Create a new customer on the target clock.                                                       |
+| `INVALID_TEST_CLOCK_OUTCOME`            | `400`   | A queued outcome name is not recognized.                                               | Pick a value from `context.allowed`.                                                             |
+| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | `400`   | The reference belongs to a customer outside this clock.                                | Use an account on this clock, or an unknown one to test rejection.                               |
+| `TEST_CLOCK_ADVANCE_FAILED`             | `500`   | An event failed during an advance (thrown by `advanceAndWait`).                        | Inspect `context.cause`, fix the issue, and advance again to resume.                             |
+| `TEST_CLOCK_WAIT_TIMEOUT`               | `504`   | The clock was still `ADVANCING` when `timeoutMs` elapsed (thrown by `advanceAndWait`). | Make sure that the application uses the same Redis instance or pass a larger `timeoutMs`.        |
+| `PAYMENT_IN_PROGRESS`                   | `409`   | Delete hit an active payment intent, refund, payout, or partly paid invoice.           | Advance the clock until the payment or refund settles, or settle the invoice, then delete again. |
 
-A **`FAILED`** clock's `failure` field and the `test_clock.failed` webhook payload include the same `{ code, message, context }` object as **`TEST_CLOCK_ADVANCE_FAILED`**.
+A `FAILED` clock's `failure` field and the `test_clock.failed` webhook payload include the same `{ code, message, context }` object as `TEST_CLOCK_ADVANCE_FAILED`.
 
 ## Recipes
 
-Each recipe starts from a clock frozen at 1 January 2030, an assigned customer, and a payment method for renewals (`at` converts ISO strings to Unix seconds):
+Each recipe uses a clock frozen at 1 January 2030, an assigned customer, and a payment method for renewals. The `at` helper converts ISO strings to Unix seconds:
 
 ```ts title="tests/setup.ts"
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -343,7 +341,7 @@ const paymentMethod = await billing.paymentMethods.create({
 
 ### One-time payment
 
-Create a checkout session in `PAYMENT` mode, then pay it with its public token. The payment settles immediately, status becomes **`COMPLETE`**, benefits grant, and `checkout_session.completed` fires without advancing the clock.
+Create a checkout session in `PAYMENT` mode, then pay it with its public token. The payment settles immediately, status becomes `COMPLETE`, benefits grant, and `checkout_session.completed` fires without advancing the clock.
 
 ```ts title="tests/one-time.test.ts"
 const session = await billing.checkout.sessions.create(
@@ -367,9 +365,9 @@ await billing.checkout.sessions.payByPublicToken({
 // The session is COMPLETE.
 ```
 
-The checkout URL in `session.url` joins `base_url`, `path` (default `/checkout`), and the public token (`https://shop.example.com/checkout/cs_pub_...`); `path: "/"` places the token right after `base_url`. Your checkout page loads the session with `billing.checkout.sessions.retrieveByPublicToken({ token })`.
+The checkout URL in `session.url` joins `base_url`, `path` (default `/checkout`), and the public token (`https://shop.example.com/checkout/cs_pub_...`). `path: "/"` places the token right after `base_url`. Your checkout page loads the session with `billing.checkout.sessions.retrieveByPublicToken({ token })`.
 
-Paying with `+254708000004` simulates a cancelled payment: the session stays **`OPEN`**, `payment.status` reflects the failure, and a second call starts a fresh payment attempt.
+Paying with `+254708000004` simulates a canceled payment. The session stays `OPEN`, `payment.status` reflects the failure, and a second call starts a fresh payment attempt.
 
 ### Subscription with a trial
 
@@ -407,7 +405,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 
 ### Daylight saving
 
-To verify daylight-saving transitions, create a customer with `time_zone: "America/New_York"` on a clock frozen at `02:30` New York time on 14 January 2027:
+To test daylight-saving transitions, create a customer with `time_zone: "America/New_York"` on a clock frozen at `02:30` New York time on 14 January 2027:
 
 ```ts title="tests/daylight-saving.test.ts"
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -452,7 +450,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 
 ### Dunning
 
-Queue two **`insufficient_funds`** outcomes and advance past renewal: the subscription turns **`PAST_DUE`**. Advance through the retry window (`08:00` to `20:00` in the subscription's billing time zone, `Africa/Nairobi` by default) so the third attempt succeeds and returns the subscription to **`ACTIVE`**:
+Queue two `insufficient_funds` outcomes and advance past renewal so the subscription turns `PAST_DUE`. Advance through the retry window (`08:00` to `20:00` in the billing time zone, default `Africa/Nairobi`) so the third attempt returns the subscription to `ACTIVE`:
 
 ```ts title="tests/dunning.test.ts"
 const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
@@ -473,7 +471,7 @@ await billing.testClocks.advanceAndWait(clock.id, {
 }); // ACTIVE
 ```
 
-To test exhausted retries, assign `+254708000002` to the payment method. After the initial charge and three retries fail over 16 days, the subscription turns **`UNPAID`** (not canceled), its invoice becomes **`UNCOLLECTIBLE`**, and its benefits are revoked. Paying that invoice with `POST /invoices/:id/pay` or its payment link marks it **`PAID`** and restores **`ACTIVE`** status and benefits.
+To test exhausted retries, assign `+254708000002` to the payment method. After the initial charge and three retries fail over 16 days, the subscription turns `UNPAID` (not canceled). Its invoice becomes `UNCOLLECTIBLE`, and Senly revokes its benefits. Paying that invoice with `POST /invoices/:id/pay` or its payment link marks it `PAID` and restores `ACTIVE` status and benefits.
 
 ### Plan change
 
@@ -483,13 +481,13 @@ Moving to a cheaper price with `proration_behavior: "CREATE_PRORATIONS"` credits
 
 ### Interval switch
 
-Switching an **`ACTIVE`** monthly subscription to a yearly price with `proration_behavior: "CREATE_PRORATIONS"` starts a new yearly period immediately and deducts the unused portion of the paid month (capped at the amount paid net of refunds; `proration_behavior: "NONE"` skips credit). Usage from the ended month remains open through the finalization grace period before invoicing separately.
+Switching an `ACTIVE` monthly subscription to a yearly price with `proration_behavior: "CREATE_PRORATIONS"` starts a new yearly period immediately. Senly deducts the unused portion of the paid month (capped at net paid amount after refunds), while `proration_behavior: "NONE"` skips credit. Usage from the ended month remains open through the finalization grace period before invoicing separately.
 
-Senly rejects interval switches with **`SUBSCRIPTION_PERIOD_NOT_PAID`** when an invoice in the current period is unpaid, **`SUBSCRIPTION_PERIOD_PENDING_RENEWAL`** after period end before renewal completes, **`SUBSCRIPTION_USAGE_INVOICE_PENDING`** while prior switch usage is unbilled, and **`SUBSCRIPTION_CANCELLATION_SCHEDULED`** until `cancel_at_period_end: false` clears a scheduled cancellation.
+Senly rejects interval switches with `SUBSCRIPTION_PERIOD_NOT_PAID` when a current-period invoice is unpaid, and `SUBSCRIPTION_PERIOD_PENDING_RENEWAL` before renewal completes. It returns `SUBSCRIPTION_USAGE_INVOICE_PENDING` while prior switch usage is unbilled, and `SUBSCRIPTION_CANCELLATION_SCHEDULED` until `cancel_at_period_end: false` clears a scheduled cancellation.
 
 ### Cancel refund
 
-Cancel a paid subscription mid-period with `billing.subscriptions.cancel({ id, cancel_at_period_end: false, prorate: true, refund: true })` to refund the unused portion across the original payments (`proration_refund` lists each refund). Partial refunds on zero-decimal currencies round down to whole minor units and credit the remainder to the customer balance; periods paid solely from customer balance fail with **`PRORATION_REFUND_NOT_AVAILABLE`**.
+Cancel a paid subscription mid-period with `billing.subscriptions.cancel({ id, cancel_at_period_end: false, prorate: true, refund: true })` to refund the unused portion across the original payments (`proration_refund` lists each refund). Partial refunds on zero-decimal currencies round down to whole minor units and credit the remainder to the customer balance. Periods paid solely from customer balance fail with `PRORATION_REFUND_NOT_AVAILABLE`.
 
 ### Usage
 
@@ -497,7 +495,7 @@ Record usage with `billing.meterEvents.create`, then advance past period end plu
 
 ### Threshold invoicing
 
-Create a subscription with `billing_thresholds: { amount_gte: 100000 }` (or configure it on the metered price). Once unbilled usage for the period reaches `100000` minor units (`KES 1,000.00`, or `800` `USD` minor units for `8.00 USDC`/`USDT` at 1:1 on a `USD` subscription), Senly finalizes and charges a **`THRESHOLD`** invoice (`billing_reason: "THRESHOLD"`), deducting available credits before checking the threshold; the renewal invoice bills only subsequent usage.
+Create a subscription with `billing_thresholds: { amount_gte: 100000 }` (or configure it on the metered price). Once unbilled usage reaches `100000` minor units (`KES 1,000.00`, or `800` `USD` minor units for `8.00 USDC`/`USDT` at 1:1), Senly finalizes and charges a `THRESHOLD` invoice. It deducts available credits before evaluating the threshold, and the renewal invoice bills only subsequent usage.
 
 ### Seats
 
@@ -505,15 +503,15 @@ Increase seat quantity mid-period with `billing.subscriptionItems.update({ id, q
 
 ### Prepaid credits
 
-Purchase a product with a `CREDITS` benefit through checkout, record usage on a metered subscription, and advance past period end plus the finalization grace window. The renewal invoice applies credits first, decrements the balance, and charges only the remaining amount; credits with `expires_days` expire once the clock passes their expiration date.
+Purchase a product with a `CREDITS` benefit through checkout, record usage on a metered subscription, and advance past period end plus finalization grace. The renewal invoice applies credits first, decrements the balance, and charges only the remainder. Credits with `expires_days` expire once the clock passes their expiration date.
 
 ### Inbound reference transfer
 
-Call `simulateTransfer` with an **`OPEN`** invoice number on the clock to settle that invoice. Passing an unmatched account fails validation (`accepted: false`, `matched: false`, `invoice_id: null`).
+Call `simulateTransfer` with an `OPEN` invoice number on the clock to settle that invoice. Passing an unmatched account fails validation (`accepted: false`, `matched: false`, `invoice_id: null`).
 
 ### Refund
 
-Create a full refund with `billing.refunds.create({ payment_intent_id }, { idempotencyKey })` or add `amount` in minor units for a partial refund. Full refunds revoke benefits on one-time payments, while subscription benefits remain until the subscription ends. With a `no_response` refund outcome, the status check after 30 minutes of clock time leaves the refund in **`PROCESSING`** with `provider_metadata.reconciliation` pending.
+Create a full refund with `billing.refunds.create({ payment_intent_id }, { idempotencyKey })`, or add `amount` in minor units for a partial refund. Full refunds revoke benefits on one-time payments, while subscription benefits remain until the subscription ends. With a `no_response` refund outcome, the status query after 30 minutes of clock time leaves the refund in `PROCESSING` with `provider_metadata.reconciliation` pending.
 
 ### Agent orders
 
@@ -521,16 +519,18 @@ Create an agent order, approve it, and pay it with `billing.agents.orders.create
 
 ### No response
 
-Pay with `+254708000003` and advance the clock five minutes past payment creation: the status check finds no response and fails the payment with **`customer_unreachable`**.
+Pay with `+254708000003` and advance the clock five minutes past payment creation. The status query finds no response and fails the payment with `customer_unreachable`.
 
 ## Limits
 
-- **Advance limit:** One advance spans at most two billing periods of the shortest **`INCOMPLETE`**, **`TRIALING`**, **`ACTIVE`**, **`PAST_DUE`**, or **`PAUSED`** subscription on the clock, or two years when none exist. **`TEST_CLOCK_ADVANCE_TOO_FAR`** returns the latest allowed timestamp.
-- **Forward only:** Clocks never move backward.
-- **100 customers:** Each clock allows up to 100 customers, and customers never switch clocks.
-- **One advance at a time:** You cannot advance or delete a clock while it is **`ADVANCING`**.
-- **Deleting a clock:** Deletes its customers, cancels their subscriptions, voids **`DRAFT`** and **`OPEN`** invoices, cancels unsent payment intents and pending refunds, and expires open checkout sessions. Any refund whose unanswered reversal timed out turns **`FAILED`** with **`reversal_no_response`**.
-- **Local payment simulator:** Simulates payments locally without live payment provider credentials.
-- **Test mode only:** The first successful clock payment locks the database to test mode, refusing live provider credentials with **`instance_mode_changed`**. Unmatched inbound transfers do not set the database mode.
-- **Real emails:** Customers on a clock receive real emails through your configured email adapter with dates taken from the clock's time, so assign test addresses you can check.
-- **Real system timestamps:** Record timestamps (`created_at`, `updated_at`), logs, metrics, and webhook delivery times always use real wall-clock time.
+| Limit                   | Rule                                                                                                                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Advance limit           | One advance spans at most two billing periods of the shortest live subscription (`INCOMPLETE`, `TRIALING`, `ACTIVE`, `PAST_DUE`, or `PAUSED`), or two years when none exist. `TEST_CLOCK_ADVANCE_TOO_FAR` returns the latest allowed timestamp. |
+| Forward only            | Clocks never move backward.                                                                                                                                                                                                                     |
+| 100 customers           | Each clock allows up to 100 customers, and customers never switch clocks.                                                                                                                                                                       |
+| One advance at a time   | You cannot advance or delete a clock while it is `ADVANCING`.                                                                                                                                                                                   |
+| Deleting a clock        | Deletes customers, cancels subscriptions, voids `DRAFT` and `OPEN` invoices, cancels unsent intents and pending refunds, and expires open checkout sessions. Unanswered timed-out refunds turn `FAILED` with `reversal_no_response`.            |
+| Local payment simulator | Simulates payments locally without live payment provider credentials.                                                                                                                                                                           |
+| Test mode only          | The first successful clock payment locks the database to test mode and refuses live credentials with `instance_mode_changed`. Unmatched inbound transfers do not set the mode.                                                                  |
+| Real emails             | Customers on a clock receive real emails through your email adapter with dates from clock time. Assign test addresses you can inspect.                                                                                                          |
+| Real system timestamps  | Record timestamps (`created_at`, `updated_at`), logs, metrics, and webhook delivery times always use real wall-clock time.                                                                                                                      |

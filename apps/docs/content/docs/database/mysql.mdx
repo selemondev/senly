@@ -33,7 +33,7 @@ bun add mysql2
 
 ### Configure the pool
 
-Set **`DATABASE_URL`** in your environment and pass `createPool()` to `createSenly()`:
+Set `DATABASE_URL` in your environment and pass `createPool()` to `createSenly()`:
 
 ```bash title=".env"
 DATABASE_URL=mysql://root@localhost:3306/acme
@@ -61,7 +61,7 @@ export const billing = createSenly({
 
 ### Apply migrations
 
-Create Senly's tables before starting the server:
+Before you start the server, create Senly's tables:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next migrate
@@ -84,33 +84,33 @@ bunx @senlys/cli@next migrate
 
 ## Session settings
 
-Senly applies two session variables on every connection the pool opens or checks out, then verifies them at startup:
+Senly sets two session variables on every connection the pool opens or borrows, then tests them at startup:
 
-| Variable    | Required value                                                                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sql_mode`  | **`ONLY_FULL_GROUP_BY`**, **`STRICT_ALL_TABLES`**, **`NO_ZERO_IN_DATE`**, **`NO_ZERO_DATE`**, **`ERROR_FOR_DIVISION_BY_ZERO`**, **`NO_ENGINE_SUBSTITUTION`** |
-| `time_zone` | `+00:00`                                                                                                                                                     |
+| Variable    | Required value                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `sql_mode`  | `ONLY_FULL_GROUP_BY`, `STRICT_ALL_TABLES`, `NO_ZERO_IN_DATE`, `NO_ZERO_DATE`, `ERROR_FOR_DIVISION_BY_ZERO`, `NO_ENGINE_SUBSTITUTION` |
+| `time_zone` | `+00:00`                                                                                                                             |
 
-Startup stops with an error if either setting fails to persist across queries. Two configurations cause this failure:
+If either setting does not persist across queries, startup stops with an error. Two configurations cause this failure:
 
-- `resetOnRelease` is set on the `mysql2` pool, which clears session variables after each query. Remove `resetOnRelease` from `createPool()`.
+- `resetOnRelease` is active on the `mysql2` pool and clears session variables after each query. Remove `resetOnRelease` from `createPool()`.
 - A MySQL proxy drops session state between queries. Connect Senly directly to MySQL, or configure your proxy to pin session state.
 
 ## Limits on MySQL
 
-| Area                | Behavior on MySQL                                                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kysely              | Unsupported on MySQL and rejected at startup. Pass the `mysql2` pool directly.                                                                    |
-| Decimals            | Setting `decimalNumbers: true` on `mysql2` stops startup with **`LossyDecimalError`**. Leave it unset.                                            |
-| Failed migrations   | MySQL commits each DDL statement individually, so a failed `senly migrate` can apply partial changes. Run `senly migrate` again to resume safely. |
-| Online index builds | New indexes are created using `algorithm=inplace, lock=none`.                                                                                     |
+| Area                | Behavior on MySQL                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Kysely              | Unsupported on MySQL. Senly rejects it at startup. Pass the `mysql2` pool directly.                                                   |
+| Decimals            | Setting `decimalNumbers: true` on `mysql2` stops startup with `LossyDecimalError`. Leave it unset.                                    |
+| Failed migrations   | MySQL commits each DDL statement on its own. A failed `senly migrate` can leave partial changes. Run `senly migrate` again to resume. |
+| Online index builds | Senly creates new indexes with `algorithm=inplace, lock=none`.                                                                        |
 
 ## Accepted values
 
-| `database` value            | Notes                                                         |
-| --------------------------- | ------------------------------------------------------------- |
-| A `mysql2` pool             | Recommended. Activates the schema version and decimal checks. |
-| An adapter factory function | Starts without the schema version check and logs a warning.   |
+| `database` value            | Notes                                                       |
+| --------------------------- | ----------------------------------------------------------- |
+| A `mysql2` pool             | Recommended. Turns on the schema version and decimal tests. |
+| An adapter factory function | Starts without the schema version test and logs a warning.  |
 
 ## Next steps
 

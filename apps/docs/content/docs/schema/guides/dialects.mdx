@@ -3,11 +3,11 @@ title: "Dialect differences"
 description: "Understand how @senlys/schema maps types, collations, constraints, and triggers across PostgreSQL and MySQL."
 ---
 
-Senly Schema validates schemas against the intersection of PostgreSQL and MySQL capabilities so valid data, constraints, and errors match on both databases. Where one database lacks a native feature, Senly Schema emits deterministic emulation DDL or refuses non-portable constructs at compile time.
+Senly Schema enforces the shared rules of PostgreSQL and MySQL so valid data, constraints, and errors match on both databases. When one database lacks a native feature, Senly Schema emits deterministic emulation DDL or rejects non-portable constructs at compile time.
 
 ## Column types and domain checks
 
-| Column        | PostgreSQL DDL                            | MySQL DDL                                                   | Portable check added                                 |
+| Column        | PostgreSQL DDL                            | MySQL DDL                                                   | Portable rule added                                  |
 | ------------- | ----------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------- |
 | `id`          | `bigserial primary key`                   | `bigint auto_increment primary key`                         | None                                                 |
 | `uuid`        | `uuid`                                    | `varchar(36) character set ascii collate ascii_bin`         | MySQL: lowercase canonical UUID regex `CHECK`        |
@@ -22,20 +22,26 @@ Senly Schema validates schemas against the intersection of PostgreSQL and MySQL 
 
 ## Indexes and key-width limits
 
-- **InnoDB key budgets:** MySQL InnoDB caps index keys at `3072` bytes (up to 4 bytes per `utf8mb4` character) and cannot index `text` or `json` without prefixing. `buildSchema()` enforces a 2600-byte B-tree ceiling (**`unportable_btree_index_width`**) and 3072-byte unique/primary key limit (**`unportable_unique_key`**, **`unportable_primary_key_width`**).
-- **Partial unique indexes:** PostgreSQL emits `CREATE UNIQUE INDEX ... WHERE (...)`. MySQL emits a stored generated `tinyint` column (`senly_<index>`) and indexes that column alongside the key columns.
-- **Non-unique partial indexes:** Rejected with **`unportable_partial_index`** because MySQL cannot enforce or represent non-unique filtered indexes identically.
+| Rule                       | Behavior                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| InnoDB key budgets         | MySQL InnoDB caps index keys at `3072` bytes (up to 4 bytes per `utf8mb4` character) and cannot index `text` or `json` without prefixing. `buildSchema()` enforces a 2,600-byte B-tree ceiling (`unportable_btree_index_width`) and a 3,072-byte unique or primary key limit (`unportable_unique_key`, `unportable_primary_key_width`). |
+| Partial unique indexes     | PostgreSQL emits `CREATE UNIQUE INDEX ... WHERE (...)`. MySQL emits a stored generated `tinyint` column (`senly_<index>`) and indexes that column alongside the key columns.                                                                                                                                                            |
+| Non-unique partial indexes | `buildSchema()` rejects non-unique partial indexes with `unportable_partial_index`. MySQL cannot enforce or represent non-unique filtered indexes identically.                                                                                                                                                                          |
 
 ## Foreign keys and referential actions
 
-- **Identical integer widths:** Foreign keys linking `integer` and `bigint` (or `column.id()`) fail with **`unportable_foreign_key_width`** because MySQL rejects mismatched key widths.
-- **No `SET DEFAULT`:** `onDelete` and `onUpdate` only accept `"cascade"`, `"restrict"`, `"no_action"`, and `"set_null"` (on nullable columns) because MySQL InnoDB rejects `SET DEFAULT`.
-- **MySQL action emulation:** For cross-table `cascade` and `set_null` actions, MySQL emits `BEFORE DELETE` / `BEFORE UPDATE` triggers on the parent table (`senly_fk_*`) so row-level mutation guards and generated predicate columns still work. Self-referential writing actions on tables with mutation guards or `CHECK` / partial-unique predicates are refused (**`unportable_self_referential_guard_action`**, **`unportable_self_referential_check_action`**).
+| Rule                     | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identical integer widths | Foreign keys linking `integer` and `bigint` (or `column.id()`) fail with `unportable_foreign_key_width`. MySQL rejects mismatched key widths.                                                                                                                                                                                                                                                                                                                          |
+| No `SET DEFAULT`         | `onDelete` and `onUpdate` accept only `"cascade"`, `"restrict"`, `"no_action"`, and `"set_null"` (on nullable columns). MySQL InnoDB rejects `SET DEFAULT`.                                                                                                                                                                                                                                                                                                            |
+| MySQL action emulation   | For cross-table `cascade` and `set_null` actions, MySQL emits `BEFORE DELETE` and `BEFORE UPDATE` triggers on the parent table (`senly_fk_*`). These triggers preserve row-level mutation guards and generated predicate columns. `buildSchema()` rejects self-referential writing actions on tables with mutation guards, `CHECK` constraints, or partial-unique predicates (`unportable_self_referential_guard_action`, `unportable_self_referential_check_action`). |
 
 ## Mutation guards
 
-- **PostgreSQL:** Uses a PL/pgSQL trigger function (`senly_guard_<table>()`) attached to `BEFORE UPDATE`, `BEFORE DELETE`, and `BEFORE TRUNCATE` with `ENABLE ALWAYS TRIGGER`.
-- **MySQL:** Uses `BEFORE UPDATE` and `BEFORE DELETE` triggers (`senly_guard_<table>_update`, `senly_guard_<table>_delete`) plus a sentinel child table (`senly_truncate_<hash>`) with a foreign key so `TRUNCATE` fails. Both raise SQLSTATE **`ST001`** with prefix `senly_immutability_violation`.
+| Dialect    | Emitted guard mechanism                                                                                                                                                                                                                                                          |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL | Uses a PL/pgSQL trigger function (`senly_guard_<table>()`) attached to `BEFORE UPDATE`, `BEFORE DELETE`, and `BEFORE TRUNCATE` with `ENABLE ALWAYS TRIGGER`. Raises SQLSTATE `ST001` with prefix `senly_immutability_violation`.                                                 |
+| MySQL      | Uses `BEFORE UPDATE` and `BEFORE DELETE` triggers (`senly_guard_<table>_update`, `senly_guard_<table>_delete`) plus a sentinel child table (`senly_truncate_<hash>`) with a foreign key so `TRUNCATE` fails. Raises SQLSTATE `ST001` with prefix `senly_immutability_violation`. |
 
 ## Next steps
 

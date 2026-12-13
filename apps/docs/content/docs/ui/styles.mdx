@@ -1,14 +1,14 @@
 ---
 title: "Import the styles"
-description: "Load the Senly billing stylesheet once at your app root to apply tokens and component styles."
+description: "Load the Senly billing stylesheet once at your application root to apply tokens and component styles."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Styles"
-	headline="Load billing styles once at your app root"
-	summary="Each billing package ships a single compiled `styles.css` entry point containing Senly UI design tokens and base rules for every billing component."
+	headline="Load billing styles once at your application root"
+	summary="Each billing package ships a single compiled `styles.css` entry point with Senly UI design tokens and base rules for every billing component."
 />
 
 ## Add the root stylesheet
@@ -54,7 +54,7 @@ export default defineNuxtConfig({
 
 ## What the stylesheet includes
 
-Each package's `styles.css` loads two layers:
+Each package `styles.css` file loads two layers:
 
 1. Senly UI design tokens (`--senly-*` CSS custom properties, light and dark palettes, and `@fontsource-variable/inter`).
 2. Base rules for `Checkout`, `PricingTable`, `CustomerPortal`, `InvoiceList`, `InvoiceDetail`, `PrepaidCredits`, and all usage components.

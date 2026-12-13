@@ -3,22 +3,22 @@ title: Subscription Schedules
 description: Schedule future plan changes, multi-phase pricing ramps, and end-of-period downgrades at renewal.
 ---
 
-A subscription schedule (`ss_...`) queues future item and quantity changes on an existing [subscription](/docs/subscriptions) so they apply at upcoming renewals. For example, a customer downgrading from Pro to Starter can stay on Pro until period end, or an enterprise contract can bill 2 monthly periods at an introductory rate before moving to the standard tier.
+A subscription schedule (`ss_...`) queues future item and quantity changes on an existing [subscription](/docs/subscriptions) so they apply at upcoming renewals. For example, a customer who downgrades from Pro to Starter stays on Pro until period end. An enterprise contract can bill 2 monthly periods at an introductory rate before moving to the standard tier.
 
-Senly applies due phases inside the same database transaction as renewal. Ending-period metered usage bills against the old items, and the new period bills against the new phase's items without mid-cycle proration prompts or duplicate phase applications.
+Senly applies due phases inside the same database transaction as renewal. Metered usage from the ending period bills against the old items. The new period bills against the new phase items without mid-cycle proration prompts or duplicate phase applications.
 
 ## Schedule lifecycle
 
-1. Creating a schedule for an `ACTIVE` or `TRIALING` subscription starts it in `PENDING`, with phase 1 starting at `current_period_end` and each subsequent phase starting `iterations` billing periods after the previous one.
-2. At each renewal, trial end, or resume where a phase is due, Senly swaps the subscription's items, records `applied_at`, and advances `next_phase_at` while keeping the schedule `PENDING` until the final phase applies.
+1. When you create a schedule for an `ACTIVE` or `TRIALING` subscription, it starts in `PENDING`. Phase 1 starts at `current_period_end`, and each later phase starts `iterations` billing periods after the previous phase.
+2. At each renewal, trial end, or resume where a phase is due, Senly swaps the subscription items. Senly records `applied_at` and advances `next_phase_at`, and the schedule stays `PENDING` until the final phase applies.
 3. Once the final phase applies, the schedule moves to the terminal `COMPLETED` state.
-4. If a due phase names a price that cannot be billed or lowers quantity below assigned seats, the schedule moves to `FAILED` with `last_error` populated and leaves the subscription's current items unchanged. Canceling the schedule or its subscription moves a `PENDING` schedule to `CANCELED`.
+4. If a due phase names a price that cannot bill or lowers quantity below assigned seats, the schedule moves to `FAILED`. Senly populates `last_error` and leaves the current subscription items unchanged. Canceling the schedule or its subscription moves a `PENDING` schedule to `CANCELED`.
 
 ## Scheduling changes
 
 ### Single downgrade at period end
 
-Pass `apply_at: "period_end"` to `billing.subscriptions.update()` to swap items at the end of the current period without proration. Senly creates and attaches a one-phase schedule and returns it on the response:
+Pass `apply_at: "period_end"` to `billing.subscriptions.update()` to swap items at the end of the current period without proration. Senly creates a one-phase schedule, attaches it, and returns it in the response:
 
 ```ts title="src/downgrade.ts"
 await billing.subscriptions.update({
@@ -30,11 +30,11 @@ await billing.subscriptions.update({
 });
 ```
 
-Only `items` (without per-item `metadata`) can be sent with `apply_at: "period_end"`.
+You can send only `items` (without per-item `metadata`) with `apply_at: "period_end"`.
 
 ### Multi-phase schedule
 
-Send `POST /subscription_schedules` (or `billing.subscriptionSchedules.create()`) with 1 to 10 ordered phases:
+Send `POST /subscription_schedules` (or call `billing.subscriptionSchedules.create()`) with 1 to 10 ordered phases:
 
 ```json title="POST /subscription_schedules"
 {
@@ -61,15 +61,15 @@ Send `POST /subscription_schedules` (or `billing.subscriptionSchedules.create()`
 }
 ```
 
-- Each phase lists the full `items` array (`{ price_id, quantity }`), with each price appearing at most once per phase.
-- Every phase except the last must set `iterations` (number of billing periods the phase lasts). The last phase omits `iterations` and stays active until the subscription changes again.
-- Only `ACTIVE` or `TRIALING` subscriptions accept schedules (`400` `SUBSCRIPTION_NOT_ACTIVE`), and every scheduled price must be active (or already billed on the subscription), recurring or metered, and match the subscription's billing interval (`400` `PRICE_NOT_ACTIVE`, `400` `PRICE_NOT_RECURRING`, `400` `PRICE_BILLING_INTERVAL_MISMATCH`).
+- Each phase lists the full `items` array (`{ price_id, quantity }`). Each price can appear at most once per phase.
+- Every phase except the last must set `iterations` to the number of billing periods that the phase lasts. The last phase omits `iterations` and stays active until the subscription changes again.
+- Only `ACTIVE` or `TRIALING` subscriptions accept schedules (`400` `SUBSCRIPTION_NOT_ACTIVE`). Every scheduled price must be active (or already billed on the subscription), recurring or metered, and match the billing interval. Invalid prices return `400` `PRICE_NOT_ACTIVE`, `400` `PRICE_NOT_RECURRING`, or `400` `PRICE_BILLING_INTERVAL_MISMATCH`.
 - Every scheduled price needs an amount in the subscription currency (`400` `CURRENCY_MISMATCH`). Senly never converts between currencies.
 - A subscription allows at most one `PENDING` schedule (`409` `SUBSCRIPTION_SCHEDULE_EXISTS`).
 
 ### Phases on create
 
-Send `phases` instead of `items` to `POST /subscriptions` (or `billing.subscriptions.create()`) to set the whole price ramp in one call. This example gives a 14-day trial, bills a KES 1,000.00 (or 8.00 USDC) introductory price for 3 months, then bills the KES 2,000.00 (or 16.00 USDC) regular price:
+Send `phases` instead of `items` to `POST /subscriptions` (or `billing.subscriptions.create()`) to set the whole price ramp in one call. This example starts with a 14-day trial. Next, it bills a KES 1,000.00 (or 8.00 USDC) introductory price for 3 months. After that, it bills the KES 2,000.00 (or 16.00 USDC) regular price:
 
 ```json title="POST /subscriptions"
 {
@@ -88,42 +88,42 @@ Send `phases` instead of `items` to `POST /subscriptions` (or `billing.subscript
 }
 ```
 
-Here `price_...021` is the monthly introductory price (`unit_amount: 100000`, `currency: "KES"`, or `800` in `USD` for `8.00 USDC`/`USDT` at 1:1) and `price_...022` is the monthly regular price (`unit_amount: 200000`, `currency: "KES"`, or `1600` in `USD` for `16.00 USDC`/`USDT` at 1:1).
+Here `price_...021` is the monthly introductory price (`unit_amount: 100000` in `KES`, or `800` in `USD` at 1:1 for `USDC` and `USDT`). The `price_...022` price is the monthly regular price (`unit_amount: 200000` in `KES`, or `1600` in `USD`).
 
 - The first phase takes the place of `items`. A request with both returns `400` `VALIDATION_ERROR` with `param: "phases"`.
-- The trial fields (`trial_period_days`, `trial_end`) apply to the first phase. Its `iterations` count the billing periods after the trial. For a subscription created on 1 January, the trial ends on 15 January, the introductory price bills on 15 January, 15 February and 15 March, and the regular price bills from 15 April.
-- With more than one phase, Senly creates the subscription and a `PENDING` schedule in the same database transaction and returns the schedule as `schedule` on the subscription response. The schedule lists the first phase with `applied_at` set and `next_phase_at` at the start of the second phase.
-- The checks of `POST /subscription_schedules` apply to every later phase: the same billing interval as the first phase, and an amount in the subscription currency. If one check fails, Senly creates neither the subscription nor the schedule.
+- The trial fields (`trial_period_days` and `trial_end`) apply to the first phase, and its `iterations` count the periods after the trial. For a subscription created on 1 January, the trial ends on 15 January. The introductory price bills on 15 January, 15 February, and 15 March, and the regular price bills from 15 April.
+- With more than one phase, Senly creates the subscription and a `PENDING` schedule in the same database transaction. Senly returns the schedule as `schedule` on the subscription response. The schedule lists the first phase with `applied_at` set and `next_phase_at` at the start of the second phase.
+- Every later phase follows the rules of `POST /subscription_schedules`: the same billing interval and an amount in the subscription currency. If any rule fails, Senly creates neither the subscription nor the schedule.
 
 ### Phase discounts
 
-Each phase accepts `discounts` (`[{ "discount_id": "di_..." }]`), on `POST /subscriptions` and on `POST /subscription_schedules`:
+Each phase accepts `discounts` (`[{ "discount_id": "di_..." }]`) on `POST /subscriptions` and `POST /subscription_schedules`:
 
-- When a phase starts, its discounts replace the discounts of the phase before it. When the phase ends, its discounts end too, so a `REPEATING` discount never lasts past its phase.
-- Discounts set with `discount_id` or `discounts` on the subscription itself belong to no phase and stay on the subscription as before.
-- Each phase discount must exist, be active, and apply to the phase's items and customer. A fixed-amount discount needs an amount in the subscription currency (`400` `CURRENCY_MISMATCH`).
-- Phase discounts count toward the `discounts.maxStacked` limit together with the subscription's own discounts (`422` `DISCOUNT_STACK_LIMIT_EXCEEDED`).
+- When a phase starts, its discounts replace the discounts of the previous phase. When the phase ends, its discounts end too, so a `REPEATING` discount never lasts past its phase.
+- Discounts set with `discount_id` or `discounts` on the subscription itself belong to no phase and stay on the subscription.
+- Each phase discount must exist, be active, and apply to the phase items and customer. A fixed-amount discount needs an amount in the subscription currency (`400` `CURRENCY_MISMATCH`).
+- Phase discounts count toward the `discounts.maxStacked` limit together with the subscription discounts (`422` `DISCOUNT_STACK_LIMIT_EXCEEDED`).
 
 ## Phase application
 
 When a subscription renews, Senly applies any due phase inside the same database transaction:
 
-- Usage from the ending period bills on the old items; the new period's invoice bills the new phase's items.
+- Usage from the ending period bills on the old items. The new period invoice bills the new phase items.
 - Each applied phase records `applied_at`, so a repeated renewal never applies the same phase twice.
-- **Seat safety:** If a phase lowers quantity below assigned seats or removes an item with assigned seats, the schedule moves to `FAILED` with `last_error.code` set to `SEAT_QUANTITY_BELOW_ASSIGNED` and the subscription keeps its current items.
+- If a phase lowers quantity below assigned seats or removes an item with assigned seats, the schedule moves to `FAILED`. Senly sets `last_error.code` to `SEAT_QUANTITY_BELOW_ASSIGNED` and leaves the current subscription items unchanged.
 
 ## Editing and canceling
 
-- Replace unapplied phases on a `PENDING` schedule with `PUT /subscription_schedules/:id` (`billing.subscriptionSchedules.update()`); already-applied phases remain unchanged, and the first replacement phase starts where the first unapplied phase started.
-- Cancel a `PENDING` schedule with `POST /subscription_schedules/:id/cancel` (`billing.subscriptionSchedules.cancel()`). Non-pending schedules return `409` `SUBSCRIPTION_SCHEDULE_NOT_PENDING`. Immediately canceling the subscription also cancels its `PENDING` schedule.
+- Replace unapplied phases on a `PENDING` schedule with `PUT /subscription_schedules/:id` (`billing.subscriptionSchedules.update()`). Applied phases stay unchanged, and the first replacement phase starts where the first unapplied phase started.
+- Cancel a `PENDING` schedule with `POST /subscription_schedules/:id/cancel` (`billing.subscriptionSchedules.cancel()`). Non-pending schedules return `409` `SUBSCRIPTION_SCHEDULE_NOT_PENDING`. Canceling a subscription immediately also cancels its `PENDING` schedule.
 - [Studio](/docs/studio) displays upcoming phases on the subscription detail page with start dates, products, quantities, and a cancel action.
 
 ## Webhook events
 
-| Event                             | Sent when                                                       |
-| --------------------------------- | --------------------------------------------------------------- |
-| `subscription_schedule.created`   | A schedule is created.                                          |
-| `subscription_schedule.updated`   | Unapplied phases are edited, a phase applies, or a phase fails. |
-| `subscription_schedule.completed` | The final phase applies.                                        |
-| `subscription_schedule.canceled`  | The schedule or its subscription is canceled.                   |
-| `subscription.updated`            | A phase updates the items (`previous_attributes.items`).        |
+| Event                             | Sent when                                                     |
+| --------------------------------- | ------------------------------------------------------------- |
+| `subscription_schedule.created`   | You create a schedule.                                        |
+| `subscription_schedule.updated`   | You edit unapplied phases, a phase applies, or a phase fails. |
+| `subscription_schedule.completed` | The final phase applies.                                      |
+| `subscription_schedule.canceled`  | You cancel the schedule or its subscription.                  |
+| `subscription.updated`            | A phase updates the items (`previous_attributes.items`).      |

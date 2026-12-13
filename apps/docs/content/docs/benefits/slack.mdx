@@ -3,18 +3,18 @@ title: "Slack Connect"
 description: "Invite paying customers to a shared Slack channel by email with Slack Connect."
 ---
 
-A **`SLACK_CONNECT`** benefit sends the customer a Slack Connect invitation to one channel. The invitation goes directly to the customer's email address, so the customer does not connect an account in the portal.
+A `SLACK_CONNECT` benefit sends the customer a Slack Connect invitation to one channel. The invitation goes directly to the customer's email address, so the customer does not connect an account in the portal.
 
 ## What the customer gets
 
 - A Slack Connect invitation to one channel in the seller's workspace, sent to the customer's email.
-- Access until the seller removes them manually; Slack access is not removed automatically on revoke.
+- Access until the seller removes them manually. Revoking the grant does not remove Slack access automatically.
 
 ## Set up the Slack app
 
-1. Open [Slack API apps](https://api.slack.com/apps) and create an app for the workspace that owns the channel.
-2. Under **OAuth & Permissions**, add the `conversations.connect:write` bot scope required by Slack's `conversations.inviteShared` method.
-3. Install the app to the workspace and copy the **Bot User OAuth Token** (`xoxb-...`).
+1. Open [Slack Apps](https://api.slack.com/apps) and create a Slack App for the workspace that owns the channel.
+2. Under OAuth & Permissions, add the `conversations.connect:write` bot scope required by Slack's `conversations.inviteShared` method.
+3. Install the Slack App to the workspace and copy the Bot User OAuth Token (`xoxb-...`).
 4. Add the bot to the target channel.
 5. Copy the channel ID from the channel details (starts with `C`).
 
@@ -41,7 +41,7 @@ SLACK_BOT_TOKEN=
 
 | Option     | Required | Meaning                                                              |
 | ---------- | -------- | -------------------------------------------------------------------- |
-| `botToken` | Yes      | Bot token of the Slack app. The bot must be a member of the channel. |
+| `botToken` | Yes      | Bot token of the Slack App. The bot must be a member of the channel. |
 
 Senly throws an error at startup if `botToken` is empty.
 
@@ -77,13 +77,13 @@ await billing.products.benefits.attach({
 | Event                    | Result                                                                                         |
 | ------------------------ | ---------------------------------------------------------------------------------------------- |
 | Customer has no email    | Status turns `FAILED` with the message `customer has no email`.                                |
-| Slack refuses the invite | Status turns `FAILED`, `benefit_fulfillment.failed` is sent, and Senly retries delivery.       |
-| Revoke after delivery    | Status turns **`REVOCATION_REQUIRED`** and `benefit_grant.manual_revocation_required` is sent. |
-| Revoke before delivery   | Look for a pending Slack invitation in the workspace if delivery was uncertain or unconfirmed. |
+| Slack refuses the invite | Status turns `FAILED`, Senly sends `benefit_fulfillment.failed`, and Senly retries delivery.   |
+| Revoke after delivery    | Status turns `REVOCATION_REQUIRED` and Senly sends `benefit_grant.manual_revocation_required`. |
+| Revoke before delivery   | Inspect the workspace for a pending Slack invitation if delivery was uncertain.                |
 
 ## Remove access manually
 
-Senly cannot remove a Slack Connect member automatically. When `benefit_grant.manual_revocation_required` arrives, remove the customer from the channel in Slack using the `benefit_fulfillment` and revoked `benefit_grant` payloads in the event.
+Senly cannot remove a Slack Connect member automatically. When `benefit_grant.manual_revocation_required` arrives, remove the customer from the channel in Slack. Use the `benefit_fulfillment` and revoked `benefit_grant` event payloads.
 
 ```ts title="src/webhooks/slack.ts"
 // @filename: support.ts
@@ -133,16 +133,16 @@ export async function slackStatus(userId: string) {
 
 ## Errors and limits
 
-| Code                      | Meaning                                                           |
-| ------------------------- | ----------------------------------------------------------------- |
-| **`SLACK_INVITE_FAILED`** | Slack refused the invitation, for example due to a missing scope. |
-| **`SLACK_API_ERROR`**     | The Slack API answered with an HTTP error.                        |
+| Code                  | Meaning                                                           |
+| --------------------- | ----------------------------------------------------------------- |
+| `SLACK_INVITE_FAILED` | Slack refused the invitation, for example due to a missing scope. |
+| `SLACK_API_ERROR`     | The Slack API answered with an HTTP error.                        |
 
-- The invitation is sent to the email stored on the customer record at delivery time.
-- Without the `slack` plugin, the grant is recorded but no invitation is sent.
+- Senly sends the invitation to the email stored on the customer record at delivery time.
+- Without the `slack` plugin, Senly records the grant but sends no invitation.
 
 ## Next steps
 
-- [Webhooks](/docs/webhooks): verify and process events.
+- [Webhooks](/docs/webhooks): inspect and process events.
 - [Discord](/docs/benefits/discord): add customers to a Discord server.
 - [Plugins](/docs/plugins): every built-in plugin.

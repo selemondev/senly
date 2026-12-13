@@ -3,7 +3,7 @@ title: "$type"
 description: "Narrow the inferred TypeScript type of a json column without changing generated SQL."
 ---
 
-`.$type<TValue>()` narrows a `json` column's TypeScript row type from `unknown` to `TValue`.
+`.$type<TValue>()` narrows the TypeScript row type of a `json` column from `unknown` to `TValue`.
 
 ## Usage
 
@@ -35,8 +35,10 @@ export type NewWebhookDelivery = InferInsert<typeof webhookDeliveries>;
 
 ## Compile-time only
 
-- **Zero runtime or SQL effect:** `.$type<TValue>()` returns the same column builder object at runtime.
-- **Ignored by DDL and diffs:** Generators and `diffSchema` emit `jsonb` on PostgreSQL and `json` on MySQL regardless of `TValue`, and changing `TValue` never triggers a migration.
-- **Available on `json` only:** Other column types derive their TypeScript type directly from their SQL type.
+| Behavior                   | Details                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Zero runtime or SQL effect | `.$type<TValue>()` returns the same column builder object at runtime.                                                                            |
+| Ignored by DDL and diffs   | Generators and `diffSchema` emit `jsonb` on PostgreSQL and `json` on MySQL regardless of `TValue`. Changing `TValue` never triggers a migration. |
+| Available on `json` only   | Other column types derive their TypeScript type directly from their SQL type.                                                                    |
 
 If you pair `.$type<TValue>()` with `.default(value)`, TypeScript requires `value` to be a valid `JsonValue` (plain objects, arrays, strings, finite numbers, booleans, or `null`).

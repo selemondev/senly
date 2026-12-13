@@ -3,11 +3,11 @@ title: "Lists & Pagination"
 description: "Paginate list endpoints using cursor parameters, page limits, and consistent filters."
 ---
 
-Every `list` call in Senly returns one page of records ordered newest first, paired with `has_more` to indicate whether additional pages exist.
+Every `list` call in Senly returns one page of records ordered newest first. Each response includes `has_more` to show whether additional pages exist.
 
 ## List response
 
-```json
+```json title="List response"
 {
 	"object": "list",
 	"data": [
@@ -33,9 +33,9 @@ Some list responses also include `url`, the endpoint path for the list.
 | `starting_after` | Object ID cursor. Returns records older than the specified object.    |
 | `ending_before`  | Object ID cursor. Returns records newer than the specified object.    |
 
-Each resource supports its own filters, such as `external_id` on `customers.list` or `type` on `events.list`; see the [API reference](/docs/api) for per-resource filters.
+Each resource supports its own filters, such as `external_id` on `customers.list` or `type` on `events.list`. See the [API reference](/docs/api) for per-resource filters.
 
-`starting_after` and `ending_before` cannot be combined in one call. The customer portal's invoice list defaults `limit` to `24` and accepts `starting_after` only.
+Do not combine `starting_after` and `ending_before` in one call. The customer portal invoice list defaults `limit` to `24` and accepts `starting_after` only.
 
 ## Next page
 
@@ -77,7 +77,7 @@ export async function allCustomers(): Promise<Customer[]> {
 }
 ```
 
-Keep filters identical across every page request. Changing filters mid-loop can cause the cursor to reference a record excluded by the new filter.
+Keep filters identical across every page request. If you change filters mid-loop, the cursor can point to a record excluded by the new filter.
 
 ## Over HTTP
 
@@ -89,10 +89,10 @@ curl "https://acme.example/api/billing/customer_portal/<token>/invoices?limit=20
 
 ## Errors
 
-| Code                   | Status    | Cause                                                                              |
-| ---------------------- | --------- | ---------------------------------------------------------------------------------- |
-| **`INVALID_CURSOR`**   | **`400`** | `starting_after` or `ending_before` does not match a record in the filtered list.  |
-| **`VALIDATION_ERROR`** | **`400`** | `limit` is outside `1` to `100`, or both cursor parameters were provided together. |
+| Code               | Status | Cause                                                                             |
+| ------------------ | ------ | --------------------------------------------------------------------------------- |
+| `INVALID_CURSOR`   | `400`  | `starting_after` or `ending_before` does not match a record in the filtered list. |
+| `VALIDATION_ERROR` | `400`  | `limit` is outside `1` to `100`, or the request passes both cursor parameters.    |
 
 ## Next steps
 

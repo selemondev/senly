@@ -3,13 +3,13 @@ title: "File Downloads"
 description: "Deliver digital files such as ebooks, installers, and templates to customers after purchase."
 ---
 
-A **`FILE_DOWNLOADS`** benefit gives customers access to files uploaded to it. Customers download them from the [Customer Portal](/docs/customer-portal) using short-lived signed links.
+A `FILE_DOWNLOADS` benefit gives customers access to files uploaded to it. Customers download them from the [Customer Portal](/docs/customer-portal) using short-lived signed links.
 
 ## What the customer gets
 
-- Access to every file on the benefit, including files uploaded after the purchase.
+- Access to every file on the benefit. Files uploaded after purchase also appear.
 - Downloads through signed links that expire after 5 minutes.
-- Continued access while the grant is live; revoking the grant blocks new download links.
+- Continued access while the grant is live. Revoking the grant blocks new download links.
 
 ## Install
 
@@ -56,11 +56,11 @@ export const billing = createSenly({
 });
 ```
 
-Omit `endpoint` for AWS S3, and omit `credentials` to use the AWS SDK default credential chain. Use `memoryStorageAdapter()` from **`@senlys/core/storage`** for in-memory tests. See [Storage](/docs/file-storage) for every option.
+Omit `endpoint` for AWS S3, and omit `credentials` to use the AWS SDK default credential chain. Use `memoryStorageAdapter()` from `@senlys/core/storage` for in-memory tests. See [Storage](/docs/file-storage) for every option.
 
 ## Create the benefit
 
-**`FILE_DOWNLOADS`** has no properties.
+`FILE_DOWNLOADS` has no properties.
 
 ```ts title="scripts/handbook.ts"
 import { billing } from "../src/billing";
@@ -95,17 +95,17 @@ export const uploadBenefitFile = (benefitId: string, request: Request) =>
 
 ## Grant and revoke
 
-| Event            | Result                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| Grant            | Files appear in the customer state and the portal.                                            |
-| File added later | Every customer with a live grant sees the new file.                                           |
-| Revoke           | Files leave the customer state. New download links return `403` **`BENEFIT_FILE_FORBIDDEN`**. |
+| Event            | Result                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| Grant            | Files appear in the customer state and the portal.                                        |
+| File added later | Every customer with a live grant sees the new file.                                       |
+| Revoke           | Files leave the customer state. New download links return `403` `BENEFIT_FILE_FORBIDDEN`. |
 
 A signed link generated before revocation continues working until its 5-minute lifetime ends.
 
 ## Deliver downloads
 
-Customers with an email address receive a **"Your benefits are ready"** email containing a portal link when a purchase grants a benefit. Generate a link for any customer with `billing.benefitsPortal.sessions.create()`:
+When a purchase grants a benefit, customers with an email address receive a "Your benefits are ready" email with a portal link. Generate a link for any customer with `billing.benefitsPortal.sessions.create()`:
 
 ```ts title="src/routes/downloads.ts"
 import { billing } from "../billing";
@@ -140,18 +140,18 @@ export async function handbookFiles(userId: string) {
 
 ## Errors and limits
 
-| Code                             | Status | Meaning                                            |
-| -------------------------------- | ------ | -------------------------------------------------- |
-| **`STORAGE_NOT_CONFIGURED`**     | 501    | `createSenly()` has no `storage` adapter.          |
-| **`BENEFIT_NOT_FILE_DOWNLOADS`** | 400    | The benefit is not a **`FILE_DOWNLOADS`** benefit. |
-| **`UNSUPPORTED_MEDIA_TYPE`**     | 415    | The upload is not `multipart/form-data`.           |
-| **`CONTENT_LENGTH_REQUIRED`**    | 411    | The upload has no `Content-Length` header.         |
-| **`BENEFIT_FILE_TOO_LARGE`**     | 413    | The file exceeds 25 MB.                            |
-| **`FILE_FIELD_REQUIRED`**        | 400    | The form has no `file` field.                      |
-| **`BENEFIT_FILE_NOT_FOUND`**     | 404    | No file has this ID on the benefit.                |
-| **`BENEFIT_FILE_FORBIDDEN`**     | 403    | The customer has no live grant with this file.     |
+| Code                         | Status | Meaning                                        |
+| ---------------------------- | ------ | ---------------------------------------------- |
+| `STORAGE_NOT_CONFIGURED`     | 501    | `createSenly()` has no `storage` adapter.      |
+| `BENEFIT_NOT_FILE_DOWNLOADS` | 400    | The benefit is not a `FILE_DOWNLOADS` benefit. |
+| `UNSUPPORTED_MEDIA_TYPE`     | 415    | The upload is not `multipart/form-data`.       |
+| `CONTENT_LENGTH_REQUIRED`    | 411    | The upload has no `Content-Length` header.     |
+| `BENEFIT_FILE_TOO_LARGE`     | 413    | The file exceeds 25 MB.                        |
+| `FILE_FIELD_REQUIRED`        | 400    | The form has no `file` field.                  |
+| `BENEFIT_FILE_NOT_FOUND`     | 404    | No file has this ID on the benefit.            |
+| `BENEFIT_FILE_FORBIDDEN`     | 403    | The customer has no live grant with this file. |
 
-Filenames are truncated to 255 characters. A file without a name is saved as `download`.
+Senly truncates filenames to 255 characters. Senly saves a file without a name as `download`.
 
 ## Next steps
 

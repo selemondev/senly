@@ -8,12 +8,12 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="EVM wallets"
 	headline="Approve ERC-20 transfers from browser and mobile wallets"
-	summary="Pass `evmWallets` to `Checkout` so buyers can connect an EIP-6963 browser extension, an existing wagmi provider, or a mobile wallet over WalletConnect and approve the transfer in one step."
+	summary="Pass `evmWallets` to `Checkout` to support EIP-6963 browser extensions, existing wagmi providers, and WalletConnect mobile wallets. Buyers connect and approve the ERC-20 transfer in one step."
 />
 
 ## Install peer dependencies
 
-Install `viem` for EVM provider interactions, and add `@walletconnect/universal-provider` if buyers should also connect from a mobile wallet:
+Install `viem` for EVM provider calls. If you want buyers to connect from mobile wallets, install `@walletconnect/universal-provider`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install viem @walletconnect/universal-provider
@@ -33,7 +33,7 @@ bun add viem @walletconnect/universal-provider
 
 ## Configure `evmWallets`
 
-Import `evmWallets` and `walletConnect` from your framework's `/wallets/*` subpaths and pass them to `Checkout`:
+Import `evmWallets` and `walletConnect` from your framework `/wallets/*` subpaths and pass them to `Checkout`:
 
 <CodeBlockTabs groupId="senly-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -114,27 +114,29 @@ const wallets = [
 
 ## Wallet discovery
 
-- **EIP-6963 extensions:** `evmWallets` listens for `eip6963:announceProvider` events during a `400` ms discovery window.
-- **Legacy fallback:** If no **EIP-6963** wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.
-- **Existing provider (wagmi):** Pass `evmWallets({ provider })` with a connected **EIP-1193** provider to skip discovery and use that provider directly.
-- **WalletConnect:** Shown only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project matching your checkout origin. `@walletconnect/universal-provider` loads lazily on first click.
+| Source                    | Behavior                                                                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| EIP-6963 extensions       | `evmWallets` listens for `eip6963:announceProvider` events during a `400` ms discovery window.                                                                                                                                              |
+| Legacy fallback           | If no EIP-6963 wallet responds within `400` ms and `window.ethereum` exists, `Checkout` lists `"Browser wallet"`.                                                                                                                           |
+| Existing provider (wagmi) | Pass `evmWallets({ provider })` with a connected EIP-1193 provider to skip discovery and use that provider directly.                                                                                                                        |
+| WalletConnect             | Appears only when the server sets `SENLY_WALLETCONNECT_PROJECT_ID` (or `walletConnectProjectId` in `createSenly`) from a Reown Dashboard project for your checkout origin. `@walletconnect/universal-provider` loads lazily on first click. |
 
 ## Chain switching and transfer flow
 
-1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and checks the active chain.
-2. If the wallet is on another chain, `evmWallets` calls `wallet_switchEthereumChain` (falling back to `wallet_addEthereumChain` when needed, and reporting `network_switch_unavailable` if the wallet cannot switch).
-3. `evmWallets` encodes the **ERC-20** `transfer(address,uint256)` call for the attempt's exact recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
-4. Senly only requests transfer approval and never asks the wallet to sign a personal or typed-data message.
+1. When the buyer selects a wallet, `Checkout` calls `eth_requestAccounts` and reads the active chain.
+2. If the wallet uses another chain, `evmWallets` calls `wallet_switchEthereumChain`. If the wallet lacks that chain, it calls `wallet_addEthereumChain` or reports `network_switch_unavailable`.
+3. `evmWallets` encodes the ERC-20 `transfer(address,uint256)` call for the attempt recipient, token contract, and minor-unit amount, then submits `eth_sendTransaction`.
+4. Senly requests transfer approval only and never asks the wallet to sign a personal or typed-data message.
 
 ## Error handling
 
 Wallet rejections and balance errors map to normalized `WalletConnectorErrorCode` values:
 
-- `user_rejected`: Buyer dismissed connection or transaction confirmation (`4001` / `5000`).
+- `user_rejected`: Buyer dismissed the connection or transaction prompt (`4001` or `5000`).
 - `network_switch_unavailable`: Wallet refused or failed to switch to the required EVM chain.
 - `insufficient_funds`: Token balance is lower than the invoice amount.
 - `insufficient_fee_funds`: Native gas balance is too low to pay transaction fees.
-- `outcome_unknown`: Submission status could not be confirmed; `Checkout` keeps polling the server for settlement.
+- `outcome_unknown`: Submission status is uncertain. `Checkout` keeps polling the server for settlement.
 
 ## Next steps
 

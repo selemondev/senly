@@ -3,11 +3,11 @@ title: "definePlugin"
 description: "Package reusable schema tables, table extensions, and dependency declarations into a plugin."
 ---
 
-`definePlugin` declares a schema plugin that contributes new tables, extends existing tables, or both, with compile-time dependency ordering and ownership tracking.
+`definePlugin` declares a schema plugin that adds new tables, extends existing tables, or both. It provides compile-time dependency ordering and ownership tracking.
 
 ## Signature
 
-```ts
+```ts title="Signature"
 import type {
 	PluginSchemaBuilder,
 	SchemaPlugin,
@@ -69,7 +69,9 @@ export const auditPlugin = definePlugin({
 
 ## Plugin rules
 
-- **Unique valid identifier:** `name` must be a valid SQL identifier of at most 63 characters (**`invalid_plugin_name`**, **`identifier_too_long`**) and unique across all plugins in `buildSchema` (**`duplicate_plugin_name`**).
-- **Synchronous callbacks:** Both `tables` and `extend` must return plain objects synchronously (**`invalid_callback_result`**). Returning `Promise` or class instances fails compilation.
-- **Dependencies:** List prerequisite plugin names in `dependsOn: [...] as const`. `buildSchema` rejects missing dependencies (**`missing_plugin_dependency`**) and dependency cycles (**`cyclic_plugin_dependency`**).
-- **Table ownership:** Every table returned from `tables` is recorded under `plugin:<name>` in [`senly_tables`](/docs/schema/reference/senly-tables).
+| Rule                    | Requirement                                                                                                                             | Error codes                                                           |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Unique valid identifier | `name` must be a valid SQL identifier of at most 63 characters and unique across all plugins in `buildSchema`.                          | `invalid_plugin_name`, `identifier_too_long`, `duplicate_plugin_name` |
+| Synchronous callbacks   | Both `tables` and `extend` must return plain objects synchronously. Returning a `Promise` or a class instance fails compilation.        | `invalid_callback_result`                                             |
+| Dependencies            | List prerequisite plugin names in `dependsOn: [...] as const`. `buildSchema` rejects missing dependencies and dependency cycles.        | `missing_plugin_dependency`, `cyclic_plugin_dependency`               |
+| Table ownership         | The compiler records every table returned from `tables` under `plugin:<name>` in [`senly_tables`](/docs/schema/reference/senly-tables). | None                                                                  |

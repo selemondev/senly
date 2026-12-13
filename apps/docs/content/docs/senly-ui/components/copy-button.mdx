@@ -3,7 +3,7 @@ title: "Copy Button"
 description: "Copies a string to the clipboard and announces confirmation visually and to screen readers."
 ---
 
-Copy Button copies a string (or the return value of a function) to the clipboard, swaps its icon to a checkmark briefly, and announces the result through an accessible live status region.
+Copy Button copies a string, or the return value of a function, to the clipboard. It swaps its icon to a checkmark briefly and announces the result through an accessible live status region.
 
 <ComponentPlayground name="copy-button" />
 
@@ -91,13 +91,13 @@ defineProps<{ secret: string }>();
 
 ## Props
 
-| Prop            | Type                                               | Default   | Description                                                                                  |
-| --------------- | -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------- |
-| `value`         | `string \| (() => string)`                         | Required  | Text to copy, or a function returning the text on click.                                     |
-| `subject`       | `string`                                           | Required  | Human name used in accessible labels and copied announcements (for example, `"invoice ID"`). |
-| `variant`       | `"default" \| "outline" \| "secondary" \| "ghost"` | `"ghost"` | Button visual style.                                                                         |
-| `size`          | `"xs" \| "sm"`                                     | `"sm"`    | Compact button size.                                                                         |
-| `iconPlacement` | `"start" \| "end"`                                 | `"start"` | Places the copy icon before or after the label.                                              |
+| Prop            | Type                                               | Default   | Description                                                                            |
+| --------------- | -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `value`         | `string \| (() => string)`                         | Required  | Text to copy, or a function that returns the text on click.                            |
+| `subject`       | `string`                                           | Required  | Human name used in accessible labels and copied announcements, such as `"invoice ID"`. |
+| `variant`       | `"default" \| "outline" \| "secondary" \| "ghost"` | `"ghost"` | Button visual style.                                                                   |
+| `size`          | `"xs" \| "sm"`                                     | `"sm"`    | Compact button size.                                                                   |
+| `iconPlacement` | `"start" \| "end"`                                 | `"start"` | Places the copy icon before or after the label.                                        |
 
 ## Exports
 

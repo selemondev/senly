@@ -39,18 +39,20 @@ Register `SenlyTraceExporter` with a `BatchSpanProcessor` or `SimpleSpanProcesso
 
 ### Options
 
-| Option              | Type        | Default                | Description                                                                                                                      |
-| ------------------- | ----------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ingestion`         | `Ingestion` | required               | The `Ingestion` instance whose outbox batches and delivers exported events.                                                      |
-| `customerAttribute` | `string`    | `"externalCustomerId"` | Span attribute identifying Senly's `external_customer_id`. Spans without a non-empty scalar value on this attribute are skipped. |
+| Option              | Type        | Default                | Description                                                                                                                             |
+| ------------------- | ----------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ingestion`         | `Ingestion` | required               | The `Ingestion` instance whose outbox batches and delivers exported events.                                                             |
+| `customerAttribute` | `string`    | `"externalCustomerId"` | Span attribute identifying Senly's `external_customer_id`. The exporter skips spans without a non-empty scalar value on this attribute. |
 
 ### Behavior details
 
-- **Span name becomes `event_name`:** Each exported span emits an event whose `event_name` equals `span.name`.
-- **Deduplication:** `idempotency_key` is set to `${traceId}:${spanId}`, so re-exporting the same span bills once.
-- **Preserved attributes:** All span attributes (except `customerAttribute`) copy into `properties` as-is, including dotted semantic convention keys like `gen_ai.usage.input_tokens`.
-- **Built-in trace metadata:** Every event adds `trace_id`, `span_id`, `parent_span_id` (when present), `duration_ms` (rounded to a non-negative integer), and `strategy: "opentelemetry"`.
-- **Flush and shutdown:** Both `forceFlush()` and `shutdown()` call `ingestion.flush()` so buffered events drain when your tracer shuts down.
+| Behavior             | Details                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Span name            | Each exported span emits an event whose `event_name` equals `span.name`.                                                                                     |
+| Deduplication        | `idempotency_key` uses `${traceId}:${spanId}`, so re-exporting the same span bills once.                                                                     |
+| Preserved attributes | All span attributes except `customerAttribute` copy into `properties`. Dotted semantic convention keys such as `gen_ai.usage.input_tokens` stay intact.      |
+| Trace metadata       | Every event adds `trace_id`, `span_id`, `parent_span_id` (when present), `duration_ms` (rounded to a non-negative integer), and `strategy: "opentelemetry"`. |
+| Flush and shutdown   | Both `forceFlush()` and `shutdown()` call `ingestion.flush()` so buffered events drain when your tracer shuts down.                                          |
 
 ## Event payload
 
@@ -71,8 +73,10 @@ Register `SenlyTraceExporter` with a `BatchSpanProcessor` or `SimpleSpanProcesso
 
 ## Recommended meter setups
 
-- **Bill per traced operation:** Create a meter with `event_name: "agent.run"` and `aggregation: "COUNT"`.
-- **Bill by execution duration or custom attribute:** Use `aggregation: "SUM"` over `duration_ms` or any integer span attribute such as `steps`.
+| Setup                                | Meter configuration                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Bill per traced operation            | Create a meter with `event_name: "agent.run"` and `aggregation: "COUNT"`.                  |
+| Bill by duration or custom attribute | Use `aggregation: "SUM"` over `duration_ms` or any integer span attribute such as `steps`. |
 
 ## Next steps
 

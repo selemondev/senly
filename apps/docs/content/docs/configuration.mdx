@@ -3,7 +3,7 @@ title: "createSenly Options"
 description: "Reference every createSenly configuration option, type, default value, and related guide."
 ---
 
-`createSenly` requires `version`, `database` and `redis`. Set `version` to `"2026-11-26"` in every instance. A missing or unsupported API version stops startup. Load secrets from environment variables as shown in [Secrets](/docs/secrets). Senly rejects unknown options and secrets in the options object.
+`createSenly` requires `version`, `database`, and `redis`. Set `version` to `"2026-11-26"` in every instance. A missing or unsupported API version stops startup. Load secrets from environment variables as shown in [Secrets](/docs/secrets). Senly rejects unknown options and secrets in the options object.
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -23,19 +23,19 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 
 ## App
 
-| Option     | Type           | Default              | Meaning                                                                                                                                                          |
-| ---------- | -------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appName`  | `string`       | `"Senly"`            | Name shown in emails and invoice PDFs.                                                                                                                           |
-| `baseURL`  | `string`       | From the environment | Application origin. Loaded from **`SENLY_URL`**, **`NEXT_PUBLIC_SENLY_URL`**, **`PUBLIC_SENLY_URL`**, **`NUXT_PUBLIC_SENLY_URL`**, or **`BASE_URL`** when unset. |
-| `basePath` | `string`       | `"/api/billing"`     | Path where the HTTP handler is mounted.                                                                                                                          |
-| `version`  | `"2026-11-26"` | Required             | API version for request and response shapes. See [API reference](/docs/api).                                                                                     |
+| Option     | Type           | Default              | Meaning                                                                                                                                      |
+| ---------- | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appName`  | `string`       | `"Senly"`            | Name shown in emails and invoice PDFs.                                                                                                       |
+| `baseURL`  | `string`       | From the environment | Application origin. Loaded from `SENLY_URL`, `NEXT_PUBLIC_SENLY_URL`, `PUBLIC_SENLY_URL`, `NUXT_PUBLIC_SENLY_URL`, or `BASE_URL` when unset. |
+| `basePath` | `string`       | `"/api/billing"`     | Path where the HTTP handler is mounted.                                                                                                      |
+| `version`  | `"2026-11-26"` | Required             | API version for request and response shapes. See [API reference](/docs/api).                                                                 |
 
 ## Database and services
 
 | Option            | Type               | Default  | Meaning                                                                                                                                                                         |
 | ----------------- | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `database`        | pool or Kysely     | Required | A `pg` pool, a `mysql2` pool, or a Kysely dialect or instance. See [PostgreSQL](/docs/database/postgresql), [MySQL](/docs/database/mysql), and [Kysely](/docs/database/kysely). |
-| `redis`           | Redis adapter      | Required | `ioRedisAdapter` or `upstashAdapter` from **`@senlys/redis`**. See [Redis](/docs/redis).                                                                                        |
+| `redis`           | Redis adapter      | Required | `ioRedisAdapter` or `upstashAdapter` from `@senlys/redis`. See [Redis](/docs/redis).                                                                                            |
 | `queueConnection` | connection options | None     | TCP Redis connection. Required with REST-only adapters such as Upstash.                                                                                                         |
 | `email`           | email adapter      | None     | Sends customer emails. See [Email](/docs/email).                                                                                                                                |
 | `emailWriters`    | object             | None     | Overrides the subject, HTML, and plain text of customer emails by email type.                                                                                                   |
@@ -45,35 +45,35 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 
 | Option               | Type       | Default                                                                 | Meaning                                                                                     |
 | -------------------- | ---------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `trustedIpHeaders`   | `string[]` | `["cf-connecting-ip"]` in development with the tunnel plugin, else `[]` | Headers carrying the client IP for provider callback checks and rate limits.                |
+| `trustedIpHeaders`   | `string[]` | `["cf-connecting-ip"]` in development with the tunnel plugin, else `[]` | Headers carrying the client IP for provider callback rules and rate limits.                 |
 | `trustSocketAddress` | `boolean`  | `false`                                                                 | Uses the socket address when no trusted header has one. Set only when no proxy sits ahead.  |
 | `trustedOrigins`     | `string[]` | `[]`                                                                    | Browser origins allowed to call user-facing routes. The `baseURL` origin is always allowed. |
 | `rateLimit`          | object     | On                                                                      | Per-IP limits. See below and [Rate limits](/docs/concepts/rate-limits).                     |
 
-`rateLimit.limits` accepts `{ maxRequests, windowSeconds }` per category. Defaults per 60 seconds are `read` 500, `create` 200, `update` 200, `delete` 100, and `validate` 1,000. `rateLimit.promotionCodeFailures` allows 15 failed promotion codes per IP and 50 per payment link in any 10-minute window; set `rateLimit.enabled: false` to disable rate limits.
+`rateLimit.limits` accepts `{ maxRequests, windowSeconds }` per category. Defaults per 60 seconds are `read` 500, `create` 200, `update` 200, `delete` 100, and `validate` 1,000. `rateLimit.promotionCodeFailures` allows 15 failed promotion codes per IP and 50 per payment link in any 10-minute window. Set `rateLimit.enabled: false` to disable rate limits.
 
 ## Billing
 
-| Option            | Type     | Default            | Meaning                                                                                                     |
-| ----------------- | -------- | ------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `billingTimeZone` | `string` | `"Africa/Nairobi"` | Default **IANA** time zone for billing periods. See [Billing periods](/docs/subscriptions/billing-periods). |
-| `discounts`       | object   | See below          | How many discounts stack and how they combine. See [Discounts](/docs/catalog/promotion-codes).              |
-| `tax`             | object   | See below          | VAT basis. See [Tax & VAT](/docs/tax).                                                                      |
-| `metering`        | object   | See below          | Usage billing rules. See [Metering](/docs/metering).                                                        |
-| `invoices`        | object   | See below          | Numbering, seller details, and partial payments. See [Invoices](/docs/invoices).                            |
-| `subscriptions`   | object   | See below          | Reminder lead times. See [Trial reminders](/docs/subscriptions/trials).                                     |
-| `dunning`         | object   | See below          | Retry schedule for failed renewals. See [Dunning](/docs/subscriptions/dunning).                             |
+| Option            | Type     | Default            | Meaning                                                                                                 |
+| ----------------- | -------- | ------------------ | ------------------------------------------------------------------------------------------------------- |
+| `billingTimeZone` | `string` | `"Africa/Nairobi"` | Default IANA time zone for billing periods. See [Billing periods](/docs/subscriptions/billing-periods). |
+| `discounts`       | object   | See below          | How many discounts stack and how they combine. See [Discounts](/docs/catalog/promotion-codes).          |
+| `tax`             | object   | See below          | VAT basis. See [Tax & VAT](/docs/tax).                                                                  |
+| `metering`        | object   | See below          | Usage billing rules. See [Metering](/docs/metering).                                                    |
+| `invoices`        | object   | See below          | Numbering, seller details, and partial payments. See [Invoices](/docs/invoices).                        |
+| `subscriptions`   | object   | See below          | Reminder lead times. See [Trial reminders](/docs/subscriptions/trials).                                 |
+| `dunning`         | object   | See below          | Retry schedule for failed renewals. See [Dunning](/docs/subscriptions/dunning).                         |
 
 | Field                                    | Default                                                  | Allowed values                                                                                                                          |
 | ---------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `discounts.maxStacked`                   | `1`                                                      | Whole number from 1 to 10                                                                                                               |
-| `discounts.stacking`                     | `"add"`                                                  | **`"add"`** or **`"largest"`**                                                                                                          |
-| `tax.vatBasis`                           | Set by existing invoices                                 | **`"cash"`** or **`"accrual"`**                                                                                                         |
+| `discounts.stacking`                     | `"add"`                                                  | `"add"` or `"largest"`                                                                                                                  |
+| `tax.vatBasis`                           | Set by existing invoices                                 | `"cash"` or `"accrual"`                                                                                                                 |
 | `metering.allowSharedMeterSubscriptions` | `false`                                                  | `boolean`                                                                                                                               |
 | `metering.finalizationGraceMinutes`      | `60`                                                     | Whole minutes from 0 to 4,320                                                                                                           |
 | `invoices.numberPrefix`                  | `"INV-"`                                                 | 1 to 12 uppercase letters, digits, or hyphens                                                                                           |
 | `invoices.seller`                        | `{ name: appName }`                                      | `{ name, address?, taxPin?, email?, phone? }`                                                                                           |
-| `invoices.partialPayments`               | `"allowed"`                                              | **`"allowed"`** or **`"disallowed"`**                                                                                                   |
+| `invoices.partialPayments`               | `"allowed"`                                              | `"allowed"` or `"disallowed"`                                                                                                           |
 | `invoices.minimumPartialPayment`         | Currency step (`100` for `KES`, `1` for `USD`)           | One entry per currency, such as `[{ amount: 100, currency: "KES" }, { amount: 100, currency: "USD" }]` (`USD` covers `USDC`/`USDT` 1:1) |
 | `invoices.creditNoteEmail`               | `true`                                                   | `boolean`                                                                                                                               |
 | `subscriptions.trialWillEndDays`         | `3`                                                      | 0.5 to 30 days                                                                                                                          |
@@ -84,16 +84,16 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 | `dunning.paydayWindow`                   | `{ fromDay: 25, toDay: 5 }`                              | Days of the month, or `false`                                                                                                           |
 | `dunning.emails`                         | All on, 24-hour retry notice                             | `{ paymentFailed?, retryUpcoming?, unpaid? }`                                                                                           |
 | `dunning.invoiceReminders`               | `{ offsetsDays: [-3, 0, 3], uncollectibleAfterDays: 7 }` | Days around the due date                                                                                                                |
-| `dunning.endAction`                      | `"UNPAID"`                                               | **`"UNPAID"`**, **`"CANCEL"`**, or **`"PAST_DUE"`**                                                                                     |
+| `dunning.endAction`                      | `"UNPAID"`                                               | `"UNPAID"`, `"CANCEL"`, or `"PAST_DUE"`                                                                                                 |
 
 ## Payments
 
-| Option                   | Type     | Default                              | Meaning                                                                                                                                                       |
-| ------------------------ | -------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `promptLimits`           | object   | 5, 3, and 60                         | Payment prompts per payment link (`perPaymentLink`, 1 to 20) and per customer contact (`perPhone`, 1 to 10) in `windowMinutes` (10 to 1,440).                 |
-| `payouts`                | object   | No limits                            | Payout `fee`, per-currency `maxAmount` and `dailyLimit`, and an `authorize` hook. See [Payouts](/docs/payments/payouts).                                      |
-| `screenTransfer`         | function | No screening                         | Screens an address before a refund. Returning **`review`**, throwing, or timing out after 5 seconds pauses the refund. See [Refunds](/docs/payments/refunds). |
-| `walletConnectProjectId` | `string` | **`SENLY_WALLETCONNECT_PROJECT_ID`** | WalletConnect project ID for browser wallet payments. See [EVM](/docs/payments/evm).                                                                          |
+| Option                   | Type     | Default                          | Meaning                                                                                                                                                   |
+| ------------------------ | -------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `promptLimits`           | object   | 5, 3, and 60                     | Payment prompts per payment link (`perPaymentLink`, 1 to 20) and per customer contact (`perPhone`, 1 to 10) in `windowMinutes` (10 to 1,440).             |
+| `payouts`                | object   | No limits                        | Payout `fee`, per-currency `maxAmount` and `dailyLimit`, and an `authorize` hook. See [Payouts](/docs/payments/payouts).                                  |
+| `screenTransfer`         | function | No screening                     | Screens an address before a refund. Returning `review`, throwing, or timing out after 5 seconds pauses the refund. See [Refunds](/docs/payments/refunds). |
+| `walletConnectProjectId` | `string` | `SENLY_WALLETCONNECT_PROJECT_ID` | WalletConnect project ID for browser wallet payments. See [EVM](/docs/payments/evm).                                                                      |
 
 ## Webhooks and data
 
@@ -104,17 +104,17 @@ All amounts below are integers in a currency's minor unit, paired with their ISO
 
 ## Plugins and observability
 
-| Option                | Type      | Default                                   | Meaning                                                                                                                                          |
-| --------------------- | --------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `plugins`             | array     | `[]`                                      | Plugins such as `betterAuth()` and `cloudflare()`. See [Plugins](/docs/plugins).                                                                 |
-| `pluginHookTimeoutMs` | `number`  | `30000`                                   | Milliseconds a plugin hook executes before logging a timeout warning. The hook itself is not cancelled.                                          |
-| `logger`              | object    | Built-in logger                           | Redaction, sampling, drains, and output format. See [Logging and errors](/docs/logging-and-errors).                                              |
-| `tracing`             | object    | On when `@opentelemetry/api` is installed | `{ tracer?, enabled? }` for **OpenTelemetry** spans.                                                                                             |
-| `telemetry`           | object    | On, off in tests                          | `{ enabled?, debug? }` for anonymous usage data. **`SENLY_TELEMETRY`** and **`DO_NOT_TRACK`** also control it. See [Telemetry](/docs/telemetry). |
-| `testClocks`          | `boolean` | `false`                                   | Turns on test clocks and the local payment simulator. Refused when **`NODE_ENV`** is `production`. See [Test clocks](/docs/test-clocks).         |
+| Option                | Type      | Default                                   | Meaning                                                                                                                                  |
+| --------------------- | --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugins`             | array     | `[]`                                      | Plugins such as `betterAuth()` and `cloudflare()`. See [Plugins](/docs/plugins).                                                         |
+| `pluginHookTimeoutMs` | `number`  | `30000`                                   | Milliseconds a plugin hook executes before logging a timeout warning. Senly does not cancel the hook itself.                             |
+| `logger`              | object    | Built-in logger                           | Redaction, sampling, drains, and output format. See [Logging and errors](/docs/logging-and-errors).                                      |
+| `tracing`             | object    | On when `@opentelemetry/api` is installed | `{ tracer?, enabled? }` for OpenTelemetry spans.                                                                                         |
+| `telemetry`           | object    | On, off in tests                          | `{ enabled?, debug? }` for anonymous usage data. `SENLY_TELEMETRY` and `DO_NOT_TRACK` also control it. See [Telemetry](/docs/telemetry). |
+| `testClocks`          | `boolean` | `false`                                   | Turns on test clocks and the local payment simulator. Refused when `NODE_ENV` is `production`. See [Test clocks](/docs/test-clocks).     |
 
 ## Next steps
 
 - [Manual setup](/docs/manual-setup)
-- [Env file checks](/docs/env-checks)
+- [Environment file rules](/docs/env-checks)
 - [Go-live checklist](/docs/go-live)

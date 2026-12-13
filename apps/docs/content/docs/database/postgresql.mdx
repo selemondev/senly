@@ -1,6 +1,6 @@
 ---
 title: "PostgreSQL"
-description: "Connect Senly to PostgreSQL using a pg connection pool and verify startup checks."
+description: "Connect Senly to PostgreSQL using a pg connection pool and review startup tests."
 ---
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
@@ -37,7 +37,7 @@ bun add -d @types/pg
 
 ### Configure the pool
 
-Set **`DATABASE_URL`** in your environment and pass a `Pool` instance to `createSenly()`:
+Set `DATABASE_URL` in your environment and pass a `Pool` instance to `createSenly()`:
 
 ```bash title=".env"
 DATABASE_URL=postgres://localhost:5432/acme
@@ -65,7 +65,7 @@ export const billing = createSenly({
 
 ### Apply migrations
 
-Create Senly's tables before starting the server:
+Before you start the server, create Senly's tables:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next migrate
@@ -83,35 +83,35 @@ yarn dlx @senlys/cli@next migrate
 bunx @senlys/cli@next migrate
 ```
 
-The CLI loads the `database` pool from your billing file. See [Migrations](/docs/database/migrations) for dry runs, SQL generation, and deploy ordering.
+The CLI loads the `database` pool from your billing file. See [Migrations](/docs/database/migrations) for `--dry-run`, SQL generation, and deploy ordering.
 
 </Step>
 </Steps>
 
 ## Accepted values
 
-| `database` value                                                  | Notes                                    |
-| ----------------------------------------------------------------- | ---------------------------------------- |
-| A `pg` `Pool`                                                     | Recommended.                             |
-| A Kysely `PostgresDialect`, `{ dialect, type }` or `{ db, type }` | See [Kysely](/docs/database/kysely).     |
-| An adapter factory function                                       | Starts without the schema version check. |
+| `database` value                                                  | Notes                                   |
+| ----------------------------------------------------------------- | --------------------------------------- |
+| A `pg` `Pool`                                                     | Recommended.                            |
+| A Kysely `PostgresDialect`, `{ dialect, type }` or `{ db, type }` | See [Kysely](/docs/database/kysely).    |
+| An adapter factory function                                       | Starts without the schema version test. |
 
-With a `pg` pool or Kysely instance, Senly verifies the stored schema version at startup and refuses to serve traffic against an incompatible database. Passing an adapter factory disables that check and logs a warning. See [Schema version check](/docs/database/migrations#schema-version-check).
+With a `pg` pool or Kysely instance, Senly tests the stored schema version at startup and refuses traffic against an incompatible database. Passing an adapter factory disables that test and logs a warning. See [Migrations](/docs/database/migrations#schema-version-check).
 
 ## Startup checks
 
-| Check        | Fails when                                                                     | Fix                                                                  |
-| ------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| Schema       | Senly's tables are missing, or the stored schema version mismatches the build. | Run `senly migrate` using the active build.                          |
-| Decimals     | A 38-digit `NUMERIC` value is altered when queried back.                       | Remove any custom `pg` parser for `NUMERIC` (type `1700`).           |
-| Transactions | The database adapter lacks transaction support.                                | Pass the `pg` pool directly, or Kysely without `transaction: false`. |
+| Test         | Fails when                                                                         | Fix                                                                       |
+| ------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Schema       | Senly's tables are missing, or the stored schema version does not match the build. | Run `senly migrate` with the active build.                                |
+| Decimals     | A 38-digit `NUMERIC` value changes when Senly reads it back.                       | Remove any custom `pg` parser for `NUMERIC` (type `1700`).                |
+| Transactions | The database adapter lacks transaction support.                                    | Pass the `pg` pool directly, or pass Kysely without `transaction: false`. |
 
-Money and decimal columns must reach Senly as strings. Calling `types.setTypeParser(1700, ...)` to parse `NUMERIC` columns as JavaScript numbers triggers **`LossyDecimalError`** at startup.
+Money and decimal columns must reach Senly as strings. If you call `types.setTypeParser(1700, ...)` to parse `NUMERIC` columns as JavaScript numbers, startup stops with `LossyDecimalError`.
 
 ## Production
 
-- Connect every server instance and the CLI to the same PostgreSQL database, and run `senly migrate` before starting a new release.
-- Run `npx @senlys/cli@next doctor` to verify connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
+- Connect every server instance and the CLI to the same PostgreSQL database. Before you start a new release, run `senly migrate`.
+- Run `npx @senlys/cli@next doctor` to test connectivity, schema tables, pending migrations, and decimal parsing. See [CLI](/docs/cli/doctor).
 
 ## Next steps
 

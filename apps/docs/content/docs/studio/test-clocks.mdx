@@ -5,11 +5,11 @@ description: "Create test clocks, attach customers, advance billing time in step
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-The **Test clocks** view (`G` then `K`) lets you move billing time forward for isolated test customers so multi-month renewals, trial endings, and dunning retries finish in seconds.
+The Test clocks view (`G` then `K`) moves billing time forward for isolated test customers. Multi-month renewals, trial endings, and dunning retries finish in seconds.
 
 ## Turn on test clocks
 
-Test clocks require `testClocks: true` in `createSenly` and **`NODE_ENV`** set to `development`:
+Test clocks require `testClocks: true` in `createSenly` and `NODE_ENV` set to `development`:
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -23,25 +23,27 @@ export const billing = createSenly({
 });
 ```
 
-If `testClocks` is disabled on the instance, Studio reports **`test_clocks_disabled`** (`404`).
+If `testClocks` is disabled on the instance, Studio reports `test_clocks_disabled` (`404`).
 
 ## Create a clock and inspect state
 
-Click **Create test clock** in **Test clocks** to set a name and starting `frozenTime`. Each row in the list shows:
+Click Create test clock in Test clocks to set a name and starting `frozenTime`. Each row in the list shows three details:
 
-- **Status:** **`READY`**, **`ADVANCING`**, or **`FAILED`**.
-- **Clock time & Offset:** Current `frozenTime` and how far ahead or behind real time the clock sits.
-- **Next event:** The next scheduled renewal, trial end, or dunning attempt for customers on that clock.
+| Field                 | Meaning                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| Status                | `READY`, `ADVANCING`, or `FAILED`.                                                    |
+| Clock time and Offset | Current `frozenTime` and how far ahead or behind real time the clock sits.            |
+| Next event            | The next scheduled renewal, trial end, or dunning attempt for customers on the clock. |
 
-Open a clock to inspect its attached **Customers**, **Subscriptions**, upcoming events, advance history, and emitted **Events**.
+Open a clock to inspect its attached Customers, Subscriptions, upcoming events, advance history, and emitted Events.
 
 ## Advance billing time
 
-On a clock's detail page, use the **Advance** card to move `frozenTime` forward:
+On a clock detail page, use the Advance card to move `frozenTime` forward:
 
-- Click a quick step button or select a specific date and time with the picker.
-- While the background advance is in progress, the clock switches to **`ADVANCING`** and blocks concurrent advances with **`test_clock_advancing`**.
-- Once complete, the clock returns to **`READY`** and displays newly created invoices, payment intents, and events in the timeline.
+- Click a quick step button, or select a specific date and time with the picker.
+- While the background advance executes, the clock switches to `ADVANCING` and blocks concurrent advances with `test_clock_advancing`.
+- When the advance finishes, the clock returns to `READY` and displays new invoices, payment intents, and events in the timeline.
 
 <Callout type="info">
 	Studio disables clock advancement when launched with `--read-only`. Restart
@@ -50,9 +52,9 @@ On a clock's detail page, use the **Advance** card to move `frozenTime` forward:
 
 ## Failures and cleanup
 
-If an advance fails, the clock moves to **`FAILED`** and displays the failure code, message, and context at the top of the detail page.
+If an advance fails, the clock moves to `FAILED` and displays the failure code, message, and context at the top of the detail page.
 
-Before deleting a test clock, make sure every payment, refund, and invoice on that clock has settled. Studio refuses deletion with **`test_clock_payment_in_progress`** if any payment or refund is still open or an invoice is partly paid.
+Before deleting a test clock, make sure that every payment, refund, and invoice on that clock settled. Studio refuses deletion with `test_clock_payment_in_progress` if any payment or refund stays open or an invoice is partly paid.
 
 ## Related
 

@@ -1,13 +1,13 @@
 ---
 title: "and, or and not"
-description: "Combine and negate boolean expressions in checks and partial unique predicates with and(), or(), and not()."
+description: "Combine and negate boolean expressions in CHECK constraints and partial unique predicates with and(), or(), and not()."
 ---
 
-`and()`, `or()`, and `not()` compose boolean expressions into compound `CHECK` constraints and partial `unique().where(...)` predicates.
+`and()`, `or()`, and `not()` combine boolean expressions into compound `CHECK` constraints and partial `unique().where(...)` predicates.
 
 ## Signatures
 
-```ts
+```ts title="signatures.ts"
 import type { ExpressionIR } from "@senlys/schema";
 // ---cut---
 declare function and(...expressions: ExpressionIR[]): ExpressionIR;
@@ -58,8 +58,10 @@ export const subscriptions = defineTable(
 
 ## Validation rules
 
-- **Non-empty arguments:** Calling `and()` or `or()` with zero expressions fails compilation with **`empty_expression`** because `check ()` is a syntax error on both PostgreSQL and MySQL.
-- **Boolean operands:** Passing a non-boolean operand (such as an integer column) to `and()`, `or()`, or `not()` fails with **`incompatible_expression_operands`**.
+| Rule                | Behavior                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Non-empty arguments | Calling `and()` or `or()` with zero expressions fails compilation with `empty_expression`. Both PostgreSQL and MySQL reject `check ()` as a syntax error. |
+| Boolean operands    | Passing a non-boolean operand (such as an integer column) to `and()`, `or()`, or `not()` fails with `incompatible_expression_operands`.                   |
 
 ## Next steps
 

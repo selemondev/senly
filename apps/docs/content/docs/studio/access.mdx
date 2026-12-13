@@ -1,77 +1,95 @@
 ---
 title: "Access tokens"
-description: "Understand how Studio pairing tokens, origin allowlists, read-only mode, and local audit logs protect your billing instance."
+description: "Learn how Studio pairing tokens, origin allowlists, read-only mode, and local audit logs protect your billing instance."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Every Studio launch generates a fresh pairing token so only your browser session can talk to the local connector. No credentials or billing records are synced to any cloud service.
+Every Studio launch generates a fresh pairing token so only your browser session can talk to the local connector. Studio never syncs credentials or billing records to a cloud service.
 
 ## How pairing works
 
-When the connector boots, it generates a random 32-byte URL-safe token (`base64url`) and prints the hosted Studio pairing link containing the token and local connector port in the URL fragment:
+When the connector boots, it generates a random 32-byte URL-safe token (`base64url`). It then prints a pairing link that puts the token and local connector port in the URL fragment:
 
 ```txt title="Terminal output"
 Senly Studio running at https://studio.senly.dev/#token=<token>&port=4983
 ```
 
-The `#token=...&port=...` pair sits in the URL hash fragment, so browsers never send the token in HTTP `Referer` headers or server access logs when loading the UI.
+The `#token=...&port=...` pair sits in the URL hash fragment. Browsers never send URL fragments in HTTP `Referer` headers or server access logs.
 
-- **Hosted UI (`https://studio.senly.dev/...`):** Loads in your browser and talks directly to the local connector on `127.0.0.1:<port>` (including API Reference playground requests, which execute in-process through the connector).
-- **Dev UI (`http://localhost:4400/...`):** Printed when `--dev-ui` is passed during Studio UI development.
+| Interface | URL                            | Behavior                                                                                                                                                |
+| --------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosted UI | `https://studio.senly.dev/...` | Loads in your browser and talks directly to the local connector on `127.0.0.1:<port>`. API Reference playground requests execute through the connector. |
+| Dev UI    | `http://localhost:4400/...`    | Prints when you pass `--dev-ui` during Studio UI development.                                                                                           |
 
 ## Request authorization
 
-Every API call from the browser to the connector must pass two checks:
+Every API call from the browser to the connector must satisfy two rules:
 
-1. **Pairing token (`x-studio-token`):** The browser sends the token in the `x-studio-token` request header. The connector checks it using constant-time comparison and returns `401` if the header is missing or does not match the current connector process.
-2. **Origin allowlist (`Origin`):** Browser requests carrying an `Origin` header must match one of the allowed origins: `https://studio.senly.dev`, `http://127.0.0.1:<port>`, `http://localhost:<port>`, or the connector's bound host URL. Other origins are rejected with `403`.
+| Rule             | Header           | Behavior                                                                                                                                                                               |
+| ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pairing token    | `x-studio-token` | The browser sends the token in `x-studio-token`. The connector compares it in constant time. If the header is missing or wrong, the connector returns `401`.                           |
+| Origin allowlist | `Origin`         | Requests with an `Origin` header must match `https://studio.senly.dev`, `http://127.0.0.1:<port>`, `http://localhost:<port>`, or the bound connector URL. Other origins receive `403`. |
 
 <Callout type="info">
 	Pairing tokens rotate on every connector restart. If you restart Senly Studio,
-	open the new pairing URL printed in the terminal or paste it into the pairing
-	form.
+	open the new terminal URL or paste it into the pairing form.
 </Callout>
 
 ## Re-pairing and forgetting a pairing
 
-If your browser session loses its connection or shows an expired pairing screen:
+If your browser loses its connection or shows an expired pairing screen, pair again:
 
-- Open the **Pair with a local connector** view and paste the full pairing link (including the `#token=...&port=...` fragment) into the **Pairing link** field, then click **Pair**.
-- Click **Forget pairing** in the connection banner or confirmation dialog to clear the active pairing state from your browser before connecting to a different connector.
+1. Open the Pair with a local connector view.
+2. Paste the full pairing link (with `#token=...&port=...`) into the Pairing link field.
+3. Click Pair.
+
+To connect to a different connector, click Forget pairing in the connection banner or confirmation dialog. That action clears the active pairing state from your browser.
 
 ## Read-only mode
 
-Start Studio with `--read-only` when you want to inspect production-like snapshots locally without risking accidental edits:
+To inspect production-like snapshots locally without accidental edits, start Studio with `--read-only`:
 
-```bash title="Terminal"
+```bash tab="npm" tab-group="senly-pm"
 NODE_ENV=development npx @senlys/studio@next ./src/billing.ts --read-only
 ```
 
-In read-only mode:
+```bash tab="pnpm" tab-group="senly-pm"
+NODE_ENV=development pnpm dlx @senlys/studio@next ./src/billing.ts --read-only
+```
 
-- Every mutating domain or API Reference playground request (`POST`, `PUT`, `PATCH`, `DELETE`) returns `403` (**`read_only`**).
-- Job queue mutations (enqueue, retry, promote, remove, or trigger scheduler) return `403` (**`read_only`**).
-- Edit, create, refund, cancel, and advance controls in the UI show as disabled.
+```bash tab="yarn" tab-group="senly-pm"
+NODE_ENV=development yarn dlx @senlys/studio@next ./src/billing.ts --read-only
+```
+
+```bash tab="bun" tab-group="senly-pm"
+NODE_ENV=development bunx @senlys/studio@next ./src/billing.ts --read-only
+```
+
+In read-only mode, Studio applies three restrictions:
+
+- Every mutating domain or API Reference playground request (`POST`, `PUT`, `PATCH`, `DELETE`) returns `403` (`read_only`).
+- Job queue mutations (enqueue, retry, promote, remove, or trigger scheduler) return `403` (`read_only`).
+- Edit, create, refund, cancel, and advance controls appear disabled in the UI.
 
 ## SQL access
 
-The SQL console runs read queries against PostgreSQL and MySQL. Studio blocks raw writes on **all tables**, even if you provide a confirmation token or enable billing actions. Any document containing a write fails before the first statement executes, and the RPC journal logs the refusal and HTTP status without storing the SQL.
+The SQL console executes read queries against PostgreSQL and MySQL. Studio blocks raw writes on all tables, even if you provide a confirmation token or turn on billing actions. Any document with a write fails before the first statement executes. The RPC journal logs the refusal and HTTP status without storing the SQL.
 
-| Resource                                                                 | How to apply changes                                                                               |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Ledger entries, customer balances, transactions, and reconciliation      | Run the matching payment, credit, or correction workflow so posted history stays intact.           |
-| Payment intents, invoices, refunds, payouts, and disputes                | Use a supported billing action or the Senly API so validation, events, and accounting stay intact. |
-| Subscriptions, usage, discounts, prices, tax, benefits, and agent limits | Call the matching domain API, or use the API Reference when it is enabled.                         |
-| Application, plugin, and migration tables                                | Apply changes through the owning application or run a reviewed migration outside Studio.           |
+| Resource                                                                 | How to apply changes                                                                          |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Ledger entries, customer balances, transactions, and reconciliation      | Run the matching payment, credit, or correction workflow so posted history stays intact.      |
+| Payment intents, invoices, refunds, payouts, and disputes                | Use a supported billing action or the Senly API so rules, events, and accounting stay intact. |
+| Subscriptions, usage, discounts, prices, tax, benefits, and agent limits | Call the matching domain API, or use the API Reference when it is active.                     |
+| Application, plugin, and migration tables                                | Apply changes through the owning application or run a reviewed migration outside Studio.      |
 
-The console shares the application connection pool, so this policy applies only within the console and leaves the underlying database credentials unchanged. Database administrators and other programs with those credentials can still change records outside Senly. Query results can contain personal data, so anyone granted console access can view that information. Keep the connector private, restrict access to trusted operators, and review callable functions and database permissions.
+The console shares the application connection pool. This policy applies only inside the console and leaves the underlying database credentials unchanged. Database administrators and other programs with those credentials can still change records outside Senly. Query results can contain personal data, so anyone with console access can view that information. Keep the connector private, limit access to trusted operators, and review callable functions and database permissions.
 
 ## Network binding and RPC audit log
 
-Keep `--host` on the default `127.0.0.1` loopback address whenever possible. If you bind a non-loopback host (such as `0.0.0.0`), the pairing token is the only access control protecting the connector, so never expose that port outside a trusted local network.
+Keep `--host` on the default `127.0.0.1` loopback address whenever possible. Do not expose a non-loopback connector port outside a trusted local network. When you bind a host such as `0.0.0.0`, the pairing token is the only access control.
 
-Studio also records every connector RPC call (timestamp, lane, operation, actor, HTTP status, SQL write count, and stream event counts) to a local JSONL file at `.senly/studio/rpc-audit.jsonl` in your project root, rotating to `.senly/studio/rpc-audit.jsonl.1` once it reaches 8 MB.
+Studio logs every connector RPC call to `.senly/studio/rpc-audit.jsonl` in your project root. Each record includes the timestamp, lane, operation, actor, HTTP status, SQL write count, and stream event counts. When the file reaches 8 MB, Studio rotates it to `.senly/studio/rpc-audit.jsonl.1`.
 
 ## Related
 

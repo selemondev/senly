@@ -3,11 +3,11 @@ title: "Saved Payment Methods"
 description: "Save a customer's payment phone number, attach or detach methods, and set the default for renewals."
 ---
 
-A payment method (`pm_...`) stores a customer's saved phone number for push-prompt payments. Subscriptions charge their saved method at renewal so the customer receives a prompt without re-entering their number.
+A payment method (`pm_...`) stores a customer's saved phone number for push-prompt payments. Subscriptions charge their saved method at renewal so the customer receives a prompt without re-entering a number.
 
 ## Create a payment method
 
-`create` saves a phone number in **E.164** format (such as `+254712345678`) and attaches it to the customer:
+`create` saves a phone number in E.164 format (such as `+254712345678`) and attaches it to the customer:
 
 ```ts title="src/payment-methods.ts"
 import { billing } from "./billing";
@@ -19,22 +19,24 @@ const method = await billing.paymentMethods.create({
 });
 ```
 
-| Field          | Required | Meaning                                                      |
-| -------------- | -------- | ------------------------------------------------------------ |
-| `customer_id`  | Yes      | The customer that owns the method.                           |
-| `phone_number` | Yes      | `+254` and 9 digits, starting with `7` or with `10` to `14`. |
-| `provider`     | No       | Optional provider identifier for the saved method.           |
-| `metadata`     | No       | Key-value pairs stored on the method.                        |
+| Field          | Required | Meaning                                                          |
+| -------------- | -------- | ---------------------------------------------------------------- |
+| `customer_id`  | Yes      | The customer that owns the method.                               |
+| `phone_number` | Yes      | `+254` followed by 9 digits that start with `7` or `10` to `14`. |
+| `provider`     | No       | Optional provider identifier for the saved method.               |
+| `metadata`     | No       | Key-value pairs stored on the method.                            |
 
-A customer saves each phone number once. A second method with the same number fails with **`PAYMENT_METHOD_ALREADY_EXISTS`**.
+A customer saves each phone number once. Creating a second method with the same number fails with `PAYMENT_METHOD_ALREADY_EXISTS`.
 
-The response shows `payer` as a masked phone number, never the full number.
+The response returns `payer` as a masked phone number and never exposes the full number.
 
 ## Default method
 
-- **First method:** The first method a customer saves becomes the default, with `is_default: true`.
-- **Change the default:** Set `default_payment_method` on the customer.
-- **Detach the default:** The customer's newest remaining method becomes the default, or the customer has none.
+| Action                | Result                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| Save the first method | The first method becomes the default with `is_default: true`.                               |
+| Change the default    | Set `default_payment_method` on the customer.                                               |
+| Detach the default    | The customer's newest remaining method becomes the default, or the customer has no default. |
 
 ```ts title="src/payment-methods.ts"
 await billing.customers.update({
@@ -43,11 +45,11 @@ await billing.customers.update({
 });
 ```
 
-A subscription charges its own `payment_method_id` when set, and the customer's default otherwise. In the [customer portal](/docs/customer-portal), customers can save numbers and choose their default.
+When a subscription sets its own `payment_method_id`, Senly charges that method. Otherwise, Senly charges the customer's default method. In the [customer portal](/docs/customer-portal), customers can save numbers and choose their default.
 
 ## Detach and attach
 
-`detach` removes a method from its customer, leaving the method with `customer_id: null`:
+`detach` removes a method from its customer and sets `customer_id` to `null`:
 
 ```ts title="src/payment-methods.ts"
 await billing.paymentMethods.detach({ id: method.id });
@@ -58,11 +60,11 @@ await billing.paymentMethods.attach({
 });
 ```
 
-`attach` assigns a detached method back to a customer. A method that still belongs to a customer fails with **`PAYMENT_METHOD_ALREADY_ATTACHED`**, and a method used by an active subscription cannot be detached (**`PAYMENT_METHOD_IN_USE`**).
+`attach` assigns a detached method back to a customer. Calling `attach` on a method that still belongs to a customer fails with `PAYMENT_METHOD_ALREADY_ATTACHED`. Calling `detach` on a method that an active subscription uses fails with `PAYMENT_METHOD_IN_USE`.
 
 ## Update and delete
 
-`update` changes `metadata` only. The phone number never changes; save a new method instead.
+`update` changes `metadata` only. You cannot change the phone number on an existing method. Save a new method instead.
 
 ```ts title="src/payment-methods.ts"
 await billing.paymentMethods.update({
@@ -73,7 +75,7 @@ await billing.paymentMethods.update({
 await billing.paymentMethods.delete({ id: method.id });
 ```
 
-`delete` removes a detached method permanently. Detach it first.
+Detach a method before deleting it. `delete` removes a detached method permanently.
 
 ## List payment methods
 
@@ -83,7 +85,7 @@ const methods = await billing.paymentMethods.list({
 });
 ```
 
-`list` filters by `customer_id` and `provider`. `limit` is `1` to `100` (`10` by default), with `starting_after` or `ending_before` for pagination. `billing.paymentMethods.retrieve({ id })` returns one method.
+`list` filters by `customer_id` and `provider`. `limit` accepts `1` to `100` (`10` by default), and `starting_after` or `ending_before` paginates results. `billing.paymentMethods.retrieve({ id })` returns one method.
 
 ## Fields
 
@@ -96,17 +98,17 @@ const methods = await billing.paymentMethods.list({
 
 ## Events
 
-`payment_method.created`, `payment_method.updated`, `payment_method.attached`, `payment_method.detached`, and `payment_method.deleted`.
+Payment method operations emit `payment_method.created`, `payment_method.updated`, `payment_method.attached`, `payment_method.detached`, and `payment_method.deleted`.
 
 ## Errors
 
-| Code                                  | Status | Cause                                         |
-| ------------------------------------- | ------ | --------------------------------------------- |
-| **`PAYMENT_METHOD_NOT_FOUND`**        | `404`  | No method has this ID.                        |
-| **`PAYMENT_METHOD_ALREADY_EXISTS`**   | `409`  | The customer already saved this phone number. |
-| **`PAYMENT_METHOD_ALREADY_ATTACHED`** | `409`  | The method belongs to a customer.             |
-| **`PAYMENT_METHOD_ALREADY_DETACHED`** | `409`  | The method belongs to no customer.            |
-| **`PAYMENT_METHOD_IN_USE`**           | `409`  | An active subscription charges the method.    |
+| Code                              | Status | Cause                                         |
+| --------------------------------- | ------ | --------------------------------------------- |
+| `PAYMENT_METHOD_NOT_FOUND`        | `404`  | No method has this ID.                        |
+| `PAYMENT_METHOD_ALREADY_EXISTS`   | `409`  | The customer already saved this phone number. |
+| `PAYMENT_METHOD_ALREADY_ATTACHED` | `409`  | The method belongs to a customer.             |
+| `PAYMENT_METHOD_ALREADY_DETACHED` | `409`  | The method belongs to no customer.            |
+| `PAYMENT_METHOD_IN_USE`           | `409`  | An active subscription charges the method.    |
 
 ## Next steps
 

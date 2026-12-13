@@ -3,36 +3,40 @@ title: "Subscriptions"
 description: "Inspect subscription lifecycles, schedules, metered usage, and benefit grants, and pause, resume, or cancel plans in Studio."
 ---
 
-The **Subscriptions** view (`G` then `S`) shows every customer subscription along with its current billing period, plan pricing, collection method, and upcoming renewals.
+The Subscriptions view (`G` then `S`) shows every customer subscription with its current billing period, plan pricing, collection method, and upcoming renewals.
 
 ## Filter and inspect subscriptions
 
-Filter the list by status (**`ACTIVE`**, **`TRIALING`**, **`PAST_DUE`**, **`PAUSED`**, **`CANCELED`**, **`INCOMPLETE`**, **`UNPAID`**) or by customer. Open any subscription to inspect:
+Filter the list by status (`ACTIVE`, `TRIALING`, `PAST_DUE`, `PAUSED`, `CANCELED`, `INCOMPLETE`, `UNPAID`) or by customer. Open any subscription to inspect these sections:
 
-- **Schedule & next invoice:** Current phase, upcoming scheduled plan changes, and the next billing preview.
-- **Items & seats:** Active subscription items, quantities, and assigned seats.
-- **Usage & discounts:** Metered consumption for the current period and applied discounts.
-- **Linked records:** Generated **Invoices**, **Payment intents**, **Benefit grants**, **Events**, and **Raw data**.
+| Section                   | Contents                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| Schedule and next invoice | Current phase, upcoming scheduled plan changes, and the next billing preview. |
+| Items and seats           | Active subscription items, quantities, and assigned seats.                    |
+| Usage and discounts       | Metered consumption for the current period and applied discounts.             |
+| Linked records            | Generated Invoices, Payment intents, Benefit grants, Events, and Raw data.    |
 
 ## Lifecycle actions
 
-Depending on the subscription's current state (and provided Studio was not launched with `--read-only`), the detail page and row menu expose these controls:
+When Studio starts without `--read-only`, the detail page and row menu show lifecycle actions for the current subscription state:
 
-- **Pause subscription:** Freezes billing until resumed. Choose what to do with open invoices while paused: leave them as draft, void them (cannot be undone), or mark them uncollectible (cannot be undone).
-- **Resume subscription:** Reactivates a **`PAUSED`** subscription. Optionally check **Add the rest of this period to the next invoice** to bill the remaining period days.
-- **Cancel subscription:** Choose **At period end** (stays active until the period ends and can be kept before then) or **Now** (ends immediately). When canceling immediately, you can optionally credit unused time to the latest unpaid invoice and refund unused paid time to the payment provider.
-- **Keep subscription:** Removes a pending end-of-period cancellation so the subscription renews normally.
-- **Cancel change:** Cancels a scheduled plan change so the subscription keeps its current items and prices.
-- **Billing threshold:** Sets an amount in the plan's currency (`amountGte`) that triggers an immediate invoice whenever unbilled metered usage reaches that threshold; clearing the input removes the threshold.
+| Action              | Behavior                                                                                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pause subscription  | Freezes billing until you resume it. For open invoices, leave them as draft, void them, or mark them uncollectible. You cannot undo void or mark uncollectible.                                                        |
+| Resume subscription | Reactivates a `PAUSED` subscription. Select Add the rest of this period to the next invoice to bill the remaining period days.                                                                                         |
+| Cancel subscription | Choose At period end to stay active until the period ends, or Now to end immediately. When canceling now, you can credit unused time to the latest unpaid invoice and refund unused paid time to the payment provider. |
+| Keep subscription   | Removes a pending end-of-period cancellation so the subscription renews normally.                                                                                                                                      |
+| Cancel change       | Cancels a scheduled plan change so the subscription keeps its current items and prices.                                                                                                                                |
+| Billing threshold   | Sets an amount in the plan currency (`amountGte`) that triggers an immediate invoice when unbilled metered usage reaches that threshold. Clear the input to remove the threshold.                                      |
 
 ## Common action errors
 
-| Error code                           | Cause and next step                                                                            |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| **`subscription_status_changed`**    | The subscription changed state before your action executed. Studio reloads the current state.  |
-| **`subscription_already_canceled`**  | The subscription was already canceled before the request arrived.                              |
-| **`payment_in_progress`**            | A payment has not settled yet. Wait for the payment intent to finish before changing the plan. |
-| **`proration_credit_not_supported`** | This subscription cannot credit unused time; uncheck the proration credit option and retry.    |
+| Error code                       | Cause and next step                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------- |
+| `subscription_status_changed`    | The subscription changed state before your action executed. Studio reloads the current state. |
+| `subscription_already_canceled`  | The subscription was already canceled before the request arrived.                             |
+| `payment_in_progress`            | A payment is still pending. Wait for the payment intent to finish before changing the plan.   |
+| `proration_credit_not_supported` | This subscription cannot credit unused time. Clear the proration credit option and retry.     |
 
 ## Related
 

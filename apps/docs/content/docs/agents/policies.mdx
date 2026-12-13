@@ -3,8 +3,6 @@ title: "Spend policies"
 description: "Configure per-currency order limits, allowed payment providers, and approval quorums on an agent identity."
 ---
 
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Policies"
 	headline="Cap agent spend per currency and require human approval"
@@ -35,7 +33,7 @@ const policy = await billing.agents.policies.create({
 | `agent_identity_id`       | Required         | The `ACTIVE` identity that owns this policy.                                                                    |
 | `name`                    | Required         | Policy name, 1 to 255 characters.                                                                               |
 | `limits`                  | Required         | Non-empty list of `{ currency, max_amount }` entries, one per currency (`USD` covers `USDC` and `USDT` at 1:1). |
-| `allowed_providers`       | Default provider | Non-empty list of payment provider IDs the agent may use.                                                       |
+| `allowed_providers`       | Default provider | Non-empty list of payment provider IDs the agent can use.                                                       |
 | `required_approvals`      | `1`              | Unique human approvals needed per order, from `1` to `10`.                                                      |
 | `approval_window_minutes` | `1440`           | Minutes an order waits for approval before expiring, from `1` to `10080`.                                       |
 | `active`                  | `true`           | Whether the policy accepts new quotes, orders, and payments.                                                    |
@@ -46,7 +44,7 @@ const policy = await billing.agents.policies.create({
 Senly enforces spend caps per currency and never converts or sums limits across currencies:
 
 - Each entry in `limits` applies to a single quote, order, or x402 payment in that currency.
-- A currency may appear at most once in `limits`.
+- A currency can appear at most once in `limits`.
 - Any quote, order, or x402 payment in a currency omitted from `limits` fails with `403` `AGENT_CURRENCY_NOT_AUTHORIZED`.
 - Any total above the currency's `max_amount` fails with `403` `AGENT_POLICY_MAX_AMOUNT_EXCEEDED`.
 - Using a provider outside `allowed_providers` fails with `400` `AGENT_POLICY_PROVIDER_NOT_ALLOWED`.
@@ -69,7 +67,7 @@ const activePolicies = await billing.agents.policies.list({
 });
 ```
 
-Setting `active: false` stops new quotes, new orders, checkout creation on approved orders, and x402 route payments under that policy with `409` `AGENT_AUTHORIZATION_POLICY_INACTIVE`. Existing orders keep the `required_approvals` and `approval_expires_at` values captured at order creation, while `active`, `limits`, and `allowed_providers` are re-checked at checkout creation.
+Setting `active: false` stops new quotes, orders, checkout sessions, and x402 route payments under that policy with `409` `AGENT_AUTHORIZATION_POLICY_INACTIVE`. Existing orders keep the `required_approvals` and `approval_expires_at` values captured at order creation. Senly evaluates `active`, `limits`, and `allowed_providers` again at checkout creation.
 
 ## Next steps
 
@@ -81,7 +79,7 @@ Setting `active: false` stops new quotes, new orders, checkout creation on appro
 	/>
 	<Card
 		title="Errors and limits"
-		description="Inspect every policy refusal code and validation bound."
+		description="Inspect every policy refusal code and input bound."
 		href="/docs/agents/errors"
 	/>
 </Cards>

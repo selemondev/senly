@@ -1,13 +1,13 @@
 ---
 title: Forms
-description: Build accessible, validated forms with Field, Input, Select, Checkbox, and DatePicker.
+description: Build accessible forms with validation using Field, Input, Select, Checkbox, and DatePicker.
 ---
 
-Senly UI form controls are plain HTML-compatible inputs wrapped with consistent focus rings, error styling, and ARIA wiring. Pair them with `Field`, `FieldLabel`, `FieldDescription`, and `FieldError` so every control has a linked label, helper text, and validation message.
+Senly UI form controls are HTML-compatible inputs with consistent focus rings, error styling, and ARIA wiring. Pair them with `Field`, `FieldLabel`, `FieldDescription`, and `FieldError` so every control has a linked label, helper text, and error message.
 
 ## Structuring a form
 
-Wrap each control in a `Field` and pass matching `id` and `htmlFor` (or `for` in Vue and Svelte) attributes. When a field has a validation error, pass `aria-invalid="true"` to the input and render `FieldError`.
+Wrap each control in a `Field` and pass matching `id` and `htmlFor` (or `for` in Vue and Svelte) attributes. If a field has a validation error, pass `aria-invalid="true"` to the input and render `FieldError`.
 
 <CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -240,4 +240,4 @@ function handleSave() {
 
 ## Working with form libraries
 
-All Senly UI inputs forward `name`, `value`, `defaultValue`, `onChange` / `onValueChange`, `onBlur`, and `ref`. You can bind them directly to native `<form>` submissions (`FormData`), React Hook Form, TanStack Form, VeeValidate, or Superforms without custom adapters.
+All Senly UI inputs forward `name`, `value`, `defaultValue`, `onChange` or `onValueChange`, `onBlur`, and `ref`. You can bind them directly to native `<form>` submissions (`FormData`), React Hook Form, TanStack Form, VeeValidate, or Superforms without custom adapters.

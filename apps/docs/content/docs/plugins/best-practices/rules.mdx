@@ -5,18 +5,18 @@ description: Runtime rules and recommended patterns for plugin hooks, jobs, mone
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Every rule on this page reflects checks enforced in Senly's plugin runtime, queue worker, and HTTP router.
+Every rule on this page reflects guards enforced in the Senly plugin runtime, queue worker, and HTTP router.
 
 ## Hooks
 
-Lifecycle hooks under `hooks` react to billing events after data is saved.
+Lifecycle hooks under `hooks` react to billing events after data commits.
 
-- **Never try to alter or roll back the triggering write in a hook** because every hook executes after the database commit succeeds.
-- **Move slow or network work out of hooks into jobs** because event-backed hooks execute sequentially on one process-wide chain in commit order, so one slow hook delays every later hook until `pluginHookTimeoutMs` (default `30000` ms) expires.
-- **Configure `pluginHookTimeoutMs` as a positive integer when hooks need a shorter or longer budget** because `createSenly()` rejects `0`, negative numbers, and non-integers at startup.
-- **Do not rely on hook cancellation or automatic retries** because a timed-out hook logs an error, marks its event-backed delivery **`FAILED`**, and lets the next hook start while the unfinished promise remains pending; a throwing hook is logged, marked **`FAILED`**, never retried, and kept in `plugin_hook_deliveries` for `retention.pluginHookFailureDays` (default `90` days).
-- **Make every hook idempotent and pass a deterministic `jobId`** because event-backed hooks are stored in `plugin_hook_deliveries` inside the same transaction as the state change and replayed on startup if the process stopped before completion (once the lease of `max(30000, pluginHookTimeoutMs) + 30000` ms expires), and `onBenefitGranted` can be dispatched again by the fulfillment sweep.
-- **Guard nullable payload fields and zero-total invoices** because `customer` is `null` if the customer was deleted, `invoice` is `null` on `onRefundSucceeded` when the payment had no invoice, and `onInvoiceFinalized` receives `status: "PAID"` on zero-total or balance-covered invoices right before `onInvoicePaid` fires.
+- Never try to alter or roll back the triggering write in a hook. Every hook executes after the database commit succeeds.
+- Move slow or network work out of hooks into jobs. Event-backed hooks execute one at a time on one process-wide chain in commit order. One slow hook delays every later hook until `pluginHookTimeoutMs` (default `30000` ms) expires.
+- Set `pluginHookTimeoutMs` to a positive integer when hooks need a shorter or longer budget. `createSenly()` rejects `0`, negative numbers, and non-integers at startup.
+- Do not rely on hook cancellation or automatic retries. A timed-out hook logs an error, marks its delivery `FAILED`, and lets the next hook start while the unfinished promise stays pending. A throwing hook is logged, marked `FAILED`, never retried, and kept in `plugin_hook_deliveries` for `retention.pluginHookFailureDays` (default `90` days).
+- Make every hook idempotent and pass a deterministic `jobId`. Senly stores event-backed hooks in `plugin_hook_deliveries` inside the same transaction as the state change. If the process stops before completion, startup replays pending hooks once the lease (`max(30000, pluginHookTimeoutMs) + 30000` ms) expires. The fulfillment sweep can also dispatch `onBenefitGranted` again.
+- Guard nullable payload fields and zero-total invoices. `customer` is `null` if the customer was deleted, and `invoice` is `null` on `onRefundSucceeded` when the payment had no invoice. `onInvoiceFinalized` receives `status: "PAID"` on zero-total or balance-covered invoices right before `onInvoicePaid` fires.
 
 ```ts title="src/plugins/sync-incorrect.ts"
 import { defineSenlyPlugin } from "@senlys/core";
@@ -81,13 +81,13 @@ export const fastSync = defineSenlyPlugin({
 
 ## Jobs
 
-Each plugin that declares `jobs` gets its own BullMQ queue (`senly-plugin-<namespace>`) and worker, started after every plugin's `init(ctx)` succeeds.
+Each plugin that declares `jobs` gets its own BullMQ queue (`senly-plugin-<namespace>`) and worker, started after every plugin `init(ctx)` succeeds.
 
-- **Declare every job key in `jobs(ctx)` before calling `ctx.jobs.enqueue()`** because enqueuing an undeclared name throws `SenlyError`, and a worker receiving an unknown job name fails with `UnrecoverableError`.
-- **Configure a BullMQ-compatible TCP Redis connection and install `bullmq`** because `createSenly()` requires a queue connection at startup (`ioRedisAdapter` reuses its TCP connection; REST-only clients such as Upstash require `queueConnection`). When linked without a queue connection in isolated unit tests, `ctx.jobs.enqueue()` logs a warning and returns `null`.
-- **Set `attempts`, exponential `backoff`, and `onFailed` on every external job** because BullMQ defaults to `1` attempt. Call-site options passed to `ctx.jobs.enqueue(name, payload, jobOptions)` override defaults defined on `defineSenlyJob({ options })`.
-- **Throw an error with `name = "UnrecoverableError"` for permanent failures** because BullMQ stops retrying immediately and invokes `onFailed(payload, error, ctx)` once. If `onFailed` throws, Senly logs the error without retrying it.
-- **Reload mutable records inside the job handler** because delayed retries can execute after an invoice is voided or a benefit grant is revoked.
+- Declare every job key in `jobs(ctx)` before calling `ctx.jobs.enqueue()`. Enqueuing an undeclared name throws `SenlyError`, and a worker receiving an unknown job name fails with `UnrecoverableError`.
+- Configure a BullMQ-compatible TCP Redis connection and install `bullmq`. `createSenly()` requires a queue connection at startup (`ioRedisAdapter` reuses its TCP connection, while REST-only clients such as Upstash require `queueConnection`). When linked without a queue connection in isolated unit tests, `ctx.jobs.enqueue()` logs a warning and returns `null`.
+- Set `attempts`, exponential `backoff`, and `onFailed` on every external job because BullMQ defaults to `1` attempt. Call-site options passed to `ctx.jobs.enqueue(name, payload, jobOptions)` override defaults defined on `defineSenlyJob({ options })`.
+- Throw an error with `name = "UnrecoverableError"` for permanent failures. BullMQ then stops retrying immediately and invokes `onFailed(payload, error, ctx)` once. If `onFailed` throws, Senly logs the error and does not retry it.
+- Reload mutable records inside the job handler. Delayed retries can execute after an invoice becomes voided or a benefit grant becomes revoked.
 
 ```ts title="src/plugins/jobs-incorrect.ts"
 import { defineSenlyPlugin } from "@senlys/core";
@@ -143,12 +143,12 @@ export const receiptPlugin = defineSenlyPlugin({
 
 ## Money rules
 
-Every plugin follows the same currency rules as core Senly (see [Money & Currencies](/docs/concepts/money)):
+Every plugin follows the same currency rules as core Senly (read [Money & Currencies](/docs/concepts/money)):
 
-- **Represent every amount as a safe integer in minor units paired with an ISO currency code** because decimals and floats introduce rounding drift and fail Senly validation (`150000` with `KES` is `KES 1,500.00`; `2500` with `USD` is `USD 25.00`).
-- **Never convert currencies or accept a merchant-defined fixed exchange rate** because Senly records every amount in the currency it moved in, mapping `USDC` and `USDT` to `USD` at 1:1 with no exchange rate applied.
-- **Never sum or compare amounts across currencies** because balances, totals, limits, and reports stay isolated per currency. Group multi-currency totals per currency with `shared.totalsByCurrency` from `@senlys/core`.
-- **Record reporting equivalents only through `ctx.reporting.set()`** because Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout` and never uses them to compute totals, balances, or webhook amounts (see [Reporting values](/docs/tax#reporting-values)).
+- Represent every amount as a safe integer in minor units paired with an ISO currency code. Decimals and floats introduce rounding drift and fail Senly validation (`150000` with `KES` is `KES 1,500.00` and `2500` with `USD` is `USD 25.00`).
+- Never convert currencies or accept a merchant-defined fixed exchange rate. Senly records every amount in the currency it moved in, mapping `USDC` and `USDT` to `USD` at 1:1 with no exchange rate applied.
+- Never sum or compare amounts across currencies because balances, totals, limits, and reports stay isolated per currency. Group multi-currency totals per currency with `shared.totalsByCurrency` from `@senlys/core`.
+- Record reporting equivalents only through `ctx.reporting.set()`. Senly stores reporting values verbatim on an `invoice`, `credit_note`, `payment_intent`, `refund`, or `payout`. It never uses them for totals, balances, or webhook amounts (read [Reporting values](/docs/tax#reporting-values)).
 
 ```ts title="src/plugins/money-incorrect.ts"
 import type { InvoiceResponse } from "@senlys/core/schemas";
@@ -179,11 +179,11 @@ export function perCurrencyTotals(invoices: InvoiceResponse[]) {
 
 ## Stability
 
-`SenlyPluginContext` (`ctx`) exposes both Senly's plugin surface and internal Senly objects. This distinction states Senly's stability promise, not a restriction; application owners keep full control over their own codebase.
+`SenlyPluginContext` (`ctx`) exposes both the stable plugin surface and internal Senly objects. This distinction states the stability promise of Senly, not a restriction. Application owners keep full control over their own codebase.
 
-- **Prefer the stable plugin surface on `ctx`** because Senly maintains backward compatibility for `pluginId`, `namespace`, `appName`, `baseURL`, `version`, `secret`, `events`, `jobs`, `email`, `invoices`, `reporting`, `logger`, `endpoints`, `lifecycle`, `rateLimit`, and `runtimeEvents`.
-- **Treat `adapter`, `internalAdapter`, and `options` as internals with no stability promise** because their method names, parameter types, and return shapes can change between core releases without a deprecation cycle. Use them only when no stable `ctx` helper covers the need (such as querying a plugin's own table via `ctx.adapter` or reloading a record inside a job).
-- **Never replace a stable `ctx` helper with a direct `internalAdapter` call** because bypassing `ctx.invoices.setExternalReference()`, `ctx.events.emit()`, or `ctx.reporting.set()` skips input validation, namespace isolation, webhook dispatch, and audit logs.
+- Prefer the stable plugin surface on `ctx`. Senly maintains backward compatibility for `pluginId`, `namespace`, `appName`, `baseURL`, `version`, `secret`, `events`, `jobs`, `email`, `invoices`, `reporting`, `logger`, `endpoints`, `lifecycle`, `rateLimit`, and `runtimeEvents`.
+- Treat `adapter`, `internalAdapter`, and `options` as internals with no stability promise. Their method names, parameter types, and return shapes can change between core releases without a deprecation cycle. Use them only when no stable `ctx` helper covers the need. Common cases include querying a plugin table with `ctx.adapter` or reloading a record inside a job.
+- Never replace a stable `ctx` helper with a direct `internalAdapter` call. Bypassing `ctx.invoices.setExternalReference()`, `ctx.events.emit()`, or `ctx.reporting.set()` skips input tests, namespace isolation, webhook dispatch, and audit logs.
 
 ```ts title="src/plugins/stability-incorrect.ts"
 import type { SenlyPluginContext } from "@senlys/core";
@@ -215,14 +215,14 @@ export async function saveReference(
 
 ## Errors
 
-- **Define plugin errors with `defineSenlyErrors(pluginId, definitions)`** because Senly's HTTP error handler recognizes `SenlyPluginError` and returns `{ error: { type: "plugin_error", code, status, message, plugin_id, request_id, timestamp } }`, whereas throwing a plain `Error` collapses into `500` **`INTERNAL_SERVER_ERROR`**.
-- **Choose an HTTP status code that matches the failure class** because callers and webhooks branch on status codes; omitting `statusCode` defaults to `500`.
+- Define plugin errors with `defineSenlyErrors(pluginId, definitions)`. The Senly HTTP error handler recognizes `SenlyPluginError` and returns `{ error: { type: "plugin_error", code, status, message, plugin_id, request_id, timestamp } }`. Throwing a plain `Error` collapses into `500` `INTERNAL_SERVER_ERROR`.
+- Choose an HTTP status code that matches the failure class because callers and webhooks branch on status codes. Omitting `statusCode` defaults to `500`.
 
 | Status        | Meaning                                                                        |
 | ------------- | ------------------------------------------------------------------------------ |
 | `400`         | Malformed input or invalid format.                                             |
 | `401`         | Missing or invalid authentication credential or webhook signature.             |
-| `403`         | Authenticated caller lacks permission (for example, unverified email).         |
+| `403`         | Authenticated caller lacks permission (for example, unconfirmed email).        |
 | `404`         | Referenced record or link does not exist.                                      |
 | `409`         | State conflict or duplicate resource.                                          |
 | `422`         | Well-formed input failed a domain validation rule (such as `validateBenefit`). |
@@ -255,14 +255,14 @@ export function requireMappedAccount(accountId: string | null): string {
 
 ## Endpoints and middlewares
 
-- **Choose the narrowest `metadata.scope` for every endpoint built with `createSenlyEndpoint()`** because scope controls where the endpoint is mounted:
+- Choose the narrowest `metadata.scope` for every endpoint built with `createSenlyEndpoint()`:
   - `"rpc"` (default): exposed on the typed SDK (`billing.<namespace>.<method>()`) and mounted on the HTTP router.
-  - `"http"`: mounted on the HTTP router only; omitted from the SDK at runtime and in TypeScript types.
-  - `"server"`: omitted from both the SDK and the HTTP router; registered in `ctx.endpoints` under the plugin's `namespace` for sibling plugins (`ctx.endpoints.get` / `ctx.endpoints.require`).
-- **Set `metadata: { public: true }` only on endpoints that verify their own caller** because `createSenlyEndpoint()` marks every route `SERVER_ONLY` by default, blocking HTTP access on `billing.handler` in production. Senly is a billing library, not an auth layer; every `public: true` route must verify a session, signed token, or HMAC webhook signature (with `cloneRequest: true` when reading the raw request body for signature checks).
-- **Attach `ctx.rateLimit(...)` to every public HTTP endpoint** because public routes are internet-facing. Pass a built-in category (`"read"`, `"create"`, `"update"`, `"delete"`, `"validate"`) or `{ max, window, key? }` (default key `plugin:<pluginId>`, sliding window per client IP; skipped on in-process SDK calls without an HTTP request).
-- **Use `plugin.middlewares` only for HTTP-routed guards** because `middlewares` (`{ path, middleware }`, matching exact paths or `/*` prefixes) wraps only HTTP-routed endpoints (`rpc` and `http`); SDK calls and `server`-scoped endpoints bypass it. Put guards that must apply to SDK calls inside the endpoint's `use` array.
-- **Prefix every route with the plugin ID** because `<METHOD> <path>` collisions with core routes or another plugin abort `createSenly()` at startup.
+  - `"http"`: mounted on the HTTP router only, omitted from the SDK at runtime and in TypeScript types.
+  - `"server"`: omitted from both the SDK and the HTTP router, registered in `ctx.endpoints` under the plugin `namespace` for sibling plugins (`ctx.endpoints.get` and `ctx.endpoints.require`).
+- Set `metadata: { public: true }` only on endpoints that authenticate their own caller. `createSenlyEndpoint()` marks every route `SERVER_ONLY` by default and blocks HTTP access on `billing.handler` in production. Senly is a billing library, not an auth layer. Every `public: true` route must test a session, signed token, or HMAC webhook signature (with `cloneRequest: true` when reading raw bodies).
+- Attach `ctx.rateLimit(...)` to every public HTTP endpoint because public routes face the internet. Pass a built-in category (`"read"`, `"create"`, `"update"`, `"delete"`, `"validate"`) or `{ max, window, key? }` (default key `plugin:<pluginId>`). Limits apply per client IP and skip in-process SDK calls without an HTTP request.
+- Use `plugin.middlewares` only for HTTP-routed guards. Each `{ path, middleware }` entry matches exact paths or `/*` prefixes and wraps only HTTP-routed endpoints (`rpc` and `http`). SDK calls and `server`-scoped endpoints bypass it, so put guards for SDK calls inside the endpoint `use` array.
+- Prefix every route with the plugin ID because `<METHOD> <path>` collisions with core routes or another plugin abort `createSenly()` at startup.
 
 ```ts title="src/plugins/endpoints-incorrect.ts"
 import { createSenlyEndpoint, defineSenlyPlugin } from "@senlys/core";
@@ -348,9 +348,9 @@ export const erpSync = defineSenlyPlugin({
 
 ## Tables
 
-- **Define plugin tables with `defineTable` from **`@senlys/schema`** under `schema.tables`** because `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
-- **Prefix SQL table names with the plugin name** because colliding with a core table or another plugin's table fails both schema compilation (`conflicting_table_definition`) and plugin startup validation.
-- **Apply migrations whenever a plugin adds or changes tables**:
+- Define plugin tables with `defineTable` from `@senlys/schema` under `schema.tables`. `createSenly()` bridges them into `billing.$schema` and the database adapter so migrations and queries see them.
+- Prefix SQL table names with the plugin name. Colliding with a core table or another plugin table fails both schema compilation (`conflicting_table_definition`) and plugin startup tests.
+- Apply migrations whenever a plugin adds or changes tables:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next migrate
@@ -370,7 +370,7 @@ bunx @senlys/cli@next migrate
 
 `SenlyPlugin.schema` bridges `tables` only. Read [Store plugin data in tables](/docs/plugins/guides/plugin-tables) and the Schema plugin guides for details:
 
-- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in **`@senlys/schema`**.
+- [`definePlugin`](/docs/schema/plugins/define-plugin): Declaring tables and dependencies in `@senlys/schema`.
 - [Table extensions](/docs/schema/plugins/table-extensions): Adding columns, indexes, and constraints to existing tables.
 - [Compose plugins](/docs/schema/plugins/compose): Compiling plugin tables and retiring removed plugin tables safely.
 
@@ -378,17 +378,17 @@ bunx @senlys/cli@next migrate
 
 Answer calls are callbacks whose return value or thrown error decides whether a billing write succeeds. Senly has two answer calls: `validateBenefit` and `calculateLineTax`.
 
-- **Keep `validateBenefit` read-only and return early for other benefit types** because Senly calls every plugin's `validateBenefit` in registration order before creating a benefit or updating its `properties`, and a later check can still reject the request.
-- **Set explicit timeouts inside `validateBenefit` when checking external APIs** because Senly awaits `validateBenefit` with no built-in timeout, so an unbounded request stalls the HTTP call. Throw a `SenlyPluginError` with a `4xx` status (such as `422`) when properties are invalid. See [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits).
-- **Keep `calculateLineTax` synchronous, pure, and local** because it executes inside the database transaction that prices invoice and checkout lines. Pre-load external rates in `init` and refresh them on an `.unref()` timer.
-- **Return safe integers that satisfy line-tax invariants and register at most one `calculateLineTax` plugin** because `createSenly()` rejects a second tax calculator at startup, and any invalid result or throw fails the request with `500` **`INVALID_LINE_TAX`** (`amount` and `taxAmount` must be safe integers with matching sign, `Math.abs(taxAmount) <= Math.abs(input.amount)`, and either `amount === input.amount` or `amount + taxAmount === input.amount`). See [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/tax#tax-plugins).
+- Keep `validateBenefit` read-only and return early for other benefit types. Senly calls every plugin `validateBenefit` hook in registration order before creating a benefit or updating its `properties`. A later plugin can still reject the request.
+- Set explicit timeouts inside `validateBenefit` when querying external APIs because Senly awaits `validateBenefit` with no built-in timeout. Throw a `SenlyPluginError` with a `4xx` status (such as `422`) when properties are invalid. Read [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits).
+- Keep `calculateLineTax` synchronous, pure, and local because it executes inside the pricing database transaction. Pre-load external rates in `init` and refresh them on an `.unref()` timer.
+- Register at most one `calculateLineTax` plugin because `createSenly()` rejects a second tax calculator at startup. Return safe integers with matching sign and `Math.abs(taxAmount) <= Math.abs(input.amount)`, where `amount === input.amount` or `amount + taxAmount === input.amount`. Any violation or throw fails the request with `500` `INVALID_LINE_TAX`. Read [Custom line tax](/docs/plugins/guides/custom-line-tax) and [Tax plugins](/docs/tax#tax-plugins).
 
 ## Testing a plugin
 
-Test plugins at two levels, matching Senly's own test suite:
+Test plugins at two levels to match the Senly test suite:
 
-1. **Unit tests (no database or Redis):** Inject a fake external client into the plugin factory and invoke `hooks.*`, `jobs(ctx).<name>.handler`, `validateBenefit`, or `calculateLineTax` directly with a stub `SenlyPluginContext` that captures `ctx.jobs.enqueue`, `ctx.invoices.setExternalReference`, and `ctx.events.emit` calls.
-2. **Integration tests (PostgreSQL, Redis, and Test Clocks):** Boot `createSenly({ version: "2026-11-26", plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development`, await `billing.$context`, execute real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. See [Test clocks](/docs/test-clocks).
+1. Unit tests (no database or Redis): Inject a fake external client into the plugin factory. Call `hooks.*`, `jobs(ctx).<name>.handler`, `validateBenefit`, or `calculateLineTax` directly with a stub `SenlyPluginContext` that captures `ctx.jobs.enqueue`, `ctx.invoices.setExternalReference`, and `ctx.events.emit` calls.
+2. Integration tests (PostgreSQL, Redis, and Test Clocks): Boot `createSenly({ version: "2026-11-26", plugins: [plugin], testClocks: true, ... })` with `NODE_ENV=development` and await `billing.$context`. Run real billing operations through `billing.*` or `billing.handler`, advance time with `billing.testClocks.advanceAndWait()`, assert persisted state, and call `await billing.close()` in teardown. Read [Test clocks](/docs/test-clocks).
 
 ```ts title="tests/erp-sync.unit.test.ts"
 // @filename: erp-sync.ts
@@ -579,12 +579,12 @@ describe("erpSync integration (NODE_ENV=development)", () => {
 <Callout type="warn" title="Set NODE_ENV to development for test clocks">
 	`createSenly({ version: "2026-11-26", testClocks: true })` throws
 	`TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` unless `NODE_ENV` is `development` or
-	`dev`. Set `NODE_ENV=development` in the test runner configuration when executing
+	`dev`. Set `NODE_ENV=development` in your test runner configuration when running
 	test-clock integration tests.
 </Callout>
 
 ## Next steps
 
-- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release verification checks.
+- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release review list.
 - [Common mistakes](/docs/plugins/best-practices/common-mistakes): Startup rejections and runtime failures with fixes.
 - [Reference](/docs/plugins/reference): Exact types and behavior for every plugin field and context member.

@@ -1,13 +1,13 @@
 ---
 title: "React"
-description: "Set up and use Senly UI components in React 18.2+ and React 19 apps."
+description: "Set up and use Senly UI components in React 18.2+ and React 19 applications."
 ---
 
 Senly UI ships 54 React components built on `@base-ui/react`. Every interactive component includes a `"use client"` directive so it works in React Server Component frameworks like Next.js and Waku.
 
 ## Install
 
-Requires **React `>= 18.2.0`** and **`@base-ui/react` `^1.9.0`**:
+Requires React `>= 18.2.0` and `@base-ui/react` `^1.9.0`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install @senlys/ui@next @base-ui/react
@@ -27,7 +27,7 @@ bun add @senlys/ui@next @base-ui/react
 
 ## Load tokens once
 
-Import **`@senlys/ui/tokens.css`** once at your app entry point (`src/main.tsx` in Vite, or `app/layout.tsx` in Next.js):
+Import `@senlys/ui/tokens.css` once at your application entry point (`src/main.tsx` in Vite, or `app/layout.tsx` in Next.js):
 
 ```tsx title="src/main.tsx"
 import "@senlys/ui/tokens.css";
@@ -73,13 +73,15 @@ export function ConfirmDelete() {
 
 ## React conventions
 
-- **Composition with `render`:** Trigger and primitive wrappers follow `@base-ui/react` and accept a `render` prop (such as `<DialogTrigger render={<Button />} />`) to merge props onto your own element without adding an extra DOM node.
-- **Ref forwarding:** Components forward `ref` to their underlying DOM element.
-- **Class merging:** Import `cn` from **`@senlys/ui/react`** to combine conditional or Tailwind classes with `className`.
-- **Optional component peers:** Install `react-day-picker` for calendars and date pickers, `embla-carousel-react` for `Carousel`, `react-resizable-panels` for `Resizable`, and `recharts` for `Chart`.
+| Convention                | Details                                                                                                                                                                                             |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Composition with `render` | Trigger and primitive wrappers follow `@base-ui/react` and accept a `render` prop, such as `<DialogTrigger render={<Button />} />`. Props merge onto your element without adding an extra DOM node. |
+| Ref forwarding            | Components forward `ref` to their underlying DOM element.                                                                                                                                           |
+| Class merging             | Import `cn` from `@senlys/ui/react` to combine conditional or Tailwind classes with `className`.                                                                                                    |
+| Optional component peers  | Install `react-day-picker` for calendars and date pickers, `embla-carousel-react` for `Carousel`, `react-resizable-panels` for `Resizable`, and `recharts` for `Chart`.                             |
 
 ## Next steps
 
 - [Theming](/docs/senly-ui/theming): Dark mode and token overrides.
-- [Tokens](/docs/senly-ui/tokens): All **`--senly-*`** CSS variables.
+- [Tokens](/docs/senly-ui/tokens): All `--senly-*` CSS variables.
 - [Button](/docs/senly-ui/components/button): First component reference.

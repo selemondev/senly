@@ -6,7 +6,7 @@ description: "Install Senly UI, add the required peer dependency for React, Vue,
 import { Callout } from "fumadocs-ui/components/callout";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Install Senly UI alongside the primitive library for your framework. All peer dependencies are optional, so you only install what your app uses.
+Install Senly UI alongside the primitive library for your framework. All peer dependencies are optional, so you install only what your application uses.
 
 ## Requirements
 
@@ -93,7 +93,7 @@ bun add @senlys/ui@next bits-ui
 
 ### Import `tokens.css` once at your app root
 
-`tokens.css` loads the `Inter Variable` font and defines all **`--senly-*`** CSS custom properties for light and dark themes. Import it once in your root layout or entry file:
+`tokens.css` loads the `Inter Variable` font and defines all `--senly-*` CSS custom properties for light and dark themes. Import it once in your root layout or entry file:
 
 ```ts title="src/main.ts"
 import "@senlys/ui/tokens.css";
@@ -119,7 +119,7 @@ export function Example() {
 
 ## Optional component peer dependencies
 
-A few components rely on a specialized library. Install them only if you use those components:
+A few components rely on a specialized library. If you use those components, install their peer dependencies:
 
 | Component                                                  | React peer               | Vue peer                               | Svelte peer                               |
 | ---------------------------------------------------------- | ------------------------ | -------------------------------------- | ----------------------------------------- |
@@ -146,5 +146,5 @@ If you need a component stylesheet without its JavaScript module, import it from
 ## Next steps
 
 - [Theming](/docs/senly-ui/theming): Switch light and dark mode or override tokens.
-- [Tokens](/docs/senly-ui/tokens): Full list of **`--senly-*`** variables.
+- [Tokens](/docs/senly-ui/tokens): Full list of `--senly-*` variables.
 - [React](/docs/senly-ui/react), [Vue](/docs/senly-ui/vue), or [Svelte](/docs/senly-ui/svelte): Framework setup and conventions.

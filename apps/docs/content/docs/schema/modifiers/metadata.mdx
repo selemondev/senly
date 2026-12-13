@@ -3,7 +3,7 @@ title: "Column metadata"
 description: "Attach custom compile-time metadata to columns, indexes, and unique constraints for downstream tools."
 ---
 
-Pass `metadata` in column options or call `.metadata(...)` on table-level indexes and unique constraints to attach custom key-value data to the schema IR.
+Attach custom key-value data to the schema IR in two ways. Pass `metadata` in column options, or call `.metadata(...)` on table-level indexes and unique constraints.
 
 ## Column metadata
 
@@ -52,6 +52,8 @@ Calling `.metadata(...)` multiple times on an index or unique constraint merges 
 
 ## Behavior in the compiler
 
-- **Preserved in IR:** `defineTable` copies `column.metadata` into `ColumnIR.metadata`, and `buildSchema` retains it on the compiled `SchemaIR`.
-- **Ignored by SQL and migrations:** Neither `generateSQL` nor `diffSchema` emits comments or alters DDL based on `metadata`.
-- **Built-in guard and check markers:** Helpers such as `positive`, `requiredWhen`, `immutable`, and `freezeWhen` store their own marker keys (`invariant` and `guard`) in `metadata`.
+| Stage                                | Behavior                                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Preserved in IR                      | `defineTable` copies `column.metadata` into `ColumnIR.metadata`, and `buildSchema` keeps it on the compiled `SchemaIR`.                        |
+| Ignored by SQL and migrations        | Neither `generateSQL` nor `diffSchema` emits comments or alters DDL based on `metadata`.                                                       |
+| Built-in guard and `check()` markers | Helpers such as `positive`, `requiredWhen`, `immutable`, and `freezeWhen` store their own marker keys (`invariant` and `guard`) in `metadata`. |

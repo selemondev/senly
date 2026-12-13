@@ -1,6 +1,6 @@
 ---
 title: "Indexes"
-description: "Create single-column and composite non-unique B-tree indexes with portable key-width checks."
+description: "Create single-column and composite non-unique B-tree indexes with portable key-width rules."
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -30,7 +30,7 @@ export const ledgerEntries = defineTable(
 );
 ```
 
-For single-column indexes where `<table>_<column>_idx` is acceptable, you can also chain `.index()` directly on the column builder.
+For single-column indexes where `<table>_<column>_idx` fits your naming convention, you can chain `.index()` directly on the column builder.
 
 ## Metadata
 
@@ -55,17 +55,19 @@ export const events = defineTable(
 
 ## Portability rules
 
-`buildSchema` validates every index before emitting SQL:
+`buildSchema` inspects every index before it emits SQL:
 
-- **At least one column:** Calling `.on()` with no columns fails with **`empty_key_columns`**.
-- **No non-unique `WHERE` predicates:** Calling `.where(...)` or `.when(...)` on `index()` fails with **`unportable_partial_index`**, because MySQL does not support non-unique partial indexes. Use `unique(...).on(...).where(...)` for [partial unique indexes](/docs/schema/tables/partial-indexes).
-- **No expression keys:** Indexing SQL expressions instead of physical columns fails with **`unsupported_key_expression`**.
-- **Key-width limits:** The combined key width must fit within the 2,600-byte shared B-tree ceiling (**`unportable_btree_index_width`**) and MySQL's 16-column limit (**`unportable_mysql_table_limit`**).
-- **No duplicate indexes:** Two indexes with the same column list on one table fail with **`duplicate_index`**.
+| Rule                             | Details                                                                                                                                                                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| At least one column              | Calling `.on()` with no columns fails with `empty_key_columns`.                                                                                                                                                                                  |
+| No non-unique `WHERE` predicates | Calling `.where(...)` or `.when(...)` on `index()` fails with `unportable_partial_index` because MySQL lacks non-unique partial indexes. Use `unique(...).on(...).where(...)` for [partial unique indexes](/docs/schema/tables/partial-indexes). |
+| No expression keys               | Indexing SQL expressions instead of physical columns fails with `unsupported_key_expression`.                                                                                                                                                    |
+| Key-width limits                 | The combined key width must fit within the 2,600-byte shared B-tree ceiling (`unportable_btree_index_width`) and MySQL's 16-column limit (`unportable_mysql_table_limit`).                                                                       |
+| No duplicate indexes             | Two indexes with the same column list on one table fail with `duplicate_index`.                                                                                                                                                                  |
 
 <Callout type="info">
-	On MySQL, InnoDB requires every foreign key to be backed by an index. If your
-	table already has an index or primary key starting with the foreign key's
-	columns, MySQL reuses it instead of counting an extra secondary index against
-	the 64-index limit.
+	On MySQL, InnoDB requires an index to back every foreign key. If an existing
+	index or primary key starts with the foreign key's columns, MySQL reuses it.
+	That reuse avoids counting an extra secondary index against the 64-index
+	limit.
 </Callout>

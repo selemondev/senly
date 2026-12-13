@@ -3,18 +3,15 @@ title: Payment Providers
 description: Activate payment providers on demand with environment variables, or use the local simulator in development.
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Opt-in rails"
-	headline="Build your entire billing flow first. Turn on payment rails when you're ready"
-	summary="Senly separates billing logic from payment providers. Every provider stays inactive until you add its environment variables, and a built-in simulator processes the full pipeline locally with zero external accounts."
+	headline="Build your entire billing flow first. Turn on payment rails when you are ready"
+	summary="Senly separates billing logic from payment providers. Every provider stays inactive until you set its environment variables. A built-in simulator processes the full pipeline locally with zero external accounts."
 	pills={[
 		"Dormant by default",
 		"Optional peer deps",
 		"Test / Live mode lock",
-		"Verified by doctor",
+		"Inspected by doctor",
 	]}
 />
 
@@ -24,23 +21,23 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 	<FeatureTile
 		icon="sliders"
 		title="No keys, no activation"
-		description="If a provider's environment variables are unset in `.env`, Senly leaves it off and never loads its optional dependencies."
+		description="If you leave a provider's environment variables unset in .env, Senly keeps it off and never loads its optional dependencies."
 	/>
 	<FeatureTile
 		icon="zap"
 		title="Built-in local simulator"
-		description="In development mode with no live provider configured, Senly simulates real payments, renewals, invoices, and webhooks locally."
+		description="In development mode with no live provider set, Senly simulates real payments, renewals, invoices, and webhooks locally."
 	/>
 	<FeatureTile
 		icon="shield"
 		title="Strict test vs. live isolation"
-		description="Each database is pinned to test or live mode so sandbox credentials can never write into production."
+		description="Senly pins each database to test or live mode so sandbox credentials never write into production."
 		href="/docs/concepts/environments"
 	/>
 	<FeatureTile
 		icon="terminal"
-		title="One-command verification"
-		description="Run npx @senlys/cli@next doctor against your app to inspect every active provider, callback URL, and missing variable."
+		title="One-command diagnostics"
+		description="Run npx @senlys/cli@next doctor against your application to inspect every active provider, callback URL, and missing variable."
 		href="/docs/cli"
 	/>
 </FeatureGrid>
@@ -53,14 +50,14 @@ Activate one provider or combine several in the same application. Senly keeps ev
 	<RailCard
 		title="Local Simulator"
 		badge="Auto in dev"
-		description="Full checkout, callback, renewal, failure, refund, and test-clock simulation on your machine with zero external accounts."
+		description="Simulate checkout, callbacks, renewals, failures, refunds, and test clocks on your machine with zero external accounts."
 		href="/docs"
 		activeInDev
 	/>
 	<RailCard
 		title="Mobile Money"
 		badge="Opt-in · KES"
-		description="Push-prompt checkout and pay-with-reference collection with callback verification, replay protection, and conflict detection."
+		description="Push-prompt checkout and pay-with-reference collection with callback inspection, replay protection, and conflict detection."
 		href="/docs/manual-setup#mobile-money-variables"
 	/>
 	<RailCard
@@ -72,14 +69,14 @@ Activate one provider or combine several in the same application. Senly keeps ev
 	<RailCard
 		title="x402"
 		badge="Opt-in · HTTP"
-		description="Paywalled HTTP endpoints and automated machine-to-machine payments with facilitator verification."
+		description="Paywalled HTTP endpoints and automated machine-to-machine payments with facilitator inspection."
 		href="/docs/x402"
 	/>
 </RailCardGrid>
 
 <Callout type="info">
-	Looking for network-specific setup or full environment variable references?
-	See [Solana](/docs/payments/solana), [Tron](/docs/payments/tron),
+	For network-specific setup or full environment variable references, see
+	[Solana](/docs/payments/solana), [Tron](/docs/payments/tron),
 	[EVM](/docs/payments/evm), and [Manual Setup](/docs/manual-setup).
 </Callout>
 
@@ -90,14 +87,15 @@ Activate one provider or combine several in the same application. Senly keeps ev
 		Set the provider's environment variables in <code>.env</code> or store them
 		with <a href="/docs/secrets">Secrets</a>.
 	</StepItem>
-	<StepItem number="02" title="Configure your public HTTPS URL">
-		Locally, run <code>npx @senlys/cli@next init --tunnel</code> and{" "}
-		<code>npx @senlys/cli@next listen</code> so callbacks reach your machine. In
-		production, set <code>SENLY_URL</code> to your <code>https://</code> domain.
+	<StepItem number="02" title="Set your public HTTPS URL">
+		For local callbacks, run <code>npx @senlys/cli@next init --tunnel</code> and{" "}
+		<code>npx @senlys/cli@next listen</code>. In production, set{" "}
+		<code>SENLY_URL</code> to your <code>https://</code> domain.
 	</StepItem>
-	<StepItem number="03" title="Verify with doctor">
-		Run <code>npx @senlys/cli@next doctor</code> to verify credentials, callback
-		URLs, webhook secrets, and database mode before taking real traffic.
+	<StepItem number="03" title="Inspect setup with doctor">
+		Run <code>npx @senlys/cli@next doctor</code> to inspect credentials,
+		callback URLs, webhook secrets, and database mode before accepting live
+		traffic.
 	</StepItem>
 </StepRail>
 
@@ -108,9 +106,24 @@ SENLY_URL=https://app.example.com
 SENLY_SECRET=whsec_...
 ```
 
-```bash title="Terminal"
-# Confirm active payment methods, callback URLs, and database mode
+```bash tab="npm" tab-group="senly-pm"
+# Inspect active payment methods, callback URLs, and database mode
 npx @senlys/cli@next doctor
+```
+
+```bash tab="pnpm"
+# Inspect active payment methods, callback URLs, and database mode
+pnpm dlx @senlys/cli@next doctor
+```
+
+```bash tab="yarn"
+# Inspect active payment methods, callback URLs, and database mode
+yarn dlx @senlys/cli@next doctor
+```
+
+```bash tab="bun"
+# Inspect active payment methods, callback URLs, and database mode
+bunx @senlys/cli@next doctor
 ```
 
 ## Next steps
@@ -118,22 +131,22 @@ npx @senlys/cli@next doctor
 <Cards>
 	<Card
 		title="Environments & Modes"
-		description="Understand test vs. live mode and how Senly prevents cross-environment mistakes."
+		description="Learn how test and live modes prevent cross-environment mistakes."
 		href="/docs/concepts/environments"
 	/>
 	<Card
 		title="Environment Checks"
-		description="See every startup check Senly performs on your provider configuration."
+		description="Read every startup diagnostic Senly performs on your provider configuration."
 		href="/docs/env-checks"
 	/>
 	<Card
 		title="Manual Setup"
-		description="Full reference of environment variables and adapter setup."
+		description="Read the full reference for environment variables and adapter setup."
 		href="/docs/manual-setup"
 	/>
 	<Card
 		title="Webhooks"
-		description="Listen to payment, invoice, and subscription events in your app."
+		description="Listen to payment, invoice, and subscription events in your application."
 		href="/docs/webhooks"
 	/>
 </Cards>

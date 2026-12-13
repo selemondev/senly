@@ -1,6 +1,6 @@
 ---
 title: "Credits"
-description: "Grant prepaid units on a meter, spend them before charging money, and check the remaining balance."
+description: "Grant prepaid units on a meter, spend them before charging money, and read the remaining balance."
 ---
 
 A `CREDITS` benefit adds prepaid units to one [meter](/docs/metering) for each grant. Renewal and threshold invoices spend these units before charging money.
@@ -9,9 +9,9 @@ A `CREDITS` benefit adds prepaid units to one [meter](/docs/metering) for each g
 
 - A fixed number of units on one meter, such as 10,000 API calls.
 - Units that expire after a set number of days, or never expire.
-- A remaining balance your app can display from the customer state.
+- A remaining balance your application can display from the customer state.
 
-Credits are counted in meter units rather than money, so they carry no currency.
+Senly counts credits in meter units rather than money, so credits carry no currency.
 
 ## Create the benefit
 
@@ -43,19 +43,19 @@ await billing.products.benefits.attach({
 | `units`        | `integer` | Yes      | Positive whole number. Units added per grant.                                 |
 | `expires_days` | `integer` | No       | `1` to `3650`. Days from grant until unused units expire. Omit for no expiry. |
 
-- Benefit creation does not look up the meter. A grant for a missing meter slug fails with **`BENEFIT_GRANT_METER_NOT_FOUND`**.
-- Attach the benefit to a one-time product to sell a credit pack, or to a subscription product to include units with a plan.
+- Benefit creation does not look up the meter. A grant for a missing meter slug fails with `BENEFIT_GRANT_METER_NOT_FOUND`.
+- Attach the benefit to a one-time product for a credit pack, or to a subscription product for plan units.
 
 ## Grant and revoke
 
-| Event                                          | Result                                                                            |
-| ---------------------------------------------- | --------------------------------------------------------------------------------- |
-| Grant                                          | `units` are added to the meter for that customer.                                 |
-| Subscription renews                            | No new units are added. A subscription grants its credits once, not every period. |
-| Revoke                                         | Unspent units from that grant are removed.                                        |
-| The same grant turns `GRANTED` again           | The removed units return; no new batch is added.                                  |
-| Subscription canceled with a final invoice due | Credits stay until that final invoice spends them.                                |
-| `expires_days` passes                          | Unused units expire and `customer.state_changed` is sent.                         |
+| Event                                          | Result                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Grant                                          | Senly adds `units` to the meter for that customer.                                 |
+| Subscription renews                            | Senly adds no new units. A subscription grants its credits once, not every period. |
+| Revoke                                         | Senly removes unspent units from that grant.                                       |
+| The same grant turns `GRANTED` again           | The removed units return. Senly adds no new batch.                                 |
+| Subscription canceled with a final invoice due | Credits stay until that final invoice spends them.                                 |
+| `expires_days` passes                          | Unused units expire and Senly sends `customer.state_changed`.                      |
 
 To sell a top-up to an existing subscriber, attach the `CREDITS` benefit to a one-time product. Each completed purchase creates a new grant with a fresh batch of units.
 
@@ -63,13 +63,13 @@ To sell a top-up to an existing subscriber, attach the `CREDITS` benefit to a on
 
 1. Credits with an expiry spend first, earliest expiry first.
 2. Credits with no expiry spend next, oldest grant first.
-3. Remaining usage after all credits are spent is billed at the meter's price.
+3. Senly bills remaining usage after all credits are spent at the meter's price.
 
 Credits apply only to billing periods that end before their expiry. See [Metering](/docs/metering) for details on renewal and threshold invoices.
 
 ## Check the balance
 
-The customer state lists each `CREDITS` benefit with its meter, the `units` per grant, the `available` balance on that meter, and each batch with remaining units.
+The customer state lists each `CREDITS` benefit with its meter, `units` per grant, and `available` balance. It also lists each batch with remaining units.
 
 ```ts title="src/routes/credits.ts"
 import { check } from "@senlys/core";
@@ -96,17 +96,17 @@ export async function apiCallsLeft(userId: string) {
 - `toBrowserState(state)` keeps `credits: { meter_slug, units, available }` for each benefit and drops individual batches.
 - `billing.meters.usage()` returns `available_credits`, `credited_usage`, and `billable_usage` for a queried time window.
 
-Credits do not block usage. To reject requests once a quota is spent, add a usage alert with a hard cap and check it with `checkUsage(state, meterSlug)`. See [Usage Alerts & Caps](/docs/usage-limits).
+Credits do not block usage. To reject requests past a quota, add a usage alert with a hard cap. Read it with `checkUsage(state, meterSlug)`. See [Usage Alerts & Caps](/docs/usage-limits).
 
 ## Errors and limits
 
 | Cause                                        | Result                                                                     |
 | -------------------------------------------- | -------------------------------------------------------------------------- |
-| `units` or `expires_days` out of range       | `benefits.create()` returns `400` **`VALIDATION_ERROR`**.                  |
+| `units` or `expires_days` out of range       | `benefits.create()` returns `400` `VALIDATION_ERROR`.                      |
 | `meter_slug` names no meter at grant time    | The grant turns `FAILED` and `error` reports that the meter was not found. |
 | `meter_slug` or `units` missing on the grant | The grant turns `FAILED` and `error` reports missing properties.           |
 
-A failed grant sends `benefit_grant.failed` with the error message in `error`. Once the meter exists, call `billing.benefitGrants.create()` to grant the units manually.
+A failed grant sends `benefit_grant.failed` with the error message in `error`. After you create the meter, call `billing.benefitGrants.create()` to grant the units manually.
 
 ## Next steps
 

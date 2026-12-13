@@ -3,15 +3,15 @@ title: "clocks"
 description: Create, inspect, advance, and simulate payment outcomes on Senly test clocks from the terminal.
 ---
 
-The `clocks` command (`clock` is a shorthand alias) manages [test clocks](/docs/test-clocks) on an active dev server to test trials, renewals, dunning retries, and simulated payment failures without waiting in real time.
+The `clocks` command (shorthand alias `clock`) manages [test clocks](/docs/test-clocks) on an active dev server. Use it to test trials, renewals, dunning retries, and simulated payment failures without waiting in real time.
 
 ## Prerequisites
 
 - `testClocks: true` set in `createSenly(...)`
-- Active dev server with **`NODE_ENV`** set to `development` (or `dev`)
-- Matching **`SENLY_SECRET`** in `.env`
+- Active dev server with `NODE_ENV` set to `development` (or `dev`)
+- Matching `SENLY_SECRET` in `.env`
 
-All `clocks` subcommands accept `--url <URL>` to override `baseURL` in the billing file and **`SENLY_URL`**, plus [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+All `clocks` subcommands accept `--url <URL>` to override `baseURL` in the billing file and `SENLY_URL`. They also accept [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
 
 ## Subcommands
 
@@ -27,7 +27,7 @@ All `clocks` subcommands accept `--url <URL>` to override `baseURL` in the billi
 
 ## Create and inspect clocks
 
-Create a clock starting at a specific ISO date with `--time` and label it with `--name` (defaults to `"Test clock"` at the current time):
+Create a clock starting at a specific ISO date with `--time` and label it with `--name`. By default, Senly uses `"Test clock"` at the current time:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next clocks create --name "Annual renewal" --time 2030-01-31
@@ -47,14 +47,14 @@ bunx @senlys/cli@next clocks create --name "Annual renewal" --time 2030-01-31
 
 Sample output:
 
-```txt
+```txt title="Terminal output"
 ✓ Created clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
   Name    Annual renewal
   Time    2030-01-31T00:00:00.000Z
   Status  READY
 ```
 
-Inspect a clock's current frozen time, status (**`READY`**, **`ADVANCING`**, or **`FAILED`**), and queued outcomes. `clocks inspect` accepts the negatable `--wait` / `--no-wait` flag (default `false`) and `--timeout <DURATION>` (default `2m`) to wait until an advancing clock finishes:
+Inspect a clock's current frozen time, status (`READY`, `ADVANCING`, or `FAILED`), and queued outcomes. Pass `--wait` (default `false`) and `--timeout <DURATION>` (default `2m`) to wait until an advancing clock finishes. Pass `--no-wait` to disable waiting:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
@@ -74,7 +74,7 @@ bunx @senlys/cli@next clocks inspect clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70
 
 ## Advance time
 
-Advance a clock either by `--to <TIME>` (an ISO date or relative offset such as `12h`, `30d`, `2w`, or `1m`) or to the next scheduled billing event with `--next-event` (pass one or the other, not both):
+Advance a clock with `--to <TIME>` or `--next-event`. Pass one flag, not both. `--to` accepts an ISO date or a relative offset such as `12h`, `30d`, `2w`, or `1m`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
@@ -92,13 +92,13 @@ yarn dlx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3
 bunx @senlys/cli@next clocks advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30d --wait
 ```
 
-- Relative months (`1m`) preserve the day of the month on the billing file's `billingTimeZone` (`Africa/Nairobi` by default), so advancing from January 31 lands on the last day of February.
-- `--wait` is negatable (`--wait` / `--no-wait`, default `false`). Without `--wait`, `advance` returns immediately with outcome **`accepted`** while the server processes due events.
-- With `--wait`, `advance` polls every second until the clock reaches **`READY`** (outcome **`advanced`**) or fails after `--timeout` (`2m` by default).
+- Relative months (`1m`) keep the day of the month in the billing file's `billingTimeZone` (`Africa/Nairobi` by default). For example, advancing from January 31 lands on the last day of February.
+- The `--wait` flag is negatable (`--wait` or `--no-wait`, default `false`). Without `--wait`, `advance` returns immediately with outcome `accepted` while the server processes due events.
+- With `--wait`, `advance` polls every second until the clock reaches `READY` (outcome `advanced`) or fails after `--timeout` (`2m` by default).
 
 With `--json`, `clocks advance --wait` returns the updated clock and outcome:
 
-```json
+```json title="JSON output"
 {
 	"clock": {
 		"id": "clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70",
@@ -118,7 +118,7 @@ With `--json`, `clocks advance --wait` returns the updated clock and outcome:
 
 ## Queue simulated outcomes
 
-Queue comma-separated results for the next simulated payments, refunds, or payouts (`--kind payment|refund|payout`, default `payment`):
+Queue comma-separated results for the next simulated payments, refunds, or payouts. Use `--kind payment|refund|payout` (default `payment`):
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
@@ -136,11 +136,11 @@ yarn dlx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b
 bunx @senlys/cli@next clocks outcomes add clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 insufficient_funds,success
 ```
 
-Supported outcomes are **`success`**, **`insufficient_funds`**, **`no_response`**, **`cancelled`**, and **`wrong_pin`**.
+Supported outcomes are `success`, `insufficient_funds`, `no_response`, `cancelled`, and `wrong_pin`.
 
 ## Simulate inbound transfers
 
-Simulate an inbound reference or transfer payment against an invoice number or attempt using `clocks pay`:
+Simulate an inbound reference or transfer payment against an invoice number or attempt with `clocks pay`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --network <network> --reference INV-0001 --amount 2500 --payer <payer-id>
@@ -167,7 +167,7 @@ bunx @senlys/cli@next clocks pay clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --ne
 | `--asset <ASSET>`     | No       | Asset symbol or ID when the network supports more than one asset.  |
 | `--attempt <ATTEMPT>` | No       | Payment attempt ID (`pat_…`) to attach this simulated transfer to. |
 
-When validation rejects the transfer, `clocks pay` returns outcome **`rejected`** with a **`payment_rejected`** warning.
+When the server rejects the transfer, `clocks pay` returns outcome `rejected` with a `payment_rejected` warning.
 
 ## Delete clocks
 
@@ -189,21 +189,21 @@ yarn dlx @senlys/cli@next clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d
 bunx @senlys/cli@next clocks delete clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --yes
 ```
 
-Non-interactive invocations require `--yes` (`-y`); otherwise `clocks delete` exits with code `2` and **`confirmation_required`**.
+Non-interactive invocations require `--yes` (`-y`). Without `--yes`, `clocks delete` exits with code `2` and `confirmation_required`.
 
 ## Common errors
 
-| Code                                  | Exit | Cause                                                                   |
-| ------------------------------------- | ---- | ----------------------------------------------------------------------- |
-| **`production_app`**                  | `1`  | **`NODE_ENV`** is not `development` or `dev`.                           |
-| **`test_clocks_disabled`**            | `1`  | `testClocks: true` is not set in `createSenly`.                         |
-| **`test_clock_not_found`**            | `1`  | Test clock ID does not exist.                                           |
-| **`test_clock_advancing`**            | `1`  | Test clock is currently **`ADVANCING`**.                                |
-| **`test_clock_time_backwards`**       | `1`  | `--to` timestamp is not after the clock's frozen time.                  |
-| **`test_clock_advance_too_far`**      | `1`  | Target time spans more than two billing periods ahead.                  |
-| **`test_clock_no_next_event`**        | `1`  | `--next-event` found no scheduled billing event.                        |
-| **`test_clock_advance_failed`**       | `1`  | An event failed during an advance; inspect `failure` and resume.        |
-| **`test_clock_account_not_on_clock`** | `1`  | `--reference` belongs to a customer assigned to a different test clock. |
-| **`timeout`**                         | `1`  | `--wait` elapsed before the clock finished advancing.                   |
-| **`invalid_test_clock_outcome`**      | `2`  | Unrecognized outcome name passed to `outcomes add`.                     |
-| **`confirmation_required`**           | `2`  | Missing `--yes` on `clocks delete` in non-interactive mode.             |
+| Code                              | Exit | Cause                                                                   |
+| --------------------------------- | ---- | ----------------------------------------------------------------------- |
+| `production_app`                  | `1`  | `NODE_ENV` is not `development` or `dev`.                               |
+| `test_clocks_disabled`            | `1`  | `testClocks: true` is not set in `createSenly`.                         |
+| `test_clock_not_found`            | `1`  | Test clock ID does not exist.                                           |
+| `test_clock_advancing`            | `1`  | Test clock is currently `ADVANCING`.                                    |
+| `test_clock_time_backwards`       | `1`  | `--to` timestamp is not after the clock's frozen time.                  |
+| `test_clock_advance_too_far`      | `1`  | Target time spans more than two billing periods ahead.                  |
+| `test_clock_no_next_event`        | `1`  | `--next-event` found no scheduled billing event.                        |
+| `test_clock_advance_failed`       | `1`  | An event failed during an advance. Inspect `failure` and resume.        |
+| `test_clock_account_not_on_clock` | `1`  | `--reference` belongs to a customer assigned to a different test clock. |
+| `timeout`                         | `1`  | `--wait` elapsed before the clock finished advancing.                   |
+| `invalid_test_clock_outcome`      | `2`  | Unrecognized outcome name passed to `outcomes add`.                     |
+| `confirmation_required`           | `2`  | Missing `--yes` on `clocks delete` in non-interactive mode.             |

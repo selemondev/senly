@@ -3,13 +3,13 @@ title: With Billing Components
 description: Share one theme and token system between Senly UI primitives and Senly's prebuilt billing components.
 ---
 
-Senly's prebuilt billing packages (**`@senlys/react`**, **`@senlys/vue`**, and **`@senlys/svelte`**) are built directly on top of Senly UI. Both layers consume the exact same **`--senly-*`** CSS custom properties from **`@senlys/ui/tokens.css`**, so customizing your tokens once styles both your app chrome and embedded billing widgets together.
+Senly builds its prebuilt billing packages (`@senlys/react`, `@senlys/vue`, and `@senlys/svelte`) directly on top of Senly UI. Both layers read the exact same `--senly-*` CSS custom properties from `@senlys/ui/tokens.css`. Customize your tokens once to style both your application chrome and embedded billing widgets together.
 
 ## Shared token cascade
 
-Override tokens once in your app stylesheet. Buttons, cards, tables, checkout forms, invoice lists, and customer portals pick up the changes automatically.
+Override tokens once in your application stylesheet. Buttons, cards, tables, checkout forms, invoice lists, and customer portals pick up the changes automatically.
 
-```css
+```css title="src/app.css"
 /* app.css */
 @import "@senlys/ui/tokens.css";
 
@@ -28,7 +28,7 @@ Override tokens once in your app stylesheet. Buttons, cards, tables, checkout fo
 
 ## Composing app UI around billing views
 
-Use Senly UI layout components (`Sidebar`, `Card`, `Tabs`, `Dialog`, `Sheet`, `Toast`) to frame your billing flows while keeping typography, borders, and spacing identical.
+Frame your billing views with `Sidebar`, `Card`, `Tabs`, `Dialog`, `Sheet`, and `Toast` to match typography, borders, and spacing.
 
 <CodeBlockTabs groupId="senly-ui-fw" persist defaultValue="react">
 <CodeBlockTabsList>
@@ -165,7 +165,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@senlys/ui/svelte/tabs
 
 ## Scoping overrides to one section
 
-Every token is a standard CSS custom property, so you can override **`--senly-primary`** or **`--senly-surface`** on a single wrapper container (for example, a branded checkout modal) without changing the rest of the dashboard.
+Every token is a standard CSS custom property. You can override `--senly-primary` or `--senly-surface` on a single wrapper container, such as a branded checkout modal. The rest of your dashboard stays unchanged.
 
 ## Next steps
 

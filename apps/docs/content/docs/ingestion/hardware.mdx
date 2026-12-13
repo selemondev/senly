@@ -1,6 +1,6 @@
 ---
 title: Hardware Meters
-description: Bill solar inverters, electricity and water meters, EV chargers, and Wi-Fi hotspots using CounterStrategy, GaugeStrategy, and DeltaStrategy.
+description: Bill solar inverters, electricity and water meters, EV chargers, and Wi-Fi hotspots with CounterStrategy, GaugeStrategy, and DeltaStrategy.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,22 +9,22 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Hardware metering"
 	headline="Bill physical equipment without losing readings or double-counting"
-	summary="`CounterStrategy`, `GaugeStrategy`, and `DeltaStrategy` convert raw device telemetry into whole-integer Senly meter events, whether readings arrive over MQTT or an HTTP webhook."
+	summary="`CounterStrategy`, `GaugeStrategy`, and `DeltaStrategy` convert raw device telemetry into integer Senly meter events from MQTT or HTTP webhooks."
 />
 
 ## Choosing the right hardware strategy
 
 Physical hardware reports usage in one of three ways. Pick the strategy that matches what the device emits:
 
-| Strategy              | Device output                                       | Examples                                                                                                        |
-| --------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **`CounterStrategy`** | A cumulative odometer that counts up over time      | Solar inverter lifetime kWh, utility electricity meter, water meter total liters, router interface byte counter |
-| **`GaugeStrategy`**   | An instantaneous rate sampled periodically          | Inverter live power in watts, network link throughput in bits per second                                        |
-| **`DeltaStrategy`**   | A finished quantity per completed action or session | Closed Wi-Fi hotspot session bytes, dispensed fuel or water volume, completed EV charge                         |
+| Strategy          | Device output                                       | Examples                                                                                                        |
+| ----------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `CounterStrategy` | A cumulative odometer that counts up over time      | Solar inverter lifetime kWh, utility electricity meter, water meter total liters, router interface byte counter |
+| `GaugeStrategy`   | An instantaneous rate sampled periodically          | Inverter live power in watts, network link throughput in bits per second                                        |
+| `DeltaStrategy`   | A finished quantity per completed action or session | Closed Wi-Fi hotspot session bytes, dispensed fuel or water volume, completed EV charge                         |
 
 Every hardware strategy returns a `ReadingClient` with a single method:
 
-```ts
+```ts title="Record a device reading"
 import type { ReadingClient, RecordOptions } from "@senlys/ingestion";
 declare const client: ReadingClient;
 declare const value: number;
@@ -34,14 +34,14 @@ declare const id: RecordOptions["id"];
 await client.record(value, { at, id });
 ```
 
-- `value` is the numeric reading from the device (must be finite and `>= 0`).
-- `at` is when the device captured the reading (epoch milliseconds or a `Date`; defaults to now). Readings dated more than 5 minutes in the future are rejected as `INVALID_READING`.
-- `id` is an optional unique reading identifier used by `DeltaStrategy` for deduplication.
+- `value` is the numeric reading from the device. It must be finite and `>= 0`.
+- `at` is when the device captured the reading as epoch milliseconds or a `Date`. It defaults to the current time. Senly rejects readings dated more than 5 minutes in the future with `INVALID_READING`.
+- `id` is an optional unique reading identifier that `DeltaStrategy` uses for deduplication.
 - `.client({ externalCustomerId, device })` isolates reading history and checkpoints per customer and per `device`.
 
 ## HTTP webhook example
 
-Readings do not require MQTT. Any HTTP route, LoRaWAN gateway webhook, or background poller can feed a hardware pipeline directly:
+Readings do not require MQTT. Any HTTP route, LoRaWAN gateway webhook, or background poller can send readings directly to a hardware pipeline:
 
 <include meta='twoslash title="src/water-readings.ts"'>
 	../../../snippets/ingestion-webhook.ts
@@ -51,7 +51,7 @@ Configure a matching meter in Senly with `event_name: "water.liters"`, `aggregat
 
 ## Counter
 
-`CounterStrategy` tracks a cumulative register and bills only the **growth** since the previous reading. It scales units, carries fractional remainders, resolves counter rollovers and device reboots, and splits values above the integer limit.
+`CounterStrategy` tracks a cumulative register and bills only the growth since the previous reading. It scales units, carries fractional remainders, resolves counter rollovers and device reboots, and splits values above the integer limit.
 
 ```ts title="src/solar-counter.ts"
 import { CounterStrategy } from "@senlys/ingestion";
@@ -65,23 +65,25 @@ const solarCounter = new CounterStrategy({
 
 ### Options
 
-| Option       | Type                | Default  | Description                                                                                                                                                   |
-| ------------ | ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `property`   | `string`            | required | Event property carrying usage, matching the meter's `aggregation_property`.                                                                                   |
-| `scale`      | `number`            | `1`      | Multiplier converting the register's unit into whole billed units (for example, `1000` converts kWh to integer Wh).                                           |
-| `interval`   | `number`            | `60000`  | Milliseconds of readings gathered into a single meter event per device.                                                                                       |
-| `wrap`       | `number`            | none     | Register modulus for fixed-width counters that roll over to `0` (for example, `2 ** 32` for 32-bit router octet counters).                                    |
-| `onDecrease` | `"skip" \| "reset"` | `"skip"` | How to treat a lower reading when it is not a rollover. `"skip"` drops it and reports `COUNTER_DECREASED`; `"reset"` bills the new reading as usage from `0`. |
+| Option       | Type                | Default  | Description                                                                                                                                   |
+| ------------ | ------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `property`   | `string`            | required | Event property that carries usage. It matches the meter's `aggregation_property`.                                                             |
+| `scale`      | `number`            | `1`      | Multiplier that converts the register unit into whole billed units. For example, `1000` converts kWh to integer Wh.                           |
+| `interval`   | `number`            | `60000`  | Milliseconds of readings gathered into one meter event per device.                                                                            |
+| `wrap`       | `number`            | none     | Register modulus for fixed-width counters that roll over to `0`. For example, pass `2 ** 32` for 32-bit router octet counters.                |
+| `onDecrease` | `"skip" \| "reset"` | `"skip"` | Behavior when a lower reading is not a rollover. `"skip"` drops it and reports `COUNTER_DECREASED`. `"reset"` bills the new reading from `0`. |
 
 ### Edge cases
 
-- **Initial baseline:** The very first reading for a device sets its baseline and bills nothing.
-- **Out-of-order readings:** Any reading with a timestamp earlier than the last recorded reading is dropped.
-- **Fractional remainders:** If `growth * scale` is not a whole integer, the fractional remainder carries forward into the next interval so small increments are never lost to rounding.
-- **Rollover vs. reboot:** When `wrap` is set, any reading at or above `wrap` is rejected with `INVALID_READING`. When a valid counter drops from `previous` to `current`, `CounterStrategy` computes `(wrap - previous) + current`. If that wrapped distance is at most `wrap / 2` (`<= wrap / 2`), it is billed as a rollover; otherwise it is treated as a reboot and follows `onDecrease`.
-- **Constructor validation:** `CounterStrategy` throws `RangeError` unless `scale` is finite and above `0`, `interval` is finite and at least `0`, and `wrap` (when set) is finite and above `0`.
-- **Integer limit splitting:** Senly meter properties cap at `2,147,483,647`. If an interval's usage exceeds that limit, **`@senlys/ingestion`** splits it across multiple idempotent events.
-- **Checkpoints before send:** Each device's checkpoint (`last`, `carry`, and `pending` events) is saved to `store` before events are dispatched. If the process restarts mid-send, pending events resend under the same `idempotency_key` and new readings bill from the saved baseline.
+| Case                    | Behavior                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Initial baseline        | The first reading for a device sets its baseline and bills nothing.                                                                                                                                                                                                                                                                  |
+| Out-of-order readings   | The strategy drops any reading with a timestamp earlier than the last recorded reading.                                                                                                                                                                                                                                              |
+| Fractional remainders   | If `growth * scale` is not a whole integer, the remainder carries into the next interval. Rounding never loses small increments.                                                                                                                                                                                                     |
+| Rollover vs. reboot     | When `wrap` is set, `CounterStrategy` rejects any reading at or above `wrap` with `INVALID_READING`. When a valid counter drops from `previous` to `current`, it computes `(wrap - previous) + current`. If that distance is `<= wrap / 2`, it bills a rollover. Otherwise, it treats the drop as a reboot and follows `onDecrease`. |
+| Constructor arguments   | `CounterStrategy` throws `RangeError` if `scale` is not finite or not above `0`, or if `interval` is not finite or negative. When `wrap` is set, it must also be finite and above `0`.                                                                                                                                               |
+| Integer limit splitting | Senly meter properties cap at `2,147,483,647`. If interval usage exceeds that limit, `@senlys/ingestion` splits it across multiple idempotent events.                                                                                                                                                                                |
+| Checkpoints before send | The strategy saves each device checkpoint (`last`, `carry`, and `pending` events) to `store` before sending events. If the process restarts mid-send, pending events resend with the same `idempotency_key`. New readings bill from the saved baseline.                                                                              |
 
 ```json title="Emitted counter event"
 {
@@ -99,7 +101,7 @@ const solarCounter = new CounterStrategy({
 
 ## Gauge
 
-`GaugeStrategy` integrates a live rate over time using the trapezoidal rule (`((previous + current) / 2) * elapsed * scale / perMs`). Use it when hardware only reports instantaneous rates rather than a cumulative register.
+`GaugeStrategy` integrates a live rate over time with the trapezoidal rule (`((previous + current) / 2) * elapsed * scale / perMs`). Use it when hardware reports instantaneous rates instead of a cumulative register.
 
 ```ts title="src/inverter-power.ts"
 import { GaugeStrategy } from "@senlys/ingestion";
@@ -113,19 +115,19 @@ const powerGauge = new GaugeStrategy({
 
 ### Options
 
-| Option     | Type                             | Default  | Description                                                                                                                                                                        |
-| ---------- | -------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `property` | `string`                         | required | Event property carrying usage, matching the meter's `aggregation_property`.                                                                                                        |
-| `per`      | `"second" \| "minute" \| "hour"` | `"hour"` | Time base of the rate. Watts with `per: "hour"` integrate into watt-hours; bytes/sec with `per: "second"` integrate into bytes.                                                    |
-| `scale`    | `number`                         | `1`      | Multiplier converting the integrated unit to whole billed units.                                                                                                                   |
-| `interval` | `number`                         | `60000`  | Milliseconds of integrated usage gathered into one meter event per device.                                                                                                         |
-| `maxGap`   | `number`                         | `300000` | Maximum gap in milliseconds between two consecutive readings that still counts as usage (default 5 minutes). Longer gaps add `0` so an offline outage does not bill phantom usage. |
+| Option     | Type                             | Default  | Description                                                                                                                                                    |
+| ---------- | -------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `property` | `string`                         | required | Event property that carries usage. It matches the meter's `aggregation_property`.                                                                              |
+| `per`      | `"second" \| "minute" \| "hour"` | `"hour"` | Time base of the rate. Watts with `per: "hour"` integrate into watt-hours. Bytes per second with `per: "second"` integrate into bytes.                         |
+| `scale`    | `number`                         | `1`      | Multiplier that converts the integrated unit into whole billed units.                                                                                          |
+| `interval` | `number`                         | `60000`  | Milliseconds of integrated usage gathered into one meter event per device.                                                                                     |
+| `maxGap`   | `number`                         | `300000` | Maximum gap in milliseconds between consecutive readings that counts as usage (default 5 minutes). Longer gaps add `0` so an outage never bills phantom usage. |
 
-Prefer `CounterStrategy` whenever the device exposes a cumulative register. Counters stay exact across network outages, whereas gauges can only approximate consumption between samples.
+Use `CounterStrategy` whenever the device exposes a cumulative register. Counters stay exact across network outages, while gauges only approximate consumption between samples.
 
 ## Delta
 
-`DeltaStrategy` emits one meter event per `record()` call. Use it when the device or gateway already computed the finished usage for a session or transaction (such as a closed Wi-Fi session, a completed EV charge, or a dispensed volume).
+`DeltaStrategy` emits one meter event per `record()` call. Use it when the device or gateway already computes finished usage for a session or transaction. Examples include a closed Wi-Fi session, a completed EV charge, or a dispensed volume.
 
 ```ts title="src/wifi-session.ts"
 import { DeltaStrategy } from "@senlys/ingestion";
@@ -138,22 +140,25 @@ const closedSessions = new DeltaStrategy({
 
 ### Options
 
-| Option     | Type     | Default  | Description                                                                 |
-| ---------- | -------- | -------- | --------------------------------------------------------------------------- |
-| `property` | `string` | required | Event property carrying usage, matching the meter's `aggregation_property`. |
-| `scale`    | `number` | `1`      | Multiplier converting the reading into whole billed units.                  |
+| Option     | Type     | Default  | Description                                                                       |
+| ---------- | -------- | -------- | --------------------------------------------------------------------------------- |
+| `property` | `string` | required | Event property that carries usage. It matches the meter's `aggregation_property`. |
+| `scale`    | `number` | `1`      | Multiplier that converts the reading into whole billed units.                     |
 
 ### Idempotency and remainders
 
-- **With `id`**, the idempotency key is derived from `${device}:${id}` and **SHA-256** hashed if it is longer than 255 characters. Retries must preserve the original value and measurement time (`at`). Each reading floors to its own whole units so redelivery stays deterministic.
-- **Without `id`:** Each call receives a fresh UUID idempotency key, and fractional remainders below one whole unit carry forward to the next reading in process memory.
+| Mode         | Behavior                                                                                                                                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| With `id`    | The idempotency key uses `${device}:${id}` and hashes with SHA-256 if longer than 255 characters. Retries must keep the original value and measurement time (`at`). Each reading floors to whole units so redelivery stays deterministic. |
+| Without `id` | Each call receives a fresh UUID idempotency key. Fractional remainders below one whole unit carry forward to the next reading in process memory.                                                                                          |
 
 <Callout type="warn" title="One writer per device for counters and gauges">
-	`CounterStrategy` and `GaugeStrategy` keep each device's active state in the
-	process receiving its readings. Route a given device to a single writer
-	process (never an MQTT `$share/` group for counters or gauges) and configure a
-	[persistent checkpoint store](/docs/ingestion#recovering-counters-and-gauges)
-	for restart recovery.
+	Route each device to one writer process for `CounterStrategy` and
+	`GaugeStrategy`, and configure a [persistent checkpoint
+	store](/docs/ingestion#recovering-counters-and-gauges) for restart recovery.
+	Do not use an MQTT `$share/` group with counters or gauges. Both strategies
+	keep each device's active state in the receiving process, so multiple writers
+	corrupt the baseline.
 </Callout>
 
 ## Next steps

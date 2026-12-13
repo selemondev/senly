@@ -84,19 +84,19 @@ const taxExempt = ref(true);
 
 ## Props
 
-| Prop              | Type                         | Default     | Description                                                            |
-| ----------------- | ---------------------------- | ----------- | ---------------------------------------------------------------------- |
-| `checked`         | `boolean`                    | `undefined` | Controlled checked state (`v-model` in Vue, `bind:checked` in Svelte). |
-| `defaultChecked`  | `boolean`                    | `false`     | Initial state when uncontrolled.                                       |
-| `indeterminate`   | `boolean`                    | `false`     | Displays a mixed state indicator.                                      |
-| `disabled`        | `boolean`                    | `false`     | Prevents interaction.                                                  |
-| `onCheckedChange` | `(checked: boolean) => void` | `undefined` | Called when the checked state changes (React).                         |
+| Prop              | Type                         | Default     | Description                                                              |
+| ----------------- | ---------------------------- | ----------- | ------------------------------------------------------------------------ |
+| `checked`         | `boolean`                    | `undefined` | Controlled selection state (`v-model` in Vue, `bind:checked` in Svelte). |
+| `defaultChecked`  | `boolean`                    | `false`     | Initial state when uncontrolled.                                         |
+| `indeterminate`   | `boolean`                    | `false`     | Displays a mixed state indicator.                                        |
+| `disabled`        | `boolean`                    | `false`     | Prevents interaction.                                                    |
+| `onCheckedChange` | `(checked: boolean) => void` | `undefined` | Fires when the selection state changes (React).                          |
 
 ## Exports
 
-- `Checkbox`: Checkbox control with built-in check and indeterminate icons.
+- `Checkbox`: Checkbox control with built-in checkmark and indeterminate icons.
 
 ## Accessibility
 
 - Toggles with `Space`.
-- Pair with a [Label](/docs/senly-ui/components/label) or pass `aria-label` when no visible label is shown.
+- Pair with a [Label](/docs/senly-ui/components/label), or pass `aria-label` when no visible label appears.

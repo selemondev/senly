@@ -5,17 +5,17 @@ description: "Protect append-only and finalized tables with trigger-backed immut
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-Mutation guards (`immutable()`, `undeletable()`, and `freezeWhen()`) enforce append-only or terminal-state guarantees in the database via triggers emitted by `generateTriggers`.
+Mutation guards (`immutable()`, `undeletable()`, and `freezeWhen()`) enforce append-only or terminal-state guarantees in the database through triggers emitted by `generateTriggers`.
 
 ## Guard helpers
 
-| Guard                               | Allowed operations                                                                                  | Blocked operations                                                 |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `immutable()`                       | `INSERT`                                                                                            | `UPDATE`, `DELETE`, `TRUNCATE`                                     |
-| `undeletable()`                     | `INSERT`, `UPDATE`                                                                                  | `DELETE`, `TRUNCATE`                                               |
-| `freezeWhen(col, values, options?)` | `INSERT`; `UPDATE`/`DELETE` while `OLD.col` is not in `values` (and `UPDATE` on `writable` columns) | `UPDATE`/`DELETE` once `OLD.col` is in `values`; `TRUNCATE` always |
+| Guard                               | Allowed operations                                                                                        | Blocked operations                                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `immutable()`                       | `INSERT`                                                                                                  | `UPDATE`, `DELETE`, `TRUNCATE`                                             |
+| `undeletable()`                     | `INSERT`, `UPDATE`                                                                                        | `DELETE`, `TRUNCATE`                                                       |
+| `freezeWhen(col, values, options?)` | `INSERT`, `UPDATE`, and `DELETE` while `OLD.col` is not in `values` (plus `UPDATE` on `writable` columns) | `UPDATE` and `DELETE` once `OLD.col` is in `values`, and `TRUNCATE` always |
 
-A table can declare at most one mutation guard. Only the table's owner (the application or the plugin that declared the table) can attach a guard; plugins cannot add guards via `extendTable` (**`plugin_mutation_guard_unsupported`**).
+A table can declare at most one mutation guard. Only the table's owner (the application or the plugin that declared the table) can attach a guard. Plugins cannot add guards through `extendTable` (`plugin_mutation_guard_unsupported`).
 
 ## Append-only tables with `immutable` and `undeletable`
 
@@ -45,7 +45,7 @@ export const customers = defineTable(
 
 ## Conditional locking with `freezeWhen`
 
-`freezeWhen(column, values, options?)` lets a row transition normally until `column` enters one of the terminal values in `values`. Once `OLD.<column>` matches `values`, updates and deletes are rejected, except updates that modify only columns listed in `options.writable`:
+`freezeWhen(column, values, options?)` lets a row transition normally until `column` enters a terminal value in `values`. Once `OLD.<column>` matches `values`, the trigger rejects updates and deletes, except updates that modify only columns listed in `options.writable`:
 
 ```ts title="src/schema.ts"
 import { column, defineTable, freezeWhen } from "@senlys/schema";
@@ -70,19 +70,22 @@ export const invoices = defineTable(
 );
 ```
 
-- Rows where `column` is `NULL` remain writable (even if `column` is nullable).
-- The frozen column itself cannot be listed in `writable` (**`writable_freeze_column`**).
-- `json`, `timestamp`, `timestamptz`, and array columns cannot be passed as the guard column.
-- `TRUNCATE` is always refused on a `freezeWhen` table because MySQL cannot inspect row state during `TRUNCATE`.
+- Rows where `column` is `NULL` remain writable even if `column` is nullable.
+- You cannot list the frozen column itself in `writable` (`writable_freeze_column`).
+- You cannot pass `json`, `timestamp`, `timestamptz`, or array columns as the guard column.
+- The guard always refuses `TRUNCATE` on a `freezeWhen` table because MySQL cannot inspect row state during `TRUNCATE`.
 
 ## Errors, keys, and table name limits
 
-- **Runtime error codes:** Blocked operations raise PostgreSQL SQLSTATE **`ST001`** (`45000` / error `1644` on MySQL) with a message starting with **`senly_immutability_violation`**.
-- **Primary or unique key required:** Any guard that blocks `DELETE` (`immutable`, `undeletable`, `freezeWhen`) requires a primary key or unconditional unique key (**`mutation_guard_requires_key`**), because MySQL enforces `TRUNCATE` protection using an empty child foreign-key table (`senly_truncate_<hash>`).
-- **Table name length limit:** Guarded tables must have names of at most **42 characters** for `immutable()` / `undeletable()` (or **44 characters** for `freezeWhen()`), so derived trigger names (`senly_guard_<table>_truncate`) never exceed PostgreSQL's 63-byte identifier limit (**`derived_identifier_too_long`**).
+| Constraint                     | Details                                                                                                                                                                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime error codes            | Blocked operations raise PostgreSQL SQLSTATE `ST001` (`45000` or error `1644` on MySQL) with a message starting with `senly_immutability_violation`.                                                                                                                      |
+| Primary or unique key required | Any guard that blocks `DELETE` (`immutable`, `undeletable`, `freezeWhen`) requires a primary key or unconditional unique key (`mutation_guard_requires_key`). MySQL enforces `TRUNCATE` protection with an empty child foreign-key table (`senly_truncate_<hash>`).       |
+| Table name length limit        | Guarded table names can have at most 42 characters for `immutable()` and `undeletable()`, or 44 characters for `freezeWhen()`. This limit keeps derived trigger names (`senly_guard_<table>_truncate`) within PostgreSQL's 63-byte limit (`derived_identifier_too_long`). |
 
 <Callout type="warn">
-	Always execute every statement from `generateSQL` before applying statements
-	from `generateTriggers`. Note that MySQL row-based replication and privileged
-	DDL (`DROP TRIGGER`, `ALTER TABLE`) bypass row triggers.
+	Execute every statement from `generateSQL` before you apply statements from
+	`generateTriggers`. Otherwise, trigger creation fails on missing tables. MySQL
+	row-based replication and privileged DDL (`DROP TRIGGER`, `ALTER TABLE`)
+	bypass row triggers.
 </Callout>

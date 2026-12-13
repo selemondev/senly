@@ -5,11 +5,11 @@ description: Build a Senly plugin that reacts to paid invoices, queues retried b
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-This walkthrough builds an `erp-sync` plugin that pushes paid invoices to an external system, retries failed requests with exponential backoff, records final failure details in `onFailed`, and writes the external record back onto each invoice.
+This walkthrough builds an `erp-sync` plugin that pushes paid invoices to an external system. The plugin retries failed requests with exponential backoff, records final failure details in `onFailed`, and writes the external record back onto each invoice.
 
 ## Prerequisites
 
-Plugin background jobs use BullMQ over a TCP Redis connection. Install `bullmq` alongside **`@senlys/core`**:
+Plugin background jobs use BullMQ over a TCP Redis connection. Install `bullmq` alongside `@senlys/core`:
 
 ```bash tab="npm" tab-group="senly-pm"
 npm install bullmq
@@ -27,11 +27,11 @@ yarn add bullmq
 bun add bullmq
 ```
 
-`createSenly()` reuses the TCP Redis connection from `ioRedisAdapter`. Applications using a REST-only Redis client such as Upstash must also pass a TCP `queueConnection` option to `createSenly()`.
+`createSenly()` reuses the TCP Redis connection from `ioRedisAdapter`. Applications that use a REST-only Redis client such as Upstash must also pass a TCP `queueConnection` option to `createSenly()`.
 
 ## Step 1: Define the retried job
 
-`defineSenlyJob()` declares a typed job with retry options (`attempts`, `backoff`), a `handler`, and an `onFailed` callback. `onFailed` is called once after the final attempt fails, or immediately when the handler throws an error with `name === "UnrecoverableError"`.
+`defineSenlyJob()` declares a typed job with retry options (`attempts`, `backoff`), a `handler`, and an `onFailed` callback. Senly calls `onFailed` once after the final attempt fails, or immediately when the handler throws an error with `name === "UnrecoverableError"`.
 
 ```ts title="src/erp-sync/jobs.ts"
 // @filename: erp-client.ts
@@ -98,13 +98,13 @@ export const syncPaidInvoice = defineSenlyJob<{ invoiceId: string }>({
 });
 ```
 
-- **Reload the invoice inside the handler:** Loading the current invoice before calling `erpClient.pushPaidInvoice()` prevents retries from pushing an invoice that was already marked **`synced`** or changed state. This example calls `ctx.internalAdapter.findInvoiceById()`, since `ctx.invoices` does not expose a read method yet; see [Stability](/docs/plugins/best-practices/rules#stability).
-- **Queue connection requirement:** `createSenly()` requires a BullMQ-compatible TCP Redis connection at startup. When a plugin is linked without a queue connection (such as in an isolated unit test), `ctx.jobs.enqueue()` logs a warning and returns `null`.
-- **Failure callback:** `onFailed` receives `(payload, error, ctx)`. If `onFailed` throws, Senly logs the error without retrying it.
+- Reload the current invoice inside the handler before calling `erpClient.pushPaidInvoice()`. Reloading stops retries from pushing an invoice that already reached `synced` or changed state. This example calls `ctx.internalAdapter.findInvoiceById()` because `ctx.invoices` does not expose a read method yet. Read [Stability](/docs/plugins/best-practices/rules#stability) for context rules.
+- `createSenly()` requires a BullMQ-compatible TCP Redis connection at startup. When a plugin links without a queue connection in an isolated unit test, `ctx.jobs.enqueue()` logs a warning and returns `null`.
+- `onFailed` receives `(payload, error, ctx)`. If `onFailed` throws, Senly logs the error and does not retry it.
 
 ## Step 2: Wire the `onInvoicePaid` hook
 
-`onInvoicePaid` marks the external reference as **`pending`** and calls `ctx.jobs.enqueue()` with a deterministic `jobId` so replayed hook deliveries do not queue a duplicate job.
+`onInvoicePaid` marks the external reference as `pending` and calls `ctx.jobs.enqueue()` with a deterministic `jobId` so replayed hook deliveries do not queue a duplicate job.
 
 ```ts title="src/erp-sync/plugin.ts"
 // @filename: jobs.ts
@@ -140,7 +140,7 @@ export const erpSync = defineSenlyPlugin({
 	Senly records each event-backed hook call in `plugin_hook_deliveries` inside
 	the same database transaction as the state change. If the process stops before
 	the hook finishes, the next startup replays it after its lease expires. Key
-	queued jobs and external writes on `invoiceId` so replayed hooks remain
+	queued jobs and external writes on `invoiceId` so replayed hooks stay
 	idempotent.
 </Callout>
 
@@ -192,7 +192,7 @@ Every invoice API response and `invoice.updated` webhook includes `external_refe
 
 ## External reference fields
 
-`ctx.invoices.setExternalReference(invoiceId, reference)` writes only under the plugin's derived camelCase namespace (for example, `erp-sync` becomes `erpSync` and `@acme/crm-bridge` becomes `crmBridge`).
+`ctx.invoices.setExternalReference(invoiceId, reference)` writes only under the derived camelCase namespace of the plugin (for example, `erp-sync` becomes `erpSync` and `@acme/crm-bridge` becomes `crmBridge`).
 
 | Field      | Type                     | Rule                                                                                     |
 | ---------- | ------------------------ | ---------------------------------------------------------------------------------------- |
@@ -202,7 +202,7 @@ Every invoice API response and `invoice.updated` webhook includes `external_refe
 | `metadata` | `Record<string, string>` | Optional, up to 20 keys. Omitting keeps the stored value.                                |
 
 - Each plugin writes only to its own namespace and leaves references from other plugins untouched.
-- Invalid fields fail with `400` **`VALIDATION_ERROR`**; a missing invoice fails with `404` **`INVOICE_NOT_FOUND`**.
+- Invalid fields fail with `400` `VALIDATION_ERROR`. A missing invoice fails with `404` `INVOICE_NOT_FOUND`.
 - Changes emit `invoice.updated` (with `previous_attributes.external_references`) and write an audit log entry. Identical writes are no-ops and emit no event.
 
 ## Next steps
@@ -210,7 +210,7 @@ Every invoice API response and `invoice.updated` webhook includes `external_refe
 - [Sync records to another system](/docs/plugins/guides/sync-records): Extend this pattern to customers, subscriptions, and refunds.
 - [Grant access with benefits](/docs/plugins/guides/grant-access-with-benefits): Deliver and revoke external access on benefit grants.
 - [Rules](/docs/plugins/best-practices/rules): Runtime rules and patterns for hooks, jobs, money, stability, errors, endpoints, tables, and tests.
-- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release checks before deploying to production.
+- [Release checklist](/docs/plugins/best-practices/release-checklist): Pre-release review list before deploying to production.
 - [Common mistakes](/docs/plugins/best-practices/common-mistakes): Startup rejections and runtime plugin bugs with fixes.
 - [Reference](/docs/plugins/reference): Full field and context tables.
 - [Test clocks](/docs/test-clocks): Simulate outages and advance billing time in integration tests.

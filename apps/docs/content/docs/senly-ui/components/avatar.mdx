@@ -3,7 +3,7 @@ title: Avatar
 description: Displays a user or workspace image with an automatic text fallback.
 ---
 
-`Avatar` renders a circular image for a customer, team member, or workspace. When the image is loading or fails to load, `AvatarFallback` displays initials or a placeholder automatically.
+`Avatar` renders a circular image for a customer, team member, or workspace. If the image loads slowly or fails to load, `AvatarFallback` displays initials or a placeholder.
 
 <ComponentPreview name="avatar" />
 
@@ -102,13 +102,13 @@ import {
 
 ## Exports
 
-| Export           | Role                                                                              |
-| ---------------- | --------------------------------------------------------------------------------- |
-| `Avatar`         | Circular container sized with **`--senly-radius-full`** and muted surface tokens. |
-| `AvatarImage`    | Image element that tracks load state and hides itself on error.                   |
-| `AvatarFallback` | Displayed while the image loads or when no valid `src` is available.              |
+| Export           | Role                                                                          |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `Avatar`         | Circular container sized with `--senly-radius-full` and muted surface tokens. |
+| `AvatarImage`    | Image element that tracks load state and hides itself on error.               |
+| `AvatarFallback` | Displays while the image loads or when no valid `src` exists.                 |
 
 ## Accessibility
 
-- Always pass a descriptive `alt` attribute to `AvatarImage` naming the person or organization.
+- Pass a descriptive `alt` attribute to `AvatarImage` that names the person or organization.
 - Keep `AvatarFallback` concise (one or two initials) so it fits inside the circle without clipping.

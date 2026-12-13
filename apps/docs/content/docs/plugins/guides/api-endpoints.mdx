@@ -5,7 +5,7 @@ description: Mount plugin endpoints with rpc, http, and server scopes, apply mid
 
 import { Callout } from "fumadocs-ui/components/callout";
 
-A plugin declares endpoints by returning a tree of `createSenlyEndpoint()` handlers from `endpoints(ctx)`. Senly mounts each endpoint according to its `metadata.scope`, applies route collision checks at startup, and serializes typed plugin errors into structured HTTP responses.
+A plugin declares endpoints by returning a tree of `createSenlyEndpoint()` handlers from `endpoints(ctx)`. Senly mounts each endpoint according to its `metadata.scope`, detects route collisions at startup, and serializes typed plugin errors into structured HTTP responses.
 
 ## Endpoint scopes
 
@@ -17,29 +17,29 @@ Every endpoint declares `metadata.scope` as `"rpc"`, `"http"`, or `"server"`:
 | `"http"`            | No                                       | Yes                    | Yes                                   | No                            |
 | `"server"`          | No                                       | No                     | No                                    | Yes (for sibling plugins)     |
 
-- **Prefix every route with `/<plugin-id>/`:** Any `<METHOD> <path>` collision with a core route or another plugin aborts `createSenly()` at startup.
-- **SDK namespace:** Senly mounts `"rpc"` endpoints under `billing.<namespace>` where `namespace` is derived from `plugin.id` (for example, `erp-sync` mounts at `billing.erpSync.*`).
-- **Sibling plugin calls:** Other plugins reach `"server"` endpoints through `ctx.endpoints.get("erpSync")` (returns `null` if absent) or `ctx.endpoints.require("erpSync")` (throws `SenlyError` if absent).
+- Prefix every route with `/<plugin-id>/`. Any `<METHOD> <path>` collision with a core route or another plugin aborts `createSenly()` at startup.
+- Senly mounts `"rpc"` endpoints under `billing.<namespace>`, where `namespace` comes from `plugin.id` (for example, `erp-sync` mounts at `billing.erpSync.*`).
+- Sibling plugins reach `"server"` endpoints through `ctx.endpoints.get("erpSync")` (returns `null` if absent) or `ctx.endpoints.require("erpSync")` (throws `SenlyError` if absent).
 
 ## Public routes and caller verification
 
-`createSenlyEndpoint()` marks every route `SERVER_ONLY` unless `metadata: { public: true }` is set. Server-only routes are called in-process via the SDK and are blocked on `billing.handler` in production.
+`createSenlyEndpoint()` marks every route `SERVER_ONLY` unless `metadata: { public: true }` is set. Server-only routes execute in-process through the SDK and are blocked on `billing.handler` in production.
 
-Set `metadata: { public: true }` only on routes that verify their own caller (a session cookie, a signed token, or an HMAC webhook signature). When verifying a webhook signature against the raw request body, set `cloneRequest: true` so the body remains readable for JSON validation after the middleware checks the signature.
+Set `metadata: { public: true }` only on routes that authenticate their own caller with a session cookie, signed token, or HMAC webhook signature. When you inspect a webhook signature against the raw request body, set `cloneRequest: true`. Cloning keeps the body readable for JSON parsing after the middleware inspects the signature.
 
 ## Middlewares
 
-- **`plugin.middlewares`:** An array of `{ path, middleware }` entries matching an exact route path or a `/*` prefix (for example, `"/erp-sync/webhooks/*"`). It wraps HTTP-routed endpoints (`rpc` and `http`) only; in-process SDK calls and `server` endpoints bypass it.
-- **Per-endpoint `use`:** Middleware entries passed in `createSenlyEndpoint(path, { use: [...] }, handler)` execute on both HTTP requests and SDK calls.
+- `plugin.middlewares` accepts an array of `{ path, middleware }` entries matching an exact route path or a `/*` prefix (for example, `"/erp-sync/webhooks/*"`). It wraps HTTP-routed endpoints (`rpc` and `http`) only. In-process SDK calls and `server` endpoints bypass it.
+- Per-endpoint `use` accepts middleware entries in `createSenlyEndpoint(path, { use: [...] }, handler)`. Those middlewares execute on both HTTP requests and SDK calls.
 
 ## Rate limits
 
 `ctx.rateLimit(...)` builds a sliding-window rate-limit middleware for `use`:
 
-- **Built-in categories:** `"read"`, `"create"`, `"update"`, `"delete"`, or `"validate"` (uses the instance's configured category limits; passing an unknown category throws `SenlyError` at startup).
-- **Custom window:** `{ max, window, key? }`, where `window` is in seconds and `key` defaults to `plugin:<pluginId>`.
+- Built-in categories accept `"read"`, `"create"`, `"update"`, `"delete"`, or `"validate"`. They use the configured category limits on the instance, and an unknown category throws `SenlyError` at startup.
+- Custom windows accept `{ max, window, key? }`, where `window` is in seconds and `key` defaults to `plugin:<pluginId>`.
 
-When a client IP exceeds the limit, Senly responds with `429` **`RATE_LIMIT_EXCEEDED`** along with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` headers. Rate limits are no-ops when `rateLimit.enabled` is `false` or on in-process SDK calls without an HTTP request.
+When a client IP exceeds the limit, Senly responds with `429` `RATE_LIMIT_EXCEEDED` along with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` headers. Rate limits are no-ops when `rateLimit.enabled` is `false` or on in-process SDK calls without an HTTP request.
 
 ## Typed errors with `defineSenlyErrors`
 
@@ -61,11 +61,11 @@ When an endpoint or middleware throws a `SenlyPluginError`, Senly returns its HT
 }
 ```
 
-Throwing a plain `Error` instead collapses into `500` **`INTERNAL_SERVER_ERROR`**. Use `isSenlyPluginError(error)` when inspecting caught plugin errors in TypeScript.
+Throwing a plain `Error` collapses into `500` `INTERNAL_SERVER_ERROR`. Use `isSenlyPluginError(error)` when you inspect caught plugin errors in TypeScript.
 
 ## Complete example
 
-The plugin below exposes a server-SDK status method (`rpc`), a signed public webhook receiver (`http` + `public: true` + `cloneRequest: true` + `ctx.rateLimit`), and an internal lookup helper (`server`) for sibling plugins:
+The plugin below exposes three endpoints. It defines a server-SDK status method (`rpc`), a signed public webhook receiver (`http`, `public: true`, `cloneRequest: true`, `ctx.rateLimit`), and an internal lookup helper (`server`) for sibling plugins:
 
 ```ts title="src/plugins/erp-endpoints.ts"
 import {

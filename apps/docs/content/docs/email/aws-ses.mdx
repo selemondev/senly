@@ -3,7 +3,7 @@ title: "AWS SES"
 description: "Send Senly billing, invoice, dunning, and benefit emails through Amazon SES v2."
 ---
 
-Use **`@senlys/email/aws-ses-adapter`** to send customer billing emails through Amazon Simple Email Service (SES v2). When `credentials` is omitted, the adapter uses the AWS SDK's default credential chain (IAM role, shared profile, or environment variables).
+Use `@senlys/email/aws-ses-adapter` to send customer billing emails through Amazon Simple Email Service (SES v2). If you omit `credentials`, the adapter uses the AWS SDK default credential chain (IAM role, shared profile, or environment variables).
 
 ## Install
 
@@ -25,7 +25,7 @@ bun add @senlys/email@next @aws-sdk/client-sesv2
 
 ## Configure
 
-Set **`AWS_REGION`** (and optionally **`AWS_SES_CONFIGURATION_SET`**) in your environment, then pass `awsSesAdapter()` to `createSenly()`:
+Set `AWS_REGION` and optionally `AWS_SES_CONFIGURATION_SET` in your environment, then pass `awsSesAdapter()` to `createSenly()`:
 
 ```ts title="src/billing.ts"
 import { createSenly } from "@senlys/core";
@@ -52,12 +52,12 @@ export const billing = createSenly({
 
 | Option                 | Required | Meaning                                                                            |
 | ---------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `region`               | Yes      | AWS region for your verified SES identity (for example, `eu-west-1`).              |
+| `region`               | Yes      | AWS region for your registered SES identity (for example, `eu-west-1`).            |
 | `credentials`          | No       | Explicit `{ accessKeyId, secretAccessKey, sessionToken? }`. Omit to use IAM roles. |
 | `configurationSetName` | No       | SES configuration set name for bounce and complaint tracking.                      |
-| `from`                 | Yes      | Verified SES sender identity.                                                      |
+| `from`                 | Yes      | Registered SES sender identity.                                                    |
 | `replyTo`              | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                       |
-| `brand`                | No       | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails.           |
+| `brand`                | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails.    |
 
 ## Next steps
 

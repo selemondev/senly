@@ -3,7 +3,7 @@ title: "Toast"
 description: "Non-blocking notification stack with imperative toast() helpers for success, error, warning, info, and promise states."
 ---
 
-Toast displays brief status messages in a stacked viewport. Mount `<Toaster />` once at your app root and call `toast()` from anywhere in your client code.
+Toast displays brief status messages in a stacked viewport. Mount `<Toaster />` once at your application root and call `toast()` from any client component.
 
 <ComponentPreview name="toast" />
 
@@ -108,4 +108,4 @@ function issueRefund() {
 
 - `Toaster`: Root viewport container (`limit` controls visible stack size).
 - `toast`: Imperative helper function and typed status methods.
-- **`TOAST_AVOID_ATTRIBUTE`**: Attribute name for elements that should not dismiss toasts on click.
+- `TOAST_AVOID_ATTRIBUTE`: Attribute name for elements whose clicks do not dismiss toasts.

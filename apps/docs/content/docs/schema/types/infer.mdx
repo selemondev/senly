@@ -36,10 +36,10 @@ export const input: NewCustomer = {
 ## Type mapping by column type
 
 | Column builder                                      | `InferSelect` field type | Notes                                         |
-| --------------------------------------------------- | ------------------------ | --------------------------------------------- | ----------------- |
+| --------------------------------------------------- | ------------------------ | --------------------------------------------- |
 | `column.id()`, `column.bigint()`                    | `bigint`                 | Uses JS `bigint` to preserve 64-bit precision |
 | `column.integer()`                                  | `number`                 | 32-bit signed integer                         |
-| `column.uuid()`, `column.string()`, `column.text()` | `string`                 | `                                             | null` if nullable |
+| `column.uuid()`, `column.string()`, `column.text()` | `string`                 | Allows `null` when nullable                   |
 | `column.decimal()`                                  | `string`                 | Decimal string avoids floating-point rounding |
 | `column.date()`                                     | `string`                 | ISO date string (`YYYY-MM-DD`)                |
 | `column.timestamp()`, `column.timestamptz()`        | `Date`                   | JavaScript `Date`                             |
@@ -51,17 +51,17 @@ Every nullable column adds `| null` in both `InferSelect` and `InferInsert`.
 
 ## Required vs. optional keys in `InferInsert`
 
-A property is **optional** in `InferInsert` when any of these apply:
+A property is optional in `InferInsert` when any of these conditions apply:
 
-- The column is nullable (default behavior when `.notNull()` is omitted).
+- The column is nullable (default behavior when you omit `.notNull()`).
 - The column has `.default(...)` or `.defaultNow()`.
 - The column has `.runtimeDefaultUuidV7()`.
 - The column has `.autoIncrement()` or uses `column.id()`.
 
-All other columns are **required** in `InferInsert`.
+All other columns are required in `InferInsert`.
 
 <Callout type="info">
-	For SQL drivers and query builders that return snake_case physical column
-	names instead of TypeScript property keys, use [`InferPhysicalSelect` and
+	When a SQL driver or query builder returns snake_case physical column names,
+	use [`InferPhysicalSelect` and
 	`InferPhysicalInsert`](/docs/schema/types/physical).
 </Callout>

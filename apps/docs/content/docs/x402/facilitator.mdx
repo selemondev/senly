@@ -1,14 +1,12 @@
 ---
 title: "Facilitator checks"
-description: "Configure the x402 facilitator URL, monitor runtime health and circuit breaking, and verify setup with senly doctor."
+description: "Configure the x402 facilitator URL, monitor runtime health and circuit breaking, and test your setup with senly doctor."
 ---
-
-import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Facilitator"
 	headline="Configure and monitor the x402 facilitator"
-	summary="Senly delegates x402 signature verification (`/verify`) and settlement (`/settle`) to an external facilitator configured via environment variables, protected by timeouts and a circuit breaker."
+	summary="Senly delegates x402 signature inspection (`/verify`) and settlement (`/settle`) to an external facilitator set through environment variables, protected by timeouts and a circuit breaker."
 />
 
 ## Environment variables
@@ -24,32 +22,46 @@ Leave `SENLY_X402_FACILITATOR_URL` unset to keep x402 disabled. While unset, pro
 
 Senly isolates facilitator traffic with timeouts, redirect refusal, and a circuit breaker (`x402:facilitator`):
 
-- **Timeouts**: `5` seconds for `GET /supported` and `POST /verify`; `15` seconds for `POST /settle`. HTTP redirects are refused.
-- **Circuit breaker**: Repeated facilitator failures open the `x402:facilitator` circuit breaker and log state changes (`open`, `half_open`, `closed`).
-- **Network health checks**: Background health checks poll `GET /supported` and require an entry with `x402Version: 2`, `scheme: "exact"`, and the matching CAIP-2 network ID (`eip155:8453` for Base, `eip155:84532` for Base Sepolia). While unhealthy, protected routes answer `503` `PAYMENT_NETWORK_UNAVAILABLE`.
+| Control         | Behavior                                                                                                                                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Timeouts        | Senly waits `5` seconds for `GET /supported` and `POST /verify`, and `15` seconds for `POST /settle`. Senly refuses HTTP redirects.                                                                                                                                 |
+| Circuit breaker | Repeated facilitator failures open the `x402:facilitator` circuit breaker and log state changes (`open`, `half_open`, `closed`).                                                                                                                                    |
+| Network health  | Background polls call `GET /supported` and require `x402Version: 2`, `scheme: "exact"`, and the matching CAIP-2 network ID (`eip155:8453` for Base, `eip155:84532` for Base Sepolia). While unhealthy, protected routes answer `503` `PAYMENT_NETWORK_UNAVAILABLE`. |
 
 ## Verify with `senly doctor`
 
-Run `npx @senlys/cli@next doctor` before deploying or changing facilitator settings:
+Run `senly doctor` before deploying or changing facilitator settings:
 
-```bash title="Terminal"
+```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next doctor
 ```
 
-When `SENLY_X402_FACILITATOR_URL` is set, the `x402` check validates:
+```bash tab="pnpm" tab-group="senly-pm"
+pnpm dlx @senlys/cli@next doctor
+```
+
+```bash tab="yarn" tab-group="senly-pm"
+yarn dlx @senlys/cli@next doctor
+```
+
+```bash tab="bun" tab-group="senly-pm"
+bunx @senlys/cli@next doctor
+```
+
+When `SENLY_X402_FACILITATOR_URL` is set, the `x402` probe tests these items:
 
 1. `SENLY_X402_FACILITATOR_URL` and `SENLY_X402_FACILITATOR_TOKEN` pass syntax and HTTPS rules.
-2. `GET /supported` returns a `2xx` JSON body containing a `kinds` array within 5 seconds.
-3. Every active network that has recorded rows in `x402_payments` appears in `kinds` with `x402Version: 2` and `scheme: "exact"`.
+2. `GET /supported` returns a `2xx` JSON body with a `kinds` array within 5 seconds.
+3. Every active network with recorded rows in `x402_payments` appears in `kinds` with `x402Version: 2` and `scheme: "exact"`.
 
-`senly doctor` prints only the facilitator's origin (never its path, query, or bearer token) and exits with `1` if the check fails. **Studio** also displays the facilitator origin, reachability, and listed kinds under **Providers**.
+The `senly doctor` command prints only the facilitator origin (never its path, query, or bearer token) and exits with `1` on failure. Studio also displays the facilitator origin, reachability, and listed kinds under Providers.
 
 ## Next steps
 
 <Cards>
 	<Card
 		title="CLI doctor"
-		description="See all startup, database, and environment checks performed by senly doctor."
+		description="See all startup, database, and environment diagnostics from senly doctor."
 		href="/docs/cli/doctor"
 	/>
 	<Card

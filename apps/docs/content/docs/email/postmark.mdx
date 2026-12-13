@@ -3,7 +3,7 @@ title: "Postmark"
 description: "Send Senly billing, invoice, dunning, and benefit emails through Postmark."
 ---
 
-Use **`@senlys/email/postmark-adapter`** to send transactional customer billing emails through [Postmark](https://postmarkapp.com).
+Use `@senlys/email/postmark-adapter` to send transactional customer billing emails through [Postmark](https://postmarkapp.com).
 
 ## Install
 
@@ -25,7 +25,7 @@ bun add @senlys/email@next postmark
 
 ## Configure
 
-Set **`POSTMARK_SERVER_TOKEN`** in your environment:
+Set `POSTMARK_SERVER_TOKEN` in your environment:
 
 ```bash title=".env"
 POSTMARK_SERVER_TOKEN=...
@@ -56,13 +56,13 @@ export const billing = createSenly({
 
 ## Options
 
-| Option          | Required | Meaning                                                                  |
-| --------------- | -------- | ------------------------------------------------------------------------ |
-| `serverToken`   | Yes      | Postmark server API token.                                               |
-| `from`          | Yes      | Verified sender signature.                                               |
-| `messageStream` | No       | Postmark message stream ID (for example, `"outbound"`).                  |
-| `replyTo`       | No       | Reply-to address. Defaults to `brand.supportEmail` when set.             |
-| `brand`         | No       | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails. |
+| Option          | Required | Meaning                                                                         |
+| --------------- | -------- | ------------------------------------------------------------------------------- |
+| `serverToken`   | Yes      | Postmark server API token.                                                      |
+| `from`          | Yes      | Registered sender signature.                                                    |
+| `messageStream` | No       | Postmark message stream ID (for example, `"outbound"`).                         |
+| `replyTo`       | No       | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
+| `brand`         | No       | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
 
 ## Next steps
 

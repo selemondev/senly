@@ -8,7 +8,7 @@ import { Card, Cards } from "fumadocs-ui/components/card";
 <DocsHero
 	eyebrow="Setup"
 	headline="Install the billing UI package for your framework"
-	summary="Senly publishes matching billing components for React, Vue, and Svelte. All three packages share the same CSS and state machines while following each framework's native props and events."
+	summary="Senly publishes matching billing components for React, Vue, and Svelte. All three packages share the same CSS and state machines while following native framework props and events."
 />
 
 ## Install a framework package
@@ -80,17 +80,17 @@ bun add @senlys/svelte@next
 
 ## Minimum framework versions
 
-| Package              | Peer requirement   | Underlying primitives |
-| -------------------- | ------------------ | --------------------- |
-| **`@senlys/react`**  | `react >= 18.2.0`  | `@base-ui/react`      |
-| **`@senlys/vue`**    | `vue >= 3.5.0`     | `reka-ui`             |
-| **`@senlys/svelte`** | `svelte >= 5.57.0` | `bits-ui`             |
+| Package          | Peer requirement   | Underlying primitives |
+| ---------------- | ------------------ | --------------------- |
+| `@senlys/react`  | `react >= 18.2.0`  | `@base-ui/react`      |
+| `@senlys/vue`    | `vue >= 3.5.0`     | `reka-ui`             |
+| `@senlys/svelte` | `svelte >= 5.57.0` | `bits-ui`             |
 
-**`@senlys/ui`** ships as a direct dependency of each billing package, so you do not need to install it separately unless you import primitives directly.
+`@senlys/ui` ships as a direct dependency of each billing package. You do not need to install it separately unless you import primitives directly.
 
 ## Optional wallet peer dependencies
 
-Wallet adapters live in separate subpath exports (`/wallets/evm`, `/wallets/solana`, `/wallets/tron`, and `/wallets/walletconnect`) so applications that do not accept browser wallet transfers do not bundle chain libraries. Install peer packages only for the wallet flows you add to `Checkout`:
+Wallet adapters live in separate subpath exports (`/wallets/evm`, `/wallets/solana`, `/wallets/tron`, and `/wallets/walletconnect`). Applications that do not accept browser wallet transfers never bundle chain libraries. Install peer packages only for the wallet flows you add to `Checkout`:
 
 | Wallet entry            | Required peer packages                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -104,7 +104,7 @@ Wallet adapters live in separate subpath exports (`/wallets/evm`, `/wallets/sola
 <Cards>
 	<Card
 		title="Import the styles"
-		description="Load component CSS and design tokens once at your app root."
+		description="Load component CSS and design tokens once at your application root."
 		href="/docs/ui/styles"
 	/>
 	<Card

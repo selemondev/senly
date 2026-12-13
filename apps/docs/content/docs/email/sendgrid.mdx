@@ -3,7 +3,7 @@ title: "SendGrid"
 description: "Send Senly billing, invoice, dunning, and benefit emails through SendGrid."
 ---
 
-Use **`@senlys/email/sendgrid-adapter`** to send customer billing emails through [SendGrid](https://sendgrid.com).
+Use `@senlys/email/sendgrid-adapter` to send customer billing emails through [SendGrid](https://sendgrid.com).
 
 ## Install
 
@@ -25,7 +25,7 @@ bun add @senlys/email@next @sendgrid/mail
 
 ## Configure
 
-Set **`SENDGRID_API_KEY`** in your environment:
+Set `SENDGRID_API_KEY` in your environment:
 
 ```bash title=".env"
 SENDGRID_API_KEY=SG...
@@ -55,13 +55,13 @@ export const billing = createSenly({
 
 ## Options
 
-| Option    | Required       | Meaning                                                                  |
-| --------- | -------------- | ------------------------------------------------------------------------ |
-| `apiKey`  | Without client | SendGrid API key. Optional when passing an existing `client`.            |
-| `client`  | No             | Existing `@sendgrid/mail` client instance to reuse.                      |
-| `from`    | Yes            | Verified sender address.                                                 |
-| `replyTo` | No             | Reply-to address. Defaults to `brand.supportEmail` when set.             |
-| `brand`   | No             | `{ name, logoUrl?, supportEmail? }` header prepended to customer emails. |
+| Option    | Required       | Meaning                                                                         |
+| --------- | -------------- | ------------------------------------------------------------------------------- |
+| `apiKey`  | Without client | SendGrid API key. Optional when you pass an existing `client`.                  |
+| `client`  | No             | Existing `@sendgrid/mail` client instance to reuse.                             |
+| `from`    | Yes            | Registered sender address.                                                      |
+| `replyTo` | No             | Reply-to address. Defaults to `brand.supportEmail` when set.                    |
+| `brand`   | No             | `{ name, logoUrl?, supportEmail? }` header added to the top of customer emails. |
 
 ## Next steps
 

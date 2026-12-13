@@ -3,7 +3,7 @@ title: "migrate"
 description: "Inspect your live database and apply the schema changes declared in your billing file."
 ---
 
-The `migrate` command connects to your database using your billing file configuration, compares the live tables against `billing.$schema`, and applies only the statements needed to bring the database up to date.
+The `migrate` command connects to your database using your billing file configuration. It compares the live tables against `billing.$schema` and applies only the statements needed to update the database.
 
 ## Usage
 
@@ -23,7 +23,7 @@ yarn dlx @senlys/cli@next migrate
 bunx @senlys/cli@next migrate
 ```
 
-The CLI loads your database pool or Kysely adapter directly from your billing file (`pg`, `mysql2`, or `{ db, type }` / `{ dialect, type }`). It also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
+The CLI loads your database pool or Kysely adapter directly from your billing file (`pg`, `mysql2`, `{ db, type }`, or `{ dialect, type }`). It also accepts [global flags](/docs/cli/global-flags) such as `--cwd`, `--config`, `--runtime`, and `--json`.
 
 ## Flags
 
@@ -31,14 +31,14 @@ The CLI loads your database pool or Kysely adapter directly from your billing fi
 | --------------------------- | ------- | ------------------------------------------------------------------------ |
 | `--dry-run`                 | boolean | Print the planned changes without modifying the database.                |
 | `--verbose`                 | boolean | Print every SQL statement grouped by table instead of per-table counts.  |
-| `--database <DATABASE>`     | string  | Confirm destructive changes by naming the target database.               |
+| `--database <DATABASE>`     | string  | Approve destructive changes by naming the target database.               |
 | `--yes`, `-y`               | boolean | Apply destructive changes unattended when paired with `--database`.      |
 | `--effects-digest <DIGEST>` | string  | Fail if the planned SQL differs from the digest shown during preview.    |
 | `--rename <VALUE>`          | string  | Declare table renames (`old=new,old2=new2`) instead of blocking on them. |
 
 ## Preview changes
 
-Pass `--dry-run` (with `--verbose` to inspect raw SQL) before applying changes:
+Pass `--dry-run` before you apply changes. Add `--verbose` to inspect the raw SQL:
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next migrate --dry-run --verbose
@@ -58,21 +58,23 @@ bunx @senlys/cli@next migrate --dry-run --verbose
 
 Sample preview output:
 
-```txt
+```txt title="Preview output"
 2 changes across 1 table
 invoices: 2 changes
 Effects digest  1a2b3c4d5e6f7a8b
 Dry run. Nothing was changed.
 ```
 
-Each migration records Senly's managed tables and owners in `senly_tables`. On PostgreSQL, enum value additions apply first and remaining statements execute inside one transaction. On MySQL, each statement commits individually. Invoking `migrate` again after an interrupted migration picks up from the remaining changes, since `migrate` always diffs against the live database.
+Each migration records Senly managed tables and owners in `senly_tables`. On PostgreSQL, enum value additions apply first and remaining statements execute inside one transaction. On MySQL, each statement commits individually. If a migration stops early, invoke `migrate` again to apply the remaining changes against the live database.
 
 ## Destructive changes and confirmations
 
-Additive changes (new tables, columns, or indexes) apply without prompting. Changes that drop or rewrite existing data list every affected table, column, and live row count, along with an `Effects digest`:
+Additive changes such as new tables, columns, or indexes apply without prompting. Changes that drop or rewrite data list every affected table, column, and live row count alongside an `Effects digest`:
 
-- **Interactive terminal**: Prompts you to type the database name to proceed.
-- **Non-interactive or CI**: Exits with code `2` and **`confirmation_required`** unless you pass `--database <name>`, `--yes`, and (optionally) `--effects-digest <digest>`.
+| Environment           | Behavior                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Interactive terminal  | Prompts you to type the database name before applying changes.                                                                          |
+| Non-interactive or CI | Exits with code `2` (`confirmation_required`) unless you pass `--database <name>`, `--yes`, and optionally `--effects-digest <digest>`. |
 
 ```bash tab="npm" tab-group="senly-pm"
 npx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
@@ -90,27 +92,31 @@ yarn dlx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d
 bunx @senlys/cli@next migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b
 ```
 
-If `--effects-digest` does not match the current migration plan, `migrate` exits with code `1` (**`effects_changed`**) and makes no changes. Passing the wrong database name exits with code `2` (**`invalid_arguments`**). See [Use the CLI in CI](/docs/cli/ci).
+If `--effects-digest` does not match the current migration plan, `migrate` exits `1` (`effects_changed`) and makes no changes. If you pass the wrong database name, `migrate` exits `2` (`invalid_arguments`). See [Use the CLI in CI](/docs/cli/ci).
 
 ## Refusal rules and error codes
 
-`migrate` refuses unsafe operations and leaves the database untouched:
+The `migrate` command refuses unsafe operations and leaves the database untouched:
 
-- **Manual schema edits required (`migration_blocked`, exit `1`)**: Adding a required (`NOT NULL`) column with no default, or removing or reordering existing enum values. Update the database or billing file by hand, then invoke `migrate` again.
-- **Name collisions (`migration_blocked`, exit `1`)**: Creating a table, index, constraint, or trigger whose name is already used by another table. Rename the conflicting object in your billing file or database.
-- **Unconfirmed table renames (`migration_blocked`, exit `1`)**: When a table recorded in `senly_tables` disappears and a new table appears for the same app or plugin, `migrate` treats it as a rename rather than creating an empty table next to old data. Execute the printed `ALTER TABLE ... RENAME TO ...` statement, drop the old table if unused, or pass `--rename old_table=new_table`. Invalid or unmatched `--rename` pairs exit with code `2` (**`invalid_rename`** or **`rename_not_matched`**).
-- **Concurrent migrations (`migration_running`, exit `1`)**: Only one migration or [`rehash`](/docs/cli/rehash) process can own the migration lock at a time.
-- **Connection or SQL errors**: Unreachable databases fail with **`database_unreachable`** (exit `1`), and failed SQL statements stop with **`migration_failed`** (exit `1`).
+| Code                                           | Exit | Cause and resolution                                                                                                                                                                                                              |
+| ---------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migration_blocked` (manual schema edits)      | `1`  | You added a `NOT NULL` column with no default, or removed or reordered enum values. Update the database or billing file by hand, then invoke `migrate` again.                                                                     |
+| `migration_blocked` (name collisions)          | `1`  | Another table already uses the table, index, constraint, or trigger name. Rename the conflicting object in your billing file or database.                                                                                         |
+| `migration_blocked` (unapproved table renames) | `1`  | A table in `senly_tables` disappeared and a new table appeared for the same application or plugin. Execute the printed `ALTER TABLE ... RENAME TO ...` SQL, drop the old table if unused, or pass `--rename old_table=new_table`. |
+| `invalid_rename` or `rename_not_matched`       | `2`  | A `--rename` pair is malformed or does not match the detected tables.                                                                                                                                                             |
+| `migration_running`                            | `1`  | Another `migrate` or [`rehash`](/docs/cli/rehash) process owns the migration lock. Wait until it finishes.                                                                                                                        |
+| `database_unreachable`                         | `1`  | The CLI cannot reach the configured database.                                                                                                                                                                                     |
+| `migration_failed`                             | `1`  | A SQL statement failed during execution.                                                                                                                                                                                          |
 
-If your billing file includes the Better Auth plugin, `migrate` also prints Better Auth's own migration command in `next` so you can apply its tables.
+If your billing file includes the Better Auth plugin, `migrate` also prints the Better Auth migration command in `next` so you can apply its tables.
 
 ## Migrate while provider callbacks arrive
 
 When a release drops a column or makes a breaking schema change, protect incoming payment provider callbacks in three steps:
 
-1. Restart active application processes on the current build with **`SENLY_INTAKE=1`**.
-2. Run `npx @senlys/cli@next migrate`.
-3. Deploy and start the new build without **`SENLY_INTAKE`**.
+1. Restart active application processes on the current build with `SENLY_INTAKE=1`.
+2. Execute `npx @senlys/cli@next migrate`.
+3. Deploy and start the new build without `SENLY_INTAKE`.
 
 ```bash tab="npm" tab-group="senly-pm"
 SENLY_INTAKE=1 npm run start
@@ -128,26 +134,26 @@ SENLY_INTAKE=1 yarn run start
 SENLY_INTAKE=1 bun run start
 ```
 
-In intake mode, the server pauses renewals, retries, webhook deliveries, and database table access, and answers requests as follows:
+In intake mode, the server pauses renewals, retries, webhook deliveries, and database table access. It answers requests as follows:
 
-| Request                                                       | Response                                                       |
-| ------------------------------------------------------------- | -------------------------------------------------------------- |
-| Payment callback from an allowed IP                           | `200` accepted response; sealed and queued in Redis            |
-| Provider validation route from an allowed IP                  | `200` accepted validation response; stored                     |
-| Provider validation for a different account identifier        | `200` rejection validation response; not stored                |
-| Callback from an IP outside the configured provider allowlist | `403` **`CALLBACK_SOURCE_IP_FORBIDDEN`**; not stored           |
-| Callback while 50,000 callbacks are already queued            | `503` **`SERVICE_UNAVAILABLE`** with `Retry-After`; not stored |
-| Callback with a body larger than 65,536 bytes                 | `413` **`REQUEST_BODY_TOO_LARGE`**; not stored                 |
-| `GET /ready`                                                  | `200` with `{ "status": "intake" }`                            |
-| Every other route                                             | `503` **`SERVICE_UNAVAILABLE`** with `Retry-After`             |
+| Request                                                       | Response                                                    |
+| ------------------------------------------------------------- | ----------------------------------------------------------- |
+| Payment callback from an allowed IP                           | `200` accepted response. Sealed and queued in Redis.        |
+| Provider validation route from an allowed IP                  | `200` accepted validation response. Stored in Redis.        |
+| Provider validation for a different account identifier        | `200` rejection validation response. Not stored.            |
+| Callback from an IP outside the configured provider allowlist | `403` `CALLBACK_SOURCE_IP_FORBIDDEN`. Not stored.           |
+| Callback while 50,000 callbacks are already queued            | `503` `SERVICE_UNAVAILABLE` with `Retry-After`. Not stored. |
+| Callback with a body larger than 65,536 bytes                 | `413` `REQUEST_BODY_TOO_LARGE`. Not stored.                 |
+| `GET /ready`                                                  | `200` with `{ "status": "intake" }`.                        |
+| Every other route                                             | `503` `SERVICE_UNAVAILABLE` with `Retry-After`.             |
 
-Senly encrypts each callback envelope in Redis using a key derived from **`SENLY_SECRET`**. Configure your new build with the same **`SENLY_SECRET`**; replayed callbacks that fail with `5xx` retry up to 5 times, while `4xx` responses fail immediately. Releases that only add tables or columns do not require intake mode.
+Senly encrypts each callback envelope in Redis with a key derived from `SENLY_SECRET`. Configure your new build with the same `SENLY_SECRET`. Replayed callbacks that fail with `5xx` retry up to 5 times. Replayed callbacks that fail with `4xx` fail immediately. Releases that only add tables or columns do not require intake mode.
 
 ## JSON output
 
-With `--json`, `migrate` returns `migration` (`upToDate`, `dryRun`, `applied`, `statements`, `damage`, `effectsDigest`, `steps`) and `outcome` (**`applied`**, **`unchanged`**, or **`planned`**):
+With `--json`, `migrate` returns `migration` (`upToDate`, `dryRun`, `applied`, `statements`, `damage`, `effectsDigest`, `steps`) and `outcome` (`applied`, `unchanged`, or `planned`):
 
-```json
+```json title="JSON output"
 {
 	"migration": {
 		"upToDate": false,

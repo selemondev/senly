@@ -1,14 +1,12 @@
 ---
 title: "Protect a route"
-description: "Configure senly.x402.protect options, validate agent spend policies, and respond to rate limits and retries."
+description: "Configure senly.x402.protect options, enforce agent spend policies, and respond to rate limits and retries."
 ---
-
-import { Card, Cards } from "fumadocs-ui/components/card";
 
 <DocsHero
 	eyebrow="Route protection"
 	headline="Wrap Web Standard handlers with x402 payment enforcement"
-	summary="`senly.x402.protect` checks for a valid x402 version 2 `PAYMENT-SIGNATURE` header, verifies policy limits and rate limits, and settles payment before returning a `2xx` or `3xx` response."
+	summary="`senly.x402.protect` inspects the x402 version 2 `PAYMENT-SIGNATURE` header, enforces policy limits and rate limits, and settles payment before returning a `2xx` or `3xx` response."
 />
 
 ## Configure route options
@@ -39,12 +37,12 @@ export const POST = senly.x402.protect({
 
 ### Supported prices
 
-The `price` must satisfy all of these rules or the route fails with `400` `X402_PRICE_NOT_SUPPORTED`:
+The `price` must satisfy all of these rules, or the route fails with `400` `X402_PRICE_NOT_SUPPORTED`:
 
-- `type` is `ONE_TIME` (recurring prices are refused).
-- Pricing model is flat or per-unit (`TIERED`, `VOLUME`, and `PACKAGE` are refused).
+- `type` is `ONE_TIME` (Senly refuses recurring prices).
+- The pricing model is flat or per-unit (Senly refuses `TIERED`, `VOLUME`, and `PACKAGE`).
 - The product has `0%` tax.
-- Amount in `USD` is between `USD 0.01` (`1` minor unit) and `USD 10.00` (`1,000` minor units).
+- The amount in `USD` is between `USD 0.01` (`1` minor unit) and `USD 10.00` (`1,000` minor units).
 
 ### Handler inputs
 
@@ -60,28 +58,32 @@ The `price` must satisfy all of these rules or the route fails with `400` `X402_
 
 ## Headers and payment challenge
 
-1. **Missing signature**: Requests without `PAYMENT-SIGNATURE` return `402` `X402_PAYMENT_REQUIRED` with `Cache-Control: no-store` and a base64-encoded JSON `PAYMENT-REQUIRED` header listing accepted requirements (`scheme: "exact"`, `network`, `amount`, `asset`, `payTo`, `maxTimeoutSeconds`) and the optional `payment-identifier` extension.
-2. **Invalid signature or terms**: Headers larger than `16,384` bytes, malformed payloads, mismatched network/asset/amount/recipient, or an invalid validity window return `400` `X402_PAYMENT_INVALID`. New payments must be valid now (`validAfter <= now`) with `validBefore` more than 5 seconds and at most 120 seconds ahead.
-3. **Policy check**: `identify()` returns the paying customer, agent identity, and authorization policy. The identity must be `ACTIVE`, the policy must be `active`, `allowed_providers` must include `EVM`, and the `USD` limit must allow the price.
-4. **Facilitator verification**: Senly calls `POST /verify` on the facilitator. Rejected authorizations return `402` `X402_PAYMENT_REJECTED` with a fresh `PAYMENT-REQUIRED` header.
-5. **Handler execution**: Handler responses with status `400` or higher return to the caller unpaid, and Senly releases the payment claim.
+1. Requests without `PAYMENT-SIGNATURE` return `402` `X402_PAYMENT_REQUIRED` with `Cache-Control: no-store`. The response includes a base64-encoded JSON `PAYMENT-REQUIRED` header. This header lists the accepted requirements (`scheme: "exact"`, `network`, `amount`, `asset`, `payTo`, `maxTimeoutSeconds`) and the optional `payment-identifier` extension.
+2. Headers larger than `16,384` bytes, malformed payloads, mismatched network, asset, amount, or recipient, or an invalid validity window return `400` `X402_PAYMENT_INVALID`. New payments must be valid now (`validAfter <= now`) with `validBefore` more than 5 seconds and at most 120 seconds ahead.
+3. `identify()` returns the paying customer, agent identity, and authorization policy. The identity must be `ACTIVE`, the policy must be `active`, `allowed_providers` must include `EVM`, and the `USD` limit must allow the price.
+4. Senly calls `POST /verify` on the facilitator. Rejected authorizations return `402` `X402_PAYMENT_REJECTED` with a fresh `PAYMENT-REQUIRED` header.
+5. Handler responses with status `400` or higher return to the caller unpaid, and Senly releases the payment claim.
 
 ## Rate limits and extensions
 
-Senly enforces two per-minute rate limits on protected routes (answering `429` `RATE_LIMIT_EXCEEDED` with a `Retry-After` header when exceeded):
+Senly enforces two per-minute rate limits on protected routes. Exceeded limits answer `429` `RATE_LIMIT_EXCEEDED` with a `Retry-After` header:
 
-- **Per route and client IP**: `300` requests per minute.
-- **Per payer address on the network**: `60` paid requests per minute.
+| Scope                        | Limit                          |
+| ---------------------------- | ------------------------------ |
+| Per route and client IP      | `300` requests per minute.     |
+| Per payer address on network | `60` paid requests per minute. |
 
 Senly accepts the `payment-identifier` extension (`16` to `128` characters matching `[A-Za-z0-9_-]`), forwards it to the facilitator, and drops other extensions. Reusing an identifier on the same resource URL with a different payer, nonce, or HTTP method fails with `409` `X402_PAYMENT_IDENTIFIER_REUSE`.
 
 ## Settlement and retries
 
-After `handler` returns a status below `400`, Senly calls the facilitator's `/settle` once and checks its own chain RPC at `0`, `1`, `2`, and `4` seconds for a transfer matching `payTo`, exact amount, and the payment nonce.
+After `handler` returns a status below `400`, Senly calls the facilitator `/settle` endpoint once. Senly then polls its chain RPC at `0`, `1`, `2`, and `4` seconds for a matching `payTo`, amount, and nonce:
 
-- **Confirmed**: Senly moves the payment to `DELIVERED` and adds a base64 JSON `PAYMENT-RESPONSE` header with `{ success: true, transaction, network, payer }`.
-- **Unconfirmed in time**: Senly returns `503` `X402_SETTLEMENT_UNCONFIRMED` with `Cache-Control: no-store`. The agent retries the exact same request with the same `PAYMENT-SIGNATURE` header.
-- **Already used**: Retrying a `DELIVERED`, `UNDELIVERED`, `VOIDED`, or `DELIVERY_LOST` payment, or sending the same authorization to a different URL or HTTP method, fails with `409` `X402_PAYMENT_ALREADY_USED`.
+| Outcome      | Behavior                                                                                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settled      | Senly moves the payment to `DELIVERED` and adds a base64 JSON `PAYMENT-RESPONSE` header with `{ success: true, transaction, network, payer }`.                                                            |
+| Not settled  | Senly returns `503` `X402_SETTLEMENT_UNCONFIRMED` with `Cache-Control: no-store`. The agent retries the exact same request with the same `PAYMENT-SIGNATURE` header.                                      |
+| Already used | Retrying a `DELIVERED`, `UNDELIVERED`, `VOIDED`, or `DELIVERY_LOST` payment fails with `409` `X402_PAYMENT_ALREADY_USED`. Sending the same authorization to another URL or method returns the same error. |
 
 ## Next steps
 

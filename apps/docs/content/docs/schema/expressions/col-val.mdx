@@ -3,11 +3,11 @@ title: "col and val"
 description: "Construct explicit column and literal value expression nodes with col() and val()."
 ---
 
-`col()` and `val()` create raw `ExpressionIR` leaf nodes for a column reference or scalar literal. Most table definitions pass `table.<column>` refs and plain JavaScript primitives directly into helpers like `eq()`, which convert them automatically via `asExpression()`.
+`col()` and `val()` create raw `ExpressionIR` leaf nodes for a column reference or scalar literal. Most table definitions pass `table.<column>` references and plain JavaScript primitives directly into helpers such as `eq()`. Those helpers convert operands automatically through `asExpression()`.
 
 ## Signatures
 
-```ts
+```ts title="signatures.ts"
 import type { ExpressionIR } from "@senlys/schema";
 // ---cut---
 declare function col(name: string, table?: string): ExpressionIR;
@@ -23,7 +23,7 @@ declare function val(
 
 ## When to use col and val
 
-Use `col()` and `val()` when building reusable check factories or serialized `TableIR` structures outside a `defineTable()` callback, where a typed `table` reference is not yet in scope.
+Use `col()` and `val()` when you build reusable `check()` factories or serialized `TableIR` structures outside a `defineTable()` callback. Outside that callback, a typed `table` reference is not in scope.
 
 ```ts title="src/checks.ts"
 import { check, col, column, defineTable, eq, gte, val } from "@senlys/schema";
@@ -47,11 +47,11 @@ export const ledgerBalances = defineTable(
 
 ## Validation notes
 
-- `col(name)` takes the **physical database column name** (such as `"amount_due"`), not the TypeScript property key. If the physical column does not exist on the table, compilation fails with **`unknown_expression_column`**.
-- Passing a `table` argument that differs from the owning table fails with **`cross_table_expression_reference`**.
-- `val()` only accepts finite numbers, bigints, strings without NUL bytes or unpaired surrogates, booleans, and `null`. Passing `NaN` or `Infinity` fails compilation with **`invalid_expression_value`**.
+- `col(name)` accepts the physical database column name (such as `"amount_due"`), not the TypeScript property key. If the physical column does not exist on the table, compilation fails with `unknown_expression_column`.
+- If you pass a `table` argument that differs from the owning table, compilation fails with `cross_table_expression_reference`.
+- `val()` accepts only finite numbers, bigints, strings without NUL bytes or unpaired surrogates, booleans, and `null`. If you pass `NaN` or `Infinity`, compilation fails with `invalid_expression_value`.
 
 ## Next steps
 
 - [Expressions overview](/docs/schema/expressions) lists all expression helpers.
-- [Checks](/docs/schema/tables/checks) shows callback and standalone check definitions.
+- [Table `check()` constraints](/docs/schema/tables/checks) shows callback and standalone `check()` definitions.

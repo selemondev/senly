@@ -5,15 +5,15 @@ description: "Represent amounts in minor units, enforce per-currency totals, fol
 
 Money in Senly is an integer amount in a currency's minor units paired with its three-letter currency code. For example, `150000` with `KES` represents `KES 1,500.00`, and `1200` with `USD` represents `USD 12.00` (`12.00 USDC` or `12.00 USDT` at 1:1).
 
-Senly never converts currencies, fetches exchange rates, or sums amounts across different currencies. Totals, invoice amounts, customer balances, payout limits, and reports stay separate per currency, and payments settled in `USDC` or `USDT` record as `USD` at 1:1 as an asset property with no exchange rate.
+Senly never converts currencies, fetches exchange rates, or sums amounts across currencies. Totals, invoice amounts, customer balances, payout limits, and reports stay separate per currency. Payments settled in `USDC` or `USDT` record as `USD` at 1:1 with no exchange rate.
 
-Amounts follow the integer minor-unit model paired with **ISO 4217** currency codes. Every amount must be a JavaScript safe integer (`Number.isSafeInteger`); decimals and floating-point values are rejected.
+Amounts follow the integer minor-unit model paired with ISO 4217 currency codes. Every amount must be a JavaScript safe integer (`Number.isSafeInteger`). Senly rejects decimals and floating-point values.
 
 ## Amount flow
 
 1. Prices and configuration options declare explicit minor-unit amounts per currency (`unit_amount`, `currency_options`, and `{ amount, currency }` limits).
-2. One-time prices validate against the currency's payment step at creation time.
-3. Checkout sessions, invoices, and payment intents total lines strictly within one currency, enforcing payment step increments (**`400`** **`INVALID_AMOUNT`**) and per-payment ceilings (**`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**).
+2. Senly inspects one-time prices against the currency payment step at creation time.
+3. Checkout sessions, invoices, and payment intents total lines strictly within one currency. They enforce payment step increments (`400` `INVALID_AMOUNT`) and per-payment ceilings (`400` `PAYMENT_AMOUNT_EXCEEDS_LIMIT`).
 4. Settled payments book to per-currency ledger entries and [customer balances](/docs/customer-balance) without currency conversion.
 
 ## Supported currencies
@@ -23,7 +23,7 @@ Amounts follow the integer minor-unit model paired with **ISO 4217** currency co
 | `KES` | 100                  | Kenyan Shilling minor units (`100` = `KES 1.00`). Default currency. |
 | `USD` | 100                  | US Dollar minor units (`100` = `USD 1.00`, 1:1 with USDC and USDT). |
 
-Unsupported currency codes fail validation. Amounts pass as minor-unit integers on prices and every other billing object:
+Senly rejects unsupported currency codes. Pass amounts as minor-unit integers on prices and every other billing object:
 
 ```ts title="src/prices.ts"
 await billing.prices.create({
@@ -41,43 +41,41 @@ await billing.prices.create({
 
 ## Per-currency totals
 
-Customer balances, invoice totals, payout limits, and usage caps are tracked strictly per currency. A customer with credit in two currencies stores two separate balances:
+Senly tracks customer balances, invoice totals, payout limits, and usage caps strictly per currency. A customer with credit in two currencies stores two separate balances:
 
 ```json title="Customer balances"
 { "balances": { "KES": 50000, "USD": 1200 } }
 ```
 
-- Configuration options such as `invoices.minimumPartialPayment` and `payouts.maxAmount` accept one `{ amount, currency }` entry per currency.
-- [Prices](/docs/catalog) define `currency_options` with an explicit `unit_amount` per currency; Senly never derives one currency's price from another.
+Configuration options such as `invoices.minimumPartialPayment` and `payouts.maxAmount` accept one `{ amount, currency }` entry per currency. [Prices](/docs/catalog) define `currency_options` with an explicit `unit_amount` per currency. Senly never derives one currency's price from another.
 
 ## Amount steps and limits
 
-Payment methods enforce fixed amount steps and per-payment limits. Amounts off the step fail with **`400`** **`INVALID_AMOUNT`**, naming the required increment in `step`.
+Payment methods enforce fixed amount steps and per-payment limits. Amounts off the step fail with `400` `INVALID_AMOUNT` and name the required increment in `step`.
 
 | Currency | Step            | Limits per payment                        |
 | -------- | --------------- | ----------------------------------------- |
 | `KES`    | 100 (whole KES) | At least KES 1.00, at most KES 250,000.00 |
 | `USD`    | 1 (one cent)    | At least USD 1.00, at most USD 10,000.00  |
 
-- A one-time `KES` price of `150050` fails at creation time with **`400`** **`INVALID_AMOUNT`**.
-- Payments above a method's ceiling fail with **`400`** **`PAYMENT_AMOUNT_EXCEEDS_LIMIT`**.
+A one-time `KES` price of `150050` fails at creation time with `400` `INVALID_AMOUNT`. Payments above a method's ceiling fail with `400` `PAYMENT_AMOUNT_EXCEEDS_LIMIT`.
 
 ## Integer limits and rounding
 
-JavaScript represents every integer from `-9,007,199,254,740,991` through `9,007,199,254,740,991` exactly. These bounds apply in **minor units** to individual amounts and totals alike, so two valid ledger groups can still make a report for one account too large to return. Request smaller date ranges and keep each currency separate.
+JavaScript represents every integer from `-9,007,199,254,740,991` through `9,007,199,254,740,991` exactly. These bounds apply in minor units to individual amounts and totals alike. Two valid ledger groups can still produce a report total too large to return. Request smaller date ranges and keep each currency separate.
 
-| Operation                         | Limit and rounding rule                                                                                                                                                                                                                                                                                                                                |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Prices and invoices               | Each unit amount, line product, subtotal, discount, tax, and final total must fit in a safe integer. Proration rounds a half away from zero.                                                                                                                                                                                                           |
-| Ledger posting                    | Every leg must be positive, each side of the group must fit in a safe integer, and debits must equal credits in the same currency.                                                                                                                                                                                                                     |
-| Customer balance and credit notes | One balance movement or credit note amount is limited to 2,147,483,647 minor units, and the running balance must fit in a safe integer.                                                                                                                                                                                                                |
-| Refunds                           | A refund cannot exceed the remaining refundable amount, and an external reversal accepts at most 2,147,483,647 minor units.                                                                                                                                                                                                                            |
-| Discounts and VAT                 | Percentage discounts round down. Proportional allocations assign whole minor units first, then distribute leftover minor units to the largest remainders in order, breaking ties by input position.                                                                                                                                                    |
-| Usage                             | A usage record accepts at most 2,147,483,647 units, and resulting charges must fit in safe integers. Package quantities round up or down as configured.                                                                                                                                                                                                |
-| Recurring revenue                 | Day, week, month, and year prices are normalized using 365 days, 52 weeks, and 12 months per year. Exact fractions are summed for each customer in each currency, then rounded to the nearest minor unit with ties toward positive infinity. Annual recurring revenue is 12 times monthly recurring revenue and must fit in a safe integer separately. |
-| Ledger balance reports            | Debit and credit totals for each currency and account must each fit in a safe integer, even when their difference would fit.                                                                                                                                                                                                                           |
+| Operation                         | Limit and rounding rule                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prices and invoices               | Each unit amount, line product, subtotal, discount, tax, and final total must fit in a safe integer. Proration rounds a half away from zero.                                                                                                                                                                                                |
+| Ledger posting                    | Every leg must be positive, and each side of the group must fit in a safe integer. Debits must equal credits in the same currency.                                                                                                                                                                                                          |
+| Customer balance and credit notes | One balance movement or credit note amount is limited to 2,147,483,647 minor units. The running balance must fit in a safe integer.                                                                                                                                                                                                         |
+| Refunds                           | A refund cannot exceed the remaining refundable amount. An external reversal accepts at most 2,147,483,647 minor units.                                                                                                                                                                                                                     |
+| Discounts and VAT                 | Percentage discounts round down. Proportional allocations assign whole minor units first, then distribute leftover units to the largest remainders. Input position breaks ties.                                                                                                                                                             |
+| Usage                             | A usage record accepts at most 2,147,483,647 units, and resulting charges must fit in safe integers. Package quantities round up or down as configured.                                                                                                                                                                                     |
+| Recurring revenue                 | Senly normalizes day, week, month, and year prices using 365 days, 52 weeks, and 12 months per year. It sums exact fractions per customer and currency, then rounds to the nearest minor unit with ties toward positive infinity. Annual recurring revenue is 12 times monthly recurring revenue and must fit in a safe integer separately. |
+| Ledger balance reports            | Debit and credit totals for each currency and account must each fit in a safe integer, even when their net difference fits.                                                                                                                                                                                                                 |
 
-When reading SQL `BIGINT` or `DECIMAL` values, keep the original integer string or `bigint` until you verify the range. Once a value is converted into a JavaScript number and rounded, the original minor units cannot be recovered. Internally, Senly calculates intermediate products such as proportional allocations with exact integer arithmetic and checks the bounds before returning numeric amounts.
+When you read SQL `BIGINT` or `DECIMAL` values, keep the original integer string or `bigint` until you inspect the range. If you convert a value into a JavaScript number and JavaScript rounds it, you cannot recover the original minor units. Internally, Senly calculates intermediate products such as proportional allocations with exact integer arithmetic. It tests bounds before returning numeric amounts.
 
 ## Money helpers
 
@@ -116,14 +114,14 @@ const totals = totalsByCurrency([
 ]);
 ```
 
-`formatMoney(addMoney(subtotal, fee))` returns `KES 1,550.00` (for a `USD` subtotal of `1200` plus a `40` fee, `formatMoney` returns `$12.40`, covering `12.40 USDC` or `12.40 USDT` at 1:1). `totals` contains one entry per currency: `KES` `200000` and `USD` `2500`.
+`formatMoney(addMoney(subtotal, fee))` returns `KES 1,550.00`. For a `USD` subtotal of `1200` plus a `40` fee, `formatMoney` returns `$12.40` (`12.40 USDC` or `12.40 USDT` at 1:1). `totals` contains one entry per currency: `KES` `200000` and `USD` `2500`.
 
 | Helper                                                | Returns                                                                                              |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `money(amount, currency)`                             | A `Money` value. Throws unless the amount is a safe integer and the code is three uppercase letters. |
 | `addMoney(a, b)`, `subtractMoney(a, b)`               | Sum or difference in the same currency.                                                              |
 | `compareMoney(a, b)`                                  | `-1`, `0`, or `1`.                                                                                   |
-| `sumMoney(currency, amounts)`                         | Total of one currency's amounts; zero for an empty list.                                             |
+| `sumMoney(currency, amounts)`                         | Total of one currency's amounts, or zero for an empty list.                                          |
 | `totalsByCurrency(amounts)`                           | A `Map` with one total per currency, ordered by first appearance.                                    |
 | `applyRatio(value, numerator, denominator, rounding)` | Scaled minor-unit integer rounded with `floor`, `ceil`, `half_up`, or `half_away_from_zero`.         |
 | `formatMoney(value, locales?)`                        | Formatted string such as `KES 1,500.00` or `$12.00` (defaults to `en-KE` locale).                    |

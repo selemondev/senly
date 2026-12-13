@@ -3,13 +3,10 @@ title: "Agent Orders & Policies"
 description: "Let an AI agent buy on a customer's behalf within per-currency spend caps and human approval."
 ---
 
-import { Callout } from "fumadocs-ui/components/callout";
-import { Card, Cards } from "fumadocs-ui/components/card";
-
 <DocsHero
 	eyebrow="Agentic commerce"
 	headline="Let AI agents purchase within per-currency caps and human approval"
-	summary="An AI agent buys through four records: an identity, a policy, a quote, and an order. Policies cap what an agent may spend in each currency, and every order waits for human approval before payment."
+	summary="An AI agent buys through four records: an identity, a policy, a quote, and an order. Policies cap what an agent can spend in each currency, and every order waits for human approval before payment."
 />
 
 <Callout type="info">
@@ -34,10 +31,10 @@ Senly supports supervised agent orders for catalog purchases and x402 paid route
 
 ## Flow
 
-1. Create an **agent identity** (`agi_...`) for each agent.
-2. Create an **authorization policy** (`agp_...`) with spend caps for that identity.
-3. The agent creates a **quote** (`agq_...`) that prices the line items.
-4. The agent turns the quote into an **order** (`ago_...`) that waits for approval.
+1. Create an agent identity (`agi_...`) for each agent.
+2. Create an authorization policy (`agp_...`) with spend caps for that identity.
+3. The agent creates a quote (`agq_...`) that prices the line items.
+4. The agent turns the quote into an order (`ago_...`) that waits for approval.
 5. A human reviewer approves or rejects the order.
 6. The agent opens a checkout session for the approved order, and the customer pays.
 
@@ -66,12 +63,12 @@ const policy = await billing.agents.policies.create({
 | Policy field              | Default            | Meaning                                                                                                                                   |
 | ------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `limits`                  | Required           | One `{ currency, max_amount }` per currency, in minor units (`USD` covers `USDC` and `USDT` at 1:1). A currency with no entry is refused. |
-| `allowed_providers`       | Configured methods | Payment providers the agent may use.                                                                                                      |
+| `allowed_providers`       | Configured methods | Payment providers the agent can use.                                                                                                      |
 | `required_approvals`      | `1`                | Human approvals an order needs, `1` to `10`.                                                                                              |
-| `approval_window_minutes` | `1440`             | Minutes an order may wait for approval, `1` to `10,080`.                                                                                  |
+| `approval_window_minutes` | `1440`             | Minutes an order waits for approval, `1` to `10,080`.                                                                                     |
 | `active`                  | `true`             | An inactive policy refuses new quotes, orders, and payments.                                                                              |
 
-Each cap applies to one order in one currency. Caps in different currencies are never summed or converted. To stop an agent, update its identity to `status: "REVOKED"`.
+Each cap applies to one order in one currency. Senly never sums or converts caps across currencies. To stop an agent, update its identity to `status: "REVOKED"`.
 
 ## Quotes and orders
 
@@ -79,21 +76,23 @@ Each cap applies to one order in one currency. Caps in different currencies are 
 const quote = await billing.agents.quotes.create({
 	agent_identity_id: agent.id,
 	authorization_policy_id: policy.id,
-	customer_id: "cus_...",
-	line_items: [{ price_id: "price_...", quantity: 1 }],
+	customer_id: "cus_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
+	line_items: [
+		{ price_id: "price_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e", quantity: 1 },
+	],
 });
 
 const order = await billing.agents.orders.create({ quote_id: quote.id });
 ```
 
 - A quote takes 1 to 100 line items in one currency, and `total_amount` includes tax.
-- Prices must have a fixed `unit_amount`: tiered and volume prices cannot be quoted. Recurring prices must share one billing interval and have no trial.
+- Prices must have a fixed `unit_amount`. You cannot quote tiered or volume prices. Recurring prices must share one billing interval and have no trial.
 - A quote expires after `expires_in_minutes` (`30` by default, at most `1,440`).
 - Creating an order accepts the quote. The order starts in `REQUIRES_APPROVAL` with an `approval_expires_at` timestamp.
 
 ## Approve or reject
 
-Your app authenticates the reviewer before calling these methods, and Senly records who acted.
+Your application authenticates the reviewer before calling these methods, and Senly records who acted.
 
 ```ts title="src/review.ts"
 await billing.agents.orders.approve({
@@ -110,7 +109,7 @@ await billing.agents.orders.reject({
 });
 ```
 
-Each approver counts once. The order moves to `APPROVED` when the count reaches `required_approvals`, and `billing.agents.orders.listApprovals({ id })` lists the approvals recorded so far.
+Each approver counts once. When the count reaches `required_approvals`, the order moves to `APPROVED`. Call `billing.agents.orders.listApprovals({ id })` to list the recorded approvals.
 
 ## Pay an approved order
 
@@ -119,27 +118,27 @@ declare const order: Awaited<ReturnType<typeof billing.agents.orders.create>>;
 // ---cut---
 const { checkout_session } = await billing.agents.orders.createCheckoutSession({
 	id: order.id,
-	payment_method_id: "pm_...",
+	payment_method_id: "pm_0198d6b2-4c1e-7a3f-9b2d-6e8f1a2c3d4e",
 	success_url: "/orders/done",
 	cancel_url: "/orders",
 });
 ```
 
-`success_url` and `cancel_url` are app-relative paths. The order moves to `CHECKOUT_CREATED`, then to `COMPLETED` when payment confirms (the policy is checked again at this step). Call `billing.agents.orders.cancel({ id })` to cancel an order before payment confirms.
+`success_url` and `cancel_url` are relative paths in your application starting with `/`. Senly evaluates the policy again when creating checkout. The order moves to `CHECKOUT_CREATED`, then to `COMPLETED` when payment settles. Call `billing.agents.orders.cancel({ id })` to cancel an order before payment settles.
 
 ## Common errors
 
-| Code                                  | Cause                                                     |
-| ------------------------------------- | --------------------------------------------------------- |
-| `AGENT_CURRENCY_NOT_AUTHORIZED`       | The policy has no limit for the quote's currency.         |
-| `AGENT_POLICY_MAX_AMOUNT_EXCEEDED`    | The total is above the policy's cap for that currency.    |
-| `AGENT_POLICY_PROVIDER_NOT_ALLOWED`   | The provider is not in `allowed_providers`.               |
-| `AGENT_AUTHORIZATION_POLICY_MISMATCH` | The policy belongs to another identity.                   |
-| `AGENT_QUOTE_EXPIRED`                 | The quote passed its expiry before the order was created. |
-| `AGENT_ORDER_APPROVAL_EXPIRED`        | The approval window closed. The order becomes `EXPIRED`.  |
-| `AGENT_ORDER_NOT_APPROVED`            | Checkout was requested before approval.                   |
-| `AGENT_ORDER_TOTAL_CHANGED`           | Live prices no longer match the approved total.           |
-| `PRICE_NOT_QUOTABLE`                  | A price has no fixed unit amount.                         |
+| Code                                  | Cause                                                    |
+| ------------------------------------- | -------------------------------------------------------- |
+| `AGENT_CURRENCY_NOT_AUTHORIZED`       | The policy has no limit for the quote's currency.        |
+| `AGENT_POLICY_MAX_AMOUNT_EXCEEDED`    | The total is above the policy's cap for that currency.   |
+| `AGENT_POLICY_PROVIDER_NOT_ALLOWED`   | The provider is not in `allowed_providers`.              |
+| `AGENT_AUTHORIZATION_POLICY_MISMATCH` | The policy belongs to another identity.                  |
+| `AGENT_QUOTE_EXPIRED`                 | The quote passed its expiry before order creation.       |
+| `AGENT_ORDER_APPROVAL_EXPIRED`        | The approval window closed. The order becomes `EXPIRED`. |
+| `AGENT_ORDER_NOT_APPROVED`            | The caller requested checkout before approval.           |
+| `AGENT_ORDER_TOTAL_CHANGED`           | Live prices no longer match the approved total.          |
+| `PRICE_NOT_QUOTABLE`                  | A price has no fixed unit amount.                        |
 
 Every change emits a webhook event: `agent_identity.*`, `agent_authorization_policy.*`, `agent_quote.*`, and `agent_order.*`, each with `created` and `updated`.
 

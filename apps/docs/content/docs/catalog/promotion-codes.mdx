@@ -1,20 +1,20 @@
 ---
 title: Discounts & Promo Codes
-description: Apply discount codes at checkout with eligibility checks, redemption tracking, and rate limiting.
+description: Apply discount codes at checkout with eligibility rules, redemption tracking, and rate limiting.
 ---
 
-A discount (`di_...`) defines a `PERCENTAGE` or `FIXED_AMOUNT` reduction with a duration (`ONCE`, `REPEATING`, or `FOREVER`) and eligibility rules. A promotion code is the string a buyer enters at checkout (such as `SAVE10`) to apply that discount before paying. Discounts can share one code or generate batches of up to 1,000 child codes (`dc_...`) via `POST /discounts/:id/codes`.
+A discount (`di_...`) defines a `PERCENTAGE` or `FIXED_AMOUNT` reduction with a duration (`ONCE`, `REPEATING`, or `FOREVER`) and eligibility rules. A promotion code is the string a buyer enters at checkout (such as `SAVE10`) to apply that discount before paying. Discounts can share one code or generate batches of up to 1,000 child codes (`dc_...`) with `POST /discounts/:id/codes`.
 
-Senly re-validates applied codes when payment starts and records redemptions only when the session completes, since mobile money and stablecoin checkouts can remain open, switch currencies, or expire before settling. Abandoned or expired sessions never burn limited uses, and fixed-amount reductions stay currency-native with no currency conversion.
+Mobile money and stablecoin checkouts can stay open, switch currencies, or expire before settling. Senly inspects applied codes again when payment starts and records redemptions only when the session completes. Abandoned or expired sessions never burn limited uses, and fixed-amount reductions stay currency-native with no currency conversion.
 
-Fixed amounts (`amount_off`), minimums (`minimum_amount`), and caps (`maximum_discount_amount`) are minor-unit integers paired with an **ISO 4217** currency code (`currency` and optional `currency_options`, where `USD` covers `USDC` and `USDT` at 1:1). Percentage discounts (`percent_off`) accept `0.01` to `100` with at most two decimals.
+Fixed amounts (`amount_off`), minimums (`minimum_amount`), and caps (`maximum_discount_amount`) are minor-unit integers paired with an ISO 4217 currency code. Use `currency` and optional `currency_options`, where `USD` covers `USDC` and `USDT` at 1:1. Percentage discounts (`percent_off`) accept `0.01` to `100` with at most two decimals.
 
 ## Redemption flow
 
-1. The merchant creates a discount (`di_...`) with a `code` (and optionally generates child `discount_code` rows) and sets `allow_promotion_codes: true` on a [Checkout Session](/docs/checkout) or [Payment Link](/docs/payment-links), or pre-applies `discounts: [{ discount_id }]`.
-2. While the session status is **`OPEN`**, the checkout page posts the buyer's code to `POST /checkout/sessions/public/{token}/discount`. Senly checks rate limits, discount availability (`available`, not `inactive`, `deleted`, `not_started`, `expired`, or `used_up`), restrictions, currency configuration, and `minimum_amount`, updates totals, and emits `checkout_session.updated`.
-3. When the buyer submits payment (`POST /checkout/sessions/public/{token}/pay`), Senly re-validates the applied discount and charges the discounted `amount_total`.
-4. Only when the session reaches **`COMPLETE`** does Senly record a redemption row (emitting `discount.redeemed`, and `discount.max_uses_reached` when the cap is hit). Canceled, abandoned, or **`EXPIRED`** sessions never consume a redemption.
+1. Create a discount (`di_...`) with a `code` (and optional child `discount_code` rows). Set `allow_promotion_codes: true` on a [Checkout Session](/docs/checkout) or [Payment Link](/docs/payment-links), or pre-apply `discounts: [{ discount_id }]`.
+2. While the session status is `OPEN`, the checkout page posts the buyer code to `POST /checkout/sessions/public/{token}/discount`. Senly enforces rate limits, discount availability (`available`, not `inactive`, `deleted`, `not_started`, `expired`, or `used_up`), restrictions, currency configuration, and `minimum_amount`. Senly then updates totals and emits `checkout_session.updated`.
+3. When the buyer submits payment (`POST /checkout/sessions/public/{token}/pay`), Senly tests the applied discount again and charges the discounted `amount_total`.
+4. Senly records a redemption row only when the session reaches `COMPLETE`. This emits `discount.redeemed`, and it emits `discount.max_uses_reached` when the cap is hit. Canceled, abandoned, or `EXPIRED` sessions never consume a redemption.
 
 ## Applying a code at checkout
 
@@ -26,7 +26,7 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9
   -d '{ "code": "SAVE10" }'
 ```
 
-The response returns the updated public session with `amount_discount`, `amount_total`, `discounts`, and `discount` (for example, `30000` off `300000` in `KES` is KES 300.00 off KES 3,000.00; on a `USD` session priced for `USDC` or `USDT` at 1:1, `240` off `2400` is 2.40 USDC off 24.00 USDC):
+The response returns the updated public session with `amount_discount`, `amount_total`, `discounts`, and `discount`. For example, `30000` off `300000` in `KES` is KES 300.00 off KES 3,000.00. On a `USD` session priced for `USDC` or `USDT` at 1:1, `240` off `2400` is 2.40 USDC off 24.00 USDC:
 
 ```json title="Response"
 {
@@ -46,32 +46,34 @@ The response returns the updated public session with `amount_discount`, `amount_
 }
 ```
 
-- The session must be **`OPEN`**. By default (`discounts.maxStacked: 1`), entering a new code replaces any previously applied code. With `discounts.maxStacked` above `1` (up to `10`, using `discounts.stacking: "add"` or `"largest"`), additional codes join the stack until the limit (**`422`** **`DISCOUNT_STACK_LIMIT_EXCEEDED`**).
+- The session must be `OPEN`. By default (`discounts.maxStacked: 1`), entering a new code replaces any applied code. When `discounts.maxStacked` is above `1` (up to `10`), more codes join the stack under `discounts.stacking` (`"add"` or `"largest"`). Exceeding the limit returns `422` `DISCOUNT_STACK_LIMIT_EXCEEDED`.
 - Preset discounts (`discounts: [{ discount_id }]`) follow the same completion-only redemption rule as buyer-entered codes.
 
 ## Eligibility and limits
 
-| Discount rule              | Checked condition                                                                   |
-| -------------------------- | ----------------------------------------------------------------------------------- |
-| `active`                   | Discount is currently active.                                                       |
-| `starts_at`, `expires_at`  | Current time falls within the valid window.                                         |
-| `max_uses`                 | Total redemptions and active trial holds remain below the global cap.               |
-| `max_uses_per_customer`    | Customer's redemptions and trial holds remain below their cap (default `1`).        |
-| `minimum_amount`           | Eligible session subtotal meets the discount's minimum in that currency.            |
-| `first_time_customer_only` | Customer has no prior succeeded payment intent and no paid invoice above `0`.       |
-| Customer restrictions      | Session's customer is in `customer_ids` when `applies_to_all_customers` is `false`. |
-| Product and price rules    | Session's prices match `product_ids` or `price_ids` when restricted.                |
-| Currency configuration     | Fixed-amount discounts and thresholds exist for the session's currency.             |
+| Discount rule              | Required condition                                                                |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `active`                   | Discount is currently active.                                                     |
+| `starts_at`, `expires_at`  | Current time falls within the valid window.                                       |
+| `max_uses`                 | Total redemptions and active trial holds remain below the global cap.             |
+| `max_uses_per_customer`    | Customer redemptions and trial holds remain below their cap (default `1`).        |
+| `minimum_amount`           | Eligible session subtotal meets the discount minimum in that currency.            |
+| `first_time_customer_only` | Customer has no prior succeeded payment intent and no paid invoice above `0`.     |
+| Customer restrictions      | Session customer is in `customer_ids` when `applies_to_all_customers` is `false`. |
+| Product and price rules    | Session prices match `product_ids` or `price_ids` when restricted.                |
+| Currency configuration     | Fixed-amount discounts and thresholds exist for the session currency.             |
 
 ## Rate limiting and enumeration protection
 
-Unknown codes and ineligible codes return the exact same **`422`** **`DISCOUNT_NOT_APPLICABLE`** response so callers cannot probe valid codes. Three rolling 10-minute (`600` seconds) limits also apply automatically:
+Unknown codes and ineligible codes return the exact same `422` `DISCOUNT_NOT_APPLICABLE` response so callers cannot probe valid codes. Three rolling 10-minute (`600` seconds) limits also apply automatically:
 
-- **10 attempts** per checkout session (successful or failed).
-- **15 failed attempts** per client IP address across all sessions.
-- **50 failed attempts** per payment link across all sessions opened from it.
+| Scope                 | Limit                                                    |
+| --------------------- | -------------------------------------------------------- |
+| Per checkout session  | `10` attempts (successful or failed).                    |
+| Per client IP address | `15` failed attempts across all sessions.                |
+| Per payment link      | `50` failed attempts across all sessions opened from it. |
 
-`rateLimit.promotionCodeFailures` in `createSenly()` overrides the per-IP and per-link failure caps:
+Set `rateLimit.promotionCodeFailures` in `createSenly()` to override the per-IP and per-link failure caps:
 
 ```ts title="src/billing.ts"
 export const billing = createSenly({
@@ -84,12 +86,12 @@ export const billing = createSenly({
 
 ## Error codes
 
-| Code                                | Status | Returned when                                                                 |
-| ----------------------------------- | ------ | ----------------------------------------------------------------------------- |
-| **`PROMOTION_CODES_NOT_ALLOWED`**   | `409`  | Session was created with `allow_promotion_codes: false`.                      |
-| **`PAYMENT_IN_PROGRESS`**           | `409`  | A payment attempt for the session is currently active.                        |
-| **`CHECKOUT_SESSION_CHANGED`**      | `409`  | The session's currency, payment intent, or subscription changed concurrently. |
-| **`CHECKOUT_SESSION_NOT_PAYABLE`**  | `410`  | The session is already `COMPLETE` or `EXPIRED`.                               |
-| **`DISCOUNT_NOT_APPLICABLE`**       | `422`  | Code does not exist or fails an eligibility check.                            |
-| **`DISCOUNT_STACK_LIMIT_EXCEEDED`** | `422`  | Applied discounts exceed `discounts.maxStacked`.                              |
-| **`RATE_LIMIT_EXCEEDED`**           | `429`  | Rate limit exceeded (`Retry-After` gives seconds until next allowed attempt). |
+| Code                            | Status | Returned when                                                                 |
+| ------------------------------- | ------ | ----------------------------------------------------------------------------- |
+| `PROMOTION_CODES_NOT_ALLOWED`   | `409`  | The session has `allow_promotion_codes: false`.                               |
+| `PAYMENT_IN_PROGRESS`           | `409`  | A payment attempt for the session is currently active.                        |
+| `CHECKOUT_SESSION_CHANGED`      | `409`  | The session currency, payment intent, or subscription changed concurrently.   |
+| `CHECKOUT_SESSION_NOT_PAYABLE`  | `410`  | The session is already `COMPLETE` or `EXPIRED`.                               |
+| `DISCOUNT_NOT_APPLICABLE`       | `422`  | Code does not exist or fails an eligibility rule.                             |
+| `DISCOUNT_STACK_LIMIT_EXCEEDED` | `422`  | Applied discounts exceed `discounts.maxStacked`.                              |
+| `RATE_LIMIT_EXCEEDED`           | `429`  | Rate limit exceeded (`Retry-After` gives seconds until next allowed attempt). |

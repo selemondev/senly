@@ -3,11 +3,11 @@ title: "SchemaError"
 description: "Inspect structured validation and portability errors thrown by @senlys/schema/engine using SchemaError."
 ---
 
-`SchemaError` is thrown by [`buildSchema()`](/docs/schema/engine/build-schema), `toSchemaIR()`, and generators when schema compilation or expression rendering encounters one or more error-level `SchemaIssue` entries.
+[`buildSchema()`](/docs/schema/engine/build-schema), `toSchemaIR()`, and generators throw `SchemaError` when schema compilation or expression rendering finds one or more error-level `SchemaIssue` entries.
 
 ## Shape
 
-```ts
+```ts title="Shape"
 import type { SchemaIssue } from "@senlys/schema/engine";
 // ---cut---
 declare class SchemaError extends Error {
@@ -41,24 +41,24 @@ try {
 
 ## Common error codes
 
-| Code                                                                                            | Cause                                                                                                               |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **`invalid_string_length`**                                                                     | `column.string()` length is outside `1..65535`.                                                                     |
-| **`invalid_decimal_precision`**, **`invalid_decimal_scale`**                                    | Decimal precision is outside `1..65`, scale is outside `0..30`, or `scale > precision`.                             |
-| **`invalid_enum_value_length`**                                                                 | Enum label exceeds PostgreSQL's 63-byte `NAMEDATALEN` limit.                                                        |
-| **`identifier_too_long`**, **`derived_identifier_too_long`**                                    | Authored or derived identifier exceeds 63 bytes/characters.                                                         |
-| **`identifier_case_collision`**                                                                 | Two tables or columns differ only by letter case.                                                                   |
-| **`reserved_identifier_prefix`**                                                                | Authored name starts with the reserved `senly_` prefix.                                                             |
-| **`unportable_foreign_key_width`**                                                              | Foreign key connects `integer` to `bigint` or `column.id()`.                                                        |
-| **`foreign_key_target_not_unique`**                                                             | Foreign key references columns that lack a primary key or unconditional unique constraint.                          |
-| **`uninsertable_foreign_key_cycle`**                                                            | Foreign-key cycle where every edge is `NOT NULL`.                                                                   |
-| **`unportable_inline_unique`**, **`unportable_unique_key`**, **`unportable_primary_key_width`** | Key exceeds InnoDB's 3072-byte limit or includes an unbounded `text`/`json` column.                                 |
-| **`unportable_btree_index_width`**                                                              | B-tree index exceeds the shared 2600-byte entry ceiling.                                                            |
-| **`unportable_partial_index`**                                                                  | Non-unique `index()` includes a `.where()` predicate.                                                               |
-| **`unportable_character_ordering`**                                                             | Ordering operator (`>`, `>=`, `<`, `<=`) used on `string` or `text`.                                                |
-| **`unportable_regex_pattern`**                                                                  | `matches()` pattern falls outside the portable regex subset.                                                        |
-| **`unsupported_array_column`**, **`unsupported_raw_expression`**                                | SQL array column or raw SQL expression node used instead of `json().$type<T[]>()` or structured expression helpers. |
-| **`mutation_guard_requires_key`**                                                               | Table with `undeletable()`, `immutable()`, or `freezeWhen()` lacks a primary or unconditional unique key.           |
+| Code                                                                                | Cause                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_string_length`                                                             | `column.string()` length is outside `1..65535`.                                                                              |
+| `invalid_decimal_precision`, `invalid_decimal_scale`                                | Decimal precision is outside `1..65`, scale is outside `0..30`, or `scale > precision`.                                      |
+| `invalid_enum_value_length`                                                         | Enum label exceeds PostgreSQL's 63-byte `NAMEDATALEN` limit.                                                                 |
+| `identifier_too_long`, `derived_identifier_too_long`                                | Authored or derived identifier exceeds 63 bytes or characters.                                                               |
+| `identifier_case_collision`                                                         | Two tables or columns differ only by letter case.                                                                            |
+| `reserved_identifier_prefix`                                                        | Authored name starts with the reserved `senly_` prefix.                                                                      |
+| `unportable_foreign_key_width`                                                      | Foreign key connects `integer` to `bigint` or `column.id()`.                                                                 |
+| `foreign_key_target_not_unique`                                                     | Foreign key references columns without a primary key or unconditional unique constraint.                                     |
+| `uninsertable_foreign_key_cycle`                                                    | Foreign-key cycle where every edge is `NOT NULL`.                                                                            |
+| `unportable_inline_unique`, `unportable_unique_key`, `unportable_primary_key_width` | Key exceeds InnoDB's 3072-byte limit or includes an unbounded `text` or `json` column.                                       |
+| `unportable_btree_index_width`                                                      | B-tree index exceeds the shared 2600-byte entry ceiling.                                                                     |
+| `unportable_partial_index`                                                          | Non-unique `index()` includes a `.where()` predicate.                                                                        |
+| `unportable_character_ordering`                                                     | Expression uses an ordering operator (`>`, `>=`, `<`, `<=`) on `string` or `text`.                                           |
+| `unportable_regex_pattern`                                                          | `matches()` pattern falls outside the portable regex subset.                                                                 |
+| `unsupported_array_column`, `unsupported_raw_expression`                            | Schema uses a SQL array column or raw SQL expression node instead of `json().$type<T[]>()` or structured expression helpers. |
+| `mutation_guard_requires_key`                                                       | Table with `undeletable()`, `immutable()`, or `freezeWhen()` lacks a primary or unconditional unique key.                    |
 
 ## Next steps
 

@@ -3,7 +3,7 @@ title: "Upstash"
 description: "Connect Senly to Upstash Redis using the REST adapter alongside a TCP queueConnection."
 ---
 
-Use **`@senlys/redis/upstash-adapter`** to connect Senly to Upstash Redis. Pass `queueConnection` alongside `redis` with a TCP connection to the same Upstash database, since `@upstash/redis` communicates over HTTP REST.
+Use `@senlys/redis/upstash-adapter` to connect Senly to Upstash Redis. `@upstash/redis` communicates over HTTP REST. Pass `queueConnection` alongside `redis` with a TCP connection to the same database.
 
 ## Install
 
@@ -60,15 +60,15 @@ Without `queueConnection`, `createSenly()` stops at startup and names the missin
 
 ## Options
 
-| Option            | Type     | Default    | Meaning                                                                       |
-| ----------------- | -------- | ---------- | ----------------------------------------------------------------------------- |
-| `client`          | `Redis`  | Required   | An `@upstash/redis` client instance.                                          |
-| `keyPrefix`       | `string` | `"senly:"` | Prefix prepended to every Redis key written by Senly.                         |
-| `queueConnection` | object   | Required   | Top-level `createSenly()` option providing `{ url: process.env.REDIS_URL! }`. |
+| Option            | Type     | Default    | Meaning                                                                           |
+| ----------------- | -------- | ---------- | --------------------------------------------------------------------------------- |
+| `client`          | `Redis`  | Required   | An `@upstash/redis` client instance.                                              |
+| `keyPrefix`       | `string` | `"senly:"` | Prefix added to every Redis key that Senly writes.                                |
+| `queueConnection` | object   | Required   | Top-level `createSenly()` option that supplies `{ url: process.env.REDIS_URL! }`. |
 
 ## Verify with doctor
 
-Run `npx @senlys/cli@next doctor` to verify **`UPSTASH_REDIS_REST_URL`**, **`UPSTASH_REDIS_REST_TOKEN`**, and **`REDIS_URL`**, along with eviction policy and persistence settings.
+Run `npx @senlys/cli@next doctor` to test `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `REDIS_URL`, along with the eviction policy and persistence settings.
 
 ## Next steps
 
